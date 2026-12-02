@@ -15,26 +15,40 @@ struct SSHCommand: AsyncParsableCommand, CommandExitStatuses {
         commandName: "ssh",
         abstract: "Open a shell in a machine with ssh, or run a command there.",
         discussion: """
-            Runs /usr/bin/ssh with OSMates' own configuration only, so it offers the machine's key and no other, \
-            with or without the Include of `osmates ssh-config install`. Arguments after -- go to ssh, such as a \
-            command: osmates ssh dev -- uname -a. The machine must be running: Linux from the library always takes \
-            it; macOS needs Remote Login (vm create --remote-login from macOS 27, System Settings > General > \
-            Sharing before) and, before macOS 27, the guest agent from /Volumes/My Shared Files; Windows needs \
-            OpenSSH Server, whose commands the error gives, and its key opens administrators' accounts only. The \
-            guest's host key is pinned at the first connection, and a different one is refused until \
-            --renew-host-key. Another account needs its name each time: --user other, or ssh other@dev through the \
-            Include. When ssh cannot reach the guest directly, as without an address, behind the guest's firewall, a \
-            VPN or macOS's Local Network setting, it goes through the guest agent, and says so.
+            Runs /usr/bin/ssh with the OSMates configuration alone, so it offers the machine's key and no other. \
+            Arguments after -- go to ssh.
+
+            The machine must be running. Linux from the library always takes ssh. macOS needs Remote Login, and \
+            Windows needs OpenSSH Server, whose install commands the error gives.
+
+            The guest's host key is pinned at the first connection. When ssh can't reach the guest directly, as \
+            behind a firewall or a VPN, it goes through the guest agent and says so.
+
+            Keys, accounts and forwards: https://osmates.com/docs/ssh
+
+            Examples:
+            $ osmates ssh dev
+            $ osmates ssh dev -- uname -a
+            $ osmates ssh dev --user other
             """
     )
 
     @Argument(help: "The machine's name or identifier.")
     var machine: String
 
-    @Option(help: "The account to log in as. Defaults to the machine's account.")
+    @Option(
+        help: ArgumentHelp(
+            "The account to log in as. Default: the machine's account.",
+            discussion: """
+                Another account needs its name each time: --user other, or ssh other@dev through the Include of \
+                `osmates ssh-config install`. On Windows, the key opens administrators' accounts only.
+                """))
     var user: String?
 
-    @Flag(help: "Pin the host keys the guest reports now, after they changed in the guest.")
+    @Flag(
+        help: ArgumentHelp(
+            "Pin the host keys the guest reports now, after they changed in the guest.",
+            discussion: "Until then, a different host key is refused."))
     var renewHostKey = false
 
     @Argument(parsing: .postTerminator, help: "Arguments for ssh, after --.")
@@ -61,7 +75,7 @@ struct SSHCommand: AsyncParsableCommand, CommandExitStatuses {
 struct SSHProxyCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "ssh-proxy",
-        abstract: "ssh's ProxyCommand for OSMates' machines, with ProxyUseFdpass.",
+        abstract: "ssh's ProxyCommand for your machines, with ProxyUseFdpass.",
         shouldDisplay: false
     )
 
@@ -114,7 +128,7 @@ struct SSHProxyCommand: AsyncParsableCommand {
 struct SSHConfigCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "ssh-config",
-        abstract: "Show, add or remove the Include that lets ssh reach OSMates' machines by name.",
+        abstract: "Show, add or remove the Include that lets ssh reach your machines by name.",
         discussion: """
             With the Include in ~/.ssh/config, ssh, scp, rsync and editors reach a library machine as <name> and \
             <name>.osmates. A name your ssh configuration already matches, localhost or this Mac's own is \
@@ -153,7 +167,7 @@ struct SSHConfigCommand: AsyncParsableCommand {
 
     struct Install: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Add the Include of OSMates' machines at the top of ~/.ssh/config.",
+            abstract: "Add the Include for your machines at the top of ~/.ssh/config.",
             discussion: """
                 Copies the file to ~/.ssh/config.osmates-backup first, and makes ~/.ssh and the file when they are \
                 missing. --dry-run shows the two lines and changes nothing.
@@ -183,7 +197,7 @@ struct SSHConfigCommand: AsyncParsableCommand {
 
     struct Uninstall: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Remove the Include of OSMates' machines from ~/.ssh/config.",
+            abstract: "Remove the Include for your machines from ~/.ssh/config.",
             discussion: """
                 Removes exactly the lines install added, and the file when install made it and it holds nothing \
                 else. The backup install made stays. An Include you wrote yourself stays too, and the error names it.

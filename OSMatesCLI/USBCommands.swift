@@ -47,7 +47,7 @@ extension VirtualMachineCommand {
                 abstract: "Attach a device to a running machine, as if plugged in, and remember it.",
                 discussion: """
                     A device with isochronous endpoints, as a camera or a sound device has, is warned of on standard \
-                    error first: the machine may refuse it.
+                    error first: the machine can refuse it.
                     """)
 
             @Argument(help: "The machine's name or identifier.")

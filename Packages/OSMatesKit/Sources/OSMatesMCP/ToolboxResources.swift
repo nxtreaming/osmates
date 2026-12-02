@@ -37,7 +37,7 @@ extension VirtualMachineToolbox {
         var resources = [
             MCPResource(
                 uri: Self.guideURI, name: "guide", title: "Using OSMates",
-                description: "How to use OSMates' tools well.", mimeType: "text/markdown")
+                description: "How to use the OSMates tools well.", mimeType: "text/markdown")
         ]
         for machine in (try? await service.virtualMachines()) ?? [] {
             resources.append(
@@ -169,8 +169,8 @@ extension VirtualMachineToolbox {
         - `vm_list` shows running and suspended machines, `include_stopped` all of them, and machines being \
         created; `vm_info` one in detail, with its guest agent, addresses, screen state and snapshots.
         - `vm_create` also makes a Linux machine from an arm64 disk image by https URL with `checksum`, which the Mac \
-        fetches, or by absolute path, which asks the person; `user_data` is cloud-init's, applied with OSMates' account \
-        and agent.
+        fetches, or by absolute path, which asks the person; `user_data` is cloud-init's, applied with the account and \
+        agent OSMates sets up.
         - For desktop apps on Linux, `vm_create` with image `debian-13-desktop`: Xfce on X11 with Firefox ESR, set up \
         in a few minutes, signed in by itself, never locked or asleep; a clone of one takes seconds. Image `omarchy` \
         is Arch Linux with Hyprland on Wayland, installed from its 6 GB ISO in a minute or two after the download, \
@@ -278,8 +278,8 @@ extension VirtualMachineToolbox {
         Windows key goes to that letter on the guest's layout; other key names are US positions.
         - Enter a Windows product key only when the user gives one for vm_create; never run slmgr or changepk, or \
         change a key, yourself. A clone of a Windows machine is another PC to Windows and needs its own license.
-        - A Windows machine's first cold start after an OSMates update may install the app's Windows drivers, after a \
-        snapshot, before its agent serves; `vm_start` with `wait_for` `agent` waits for it.
+        - A Windows machine's first cold start after an OSMates update with a new set of Windows drivers installs \
+        them, after a snapshot, before its agent serves; `vm_start` with `wait_for` `agent` waits for it.
         - An event that the display fell back to the firmware framebuffer means Windows shows its basic display at \
         1024x768: the virtio GPU stopped. Screenshots and input work at that size; tell the user.
         - `vm_sign_in` types the account's password at a login or lock screen; you never see the password.

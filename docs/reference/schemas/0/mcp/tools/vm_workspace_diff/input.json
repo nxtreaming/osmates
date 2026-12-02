@@ -4,7 +4,7 @@
   "additionalProperties": false,
   "properties": {
     "output_path": {
-      "description": "An absolute path on this Mac for the patch; default OSMates' folder of diffs.",
+      "description": "An absolute path on this Mac for the patch; default ~/Library/Application Support/OSMates/Workspaces.",
       "type": "string"
     },
     "vm": {

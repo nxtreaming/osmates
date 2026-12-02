@@ -86,7 +86,7 @@ import Testing
         for feature in EditionFeature.allCases {
             #expect(AccountText.help.contains(feature.title), "\(feature)")
         }
-        #expect(AccountText.help.hasSuffix("what needs Pro or Team is refused from then on."))
+        #expect(AccountText.help.contains("what needs Pro or Team is refused from then on."))
     }
 
     // A build without the account says how one gets an account; a signed-in Mac shows its plan's year and word.

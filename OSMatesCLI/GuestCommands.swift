@@ -14,19 +14,22 @@ extension VirtualMachineCommand {
         static let configuration = CommandConfiguration(
             abstract: "Run a program in a machine's guest.",
             discussion: """
-                Put the program after --, so that its options stay its own: osmates vm exec dev -- ls -l /etc. \
-                The guest agent runs it with the arguments as given; no shell interprets them. Run a shell for \
-                pipes and variables: osmates vm exec dev -- sh -c 'ls | wc -l'. Its output streams to this \
-                command's as it comes, --stdin streams this command's input to it, and Control-C interrupts it, \
-                or before it started cancels the start and exits 130. \
-                A machine that is starting is waited for; while its guest agent does not answer, this command says \
-                so every 30 seconds and waits up to a minute, and up to 90 seconds from the start for a guest that \
-                writes to its disks before its agent first answers. A program is followed through a silent agent \
-                for up to 10 minutes without an answer or a disk write, and an hour in all; then it is left running \
-                and its PID named. This command exits with the program's exit status, 1 for one outside 0 to 255 \
-                as a Windows program's can be, which --json gives whole, 128 plus the signal that ended it, 124 \
-                when it ran out of time, and 125 when this command or the guest failed, with the reason; nothing is \
-                killed then. --detach runs it as a job instead; follow that with `osmates job`.
+                The guest agent runs the program with its arguments as given, and no shell interprets them. Put the \
+                program after --, so its options stay its own. Run a shell for pipes and variables.
+
+                The output streams here as it comes, and Control-C interrupts the program. A machine that is starting \
+                is waited for.
+
+                The command exits with the program's status, 124 when it ran out of time, 125 when the command or the \
+                guest failed, or 128 plus the signal that ended it. When the guest agent stays silent for 10 minutes, \
+                the program is left running and the command names its PID.
+
+                Programs, jobs and exit statuses: https://osmates.com/docs/cli
+
+                Examples:
+                $ osmates vm exec dev -- ls -l /etc
+                $ osmates vm exec dev -- sh -c 'ls | wc -l'
+                $ osmates vm exec dev --detach -- make build
                 """
         )
 
@@ -39,7 +42,9 @@ extension VirtualMachineCommand {
             name: [.customShort("i"), .customLong("stdin")], help: "Pass this command's standard input to the program.")
         var passesInput = false
 
-        @Flag(help: "Run it as a job and print the job's id.")
+        @Flag(
+            help: ArgumentHelp(
+                "Run it as a job and print the job's id.", discussion: "Follow the job with `osmates job`."))
         var detach = false
 
         @OptionGroup var output: JSONOutput<GuestCommandResult, JobStatus>

@@ -133,7 +133,7 @@ extension VirtualMachineToolbox {
             description: """
                 Narrows what a machine may reach: mode allowlist lets out only what its rules allow, blocked nothing, \
                 and remove takes rules out. Only the person opens a machine or adds rules. With neither it says the \
-                machine's access: its mode, rules, whether its frames cross OSMates' filter, and what the filter \
+                machine's access: its mode, rules, whether its frames cross the OSMates filter, and what the filter \
                 allowed and refused. On a running Linux or macOS machine on NAT or a shared network, \
                 blocked takes the network off at once, and allowlist too until OSMates restarts the machine: vm_stop, then vm_start. \
                 ssh and forwards still reach it through its agent.
@@ -191,7 +191,7 @@ extension VirtualMachineToolbox {
                         "type": "string", "maxLength": .number(Double(GuestUserData.maximumSize)),
                         "description": .string(
                             "Linux, but not omarchy or an -iso image: cloud-init user-data, such as a #cloud-config "
-                                + "document, applied at the first boot with OSMates' account and agent."),
+                                + "document, applied at the first boot with the account and agent OSMates sets up."),
                     ],
                     "password": string(
                         "macos and windows: the account's password, kept in the Keychain for vm_sign_in. Required for "
@@ -366,10 +366,10 @@ extension VirtualMachineToolbox {
                 turned off, which vm_info and the events say. During a snapshot the 30 seconds start once it ends, \
                 up to 2 minutes later. A Windows whose guest agent took the shutdown, or that shows it is installing \
                 updates, is waited for while it makes progress, up to 2 hours; vm_info's status says how far it is. \
-                Unsaved work in the guest may be lost. An ephemeral machine with a workspace takes its diff while it \
-                stops, and the answer names where the patch goes; one whose diff cannot be taken, that the host holds \
-                paused, or that is forced off, is kept until vm_workspace_diff takes it or vm_delete drops it. A \
-                suspended machine is refused unless discard_memory is true, which throws its saved memory away.
+                A guest turned off loses its unsaved work. An ephemeral machine with a workspace takes its diff while \
+                it stops, and the answer names where the patch goes; one whose diff cannot be taken, that the host \
+                holds paused, or that is forced off, is kept until vm_workspace_diff takes it or vm_delete drops it. \
+                A suspended machine is refused unless discard_memory is true, which throws its saved memory away.
                 """,
             inputSchema: object(
                 [
@@ -673,7 +673,8 @@ extension VirtualMachineToolbox {
                             "guest_path": string(
                                 "Where it goes in the guest; default the account's home and the folder's name."),
                             "diff_path": string(
-                                "Where the patch goes on this Mac; default OSMates' folder of diffs."),
+                                "Where the patch goes on this Mac; default "
+                                    + "~/Library/Application Support/OSMates/Workspaces."),
                         ], required: ["host_path"],
                         description: "Copied in before copy_in; its diff comes out after copy_out."),
                 ]) { _, new in new }, required: ["argv"]),
@@ -712,7 +713,8 @@ extension VirtualMachineToolbox {
                 [
                     "vm": vm,
                     "output_path": string(
-                        "An absolute path on this Mac for the patch; default OSMates' folder of diffs."),
+                        "An absolute path on this Mac for the patch; default "
+                            + "~/Library/Application Support/OSMates/Workspaces."),
                     "wait_seconds": waitSeconds,
                 ], required: ["vm"]),
             annotations: annotations(readOnly: false), supportsTasks: true),

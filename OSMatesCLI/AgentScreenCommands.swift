@@ -30,7 +30,7 @@ struct AgentMachine: ParsableArguments {
 }
 
 struct AgentCoordinates: ParsableArguments {
-    @Option(help: "display (the default), screenshot or normalized_1000.")
+    @Option(help: "display, screenshot or normalized_1000. Default: display.")
     var coordinateSpace: String?
 
     @Option(help: "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.")
@@ -42,7 +42,7 @@ struct AgentCoordinates: ParsableArguments {
 }
 
 struct AgentImage: ParsableArguments {
-    @Option(help: "Longest side of the image in pixels; 1280 by default.")
+    @Option(help: "The longest side of the image in pixels. Default: 1280.")
     var maxLongEdge: Int?
 
     @Option(help: "jpeg or png.")
@@ -87,7 +87,7 @@ struct AgentHolding: ParsableArguments {
 
 // Displays count from 0 (ADR-0188).
 struct AgentDisplay: ParsableArguments {
-    @Option(help: "The display, from 0 by default: a Windows machine on the OSMates engine can have up to 4.")
+    @Option(help: "The display, counted from 0. Default: 0. A Windows machine on the OSMates engine can have up to 4.")
     var display: Int?
 }
 
@@ -124,16 +124,16 @@ struct AgentWait: AgentToolCommand {
 
     @OptionGroup var target: AgentMachine
 
-    @Option(help: "changed (the default) or stable.")
+    @Option(help: "changed or stable. Default: changed.")
     var until: String?
 
     @Option(help: "A frameId from an earlier result, to wait for a change since.")
     var sinceFrame: String?
 
-    @Option(help: "With --until stable: milliseconds without a new frame; 500 by default.")
+    @Option(help: "With --until stable: milliseconds without a new frame. Default: 500.")
     var quietMs: Int?
 
-    @Option(help: "Seconds to wait at most; 10 by default.")
+    @Option(help: "Seconds to wait at most. Default: 10.")
     var timeoutSeconds: Int?
 
     @Flag(help: "Take a screenshot once the wait ends.")
@@ -165,7 +165,7 @@ struct AgentReadText: AgentToolCommand {
 
     @OptionGroup var coordinates: AgentCoordinates
 
-    @Option(help: "From 0 to 1; 0.3 by default.")
+    @Option(help: "The lowest confidence to keep, from 0 to 1. Default: 0.3.")
     var minConfidence: Double?
 
     @OptionGroup var display: AgentDisplay
@@ -190,16 +190,16 @@ struct AgentElements: AgentToolCommand {
 
     @OptionGroup var target: AgentMachine
 
-    @Option(help: "focused (the default), screen or element.")
+    @Option(help: "focused, screen or element. Default: focused.")
     var scope: String?
 
     @Option(help: "With --scope element: the ref whose subtree to read.")
     var ref: String?
 
-    @Option(help: "30 by default. With --mode skeleton 3 by default, at most 99.")
+    @Option(help: "Levels to read. Default: 30, or 3 with --mode skeleton, which reads 99 at most.")
     var maxDepth: Int?
 
-    @Option(help: "Every element read counts, also unlisted ones; 500 by default.")
+    @Option(help: "Elements to read at most, also unlisted ones. Default: 500.")
     var maxElements: Int?
 
     @Flag(help: "List elements scrolled or collapsed out of view.")
@@ -207,8 +207,9 @@ struct AgentElements: AgentToolCommand {
 
     @Option(
         help: """
-            full (the default); interactive: windows, the focused element and those that take an action other than \
-            focus and scroll_into_view; skeleton: 3 levels by default, each element with its count of children.
+            full, interactive or skeleton. Default: full. interactive reads windows, the focused element and those \
+            that take an action other than focus and scroll_into_view. skeleton reads the first levels, each element \
+            with its count of children.
             """)
     var mode: String?
 
@@ -221,7 +222,7 @@ struct AgentElements: AgentToolCommand {
 
     @OptionGroup var coordinates: AgentCoordinates
 
-    @Option(help: "Seconds the guest may take; 5 by default.")
+    @Option(help: "Seconds the guest takes at most. Default: 5.")
     var timeoutSeconds: Int?
 
     @OptionGroup var output: AgentOutput
@@ -255,7 +256,7 @@ struct AgentAct: AgentToolCommand {
 
     @OptionGroup var coordinates: AgentCoordinates
 
-    @Option(help: "Seconds the guest may take; 5 by default.")
+    @Option(help: "Seconds the guest takes at most. Default: 5.")
     var timeoutSeconds: Int?
 
     @OptionGroup var output: AgentOutput
@@ -277,7 +278,7 @@ struct AgentClick: AgentToolCommand {
     @OptionGroup var target: AgentMachine
     @OptionGroup var position: AgentPoint
 
-    @Option(help: "left (the default), right, middle, back or forward.")
+    @Option(help: "left, right, middle, back or forward. Default: left.")
     var button: String?
 
     @Option(help: "Clicks in a row: 2 for a double click, 3 for a triple click.")
@@ -430,7 +431,7 @@ struct AgentType: AgentToolCommand {
     @Argument(help: "The text.")
     var text: String
 
-    @Option(help: "auto (the default), keys or paste.")
+    @Option(help: "auto, keys or paste. Default: auto.")
     var method: String?
 
     @Flag(help: "Press Return after the text.")
@@ -455,7 +456,7 @@ struct AgentClipboard: ParsableCommand {
 
         @OptionGroup var target: AgentMachine
 
-        @Option(help: "text, image or files; all it holds by default.")
+        @Option(help: "text, image or files. Default: all it holds.")
         var part: String?
 
         @OptionGroup var image: AgentImage
@@ -498,7 +499,7 @@ struct AgentResize: AgentToolCommand, CommandExitStatuses {
     @Argument(help: "The size as WxH, such as 1920x1080.")
     var size: String
 
-    @Option(help: "Windows and Linux: 1 or 2 pixels a point, 2 for 200%; the machine's by default.")
+    @Option(help: "Windows and Linux: 1 or 2 pixels a point, 2 for 200%. Default: the machine's.")
     var scale: Int?
 
     @OptionGroup var output: AgentOutput

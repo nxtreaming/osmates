@@ -18,7 +18,7 @@ struct RecordingsCommand: AsyncParsableCommand {
             machine's egress log got; --record video adds a video of the display while the agent held the machine, \
             and --record trajectory every input timed on it and a tree after each step. \
             OSMates keeps a recording 14 days, outside Time Machine, at most 10 GiB for all of them. Agents can't \
-            read recordings through OSMates; programs that run as you can.
+            read recordings through OSMates; programs that run as your user can.
 
             export writes an Agent Trajectory Interchange Format (ATIF) v1.6 folder, which other tools read. A cast \
             holds what an untrusted guest printed: play it in asciinema's web player, not in your terminal.
@@ -140,7 +140,7 @@ struct RecordingsCommand: AsyncParsableCommand {
         @Argument(help: "The recording, such as rec-0123456789ab.", transform: RecordingsCommand.recording)
         var recording: RecordingID
 
-        @Option(help: ArgumentHelp("The folder to write; ./<recording> by default.", valueName: "folder"))
+        @Option(help: ArgumentHelp("The folder to write. Default: ./<recording>.", valueName: "folder"))
         var to: String?
 
         func run() async throws {

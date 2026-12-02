@@ -32,16 +32,20 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Start a machine by name, or from a spec file; a suspended machine resumes where it was.",
             discussion: """
-                --wait agent also waits for the guest agent, and prints the guest's addresses, whether it reaches the \
-                internet and resolves names, and whether its clock was set; it waits longer for a guest that writes \
-                to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, \
-                which the Dock icon opens; its screen and input still work. A machine whose network does not start \
-                stops with why; --no-network starts it once without its network device. A macOS machine is refused \
-                while two macOS machines run, and any machine while the two OSMates Free runs at once run; it exits \
-                75, and --queue has it wait for one of them to stop. A Windows \
-                machine's cold start installs the app's Windows drivers once a set, after a snapshot, before its \
-                agent serves; --install-drivers installs them at this start whatever it got before. \
-                --basic-display starts a Windows machine once without its virtio GPU, at 1024x768.
+                A macOS machine is refused while two macOS machines run, and any machine while OSMates Free runs two. \
+                The command then exits 75, unless --queue makes it wait.
+
+                A machine whose network doesn't start stops and says why. --no-network starts it once without its \
+                network device.
+
+                A cold start of Windows installs the app's Windows drivers once per set, after a snapshot, before its \
+                agent serves.
+
+                Start, stop and suspend: https://osmates.com/docs/power
+
+                Examples:
+                $ osmates vm start dev --wait agent
+                $ osmates vm start win --no-window
                 """)
 
         enum Readiness: String, ExpressibleByArgument, CaseIterable {
@@ -53,10 +57,21 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             completion: .file(extensions: ["json"]))
         var machine: String
 
-        @Option(help: "What to wait for: none, running or agent.")
+        @Option(
+            help: ArgumentHelp(
+                "What to wait for.",
+                discussion: """
+                    agent also waits for the guest agent, then prints the guest's addresses, whether it reaches the \
+                    internet and resolves names, and whether its clock was set. It waits up to 10 minutes for a guest \
+                    that writes to its disks while it boots.
+                    """))
         var wait = Readiness.running
 
-        @Flag(name: .customLong("no-window"), help: "Start the machine with its window closed.")
+        @Flag(
+            name: .customLong("no-window"),
+            help: ArgumentHelp(
+                "Start the machine with its window closed.",
+                discussion: "The Dock icon opens the window. The screen and input still work."))
         var noWindow = false
 
         @Flag(help: "Start once without the machine's network device.")
@@ -64,14 +79,14 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
         @Flag(
             help: ArgumentHelp(
-                "Wait for one of the machines that hold the places to stop instead of being refused: two macOS "
-                    + "machines, or OSMates Free's two machines."))
+                "Wait for a place instead of being refused.",
+                discussion: "Two macOS machines run at once, and on OSMates Free two machines in all."))
         var queue = false
 
-        @Flag(help: "Start a Windows machine once without its virtio GPU, on Windows' basic display.")
+        @Flag(help: "Start a Windows machine once without its virtio GPU, on the basic display at 1024x768.")
         var basicDisplay = false
 
-        @Flag(help: "Install this app's Windows drivers at this start, after a snapshot.")
+        @Flag(help: "Install this app's Windows drivers at this start, after a snapshot, whatever it got before.")
         var installDrivers = false
 
         func validate() throws {
@@ -247,20 +262,21 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Shut a virtual machine down.",
             discussion: """
-                Returns at once. The guest agent shuts Windows and macOS down; Linux, and a guest whose agent does not \
-                answer, get a press of the power button. A guest still running 30 seconds later is turned off, and \
-                `vm events` says so; during a snapshot the 30 seconds start once it ends, up to 2 minutes later. A \
-                Windows whose agent took the shutdown, or that shows that it is installing updates, is not turned off \
-                then: it gets as long as it writes to its disk or its update progresses, up to 2 hours, and `vm info` \
-                shows how far it is. A machine paused with `vm pause` or its window resumes first; one the host holds (a full \
-                volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. One \
-                paused because its volume is nearly full resumes for its shutdown on the room it kept, and is turned \
-                off only if that room runs out. One paused while the Mac sleeps waits for the Mac to wake, then shuts \
-                down; the 30 seconds leave the sleep out. --force turns the machine off at once. An ephemeral \
-                machine with a workspace takes its diff while it stops, and this says where the patch goes; one whose \
-                agent does not answer, whose diff fails, that the host holds paused or that is forced off is kept, \
-                until `osmates workspace diff` takes the diff or `osmates vm delete` drops it. A suspended machine is \
-                refused unless --discard throws its saved memory away.
+                Returns at once. The guest agent shuts Windows and macOS down. Linux, and a guest whose agent doesn't \
+                answer, get a press of the power button.
+
+                A guest still running 30 seconds later is turned off, and `osmates vm events` says so. During a \
+                snapshot, the 30 seconds start when it ends. Windows that installs updates gets up to 2 hours while \
+                it makes progress, and `osmates vm info` shows how far it is.
+
+                A machine you paused resumes first, and one paused while the Mac sleeps shuts down when the Mac \
+                wakes. An ephemeral machine with a workspace takes its diff while it stops.
+
+                Start, stop and suspend: https://osmates.com/docs/power
+
+                Examples:
+                $ osmates vm stop dev
+                $ osmates vm stop dev --force
                 """)
 
         @Argument(help: "The machine's identifier or name.")
@@ -268,15 +284,20 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
         @Flag(
             name: .long,
-            help:
-                "Turn the machine off at once, as a power cut; while Windows installs updates this can leave it unable to start."
-        )
+            help: ArgumentHelp(
+                "Turn the machine off at once, as a power cut.",
+                discussion: """
+                    While Windows installs updates, this can leave it unable to start. An ephemeral machine forced \
+                    off keeps its workspace until `osmates workspace diff` takes the diff.
+                    """))
         var force = false
 
         @Flag(
             help: ArgumentHelp(
-                "Stop a suspended machine by discarding its saved memory; what it had not written to disk is lost. "
-                    + "A machine that is not suspended stops as without it."))
+                "Stop a suspended machine by discarding its saved memory.",
+                discussion: """
+                    What it hadn't written to disk is lost. A machine that isn't suspended stops as without it.
+                    """))
         var discard = false
 
         func run() async throws {

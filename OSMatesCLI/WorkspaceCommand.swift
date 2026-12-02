@@ -19,7 +19,7 @@ struct WorkspaceCommand: AsyncParsableCommand {
                 its submodules, and a .git of its objects, refs, index, hooks and a configuration OSMates writes, \
                 without credentials or the Mac's settings. Any other folder goes in whole. The Mac's git runs with no \
                 fsmonitor and reads only. A folder that is, holds or is inside a share a machine can write is \
-                refused, as are OSMates' own folders. The guest path is the account's home and \
+                refused, as are the folders OSMates keeps. The guest path is the account's home and \
                 the folder's name unless --to names another, which must not exist or be an empty folder. A machine \
                 has one workspace; --replace forgets the one it had, whose copy stays in the guest.
                 """)
@@ -75,7 +75,8 @@ struct WorkspaceCommand: AsyncParsableCommand {
         var machine: String
 
         @Option(
-            name: .customLong("output"), help: "Where the patch goes; default <machine>-<time>.patch here.")
+            name: .customLong("output"),
+            help: "Where the patch goes. Default: <machine>-<time>.patch in the current folder.")
         var destination: String?
 
         @OptionGroup var output: OutputOptions<WorkspaceDiffResult>

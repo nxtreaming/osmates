@@ -123,158 +123,62 @@ extension VirtualMachineCommand {
             commandName: "set",
             abstract: "Change a machine's settings, at once when it runs.",
             discussion: """
-                --clipboard says how a machine's clipboard meets the Mac's pasteboard: off, to-guest \
-                (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while \
-                its window is in front) or both. Linux shares plain text only.
+                Most settings change at once, also while the machine runs. --cpus, --memory, --processor-name, \
+                --network, --rosetta, --3d, --secure-boot, --security-key, --displays, --hdr and \
+                --nested-virtualization change only while it's shut down.
 
-                --shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the \
-                default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the \
-                Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.
+                --disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply \
+                once the disk has grown.
 
-                --share gives a machine a folder of the Mac, which Windows shows under its share drive, such as \
-                Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent \
-                has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for \
-                one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a \
-                writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares \
-                the command gives. --unshare takes one away.
+                A machine from a spec file changes only while it runs. Then only its clipboard, shortcuts, shares, \
+                forwards and --keep-awake change, and on the OSMates engine its mute, microphone and camera. A clone \
+                made with --preset agent-sandbox takes no clipboard and no share.
 
-                --forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent \
-                to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or \
-                9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or \
-                15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program \
-                that starts later on the same port loses its localhost clients to the forward until --unforward \
-                removes it. Clones and `osmates run` get none.
+                Each setting in the app: https://osmates.com/docs/settings
 
-                --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, \
-                --displays, --hdr and --nested-virtualization change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
-                engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. \
-                Machines on a shared network reach each other, this Mac and the internet; on a host-only network, \
-                each other and this Mac only. A name is one kind: one another machine uses with the other kind is \
-                refused. The machine keeps its MAC address. Machines on either lose their connection for a few \
-                seconds, and get new addresses, when osmatesd restarts.
-
-                --address gives the machine a fixed address on the shared or host-only network --network names, such \
-                as --network host-only:lab --address 10.77.0.10, at each start. The first fixed address on a \
-                network sets its subnet, the address's /24; the others must be in it. Use a private address in a /24 \
-                this Mac does not reach already, as through its Wi-Fi or a VPN. Another \
-                machine's address is refused, and so is any new address while other machines run on the network: \
-                it takes fixed addresses only as it is made. --network without --address takes the fixed address \
-                away. Clones get an address of the network's own.
-
-                --record on keeps each agent's session on the machine: the screenshots it got, a screen after each of \
-                its steps while it held the machine, the accessibility trees it read, its programs' output and the \
-                lines the machine's egress log got, for 14 days, outside Time Machine; `osmates recordings` lists, \
-                shows and exports them. --record video also \
-                keeps an HEVC video of the display while the agent holds the machine, on the Mac's hardware encoder, \
-                without sound. --record trajectory also keeps every input the agent sends, with its keys and text, \
-                timed on the video, and a tree after each step that changes the screen. It applies at once, and an \
-                agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox \
-                preset turns it on. Agents can't change it or read recordings through OSMates.
-
-                --mute and --no-mute say whether the Mac plays the machine's sound; muted, the guest still plays. \
-                Machines on the OSMates engine, Windows and Linux, and macOS machines have sound; on \
-                Apple Virtualization a Linux machine has it only as debian-13-desktop or omarchy, or a clone of \
-                one. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on \
-                every new machine and clone. On the OSMates engine both apply at once: turned on while the machine \
-                runs, macOS asks once whether OSMates may use the microphone, and the guest hears it only while it \
-                records and no agent drives the machine, and silence otherwise. On Apple Virtualization both \
-                apply from the next start, on the Mac's default output and input, and macOS asks once when a run \
-                hears the microphone; no agent drives the machine while its run hears it, and a run started while an \
-                agent's session holds the machine records silence. Machines that agents make or clone, and throwaway \
-                runs, start muted.
-
-                --camera gives a Windows or Linux machine on the OSMates engine a USB camera that shows the Mac's \
-                camera, at once; --no-camera, the default, takes it out. macOS asks once whether OSMates may use the \
-                camera, and the Mac's camera light is on while the guest streams. While an agent drives the machine, \
-                the guest sees black. --camera-device picks the Mac's camera by its name, such as "FaceTime HD \
-                Camera", or its unique ID; default follows the camera macOS prefers. Agents can't change either. \
-                Clones start with the camera off.
-
-                --keep-awake keeps the Mac from sleeping on its own while the machine starts, runs or stops, on \
-                either engine; --no-keep-awake, the default, lets it sleep. Closing a laptop's lid, the Apple menu's \
-                Sleep and a low battery still sleep the Mac; the machine pauses then and continues when the Mac \
-                wakes. The display still turns off. Clones and osmates run keep it; machines agents make or clone \
-                don't.
-
-                --start-at-login starts the machine without a window when you log in to the Mac, and resumes it when \
-                it was suspended; --no-start-at-login, the default, leaves it stopped or suspended at a login. After \
-                the Mac restarts, it starts once someone logs in; with FileVault on, macOS can't log in by itself, so \
-                after a power loss the Mac waits at its login screen until someone does. Machines start one at a time, \
-                by name; a second one that would leave the Mac less than 4 GiB of memory, a third macOS machine and \
-                one that fails to start twice don't, and OSMates notifies you. Clones don't keep it; temporary \
-                machines and machines a program owns can't have it.
-
-                --watchdog restarts the machine when its guest agent doesn't answer for 3 minutes while the machine \
-                runs and the Mac is awake: OSMates shuts it down as `osmates vm stop` does, waiting for Windows that \
-                installs updates, turns it off if it doesn't shut down in time otherwise, and starts it again; \
-                `osmates vm events` shows each restart, and why one had to wait. After 3 restarts within an hour, \
-                also across a restart of OSMates, the next time it stays stopped and OSMates notifies you. Time the \
-                machine is paused or the Mac sleeps doesn't count, nor a run whose guest agent never answered. \
-                --no-watchdog, the default, leaves the machine running. Clones don't keep it; temporary machines \
-                can't have it.
-
-                --3d draws a Linux machine's display with the Mac's GPU, with OpenGL ES 3.0, from its next start; \
-                --no-3d goes back to its engine's 2D display. A machine with it can't be suspended or keep its \
-                memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.
-
-                --secure-boot turns a Linux machine's Secure Boot on from its next start, with Apple's default keys: \
-                Microsoft's UEFI CAs in db, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The \
-                firmware then starts only a signed boot loader, and most distributions load only signed kernel \
-                modules. --no-secure-boot turns it off and keeps the keys. A Linux machine has it from its creation \
-                when its image's loader is signed under Microsoft's 2011 UEFI CA, as Debian's and Ubuntu's are; \
-                Fedora 44's starts without it. Clones keep it.
-
-                --security-key gives a Windows or Linux machine on the OSMates engine a FIDO2 security key from its \
-                next start, for passkeys and security keys in the guest. Each time a site uses it, the machine's \
-                window asks you, and Touch ID or your Mac's password confirms it; agents can't. Its passkeys stay in \
-                this machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.
-
-                --nested-virtualization lets a Windows or Linux machine run its own hypervisor from its next start, \
-                such as WSL2 and Hyper-V in Windows or KVM in Linux, on a Mac with an M3 chip or later. It's off on \
-                new machines; --no-nested-virtualization turns it off. A snapshot with memory keeps it, and a revert \
-                to one puts it back.
-
-                --displays gives a machine on the OSMates engine 1 to 4 displays from its next start. Linux draws each \
-                in a window of its own. Windows' display driver draws only the first, and with more than one, that \
-                display loses its EDID modes, 120 Hz among them.
-
-                --hdr makes a machine's display HDR from its next start, on the OSMates engine or for a Linux machine \
-                with --3d: its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped \
-                to the Mac's screen. No display driver Windows or Linux has draws HDR yet, so the guest stays SDR. \
-                --no-hdr, the default, turns it off.
-
-                --processor-name renames the processor a machine on the OSMates engine shows its guest, which Windows \
-                reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
-                the machine was made.
-
-                --disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C \
-                cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system \
-                volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery \
-                container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a \
-                revert to it or a clone of it gives back. The other options apply once the disk has grown.
-
-                A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, \
-                forwards, --keep-awake and, on the OSMates engine, mute, microphone and camera.
-
-                A clone made with --preset agent-sandbox takes no clipboard and no share.
+                Examples:
+                $ osmates vm set dev --cpus 8 --memory 16G
+                $ osmates vm set dev --share code=$HOME/src --forward 8080:80
+                $ osmates vm set dev --clipboard off
                 """)
 
         @Argument(help: "The machine's name or identifier.")
         var machine: String
 
-        @Option(help: "off, to-guest, to-mac or both.")
+        @Option(
+            help: ArgumentHelp(
+                "How the clipboard meets the Mac's: off, to-guest, to-mac or both.",
+                discussion: """
+                    to-guest gives the guest the Mac's content on Edit > Paste in the machine's window. to-mac gives \
+                    the Mac what changes in the guest while its window is in front. Linux shares plain text only.
+                    """))
         var clipboard: SharingArgument?
 
-        @Option(help: "mac or pc.")
+        @Option(
+            help: ArgumentHelp(
+                "How Command reaches a Windows or Linux guest: mac or pc.",
+                discussion: """
+                    mac, which new machines have, makes Command-C Ctrl+C, Command-Tab Alt+Tab and Command-Space the \
+                    Windows or Super key. pc makes Command the Windows or Super key. An agent's keys go as named \
+                    either way. macOS machines get the Mac's keys as they are.
+                    """))
         var shortcuts: ShortcutsArgument?
 
-        @Option(help: ArgumentHelp("A share's name and its folder on the Mac.", valueName: "name=folder"))
+        @Option(
+            help: ArgumentHelp(
+                "A share's name and its folder on the Mac.",
+                discussion: """
+                    Windows shows it on its share drive, such as Z:\\name. Linux and macOS show it in \
+                    /mnt/osmates/name and /Volumes/osmates/name once the guest agent mounts it. A share of the same \
+                    name is replaced, which is how --read-only goes on or off for one.
+                    """,
+                valueName: "name=folder"))
         var share: [ShareArgument] = []
 
         @Flag(help: "The guest only reads the shares this command gives.")
         var readOnly = false
 
-        @Flag(help: "The Mac's changes to the shares this command gives do not reach the guest's watchers.")
+        @Flag(help: "The Mac's changes to the shares this command gives don't reach the guest's file watchers.")
         var noEvents = false
 
         @Option(help: ArgumentHelp("The name of a share to take away.", valueName: "name"))
@@ -283,66 +187,171 @@ extension VirtualMachineCommand {
         @Option(
             help: ArgumentHelp(
                 "A port of the Mac's 127.0.0.1 and ::1 to forward to the guest.",
+                discussion: """
+                    Each connection goes through the guest agent to the guest's localhost, or to an address the guest \
+                    has, as in 9000:[::1]:9000. Other forms: 8080, 8080:80 and 15353:53/udp. A new forward of a \
+                    forwarded port replaces its target. Mac ports below 1024 are refused, as only root binds them. A \
+                    Mac program that starts later on the same port loses its localhost clients to the forward. Clones \
+                    and `osmates run` get no forwards.
+                    """,
                 valueName: "mac-port[:[guest-address:]guest-port][/udp]"),
             transform: PortForward.argument)
         var forward: [PortForward] = []
 
         @Option(
-            help: ArgumentHelp("A forward to remove.", valueName: "mac-port[/udp]"),
+            help: ArgumentHelp("A forward to remove, such as 8080 or 15353/udp.", valueName: "mac-port[/udp]"),
             transform: PortForward.Key.argument)
         var unforward: [PortForward.Key] = []
 
-        @Option(help: "The number of processors.")
+        @Option(
+            help: ArgumentHelp(
+                "The number of processors.",
+                discussion: "At most the Mac's processors and the engine's limit, at least the system's minimum."))
         var cpus: Int?
 
-        @Option(help: "The memory, such as 8G or 6144M.")
+        @Option(
+            help: ArgumentHelp(
+                "The memory, such as 8G or 6144M.",
+                discussion: "At most what the Mac and the engine allow, at least the system's minimum."))
         var memory: ByteCount?
 
-        @Option(help: ArgumentHelp("nat, shared:<name> or host-only:<name>.", valueName: "network"))
+        @Option(
+            help: ArgumentHelp(
+                "nat, shared:<name> or host-only:<name>.",
+                discussion: """
+                    Machines on a shared network reach each other, this Mac and the internet. On a host-only \
+                    network, they reach each other and this Mac only. A name is one kind, and a name another machine \
+                    uses with the other kind is refused. The machine keeps its MAC address. When osmatesd restarts, \
+                    machines on either kind lose their connection for a few seconds and get new addresses.
+                    """,
+                valueName: "network"))
         var network: NetworkArgument?
 
         @Option(
             help: ArgumentHelp(
-                "A fixed address on the shared or host-only network --network names.", valueName: "address"))
+                "A fixed address on the shared or host-only network --network names, at each start.",
+                discussion: """
+                    The first fixed address on a network sets its subnet, the address's /24, and the others must be \
+                    in it. Use a private /24 this Mac doesn't reach already, as through Wi-Fi or a VPN. Another \
+                    machine's address is refused, and so is any new address while other machines run on the network. \
+                    --network without --address takes the fixed address away. Clones get an address of their own.
+                    """,
+                valueName: "address"))
         var address: AddressArgument?
 
-        @Option(help: ArgumentHelp("The name of the processor the guest sees, from its next start.", valueName: "name"))
+        @Option(
+            help: ArgumentHelp(
+                "The processor name a guest on the OSMates engine sees, from its next start.",
+                discussion: """
+                    Windows shows it as the processor's name. The maker, speed and ID stay as they were when the \
+                    machine was made.
+                    """,
+                valueName: "name"))
         var processorName: String?
 
-        @Option(help: "The disk's new size, such as 96G.")
+        @Option(
+            help: ArgumentHelp(
+                "The disk's new size, such as 96G.",
+                discussion: """
+                    A disk never shrinks, and the same size asks the guest to grow into it again. The guest grows \
+                    its system volume at its next start, which `osmates vm info` shows. A macOS machine's recovery \
+                    container moves to the disk's new end first. A snapshot keeps its own size, which a revert to \
+                    it or a clone of it gives back.
+                    """))
         var disk: ByteCount?
 
         @Option(
             help: ArgumentHelp(
-                "Record agents' sessions: off, on, video or trajectory.", valueName: "off|on|video|trajectory"))
+                "Record agents' sessions: off, on, video or trajectory.",
+                discussion: """
+                    on keeps each session for 14 days, outside Time Machine: the screenshots the agent got, a screen \
+                    after each of its steps, the accessibility trees it read, its programs' output and the egress \
+                    log's lines. video adds an HEVC video of the display while the agent holds the machine, without \
+                    sound. trajectory adds every input the agent sends, timed on the video, and a tree after each \
+                    step that changes the screen. It applies at once, to a session already going from its next call. \
+                    Clones keep it, and the agent-sandbox preset turns it on. Agents can't change it or read \
+                    recordings through OSMates. `osmates recordings` lists, shows and exports them.
+                    """,
+                valueName: "off|on|video|trajectory"))
         var record: RecordingArgument?
 
-        @Flag(inversion: .prefixedNo, help: "Mute the machine on the Mac; --no-mute plays its sound.")
+        @Flag(
+            inversion: .prefixedNo,
+            help: ArgumentHelp(
+                "Mute the machine on the Mac; --no-mute plays its sound.",
+                discussion: """
+                    Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On \
+                    Apple Virtualization, a Linux machine has it only as debian-13-desktop or omarchy, or a clone of \
+                    one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. \
+                    Machines that agents make or clone, and throwaway runs, start muted.
+                    """))
         var mute: Bool?
 
-        @Flag(inversion: .prefixedNo, help: "Whether the guest hears the Mac's microphone.")
+        @Flag(
+            inversion: .prefixedNo,
+            help: ArgumentHelp(
+                "Whether the guest hears the Mac's microphone. It's off on new machines and clones.",
+                discussion: """
+                    macOS asks once for access to the microphone. On the OSMates engine it applies at once, and the \
+                    guest hears it only while it records and no agent drives the machine. On Apple Virtualization it \
+                    applies from the next start, on the Mac's default input. No agent drives the machine while its \
+                    run hears the microphone, and a run that starts during an agent's session records silence.
+                    """))
         var microphone: Bool?
 
-        @Flag(inversion: .prefixedNo, help: "A USB camera in the guest that shows the Mac's camera.")
+        @Flag(
+            inversion: .prefixedNo,
+            help: ArgumentHelp(
+                "A USB camera in a Windows or Linux guest on the OSMates engine that shows the Mac's camera, at once.",
+                discussion: """
+                    It's off on new machines and clones. macOS asks once for access to the camera, and the camera \
+                    light is on while the guest streams. While an agent drives the machine, the guest sees black. \
+                    Agents can't change it.
+                    """))
         var camera: Bool?
 
         @Option(
             help: ArgumentHelp(
-                "The Mac's camera by its name or unique ID, or default for the one macOS prefers.",
+                "The Mac's camera by its name, such as \"FaceTime HD Camera\", or unique ID, or default for the one "
+                    + "macOS prefers.",
                 valueName: "camera"))
         var cameraDevice: String?
 
         @Flag(
             inversion: .prefixedNo,
-            help: "Keep the Mac from sleeping on its own while the machine runs; its lid still sleeps the Mac.")
+            help: ArgumentHelp(
+                "Keep the Mac from sleeping on its own while the machine starts, runs or stops, on either engine.",
+                discussion: """
+                    Closing a laptop's lid, choosing Sleep and a low battery still sleep the Mac. The machine pauses \
+                    then and continues when the Mac wakes. The display still turns off. It's off on new machines. \
+                    Clones and `osmates run` keep it; machines that agents make or clone don't.
+                    """))
         var keepAwake: Bool?
 
-        @Flag(inversion: .prefixedNo, help: "Start the machine without a window when you log in to the Mac.")
+        @Flag(
+            inversion: .prefixedNo,
+            help: ArgumentHelp(
+                "Start the machine without a window when you log in to the Mac, or resume it when it was suspended.",
+                discussion: """
+                    After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can't log in by \
+                    itself, so after a power loss the Mac waits at its login screen. Machines start one at a time, by \
+                    name. OSMates notifies you of one that doesn't start: one that would leave the Mac under 4 GiB of \
+                    memory, a third macOS machine, or one that failed to start twice. Clones don't keep it. \
+                    Temporary machines and machines a program owns can't have it.
+                    """))
         var startAtLogin: Bool?
 
         @Flag(
             inversion: .prefixedNo,
-            help: "Restart the machine when its guest agent doesn't answer for 3 minutes, at most 3 times an hour.")
+            help: ArgumentHelp(
+                "Restart the machine when its guest agent doesn't answer for 3 minutes, at most 3 times an hour.",
+                discussion: """
+                    The minutes count while the machine runs and the Mac is awake, and not in a run whose guest \
+                    agent never answered. OSMates shuts the machine down as `osmates vm stop` does, then starts it \
+                    again, and `osmates vm events` shows each restart. After 3 restarts within an hour, also across a \
+                    restart of OSMates, the machine stays stopped and OSMates notifies you. Clones don't keep it. \
+                    Temporary machines can't have it.
+                    """))
         var watchdog: Bool?
 
         @Flag(inversion: .prefixedNo, help: "Run x86_64 Linux programs with Rosetta, from the machine's next start.")
@@ -350,41 +359,66 @@ extension VirtualMachineCommand {
 
         @Flag(
             name: .customLong("3d"), inversion: .prefixedNo,
-            help: "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.")
+            help: ArgumentHelp(
+                "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
+                discussion: """
+                    --no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its \
+                    memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.
+                    """))
         var graphics3D: Bool?
 
         @Flag(
             name: .customLong("secure-boot"), inversion: .prefixedNo,
-            help: """
-                A Linux machine's Secure Boot with Apple's default keys, from its next start: the firmware then starts \
-                only a signed boot loader, and most distributions load only signed kernel modules.
-                """)
+            help: ArgumentHelp(
+                "A Linux machine's Secure Boot with Apple's default keys, from its next start.",
+                discussion: """
+                    The keys are Microsoft's UEFI CAs, which sign the shims of Debian, Ubuntu, Fedora and most \
+                    distributions. The firmware then starts only a signed boot loader, and most distributions load \
+                    only signed kernel modules. --no-secure-boot turns it off and keeps the keys. Clones keep it.
+                    """))
         var secureBoot: Bool?
 
         @Flag(
             name: .customLong("security-key"), inversion: .prefixedNo,
-            help: """
-                A FIDO2 security key whose every use you confirm on the Mac, from the machine's next start; \
-                --no-security-key erases its passkeys.
-                """)
+            help: ArgumentHelp(
+                "A FIDO2 security key in a Windows or Linux guest on the OSMates engine, from its next start.",
+                discussion: """
+                    Each time a site uses it, the machine's window asks you, and Touch ID or your Mac's password \
+                    confirms it. Agents can't. Its passkeys stay in this machine on this Mac. --no-security-key takes \
+                    it away and erases them. Clones start without one.
+                    """))
         var securityKey: Bool?
 
         @Option(
             help: ArgumentHelp(
-                "The displays of a machine on the OSMates engine, 1 to 4, from its next start; Windows draws only "
-                    + "the first.",
+                "The displays of a machine on the OSMates engine, 1 to 4, from its next start.",
+                discussion: """
+                    Linux draws each in a window of its own. The Windows display driver draws only the first, and \
+                    with more than one, that display loses its EDID modes, 120 Hz among them.
+                    """,
                 valueName: "count"))
         var displays: Int?
 
         @Flag(
             inversion: .prefixedNo,
-            help: "Let the machine run its own hypervisor, such as WSL2 or KVM, from its next start; M3 and later.")
+            help: ArgumentHelp(
+                "Let a Windows or Linux machine run its own hypervisor, such as WSL2, Hyper-V or KVM, from its next "
+                    + "start.",
+                discussion: """
+                    It needs a Mac with an M3 chip or later, and it's off on new machines. A snapshot with memory \
+                    keeps it, and a revert to one puts it back.
+                    """))
         var nestedVirtualization: Bool?
 
         @Flag(
             name: .customLong("hdr"), inversion: .prefixedNo,
-            help:
-                "An HDR display from the machine's next start, on the OSMates engine or for a Linux machine with --3d.")
+            help: ArgumentHelp(
+                "An HDR display from the machine's next start, on the OSMates engine or for a Linux machine with --3d.",
+                discussion: """
+                    Its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped to the \
+                    Mac's screen. No Windows or Linux display driver draws HDR yet, so the guest stays SDR. It's off \
+                    on new machines.
+                    """))
         var hdr: Bool?
 
         @OptionGroup var output: OutputOptions<MachineInfo>

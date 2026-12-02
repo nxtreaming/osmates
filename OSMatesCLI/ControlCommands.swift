@@ -85,7 +85,7 @@ struct FrameOption: ParsableArguments {
     }
 }
 
-// Displays count from 0; a Windows machine on OSMates' engine may have up to 4 (ADR-0188).
+// Displays count from 0; a Windows machine on the OSMates engine can have up to 4 (ADR-0188).
 struct DisplayOption: ParsableArguments {
     @Option(help: "The display, from 0: a Windows machine on the OSMates engine can have up to 4.")
     var display = 0
@@ -129,7 +129,7 @@ extension VirtualMachineCommand {
                 """)
         var size: DisplaySize
 
-        @Option(help: "Windows and Linux: 1 or 2 pixels a point, 2 for 200%; by default the machine's.")
+        @Option(help: "Windows and Linux: 1 or 2 pixels a point, 2 for 200%. Default: the machine's.")
         var scale: Int?
 
         @OptionGroup var output: OutputOptions<DisplayResizeResult>
@@ -155,7 +155,7 @@ extension VirtualMachineCommand {
 
         @OptionGroup var display: DisplayOption
 
-        @Option(name: .shortAndLong, help: "The file to write; defaults to <machine name>.png.")
+        @Option(name: .shortAndLong, help: "The file to write. Default: <machine name>.png.")
         var output: String?
 
         func run() async throws {
@@ -215,7 +215,7 @@ extension VirtualMachineCommand {
         var until = Until.changed
 
         @Option(
-            help: "For changed: a frame id, as vm screenshot prints it; by default the frame when the command starts.")
+            help: "For changed: a frame id, as vm screenshot prints it. Default: the frame when the command starts.")
         var since: FrameArgument?
 
         @Option(help: "For stable: milliseconds without a new frame.")
@@ -257,18 +257,17 @@ extension VirtualMachineCommand {
             commandName: "type",
             abstract: "Type text on the machine's keyboard, or paste it through the guest's clipboard.",
             discussion: """
-                keys types on the guest's keyboard layout at the keyboard's pace, about 40 characters a second, and \
-                sends text that takes more than 30 seconds of typing in parts. A Windows or macOS guest's agent \
-                tells its layout, and macOS's is read from this Mac's copy of it; a machine set up with US or ABC \
-                whose agent cannot tell types on a US layout. A Linux guest types only when its layout is us; another \
-                is refused before any key. A character the layout types only \
-                through a dead key, such as ê on French, or one it lacks, is refused before its part is typed, as is \
-                text under a macOS input method or at the login window of a macOS machine set up with another \
-                layout; parts typed before it stay typed. Printable ASCII types as its dead key and Space where it \
-                needs one. paste puts the text on the \
-                clipboard of the user signed in at the guest's screen and presses the paste shortcut, which works \
-                with any layout and characters. auto, the default, types what fits within 30 seconds and pastes what \
-                the guest's layout cannot type.
+                auto, the default, types what fits within 30 seconds and pastes what the guest's layout can't type. \
+                keys types on the guest's layout at about 40 characters a second. paste puts the text on the guest's \
+                clipboard and presses the paste shortcut, which works with any layout and character.
+
+                keys refuses text it can't type before that part goes in. Parts typed before it stay typed.
+
+                Keyboard layouts in a machine: https://osmates.com/docs/window
+
+                Examples:
+                $ osmates vm type dev 'hello world'
+                $ osmates vm type dev --method paste 'Grüße aus Köln\\n'
                 """)
 
         enum Method: String, ExpressibleByArgument, CaseIterable {
@@ -280,7 +279,16 @@ extension VirtualMachineCommand {
         @Argument(help: "The text to type. \\n types Return.")
         var text: String
 
-        @Option(help: "auto, keys or paste.")
+        @Option(
+            help: ArgumentHelp(
+                "How the text goes in.",
+                discussion: """
+                    A Windows or macOS guest's agent tells keys its layout, and a machine set up with US or ABC whose \
+                    agent can't tell types on US. A Linux guest types only on the us layout. keys refuses a character \
+                    the layout lacks or types only through a dead key, such as ê on French. It also refuses text under \
+                    a macOS input method, and at a macOS login window set up with another layout. Printable ASCII \
+                    types as its dead key and Space where it needs one.
+                    """))
         var method = Method.auto
 
         // keys sends one request a part, so Control-C stops it after the part in flight. A part the guest's layout

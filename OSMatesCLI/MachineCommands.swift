@@ -13,55 +13,22 @@ extension VirtualMachineCommand {
         static let configuration = CommandConfiguration(
             abstract: "Create a machine from an image.",
             discussion: """
-                The first machine made from an image downloads the image, which can take a few minutes. A macOS \
-                machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names \
-                one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the \
-                first boot creates your account with it, installs the guest agent, and sets this Mac's languages, \
-                region, time zone and keyboard layouts unless --language, --region, --time-zone and --keyboard say \
-                otherwise, and the machine stops; one an agent makes types on U.S. An older IPSW runs Setup \
-                Assistant in its window instead, which asks for those. macos-xcode is macOS with this Mac's Xcode \
-                copied in, its first launch run, the iOS Simulator downloaded and an account that signs in by itself, \
-                for `xcodebuild test` through `osmates run --desktop`. It ends as a template and needs OSMates Pro \
-                and --agree-to-xcode-license; nothing in it signs in to an Apple Account. A Windows machine installs \
-                from \
-                Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before \
-                anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes \
-                and needs --password-stdin for its account. The ISO decides the editions and the display language: \
-                Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro \
-                Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, \
-                which activates nothing. Region formats, keyboards and the time zone follow this Mac unless \
-                --region, --keyboard and --time-zone say otherwise. debian-13-desktop is Debian with an Xfce desktop \
-                that signs in by itself at its screen, with no lock screen or sleep: its creation boots it once to \
-                install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. omarchy is \
-                Omarchy, Arch Linux with Hyprland, installed from Omarchy's 6 GB ISO for Arm in a minute or two after \
-                the download; it signs in by itself the same way and takes no --user-data. Both have 3D acceleration, \
-                OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine with a display. \
-                A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine starts with \
-                Secure Boot on, with Apple's default keys, when its image's boot loader is signed under Microsoft's \
-                2011 UEFI CA, as Debian's and Ubuntu's are; --no-secure-boot leaves it off. Fedora 44's is signed \
-                under the 2023 CA alone and starts without it. --secure-boot turns it on for any signed loader and is \
-                refused for an image whose loader is not signed. A Linux machine from a cloud image runs on \
-                Apple Virtualization unless --engine hypervisor puts it on the OSMates engine, which gives it the \
-                Mac's battery, back and forward mouse buttons and sound, and has no Rosetta or Secure Boot; `vm info` \
-                says which it has. \
-                ubuntu-26.04-server-iso and fedora-44-server-iso are Ubuntu Server \
-                and Fedora Server, installed from the official ISO by the distribution's own installer with no \
-                question; they take no --user-data, start without Secure Boot and refuse both flags. So are \
-                centos-stream-10-iso and opensuse-leap-16.0-iso, and fedora-44-workstation-iso, GNOME signed in by \
-                itself; Fedora Workstation and CentOS Stream take their packages from the mirrors. linux-iso puts the \
-                arm64 ISO that --iso names in the machine's DVD drive, without copying it, for you to install in its \
-                window; the machine then shows how to install the guest agent. freebsd-15.1 is FreeBSD's cloud \
-                image on the OSMates engine, set up at its first start with your SSH keys and no guest agent: reach \
-                it with ssh and its window. A Linux machine \
-                also comes from an arm64 disk image, qcow2, RAW, \
-                RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
-                without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \
-                to OSMates' own. A Linux machine from an image takes this Mac's language, region, time zone and \
-                layouts through cloud-init unless --language, --region, --time-zone and --keyboard say otherwise; \
-                user-data that sets locale, timezone or keyboard wins. Resources left out take the image's defaults (`osmates vm images`). --volume puts \
-                the machine in the library on another APFS volume attached to this Mac (`osmates vm volumes`). A \
-                creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops \
-                a creation and deletes what it made, but keeps what it downloaded.
+                With no options, makes a Debian 13 machine. `osmates vm images` lists the other systems and their \
+                defaults.
+
+                Windows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. \
+                macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS \
+                27 on, it needs --password-stdin too.
+
+                Control-C deletes the unfinished machine and keeps the download. A creation that failed or stopped \
+                with osmatesd goes on with --resume, or goes with `osmates vm delete`.
+
+                Each system's options: https://osmates.com/docs/create-machine
+
+                Examples:
+                $ osmates vm create dev
+                $ osmates vm create web --image ubuntu-26.04 --memory 8G
+                $ printf '%s\\n' "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin
                 """
         )
 
@@ -69,7 +36,9 @@ extension VirtualMachineCommand {
         var name: String
 
         @Option(
-            help: "An image of `osmates vm images`, the path of an arm64 disk image, or its https URL with --checksum.")
+            help: ArgumentHelp(
+                "An image from `osmates vm images`, the path of an arm64 disk image, or its https URL with --checksum.",
+                discussion: "A disk image is qcow2, RAW, RAW in xz or ASIF."))
         var image = GuestImage.defaultID
 
         @Option(
@@ -80,62 +49,94 @@ extension VirtualMachineCommand {
 
         @Option(
             name: .customLong("user-data"),
-            help: "Linux: a cloud-init user-data file, at most 1 MiB, applied at the first boot with OSMates' own.")
+            help: ArgumentHelp(
+                "A cloud-init user-data file of at most 1 MiB, for a Linux cloud or disk image.",
+                discussion: """
+                    It applies at the first boot, with the user-data OSMates writes. A locale, time zone or keyboard \
+                    it sets wins over the one OSMates sets.
+                    """))
         var userData: String?
 
-        @Option(help: "Number of virtual CPUs. Defaults to the image's, 4.")
+        @Option(help: "The number of virtual CPUs. Default: the image's.")
         var cpus: Int?
 
-        @Option(help: "Memory, such as 4G or 512M. Defaults to the image's: 4G, or 8G for macOS and Windows.")
+        @Option(help: "Memory, such as 4G or 512M. Default: the image's.")
         var memory: ByteCount?
 
-        @Option(help: "Size of the root disk, such as 32G. Defaults to the image's: 32G, or 64G for macOS and Windows.")
+        @Option(help: "The root disk's size, such as 32G. Default: the image's.")
         var disk: ByteCount?
 
-        @Option(help: "Give the machine a screen of this size, such as 1600x900, with a keyboard and pointer.")
+        @Option(help: "A screen of this size, such as 1600x900, with a keyboard and pointer.")
         var display: DisplaySize?
 
-        @Option(help: "With --display, 2 to draw at 200% in a window of half the points, 1 at 100%.")
+        @Option(help: "With --display: 1 to draw at 100%, or 2 at 200% in a window of half the points. Default: 1.")
         var scale: Int?
 
         @Flag(
             name: .customLong("3d"), inversion: .prefixedNo,
-            help: "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0; on for debian-13-desktop.")
+            help: ArgumentHelp(
+                "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop and "
+                    + "omarchy.",
+                discussion: "A machine with 3D can't be suspended or keep its memory in a snapshot."))
         var graphics3D: Bool?
 
         @Flag(
             name: .customLong("secure-boot"), inversion: .prefixedNo,
-            help: "Linux: Secure Boot, on by default for a boot loader signed under Microsoft's 2011 UEFI CA.")
+            help: ArgumentHelp(
+                "Linux: Secure Boot with Apple's default keys. Default: on when the image's boot loader is signed "
+                    + "under Microsoft's 2011 UEFI CA.",
+                discussion: """
+                    Debian's and Ubuntu's loaders are. Fedora 44's is signed under the 2023 CA alone. --secure-boot \
+                    turns it on for any signed loader. The *-iso images take neither flag.
+                    """))
         var secureBoot: Bool?
 
         @Option(
             help: ArgumentHelp(
-                "A Linux cloud image's engine: virtualization for Apple Virtualization, the default, or hypervisor "
-                    + "for the OSMates engine, with the Mac's battery, back and forward buttons and sound, without "
-                    + "Rosetta or Secure Boot.",
+                "A Linux cloud image's engine: virtualization for Apple Virtualization, or hypervisor for the OSMates "
+                    + "engine. Default: virtualization.",
+                discussion: """
+                    The OSMates engine adds the Mac's battery, the back and forward mouse buttons, and sound. It has \
+                    no Rosetta or Secure Boot. `osmates vm info` shows a machine's engine.
+                    """,
                 valueName: "engine"))
         var engine: EngineArgument?
 
-        @Option(help: "The guest account's name. Defaults to your user name.")
+        @Option(help: "The guest account's name. Default: your user name.")
         var user: String?
 
-        @Option(name: .customLong("ssh-key"), help: "A public key file that may log in over SSH; repeatable.")
+        @Option(name: .customLong("ssh-key"), help: "A public key file to accept for SSH logins. Repeat for more.")
         var sshKeys: [String] = []
 
-        @Option(help: "macOS: a restore image (IPSW) file to install instead of the newest one.")
+        @Option(
+            help: ArgumentHelp(
+                "macOS: a restore image (IPSW) file to install instead of the newest one.",
+                discussion: "One older than macOS 27 runs Setup Assistant in the machine's window, which asks for the "
+                    + "account."))
         var ipsw: String?
 
         @Option(
-            help: "Windows: Microsoft's ISO image of Windows 11 for Arm. linux-iso: the arm64 ISO you install from.")
+            help: ArgumentHelp(
+                "Windows: Microsoft's Windows 11 ISO for Arm. linux-iso: the arm64 ISO to install from.",
+                discussion: """
+                    OSMates checks a Windows ISO before it copies anything, and says why when it can't install from \
+                    it. linux-iso puts the ISO in the DVD drive without copying it, and you install in the machine's \
+                    window.
+                    """))
         var iso: String?
 
         @Flag(help: "macOS and Windows: read the account's password from standard input.")
         var passwordStdin = false
 
         @Option(
-            help:
-                "Windows: pro (default), home, home-single-language, pro-workstations, pro-education, education or enterprise."
-        )
+            help: ArgumentHelp(
+                "Windows: pro, home, home-single-language, pro-workstations, pro-education, education or enterprise. "
+                    + "Default: pro.",
+                discussion: """
+                    The ISO decides which editions there are. Home needs your product key from --product-key-stdin. \
+                    Pro for Workstations, Pro Education, Education and Enterprise install as Pro and upgrade at the \
+                    first sign-in with Microsoft's setup key, which activates nothing.
+                    """))
         var edition: String?
 
         @Flag(
@@ -146,56 +147,71 @@ extension VirtualMachineCommand {
         var productKeyStdin = false
 
         @Option(
-            help:
-                "macOS: languages, comma-separated, such as en-GB,fr, the first the menus'; this Mac's by default. Linux: one language, such as de; this Mac's by default. Windows: a display language the ISO holds, such as de-DE; the ISO's own by default."
-        )
+            help: ArgumentHelp(
+                "The guest's language. Default: this Mac's, or for Windows the ISO's.",
+                discussion: """
+                    macOS: languages, comma-separated, such as en-GB,fr, the first for the menus. Linux: one \
+                    language, such as de. Windows: a display language the ISO holds, such as de-DE.
+                    """))
         var language: String?
 
         @Option(
-            help:
-                "macOS and Linux: a region, such as GB, or a locale, such as en_GB. Windows: region formats, such as en-DE. This Mac's by default."
-        )
+            help: ArgumentHelp(
+                "The guest's region. Default: this Mac's.",
+                discussion: """
+                    macOS and Linux: a region, such as GB, or a locale, such as en_GB. Windows: region formats, such \
+                    as en-DE.
+                    """))
         var region: String?
 
         @Option(
-            help:
-                "Comma-separated, the first the one in use; this Mac's layouts by default. macOS: Apple's layouts, such as Dvorak or com.apple.keylayout.French. Linux: at most 4 xkeyboard-config layouts, such as fr or us(dvorak). Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr)."
-        )
+            help: ArgumentHelp(
+                "Keyboard layouts, comma-separated, the first in use. Default: this Mac's.",
+                discussion: """
+                    macOS: Apple's layouts, such as Dvorak or com.apple.keylayout.French. A macOS machine an agent \
+                    makes gets U.S. alone. Linux: at most 4 xkeyboard-config layouts, such as fr or us(dvorak). \
+                    Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).
+                    """))
         var keyboard: String?
 
         @Option(
             name: .customLong("time-zone"),
-            help:
-                "An IANA time zone, such as Europe/London, or for Windows a Windows one, such as \"W. Europe Standard Time\"; this Mac's by default."
-        )
+            help: """
+                An IANA time zone, such as Europe/London, or for Windows a Windows one, such as \
+                "W. Europe Standard Time". Default: this Mac's.
+                """)
         var timeZone: String?
 
         @Flag(help: "macOS: turn on Remote Login (SSH) for the account, for `osmates ssh`.")
         var remoteLogin = false
 
-        @Option(help: "macos-xcode: the Xcode of this Mac to copy in; /Applications/Xcode.app by default.")
+        @Option(help: "macos-xcode: the Xcode of this Mac to copy in. Default: /Applications/Xcode.app.")
         var xcode: String?
 
         @Flag(
-            help: """
-                macos-xcode: you agree to Xcode's license, the Xcode and Apple SDKs Agreement that Xcode shows, which \
-                the machine's first launch of Xcode agrees to.
-                """)
+            help: ArgumentHelp(
+                "macos-xcode: you agree to the Xcode and Apple SDKs Agreement, which the machine's first launch of "
+                    + "Xcode accepts.",
+                discussion: """
+                    macos-xcode copies in this Mac's Xcode, runs its first launch and downloads the iOS Simulator, \
+                    for `xcodebuild test` through `osmates run --desktop`. It ends as a template, needs OSMates Pro \
+                    and signs in to no Apple Account.
+                    """))
         var agreeToXcodeLicense = false
 
-        @Option(
-            help: """
-                How the clipboard meets the Mac's: off, to-guest, to-mac or both; both by default.
-                """)
+        @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both. Default: both.")
         var clipboard: SharingArgument?
 
-        @Option(help: "Its network access from its first boot: open, allowlist or blocked; open by default.")
+        @Option(help: "Network access from the first boot: open, allowlist or blocked. Default: open.")
         var egress: EgressModeArgument?
 
         @Option(help: ArgumentHelp("A destination its allowlist allows; repeat for more.", valueName: "rule"))
         var allow: [String] = []
 
-        @Option(help: "The volume whose library it goes in, by name or UUID; the startup volume's by default.")
+        @Option(
+            help: ArgumentHelp(
+                "The volume whose library the machine goes in, by name or UUID. Default: the startup volume.",
+                discussion: "Another APFS volume attached to this Mac. `osmates vm volumes` lists them."))
         var volume: String?
 
         @Flag(
@@ -387,55 +403,68 @@ extension VirtualMachineCommand {
         static let configuration = CommandConfiguration(
             abstract: "Import a Windows, Linux or macOS machine another Mac app made, from its folder or a disk file.",
             discussion: """
-                OSMates reads VMDK disks with a VMX file, .hdd folders, config.plist bundles with qcow2, RAW or ASIF \
-                disks, and folders with HardwareModel, MachineIdentifier, AuxiliaryStorage and Disk.img, and converts \
-                the disks' current state; the source is not changed. Its boot disk says which system it is: Windows \
-                11 for Arm, a Linux for Arm whose disk has \\EFI\\BOOT\\BOOTAA64.EFI, or macOS. Its other disks \
-                come along as disk 2 and on, unless --without-other-disks.
+                Converts the disks of a machine from another Mac app, and leaves the source unchanged. The boot disk \
+                tells the system: Windows 11 for Arm, Linux for Arm or macOS. --check says what comes in and what \
+                stays behind, and imports nothing.
 
-                Windows keeps the system UUID it saw: from the VMX file or config.plist, or the one --system-uuid \
-                gives, which the preparation prints. --new-identity gives it a new one, and Windows may ask to \
-                activate again. Its TPM stays behind, with Windows Hello's PIN and passkeys, and BitLocker asks for \
-                its recovery key unless the machine was prepared. Prepare it first: save the disc with \
-                --preparation-disc, attach it to the machine in its app, run Prepare for OSMates from its OSMATES \
-                drive, and do not start it there again.
+                Prepare a Windows machine first, or BitLocker asks for its recovery key. Save the disc with \
+                --preparation-disc, run Prepare for OSMates from it in the old app, and don't start the machine there \
+                again. Its TPM stays behind, with Windows Hello's PIN and passkeys.
 
-                Linux keeps its MAC address, or a new one with --new-identity; it gets no cloud-init seed, so its \
-                host keys, accounts and network settings stay. Its agent comes from the same disc: run osmates-install \
-                from it as root in the old app first, or here once it runs. --user names its account.
+                Don't run a macOS machine in its old app while it runs here.
 
-                macOS keeps its machine identifier, or a new one with --new-identity, where iCloud asks for your \
-                Apple Account again. Don't run it in its app while it runs here.
+                An interrupted import goes on with --resume and the path again, or goes with `osmates vm delete`.
 
-                For a Linux disk to set up anew with cloud-init, use `osmates vm create <name> --image <file>` \
-                instead. --check says what was found, what stays behind and the preparation, and creates nothing. An \
-                import that was interrupted goes on with --resume and the path again, or goes with `osmates vm delete`.
+                Each app and system: https://osmates.com/docs/import-machine
+
+                Examples:
+                $ osmates vm import ~/vms/win11 --check
+                $ osmates vm import ~/vms/win11 --name win11
                 """)
 
-        @Argument(help: "The machine's folder, or one of its disk files.")
+        @Argument(
+            help: ArgumentHelp(
+                "The machine's folder, or one of its disk files.",
+                discussion: """
+                    VMDK disks with a VMX file, .hdd folders, config.plist bundles with qcow2, RAW or ASIF disks, and \
+                    folders with HardwareModel, MachineIdentifier, AuxiliaryStorage and Disk.img. A Linux boot disk \
+                    has \\EFI\\BOOT\\BOOTAA64.EFI. To set a Linux disk up anew with cloud-init, use \
+                    `osmates vm create <name> --image <file>` instead.
+                    """))
         var path: String?
 
-        @Option(help: "The machine's name; by default from its settings or folder.")
+        @Option(help: "The machine's name. Default: the one in its settings, or its folder's.")
         var name: String?
 
         @Flag(
             name: .customLong("new-identity"),
-            help: "A new identity: Windows a new system UUID, Linux a new MAC address, macOS a new machine identifier.")
+            help: ArgumentHelp(
+                "A new identity: a system UUID for Windows, a MAC address for Linux, a machine identifier for macOS.",
+                discussion: """
+                    Windows then checks its activation again, and iCloud in macOS asks for your Apple Account.
+                    """))
         var newIdentity = false
 
-        @Option(name: .customLong("system-uuid"), help: "Windows: the system UUID Prepare for OSMates printed.")
+        @Option(
+            name: .customLong("system-uuid"),
+            help: ArgumentHelp(
+                "Windows: the system UUID Prepare for OSMates printed.",
+                discussion: "Without it, Windows keeps the one in the VMX file or config.plist."))
         var systemUUID: String?
 
-        @Option(help: "Linux and macOS: its account in the guest; by default the first one that signs in.")
+        @Option(help: "Linux and macOS: the guest account. Default: the first one that signs in.")
         var user: String?
 
-        @Flag(name: .customLong("without-other-disks"), help: "Leave its other disks behind.")
+        @Flag(
+            name: .customLong("without-other-disks"),
+            help: ArgumentHelp(
+                "Leave its other disks behind.", discussion: "Without it, they come in as disk 2 and on."))
         var withoutOtherDisks = false
 
-        @Option(help: "Number of virtual CPUs; by default its settings', within this Mac's.")
+        @Option(help: "The number of virtual CPUs. Default: its settings, within this Mac's limits.")
         var cpus: Int?
 
-        @Option(help: "Memory, such as 8G; by default its settings', within this Mac's.")
+        @Option(help: "Memory, such as 8G. Default: its settings, within this Mac's limits.")
         var memory: ByteCount?
 
         @Flag(help: "Read the Windows or macOS account's password from standard input, for `osmates vm sign-in`.")
@@ -444,7 +473,14 @@ extension VirtualMachineCommand {
         @Flag(help: "Read the machine and say what comes in and what stays behind, without importing it.")
         var check = false
 
-        @Option(name: .customLong("preparation-disc"), help: "Save the OSMATES preparation disc to this file.")
+        @Option(
+            name: .customLong("preparation-disc"),
+            help: ArgumentHelp(
+                "Save the OSMATES preparation disc to this file.",
+                discussion: """
+                    Attach it to the machine in its old app. Windows: run Prepare for OSMates from it. Linux: run \
+                    osmates-install from it as root, there or once the machine runs here.
+                    """))
         var preparationDisc: String?
 
         @Option(help: "Go on with the interrupted import of this name, from the path again.")
@@ -544,9 +580,9 @@ extension VirtualMachineCommand {
         static let configuration = CommandConfiguration(
             abstract: "Write a shut-down machine's disk into a RAW or qcow2 file.",
             discussion: """
-                osmatesd writes the disk from a clone, so the machine may start again at once. The file is made new; \
+                osmatesd writes the disk from a clone, so the machine can start again at once. The file is made new; \
                 --replace writes over one that exists, which osmatesd empties only once it checked it: never a file \
-                in OSMates' library. RAW skips zeros on a volume that keeps holes; qcow2 is version 3 with 64 KiB \
+                in the OSMates library. RAW skips zeros on a volume that keeps holes; qcow2 is version 3 with 64 KiB \
                 clusters, which QEMU and the apps built on it read. A cancelled or failed export leaves no file it \
                 made, and a file it was replacing empty. Bring the disk back with `osmates vm import <file>`, or for \
                 Linux `osmates vm create <name> --image <file>`.
@@ -569,10 +605,10 @@ extension VirtualMachineCommand {
             }
         }
 
-        @Option(help: "raw or qcow2; raw by default.")
+        @Option(help: "The file's format.")
         var format: Format = .raw
 
-        @Option(help: "Which disk: 1, the machine's own, by default; 2 and on, the disks its import brought.")
+        @Option(help: "Which disk: 1 for the machine's own, 2 and on for the disks its import brought.")
         var disk: Int = 1
 
         @Flag(help: "Write over the file if it exists.")
@@ -627,28 +663,34 @@ extension VirtualMachineCommand {
             abstract: "Make a new machine from another, or from one of its snapshots, without copying its disk.",
             usage: "osmates vm clone [<source>] <name> [<options>]",
             discussion: """
-                The clone gets a new name and MAC address, and a new identity unless --keep-identifier keeps a macOS \
-                source's machine identifier. A running machine is cloned as it is now and keeps running; it is held \
-                while its disk is copied, longer when `vm info` says its disk image is in many pieces. --ephemeral \
-                deletes the clone once it stops; --owner-pid stops it once that process exits, so `--ephemeral \
-                --owner-pid $$` makes a machine for the life of a shell. A clone of a template (`osmates template`) \
-                is a machine like any other, and the template stays as it is. The clone has none of the source's \
-                forwards of the Mac's ports: a port serves one machine at a time. --preset \
-                agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in \
-                on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. \
-                Its network is never open: an open source's clone reaches package registries, GitHub and AI model \
-                APIs, a limited one's keeps the source's mode and rules but those that reach this Mac or a local \
-                network, which `osmates vm egress --allow` adds back; --egress and --allow set another. Its \
-                clipboard, shares and network can't be opened later. Its Windows or macOS guest keeps its screen on \
-                and unlocked while idle. A macOS clone says when iCloud in it may ask for your Apple Account again. \
-                --keep-identifier gives a macOS clone its source's machine identifier, so that Xcode's provisioning \
-                UDID stays the same; only one machine with that identifier runs at a time. With the name alone the \
-                clone is of the template for agents, which `osmates run` without a machine uses too; the first clone \
-                that needs it makes it, a minute or two more.
+                The clone gets a new name, MAC address and identity. A running source is cloned as it is now, and \
+                keeps running.
+
+                With the name alone, the clone is of the template for agents. The first clone that needs the template \
+                makes it, a minute or two more.
+
+                --ephemeral and --owner-pid together make a machine for the life of a shell. The clone gets none of \
+                the source's port forwards.
+
+                --preset agent-sandbox makes an ephemeral clone for an agent to work in, on a copy of a folder. Start \
+                it, then run `osmates workspace push`. Its stop takes the workspace's diff.
+
+                Clones, templates and sandboxes: https://osmates.com/docs/clone
+
+                Examples:
+                $ osmates vm clone dev dev-test
+                $ osmates vm clone dev scratch --ephemeral --owner-pid $$
+                $ osmates vm clone dev sandbox --preset agent-sandbox
                 """)
 
         // With one argument it is the clone's name, and the source is the template for agents.
-        @Argument(help: "The machine to clone; the template for agents when only the name is given.")
+        @Argument(
+            help: ArgumentHelp(
+                "The machine to clone; the template for agents when only the name is given.",
+                discussion: """
+                    A running machine is held while its disk is copied, longer when `osmates vm info` says its disk \
+                    image is in many pieces. A clone of a template is a machine like any other.
+                    """))
         var source: String
 
         @Argument(help: "The clone's name: lowercase letters, digits and hyphens.")
@@ -675,19 +717,30 @@ extension VirtualMachineCommand {
 
         @Flag(
             name: .customLong("keep-identifier"),
-            help: "Keep a macOS source's machine identifier, so Xcode's provisioning UDID stays the same.")
+            help: ArgumentHelp(
+                "Keep a macOS source's machine identifier, so Xcode's provisioning UDID stays the same.",
+                discussion: "Only one machine with that identifier runs at a time."))
         var keepsIdentifier = false
 
         @Option(name: .customLong("owner-pid"), help: "Stop the clone once this process exits.")
         var owner: Int32?
 
-        @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both; the source's by default.")
+        @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both. Default: the source's.")
         var clipboard: SharingArgument?
 
-        @Option(help: "Settings the clone takes together: agent-sandbox.")
+        @Option(
+            help: ArgumentHelp(
+                "Settings the clone takes together: agent-sandbox.",
+                discussion: """
+                    agent-sandbox makes an ephemeral clone with no shares and the clipboard off, and keeps a Windows \
+                    or macOS screen on and unlocked while idle. Its network is never open. The clone of an open \
+                    source reaches package registries, GitHub and AI model APIs. The clone of a limited source keeps \
+                    its rules, minus those that reach this Mac or a local network. --egress and --allow set others. \
+                    The clipboard, shares and network can't be opened later.
+                    """))
         var preset: PresetArgument?
 
-        @Option(help: "The clone's network access: open, allowlist or blocked; the source's by default.")
+        @Option(help: "The clone's network access: open, allowlist or blocked. Default: the source's.")
         var egress: EgressModeArgument?
 
         @Option(help: ArgumentHelp("A destination the clone's allowlist allows; repeat for more.", valueName: "rule"))

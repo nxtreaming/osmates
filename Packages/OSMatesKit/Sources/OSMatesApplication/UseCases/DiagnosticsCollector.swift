@@ -107,7 +107,8 @@ public struct DiagnosticsCollector: Sendable {
             admin
                 ? .init(
                     part: .logs, isAvailable: true,
-                    detail: "OSMates' processes, Sparkle, Virtualization's errors and the kernel's lines on OSMates")
+                    detail:
+                        "OSMates' processes, Sparkle, Apple Virtualization's errors and the kernel's lines on OSMates")
                 : .init(
                     part: .logs, isAvailable: answer.answered,
                     detail: "osmatesd's own log; the running workers' own logs come with Machines",

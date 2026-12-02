@@ -12,19 +12,26 @@ struct RemoteCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "remote",
         abstract:
-            "Serve OSMates' MCP tools over HTTP on this Mac, pair it with your other Macs, and reach it from a browser.",
+            "Serve the MCP tools over HTTP on this Mac, pair it with your other Macs, and reach it from a browser.",
         discussion: """
-            While Local is on, OSMates serves MCP over Streamable HTTP at \(LocalListener.url), on this Mac's \
-            loopback only. Every request needs a token you made, as `Authorization: Bearer <token>`; a session \
-            opened with it is an agent's session like one of `osmates mcp`, held to the token's profile and to what \
-            you allow its client. While This Network is on, your other Macs pair with this one on port \
-            \(DeviceProtocol.port) of its network or your own VPN, see its machines and answer its questions, and an \
-            agent there drives its machines with `osmates mcp --mac`. While the tailnet browser is on, a browser in \
-            your Tailscale tailnet opens this Mac's tailnet name on port \(TailnetListener.port), signs in with a \
-            passkey you add, views and drives its machines, answers its questions and gets them as notifications. \
-            While Cloud Clients are on, a cloud MCP client reaches this Mac through your Tailscale Funnel on port \
-            \(CloudListener.funnelPort) of its tailnet name, after you sign in with a passkey and allow it on this Mac. \
-            All are off until you turn them on.
+            With Local on, OSMates serves MCP over Streamable HTTP at \(LocalListener.url), on this Mac's loopback \
+            only. Each request needs a token you made, as `Authorization: Bearer <token>`, and its session is held \
+            to the token's profile.
+
+            With This Network on, your other Macs pair with this one on port \(DeviceProtocol.port) and see its \
+            machines. An agent there drives them with `osmates mcp --mac`.
+
+            With the tailnet browser on, a browser in your Tailscale tailnet opens this Mac on port \
+            \(TailnetListener.port) and signs in with a passkey. With Cloud Clients on, a cloud MCP client reaches \
+            this Mac through your Tailscale Funnel on port \(CloudListener.funnelPort).
+
+            All four are off until you turn them on.
+
+            Tokens, pairing and the tailnet: https://osmates.com/docs/remote
+
+            Examples:
+            $ osmates remote set local on
+            $ osmates remote token create my-script --profile operator
             """,
         subcommands: subcommands,
         defaultSubcommand: Status.self)
@@ -65,18 +72,25 @@ struct RemoteCommand: AsyncParsableCommand {
             commandName: "set",
             abstract: "Turn MCP over HTTP on this Mac, This Network, the tailnet browser or Cloud Clients on or off.",
             discussion: """
-                `set local on` listens on \(LocalListener.host):\(LocalListener.port) and nowhere else, so machines \
-                and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with \
-                their leases. `set network on` listens on port \(DeviceProtocol.port) of every interface for your \
-                paired Macs alone, and announces this Mac as \(DeviceProtocol.serviceType); your machines are shut \
-                out before any TLS. `set network off` closes it and ends the paired Macs' sessions. `set tailnet on` \
-                asks Tailscale for this Mac's tailnet name and the certificate Tailscale issues for it, then serves \
-                HTTPS on port \(TailnetListener.port) of its tailnet addresses; the tailnet must issue HTTPS \
-                certificates. `set tailnet off` closes it and signs every browser out, and turns Cloud Clients off. \
-                `set cloud-clients on` needs the tailnet browser and Funnel in the tailnet's policy: it listens on \
-                \(CloudListener.host):\(CloudListener.port) and adds a funnel from port \(CloudListener.funnelPort) of \
-                the tailnet name to it, unless that port serves something else. `set cloud-clients off` removes that \
-                funnel and nothing else, and ends the cloud clients' sessions.
+                `set local on` listens on \(LocalListener.host):\(LocalListener.port) alone, out of reach of machines \
+                and other computers. `set network on` listens on port \(DeviceProtocol.port) of every interface for \
+                your paired Macs alone, and announces this Mac as \(DeviceProtocol.serviceType). Machines are shut out \
+                before any TLS.
+
+                `set tailnet on` serves HTTPS on port \(TailnetListener.port) of this Mac's tailnet addresses, with a \
+                certificate Tailscale issues; the tailnet must issue HTTPS certificates. `set cloud-clients on` needs \
+                the tailnet browser and Funnel in the tailnet's policy. It adds a funnel from port \
+                \(CloudListener.funnelPort) to \(CloudListener.host):\(CloudListener.port), unless that port serves \
+                something else.
+
+                off closes the part and ends its sessions. `set tailnet off` also signs every browser out and turns \
+                Cloud Clients off.
+
+                Tokens, pairing and the tailnet: https://osmates.com/docs/remote
+
+                Examples:
+                $ osmates remote set local on
+                $ osmates remote set tailnet off
                 """)
 
         @Argument(help: "What to turn on or off: local, network, tailnet or cloud-clients.")
@@ -448,7 +462,7 @@ struct RemoteCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "key", abstract: "Allow this Mac's device key again, or make a new one.",
             discussion: """
-                After an update or a build from source, the login keychain may ask before OSMates uses this Mac's \
+                After an update or a build from source, the login keychain can ask before OSMates uses this Mac's \
                 device key, and This Network stops and connections to your paired Macs fail until you answer. \
                 `key allow` shows the keychain's dialog on this Mac's screen: choose Always Allow, and the key and \
                 every pairing stay as they are. `key new` makes a new key when the old one is gone or refused: every \

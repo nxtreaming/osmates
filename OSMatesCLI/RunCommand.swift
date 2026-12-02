@@ -12,26 +12,31 @@ struct RunCommand: AsyncParsableCommand, CommandExitStatuses {
         commandName: "run",
         abstract: "Run a program in a throwaway clone of a machine.",
         discussion: """
-            Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, \
-            runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever \
-            happens; a clone the person took control of stays until they give it back, close its window or stop it. \
-            --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff \
-            after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. \
-            With --desktop, a clone at its login screen is signed in first with the source's password. The source \
-            machine does not change. The program's output streams here as it comes. A clone that boots slowly is \
-            waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer \
-            is followed as `vm exec` follows one. This command exits with the program's exit status, 1 for one \
-            outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out \
-            of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the \
-            person took control of stays, without its workspace. A macOS clone is refused while two macOS machines \
-            run, and any clone while the two machines OSMates Free runs at once run, unless --queue has it wait for \
-            one of them to stop. Without a machine the clone is of the template for agents: Debian without a \
-            desktop, 2 CPUs, 1 GiB of memory and an 8 GiB disk. The first such run makes it, a minute or two more, \
-            and `osmates template list` lists it.
+            Clones the machine, starts the clone, copies --copy-in files in and runs the program. Then it copies \
+            --copy-out files out and deletes the clone, whatever happened. The source doesn't change.
+
+            The output streams here as it comes. The command exits with the program's status, 124 when it ran out \
+            of time, 125 when the run failed, or 128 plus the signal that ended it.
+
+            Control-C stops the program and deletes the clone. A clone a person took control of stays until they \
+            give it back.
+
+            Throwaway clones and the template for agents: https://osmates.com/docs/clone
+
+            Examples:
+            $ osmates run -- uname -a
+            $ osmates run dev --copy-in ./tests:/tmp/tests -- sh /tmp/tests/run.sh
+            $ osmates run dev --workspace . -- make test
             """
     )
 
-    @Argument(help: "The machine to clone; the template for agents when left out.")
+    @Argument(
+        help: ArgumentHelp(
+            "The machine to clone; the template for agents when left out.",
+            discussion: """
+                The template for agents is Debian without a desktop, with 2 CPUs, 1 GiB of memory and an 8 GiB \
+                disk. The first run that needs it makes it, a minute or two more. `osmates template list` lists it.
+                """))
     var machine: String?
 
     @Option(help: "A snapshot of the machine to clone instead of its current state.")
@@ -45,23 +50,35 @@ struct RunCommand: AsyncParsableCommand, CommandExitStatuses {
     @Option(
         name: .customLong("copy-out"),
         help: ArgumentHelp(
-            """
-            Copy a file or folder out of the clone afterwards. It arrives quarantined, as a download is: macOS checks \
-            an app or a script from it before it first opens, and xattr -dr com.apple.quarantine <path> removes that, \
-            after chmod -R u+rwX <path> where items are read-only.
-            """, valueName: "guest:local"))
+            "Copy a file or folder out of the clone afterwards, whether the program succeeded or not.",
+            discussion: """
+                It arrives quarantined, as a download does, so macOS checks an app or a script from it before it \
+                first opens. `xattr -dr com.apple.quarantine <path>` removes that, after `chmod -R u+rwX <path>` where \
+                items are read-only.
+                """,
+            valueName: "guest:local"))
     var copiesOut: [String] = []
 
-    @Option(help: ArgumentHelp("A folder of the Mac to work on in the clone.", valueName: "local[:guest]"))
+    @Option(
+        help: ArgumentHelp(
+            "A folder of the Mac to work on in the clone.",
+            discussion: """
+                It goes in as `osmates workspace push` puts it, before --copy-in, and its diff comes out after \
+                --copy-out. A diff that fails keeps the clone, and the command names it.
+                """,
+            valueName: "local[:guest]"))
     var workspace: String?
 
-    @Option(help: ArgumentHelp("Where the workspace's patch goes.", valueName: "file"))
+    @Option(
+        help: ArgumentHelp(
+            "Where the workspace's patch goes. Default: ~/Library/Application Support/OSMates/Workspaces.",
+            valueName: "file"))
     var diff: String?
 
     @Flag(
         help: ArgumentHelp(
-            "Wait for one of the machines that hold the places to stop instead of being refused: two macOS "
-                + "machines, or OSMates Free's two machines."))
+            "Wait for a place instead of being refused.",
+            discussion: "Two macOS machines run at once, and on OSMates Free two machines in all."))
     var queue = false
 
     @OptionGroup var program: ProgramOptions

@@ -28,7 +28,7 @@ extension AuditCommand {
             transform: AuditCommand.Show.date)
         var since: Date?
 
-        @Option(help: "Up to this time, the export's own start by default.", transform: AuditCommand.Show.date)
+        @Option(help: "Up to this time. Default: when the export starts.", transform: AuditCommand.Show.date)
         var until: Date?
 
         @Option(help: "Only the records of this machine, by its name or identifier, also once it is deleted.")
@@ -39,7 +39,8 @@ extension AuditCommand {
 
         @Option(
             help: ArgumentHelp(
-                "A new file, or a folder for osmates-audit-<time>.jsonl; the current folder by default, - for standard output.",
+                "A new file, a folder for osmates-audit-<time>.jsonl, or - for standard output. Default: the current "
+                    + "folder.",
                 valueName: "file"))
         var to: String?
 
@@ -138,7 +139,7 @@ extension AuditCommand {
         @Argument(help: "The folder the exports go to; it is made when it doesn't exist.", completion: .directory)
         var folder: String?
 
-        @Option(help: "How many exports the folder keeps, 30 by default.")
+        @Option(help: "How many exports the folder keeps. Default: 30.")
         var keep: Int?
 
         @Flag(help: "Turn the daily export off.")

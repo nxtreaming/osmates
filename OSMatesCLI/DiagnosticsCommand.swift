@@ -13,14 +13,14 @@ struct DiagnosticsCommand: AsyncParsableCommand, JSONCommand {
 
     static let configuration = CommandConfiguration(
         commandName: "diagnostics",
-        abstract: "Save a zip of OSMates' logs, reports and versions to attach to an issue.",
+        abstract: "Save a zip of the logs, reports and versions of OSMates to attach to an issue.",
         discussion: """
-            Gathers the same archive as Help > Collect Diagnostics… in the app: OSMates' logs, crash, resource, panic \
-            and memory reports of OSMates' processes, versions, the machines and, for the machine you name while it \
-            runs, its guest agent's log. Names of your account, Mac, machines, folders and public addresses are \
-            replaced unless you pass --keep-personal-details; secrets always are. It never holds an image, a disk, \
-            memory, clipboard or typed text, and stays under 20 MiB. Agent activity from the audit trail goes in only \
-            with --audit.
+            Gathers the same archive as Help > Collect Diagnostics in the app: the logs of OSMates, the crash, \
+            resource, panic and memory reports of its processes, versions, the machines and, for the machine you \
+            name while it runs, its guest agent's log. Names of your account, Mac, machines, folders and public \
+            addresses are replaced unless you pass --keep-personal-details; secrets always are. It never holds an \
+            image, a disk, memory, clipboard or typed text, and stays under 20 MiB. Agent activity from the audit \
+            trail goes in only with --audit.
             """)
 
     enum Part: String, ExpressibleByArgument, CaseIterable {
@@ -67,7 +67,7 @@ struct DiagnosticsCommand: AsyncParsableCommand, JSONCommand {
 
     @Option(
         name: [.customLong("output"), .customShort("o")],
-        help: "A file or folder to write into; the current folder by default.")
+        help: "A file or folder to write into. Default: the current folder.")
     var destination: String?
 
     @Option(help: "How far back logs go, from 1h to 7d, such as 6h or 2d.")

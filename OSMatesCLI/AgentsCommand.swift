@@ -10,8 +10,8 @@ struct AgentsCommand: AsyncParsableCommand {
         abstract: "List, allow and revoke what AI agents' programs may do with machines.",
         discussion: """
             OSMates knows an agent by the program that runs `osmates mcp` or `osmates agent`, from its signature. A \
-            new one can do nothing until you allow it, in OSMates' window when it asks, or here. A profile bounds \
-            every session of it, whatever you allow.
+            new one can do nothing until you allow it, in the window OSMates shows when it asks, or here. A profile \
+            bounds every session of it, whatever you allow.
             """,
         subcommands: [List.self, Allow.self, Revoke.self, Profile.self],
         defaultSubcommand: List.self)

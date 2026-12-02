@@ -26,7 +26,7 @@ struct SnapshotCommand: AsyncParsableCommand {
         @Argument(help: "The machine's name or identifier.")
         var machine: String
 
-        @Option(help: "A name for the snapshot. Defaults to the time.")
+        @Option(help: "A name for the snapshot. Default: the time.")
         var name: String?
 
         @Flag(

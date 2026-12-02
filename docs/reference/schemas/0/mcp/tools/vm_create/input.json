@@ -137,7 +137,7 @@
       "type": "string"
     },
     "user_data": {
-      "description": "Linux, but not omarchy or an -iso image: cloud-init user-data, such as a #cloud-config document, applied at the first boot with OSMates' account and agent.",
+      "description": "Linux, but not omarchy or an -iso image: cloud-init user-data, such as a #cloud-config document, applied at the first boot with the account and agent OSMates sets up.",
       "maxLength": 1048576,
       "type": "string"
     },

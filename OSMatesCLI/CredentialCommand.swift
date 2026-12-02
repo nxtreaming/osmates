@@ -249,7 +249,7 @@ struct CredentialCommand: AsyncParsableCommand {
 
     struct Trust: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Have a running machine trust OSMates' credential authority, or remove it with --remove.",
+            abstract: "Have a running machine trust the OSMates credential authority, or remove it with --remove.",
             discussion: """
                 Windows and Linux machines trust the authority by themselves once a credential is granted. A macOS \
                 machine keeps it in a file until an administrator approves it: this asks for one at the machine's \

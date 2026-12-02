@@ -27,16 +27,21 @@ struct TrajectoryCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Run one task on several throwaway clones and write a trajectory entry for each.",
             discussion: """
-                The agent's program, after --, runs on the Mac in the current folder once a clone's guest agent \
-                answers, with OSMATES_MACHINE naming the clone, OSMATES_TASK and OSMATES_TASK_ID the task, and \
-                OSMATES_TRAJECTORY_FOLDER the clone's entry. It drives the clone with `osmates agent` or MCP, as an \
-                agent: allow its program on the source machine first, and each clone lets it do the same. Each clone \
-                records at the trajectory level. A --check script then runs in the clone as its administrator, \
-                /bin/sh on Linux and macOS and Windows PowerShell on Windows, and its exit 0 passes the task; \
-                without one, the agent's exit does. As many clones run at once as the Mac allows, as for `osmates \
-                matrix`. --to names a new or empty folder, ./trajectories-<date>-<time> by default, which gets a \
-                folder per clone and run.json. Exits 0 when every clone gave an entry and was deleted, whatever the \
-                task's outcome, 1 otherwise, and 130 after Control-C, which ends every agent and deletes every clone.
+                The agent's program runs on the Mac, in the current folder, once a clone's guest agent answers. It \
+                drives the clone with `osmates agent` or MCP. Allow it on the source machine first, and each clone \
+                allows it the same.
+
+                OSMATES_MACHINE names the clone, OSMATES_TASK and OSMATES_TASK_ID the task, and \
+                OSMATES_TRAJECTORY_FOLDER the clone's entry. Each clone records at the trajectory level.
+
+                Exits 0 when every clone gave an entry and was deleted, whatever the task's outcome, 1 otherwise, and \
+                130 after Control-C.
+
+                Entries and their format: https://osmates.com/docs/trajectories
+
+                Examples:
+                $ osmates trajectory run dev --task 'Install nginx' --count 4 -- python3 agent.py
+                $ osmates trajectory run dev --task 'Fix the build' --check check.sh -- ./agent
                 """)
 
         @Argument(help: "The machine or template to clone.")
@@ -45,7 +50,7 @@ struct TrajectoryCommand: AsyncParsableCommand {
         @Option(help: "What the agent is asked to do.")
         var task: String
 
-        @Option(name: .customLong("task-id"), help: "A name for the task in the entries; task by default.")
+        @Option(name: .customLong("task-id"), help: "A name for the task in the entries.")
         var taskID = "task"
 
         @Option(help: "How many clones run the task.")
@@ -53,16 +58,24 @@ struct TrajectoryCommand: AsyncParsableCommand {
 
         @Option(
             help: ArgumentHelp(
-                "A script that runs in each clone after the agent; its exit 0 passes the task.", valueName: "file"))
+                "A script that runs in each clone after the agent; its exit 0 passes the task.",
+                discussion: """
+                    It runs as the clone's administrator, with /bin/sh on Linux and macOS and Windows PowerShell on \
+                    Windows. Without it, the agent's exit passes or fails the task.
+                    """,
+                valueName: "file"))
         var check: String?
 
-        @Option(help: "Run at most this many clones at once.")
+        @Option(help: "Run at most this many clones at once. Default: as many as the Mac allows.")
         var parallel: Int?
 
-        @Option(help: "Seconds the agent's program may take on each clone.")
+        @Option(help: "Seconds the agent's program takes at most on each clone.")
         var timeout = Int(TrajectoryRunRequest.defaultTimeout.components.seconds)
 
-        @Option(help: ArgumentHelp("The folder for the entries.", valueName: "folder"))
+        @Option(
+            help: ArgumentHelp(
+                "A new or empty folder for the entries and run.json. Default: ./trajectories-<date>-<time>.",
+                valueName: "folder"))
         var to: String?
 
         @OptionGroup var output: OutputOptions<TrajectoryRunResult>
@@ -192,7 +205,7 @@ struct TrajectoryCommand: AsyncParsableCommand {
 
         @Option(
             help: ArgumentHelp(
-                "The folder to write; ./trajectories-export-<date>-<time> by default.", valueName: "folder"))
+                "The folder to write. Default: ./trajectories-export-<date>-<time>.", valueName: "folder"))
         var to: String?
 
         @Option(help: ArgumentHelp("Keep only entries with this outcome; repeat for more.", valueName: "outcome"))
@@ -241,7 +254,7 @@ struct TrajectoryCommand: AsyncParsableCommand {
         @Option(help: "What the agent was asked to do.")
         var task: String
 
-        @Option(name: .customLong("task-id"), help: "A name for the task in the entry; task by default.")
+        @Option(name: .customLong("task-id"), help: "A name for the task in the entry.")
         var taskID = "task"
 
         @Option(help: ArgumentHelp("How the task went.", valueName: "outcome"))

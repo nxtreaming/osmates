@@ -41,7 +41,7 @@ import Testing
         #expect(status.detail?.contains("osmates") == false)
     }
 
-    // The engine restores memory of its own, so only a Virtualization.framework machine's names the framework.
+    // The OSMates engine restores memory of its own, so only an Apple Virtualization machine's words name it.
     @Test func onlyAFrameworkMachinesWordsNameTheFramework() {
         func problem(_ engine: VirtualMachineEngineKind) -> String {
             ServiceError.suspensionNotRestored(

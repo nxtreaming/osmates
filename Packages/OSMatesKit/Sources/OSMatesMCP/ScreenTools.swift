@@ -19,7 +19,7 @@ extension VirtualMachineToolbox {
         return Self.coordinateSpace(kind, shown: try await service.displayState(of: machine.id, display: index))
     }
 
-    // Displays count from 0; a Windows machine on OSMates' engine can have up to 4 (ADR-0188).
+    // Displays count from 0; a Windows machine on the OSMates engine can have up to 4 (ADR-0188).
     static func displayIndex(_ arguments: [String: JSONValue]) throws -> Int {
         guard let value = arguments["display"] else { return 0 }
         guard let index = value.intValue, DisplaySpec.counts.contains(index + 1) else {

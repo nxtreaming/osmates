@@ -10,17 +10,22 @@ extension VirtualMachineCommand {
             commandName: "disc",
             abstract: "Insert, change or eject the disc in a machine's DVD drive, while it runs or is shut down.",
             discussion: """
-                Every machine has a DVD drive. An ISO or CDR image goes in while the machine runs, and a shut-down \
-                machine keeps it for its next start. The image is opened by its path at each start: move it, and the \
-                drive starts empty. A link or a Finder alias is refused: name the file itself. Windows shows the \
-                drive with its letter; Linux and macOS see a USB disk, which they mount by themselves or with \
-                mount -o ro. Linux and macOS machines take an image only from this Mac's own disk.
+                Every machine has a DVD drive. A disc goes in while the machine runs, and a shut-down machine keeps \
+                it for its next start. The image is opened by its path at each start, so a moved image leaves the \
+                drive empty.
 
-                A running guest that holds its disc, as Linux always does and Windows does while a program locks \
-                it, is asked to eject it and has 10 seconds; one that keeps it exits 75, and --force takes it out \
-                anyway, as a program reading it then loses it. A Linux machine without a display that started \
-                without a disc takes one only while shut down. A suspended machine keeps the disc its saved memory \
-                holds: start it, or discard the memory with vm stop --discard, to change it.
+                Windows shows the drive with its letter. Linux and macOS see a USB disk, and take an image only from \
+                this Mac's own disk.
+
+                A guest that holds its disc is asked to eject it and has 10 seconds. One that keeps it exits 75, \
+                unless --force. A suspended machine keeps its disc until it starts, or until \
+                `osmates vm stop --discard`.
+
+                Discs in a machine's window: https://osmates.com/docs/window
+
+                Examples:
+                $ osmates vm disc insert win ~/Downloads/drivers.iso
+                $ osmates vm disc eject win
                 """,
             subcommands: [Insert.self, Eject.self])
 
@@ -31,13 +36,26 @@ extension VirtualMachineCommand {
             @Argument(help: "The machine's name or identifier.")
             var machine: String
 
-            @Argument(help: "An ISO or CDR image.", completion: .file(extensions: ["iso", "cdr"]))
+            @Argument(
+                help: ArgumentHelp(
+                    "An ISO or CDR image.",
+                    discussion: """
+                        Name the file itself: a link or a Finder alias is refused. A Linux machine without a display \
+                        that started without a disc takes one only while shut down.
+                        """),
+                completion: .file(extensions: ["iso", "cdr"]))
             var image: String
 
             @Option(help: "The drive, from 1.")
             var drive = 1
 
-            @Flag(help: "Take out a disc the guest holds.")
+            @Flag(
+                help: ArgumentHelp(
+                    "Take out a disc the guest holds.",
+                    discussion: """
+                        Linux always holds its disc, and Windows does while a program locks it. A program reading the \
+                        disc then loses it.
+                        """))
             var force = false
 
             func run() async throws {
@@ -54,7 +72,13 @@ extension VirtualMachineCommand {
             @Option(help: "The drive, from 1.")
             var drive = 1
 
-            @Flag(help: "Take out a disc the guest holds.")
+            @Flag(
+                help: ArgumentHelp(
+                    "Take out a disc the guest holds.",
+                    discussion: """
+                        Linux always holds its disc, and Windows does while a program locks it. A program reading the \
+                        disc then loses it.
+                        """))
             var force = false
 
             func run() async throws {

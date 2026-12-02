@@ -109,7 +109,7 @@
       "description": "Copied in before copy_in; its diff comes out after copy_out.",
       "properties": {
         "diff_path": {
-          "description": "Where the patch goes on this Mac; default OSMates' folder of diffs.",
+          "description": "Where the patch goes on this Mac; default ~/Library/Application Support/OSMates/Workspaces.",
           "type": "string"
         },
         "guest_path": {

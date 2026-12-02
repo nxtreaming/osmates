@@ -15,38 +15,49 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
         commandName: "code",
         abstract: "Open a coding agent in a Linux machine of its own, on a copy of a folder.",
         discussion: """
-            The first open of a folder makes a machine for it from the template for agents, named after the folder: \
-            Debian with 4 CPUs, 4 GiB of memory and a 32 GiB disk, no shared folder, the clipboard off, and the \
-            agent sandbox's network allowlist: package registries, GitHub and AI model APIs, not this Mac or your \
-            local network. The folder goes in as the machine's workspace, a copy in the account's home and never a \
-            share, so the machine sees no other file of this Mac. Each open starts the machine when it is stopped, \
-            installs the harness with npm when it is missing, takes a snapshot, and opens the harness in the \
-            workspace through `osmates ssh`; arguments after -- go to the harness. With a credential whose variable \
-            is ANTHROPIC_API_KEY or OPENAI_API_KEY and that goes to the vendor's API, each open grants it to the \
-            machine for 24 hours, allowing the API's host; a grant you made for another time stays as it is. The \
-            harness gets a placeholder, and the key stays in your Keychain. \
-            Without one, the harness keeps your API key or sign-in inside the machine, and the command says how to \
-            add one. Once the harness ends, `osmates workspace diff <machine>` takes its changes back \
-            as a git patch, with a report of what in it can run on this Mac. The machine keeps running; `osmates vm \
-            stop` stops it. --undo returns the machine to its latest open's snapshot: what the session changed, in \
-            the workspace and outside it, is gone. --vm names another library machine, or a new one's name; one \
-            that holds another folder's workspace is refused. With --json nothing opens: the command prints the \
-            session, whose `terminal` is what `osmates ssh <machine> --` takes. This command exits with ssh's \
-            status.
+            The first open of a folder makes a Debian machine named after it, with 4 CPUs, 4 GiB of memory and a \
+            32 GiB disk. The folder goes in as a copy, never a share. The network reaches package \
+            registries, GitHub and AI model APIs, not this Mac or your local network.
+
+            Each open starts the machine, installs the harness if missing, takes a snapshot and opens the \
+            harness through `osmates ssh`. A credential whose variable is ANTHROPIC_API_KEY or OPENAI_API_KEY is \
+            granted for 24 hours, and the harness sees only its placeholder.
+
+            When the harness ends, `osmates workspace diff <machine>` takes its changes back as a git patch. The \
+            machine keeps running. With --json, nothing opens and the command prints the session. It exits with \
+            ssh's status.
+
+            Credentials, diffs and undo: https://osmates.com/docs/code
+
+            Examples:
+            $ osmates code .
+            $ osmates code ~/src/app --agent codex
+            $ osmates code . --undo
             """)
 
     @Argument(help: "The folder the agent works on.", completion: .directory)
     var folder: String?
 
-    @Option(help: "The harness: claude (Claude Code) or codex (Codex CLI); the last session's, else claude.")
+    @Option(
+        help: ArgumentHelp(
+            "The harness: claude (Claude Code) or codex (Codex CLI). Default: the last session's, else claude.",
+            discussion: """
+                Without a credential, the harness keeps your API key or sign-in inside the machine, and the command \
+                says how to add one.
+                """))
     var agent: AgentArgument?
 
     @Option(
         name: .customLong("vm"),
-        help: ArgumentHelp("The machine to use or make; by default the one holding the folder.", valueName: "machine"))
+        help: ArgumentHelp(
+            "The machine to use or make. Default: the one holding the folder.",
+            discussion: "One that holds another folder's workspace is refused.", valueName: "machine"))
     var machine: String?
 
-    @Flag(help: "Return the machine to before its latest session instead of opening one.")
+    @Flag(
+        help: ArgumentHelp(
+            "Return the machine to before its latest session instead of opening one.",
+            discussion: "What the session changed, in the workspace and outside it, is gone."))
     var undo = false
 
     @OptionGroup var output: JSONOutput<CodeSession, RevertResult>

@@ -33,16 +33,20 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
 
-        @Option(help: "focused, the default: the window with the focus and its menus and popups; screen: every window.")
+        @Option(
+            help: """
+                focused for the window with the focus and its menus and popups, or screen for every window. Default: \
+                focused.
+                """)
         var scope: Scope?
 
         @Option(help: "Read the subtree of this ref instead.")
         var ref: String?
 
-        @Option(help: "Levels to read, 1 to 100; 30 by default. With --mode skeleton 1 to 99, 3 by default.")
+        @Option(help: "Levels to read, 1 to 100. Default: 30, or 3 with --mode skeleton, which reads 99 at most.")
         var depth: Int?
 
-        @Option(help: "Elements to read at most, also those not listed, 1 to 2000; 500 by default.")
+        @Option(help: "Elements to read at most, also those not listed, 1 to 2000. Default: 500.")
         var elements: Int?
 
         @Flag(help: "Also list elements scrolled or collapsed out of view.")
@@ -50,9 +54,9 @@ extension VirtualMachineCommand {
 
         @Option(
             help: """
-                full, the default: every element; interactive: windows, the focused element and those that take an \
-                action other than focus and scroll-into-view; skeleton: the first levels, each element with its count \
-                of children.
+                full, interactive or skeleton. Default: full. interactive reads windows, the focused element and those \
+                that take an action other than focus and scroll-into-view. skeleton reads the first levels, each \
+                element with its count of children.
                 """)
         var mode: Mode?
 

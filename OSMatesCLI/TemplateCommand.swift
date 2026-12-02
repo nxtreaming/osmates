@@ -178,7 +178,7 @@ struct TemplateCommand: AsyncParsableCommand {
                 sent again, so a push that stopped goes on when run again. The guest's accounts, keys and files go \
                 with it; its password, shares, credentials, forwarded ports and snapshots don't. The login is \
                 Docker's: run `docker login <registry>` first, or give --username and the password or token on \
-                standard input. A registry on this Mac may answer plain HTTP; every other one needs HTTPS. Pushing \
+                standard input. A registry on this Mac can answer plain HTTP; every other one needs HTTPS. Pushing \
                 a template needs OSMates Pro.
                 """)
 
@@ -191,7 +191,7 @@ struct TemplateCommand: AsyncParsableCommand {
         @Option(help: "The registry's user name; the password or token comes from standard input.")
         var username: String?
 
-        @Option(help: "Who the image says published it, as `template list --remote` shows; none by default.")
+        @Option(help: "Who the image says published it, as `template list --remote` shows. Default: none.")
         var publisher: String?
 
         @OptionGroup var output: OutputOptions<ImagePushResult>
@@ -240,7 +240,7 @@ struct TemplateCommand: AsyncParsableCommand {
         @Argument(help: "The image: registry/repository:tag or registry/repository@sha256:<digest>.")
         var reference: String
 
-        @Argument(help: "The template's name; the repository's last part by default.")
+        @Argument(help: "The template's name. Default: the last part of the repository.")
         var name: String?
 
         @Option(help: "The registry's user name; the password or token comes from standard input.")

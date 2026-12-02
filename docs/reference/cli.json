@@ -73,8 +73,9 @@
                 "valueName": "name"
               },
               {
-                "abstract": "An image of `osmates vm images`, the path of an arm64 disk image, or its https URL with --checksum.",
+                "abstract": "An image from `osmates vm images`, the path of an arm64 disk image, or its https URL with --checksum.",
                 "defaultValue": "debian-13",
+                "discussion": "A disk image is qcow2, RAW, RAW in xz or ASIF.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -112,7 +113,8 @@
                 "valueName": "checksum"
               },
               {
-                "abstract": "Linux: a cloud-init user-data file, at most 1 MiB, applied at the first boot with OSMates' own.",
+                "abstract": "A cloud-init user-data file of at most 1 MiB, for a Linux cloud or disk image.",
+                "discussion": "It applies at the first boot, with the user-data OSMates writes. A locale, time zone or keyboard it sets wins over the one OSMates sets.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -131,7 +133,7 @@
                 "valueName": "user-data"
               },
               {
-                "abstract": "Number of virtual CPUs. Defaults to the image's, 4.",
+                "abstract": "The number of virtual CPUs. Default: the image's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -150,7 +152,7 @@
                 "valueName": "cpus"
               },
               {
-                "abstract": "Memory, such as 4G or 512M. Defaults to the image's: 4G, or 8G for macOS and Windows.",
+                "abstract": "Memory, such as 4G or 512M. Default: the image's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -169,7 +171,7 @@
                 "valueName": "memory"
               },
               {
-                "abstract": "Size of the root disk, such as 32G. Defaults to the image's: 32G, or 64G for macOS and Windows.",
+                "abstract": "The root disk's size, such as 32G. Default: the image's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -188,7 +190,7 @@
                 "valueName": "disk"
               },
               {
-                "abstract": "Give the machine a screen of this size, such as 1600x900, with a keyboard and pointer.",
+                "abstract": "A screen of this size, such as 1600x900, with a keyboard and pointer.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -207,7 +209,7 @@
                 "valueName": "display"
               },
               {
-                "abstract": "With --display, 2 to draw at 200% in a window of half the points, 1 at 100%.",
+                "abstract": "With --display: 1 to draw at 100%, or 2 at 200% in a window of half the points. Default: 1.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -226,7 +228,8 @@
                 "valueName": "scale"
               },
               {
-                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0; on for debian-13-desktop.",
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop and omarchy.",
+                "discussion": "A machine with 3D can't be suspended or keep its memory in a snapshot.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -245,7 +248,8 @@
                 "valueName": "3d"
               },
               {
-                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0; on for debian-13-desktop.",
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop and omarchy.",
+                "discussion": "A machine with 3D can't be suspended or keep its memory in a snapshot.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -264,7 +268,8 @@
                 "valueName": "no-3d"
               },
               {
-                "abstract": "Linux: Secure Boot, on by default for a boot loader signed under Microsoft's 2011 UEFI CA.",
+                "abstract": "Linux: Secure Boot with Apple's default keys. Default: on when the image's boot loader is signed under Microsoft's 2011 UEFI CA.",
+                "discussion": "Debian's and Ubuntu's loaders are. Fedora 44's is signed under the 2023 CA alone. --secure-boot turns it on for any signed loader. The *-iso images take neither flag.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -283,7 +288,8 @@
                 "valueName": "secure-boot"
               },
               {
-                "abstract": "Linux: Secure Boot, on by default for a boot loader signed under Microsoft's 2011 UEFI CA.",
+                "abstract": "Linux: Secure Boot with Apple's default keys. Default: on when the image's boot loader is signed under Microsoft's 2011 UEFI CA.",
+                "discussion": "Debian's and Ubuntu's loaders are. Fedora 44's is signed under the 2023 CA alone. --secure-boot turns it on for any signed loader. The *-iso images take neither flag.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -302,11 +308,12 @@
                 "valueName": "no-secure-boot"
               },
               {
-                "abstract": "A Linux cloud image's engine: virtualization for Apple Virtualization, the default, or hypervisor for the OSMates engine, with the Mac's battery, back and forward buttons and sound, without Rosetta or Secure Boot.",
+                "abstract": "A Linux cloud image's engine: virtualization for Apple Virtualization, or hypervisor for the OSMates engine. Default: virtualization.",
                 "allValues": [
                   "virtualization",
                   "hypervisor"
                 ],
+                "discussion": "The OSMates engine adds the Mac's battery, the back and forward mouse buttons, and sound. It has no Rosetta or Secure Boot. `osmates vm info` shows a machine's engine.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -325,7 +332,7 @@
                 "valueName": "engine"
               },
               {
-                "abstract": "The guest account's name. Defaults to your user name.",
+                "abstract": "The guest account's name. Default: your user name.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -344,7 +351,7 @@
                 "valueName": "user"
               },
               {
-                "abstract": "A public key file that may log in over SSH; repeatable.",
+                "abstract": "A public key file to accept for SSH logins. Repeat for more.",
                 "isOptional": true,
                 "isRepeating": true,
                 "kind": "option",
@@ -364,6 +371,7 @@
               },
               {
                 "abstract": "macOS: a restore image (IPSW) file to install instead of the newest one.",
+                "discussion": "One older than macOS 27 runs Setup Assistant in the machine's window, which asks for the account.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -382,7 +390,8 @@
                 "valueName": "ipsw"
               },
               {
-                "abstract": "Windows: Microsoft's ISO image of Windows 11 for Arm. linux-iso: the arm64 ISO you install from.",
+                "abstract": "Windows: Microsoft's Windows 11 ISO for Arm. linux-iso: the arm64 ISO to install from.",
+                "discussion": "OSMates checks a Windows ISO before it copies anything, and says why when it can't install from it. linux-iso puts the ISO in the DVD drive without copying it, and you install in the machine's window.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -420,7 +429,8 @@
                 "valueName": "password-stdin"
               },
               {
-                "abstract": "Windows: pro (default), home, home-single-language, pro-workstations, pro-education, education or enterprise.",
+                "abstract": "Windows: pro, home, home-single-language, pro-workstations, pro-education, education or enterprise. Default: pro.",
+                "discussion": "The ISO decides which editions there are. Home needs your product key from --product-key-stdin. Pro for Workstations, Pro Education, Education and Enterprise install as Pro and upgrade at the first sign-in with Microsoft's setup key, which activates nothing.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -458,7 +468,8 @@
                 "valueName": "product-key-stdin"
               },
               {
-                "abstract": "macOS: languages, comma-separated, such as en-GB,fr, the first the menus'; this Mac's by default. Linux: one language, such as de; this Mac's by default. Windows: a display language the ISO holds, such as de-DE; the ISO's own by default.",
+                "abstract": "The guest's language. Default: this Mac's, or for Windows the ISO's.",
+                "discussion": "macOS: languages, comma-separated, such as en-GB,fr, the first for the menus. Linux: one language, such as de. Windows: a display language the ISO holds, such as de-DE.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -477,7 +488,8 @@
                 "valueName": "language"
               },
               {
-                "abstract": "macOS and Linux: a region, such as GB, or a locale, such as en_GB. Windows: region formats, such as en-DE. This Mac's by default.",
+                "abstract": "The guest's region. Default: this Mac's.",
+                "discussion": "macOS and Linux: a region, such as GB, or a locale, such as en_GB. Windows: region formats, such as en-DE.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -496,7 +508,8 @@
                 "valueName": "region"
               },
               {
-                "abstract": "Comma-separated, the first the one in use; this Mac's layouts by default. macOS: Apple's layouts, such as Dvorak or com.apple.keylayout.French. Linux: at most 4 xkeyboard-config layouts, such as fr or us(dvorak). Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).",
+                "abstract": "Keyboard layouts, comma-separated, the first in use. Default: this Mac's.",
+                "discussion": "macOS: Apple's layouts, such as Dvorak or com.apple.keylayout.French. A macOS machine an agent makes gets U.S. alone. Linux: at most 4 xkeyboard-config layouts, such as fr or us(dvorak). Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -515,7 +528,7 @@
                 "valueName": "keyboard"
               },
               {
-                "abstract": "An IANA time zone, such as Europe/London, or for Windows a Windows one, such as \"W. Europe Standard Time\"; this Mac's by default.",
+                "abstract": "An IANA time zone, such as Europe/London, or for Windows a Windows one, such as \"W. Europe Standard Time\". Default: this Mac's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -553,7 +566,7 @@
                 "valueName": "remote-login"
               },
               {
-                "abstract": "macos-xcode: the Xcode of this Mac to copy in; /Applications/Xcode.app by default.",
+                "abstract": "macos-xcode: the Xcode of this Mac to copy in. Default: /Applications/Xcode.app.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -572,7 +585,8 @@
                 "valueName": "xcode"
               },
               {
-                "abstract": "macos-xcode: you agree to Xcode's license, the Xcode and Apple SDKs Agreement that Xcode shows, which the machine's first launch of Xcode agrees to.",
+                "abstract": "macos-xcode: you agree to the Xcode and Apple SDKs Agreement, which the machine's first launch of Xcode accepts.",
+                "discussion": "macos-xcode copies in this Mac's Xcode, runs its first launch and downloads the iOS Simulator, for `xcodebuild test` through `osmates run --desktop`. It ends as a template, needs OSMates Pro and signs in to no Apple Account.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -591,7 +605,7 @@
                 "valueName": "agree-to-xcode-license"
               },
               {
-                "abstract": "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both by default.",
+                "abstract": "How the clipboard meets the Mac's: off, to-guest, to-mac or both. Default: both.",
                 "allValues": [
                   "off",
                   "to-guest",
@@ -616,7 +630,7 @@
                 "valueName": "clipboard"
               },
               {
-                "abstract": "Its network access from its first boot: open, allowlist or blocked; open by default.",
+                "abstract": "Network access from the first boot: open, allowlist or blocked. Default: open.",
                 "allValues": [
                   "open",
                   "allowlist",
@@ -659,7 +673,8 @@
                 "valueName": "rule"
               },
               {
-                "abstract": "The volume whose library it goes in, by name or UUID; the startup volume's by default.",
+                "abstract": "The volume whose library the machine goes in, by name or UUID. Default: the startup volume.",
+                "discussion": "Another APFS volume attached to this Mac. `osmates vm volumes` lists them.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -717,7 +732,7 @@
               }
             ],
             "commandName": "create",
-            "discussion": "The first machine made from an image downloads the image, which can take a few minutes. A macOS machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the first boot creates your account with it, installs the guest agent, and sets this Mac's languages, region, time zone and keyboard layouts unless --language, --region, --time-zone and --keyboard say otherwise, and the machine stops; one an agent makes types on U.S. An older IPSW runs Setup Assistant in its window instead, which asks for those. macos-xcode is macOS with this Mac's Xcode copied in, its first launch run, the iOS Simulator downloaded and an account that signs in by itself, for `xcodebuild test` through `osmates run --desktop`. It ends as a template and needs OSMates Pro and --agree-to-xcode-license; nothing in it signs in to an Apple Account. A Windows machine installs from Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes and needs --password-stdin for its account. The ISO decides the editions and the display language: Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, which activates nothing. Region formats, keyboards and the time zone follow this Mac unless --region, --keyboard and --time-zone say otherwise. debian-13-desktop is Debian with an Xfce desktop that signs in by itself at its screen, with no lock screen or sleep: its creation boots it once to install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. omarchy is Omarchy, Arch Linux with Hyprland, installed from Omarchy's 6 GB ISO for Arm in a minute or two after the download; it signs in by itself the same way and takes no --user-data. Both have 3D acceleration, OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine with a display. A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine starts with Secure Boot on, with Apple's default keys, when its image's boot loader is signed under Microsoft's 2011 UEFI CA, as Debian's and Ubuntu's are; --no-secure-boot leaves it off. Fedora 44's is signed under the 2023 CA alone and starts without it. --secure-boot turns it on for any signed loader and is refused for an image whose loader is not signed. A Linux machine from a cloud image runs on Apple Virtualization unless --engine hypervisor puts it on the OSMates engine, which gives it the Mac's battery, back and forward mouse buttons and sound, and has no Rosetta or Secure Boot; `vm info` says which it has. ubuntu-26.04-server-iso and fedora-44-server-iso are Ubuntu Server and Fedora Server, installed from the official ISO by the distribution's own installer with no question; they take no --user-data, start without Secure Boot and refuse both flags. So are centos-stream-10-iso and opensuse-leap-16.0-iso, and fedora-44-workstation-iso, GNOME signed in by itself; Fedora Workstation and CentOS Stream take their packages from the mirrors. linux-iso puts the arm64 ISO that --iso names in the machine's DVD drive, without copying it, for you to install in its window; the machine then shows how to install the guest agent. freebsd-15.1 is FreeBSD's cloud image on the OSMates engine, set up at its first start with your SSH keys and no guest agent: reach it with ssh and its window. A Linux machine also comes from an arm64 disk image, qcow2, RAW, RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data to OSMates' own. A Linux machine from an image takes this Mac's language, region, time zone and layouts through cloud-init unless --language, --region, --time-zone and --keyboard say otherwise; user-data that sets locale, timezone or keyboard wins. Resources left out take the image's defaults (`osmates vm images`). --volume puts the machine in the library on another APFS volume attached to this Mac (`osmates vm volumes`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation and deletes what it made, but keeps what it downloaded.",
+            "discussion": "With no options, makes a Debian 13 machine. `osmates vm images` lists the other systems and their defaults.\n\nWindows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS 27 on, it needs --password-stdin too.\n\nControl-C deletes the unfinished machine and keeps the download. A creation that failed or stopped with osmatesd goes on with --resume, or goes with `osmates vm delete`.\n\nEach system's options: https://osmates.com/docs/create-machine\n\nExamples:\n$ osmates vm create dev\n$ osmates vm create web --image ubuntu-26.04 --memory 8G\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -729,6 +744,7 @@
             "arguments": [
               {
                 "abstract": "The machine's folder, or one of its disk files.",
+                "discussion": "VMDK disks with a VMX file, .hdd folders, config.plist bundles with qcow2, RAW or ASIF disks, and folders with HardwareModel, MachineIdentifier, AuxiliaryStorage and Disk.img. A Linux boot disk has \\EFI\\BOOT\\BOOTAA64.EFI. To set a Linux disk up anew with cloud-init, use `osmates vm create <name> --image <file>` instead.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "positional",
@@ -737,7 +753,7 @@
                 "valueName": "path"
               },
               {
-                "abstract": "The machine's name; by default from its settings or folder.",
+                "abstract": "The machine's name. Default: the one in its settings, or its folder's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -756,7 +772,8 @@
                 "valueName": "name"
               },
               {
-                "abstract": "A new identity: Windows a new system UUID, Linux a new MAC address, macOS a new machine identifier.",
+                "abstract": "A new identity: a system UUID for Windows, a MAC address for Linux, a machine identifier for macOS.",
+                "discussion": "Windows then checks its activation again, and iCloud in macOS asks for your Apple Account.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -776,6 +793,7 @@
               },
               {
                 "abstract": "Windows: the system UUID Prepare for OSMates printed.",
+                "discussion": "Without it, Windows keeps the one in the VMX file or config.plist.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -794,7 +812,7 @@
                 "valueName": "system-uuid"
               },
               {
-                "abstract": "Linux and macOS: its account in the guest; by default the first one that signs in.",
+                "abstract": "Linux and macOS: the guest account. Default: the first one that signs in.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -814,6 +832,7 @@
               },
               {
                 "abstract": "Leave its other disks behind.",
+                "discussion": "Without it, they come in as disk 2 and on.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -832,7 +851,7 @@
                 "valueName": "without-other-disks"
               },
               {
-                "abstract": "Number of virtual CPUs; by default its settings', within this Mac's.",
+                "abstract": "The number of virtual CPUs. Default: its settings, within this Mac's limits.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -851,7 +870,7 @@
                 "valueName": "cpus"
               },
               {
-                "abstract": "Memory, such as 8G; by default its settings', within this Mac's.",
+                "abstract": "Memory, such as 8G. Default: its settings, within this Mac's limits.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -909,6 +928,7 @@
               },
               {
                 "abstract": "Save the OSMATES preparation disc to this file.",
+                "discussion": "Attach it to the machine in its old app. Windows: run Prepare for OSMates from it. Linux: run osmates-install from it as root, there or once the machine runs here.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -966,7 +986,7 @@
               }
             ],
             "commandName": "import",
-            "discussion": "OSMates reads VMDK disks with a VMX file, .hdd folders, config.plist bundles with qcow2, RAW or ASIF disks, and folders with HardwareModel, MachineIdentifier, AuxiliaryStorage and Disk.img, and converts the disks' current state; the source is not changed. Its boot disk says which system it is: Windows 11 for Arm, a Linux for Arm whose disk has \\EFI\\BOOT\\BOOTAA64.EFI, or macOS. Its other disks come along as disk 2 and on, unless --without-other-disks.\n\nWindows keeps the system UUID it saw: from the VMX file or config.plist, or the one --system-uuid gives, which the preparation prints. --new-identity gives it a new one, and Windows may ask to activate again. Its TPM stays behind, with Windows Hello's PIN and passkeys, and BitLocker asks for its recovery key unless the machine was prepared. Prepare it first: save the disc with --preparation-disc, attach it to the machine in its app, run Prepare for OSMates from its OSMATES drive, and do not start it there again.\n\nLinux keeps its MAC address, or a new one with --new-identity; it gets no cloud-init seed, so its host keys, accounts and network settings stay. Its agent comes from the same disc: run osmates-install from it as root in the old app first, or here once it runs. --user names its account.\n\nmacOS keeps its machine identifier, or a new one with --new-identity, where iCloud asks for your Apple Account again. Don't run it in its app while it runs here.\n\nFor a Linux disk to set up anew with cloud-init, use `osmates vm create <name> --image <file>` instead. --check says what was found, what stays behind and the preparation, and creates nothing. An import that was interrupted goes on with --resume and the path again, or goes with `osmates vm delete`.",
+            "discussion": "Converts the disks of a machine from another Mac app, and leaves the source unchanged. The boot disk tells the system: Windows 11 for Arm, Linux for Arm or macOS. --check says what comes in and what stays behind, and imports nothing.\n\nPrepare a Windows machine first, or BitLocker asks for its recovery key. Save the disc with --preparation-disc, run Prepare for OSMates from it in the old app, and don't start the machine there again. Its TPM stays behind, with Windows Hello's PIN and passkeys.\n\nDon't run a macOS machine in its old app while it runs here.\n\nAn interrupted import goes on with --resume and the path again, or goes with `osmates vm delete`.\n\nEach app and system: https://osmates.com/docs/import-machine\n\nExamples:\n$ osmates vm import ~/vms/win11 --check\n$ osmates vm import ~/vms/win11 --name win11",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -995,7 +1015,7 @@
                 "valueName": "file"
               },
               {
-                "abstract": "raw or qcow2; raw by default.",
+                "abstract": "The file's format.",
                 "allValues": [
                   "raw",
                   "qcow2"
@@ -1027,7 +1047,7 @@
                 "valueName": "format"
               },
               {
-                "abstract": "Which disk: 1, the machine's own, by default; 2 and on, the disks its import brought.",
+                "abstract": "Which disk: 1 for the machine's own, 2 and on for the disks its import brought.",
                 "defaultValue": "1",
                 "isOptional": true,
                 "isRepeating": false,
@@ -1086,7 +1106,7 @@
               }
             ],
             "commandName": "export",
-            "discussion": "osmatesd writes the disk from a clone, so the machine may start again at once. The file is made new; --replace writes over one that exists, which osmatesd empties only once it checked it: never a file in OSMates' library. RAW skips zeros on a volume that keeps holes; qcow2 is version 3 with 64 KiB clusters, which QEMU and the apps built on it read. A cancelled or failed export leaves no file it made, and a file it was replacing empty. Bring the disk back with `osmates vm import <file>`, or for Linux `osmates vm create <name> --image <file>`.",
+            "discussion": "osmatesd writes the disk from a clone, so the machine can start again at once. The file is made new; --replace writes over one that exists, which osmatesd empties only once it checked it: never a file in the OSMates library. RAW skips zeros on a volume that keeps holes; qcow2 is version 3 with 64 KiB clusters, which QEMU and the apps built on it read. A cancelled or failed export leaves no file it made, and a file it was replacing empty. Bring the disk back with `osmates vm import <file>`, or for Linux `osmates vm create <name> --image <file>`.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -1098,6 +1118,7 @@
             "arguments": [
               {
                 "abstract": "The machine to clone; the template for agents when only the name is given.",
+                "discussion": "A running machine is held while its disk is copied, longer when `osmates vm info` says its disk image is in many pieces. A clone of a template is a machine like any other.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -1154,6 +1175,7 @@
               },
               {
                 "abstract": "Keep a macOS source's machine identifier, so Xcode's provisioning UDID stays the same.",
+                "discussion": "Only one machine with that identifier runs at a time.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1191,7 +1213,7 @@
                 "valueName": "owner-pid"
               },
               {
-                "abstract": "How the clipboard meets the Mac's: off, to-guest, to-mac or both; the source's by default.",
+                "abstract": "How the clipboard meets the Mac's: off, to-guest, to-mac or both. Default: the source's.",
                 "allValues": [
                   "off",
                   "to-guest",
@@ -1220,6 +1242,7 @@
                 "allValues": [
                   "agent-sandbox"
                 ],
+                "discussion": "agent-sandbox makes an ephemeral clone with no shares and the clipboard off, and keeps a Windows or macOS screen on and unlocked while idle. Its network is never open. The clone of an open source reaches package registries, GitHub and AI model APIs. The clone of a limited source keeps its rules, minus those that reach this Mac or a local network. --egress and --allow set others. The clipboard, shares and network can't be opened later.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1238,7 +1261,7 @@
                 "valueName": "preset"
               },
               {
-                "abstract": "The clone's network access: open, allowlist or blocked; the source's by default.",
+                "abstract": "The clone's network access: open, allowlist or blocked. Default: the source's.",
                 "allValues": [
                   "open",
                   "allowlist",
@@ -1301,7 +1324,7 @@
               }
             ],
             "commandName": "clone",
-            "discussion": "The clone gets a new name and MAC address, and a new identity unless --keep-identifier keeps a macOS source's machine identifier. A running machine is cloned as it is now and keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. A clone of a template (`osmates template`) is a machine like any other, and the template stays as it is. The clone has none of the source's forwards of the Mac's ports: a port serves one machine at a time. --preset agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. Its network is never open: an open source's clone reaches package registries, GitHub and AI model APIs, a limited one's keeps the source's mode and rules but those that reach this Mac or a local network, which `osmates vm egress --allow` adds back; --egress and --allow set another. Its clipboard, shares and network can't be opened later. Its Windows or macOS guest keeps its screen on and unlocked while idle. A macOS clone says when iCloud in it may ask for your Apple Account again. --keep-identifier gives a macOS clone its source's machine identifier, so that Xcode's provisioning UDID stays the same; only one machine with that identifier runs at a time. With the name alone the clone is of the template for agents, which `osmates run` without a machine uses too; the first clone that needs it makes it, a minute or two more.",
+            "discussion": "The clone gets a new name, MAC address and identity. A running source is cloned as it is now, and keeps running.\n\nWith the name alone, the clone is of the template for agents. The first clone that needs the template makes it, a minute or two more.\n\n--ephemeral and --owner-pid together make a machine for the life of a shell. The clone gets none of the source's port forwards.\n\n--preset agent-sandbox makes an ephemeral clone for an agent to work in, on a copy of a folder. Start it, then run `osmates workspace push`. Its stop takes the workspace's diff.\n\nClones, templates and sandboxes: https://osmates.com/docs/clone\n\nExamples:\n$ osmates vm clone dev dev-test\n$ osmates vm clone dev scratch --ephemeral --owner-pid $$\n$ osmates vm clone dev sandbox --preset agent-sandbox",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -1408,7 +1431,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "What to wait for: none, running or agent.",
+                "abstract": "What to wait for.",
                 "allValues": [
                   "none",
                   "running",
@@ -1424,6 +1447,7 @@
                   }
                 },
                 "defaultValue": "running",
+                "discussion": "agent also waits for the guest agent, then prints the guest's addresses, whether it reaches the internet and resolves names, and whether its clock was set. It waits up to 10 minutes for a guest that writes to its disks while it boots.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1443,6 +1467,7 @@
               },
               {
                 "abstract": "Start the machine with its window closed.",
+                "discussion": "The Dock icon opens the window. The screen and input still work.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1480,7 +1505,8 @@
                 "valueName": "no-network"
               },
               {
-                "abstract": "Wait for one of the machines that hold the places to stop instead of being refused: two macOS machines, or OSMates Free's two machines.",
+                "abstract": "Wait for a place instead of being refused.",
+                "discussion": "Two macOS machines run at once, and on OSMates Free two machines in all.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1499,7 +1525,7 @@
                 "valueName": "queue"
               },
               {
-                "abstract": "Start a Windows machine once without its virtio GPU, on Windows' basic display.",
+                "abstract": "Start a Windows machine once without its virtio GPU, on the basic display at 1024x768.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1518,7 +1544,7 @@
                 "valueName": "basic-display"
               },
               {
-                "abstract": "Install this app's Windows drivers at this start, after a snapshot.",
+                "abstract": "Install this app's Windows drivers at this start, after a snapshot, whatever it got before.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1538,7 +1564,7 @@
               }
             ],
             "commandName": "start",
-            "discussion": "--wait agent also waits for the guest agent, and prints the guest's addresses, whether it reaches the internet and resolves names, and whether its clock was set; it waits longer for a guest that writes to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, which the Dock icon opens; its screen and input still work. A machine whose network does not start stops with why; --no-network starts it once without its network device. A macOS machine is refused while two macOS machines run, and any machine while the two OSMates Free runs at once run; it exits 75, and --queue has it wait for one of them to stop. A Windows machine's cold start installs the app's Windows drivers once a set, after a snapshot, before its agent serves; --install-drivers installs them at this start whatever it got before. --basic-display starts a Windows machine once without its virtio GPU, at 1024x768.",
+            "discussion": "A macOS machine is refused while two macOS machines run, and any machine while OSMates Free runs two. The command then exits 75, unless --queue makes it wait.\n\nA machine whose network doesn't start stops and says why. --no-network starts it once without its network device.\n\nA cold start of Windows installs the app's Windows drivers once per set, after a snapshot, before its agent serves.\n\nStart, stop and suspend: https://osmates.com/docs/power\n\nExamples:\n$ osmates vm start dev --wait agent\n$ osmates vm start win --no-window",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -1628,13 +1654,14 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "off, to-guest, to-mac or both.",
+                "abstract": "How the clipboard meets the Mac's: off, to-guest, to-mac or both.",
                 "allValues": [
                   "off",
                   "to-guest",
                   "to-mac",
                   "both"
                 ],
+                "discussion": "to-guest gives the guest the Mac's content on Edit > Paste in the machine's window. to-mac gives the Mac what changes in the guest while its window is in front. Linux shares plain text only.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1653,11 +1680,12 @@
                 "valueName": "clipboard"
               },
               {
-                "abstract": "mac or pc.",
+                "abstract": "How Command reaches a Windows or Linux guest: mac or pc.",
                 "allValues": [
                   "mac",
                   "pc"
                 ],
+                "discussion": "mac, which new machines have, makes Command-C Ctrl+C, Command-Tab Alt+Tab and Command-Space the Windows or Super key. pc makes Command the Windows or Super key. An agent's keys go as named either way. macOS machines get the Mac's keys as they are.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1677,6 +1705,7 @@
               },
               {
                 "abstract": "A share's name and its folder on the Mac.",
+                "discussion": "Windows shows it on its share drive, such as Z:\\name. Linux and macOS show it in /mnt/osmates/name and /Volumes/osmates/name once the guest agent mounts it. A share of the same name is replaced, which is how --read-only goes on or off for one.",
                 "isOptional": true,
                 "isRepeating": true,
                 "kind": "option",
@@ -1714,7 +1743,7 @@
                 "valueName": "read-only"
               },
               {
-                "abstract": "The Mac's changes to the shares this command gives do not reach the guest's watchers.",
+                "abstract": "The Mac's changes to the shares this command gives don't reach the guest's file watchers.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1753,6 +1782,7 @@
               },
               {
                 "abstract": "A port of the Mac's 127.0.0.1 and ::1 to forward to the guest.",
+                "discussion": "Each connection goes through the guest agent to the guest's localhost, or to an address the guest has, as in 9000:[::1]:9000. Other forms: 8080, 8080:80 and 15353:53/udp. A new forward of a forwarded port replaces its target. Mac ports below 1024 are refused, as only root binds them. A Mac program that starts later on the same port loses its localhost clients to the forward. Clones and `osmates run` get no forwards.",
                 "isOptional": true,
                 "isRepeating": true,
                 "kind": "option",
@@ -1771,7 +1801,7 @@
                 "valueName": "mac-port[:[guest-address:]guest-port][/udp]"
               },
               {
-                "abstract": "A forward to remove.",
+                "abstract": "A forward to remove, such as 8080 or 15353/udp.",
                 "isOptional": true,
                 "isRepeating": true,
                 "kind": "option",
@@ -1791,6 +1821,7 @@
               },
               {
                 "abstract": "The number of processors.",
+                "discussion": "At most the Mac's processors and the engine's limit, at least the system's minimum.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1810,6 +1841,7 @@
               },
               {
                 "abstract": "The memory, such as 8G or 6144M.",
+                "discussion": "At most what the Mac and the engine allow, at least the system's minimum.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1829,6 +1861,7 @@
               },
               {
                 "abstract": "nat, shared:<name> or host-only:<name>.",
+                "discussion": "Machines on a shared network reach each other, this Mac and the internet. On a host-only network, they reach each other and this Mac only. A name is one kind, and a name another machine uses with the other kind is refused. The machine keeps its MAC address. When osmatesd restarts, machines on either kind lose their connection for a few seconds and get new addresses.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1847,7 +1880,8 @@
                 "valueName": "network"
               },
               {
-                "abstract": "A fixed address on the shared or host-only network --network names.",
+                "abstract": "A fixed address on the shared or host-only network --network names, at each start.",
+                "discussion": "The first fixed address on a network sets its subnet, the address's /24, and the others must be in it. Use a private /24 this Mac doesn't reach already, as through Wi-Fi or a VPN. Another machine's address is refused, and so is any new address while other machines run on the network. --network without --address takes the fixed address away. Clones get an address of their own.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1866,7 +1900,8 @@
                 "valueName": "address"
               },
               {
-                "abstract": "The name of the processor the guest sees, from its next start.",
+                "abstract": "The processor name a guest on the OSMates engine sees, from its next start.",
+                "discussion": "Windows shows it as the processor's name. The maker, speed and ID stay as they were when the machine was made.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1886,6 +1921,7 @@
               },
               {
                 "abstract": "The disk's new size, such as 96G.",
+                "discussion": "A disk never shrinks, and the same size asks the guest to grow into it again. The guest grows its system volume at its next start, which `osmates vm info` shows. A macOS machine's recovery container moves to the disk's new end first. A snapshot keeps its own size, which a revert to it or a clone of it gives back.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1911,6 +1947,7 @@
                   "video",
                   "trajectory"
                 ],
+                "discussion": "on keeps each session for 14 days, outside Time Machine: the screenshots the agent got, a screen after each of its steps, the accessibility trees it read, its programs' output and the egress log's lines. video adds an HEVC video of the display while the agent holds the machine, without sound. trajectory adds every input the agent sends, timed on the video, and a tree after each step that changes the screen. It applies at once, to a session already going from its next call. Clones keep it, and the agent-sandbox preset turns it on. Agents can't change it or read recordings through OSMates. `osmates recordings` lists, shows and exports them.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -1930,6 +1967,7 @@
               },
               {
                 "abstract": "Mute the machine on the Mac; --no-mute plays its sound.",
+                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as debian-13-desktop or omarchy, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1949,6 +1987,7 @@
               },
               {
                 "abstract": "Mute the machine on the Mac; --no-mute plays its sound.",
+                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as debian-13-desktop or omarchy, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1967,7 +2006,8 @@
                 "valueName": "no-mute"
               },
               {
-                "abstract": "Whether the guest hears the Mac's microphone.",
+                "abstract": "Whether the guest hears the Mac's microphone. It's off on new machines and clones.",
+                "discussion": "macOS asks once for access to the microphone. On the OSMates engine it applies at once, and the guest hears it only while it records and no agent drives the machine. On Apple Virtualization it applies from the next start, on the Mac's default input. No agent drives the machine while its run hears the microphone, and a run that starts during an agent's session records silence.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1986,7 +2026,8 @@
                 "valueName": "microphone"
               },
               {
-                "abstract": "Whether the guest hears the Mac's microphone.",
+                "abstract": "Whether the guest hears the Mac's microphone. It's off on new machines and clones.",
+                "discussion": "macOS asks once for access to the microphone. On the OSMates engine it applies at once, and the guest hears it only while it records and no agent drives the machine. On Apple Virtualization it applies from the next start, on the Mac's default input. No agent drives the machine while its run hears the microphone, and a run that starts during an agent's session records silence.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2005,7 +2046,8 @@
                 "valueName": "no-microphone"
               },
               {
-                "abstract": "A USB camera in the guest that shows the Mac's camera.",
+                "abstract": "A USB camera in a Windows or Linux guest on the OSMates engine that shows the Mac's camera, at once.",
+                "discussion": "It's off on new machines and clones. macOS asks once for access to the camera, and the camera light is on while the guest streams. While an agent drives the machine, the guest sees black. Agents can't change it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2024,7 +2066,8 @@
                 "valueName": "camera"
               },
               {
-                "abstract": "A USB camera in the guest that shows the Mac's camera.",
+                "abstract": "A USB camera in a Windows or Linux guest on the OSMates engine that shows the Mac's camera, at once.",
+                "discussion": "It's off on new machines and clones. macOS asks once for access to the camera, and the camera light is on while the guest streams. While an agent drives the machine, the guest sees black. Agents can't change it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2043,7 +2086,7 @@
                 "valueName": "no-camera"
               },
               {
-                "abstract": "The Mac's camera by its name or unique ID, or default for the one macOS prefers.",
+                "abstract": "The Mac's camera by its name, such as \"FaceTime HD Camera\", or unique ID, or default for the one macOS prefers.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2062,7 +2105,8 @@
                 "valueName": "camera"
               },
               {
-                "abstract": "Keep the Mac from sleeping on its own while the machine runs; its lid still sleeps the Mac.",
+                "abstract": "Keep the Mac from sleeping on its own while the machine starts, runs or stops, on either engine.",
+                "discussion": "Closing a laptop's lid, choosing Sleep and a low battery still sleep the Mac. The machine pauses then and continues when the Mac wakes. The display still turns off. It's off on new machines. Clones and `osmates run` keep it; machines that agents make or clone don't.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2081,7 +2125,8 @@
                 "valueName": "keep-awake"
               },
               {
-                "abstract": "Keep the Mac from sleeping on its own while the machine runs; its lid still sleeps the Mac.",
+                "abstract": "Keep the Mac from sleeping on its own while the machine starts, runs or stops, on either engine.",
+                "discussion": "Closing a laptop's lid, choosing Sleep and a low battery still sleep the Mac. The machine pauses then and continues when the Mac wakes. The display still turns off. It's off on new machines. Clones and `osmates run` keep it; machines that agents make or clone don't.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2100,7 +2145,8 @@
                 "valueName": "no-keep-awake"
               },
               {
-                "abstract": "Start the machine without a window when you log in to the Mac.",
+                "abstract": "Start the machine without a window when you log in to the Mac, or resume it when it was suspended.",
+                "discussion": "After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can't log in by itself, so after a power loss the Mac waits at its login screen. Machines start one at a time, by name. OSMates notifies you of one that doesn't start: one that would leave the Mac under 4 GiB of memory, a third macOS machine, or one that failed to start twice. Clones don't keep it. Temporary machines and machines a program owns can't have it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2119,7 +2165,8 @@
                 "valueName": "start-at-login"
               },
               {
-                "abstract": "Start the machine without a window when you log in to the Mac.",
+                "abstract": "Start the machine without a window when you log in to the Mac, or resume it when it was suspended.",
+                "discussion": "After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can't log in by itself, so after a power loss the Mac waits at its login screen. Machines start one at a time, by name. OSMates notifies you of one that doesn't start: one that would leave the Mac under 4 GiB of memory, a third macOS machine, or one that failed to start twice. Clones don't keep it. Temporary machines and machines a program owns can't have it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2139,6 +2186,7 @@
               },
               {
                 "abstract": "Restart the machine when its guest agent doesn't answer for 3 minutes, at most 3 times an hour.",
+                "discussion": "The minutes count while the machine runs and the Mac is awake, and not in a run whose guest agent never answered. OSMates shuts the machine down as `osmates vm stop` does, then starts it again, and `osmates vm events` shows each restart. After 3 restarts within an hour, also across a restart of OSMates, the machine stays stopped and OSMates notifies you. Clones don't keep it. Temporary machines can't have it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2158,6 +2206,7 @@
               },
               {
                 "abstract": "Restart the machine when its guest agent doesn't answer for 3 minutes, at most 3 times an hour.",
+                "discussion": "The minutes count while the machine runs and the Mac is awake, and not in a run whose guest agent never answered. OSMates shuts the machine down as `osmates vm stop` does, then starts it again, and `osmates vm events` shows each restart. After 3 restarts within an hour, also across a restart of OSMates, the machine stays stopped and OSMates notifies you. Clones don't keep it. Temporary machines can't have it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2215,6 +2264,7 @@
               },
               {
                 "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
+                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2234,6 +2284,7 @@
               },
               {
                 "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
+                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2252,7 +2303,8 @@
                 "valueName": "no-3d"
               },
               {
-                "abstract": "A Linux machine's Secure Boot with Apple's default keys, from its next start: the firmware then starts only a signed boot loader, and most distributions load only signed kernel modules.",
+                "abstract": "A Linux machine's Secure Boot with Apple's default keys, from its next start.",
+                "discussion": "The keys are Microsoft's UEFI CAs, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The firmware then starts only a signed boot loader, and most distributions load only signed kernel modules. --no-secure-boot turns it off and keeps the keys. Clones keep it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2271,7 +2323,8 @@
                 "valueName": "secure-boot"
               },
               {
-                "abstract": "A Linux machine's Secure Boot with Apple's default keys, from its next start: the firmware then starts only a signed boot loader, and most distributions load only signed kernel modules.",
+                "abstract": "A Linux machine's Secure Boot with Apple's default keys, from its next start.",
+                "discussion": "The keys are Microsoft's UEFI CAs, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The firmware then starts only a signed boot loader, and most distributions load only signed kernel modules. --no-secure-boot turns it off and keeps the keys. Clones keep it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2290,7 +2343,8 @@
                 "valueName": "no-secure-boot"
               },
               {
-                "abstract": "A FIDO2 security key whose every use you confirm on the Mac, from the machine's next start; --no-security-key erases its passkeys.",
+                "abstract": "A FIDO2 security key in a Windows or Linux guest on the OSMates engine, from its next start.",
+                "discussion": "Each time a site uses it, the machine's window asks you, and Touch ID or your Mac's password confirms it. Agents can't. Its passkeys stay in this machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2309,7 +2363,8 @@
                 "valueName": "security-key"
               },
               {
-                "abstract": "A FIDO2 security key whose every use you confirm on the Mac, from the machine's next start; --no-security-key erases its passkeys.",
+                "abstract": "A FIDO2 security key in a Windows or Linux guest on the OSMates engine, from its next start.",
+                "discussion": "Each time a site uses it, the machine's window asks you, and Touch ID or your Mac's password confirms it. Agents can't. Its passkeys stay in this machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2328,7 +2383,8 @@
                 "valueName": "no-security-key"
               },
               {
-                "abstract": "The displays of a machine on the OSMates engine, 1 to 4, from its next start; Windows draws only the first.",
+                "abstract": "The displays of a machine on the OSMates engine, 1 to 4, from its next start.",
+                "discussion": "Linux draws each in a window of its own. The Windows display driver draws only the first, and with more than one, that display loses its EDID modes, 120 Hz among them.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2347,7 +2403,8 @@
                 "valueName": "count"
               },
               {
-                "abstract": "Let the machine run its own hypervisor, such as WSL2 or KVM, from its next start; M3 and later.",
+                "abstract": "Let a Windows or Linux machine run its own hypervisor, such as WSL2, Hyper-V or KVM, from its next start.",
+                "discussion": "It needs a Mac with an M3 chip or later, and it's off on new machines. A snapshot with memory keeps it, and a revert to one puts it back.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2366,7 +2423,8 @@
                 "valueName": "nested-virtualization"
               },
               {
-                "abstract": "Let the machine run its own hypervisor, such as WSL2 or KVM, from its next start; M3 and later.",
+                "abstract": "Let a Windows or Linux machine run its own hypervisor, such as WSL2, Hyper-V or KVM, from its next start.",
+                "discussion": "It needs a Mac with an M3 chip or later, and it's off on new machines. A snapshot with memory keeps it, and a revert to one puts it back.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2386,6 +2444,7 @@
               },
               {
                 "abstract": "An HDR display from the machine's next start, on the OSMates engine or for a Linux machine with --3d.",
+                "discussion": "Its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped to the Mac's screen. No Windows or Linux display driver draws HDR yet, so the guest stays SDR. It's off on new machines.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2405,6 +2464,7 @@
               },
               {
                 "abstract": "An HDR display from the machine's next start, on the OSMates engine or for a Linux machine with --3d.",
+                "discussion": "Its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped to the Mac's screen. No Windows or Linux display driver draws HDR yet, so the guest stays SDR. It's off on new machines.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2443,7 +2503,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "--clipboard says how a machine's clipboard meets the Mac's pasteboard: off, to-guest (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its window is in front) or both. Linux shares plain text only.\n\n--shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.\n\n--share gives a machine a folder of the Mac, which Windows shows under its share drive, such as Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares the command gives. --unshare takes one away.\n\n--forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or 9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or 15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program that starts later on the same port loses its localhost clients to the forward until --unforward removes it. Clones and `osmates run` get none.\n\n--cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, --displays, --hdr and --nested-virtualization change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. Machines on a shared network reach each other, this Mac and the internet; on a host-only network, each other and this Mac only. A name is one kind: one another machine uses with the other kind is refused. The machine keeps its MAC address. Machines on either lose their connection for a few seconds, and get new addresses, when osmatesd restarts.\n\n--address gives the machine a fixed address on the shared or host-only network --network names, such as --network host-only:lab --address 10.77.0.10, at each start. The first fixed address on a network sets its subnet, the address's /24; the others must be in it. Use a private address in a /24 this Mac does not reach already, as through its Wi-Fi or a VPN. Another machine's address is refused, and so is any new address while other machines run on the network: it takes fixed addresses only as it is made. --network without --address takes the fixed address away. Clones get an address of the network's own.\n\n--record on keeps each agent's session on the machine: the screenshots it got, a screen after each of its steps while it held the machine, the accessibility trees it read, its programs' output and the lines the machine's egress log got, for 14 days, outside Time Machine; `osmates recordings` lists, shows and exports them. --record video also keeps an HEVC video of the display while the agent holds the machine, on the Mac's hardware encoder, without sound. --record trajectory also keeps every input the agent sends, with its keys and text, timed on the video, and a tree after each step that changes the screen. It applies at once, and an agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings through OSMates.\n\n--mute and --no-mute say whether the Mac plays the machine's sound; muted, the guest still plays. Machines on the OSMates engine, Windows and Linux, and macOS machines have sound; on Apple Virtualization a Linux machine has it only as debian-13-desktop or omarchy, or a clone of one. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on every new machine and clone. On the OSMates engine both apply at once: turned on while the machine runs, macOS asks once whether OSMates may use the microphone, and the guest hears it only while it records and no agent drives the machine, and silence otherwise. On Apple Virtualization both apply from the next start, on the Mac's default output and input, and macOS asks once when a run hears the microphone; no agent drives the machine while its run hears it, and a run started while an agent's session holds the machine records silence. Machines that agents make or clone, and throwaway runs, start muted.\n\n--camera gives a Windows or Linux machine on the OSMates engine a USB camera that shows the Mac's camera, at once; --no-camera, the default, takes it out. macOS asks once whether OSMates may use the camera, and the Mac's camera light is on while the guest streams. While an agent drives the machine, the guest sees black. --camera-device picks the Mac's camera by its name, such as \"FaceTime HD Camera\", or its unique ID; default follows the camera macOS prefers. Agents can't change either. Clones start with the camera off.\n\n--keep-awake keeps the Mac from sleeping on its own while the machine starts, runs or stops, on either engine; --no-keep-awake, the default, lets it sleep. Closing a laptop's lid, the Apple menu's Sleep and a low battery still sleep the Mac; the machine pauses then and continues when the Mac wakes. The display still turns off. Clones and osmates run keep it; machines agents make or clone don't.\n\n--start-at-login starts the machine without a window when you log in to the Mac, and resumes it when it was suspended; --no-start-at-login, the default, leaves it stopped or suspended at a login. After the Mac restarts, it starts once someone logs in; with FileVault on, macOS can't log in by itself, so after a power loss the Mac waits at its login screen until someone does. Machines start one at a time, by name; a second one that would leave the Mac less than 4 GiB of memory, a third macOS machine and one that fails to start twice don't, and OSMates notifies you. Clones don't keep it; temporary machines and machines a program owns can't have it.\n\n--watchdog restarts the machine when its guest agent doesn't answer for 3 minutes while the machine runs and the Mac is awake: OSMates shuts it down as `osmates vm stop` does, waiting for Windows that installs updates, turns it off if it doesn't shut down in time otherwise, and starts it again; `osmates vm events` shows each restart, and why one had to wait. After 3 restarts within an hour, also across a restart of OSMates, the next time it stays stopped and OSMates notifies you. Time the machine is paused or the Mac sleeps doesn't count, nor a run whose guest agent never answered. --no-watchdog, the default, leaves the machine running. Clones don't keep it; temporary machines can't have it.\n\n--3d draws a Linux machine's display with the Mac's GPU, with OpenGL ES 3.0, from its next start; --no-3d goes back to its engine's 2D display. A machine with it can't be suspended or keep its memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.\n\n--secure-boot turns a Linux machine's Secure Boot on from its next start, with Apple's default keys: Microsoft's UEFI CAs in db, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The firmware then starts only a signed boot loader, and most distributions load only signed kernel modules. --no-secure-boot turns it off and keeps the keys. A Linux machine has it from its creation when its image's loader is signed under Microsoft's 2011 UEFI CA, as Debian's and Ubuntu's are; Fedora 44's starts without it. Clones keep it.\n\n--security-key gives a Windows or Linux machine on the OSMates engine a FIDO2 security key from its next start, for passkeys and security keys in the guest. Each time a site uses it, the machine's window asks you, and Touch ID or your Mac's password confirms it; agents can't. Its passkeys stay in this machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.\n\n--nested-virtualization lets a Windows or Linux machine run its own hypervisor from its next start, such as WSL2 and Hyper-V in Windows or KVM in Linux, on a Mac with an M3 chip or later. It's off on new machines; --no-nested-virtualization turns it off. A snapshot with memory keeps it, and a revert to one puts it back.\n\n--displays gives a machine on the OSMates engine 1 to 4 displays from its next start. Linux draws each in a window of its own. Windows' display driver draws only the first, and with more than one, that display loses its EDID modes, 120 Hz among them.\n\n--hdr makes a machine's display HDR from its next start, on the OSMates engine or for a Linux machine with --3d: its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped to the Mac's screen. No display driver Windows or Linux has draws HDR yet, so the guest stays SDR. --no-hdr, the default, turns it off.\n\n--processor-name renames the processor a machine on the OSMates engine shows its guest, which Windows reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when the machine was made.\n\n--disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a revert to it or a clone of it gives back. The other options apply once the disk has grown.\n\nA machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, forwards, --keep-awake and, on the OSMates engine, mute, microphone and camera.\n\nA clone made with --preset agent-sandbox takes no clipboard and no share.",
+            "discussion": "Most settings change at once, also while the machine runs. --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, --displays, --hdr and --nested-virtualization change only while it's shut down.\n\n--disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply once the disk has grown.\n\nA machine from a spec file changes only while it runs. Then only its clipboard, shortcuts, shares, forwards and --keep-awake change, and on the OSMates engine its mute, microphone and camera. A clone made with --preset agent-sandbox takes no clipboard and no share.\n\nEach setting in the app: https://osmates.com/docs/settings\n\nExamples:\n$ osmates vm set dev --cpus 8 --memory 16G\n$ osmates vm set dev --share code=$HOME/src --forward 8080:80\n$ osmates vm set dev --clipboard off",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -2454,7 +2514,7 @@
             "abstract": "Insert, change or eject the disc in a machine's DVD drive, while it runs or is shut down.",
             "arguments": [],
             "commandName": "disc",
-            "discussion": "Every machine has a DVD drive. An ISO or CDR image goes in while the machine runs, and a shut-down machine keeps it for its next start. The image is opened by its path at each start: move it, and the drive starts empty. A link or a Finder alias is refused: name the file itself. Windows shows the drive with its letter; Linux and macOS see a USB disk, which they mount by themselves or with mount -o ro. Linux and macOS machines take an image only from this Mac's own disk.\n\nA running guest that holds its disc, as Linux always does and Windows does while a program locks it, is asked to eject it and has 10 seconds; one that keeps it exits 75, and --force takes it out anyway, as a program reading it then loses it. A Linux machine without a display that started without a disc takes one only while shut down. A suspended machine keeps the disc its saved memory holds: start it, or discard the memory with vm stop --discard, to change it.",
+            "discussion": "Every machine has a DVD drive. A disc goes in while the machine runs, and a shut-down machine keeps it for its next start. The image is opened by its path at each start, so a moved image leaves the drive empty.\n\nWindows shows the drive with its letter. Linux and macOS see a USB disk, and take an image only from this Mac's own disk.\n\nA guest that holds its disc is asked to eject it and has 10 seconds. One that keeps it exits 75, unless --force. A suspended machine keeps its disc until it starts, or until `osmates vm stop --discard`.\n\nDiscs in a machine's window: https://osmates.com/docs/window\n\nExamples:\n$ osmates vm disc insert win ~/Downloads/drivers.iso\n$ osmates vm disc eject win",
             "shouldDisplay": true,
             "subcommands": [
               {
@@ -2479,6 +2539,7 @@
                         ]
                       }
                     },
+                    "discussion": "Name the file itself: a link or a Finder alias is refused. A Linux machine without a display that started without a disc takes one only while shut down.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -2508,6 +2569,7 @@
                   },
                   {
                     "abstract": "Take out a disc the guest holds.",
+                    "discussion": "Linux always holds its disc, and Windows does while a program locks it. A program reading the disc then loses it.",
                     "isOptional": true,
                     "isRepeating": false,
                     "kind": "flag",
@@ -2568,6 +2630,7 @@
                   },
                   {
                     "abstract": "Take out a disc the guest holds.",
+                    "discussion": "Linux always holds its disc, and Windows does while a program locks it. A program reading the disc then loses it.",
                     "isOptional": true,
                     "isRepeating": false,
                     "kind": "flag",
@@ -2708,7 +2771,7 @@
                   }
                 ],
                 "commandName": "attach",
-                "discussion": "A device with isochronous endpoints, as a camera or a sound device has, is warned of on standard error first: the machine may refuse it.",
+                "discussion": "A device with isochronous endpoints, as a camera or a sound device has, is warned of on standard error first: the machine can refuse it.",
                 "shouldDisplay": true,
                 "superCommands": [
                   "osmates",
@@ -2864,7 +2927,8 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "Turn the machine off at once, as a power cut; while Windows installs updates this can leave it unable to start.",
+                "abstract": "Turn the machine off at once, as a power cut.",
+                "discussion": "While Windows installs updates, this can leave it unable to start. An ephemeral machine forced off keeps its workspace until `osmates workspace diff` takes the diff.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2883,7 +2947,8 @@
                 "valueName": "force"
               },
               {
-                "abstract": "Stop a suspended machine by discarding its saved memory; what it had not written to disk is lost. A machine that is not suspended stops as without it.",
+                "abstract": "Stop a suspended machine by discarding its saved memory.",
+                "discussion": "What it hadn't written to disk is lost. A machine that isn't suspended stops as without it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2903,7 +2968,7 @@
               }
             ],
             "commandName": "stop",
-            "discussion": "Returns at once. The guest agent shuts Windows and macOS down; Linux, and a guest whose agent does not answer, get a press of the power button. A guest still running 30 seconds later is turned off, and `vm events` says so; during a snapshot the 30 seconds start once it ends, up to 2 minutes later. A Windows whose agent took the shutdown, or that shows that it is installing updates, is not turned off then: it gets as long as it writes to its disk or its update progresses, up to 2 hours, and `vm info` shows how far it is. A machine paused with `vm pause` or its window resumes first; one the host holds (a full volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. One paused because its volume is nearly full resumes for its shutdown on the room it kept, and is turned off only if that room runs out. One paused while the Mac sleeps waits for the Mac to wake, then shuts down; the 30 seconds leave the sleep out. --force turns the machine off at once. An ephemeral machine with a workspace takes its diff while it stops, and this says where the patch goes; one whose agent does not answer, whose diff fails, that the host holds paused or that is forced off is kept, until `osmates workspace diff` takes the diff or `osmates vm delete` drops it. A suspended machine is refused unless --discard throws its saved memory away.",
+            "discussion": "Returns at once. The guest agent shuts Windows and macOS down. Linux, and a guest whose agent doesn't answer, get a press of the power button.\n\nA guest still running 30 seconds later is turned off, and `osmates vm events` says so. During a snapshot, the 30 seconds start when it ends. Windows that installs updates gets up to 2 hours while it makes progress, and `osmates vm info` shows how far it is.\n\nA machine you paused resumes first, and one paused while the Mac sleeps shuts down when the Mac wakes. An ephemeral machine with a workspace takes its diff while it stops.\n\nStart, stop and suspend: https://osmates.com/docs/power\n\nExamples:\n$ osmates vm stop dev\n$ osmates vm stop dev --force",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -3523,7 +3588,7 @@
                 "valueName": "size"
               },
               {
-                "abstract": "Windows and Linux: 1 or 2 pixels a point, 2 for 200%; by default the machine's.",
+                "abstract": "Windows and Linux: 1 or 2 pixels a point, 2 for 200%. Default: the machine's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -3746,7 +3811,7 @@
                 "valueName": "display"
               },
               {
-                "abstract": "The file to write; defaults to <machine name>.png.",
+                "abstract": "The file to write. Default: <machine name>.png.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -3848,7 +3913,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "focused, the default: the window with the focus and its menus and popups; screen: every window.",
+                "abstract": "focused for the window with the focus and its menus and popups, or screen for every window. Default: focused.",
                 "allValues": [
                   "focused",
                   "screen"
@@ -3898,7 +3963,7 @@
                 "valueName": "ref"
               },
               {
-                "abstract": "Levels to read, 1 to 100; 30 by default. With --mode skeleton 1 to 99, 3 by default.",
+                "abstract": "Levels to read, 1 to 100. Default: 30, or 3 with --mode skeleton, which reads 99 at most.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -3917,7 +3982,7 @@
                 "valueName": "depth"
               },
               {
-                "abstract": "Elements to read at most, also those not listed, 1 to 2000; 500 by default.",
+                "abstract": "Elements to read at most, also those not listed, 1 to 2000. Default: 500.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -3955,7 +4020,7 @@
                 "valueName": "offscreen"
               },
               {
-                "abstract": "full, the default: every element; interactive: windows, the focused element and those that take an action other than focus and scroll-into-view; skeleton: the first levels, each element with its count of children.",
+                "abstract": "full, interactive or skeleton. Default: full. interactive reads windows, the focused element and those that take an action other than focus and scroll-into-view. skeleton reads the first levels, each element with its count of children.",
                 "allValues": [
                   "full",
                   "interactive",
@@ -4216,7 +4281,7 @@
                 "valueName": "until"
               },
               {
-                "abstract": "For changed: a frame id, as vm screenshot prints it; by default the frame when the command starts.",
+                "abstract": "For changed: a frame id, as vm screenshot prints it. Default: the frame when the command starts.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -4305,7 +4370,7 @@
                 "valueName": "text"
               },
               {
-                "abstract": "auto, keys or paste.",
+                "abstract": "How the text goes in.",
                 "allValues": [
                   "auto",
                   "keys",
@@ -4321,6 +4386,7 @@
                   }
                 },
                 "defaultValue": "auto",
+                "discussion": "A Windows or macOS guest's agent tells keys its layout, and a machine set up with US or ABC whose agent can't tell types on US. A Linux guest types only on the us layout. keys refuses a character the layout lacks or types only through a dead key, such as ê on French. It also refuses text under a macOS input method, and at a macOS login window set up with another layout. Printable ASCII types as its dead key and Space where it needs one.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -4340,7 +4406,7 @@
               }
             ],
             "commandName": "type",
-            "discussion": "keys types on the guest's keyboard layout at the keyboard's pace, about 40 characters a second, and sends text that takes more than 30 seconds of typing in parts. A Windows or macOS guest's agent tells its layout, and macOS's is read from this Mac's copy of it; a machine set up with US or ABC whose agent cannot tell types on a US layout. A Linux guest types only when its layout is us; another is refused before any key. A character the layout types only through a dead key, such as ê on French, or one it lacks, is refused before its part is typed, as is text under a macOS input method or at the login window of a macOS machine set up with another layout; parts typed before it stay typed. Printable ASCII types as its dead key and Space where it needs one. paste puts the text on the clipboard of the user signed in at the guest's screen and presses the paste shortcut, which works with any layout and characters. auto, the default, types what fits within 30 seconds and pastes what the guest's layout cannot type.",
+            "discussion": "auto, the default, types what fits within 30 seconds and pastes what the guest's layout can't type. keys types on the guest's layout at about 40 characters a second. paste puts the text on the guest's clipboard and presses the paste shortcut, which works with any layout and character.\n\nkeys refuses text it can't type before that part goes in. Parts typed before it stay typed.\n\nKeyboard layouts in a machine: https://osmates.com/docs/window\n\nExamples:\n$ osmates vm type dev 'hello world'\n$ osmates vm type dev --method paste 'Grüße aus Köln\\n'",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -4800,7 +4866,8 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The guest account to run as; root by default. With --desktop, the account expected at the screen. In Windows only with --desktop; without it, programs run as LocalSystem.",
+                "abstract": "The guest account to run as. Default: root, or LocalSystem in Windows.",
+                "discussion": "With --desktop, the account expected at the screen. Windows takes an account only with --desktop.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -4819,7 +4886,7 @@
                 "valueName": "user"
               },
               {
-                "abstract": "The working directory; by default the account's home, C:\\ in Windows, or the user's profile with --desktop.",
+                "abstract": "The working directory. Default: the account's home, C:\\ in Windows, or the user's profile with --desktop.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -4857,7 +4924,7 @@
                 "valueName": "name=value"
               },
               {
-                "abstract": "Seconds the program may run before it is killed; no limit by default.",
+                "abstract": "Seconds the program runs before it's killed. Default: no limit.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -4950,6 +5017,7 @@
               },
               {
                 "abstract": "Run it as a job and print the job's id.",
+                "discussion": "Follow the job with `osmates job`.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -4997,7 +5065,7 @@
               }
             ],
             "commandName": "exec",
-            "discussion": "Put the program after --, so that its options stay its own: osmates vm exec dev -- ls -l /etc. The guest agent runs it with the arguments as given; no shell interprets them. Run a shell for pipes and variables: osmates vm exec dev -- sh -c 'ls | wc -l'. Its output streams to this command's as it comes, --stdin streams this command's input to it, and Control-C interrupts it, or before it started cancels the start and exits 130. A machine that is starting is waited for; while its guest agent does not answer, this command says so every 30 seconds and waits up to a minute, and up to 90 seconds from the start for a guest that writes to its disks before its agent first answers. A program is followed through a silent agent for up to 10 minutes without an answer or a disk write, and an hour in all; then it is left running and its PID named. This command exits with the program's exit status, 1 for one outside 0 to 255 as a Windows program's can be, which --json gives whole, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when this command or the guest failed, with the reason; nothing is killed then. --detach runs it as a job instead; follow that with `osmates job`.",
+            "discussion": "The guest agent runs the program with its arguments as given, and no shell interprets them. Put the program after --, so its options stay its own. Run a shell for pipes and variables.\n\nThe output streams here as it comes, and Control-C interrupts the program. A machine that is starting is waited for.\n\nThe command exits with the program's status, 124 when it ran out of time, 125 when the command or the guest failed, or 128 plus the signal that ended it. When the guest agent stays silent for 10 minutes, the program is left running and the command names its PID.\n\nPrograms, jobs and exit statuses: https://osmates.com/docs/cli\n\nExamples:\n$ osmates vm exec dev -- ls -l /etc\n$ osmates vm exec dev -- sh -c 'ls | wc -l'\n$ osmates vm exec dev --detach -- make build",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -5227,7 +5295,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "A name for the snapshot. Defaults to the time.",
+                "abstract": "A name for the snapshot. Default: the time.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -5839,7 +5907,7 @@
                 "valueName": "username"
               },
               {
-                "abstract": "Who the image says published it, as `template list --remote` shows; none by default.",
+                "abstract": "Who the image says published it, as `template list --remote` shows. Default: none.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -5878,7 +5946,7 @@
               }
             ],
             "commandName": "push",
-            "discussion": "The template goes as an OCI artifact: its settings, then its disks and firmware files in chunks of 32 MiB, each named by its SHA-256. Chunks of zeros stay behind, and chunks the registry has are not sent again, so a push that stopped goes on when run again. The guest's accounts, keys and files go with it; its password, shares, credentials, forwarded ports and snapshots don't. The login is Docker's: run `docker login <registry>` first, or give --username and the password or token on standard input. A registry on this Mac may answer plain HTTP; every other one needs HTTPS. Pushing a template needs OSMates Pro.",
+            "discussion": "The template goes as an OCI artifact: its settings, then its disks and firmware files in chunks of 32 MiB, each named by its SHA-256. Chunks of zeros stay behind, and chunks the registry has are not sent again, so a push that stopped goes on when run again. The guest's accounts, keys and files go with it; its password, shares, credentials, forwarded ports and snapshots don't. The login is Docker's: run `docker login <registry>` first, or give --username and the password or token on standard input. A registry on this Mac can answer plain HTTP; every other one needs HTTPS. Pushing a template needs OSMates Pro.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -5898,7 +5966,7 @@
                 "valueName": "reference"
               },
               {
-                "abstract": "The template's name; the repository's last part by default.",
+                "abstract": "The template's name. Default: the last part of the repository.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "positional",
@@ -6181,6 +6249,7 @@
         "arguments": [
           {
             "abstract": "The machine to clone; the template for agents when left out.",
+            "discussion": "The template for agents is Debian without a desktop, with 2 CPUs, 1 GiB of memory and an 8 GiB disk. The first run that needs it makes it, a minute or two more. `osmates template list` lists it.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "positional",
@@ -6227,7 +6296,8 @@
             "valueName": "local:guest"
           },
           {
-            "abstract": "Copy a file or folder out of the clone afterwards. It arrives quarantined, as a download is: macOS checks an app or a script from it before it first opens, and xattr -dr com.apple.quarantine <path> removes that, after chmod -R u+rwX <path> where items are read-only.",
+            "abstract": "Copy a file or folder out of the clone afterwards, whether the program succeeded or not.",
+            "discussion": "It arrives quarantined, as a download does, so macOS checks an app or a script from it before it first opens. `xattr -dr com.apple.quarantine <path>` removes that, after `chmod -R u+rwX <path>` where items are read-only.",
             "isOptional": true,
             "isRepeating": true,
             "kind": "option",
@@ -6247,6 +6317,7 @@
           },
           {
             "abstract": "A folder of the Mac to work on in the clone.",
+            "discussion": "It goes in as `osmates workspace push` puts it, before --copy-in, and its diff comes out after --copy-out. A diff that fails keeps the clone, and the command names it.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6265,7 +6336,7 @@
             "valueName": "local[:guest]"
           },
           {
-            "abstract": "Where the workspace's patch goes.",
+            "abstract": "Where the workspace's patch goes. Default: ~/Library/Application Support/OSMates/Workspaces.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6284,7 +6355,8 @@
             "valueName": "file"
           },
           {
-            "abstract": "Wait for one of the machines that hold the places to stop instead of being refused: two macOS machines, or OSMates Free's two machines.",
+            "abstract": "Wait for a place instead of being refused.",
+            "discussion": "Two macOS machines run at once, and on OSMates Free two machines in all.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "flag",
@@ -6303,7 +6375,8 @@
             "valueName": "queue"
           },
           {
-            "abstract": "The guest account to run as; root by default. With --desktop, the account expected at the screen. In Windows only with --desktop; without it, programs run as LocalSystem.",
+            "abstract": "The guest account to run as. Default: root, or LocalSystem in Windows.",
+            "discussion": "With --desktop, the account expected at the screen. Windows takes an account only with --desktop.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6322,7 +6395,7 @@
             "valueName": "user"
           },
           {
-            "abstract": "The working directory; by default the account's home, C:\\ in Windows, or the user's profile with --desktop.",
+            "abstract": "The working directory. Default: the account's home, C:\\ in Windows, or the user's profile with --desktop.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6360,7 +6433,7 @@
             "valueName": "name=value"
           },
           {
-            "abstract": "Seconds the program may run before it is killed; no limit by default.",
+            "abstract": "Seconds the program runs before it's killed. Default: no limit.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6439,7 +6512,7 @@
           }
         ],
         "commandName": "run",
-        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 1 for one outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS clone is refused while two macOS machines run, and any clone while the two machines OSMates Free runs at once run, unless --queue has it wait for one of them to stop. Without a machine the clone is of the template for agents: Debian without a desktop, 2 CPUs, 1 GiB of memory and an 8 GiB disk. The first such run makes it, a minute or two more, and `osmates template list` lists it.",
+        "discussion": "Clones the machine, starts the clone, copies --copy-in files in and runs the program. Then it copies --copy-out files out and deletes the clone, whatever happened. The source doesn't change.\n\nThe output streams here as it comes. The command exits with the program's status, 124 when it ran out of time, 125 when the run failed, or 128 plus the signal that ended it.\n\nControl-C stops the program and deletes the clone. A clone a person took control of stays until they give it back.\n\nThrowaway clones and the template for agents: https://osmates.com/docs/clone\n\nExamples:\n$ osmates run -- uname -a\n$ osmates run dev --copy-in ./tests:/tmp/tests -- sh /tmp/tests/run.sh\n$ osmates run dev --workspace . -- make test",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"
@@ -6461,11 +6534,12 @@
             "valueName": "folder"
           },
           {
-            "abstract": "The harness: claude (Claude Code) or codex (Codex CLI); the last session's, else claude.",
+            "abstract": "The harness: claude (Claude Code) or codex (Codex CLI). Default: the last session's, else claude.",
             "allValues": [
               "claude",
               "codex"
             ],
+            "discussion": "Without a credential, the harness keeps your API key or sign-in inside the machine, and the command says how to add one.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6484,7 +6558,8 @@
             "valueName": "agent"
           },
           {
-            "abstract": "The machine to use or make; by default the one holding the folder.",
+            "abstract": "The machine to use or make. Default: the one holding the folder.",
+            "discussion": "One that holds another folder's workspace is refused.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6504,6 +6579,7 @@
           },
           {
             "abstract": "Return the machine to before its latest session instead of opening one.",
+            "discussion": "What the session changed, in the workspace and outside it, is gone.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "flag",
@@ -6551,7 +6627,7 @@
           }
         ],
         "commandName": "code",
-        "discussion": "The first open of a folder makes a machine for it from the template for agents, named after the folder: Debian with 4 CPUs, 4 GiB of memory and a 32 GiB disk, no shared folder, the clipboard off, and the agent sandbox's network allowlist: package registries, GitHub and AI model APIs, not this Mac or your local network. The folder goes in as the machine's workspace, a copy in the account's home and never a share, so the machine sees no other file of this Mac. Each open starts the machine when it is stopped, installs the harness with npm when it is missing, takes a snapshot, and opens the harness in the workspace through `osmates ssh`; arguments after -- go to the harness. With a credential whose variable is ANTHROPIC_API_KEY or OPENAI_API_KEY and that goes to the vendor's API, each open grants it to the machine for 24 hours, allowing the API's host; a grant you made for another time stays as it is. The harness gets a placeholder, and the key stays in your Keychain. Without one, the harness keeps your API key or sign-in inside the machine, and the command says how to add one. Once the harness ends, `osmates workspace diff <machine>` takes its changes back as a git patch, with a report of what in it can run on this Mac. The machine keeps running; `osmates vm stop` stops it. --undo returns the machine to its latest open's snapshot: what the session changed, in the workspace and outside it, is gone. --vm names another library machine, or a new one's name; one that holds another folder's workspace is refused. With --json nothing opens: the command prints the session, whose `terminal` is what `osmates ssh <machine> --` takes. This command exits with ssh's status.",
+        "discussion": "The first open of a folder makes a Debian machine named after it, with 4 CPUs, 4 GiB of memory and a 32 GiB disk. The folder goes in as a copy, never a share. The network reaches package registries, GitHub and AI model APIs, not this Mac or your local network.\n\nEach open starts the machine, installs the harness if missing, takes a snapshot and opens the harness through `osmates ssh`. A credential whose variable is ANTHROPIC_API_KEY or OPENAI_API_KEY is granted for 24 hours, and the harness sees only its placeholder.\n\nWhen the harness ends, `osmates workspace diff <machine>` takes its changes back as a git patch. The machine keeps running. With --json, nothing opens and the command prints the session. It exits with ssh's status.\n\nCredentials, diffs and undo: https://osmates.com/docs/code\n\nExamples:\n$ osmates code .\n$ osmates code ~/src/app --agent codex\n$ osmates code . --undo",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"
@@ -6571,6 +6647,7 @@
           },
           {
             "abstract": "A script to copy into each clone and run there; one for Windows and one for Linux and macOS at most.",
+            "discussion": "A .ps1, .cmd or .bat script runs on Windows, any other on Linux and macOS with /bin/sh. It's copied to /tmp/ or C:\\Users\\Public\\ and runs there.",
             "isOptional": true,
             "isRepeating": true,
             "kind": "option",
@@ -6627,7 +6704,8 @@
             "valueName": "guest"
           },
           {
-            "abstract": "The folder for the report and each machine's files.",
+            "abstract": "A new or empty folder for the report and each machine's files. Default: ./matrix-<date>-<time>.",
+            "discussion": "It gets junit.xml, with a testsuite for each machine and a testcase for each step with the script's output. Each machine gets a folder with stdout.txt, stderr.txt and the --copy-out files in artifacts.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6665,7 +6743,8 @@
             "valueName": "parallel"
           },
           {
-            "abstract": "The guest account to run as; root by default. With --desktop, the account expected at the screen. In Windows only with --desktop; without it, programs run as LocalSystem.",
+            "abstract": "The guest account to run as. Default: root, or LocalSystem in Windows.",
+            "discussion": "With --desktop, the account expected at the screen. Windows takes an account only with --desktop.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6684,7 +6763,7 @@
             "valueName": "user"
           },
           {
-            "abstract": "The working directory; by default the account's home, C:\\ in Windows, or the user's profile with --desktop.",
+            "abstract": "The working directory. Default: the account's home, C:\\ in Windows, or the user's profile with --desktop.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6722,7 +6801,7 @@
             "valueName": "name=value"
           },
           {
-            "abstract": "Seconds the program may run before it is killed; no limit by default.",
+            "abstract": "Seconds the program runs before it's killed. Default: no limit.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -6811,7 +6890,7 @@
           }
         ],
         "commandName": "matrix",
-        "discussion": "Each machine or template named gets a clone, which runs the --script for its system as `osmates run` runs a program, and is deleted whatever happens. A .ps1, .cmd or .bat script runs on Windows, any other on Linux and macOS with /bin/sh; each is copied to /tmp/ or C:\\Users\\Public\\, with the --copy-in files that name no guest path, and runs there. As many clones run at once as the Mac allows: two macOS machines, and the memory the machines that ran when the matrix began leave the Mac, keeping 4 GiB for it; the first clone starts whatever its size. A machine that fails stops none of the others. --to names a new or empty folder, ./matrix-<date>-<time> by default, which gets junit.xml, a testsuite for each machine and a testcase for each step with the script's output, and a folder for each machine with its stdout.txt, stderr.txt and the --copy-out files in artifacts. Exits 0 when every script exited 0 and every clone was deleted, 1 otherwise, and 130 after Control-C, which cancels every run and waits for their clones to go. Needs OSMates Pro.",
+        "discussion": "Each machine or template gets a clone, which runs the script for its system as `osmates run` runs a program. The clone is deleted whatever happens. A machine that fails stops none of the others. Needs OSMates Pro.\n\nAs many clones run at once as fit in the Mac's free memory, keeping 4 GiB for the Mac, with two macOS machines at most. The first clone starts whatever its size.\n\nExits 0 when every script exited 0 and every clone was deleted, 1 otherwise, and 130 after Control-C.\n\nReports and artifacts: https://osmates.com/docs/matrix\n\nExamples:\n$ osmates matrix win11 ubuntu --script test.ps1 --script test.sh\n$ osmates matrix dev --script ci.sh --copy-in ./src --copy-out /tmp/out.log",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"
@@ -7323,7 +7402,7 @@
               }
             ],
             "commandName": "push",
-            "discussion": "A git work tree's top goes in with its tracked files and the untracked ones no rule ignores, with its submodules, and a .git of its objects, refs, index, hooks and a configuration OSMates writes, without credentials or the Mac's settings. Any other folder goes in whole. The Mac's git runs with no fsmonitor and reads only. A folder that is, holds or is inside a share a machine can write is refused, as are OSMates' own folders. The guest path is the account's home and the folder's name unless --to names another, which must not exist or be an empty folder. A machine has one workspace; --replace forgets the one it had, whose copy stays in the guest.",
+            "discussion": "A git work tree's top goes in with its tracked files and the untracked ones no rule ignores, with its submodules, and a .git of its objects, refs, index, hooks and a configuration OSMates writes, without credentials or the Mac's settings. Any other folder goes in whole. The Mac's git runs with no fsmonitor and reads only. A folder that is, holds or is inside a share a machine can write is refused, as are the folders OSMates keeps. The guest path is the account's home and the folder's name unless --to names another, which must not exist or be an empty folder. A machine has one workspace; --replace forgets the one it had, whose copy stays in the guest.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -7343,7 +7422,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "Where the patch goes; default <machine>-<time>.patch here.",
+                "abstract": "Where the patch goes. Default: <machine>-<time>.patch in the current folder.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7407,7 +7486,8 @@
             "valueName": "machine"
           },
           {
-            "abstract": "The account to log in as. Defaults to the machine's account.",
+            "abstract": "The account to log in as. Default: the machine's account.",
+            "discussion": "Another account needs its name each time: --user other, or ssh other@dev through the Include of `osmates ssh-config install`. On Windows, the key opens administrators' accounts only.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -7427,6 +7507,7 @@
           },
           {
             "abstract": "Pin the host keys the guest reports now, after they changed in the guest.",
+            "discussion": "Until then, a different host key is refused.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "flag",
@@ -7455,14 +7536,14 @@
           }
         ],
         "commandName": "ssh",
-        "discussion": "Runs /usr/bin/ssh with OSMates' own configuration only, so it offers the machine's key and no other, with or without the Include of `osmates ssh-config install`. Arguments after -- go to ssh, such as a command: osmates ssh dev -- uname -a. The machine must be running: Linux from the library always takes it; macOS needs Remote Login (vm create --remote-login from macOS 27, System Settings > General > Sharing before) and, before macOS 27, the guest agent from /Volumes/My Shared Files; Windows needs OpenSSH Server, whose commands the error gives, and its key opens administrators' accounts only. The guest's host key is pinned at the first connection, and a different one is refused until --renew-host-key. Another account needs its name each time: --user other, or ssh other@dev through the Include. When ssh cannot reach the guest directly, as without an address, behind the guest's firewall, a VPN or macOS's Local Network setting, it goes through the guest agent, and says so.",
+        "discussion": "Runs /usr/bin/ssh with the OSMates configuration alone, so it offers the machine's key and no other. Arguments after -- go to ssh.\n\nThe machine must be running. Linux from the library always takes ssh. macOS needs Remote Login, and Windows needs OpenSSH Server, whose install commands the error gives.\n\nThe guest's host key is pinned at the first connection. When ssh can't reach the guest directly, as behind a firewall or a VPN, it goes through the guest agent and says so.\n\nKeys, accounts and forwards: https://osmates.com/docs/ssh\n\nExamples:\n$ osmates ssh dev\n$ osmates ssh dev -- uname -a\n$ osmates ssh dev --user other",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"
         ]
       },
       {
-        "abstract": "Show, add or remove the Include that lets ssh reach OSMates' machines by name.",
+        "abstract": "Show, add or remove the Include that lets ssh reach your machines by name.",
         "arguments": [],
         "commandName": "ssh-config",
         "defaultSubcommand": "show",
@@ -7480,7 +7561,7 @@
             ]
           },
           {
-            "abstract": "Add the Include of OSMates' machines at the top of ~/.ssh/config.",
+            "abstract": "Add the Include for your machines at the top of ~/.ssh/config.",
             "arguments": [
               {
                 "abstract": "Show the change without making it.",
@@ -7511,7 +7592,7 @@
             ]
           },
           {
-            "abstract": "Remove the Include of OSMates' machines from ~/.ssh/config.",
+            "abstract": "Remove the Include for your machines from ~/.ssh/config.",
             "arguments": [
               {
                 "abstract": "Show the change without making it.",
@@ -7786,7 +7867,7 @@
         ]
       },
       {
-        "abstract": "Drive machines as an AI agent, in an agent's session, with what OSMates' MCP tools return.",
+        "abstract": "Drive machines as an AI agent, in an agent's session, with what the MCP tools return.",
         "arguments": [],
         "commandName": "agent",
         "discussion": "For AI agents that run shell commands; the person's commands are the rest of osmates. Each command opens or joins the session of the program that runs it, found above it as for `osmates mcp`: OSMates asks the person on the Mac before it acts on a machine, and the session's lease, snapshot and recording last until that program exits. A command runs one MCP tool: `call` runs any of them with its JSON arguments, `tools` lists them and `guide` prints how to use them. --json prints the tool's structured content on one line. Images go to ~/Library/Caches/com.osmates.OSMates/agent, each named on standard error as `image: <path>`. A failure ends standard error with MCP's error object and exits 1, 65 when what was given is wrong, or 75 when the same command can work later; a name of a tool in it runs as `osmates agent call <tool> '<arguments>'`.",
@@ -7824,7 +7905,7 @@
                 "valueName": "region"
               },
               {
-                "abstract": "The display, from 0 by default: a Windows machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, counted from 0. Default: 0. A Windows machine on the OSMates engine can have up to 4.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7843,7 +7924,7 @@
                 "valueName": "display"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7881,7 +7962,7 @@
                 "valueName": "screenshot-width"
               },
               {
-                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "abstract": "The longest side of the image in pixels. Default: 1280.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7958,7 +8039,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "changed (the default) or stable.",
+                "abstract": "changed or stable. Default: changed.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7996,7 +8077,7 @@
                 "valueName": "since-frame"
               },
               {
-                "abstract": "With --until stable: milliseconds without a new frame; 500 by default.",
+                "abstract": "With --until stable: milliseconds without a new frame. Default: 500.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8015,7 +8096,7 @@
                 "valueName": "quiet-ms"
               },
               {
-                "abstract": "Seconds to wait at most; 10 by default.",
+                "abstract": "Seconds to wait at most. Default: 10.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8053,7 +8134,7 @@
                 "valueName": "screenshot"
               },
               {
-                "abstract": "The display, from 0 by default: a Windows machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, counted from 0. Default: 0. A Windows machine on the OSMates engine can have up to 4.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8072,7 +8153,7 @@
                 "valueName": "display"
               },
               {
-                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "abstract": "The longest side of the image in pixels. Default: 1280.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8168,7 +8249,7 @@
                 "valueName": "region"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8206,7 +8287,7 @@
                 "valueName": "screenshot-width"
               },
               {
-                "abstract": "From 0 to 1; 0.3 by default.",
+                "abstract": "The lowest confidence to keep, from 0 to 1. Default: 0.3.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8225,7 +8306,7 @@
                 "valueName": "min-confidence"
               },
               {
-                "abstract": "The display, from 0 by default: a Windows machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, counted from 0. Default: 0. A Windows machine on the OSMates engine can have up to 4.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8283,7 +8364,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "focused (the default), screen or element.",
+                "abstract": "focused, screen or element. Default: focused.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8321,7 +8402,7 @@
                 "valueName": "ref"
               },
               {
-                "abstract": "30 by default. With --mode skeleton 3 by default, at most 99.",
+                "abstract": "Levels to read. Default: 30, or 3 with --mode skeleton, which reads 99 at most.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8340,7 +8421,7 @@
                 "valueName": "max-depth"
               },
               {
-                "abstract": "Every element read counts, also unlisted ones; 500 by default.",
+                "abstract": "Elements to read at most, also unlisted ones. Default: 500.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8378,7 +8459,7 @@
                 "valueName": "include-offscreen"
               },
               {
-                "abstract": "full (the default); interactive: windows, the focused element and those that take an action other than focus and scroll_into_view; skeleton: 3 levels by default, each element with its count of children.",
+                "abstract": "full, interactive or skeleton. Default: full. interactive reads windows, the focused element and those that take an action other than focus and scroll_into_view. skeleton reads the first levels, each element with its count of children.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8416,7 +8497,7 @@
                 "valueName": "since"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8454,7 +8535,7 @@
                 "valueName": "screenshot-width"
               },
               {
-                "abstract": "Seconds the guest may take; 5 by default.",
+                "abstract": "Seconds the guest takes at most. Default: 5.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8549,7 +8630,7 @@
                 "valueName": "value"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8587,7 +8668,7 @@
                 "valueName": "screenshot-width"
               },
               {
-                "abstract": "Seconds the guest may take; 5 by default.",
+                "abstract": "Seconds the guest takes at most. Default: 5.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8663,7 +8744,7 @@
                 "valueName": "y"
               },
               {
-                "abstract": "left (the default), right, middle, back or forward.",
+                "abstract": "left, right, middle, back or forward. Default: left.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8740,7 +8821,7 @@
                 "valueName": "frame-id"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8797,7 +8878,7 @@
                 "valueName": "screenshot-after"
               },
               {
-                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "abstract": "The longest side of the image in pixels. Default: 1280.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8930,7 +9011,7 @@
                 "valueName": "frame-id"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8987,7 +9068,7 @@
                 "valueName": "screenshot-after"
               },
               {
-                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "abstract": "The longest side of the image in pixels. Default: 1280.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9111,7 +9192,7 @@
                 "valueName": "frame-id"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9168,7 +9249,7 @@
                 "valueName": "screenshot-after"
               },
               {
-                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "abstract": "The longest side of the image in pixels. Default: 1280.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9341,7 +9422,7 @@
                 "valueName": "frame-id"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9398,7 +9479,7 @@
                 "valueName": "screenshot-after"
               },
               {
-                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "abstract": "The longest side of the image in pixels. Default: 1280.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9523,7 +9604,7 @@
                 "valueName": "frame-id"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9580,7 +9661,7 @@
                 "valueName": "screenshot-after"
               },
               {
-                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "abstract": "The longest side of the image in pixels. Default: 1280.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9685,7 +9766,7 @@
                 "valueName": "frame-id"
               },
               {
-                "abstract": "display (the default), screenshot or normalized_1000.",
+                "abstract": "display, screenshot or normalized_1000. Default: display.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9742,7 +9823,7 @@
                 "valueName": "screenshot-after"
               },
               {
-                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "abstract": "The longest side of the image in pixels. Default: 1280.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9829,7 +9910,7 @@
                 "valueName": "text"
               },
               {
-                "abstract": "auto (the default), keys or paste.",
+                "abstract": "auto, keys or paste. Default: auto.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -9912,7 +9993,7 @@
                     "valueName": "machine"
                   },
                   {
-                    "abstract": "text, image or files; all it holds by default.",
+                    "abstract": "text, image or files. Default: all it holds.",
                     "isOptional": true,
                     "isRepeating": false,
                     "kind": "option",
@@ -9931,7 +10012,7 @@
                     "valueName": "part"
                   },
                   {
-                    "abstract": "Longest side of the image in pixels; 1280 by default.",
+                    "abstract": "The longest side of the image in pixels. Default: 1280.",
                     "isOptional": true,
                     "isRepeating": false,
                     "kind": "option",
@@ -10102,7 +10183,7 @@
                 "valueName": "size"
               },
               {
-                "abstract": "Windows and Linux: 1 or 2 pixels a point, 2 for 200%; the machine's by default.",
+                "abstract": "Windows and Linux: 1 or 2 pixels a point, 2 for 200%. Default: the machine's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -10295,7 +10376,7 @@
         "arguments": [],
         "commandName": "agents",
         "defaultSubcommand": "list",
-        "discussion": "OSMates knows an agent by the program that runs `osmates mcp` or `osmates agent`, from its signature. A new one can do nothing until you allow it, in OSMates' window when it asks, or here. A profile bounds every session of it, whatever you allow.",
+        "discussion": "OSMates knows an agent by the program that runs `osmates mcp` or `osmates agent`, from its signature. A new one can do nothing until you allow it, in the window OSMates shows when it asks, or here. A profile bounds every session of it, whatever you allow.",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -10605,7 +10686,7 @@
         "arguments": [],
         "commandName": "audit",
         "defaultSubcommand": "show",
-        "discussion": "osmatesd records each agent's call, with its program, tool and machine, and what you change from the app and the command line. The trail keeps no passwords, typed text, clipboard or command arguments. It outlives deleted machines and throwaway clones, and no agent can read or change it through OSMates' MCP tools. It keeps records 90 days; past 1 GiB, the oldest files older than 14 days go.",
+        "discussion": "osmatesd records each agent's call, with its program, tool and machine, and what you change from the app and the command line. The trail keeps no passwords, typed text, clipboard or command arguments. It outlives deleted machines and throwaway clones, and no agent can read or change it through the MCP tools. It keeps records 90 days; past 1 GiB, the oldest files older than 14 days go.",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -10827,7 +10908,7 @@
                 "valueName": "since"
               },
               {
-                "abstract": "Up to this time, the export's own start by default.",
+                "abstract": "Up to this time. Default: when the export starts.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -10884,7 +10965,7 @@
                 "valueName": "client"
               },
               {
-                "abstract": "A new file, or a folder for osmates-audit-<time>.jsonl; the current folder by default, - for standard output.",
+                "abstract": "A new file, a folder for osmates-audit-<time>.jsonl, or - for standard output. Default: the current folder.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -10946,7 +11027,7 @@
                 "valueName": "folder"
               },
               {
-                "abstract": "How many exports the folder keeps, 30 by default.",
+                "abstract": "How many exports the folder keeps. Default: 30.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -11020,7 +11101,7 @@
         "abstract": "List, show and export recordings of agents' sessions.",
         "arguments": [],
         "commandName": "recordings",
-        "discussion": "A machine whose recording is on, with `osmates vm set <machine> --record on` or the agent-sandbox preset, keeps each agent's session on it: the screenshots the agent got, a screen after each of its steps while it held the machine, the accessibility trees it read, its programs' output and the lines the machine's egress log got; --record video adds a video of the display while the agent held the machine, and --record trajectory every input timed on it and a tree after each step. OSMates keeps a recording 14 days, outside Time Machine, at most 10 GiB for all of them. Agents can't read recordings through OSMates; programs that run as you can.\n\nexport writes an Agent Trajectory Interchange Format (ATIF) v1.6 folder, which other tools read. A cast holds what an untrusted guest printed: play it in asciinema's web player, not in your terminal.",
+        "discussion": "A machine whose recording is on, with `osmates vm set <machine> --record on` or the agent-sandbox preset, keeps each agent's session on it: the screenshots the agent got, a screen after each of its steps while it held the machine, the accessibility trees it read, its programs' output and the lines the machine's egress log got; --record video adds a video of the display while the agent held the machine, and --record trajectory every input timed on it and a tree after each step. OSMates keeps a recording 14 days, outside Time Machine, at most 10 GiB for all of them. Agents can't read recordings through OSMates; programs that run as your user can.\n\nexport writes an Agent Trajectory Interchange Format (ATIF) v1.6 folder, which other tools read. A cast holds what an untrusted guest printed: play it in asciinema's web player, not in your terminal.",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -11115,7 +11196,7 @@
                 "valueName": "recording"
               },
               {
-                "abstract": "The folder to write; ./<recording> by default.",
+                "abstract": "The folder to write. Default: ./<recording>.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -11186,7 +11267,7 @@
                 "valueName": "task"
               },
               {
-                "abstract": "A name for the task in the entries; task by default.",
+                "abstract": "A name for the task in the entries.",
                 "defaultValue": "task",
                 "isOptional": true,
                 "isRepeating": false,
@@ -11227,6 +11308,7 @@
               },
               {
                 "abstract": "A script that runs in each clone after the agent; its exit 0 passes the task.",
+                "discussion": "It runs as the clone's administrator, with /bin/sh on Linux and macOS and Windows PowerShell on Windows. Without it, the agent's exit passes or fails the task.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -11245,7 +11327,7 @@
                 "valueName": "file"
               },
               {
-                "abstract": "Run at most this many clones at once.",
+                "abstract": "Run at most this many clones at once. Default: as many as the Mac allows.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -11264,7 +11346,7 @@
                 "valueName": "parallel"
               },
               {
-                "abstract": "Seconds the agent's program may take on each clone.",
+                "abstract": "Seconds the agent's program takes at most on each clone.",
                 "defaultValue": "1800",
                 "isOptional": true,
                 "isRepeating": false,
@@ -11284,7 +11366,7 @@
                 "valueName": "timeout"
               },
               {
-                "abstract": "The folder for the entries.",
+                "abstract": "A new or empty folder for the entries and run.json. Default: ./trajectories-<date>-<time>.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -11332,7 +11414,7 @@
               }
             ],
             "commandName": "run",
-            "discussion": "The agent's program, after --, runs on the Mac in the current folder once a clone's guest agent answers, with OSMATES_MACHINE naming the clone, OSMATES_TASK and OSMATES_TASK_ID the task, and OSMATES_TRAJECTORY_FOLDER the clone's entry. It drives the clone with `osmates agent` or MCP, as an agent: allow its program on the source machine first, and each clone lets it do the same. Each clone records at the trajectory level. A --check script then runs in the clone as its administrator, /bin/sh on Linux and macOS and Windows PowerShell on Windows, and its exit 0 passes the task; without one, the agent's exit does. As many clones run at once as the Mac allows, as for `osmates matrix`. --to names a new or empty folder, ./trajectories-<date>-<time> by default, which gets a folder per clone and run.json. Exits 0 when every clone gave an entry and was deleted, whatever the task's outcome, 1 otherwise, and 130 after Control-C, which ends every agent and deletes every clone.",
+            "discussion": "The agent's program runs on the Mac, in the current folder, once a clone's guest agent answers. It drives the clone with `osmates agent` or MCP. Allow it on the source machine first, and each clone allows it the same.\n\nOSMATES_MACHINE names the clone, OSMATES_TASK and OSMATES_TASK_ID the task, and OSMATES_TRAJECTORY_FOLDER the clone's entry. Each clone records at the trajectory level.\n\nExits 0 when every clone gave an entry and was deleted, whatever the task's outcome, 1 otherwise, and 130 after Control-C.\n\nEntries and their format: https://osmates.com/docs/trajectories\n\nExamples:\n$ osmates trajectory run dev --task 'Install nginx' --count 4 -- python3 agent.py\n$ osmates trajectory run dev --task 'Fix the build' --check check.sh -- ./agent",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -11371,7 +11453,7 @@
                 "valueName": "task"
               },
               {
-                "abstract": "A name for the task in the entry; task by default.",
+                "abstract": "A name for the task in the entry.",
                 "defaultValue": "task",
                 "isOptional": true,
                 "isRepeating": false,
@@ -11475,7 +11557,7 @@
                 "valueName": "folders"
               },
               {
-                "abstract": "The folder to write; ./trajectories-export-<date>-<time> by default.",
+                "abstract": "The folder to write. Default: ./trajectories-export-<date>-<time>.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -11552,7 +11634,7 @@
         ]
       },
       {
-        "abstract": "Save a zip of OSMates' logs, reports and versions to attach to an issue.",
+        "abstract": "Save a zip of the logs, reports and versions of OSMates to attach to an issue.",
         "arguments": [
           {
             "abstract": "A machine whose console and guest agent's log go in more fully.",
@@ -11564,7 +11646,7 @@
             "valueName": "machine"
           },
           {
-            "abstract": "A file or folder to write into; the current folder by default.",
+            "abstract": "A file or folder to write into. Default: the current folder.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "option",
@@ -11721,7 +11803,7 @@
           }
         ],
         "commandName": "diagnostics",
-        "discussion": "Gathers the same archive as Help > Collect Diagnostics… in the app: OSMates' logs, crash, resource, panic and memory reports of OSMates' processes, versions, the machines and, for the machine you name while it runs, its guest agent's log. Names of your account, Mac, machines, folders and public addresses are replaced unless you pass --keep-personal-details; secrets always are. It never holds an image, a disk, memory, clipboard or typed text, and stays under 20 MiB. Agent activity from the audit trail goes in only with --audit.",
+        "discussion": "Gathers the same archive as Help > Collect Diagnostics in the app: the logs of OSMates, the crash, resource, panic and memory reports of its processes, versions, the machines and, for the machine you name while it runs, its guest agent's log. Names of your account, Mac, machines, folders and public addresses are replaced unless you pass --keep-personal-details; secrets always are. It never holds an image, a disk, memory, clipboard or typed text, and stays under 20 MiB. Agent activity from the audit trail goes in only with --audit.",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"
@@ -11762,7 +11844,7 @@
         ]
       },
       {
-        "abstract": "Show or change OSMates' own settings.",
+        "abstract": "Show or change the settings of OSMates itself.",
         "arguments": [],
         "commandName": "settings",
         "shouldDisplay": true,
@@ -11881,11 +11963,11 @@
         ]
       },
       {
-        "abstract": "Serve OSMates' MCP tools over HTTP on this Mac, pair it with your other Macs, and reach it from a browser.",
+        "abstract": "Serve the MCP tools over HTTP on this Mac, pair it with your other Macs, and reach it from a browser.",
         "arguments": [],
         "commandName": "remote",
         "defaultSubcommand": "status",
-        "discussion": "While Local is on, OSMates serves MCP over Streamable HTTP at http://127.0.0.1:7330/mcp, on this Mac's loopback only. Every request needs a token you made, as `Authorization: Bearer <token>`; a session opened with it is an agent's session like one of `osmates mcp`, held to the token's profile and to what you allow its client. While This Network is on, your other Macs pair with this one on port 7331 of its network or your own VPN, see its machines and answer its questions, and an agent there drives its machines with `osmates mcp --mac`. While the tailnet browser is on, a browser in your Tailscale tailnet opens this Mac's tailnet name on port 7332, signs in with a passkey you add, views and drives its machines, answers its questions and gets them as notifications. While Cloud Clients are on, a cloud MCP client reaches this Mac through your Tailscale Funnel on port 8443 of its tailnet name, after you sign in with a passkey and allow it on this Mac. All are off until you turn them on.",
+        "discussion": "With Local on, OSMates serves MCP over Streamable HTTP at http://127.0.0.1:7330/mcp, on this Mac's loopback only. Each request needs a token you made, as `Authorization: Bearer <token>`, and its session is held to the token's profile.\n\nWith This Network on, your other Macs pair with this one on port 7331 and see its machines. An agent there drives them with `osmates mcp --mac`.\n\nWith the tailnet browser on, a browser in your Tailscale tailnet opens this Mac on port 7332 and signs in with a passkey. With Cloud Clients on, a cloud MCP client reaches this Mac through your Tailscale Funnel on port 8443.\n\nAll four are off until you turn them on.\n\nTokens, pairing and the tailnet: https://osmates.com/docs/remote\n\nExamples:\n$ osmates remote set local on\n$ osmates remote token create my-script --profile operator",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -11988,7 +12070,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "`set local on` listens on 127.0.0.1:7330 and nowhere else, so machines and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with their leases. `set network on` listens on port 7331 of every interface for your paired Macs alone, and announces this Mac as _osmates._tcp; your machines are shut out before any TLS. `set network off` closes it and ends the paired Macs' sessions. `set tailnet on` asks Tailscale for this Mac's tailnet name and the certificate Tailscale issues for it, then serves HTTPS on port 7332 of its tailnet addresses; the tailnet must issue HTTPS certificates. `set tailnet off` closes it and signs every browser out, and turns Cloud Clients off. `set cloud-clients on` needs the tailnet browser and Funnel in the tailnet's policy: it listens on 127.0.0.1:7333 and adds a funnel from port 8443 of the tailnet name to it, unless that port serves something else. `set cloud-clients off` removes that funnel and nothing else, and ends the cloud clients' sessions.",
+            "discussion": "`set local on` listens on 127.0.0.1:7330 alone, out of reach of machines and other computers. `set network on` listens on port 7331 of every interface for your paired Macs alone, and announces this Mac as _osmates._tcp. Machines are shut out before any TLS.\n\n`set tailnet on` serves HTTPS on port 7332 of this Mac's tailnet addresses, with a certificate Tailscale issues; the tailnet must issue HTTPS certificates. `set cloud-clients on` needs the tailnet browser and Funnel in the tailnet's policy. It adds a funnel from port 8443 to 127.0.0.1:7333, unless that port serves something else.\n\noff closes the part and ends its sessions. `set tailnet off` also signs every browser out and turns Cloud Clients off.\n\nTokens, pairing and the tailnet: https://osmates.com/docs/remote\n\nExamples:\n$ osmates remote set local on\n$ osmates remote set tailnet off",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -12259,7 +12341,7 @@
             "abstract": "Allow this Mac's device key again, or make a new one.",
             "arguments": [],
             "commandName": "key",
-            "discussion": "After an update or a build from source, the login keychain may ask before OSMates uses this Mac's device key, and This Network stops and connections to your paired Macs fail until you answer. `key allow` shows the keychain's dialog on this Mac's screen: choose Always Allow, and the key and every pairing stay as they are. `key new` makes a new key when the old one is gone or refused: every paired Mac then pairs again.",
+            "discussion": "After an update or a build from source, the login keychain can ask before OSMates uses this Mac's device key, and This Network stops and connections to your paired Macs fail until you answer. `key allow` shows the keychain's dialog on this Mac's screen: choose Always Allow, and the key and every pairing stay as they are. `key new` makes a new key when the old one is gone or refused: every paired Mac then pairs again.",
             "shouldDisplay": true,
             "subcommands": [
               {
@@ -13101,7 +13183,7 @@
             ]
           },
           {
-            "abstract": "Have a running machine trust OSMates' credential authority, or remove it with --remove.",
+            "abstract": "Have a running machine trust the OSMates credential authority, or remove it with --remove.",
             "arguments": [
               {
                 "abstract": "The machine's name or identifier.",
@@ -13169,7 +13251,7 @@
         "arguments": [],
         "commandName": "account",
         "defaultSubcommand": "show",
-        "discussion": "osmatesd decides the edition at each check. The app from osmates.com with account sign-in follows its account on every version, betas included. A copy without account sign-in, such as a build from source, has no account: it runs everything before 1.0 and OSMates Free from 1.0.\n\nOnly osmatesd signs in and holds the account's tokens. At the Mac's screen, `sign-in` opens the sign-in in OSMates. Over SSH, or with --device, it prints a page and a code to enter in any browser. A Mac without internet imports an activation file made for its machine ID on the TablePro Account.\n\nOSMates Free runs two machines at once.\nPro adds: More than two machines at once, Start at Login, Keep the Mac awake, Updates finished without the app, Watchdog restarts, Recording export, Credentials, Agent sandboxes, Making templates, Pushing templates, Test matrix, CI runners, Trajectories.\nTeam adds to Pro: Organization policy, Audit export, Organization images.\n\nNothing that runs stops when a license ends: its settings stay, and what needs Pro or Team is refused from then on.",
+        "discussion": "osmatesd decides the edition at each check. The app from osmates.com follows its account, betas included. A build from source runs everything before 1.0, and OSMates Free from 1.0.\n\nOver SSH, `sign-in` prints a code to enter in any browser. A Mac without internet imports an activation file.\n\nOSMates Free runs two machines at once.\nPro adds: More than two machines at once, Start at Login, Keep the Mac awake, Updates finished without the app, Watchdog restarts, Recording export, Credentials, Agent sandboxes, Making templates, Pushing templates, Test matrix, CI runners, Trajectories.\nTeam adds to Pro: Organization policy, Audit export, Organization images.\n\nWhen a license ends, nothing that runs stops, and what needs Pro or Team is refused from then on.\n\nSign-in, Macs and activation: https://osmates.com/docs/account\n\nExamples:\n$ osmates account\n$ osmates account sign-in --device",
         "shouldDisplay": true,
         "subcommands": [
           {

@@ -26,9 +26,9 @@ Quit the app and your machines keep running.
 - Run programs and copy files through the guest agent.
 - Give your AI agent a desktop to work in over MCP.
 
-Windows runs on OSMates' own engine, written in Swift on Apple's Hypervisor.framework.
-macOS and, by default, Linux run on Apple's Virtualization.framework.
-A Linux server can run on OSMates' own engine instead.
+Windows runs on the OSMates engine, written in Swift on Apple's Hypervisor framework.
+macOS and, by default, Linux run on Apple Virtualization.
+A Linux server can run on the OSMates engine instead.
 
 ## Requirements
 

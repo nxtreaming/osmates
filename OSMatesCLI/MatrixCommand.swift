@@ -13,17 +13,20 @@ struct MatrixCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
         commandName: "matrix",
         abstract: "Run one script in a throwaway clone of each of several machines, with a JUnit report.",
         discussion: """
-            Each machine or template named gets a clone, which runs the --script for its system as `osmates run` runs \
-            a program, and is deleted whatever happens. A .ps1, .cmd or .bat script runs on Windows, any other on \
-            Linux and macOS with /bin/sh; each is copied to /tmp/ or C:\\Users\\Public\\, with the --copy-in files \
-            that name no guest path, and runs there. As many clones run at once as the Mac allows: two macOS machines, \
-            and the memory the machines that ran when the matrix began leave the Mac, keeping 4 GiB for it; the \
-            first clone starts whatever its size. A machine that fails stops none of the others. --to names a new or \
-            empty folder, ./matrix-<date>-<time> by default, which gets junit.xml, a testsuite for each machine and a \
-            testcase for each step with the script's output, and a folder for each machine with its stdout.txt, \
-            stderr.txt and the --copy-out files in artifacts. Exits 0 when every script exited 0 and every clone \
-            was deleted, 1 otherwise, and 130 after Control-C, which cancels every run and waits for their clones to \
-            go. Needs OSMates Pro.
+            Each machine or template gets a clone, which runs the script for its system as `osmates run` runs a \
+            program. The clone is deleted whatever happens. A machine that fails stops none of the others. Needs \
+            OSMates Pro.
+
+            As many clones run at once as fit in the Mac's free memory, keeping 4 GiB for the Mac, with two macOS \
+            machines at most. The first clone starts whatever its size.
+
+            Exits 0 when every script exited 0 and every clone was deleted, 1 otherwise, and 130 after Control-C.
+
+            Reports and artifacts: https://osmates.com/docs/matrix
+
+            Examples:
+            $ osmates matrix win11 ubuntu --script test.ps1 --script test.sh
+            $ osmates matrix dev --script ci.sh --copy-in ./src --copy-out /tmp/out.log
             """)
 
     @Argument(help: "The machines or templates to clone, each once.")
@@ -32,6 +35,10 @@ struct MatrixCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
     @Option(
         help: ArgumentHelp(
             "A script to copy into each clone and run there; one for Windows and one for Linux and macOS at most.",
+            discussion: """
+                A .ps1, .cmd or .bat script runs on Windows, any other on Linux and macOS with /bin/sh. It's copied \
+                to /tmp/ or C:\\Users\\Public\\ and runs there.
+                """,
             valueName: "file"))
     var script: [String] = []
 
@@ -50,7 +57,14 @@ struct MatrixCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
             valueName: "guest"))
     var copiesOut: [String] = []
 
-    @Option(help: ArgumentHelp("The folder for the report and each machine's files.", valueName: "folder"))
+    @Option(
+        help: ArgumentHelp(
+            "A new or empty folder for the report and each machine's files. Default: ./matrix-<date>-<time>.",
+            discussion: """
+                It gets junit.xml, with a testsuite for each machine and a testcase for each step with the script's \
+                output. Each machine gets a folder with stdout.txt, stderr.txt and the --copy-out files in artifacts.
+                """,
+            valueName: "folder"))
     var to: String?
 
     @Option(help: "Run at most this many clones at once.")

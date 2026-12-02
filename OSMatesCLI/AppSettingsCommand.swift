@@ -7,7 +7,7 @@ import OSMatesDomain
 struct AppSettingsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "settings",
-        abstract: "Show or change OSMates' own settings.",
+        abstract: "Show or change the settings of OSMates itself.",
         subcommands: [ImageCacheCommand.self])
 }
 

@@ -36,20 +36,23 @@ public enum AccountText {
             EditionFeature.allCases.filter { $0.edition == edition }.map(\.title).joined(separator: ", ")
         }
         return """
-            osmatesd decides the edition at each check. The app from osmates.com with account sign-in follows its \
-            account on every version, betas included. A copy without account sign-in, such as a build from source, \
-            has no account: it runs everything before 1.0 and OSMates Free from 1.0.
+            osmatesd decides the edition at each check. The app from osmates.com follows its account, betas \
+            included. A build from source runs everything before 1.0, and OSMates Free from 1.0.
 
-            Only osmatesd signs in and holds the account's tokens. At the Mac's screen, `sign-in` opens the sign-in \
-            in OSMates. Over SSH, or with --device, it prints a page and a code to enter in any browser. A Mac \
-            without internet imports an activation file made for its machine ID on the TablePro Account.
+            Over SSH, `sign-in` prints a code to enter in any browser. A Mac without internet imports an \
+            activation file.
 
             OSMates Free runs \(StartWait.count(Entitlement.freeMachineLimit)) at once.
             Pro adds: \(adds(.pro)).
             Team adds to Pro: \(adds(.team)).
 
-            Nothing that runs stops when a license ends: its settings stay, and what needs Pro or Team is refused \
-            from then on.
+            When a license ends, nothing that runs stops, and what needs Pro or Team is refused from then on.
+
+            Sign-in, Macs and activation: https://osmates.com/docs/account
+
+            Examples:
+            $ osmates account
+            $ osmates account sign-in --device
             """
     }
 

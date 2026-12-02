@@ -16,16 +16,17 @@ struct ProgramOptions: ParsableArguments {
     }
 
     @Option(
-        help: """
-            The guest account to run as; root by default. With --desktop, the account expected at the screen. \
-            In Windows only with --desktop; without it, programs run as LocalSystem.
-            """)
+        help: ArgumentHelp(
+            "The guest account to run as. Default: root, or LocalSystem in Windows.",
+            discussion: """
+                With --desktop, the account expected at the screen. Windows takes an account only with --desktop.
+                """))
     var user: String?
 
     @Option(
         name: .customLong("workdir"),
         help: """
-            The working directory; by default the account's home, C:\\ in Windows, or the user's profile with \
+            The working directory. Default: the account's home, C:\\ in Windows, or the user's profile with \
             --desktop.
             """)
     var workingDirectory: String?
@@ -35,7 +36,7 @@ struct ProgramOptions: ParsableArguments {
         help: ArgumentHelp("Add a variable to the program's environment.", valueName: "name=value"))
     var environment: [String] = []
 
-    @Option(help: "Seconds the program may run before it is killed; no limit by default.")
+    @Option(help: "Seconds the program runs before it's killed. Default: no limit.")
     var timeout: Int?
 
     @Flag(help: "Run as the user signed in at the screen, on their desktop.")

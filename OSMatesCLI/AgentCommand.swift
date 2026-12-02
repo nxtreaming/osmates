@@ -16,7 +16,7 @@ import Synchronization
 struct AgentCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "agent",
-        abstract: "Drive machines as an AI agent, in an agent's session, with what OSMates' MCP tools return.",
+        abstract: "Drive machines as an AI agent, in an agent's session, with what the MCP tools return.",
         discussion: """
             For AI agents that run shell commands; the person's commands are the rest of osmates. Each command opens \
             or joins the session of the program that runs it, found above it as for `osmates mcp`: OSMates asks the \

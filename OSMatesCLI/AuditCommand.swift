@@ -15,7 +15,7 @@ struct AuditCommand: AsyncParsableCommand {
         discussion: """
             osmatesd records each agent's call, with its program, tool and machine, and what you change from the app \
             and the command line. The trail keeps no passwords, typed text, clipboard or command arguments. It \
-            outlives deleted machines and throwaway clones, and no agent can read or change it through OSMates' MCP \
+            outlives deleted machines and throwaway clones, and no agent can read or change it through the MCP \
             tools. It keeps records 90 days; past 1 GiB, the oldest files older than 14 days go.
             """,
         subcommands: [Show.self, Machines.self, Verify.self, Export.self, Schedule.self],
