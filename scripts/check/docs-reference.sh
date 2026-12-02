@@ -3,8 +3,10 @@ set -euo pipefail
 
 # Usage: docs-reference.sh <osmates> <folder>
 # Writes cli.json and mcp.json, the CLI and MCP reference that osmates.com renders, from a built osmates (ADR-0092).
-# api.json and schemas/<major>/ hold the API's statuses, codes and schemas (ADR-0130), and edition-features.json the
-# codes the account service names each edition's features by (ADR-0164). None needs osmatesd or the home.
+# api.json and schemas/<major>/ hold the API's statuses, codes and schemas (ADR-0130), edition-features.json the
+# codes the account service names each edition's features by (ADR-0164), and requirements.json the deployment target
+# and each template's defaults and minimums, which osmates/docs checks its guide against (ADR-0214). None needs
+# osmatesd or the home.
 # It also checks that help and --version exit 0 and a wrong command line 64.
 
 die() {
@@ -18,6 +20,7 @@ die() {
 }
 OSMATES="$1"
 FOLDER="$2"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PROFILES=(read-only operator full)
 [[ -x "$OSMATES" ]] || die "$OSMATES is not an executable"
 mkdir -p "$FOLDER"
@@ -198,7 +201,7 @@ jq -S --arg major "$MAJOR" --slurpfile tools "$WORK/mcp.json" '
     | .mcp.error = "\($folder)mcp/error.json"
     | .mcp.resources |= map({uriTemplate, schema: "\($folder)mcp/resources/\(.uriTemplate | split("/") | last).json"})
     | .files |= map(.schema = "\($folder)files/\(.name).json")
-    | del(.editionFeatures)
+    | del(.editionFeatures, .templates)
     | (.mcp.tools | map({(.name): (.output != null)}) | add) as $outputs
     | .mcp.tools = [$tools[0].tools[] | {name, input: "\($folder)mcp/tools/\(.name)/input.json"}
         + (if $outputs[.name] then {output: "\($folder)mcp/tools/\(.name)/output.json"} else {} end)]' \
@@ -211,9 +214,14 @@ mv "$WORK/mcp-outputs.json" "$WORK/mcp.json"
 jq -S '{features: .editionFeatures}' "$WORK/api-reference.json" >"$WORK/edition-features.json"
 jq -e '.features | length > 0' "$WORK/edition-features.json" >/dev/null ||
     die "osmates api-reference lists no edition feature"
+TARGET="$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *//p' "$ROOT/Configs/Shared.xcconfig" | head -1)"
+[[ "$TARGET" =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "Configs/Shared.xcconfig gives no MACOSX_DEPLOYMENT_TARGET"
+jq -S --arg target "$TARGET" '{deploymentTarget: $target, templates}' "$WORK/api-reference.json" \
+    >"$WORK/requirements.json"
+jq -e '.templates | length > 0' "$WORK/requirements.json" >/dev/null || die "osmates api-reference lists no template"
 
 # Only the current major's folder: an earlier major's stays as its last release left it.
 rm -rf "${FOLDER:?}/schemas/$MAJOR"
 mkdir -p "$FOLDER/schemas"
 mv "$SCHEMAS" "$FOLDER/schemas/$MAJOR"
-mv "$WORK/cli.json" "$WORK/mcp.json" "$WORK/api.json" "$WORK/edition-features.json" "$FOLDER/"
+mv "$WORK/cli.json" "$WORK/mcp.json" "$WORK/api.json" "$WORK/edition-features.json" "$WORK/requirements.json" "$FOLDER/"

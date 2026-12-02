@@ -23,7 +23,7 @@ from osmates import (
 
 logger = logging.getLogger(__name__)
 
-# `osmates run` and `vm exec` exit 125 when OSMates could not run the program (docs/guide/api.md).
+# `osmates run` and `vm exec` exit 125 when OSMates could not run the program (https://osmates.com/docs/api).
 CANNOT_RUN = 125
 TIMED_OUT = 124
 CANCELLED = 130

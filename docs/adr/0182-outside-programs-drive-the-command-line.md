@@ -37,7 +37,7 @@ date: 2026-11-11
    printed without `--json`.
 2. **What they read.** Standard output is the result: the tool's structured content, or the command's `--json` output.
    A failure's error object is the last line of standard error, and its `code` maps to an error class of the SDK.
-   Exit statuses are [the guide's](../guide/api.md#read-the-exit-status): 64 a wrong command line, 65 wrong input, 75
+   Exit statuses are [the guide's](https://osmates.com/docs/api#read-the-exit-status): 64 a wrong command line, 65 wrong input, 75
    try again, 1 failed, 128 and above a signal. An `image: <path>` line on standard error names a result's image,
    which the SDK reads and deletes.
 3. **Sessions and questions.** A program's calls share the session of its own process, the first above `osmates`

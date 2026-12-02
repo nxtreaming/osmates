@@ -230,3 +230,9 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
   "Windows", "Linux and FreeBSD", "macOS", "Files and network", "Snapshots and templates", "Agents", "Remote access",
   "Automation", "Plans and admin", "Troubleshooting", and "Reference". The paragraph after a page's title is one
   sentence, and no page's file name changes.
+- Points 1, 3 and 4, the guide's checks in point 2, the guide's part of point 7 and the first consequence are superseded
+  by [ADR-0214](0214-user-guide-in-its-own-repository.md) on 2026-12-02: the guide, its navigation and its images are
+  in osmates/docs, which checks them against its copy of `docs/reference`. `make docs-reference` also writes
+  `docs/reference/requirements.json`, and `ReferenceTests` checks `docs/releases` alone.
+- Point 5 is amended by [ADR-0214](0214-user-guide-in-its-own-repository.md) on 2026-12-02: the notes take the known
+  issues of osmates/docs at one commit, which the release records in `docs.json` and its tag's message.

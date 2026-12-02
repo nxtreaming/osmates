@@ -1001,6 +1001,6 @@ adapter. Read that subsystem's ADRs, including their amendments, before changing
 map; wire formats, device registers, storage layouts and failure limits belong in their focused records and source.
 
 [Code conventions](development/conventions.md) explains implementation rules. [Writing docs](development/docs.md) covers
-guide and ADR changes. [Testing](development/testing.md) and [Guest tests](development/guest-tests.md) describe checks
+the reference and ADR changes. [Testing](development/testing.md) and [Guest tests](development/guest-tests.md) describe checks
 for each kind of change. For a new parser or trust boundary, also update the [threat model](threat-model.md) so its
 process, inputs and controls remain discoverable.

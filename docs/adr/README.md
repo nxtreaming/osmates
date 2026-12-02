@@ -223,3 +223,4 @@ and 0137 to 0140 were never used.
 | 0211 | [A week's soak runs one Windows clone on the engine for 7 days and judges its worker's memory by its budget and its growth](0211-week-long-soak-of-one-machine.md) | accepted |
 | 0212 | [The official app signs in to its account in osmatesd and trusts only the entitlement keys it carries](0212-account-sign-in-and-entitlements.md) | accepted |
 | 0213 | [The disk image shows the drag to Applications, and a copy opened elsewhere asks to be moved there first](0213-drag-to-install-disk-image.md) | accepted |
+| 0214 | [The user guide lives in osmates/docs, which checks it against the reference this repository generates](0214-user-guide-in-its-own-repository.md) | accepted |

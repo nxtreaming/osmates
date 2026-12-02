@@ -6,7 +6,7 @@ The core uses only the standard library and runs on Python 3.9 or later. The ven
 
 ## How it reaches OSMates
 
-Each call runs `osmates agent call <tool> - --json`, the command line that [Let an agent use the command line](../../docs/guide/agent-cli.md) gives programs that drive machines as an agent. The arguments go in on standard input as one JSON object. The result is the tool's structured content, the shapes [Write scripts](../../docs/guide/api.md) and the schemas in [docs/reference](../../docs/reference/api.json) describe.
+Each call runs `osmates agent call <tool> - --json`, the command line that [Let an agent use the command line](https://osmates.com/docs/agent-cli) gives programs that drive machines as an agent. The arguments go in on standard input as one JSON object. The result is the tool's structured content, the shapes [Write scripts](https://osmates.com/docs/api) and the schemas in [docs/reference](../../docs/reference/api.json) describe.
 
 That makes your program an agent in OSMates:
 
@@ -146,7 +146,7 @@ Then run `DesktopEnv(provider_name="osmates", os_type="Ubuntu", screen_size=(192
 - The provider sets the exact screen size at 100% and checks it.
 - Snapshots keep memory, so a revert resumes the machine. A clone the manager made saves `init_state` at its first start. A machine you name with `path_to_vm` needs that snapshot already.
 
-On macOS the provider checks that System Integrity Protection is on, and that the template allowed OSMates Agent once, as [Let agents read the controls](../../docs/guide/macos.md#let-agents-read-the-controls) says. Clones keep that permission. It never changes SIP.
+On macOS the provider checks that System Integrity Protection is on, and that the template allowed OSMates Agent once, as [Let agents read the controls](https://osmates.com/docs/macos#let-agents-read-the-controls) says. Clones keep that permission. It never changes SIP.
 
 ## Harbor
 
@@ -157,7 +157,7 @@ harbor run -t hello-world/hello-world -a oracle -e osmates.harbor:OSMatesEnviron
   --ek source=harbor-base --ek workdir=/app
 ```
 
-- `source` is the machine or template to clone. Without it, the clone comes from the [template for agents](../../docs/guide/templates.md#the-template-for-agents).
+- `source` is the machine or template to clone. Without it, the clone comes from the [template for agents](https://osmates.com/docs/templates#the-template-for-agents).
 - A task with `environment/Dockerfile` needs a template that holds what the Dockerfile installs. Compose tasks aren't supported.
 - `workdir=/app` is where commands run when the task names no folder, as the Dockerfile's `WORKDIR` would set.
 - `keep=true` leaves the clones.
@@ -184,7 +184,7 @@ print(run.passed, run.failed, run.entries())
 Trajectories().export([run.folder], to="dataset", outcomes=["passed"])
 ```
 
-`run.complete` is false when a clone gave no entry or stayed. Entries stay in the folder the run wrote. See [Collect agent trajectories](../../docs/guide/trajectories.md).
+`run.complete` is false when a clone gave no entry or stayed. Entries stay in the folder the run wrote. See [Collect agent trajectories](https://osmates.com/docs/trajectories).
 
 ## Test
 

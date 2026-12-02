@@ -8,7 +8,8 @@ ROOT="$(cd "$SCRIPTS/../.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export PATH="$SCRIPTS/fakes:$PATH"
-unset OSMATES_FEED_URL OSMATES_DOWNLOADS R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET
+unset OSMATES_FEED_URL OSMATES_DOWNLOADS R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET OSMATES_DOCS \
+    OSMATES_DOCS_COMMIT
 GATED_FEED=https://osmates.com/beta/appcast.xml
 GATED_FILES=https://osmates.com/beta/files/
 failures=0
@@ -603,10 +604,9 @@ notes_in() {
     VERSION=0.3.0
     notes
 }
-mkdir -p "$WORK/root/docs/releases" "$WORK/root/docs/guide" "$WORK/out/feed" "$WORK/out/beside"
+mkdir -p "$WORK/root/docs/releases" "$WORK/out/feed" "$WORK/out/beside"
 printf '## Added\n\n- Beta updates.\n' >"$WORK/root/docs/releases/0.3.0.md"
-printf '# Known issues\n\n## Windows\n\nSee [the agent](windows-guest-agent.md).\n' \
-    >"$WORK/root/docs/guide/known-issues.md"
+printf '# Known issues\n\n## Windows\n\nSee [the agent](windows-guest-agent.md).\n' >"$WORK/out/known-issues.md"
 touch "$WORK/out/beside/winfsp-2.1-source.tar.gz"
 cat >"$WORK/out/feed/appcast.xml" <<'EOF'
 <?xml version="1.0" standalone="yes"?>
@@ -624,6 +624,73 @@ done
 if grep -q downloads.osmates.com "$WORK/out/feed/OSMates-0.3.0.md"; then
     fail "the notes still link downloads.osmates.com"
 fi
+grep -qF '### Windows' "$WORK/out/feed/OSMates-0.3.0.md" || fail "the notes leave out the known issue"
+
+# The known issues of osmates/docs at one commit, from a checkout or through gh, and docs.json naming it (ADR-0214).
+docs_in() {
+    OUT="$WORK/docs-out"
+    rm -rf "$OUT"
+    mkdir -p "$OUT"
+    known_issues
+}
+
+# reads <commit> <text>: the step takes the known issues at that commit, which docs.json names.
+reads() {
+    takes "" "" "" docs_in
+    [[ "$(jq -r .commit "$WORK/docs-out/docs.json" 2>/dev/null)" == "$1" ]] ||
+        fail "docs.json names $(cat "$WORK/docs-out/docs.json" 2>/dev/null), not $1"
+    [[ "$(cat "$WORK/docs-out/known-issues.md" 2>/dev/null)" == "$2" ]] ||
+        fail "the known issues of $1 are not $2: $(cat "$WORK/docs-out/known-issues.md" 2>/dev/null)"
+}
+
+DOCS="$WORK/docs"
+docs_git() {
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$DOCS" -c user.name=Docs -c user.email=docs@example.com \
+        "$@"
+}
+mkdir -p "$DOCS/guide"
+docs_git init -q -b main
+echo '# OSMates docs' >"$DOCS/README.md"
+docs_git add -A
+docs_git commit -qm "No known issues yet"
+bare="$(docs_git rev-parse HEAD)"
+echo '# Known issues' >"$DOCS/guide/known-issues.md"
+docs_git add -A
+docs_git commit -qm "Known issues"
+first="$(docs_git rev-parse HEAD)"
+echo '# Known issues, again' >"$DOCS/guide/known-issues.md"
+docs_git commit -qam "Known issues, again"
+second="$(docs_git rev-parse HEAD)"
+docs_git checkout -q -b draft
+echo '# Known issues, draft' >"$DOCS/guide/known-issues.md"
+docs_git commit -qam "Draft"
+draft="$(docs_git rev-parse HEAD)"
+docs_git checkout -q main
+echo 'Not committed.' >>"$DOCS/guide/known-issues.md"
+
+export OSMATES_DOCS="$DOCS"
+reads "$second" '# Known issues, again'
+export OSMATES_DOCS_COMMIT="$first"
+reads "$first" '# Known issues'
+OSMATES_DOCS_COMMIT="$bare"
+refuses "osmates/docs has no guide/known-issues.md at $bare" "" "" "" docs_in
+OSMATES_DOCS_COMMIT="$draft"
+refuses "$draft isn't on the main branch of osmates/docs" "" "" "" docs_in
+OSMATES_DOCS_COMMIT=nope
+refuses "OSMATES_DOCS has no commit nope of osmates/docs" "" "" "" docs_in
+unset OSMATES_DOCS_COMMIT
+OSMATES_DOCS="$WORK/nowhere"
+refuses "OSMATES_DOCS has no commit HEAD of osmates/docs" "" "" "" docs_in
+unset OSMATES_DOCS
+
+export FAKE_GH_DOCS="$WORK/gh-docs" FAKE_GH_COMMIT=0123456789abcdef0123456789abcdef01234567
+mkdir -p "$FAKE_GH_DOCS/guide"
+echo '# Known issues on GitHub' >"$FAKE_GH_DOCS/guide/known-issues.md"
+reads "$FAKE_GH_COMMIT" '# Known issues on GitHub'
+echo 'Known issues without a title' >"$FAKE_GH_DOCS/guide/known-issues.md"
+refuses "guide/known-issues.md at $FAKE_GH_COMMIT doesn't start with its title" "" "" "" docs_in
+rm "$FAKE_GH_DOCS/guide/known-issues.md"
+refuses "osmates/docs has no guide/known-issues.md at $FAKE_GH_COMMIT" "" "" "" docs_in
 
 # publish.sh <folder> against the fake bucket.
 BUCKET="$WORK/bucket"
@@ -701,4 +768,4 @@ if [[ $failures -gt 0 ]]; then
     exit 1
 fi
 echo "release.sh's feed and downloads, its edition and date, the worker's and the official app's profiles, the notes'" \
-    "links, publish.sh and the disk image's background: all cases passed."
+    "links and known issues, publish.sh and the disk image's background: all cases passed."

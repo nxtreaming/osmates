@@ -8,7 +8,7 @@ date: 2026-11-11
 ## Context
 
 - Some updates installed inside a macOS guest (14.8.9, 15.8, 15.8.1 and 26.7.x) leave it about 1.75 GB of usable
-  memory, whatever the machine has ([known issues](../guide/known-issues.md)). The update writes new firmware for the
+  memory, whatever the machine has ([known issues](https://osmates.com/docs/known-issues)). The update writes new firmware for the
   virtual machine into its auxiliary storage. Apple fixed it on hosts from 27.2 (26B123) with guests 26.7.2 and 15.8.2,
   firmware `mBoot-20457.41.3`; a guest that was never updated can still meet it once.
 - macOS reports the memory it can use as the `hw.memsize_usable` sysctl, a 64-bit count of bytes, and the memory the

@@ -1,0 +1,285 @@
+{
+  "deploymentTarget": "27.0",
+  "templates": [
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "debian-13",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 4294967296,
+        "memorySize": 536870912
+      },
+      "title": "Debian 13 (trixie)"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "ubuntu-26.04",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 4294967296,
+        "memorySize": 536870912
+      },
+      "title": "Ubuntu 26.04 LTS"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "fedora-44",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 5368709120,
+        "memorySize": 536870912
+      },
+      "title": "Fedora 44 Cloud"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "debian-13-desktop",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 17179869184,
+        "memorySize": 2147483648
+      },
+      "title": "Debian 13 Desktop"
+    },
+    {
+      "defaults": {
+        "cpuCount": 2,
+        "diskSize": 8589934592,
+        "memorySize": 1073741824
+      },
+      "id": "agent-linux",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 4294967296,
+        "memorySize": 536870912
+      },
+      "title": "Debian 13 for Agents"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 68719476736,
+        "memorySize": 8589934592
+      },
+      "id": "omarchy",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "title": "Omarchy"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "ubuntu-26.04-server-iso",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 8589934592,
+        "memorySize": 2147483648
+      },
+      "title": "Ubuntu Server 26.04 LTS (ISO)"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "fedora-44-server-iso",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 8589934592,
+        "memorySize": 2147483648
+      },
+      "title": "Fedora Server 44 (ISO)"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 68719476736,
+        "memorySize": 8589934592
+      },
+      "id": "fedora-44-workstation-iso",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 21474836480,
+        "memorySize": 4294967296
+      },
+      "title": "Fedora Workstation 44 (ISO)"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "centos-stream-10-iso",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 10737418240,
+        "memorySize": 2147483648
+      },
+      "title": "CentOS Stream 10 (ISO)"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "opensuse-leap-16.0-iso",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 17179869184,
+        "memorySize": 2147483648
+      },
+      "title": "openSUSE Leap 16.0 (ISO)"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "freebsd-15.1",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 7516192768,
+        "memorySize": 536870912
+      },
+      "title": "FreeBSD 15.1"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "linux",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 4294967296,
+        "memorySize": 536870912
+      },
+      "title": "Linux from a Disk Image"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 68719476736,
+        "memorySize": 8589934592
+      },
+      "id": "linux-iso",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 4294967296,
+        "memorySize": 536870912
+      },
+      "title": "Linux from an ISO"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 68719476736,
+        "memorySize": 8589934592
+      },
+      "id": "macos",
+      "minimums": {
+        "cpuCount": 2,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "title": "macOS"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 103079215104,
+        "memorySize": 8589934592
+      },
+      "id": "macos-xcode",
+      "minimums": {
+        "cpuCount": 2,
+        "diskSize": 68719476736,
+        "memorySize": 8589934592
+      },
+      "title": "macOS for Xcode"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 68719476736,
+        "memorySize": 8589934592
+      },
+      "id": "windows",
+      "minimums": {
+        "cpuCount": 2,
+        "diskSize": 68719476736,
+        "memorySize": 4294967296
+      },
+      "title": "Windows 11 for Arm"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 68719476736,
+        "memorySize": 8589934592
+      },
+      "id": "windows-import",
+      "minimums": {
+        "cpuCount": 2,
+        "diskSize": 4294967296,
+        "memorySize": 4294967296
+      },
+      "title": "Windows from Another App"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 34359738368,
+        "memorySize": 4294967296
+      },
+      "id": "linux-import",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 4294967296,
+        "memorySize": 536870912
+      },
+      "title": "Linux from Another App"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
+        "diskSize": 68719476736,
+        "memorySize": 8589934592
+      },
+      "id": "macos-import",
+      "minimums": {
+        "cpuCount": 2,
+        "diskSize": 4294967296,
+        "memorySize": 4294967296
+      },
+      "title": "macOS from Another App"
+    }
+  ]
+}

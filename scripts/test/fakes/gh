@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# gh api as release.sh reads osmates/docs: FAKE_GH_DOCS is a folder of its files at the commit FAKE_GH_COMMIT. It
+# reaches no network.
+
+docs="${FAKE_GH_DOCS:?set FAKE_GH_DOCS}"
+commit="${FAKE_GH_COMMIT:?set FAKE_GH_COMMIT}"
+repository=repos/osmates/docs
+[[ "${1:-}" == api ]] || {
+    echo "fake gh: $* is not a gh api call" >&2
+    exit 2
+}
+shift
+case "$*" in
+"$repository/commits/"*" --jq .sha")
+    echo "$commit"
+    ;;
+"-H Accept: application/vnd.github.raw+json $repository/contents/"*"?ref=$commit")
+    path="${3#"$repository/contents/"}"
+    if ! cat "$docs/${path%%\?*}" 2>/dev/null; then
+        echo "gh: Not Found (HTTP 404)" >&2
+        exit 1
+    fi
+    ;;
+*)
+    echo "fake gh: api $* is not a call release.sh makes" >&2
+    exit 2
+    ;;
+esac

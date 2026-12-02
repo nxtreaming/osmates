@@ -10,7 +10,7 @@ import Testing
 
     // Each command of the group by its path below `osmates agent`, as cli.json gives it.
     static func commands() throws -> [(path: String, info: [String: Any])] {
-        let reference = try #require(try GuideTests.json("docs/reference/cli.json") as? [String: Any])
+        let reference = try #require(try ReferenceTests.json("docs/reference/cli.json") as? [String: Any])
         let root = try #require(reference["command"] as? [String: Any])
         let agent = try #require(
             (root["subcommands"] as? [[String: Any]])?.first { $0["commandName"] as? String == "agent" })
@@ -36,7 +36,7 @@ import Testing
 
     // api.json's commands of the group, by their path below `osmates agent`.
     static func api() throws -> [String: [String: Any]] {
-        let api = try #require(try GuideTests.json("docs/reference/api.json") as? [String: Any])
+        let api = try #require(try ReferenceTests.json("docs/reference/api.json") as? [String: Any])
         let commands = try #require((api["cli"] as? [String: Any])?["commands"] as? [[String: Any]])
         var found: [String: [String: Any]] = [:]
         for command in commands {
@@ -47,7 +47,7 @@ import Testing
     }
 
     static func inputProperties() throws -> [String: Set<String>] {
-        let reference = try #require(try GuideTests.json("docs/reference/mcp.json") as? [String: Any])
+        let reference = try #require(try ReferenceTests.json("docs/reference/mcp.json") as? [String: Any])
         var properties: [String: Set<String>] = [:]
         for tool in reference["tools"] as? [[String: Any]] ?? [] {
             guard let name = tool["name"] as? String,
@@ -109,7 +109,7 @@ import Testing
     }
 
     @Test func apiJSONGivesEachCommandItsToolsOutput() throws {
-        let reference = GuideTests.repository.appending(path: "docs/reference")
+        let reference = ReferenceTests.repository.appending(path: "docs/reference")
         for (path, command) in try Self.api() where path != "call" {
             let tool = try #require(command["tool"] as? String, "\(path)")
             #expect(command["form"] as? String == "value", "\(path)")

@@ -26,7 +26,7 @@ Paths = Sequence[tuple[str, str]]
 
 # A long tool answers within wait_seconds, at most 30, or with its job; job_status waits as long for it.
 LONG_WAIT = 30
-# What a question on the Mac waits for before it expires (docs/guide/agent-access.md).
+# What a question on the Mac waits for before it expires (https://osmates.com/docs/sdk).
 APPROVAL_TIMEOUT = 600.0
 EXEC_TIMEOUT_LIMIT = 3600
 OUTPUT_PAGE = 32768

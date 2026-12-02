@@ -24,7 +24,7 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 | `ThirdParty/` | one folder per component from another project: its license and notices, and `component.json` with its facts |
 | `Configs/` | build settings shared by every target, and a release's export options |
 | `scripts/` | `build/` for build inputs, `check/` for checks, `test/` for test tools, `release/` for publishing and `probes/` for platform diagnostics |
-| `docs/` | architecture, threat model, decisions and development docs; `guide/`, the user guide osmates.com publishes; `reference/`, the generated CLI and MCP reference with `api.json` and `schemas/<major>/`; `releases/`, release notes; `soak/`, release soak records by chip; `legal/`, the official app's license agreement and the trademark policy, which osmates.com publishes |
+| `docs/` | architecture, threat model, decisions and development docs; `reference/`, the generated CLI and MCP reference with `api.json`, `schemas/<major>/` and `requirements.json`; `releases/`, release notes; `soak/`, release soak records by chip; `legal/`, the official app's license agreement and the trademark policy, which osmates.com publishes |
 | `.github/workflows/` | `ci.yml` and `cask.yml`, the [CI checks](testing.md#ci-checks) |
 
 ## Target metadata

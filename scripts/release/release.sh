@@ -4,8 +4,10 @@ set -euo pipefail
 # Usage: release.sh <version> [beta]
 # Signs, notarizes and staples the DMG and writes the appcast in .build/release/<version> (ADR-0083), and puts the
 # release's SPDX document and the source archives beside the DMG in feed/ (ADR-0087). Sparkle shows the release's notes
-# in docs/releases, then the known issues in docs/guide, then the open-source links (ADR-0092), then the release before
-# on the channel (ADR-0094). A release on the default channel also gets its Homebrew cask, osmates.rb (ADR-0127).
+# in docs/releases, then the known issues of osmates/docs (ADR-0214), then the open-source links (ADR-0092), then the
+# release before on the channel (ADR-0094). A release on the default channel also gets its Homebrew cask, osmates.rb
+# (ADR-0127). OSMATES_DOCS is a checkout of osmates/docs to read them from instead of GitHub, and OSMATES_DOCS_COMMIT
+# the commit, by default its HEAD or GitHub's main.
 # OSMATES_FEED_URL is the app's SUFeedURL and OSMATES_DOWNLOADS the URL the appcast and the notes name the files under,
 # which `make release` sets; the R2_* values reach appcast.sh alone, which reads the published appcast (ADR-0154).
 
@@ -51,15 +53,16 @@ ENHANCED_SECURITY='{
     "com.apple.security.hardened-process.hardened-heap": true,
     "com.apple.security.hardened-process.platform-restrictions-string": "2"
 }'
-# Where osmates.com publishes docs/guide, and the page on the unsigned Windows agent that every release's notes link
+# Where osmates.com publishes the guide, and the page on the unsigned Windows agent that every release's notes link
 # from its known issue (ADR-0089, ADR-0092).
 GUIDES=https://osmates.com/docs
 WINDOWS_AGENT_GUIDE=$GUIDES/windows-guest-agent
+DOCS_REPOSITORY=osmates/docs
 # What the archive and the notes read, which a release takes from the commit alone; other files at the root are left
 # alone. The code inputs are what a soak's record vouches for (ADR-0118).
 CODE_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool Icon OSMates.xcodeproj
     Packages osmates-agent Configs scripts ThirdParty)
-BUILD_INPUTS=("${CODE_INPUTS[@]}" docs/releases docs/guide/known-issues.md)
+BUILD_INPUTS=("${CODE_INPUTS[@]}" docs/releases)
 # The official app's private package, which only the official build's checkout has (ADR-0164). A build with it keeps
 # derived data of its own, as Xcode keeps a package graph per folder.
 PRIVATE_EDITION="$ROOT/Packages/OSMatesEdition/Pro"
@@ -257,10 +260,39 @@ preflight() {
         printf 'error: the release needs %s\n' "${missing[@]}" >&2
         exit 1
     fi
+    known_issues
     appcast fetch "$OUT/feed" "$VERSION"
     # dmgbuild, the SBOM's tool, the source archives and the validator, before the archive.
     "$DISK_IMAGE" prepare
     "$ROOT/scripts/build/sbom.sh" prepare
+}
+
+# guide/known-issues.md of osmates/docs at one commit, which docs.json records beside the notes.
+known_issues() {
+    local commit main file=guide/known-issues.md ref="${OSMATES_DOCS_COMMIT:-}"
+    if [[ -n "${OSMATES_DOCS:-}" ]]; then
+        commit="$(git -C "$OSMATES_DOCS" rev-parse --verify --quiet "${ref:-HEAD}^{commit}" 2>/dev/null)" ||
+            die "OSMATES_DOCS has no commit ${ref:-HEAD} of $DOCS_REPOSITORY: $OSMATES_DOCS"
+        # A branch or an unpushed commit would put known issues nobody can see in the notes.
+        main="$(git -C "$OSMATES_DOCS" rev-parse --verify --quiet origin/main ||
+            git -C "$OSMATES_DOCS" rev-parse --verify --quiet main)" ||
+            die "OSMATES_DOCS has no main branch: $OSMATES_DOCS"
+        git -C "$OSMATES_DOCS" merge-base --is-ancestor "$commit" "$main" ||
+            die "$commit isn't on the main branch of $DOCS_REPOSITORY; fetch, or pick a commit on main"
+        git -C "$OSMATES_DOCS" show "$commit:$file" >"$OUT/known-issues.md" 2>/dev/null ||
+            die "$DOCS_REPOSITORY has no $file at $commit"
+    else
+        commit="$(gh api "repos/$DOCS_REPOSITORY/commits/${ref:-main}" --jq .sha)" ||
+            die "gh cannot read $DOCS_REPOSITORY at ${ref:-main}; set OSMATES_DOCS to a checkout of it"
+        gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$DOCS_REPOSITORY/contents/$file?ref=$commit" >"$OUT/known-issues.md" ||
+            die "$DOCS_REPOSITORY has no $file at $commit"
+    fi
+    [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "$DOCS_REPOSITORY gave no commit: $commit"
+    [[ "$(head -n 1 "$OUT/known-issues.md")" == "# "* ]] ||
+        die "$file at $commit doesn't start with its title, which the notes leave out"
+    jq -n --arg repository "$DOCS_REPOSITORY" --arg commit "$commit" '{repository: $repository, commit: $commit}' \
+        >"$OUT/docs.json"
 }
 
 # The official app carries the account client and follows the editions on any version and channel. Only a beta before
@@ -730,7 +762,7 @@ notes() {
         sed -E -e '1d' -e 's/^## /### /' \
             -e "s@\]\(index\.md(#[^)]*)?\)@](${GUIDES}\1)@g" \
             -e "s@\]\(([a-z0-9-]+)\.md(#[^)]*)?\)@](${GUIDES}/\1\2)@g" \
-            "$ROOT/docs/guide/known-issues.md" | sed -e '/./,$!d'
+            "$OUT/known-issues.md" | sed -e '/./,$!d'
         printf '\n## Open-source software\n\n'
         printf -- '- [Software bill of materials](%sOSMates-%s.spdx.json), SPDX 2.3\n' "$DOWNLOADS" "$VERSION"
         for archive in "$OUT/beside"/*-source.tar.gz; do
@@ -787,7 +819,8 @@ main() {
         appcast write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
     # Only now: generate_appcast takes any .tar.gz in its folder for an update.
     cp "$OUT/beside"/* "$OUT/feed/"
-    echo "OSMates $VERSION is in $OUT; make publish uploads feed/."
+    echo "OSMates $VERSION is in $OUT; make publish uploads feed/. Its known issues are" \
+        "$DOCS_REPOSITORY@$(jq -r .commit "$OUT/docs.json"), which its tag's message names."
     if [[ -n "$CHANNEL" ]]; then
         echo "A beta has no Homebrew cask."
     else

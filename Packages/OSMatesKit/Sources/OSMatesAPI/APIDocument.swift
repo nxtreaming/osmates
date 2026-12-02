@@ -167,6 +167,21 @@ public struct APIDocument: Codable, Hashable, Sendable {
         }
     }
 
+    // What a new machine of a template gets and needs at least, in bytes as `osmates vm images --json` prints them.
+    public struct TemplateRequirements: Codable, Hashable, Sendable {
+        public var id: String
+        public var title: String
+        public var defaults: MachineResources
+        public var minimums: MachineResources
+
+        public init(_ template: MachineTemplate) {
+            id = template.id
+            title = template.title
+            defaults = template.defaults
+            minimums = template.minimums
+        }
+    }
+
     public var major: Int
     public var cli: CLI
     public var mcp: MCP
@@ -175,6 +190,8 @@ public struct APIDocument: Codable, Hashable, Sendable {
     public var errorKinds: [String]
     // docs-reference.sh writes them to edition-features.json, apart from api.json.
     public var editionFeatures: [EditionFeatureEntry]
+    // docs-reference.sh writes them to requirements.json, in the catalog's order (ADR-0214).
+    public var templates: [TemplateRequirements]
 
     public enum Failure: Error, Hashable, Sendable, CustomStringConvertible {
         case notSemanticVersion(String)
@@ -199,6 +216,7 @@ public struct APIDocument: Codable, Hashable, Sendable {
         errorKinds = ProblemKind.allCases.map(\.rawValue)
         editionFeatures = EditionFeature.allCases.map { EditionFeatureEntry(code: $0.code, edition: $0.edition) }
             .sorted { $0.code < $1.code }
+        templates = MachineTemplate.catalog().map(TemplateRequirements.init)
     }
 
     // MARKETING_VERSION is <major>.<minor>.<patch>; a beta's tag adds -beta.<n> to it (ADR-0083).

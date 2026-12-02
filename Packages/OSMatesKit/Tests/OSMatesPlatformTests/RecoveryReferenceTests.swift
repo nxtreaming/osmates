@@ -13,7 +13,7 @@ import Testing
 
     // A page's URL and the Login Items path are no commands of OSMates (ADR-0106).
     @Test func everyCommandIsOneTheCommandLineTakes() throws {
-        let root = try GuideTests.cli()
+        let root = try ReferenceTests.cli()
         var unchecked = Set<RecoveryAction.Kind>()
         for action in Self.actions {
             guard let command = CommandLineRecovery.command(for: action), command.hasPrefix("osmates ") else {
@@ -21,15 +21,15 @@ import Testing
                 continue
             }
             for part in command.components(separatedBy: " && ") {
-                let words = try #require(GuideTests.words(part))
-                #expect(GuideTests.problem(with: words, in: root) == nil, "\(part)")
+                let words = try #require(ReferenceTests.words(part))
+                #expect(ReferenceTests.problem(with: words, in: root) == nil, "\(part)")
             }
         }
         #expect(unchecked == [.openPage, .openLoginItems])
     }
 
     @Test func everyCallIsAToolWithArgumentsItTakes() throws {
-        let vocabulary = try ReferenceVocabulary(repository: GuideTests.repository)
+        let vocabulary = try ReferenceVocabulary(repository: ReferenceTests.repository)
         for action in Self.actions {
             let (calls, needs) = MCPRecovery.calls(for: action)
             for call in calls {

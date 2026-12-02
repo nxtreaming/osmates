@@ -52,7 +52,7 @@ export interface CommandLineOptions {
     keepImages?: boolean | undefined;
 }
 
-// The session of `osmates agent` is this Node process, found above the command (docs/guide/agents.md).
+// The session of `osmates agent` is this Node process, found above the command (https://osmates.com/docs/agent-cli).
 export class CommandLine implements Transport {
     readonly timeout: number | undefined;
     readonly keepImages: boolean;

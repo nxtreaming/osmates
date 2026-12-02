@@ -8,7 +8,7 @@ date: 2026-11-10
 ## Context
 
 - Some updates installed inside a macOS guest leave it at a black screen or with about 1.75 GB of usable memory
-  ([known issues](../guide/known-issues.md)). The update carries new firmware for the virtual machine, which macOS
+  ([known issues](https://osmates.com/docs/known-issues)). The update carries new firmware for the virtual machine, which macOS
   writes into the machine's auxiliary storage, so a way back has to bring back that storage with the disk.
 - A snapshot clones the disks, the auxiliary storage and, when asked, the memory
   ([ADR-0013](0013-live-snapshots.md) point 1). A revert puts all of them back

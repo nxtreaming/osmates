@@ -34,7 +34,7 @@ PHRASES: dict[str, str] = {
     "invalidInput": "OSMates refused the action's input.",
 }
 
-# Anthropic's members and OpenAI's actions that input_actions takes as they are (docs/guide/agent-tools.md).
+# Anthropic's members and OpenAI's actions that input_actions takes as they are (https://osmates.com/docs/agent-tools).
 POINTER_AND_KEYS = frozenset(
     {
         "key",

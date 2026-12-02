@@ -6,7 +6,7 @@ Built against Hermes Agent v0.23.1: `TerminalEnvironmentProvider` in `agent/term
 
 ## Install
 
-You need Hermes Agent 0.23.1 or later, and OSMates with **osmates in Terminal** turned on in **OSMates > Settings… > Command Line**. See [Add the command line](../../docs/guide/install.md#add-the-command-line).
+You need Hermes Agent 0.23.1 or later, and OSMates with **osmates in Terminal** turned on in **OSMates > Settings… > Command Line**. See [Add the command line](https://osmates.com/docs/install#add-the-command-line).
 
 Hermes installs a plugin's Python packages itself, from the package index it uses. The SDK isn't on PyPI yet, so build it from this checkout and let Hermes find it there:
 
@@ -31,10 +31,10 @@ The settings are under `plugins.entries.osmates.settings`, also in the Desktop a
 
 | Setting | What it does |
 |---|---|
-| `machine` | The machine or template each task clones. Empty clones the [template for agents](../../docs/guide/templates.md#the-template-for-agents). |
+| `machine` | The machine or template each task clones. Empty clones the [template for agents](https://osmates.com/docs/templates#the-template-for-agents). |
 | `snapshot` | A snapshot of that machine to clone instead of its current state. |
 | `user` | The guest account commands run as. Empty runs them as root. |
-| `sandbox` | `true` makes each clone an [agent sandbox](../../docs/guide/agent-sandbox.md): no shares, network access never open. Needs OSMates Pro. |
+| `sandbox` | `true` makes each clone an [agent sandbox](https://osmates.com/docs/agent-sandbox): no shares, network access never open. Needs OSMates Pro. |
 
 A batch run that gives each prompt its own image names the machine that prompt clones.
 
@@ -49,7 +49,7 @@ A task is one turn: one `hermes chat -q` run, one message in a chat, one cron jo
 - Commands start in the account's home folder, and Hermes keeps the folder and exported variables between commands.
 - Hermes runs commands with `bash`, so the guest needs it. Linux and macOS have it.
 - The clone keeps its source's processor, memory and network access. Hermes' `container_cpu`, `container_memory` and `container_disk` don't apply.
-- Hermes' skills and credential files stay on the Mac. To give a clone a key, [grant it a credential](../../docs/guide/credentials.md).
+- Hermes' skills and credential files stay on the Mac. To give a clone a key, [grant it a credential](https://osmates.com/docs/credentials).
 
 Hermes also reads the guest's system for its first prompt. It makes a clone for that, runs `uname` and deletes it.
 

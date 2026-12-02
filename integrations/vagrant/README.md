@@ -4,7 +4,7 @@ Run Vagrant machines in OSMates on an Apple silicon Mac. Each machine is a clone
 
 ## Before you start
 
-- Install OSMates and turn on **osmates in Terminal** in **OSMates > Settings… > Command Line**. See [Add the command line](../../docs/guide/install.md#add-the-command-line).
+- Install OSMates and turn on **osmates in Terminal** in **OSMates > Settings… > Command Line**. See [Add the command line](https://osmates.com/docs/install#add-the-command-line).
 - Install Vagrant 2.4 or later.
 - Make a template to clone. For Linux:
 
@@ -13,7 +13,7 @@ osmates vm create debian-dev
 osmates template make debian-dev
 ```
 
-Set the machine up the way new machines should start before you make it a template. See [Make machines from a template](../../docs/guide/templates.md).
+Set the machine up the way new machines should start before you make it a template. See [Make machines from a template](https://osmates.com/docs/templates).
 
 ## Install the plugin
 
@@ -138,7 +138,7 @@ Provisioners and `vagrant ssh-config` use a key Vagrant keeps in `.vagrant`. At 
 ### macOS and Windows guests
 
 - macOS needs Remote Login. On macOS 27 or later, create the template with `osmates vm create --remote-login`. Provisioners that use `sudo` need it without a password.
-- Windows needs OpenSSH Server, as in [Add OpenSSH Server to Windows](../../docs/guide/ssh.md#add-openssh-server-to-windows). Set `config.vm.communicator = "winssh"`. The key opens administrators' accounts only.
+- Windows needs OpenSSH Server, as in [Add OpenSSH Server to Windows](https://osmates.com/docs/ssh#add-openssh-server-to-windows). Set `config.vm.communicator = "winssh"`. The key opens administrators' accounts only.
 
 ## Share folders
 
@@ -176,6 +176,6 @@ ruby -Ilib -Itest test/actions_test.rb
 
 ## How it fits together
 
-- `lib/vagrant-osmates/core/` runs `osmates` with `--json` and reads its output, error objects and exit statuses as [Write scripts](../../docs/guide/api.md) describes. It doesn't load Vagrant.
+- `lib/vagrant-osmates/core/` runs `osmates` with `--json` and reads its output, error objects and exit statuses as [Write scripts](https://osmates.com/docs/api) describes. It doesn't load Vagrant.
 - `lib/vagrant-osmates/action/` holds the steps of each Vagrant action. `action.rb` chains them with Vagrant's own steps.
 - `plugin.rb`, `provider.rb`, `config.rb`, `cap.rb` and `synced_folder.rb` connect them to Vagrant's plugin API.

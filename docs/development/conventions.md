@@ -135,7 +135,7 @@ The app and the worker use system parts the way Apple's own apps do. `make lint`
 The command line's commands, options, `--json` output, error object and exit statuses, the MCP tools with their
 arguments and structured content, and the error codes are one API, versioned by OSMates' own version under SemVer
 ([ADR-0130](../adr/0130-api-versioning-and-published-json-schemas.md)).
-[API compatibility](../guide/api.md) says what users may rely on.
+[API compatibility](https://osmates.com/docs/api) says what users may rely on.
 
 - Update the [generated reference](docs.md#generated-reference). `make api-baseline` then
   `swift test --package-path Packages/OSMatesKit --filter APIBaselineTests` prints each change since the last release

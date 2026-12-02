@@ -13,9 +13,9 @@ Use these pages to build OSMates, check a change and prepare a release. Start wi
 | Build the Rust agents and run tests inside a guest | [Guest agent development](guest-agent.md) |
 | Sign, notarize and publish a release | [Releasing](releasing.md) |
 | Place code and follow interface and API rules | [Code conventions](conventions.md) |
-| Update the guide, generated reference and decisions | [Writing docs](docs.md) |
+| Update the generated reference and decisions | [Writing docs](docs.md) |
 | Find targets and folders | [Repository layout](layout.md) |
 | Fix daemon registration and build mismatches | [Troubleshooting](troubleshooting.md) |
 
 The [ADRs](../adr/README.md) explain design decisions. The [threat model](../threat-model.md) records
-security boundaries and parser coverage. The [user guide](../guide/index.md) explains how to use OSMates.
+security boundaries and parser coverage. The [user guide](https://osmates.com/docs) explains how to use OSMates.

@@ -22,7 +22,7 @@ export type Paths = Array<[string, string]>;
 
 // A long tool answers within wait_seconds, at most 30, or with its job; job_status waits as long for it.
 export const LONG_WAIT = 30;
-// What a question on the Mac waits for before it expires (docs/guide/agent-access.md), in seconds.
+// What a question on the Mac waits for before it expires (https://osmates.com/docs/sdk), in seconds.
 export const APPROVAL_TIMEOUT = 600;
 // The longest timeout_seconds vm_exec takes.
 export const EXEC_TIMEOUT_LIMIT = 3600;

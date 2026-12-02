@@ -1,8 +1,9 @@
 import Foundation
 import Testing
 
-// scripts/release/release.sh's notes: the release's own text, then the known issues of docs/guide, the unsigned Windows agent
-// among them, then the open-source links (ADR-0089, ADR-0092), then the release before on the channel (ADR-0094).
+// scripts/release/release.sh's notes: the release's own text, then the known issues of osmates/docs (ADR-0214), the
+// unsigned Windows agent among them, then the open-source links (ADR-0089, ADR-0092), then the release before on the
+// channel (ADR-0094).
 @Suite(.timeLimit(.minutes(1))) struct ReleaseNotesTests {
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -46,20 +47,21 @@ import Testing
 
     static func folder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-release-\(UUID().uuidString)")
-        for name in ["feed", "beside", "root/docs/releases", "root/docs/guide"] {
+        for name in ["feed", "beside", "root/docs/releases"] {
             try FileManager.default.createDirectory(at: folder.appending(path: name), withIntermediateDirectories: true)
         }
         return folder
     }
 
-    // The notes of 9.8.7 with these known issues, in a scratch root, after the fetch of `appcast` on `channel`.
+    // The notes of 9.8.7 with these known issues, as known_issues leaves them in OUT, in a scratch root, after the fetch
+    // of `appcast` on `channel`.
     static func notes(
         knownIssues: String, environment: [String: String] = [:], appcast: String? = nil, channel: String = ""
     ) throws -> (outcome: Outcome, notes: String?) {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let root = folder.appending(path: "root")
-        try Data(knownIssues.utf8).write(to: root.appending(path: "docs/guide/known-issues.md"))
+        try Data(knownIssues.utf8).write(to: folder.appending(path: "known-issues.md"))
         try Data("## Fixed\n\n- A thing.\n".utf8).write(to: root.appending(path: "docs/releases/9.8.7.md"))
         if let appcast {
             try Data(appcast.utf8).write(to: folder.appending(path: "feed/appcast.xml"))
@@ -83,8 +85,7 @@ import Testing
         """
 
     @Test func notesListTheKnownIssues() throws {
-        let knownIssues = try String(
-            contentsOf: Self.repository.appending(path: "docs/guide/known-issues.md"), encoding: .utf8)
+        let knownIssues = Self.agentIssue + Self.linked
 
         let (outcome, written) = try Self.notes(knownIssues: knownIssues + Self.linked)
         let notes = try #require(written, "\(outcome.error)")
@@ -95,12 +96,11 @@ import Testing
         let software = try #require(notes.range(of: "\n## Open-source software\n"))
         #expect(issues.upperBound < software.lowerBound, "\(notes)")
         let sections = knownIssues.components(separatedBy: "\n").filter { $0.hasPrefix("## ") }
-        #expect(!sections.isEmpty)
+        #expect(sections.count == 2)
         for section in sections {
             let heading = try #require(notes.range(of: "\n#" + section + "\n"), "\(section) is not in the notes")
             #expect(issues.upperBound < heading.lowerBound && heading.upperBound < software.lowerBound)
         }
-        #expect(notes.contains("isn't signed"), "\(notes)")
         #expect(notes.contains("](\(Self.guide))"), "\(notes)")
         for link in [
             "[a section](https://osmates.com/docs/network#start-a-machine)",
@@ -244,16 +244,8 @@ import Testing
         }
     }
 
-    // The site publishes docs/guide/<page>.md at https://osmates.com/docs/<page> (ADR-0092).
-    @Test func theGuideIsInTheRepository() throws {
-        let url = try #require(URL(string: Self.guide))
-        #expect(url.absoluteString.hasPrefix("https://osmates.com/docs/"))
-        let source = Self.repository.appending(path: "docs/guide/\(url.lastPathComponent).md")
-        #expect(FileManager.default.fileExists(atPath: source.path), "\(source.path)")
-    }
-
-    // A scratch repository with code, notes and known issues committed, for release.sh's soak gate (ADR-0118). Git reads
-    // no configuration of the person's.
+    // A scratch repository with code and notes committed, for release.sh's soak gate (ADR-0118). Git reads no
+    // configuration of the person's.
     struct Repository {
         static let environment = [
             "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Soak",
@@ -270,7 +262,6 @@ import Testing
             try write("Packages/OSMatesKit/Package.swift", "// one\n")
             try write("scripts/build.sh", "true\n")
             try write("docs/releases/9.8.7.md", "## Fixed\n\n- A thing.\n")
-            try write("docs/guide/known-issues.md", "# Known issues\n")
             try commit("The code")
         }
 
@@ -440,8 +431,7 @@ import Testing
         defer { repository.remove() }
         try repository.record(of: try repository.git("rev-parse", "HEAD"))
         try repository.write("docs/releases/9.8.7.md", "## Fixed\n\n- A thing.\n- Another.\n")
-        try repository.write("docs/guide/known-issues.md", "# Known issues\n\n## Setup\n\nNo workaround yet.\n")
-        try repository.commit("The record, the notes and a known issue")
+        try repository.commit("The record and the notes")
 
         let outcome = try repository.soakPassed()
 

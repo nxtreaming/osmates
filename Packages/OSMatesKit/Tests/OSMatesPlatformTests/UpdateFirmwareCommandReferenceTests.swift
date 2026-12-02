@@ -5,7 +5,7 @@ import Testing
 // --json (ADR-0172).
 @Suite(.timeLimit(.minutes(1))) struct UpdateFirmwareCommandReferenceTests {
     static func command() throws -> [String: Any] {
-        let reference = try #require(try GuideTests.json("docs/reference/cli.json") as? [String: Any])
+        let reference = try #require(try ReferenceTests.json("docs/reference/cli.json") as? [String: Any])
         func subcommand(_ name: String, of command: [String: Any]?) -> [String: Any]? {
             (command?["subcommands"] as? [[String: Any]])?.first { $0["commandName"] as? String == name }
         }
@@ -30,7 +30,7 @@ import Testing
         "osmates vm update-firmware win --json",
     ])
     func takes(_ line: String) throws {
-        let words = try #require(GuideTests.words(line))
-        #expect(GuideTests.problem(with: words, in: try GuideTests.cli()) == nil)
+        let words = try #require(ReferenceTests.words(line))
+        #expect(ReferenceTests.problem(with: words, in: try ReferenceTests.cli()) == nil)
     }
 }

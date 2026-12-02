@@ -2,9 +2,9 @@ import Foundation
 import OSMatesTesting
 import Testing
 
-// The guides in docs/guide and the release notes in docs/releases, against the reference that `make docs-reference`
-// writes from the build (ADR-0092).
-@Suite(.timeLimit(.minutes(1))) struct GuideTests {
+// The release notes in docs/releases and the help in docs/reference, against the reference that `make docs-reference`
+// writes from the build. The guide's checks are osmates/docs' (ADR-0214).
+@Suite(.timeLimit(.minutes(1))) struct ReferenceTests {
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
@@ -70,12 +70,8 @@ import Testing
             }
     }
 
-    static func guides() throws -> [Page] {
-        try pages(in: "docs/guide")
-    }
-
-    static func everything() throws -> [Page] {
-        try pages(in: "docs/guide") + pages(in: "docs/releases")
+    static func releaseNotes() throws -> [Page] {
+        try pages(in: "docs/releases")
     }
 
     static func json(_ path: String) throws -> Any {
@@ -135,11 +131,6 @@ import Testing
     static func tools() throws -> Set<String> {
         let reference = try #require(try json("docs/reference/mcp.json") as? [String: Any])
         return Set((reference["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String })
-    }
-
-    static func navigation() throws -> [String] {
-        let groups = try #require(try json("docs/guide/navigation.json") as? [[String: Any]])
-        return groups.flatMap { $0["pages"] as? [String] ?? [] }
     }
 
     // A shell line's words: quotes, backslashes and an unquoted # comment, with |, ; and & as words of their own.
@@ -278,8 +269,7 @@ import Testing
 
     @Test func commandsAreInTheReference() throws {
         let root = try Self.cli()
-        var checked = 0
-        for page in try Self.everything() {
+        for page in try Self.releaseNotes() {
             for (number, line) in page.code + page.spans {
                 guard let commands = Self.commands(in: line) else {
                     #expect(
@@ -288,14 +278,12 @@ import Testing
                     continue
                 }
                 for command in commands {
-                    checked += 1
                     if let problem = Self.problem(with: command, in: root) {
                         Issue.record("\(page.at(number)): \(problem)")
                     }
                 }
             }
         }
-        #expect(checked > 0)
     }
 
     // Apple's image changes size with each release, and the estimate carries the number (ADR-0047 point 9).
@@ -314,22 +302,10 @@ import Testing
         }
     }
 
-    // agents.md names the clients `osmates mcp install` takes, as the reference has them.
-    @Test func agentsNamesEveryClient() throws {
-        let reference = try #require(try Self.json("docs/reference/mcp.json") as? [String: Any])
-        let names = (reference["clients"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
-        try #require(names.count > 1)
-        let sentence =
-            "It knows these clients: \(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1])."
-        let page = try #require(try Self.guides().first { $0.path == "docs/guide/agents.md" })
-
-        #expect(page.prose.contains { $0.text.contains(sentence) }, "agents.md doesn't say: \(sentence)")
-    }
-
     @Test func toolNamesAreTools() throws {
         let tools = try Self.tools()
         let prefixes = Set(tools.compactMap { $0.split(separator: "_").first.map(String.init) })
-        for page in try Self.everything() {
+        for page in try Self.releaseNotes() {
             for (number, line) in page.prose {
                 for match in line.matches(of: /`([a-z]+)_([a-z0-9_]+)`/) where prefixes.contains(String(match.1)) {
                     let name = "\(match.1)_\(match.2)"
@@ -339,10 +315,8 @@ import Testing
         }
     }
 
-    // A page of the site that the reference, the guides' navigation or docs/releases says exists.
-    static func siteLinkProblem(_ link: String, fromReleaseNotes: Bool, cli: Command, tools: Set<String>) throws
-        -> String?
-    {
+    // A page of the site that the reference or docs/releases says exists.
+    static func siteLinkProblem(_ link: String, cli: Command, tools: Set<String>) throws -> String? {
         let url = try #require(URL(string: link))
         let parts = url.path.split(separator: "/").map(String.init)
         // `beta` is the private beta's page, which osmates.com serves to testers (ADR-0154).
@@ -375,47 +349,42 @@ import Testing
                 guard parts.count <= 3 else { return "no MCP page \(url.path)" }
                 return parts.count == 2 || tools.contains(parts[2]) ? nil : "no tool \(parts[2])"
             }
-            guard fromReleaseNotes else { return "link a guide by its file, such as known-issues.md" }
-            guard parts.count <= 2 else { return "no guide \(url.path)" }
-            let page = parts.count == 2 ? parts[1] : "index"
-            return try navigation().contains(page) ? nil : "no guide \(page) in navigation.json"
+            // A guide's page is osmates/docs', whose pages this repository doesn't list (ADR-0214).
+            return parts.count <= 2 ? nil : "no guide \(url.path)"
         default:
             return "no page \(url.path)"
         }
     }
 
-    static let siteLinks: [(link: String, fromReleaseNotes: Bool, problem: String?)] = [
-        ("https://osmates.com/", false, nil),
-        ("https://osmates.com/download", false, nil),
-        ("https://osmates.com/beta", false, nil),
-        ("https://osmates.com/pricing", false, nil),
-        ("https://osmates.com/beta/files", false, "no page /beta/files"),
-        ("https://osmates.com/nope", false, "no page /nope"),
-        ("https://osmates.com/docs/cli/vm/create", false, nil),
-        ("https://osmates.com/docs/cli/vm/nope", false, "no command /docs/cli/vm/nope"),
-        ("https://osmates.com/docs/mcp", false, nil),
-        ("https://osmates.com/docs/mcp/vm_exec", false, nil),
-        ("https://osmates.com/docs/mcp/vm_nope", false, "no tool vm_nope"),
-        ("https://osmates.com/docs/known-issues", false, "link a guide by its file, such as known-issues.md"),
-        ("https://osmates.com/docs/known-issues", true, nil),
-        ("https://osmates.com/docs", true, nil),
-        ("https://osmates.com/docs/nope", true, "no guide nope in navigation.json"),
-        ("https://osmates.com/docs/known-issues/more", true, "no guide /docs/known-issues/more"),
-        ("https://osmates.com/changelog", true, nil),
-        ("https://osmates.com/schemas/0/mcp/tools/vm_exec/input.json", false, nil),
+    static let siteLinks: [(link: String, problem: String?)] = [
+        ("https://osmates.com/", nil),
+        ("https://osmates.com/download", nil),
+        ("https://osmates.com/beta", nil),
+        ("https://osmates.com/pricing", nil),
+        ("https://osmates.com/beta/files", "no page /beta/files"),
+        ("https://osmates.com/nope", "no page /nope"),
+        ("https://osmates.com/docs/cli/vm/create", nil),
+        ("https://osmates.com/docs/cli/vm/nope", "no command /docs/cli/vm/nope"),
+        ("https://osmates.com/docs/mcp", nil),
+        ("https://osmates.com/docs/mcp/vm_exec", nil),
+        ("https://osmates.com/docs/mcp/vm_nope", "no tool vm_nope"),
+        ("https://osmates.com/docs/known-issues", nil),
+        ("https://osmates.com/docs", nil),
+        ("https://osmates.com/docs/known-issues/more", "no guide /docs/known-issues/more"),
+        ("https://osmates.com/changelog", nil),
+        ("https://osmates.com/schemas/0/mcp/tools/vm_exec/input.json", nil),
         (
-            "https://osmates.com/schemas/0/mcp/tools/vm_nope/input.json", false,
+            "https://osmates.com/schemas/0/mcp/tools/vm_nope/input.json",
             "no schema /schemas/0/mcp/tools/vm_nope/input.json"
         ),
-        ("https://osmates.com/changelog#0.0.0", true, "docs/releases/0.0.0.md is missing"),
+        ("https://osmates.com/changelog#0.0.0", "docs/releases/0.0.0.md is missing"),
     ]
 
     // Every branch of the link check, which the pages alone don't reach while docs/releases is empty.
-    @Test(arguments: GuideTests.siteLinks) func siteLinkProblemsAreTheSitesPages(
-        link: String, fromReleaseNotes: Bool, problem: String?
-    ) throws {
-        let found = try Self.siteLinkProblem(
-            link, fromReleaseNotes: fromReleaseNotes, cli: try Self.cli(), tools: try Self.tools())
+    @Test(arguments: ReferenceTests.siteLinks) func siteLinkProblemsAreTheSitesPages(link: String, problem: String?)
+        throws
+    {
+        let found = try Self.siteLinkProblem(link, cli: try Self.cli(), tools: try Self.tools())
 
         #expect(found == problem, "\(link)")
     }
@@ -423,13 +392,12 @@ import Testing
     @Test func siteLinksResolve() throws {
         let cli = try Self.cli()
         let tools = try Self.tools()
-        for page in try Self.everything() {
+        for page in try Self.releaseNotes() {
             for (number, line) in page.lines.enumerated() {
                 for match in line.matches(of: /https:\/\/osmates\.com[^\s)\]>"'`]*/) {
                     // As GitHub ends a bare link: before the punctuation that closes a sentence.
                     let link = String(match.output.reversed().drop { ".,;:!?".contains($0) }.reversed())
-                    let problem = try Self.siteLinkProblem(
-                        link, fromReleaseNotes: page.path.hasPrefix("docs/releases/"), cli: cli, tools: tools)
+                    let problem = try Self.siteLinkProblem(link, cli: cli, tools: tools)
                     #expect(problem == nil, "\(page.at(number + 1)): \(link): \(problem ?? "")")
                 }
             }
@@ -438,8 +406,8 @@ import Testing
 
     // The site renders Markdown without raw HTML, and GitHub would hide a tag; a placeholder like <machine> goes in
     // code.
-    @Test func guidesHaveNoRawHTML() throws {
-        for page in try Self.everything() {
+    @Test func releaseNotesHaveNoRawHTML() throws {
+        for page in try Self.releaseNotes() {
             for (number, line) in page.prose {
                 let text = line.replacing(/`[^`]*`/, with: "")
                 for match in text.matches(of: /<[A-Za-z\/!?][^>]*>/) {
@@ -448,56 +416,6 @@ import Testing
                     Issue.record("\(page.at(number)): raw HTML \(tag)")
                 }
             }
-        }
-    }
-
-    @Test func everyPageIsInTheNavigation() throws {
-        let listed = try Self.navigation()
-        let files = try Self.guides().map { ($0.path as NSString).lastPathComponent.replacing(".md", with: "") }
-        for page in Set(listed) where listed.count(where: { $0 == page }) > 1 {
-            Issue.record("navigation.json lists \(page) more than once")
-        }
-        let missing = Set(listed).subtracting(files).sorted()
-        #expect(missing.isEmpty, "navigation.json lists \(missing), which have no file in docs/guide")
-        let unlisted = Set(files).subtracting(listed).sorted()
-        #expect(unlisted.isEmpty, "navigation.json leaves out \(unlisted)")
-        #expect(listed.first == "index")
-    }
-
-    // The site takes a page's title from its first line and its description from its first paragraph (ADR-0092).
-    @Test func everyPageStartsWithATitleAndASummary() throws {
-        for page in try Self.guides() {
-            #expect(page.lines.first?.hasPrefix("# ") == true, "\(page.at(1)): the page starts with its # title")
-            #expect(page.lines.dropFirst().first?.isEmpty == true, "\(page.at(2)): a blank line follows the title")
-            let summary = page.lines.dropFirst(2).first ?? ""
-            #expect(
-                !summary.isEmpty && summary.firstMatch(of: /^(#|[-*] |\||>|```|[0-9]+\. )/) == nil,
-                "\(page.at(3)): a paragraph that says what the page covers follows the title")
-        }
-    }
-
-    // Release notes carry these sections, with links made absolute, so each one says what to do.
-    @Test func knownIssuesSayWhatToDo() throws {
-        let page = try #require(try Self.guides().first { $0.path == "docs/guide/known-issues.md" })
-        var sections: [(number: Int, lines: [String])] = []
-        for (number, line) in page.prose {
-            if line.hasPrefix("## ") {
-                sections.append((number, []))
-            } else if !sections.isEmpty {
-                sections[sections.count - 1].lines.append(line)
-            }
-            for match in line.matches(of: /\]\(([^)]*)\)/) {
-                let target = String(match.1)
-                #expect(
-                    target.hasPrefix("https://") || target.wholeMatch(of: /[a-z0-9-]+\.md(#[a-z0-9-]+)?/) != nil,
-                    "\(page.at(number)): \(target) is neither a guide page nor an https URL")
-            }
-        }
-        #expect(!sections.isEmpty)
-        for section in sections {
-            #expect(
-                section.lines.contains { $0.hasPrefix("Workaround: ") || $0 == "No workaround yet." },
-                "\(page.at(section.number)): the section has no Workaround: or No workaround yet.")
         }
     }
 }

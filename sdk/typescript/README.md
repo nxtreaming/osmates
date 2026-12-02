@@ -6,7 +6,7 @@ The core has no dependencies and runs on Node 22.18 or later. The vendor parts n
 
 ## How it reaches OSMates
 
-Each call runs `osmates agent call <tool> - --json`, the command line that [Let an agent use the command line](../../docs/guide/agent-cli.md) gives programs that drive machines as an agent. The arguments go in on standard input as one JSON object. The result is the tool's structured content, the shapes [Write scripts](../../docs/guide/api.md) and the schemas in [docs/reference](../../docs/reference/api.json) describe.
+Each call runs `osmates agent call <tool> - --json`, the command line that [Let an agent use the command line](https://osmates.com/docs/agent-cli) gives programs that drive machines as an agent. The arguments go in on standard input as one JSON object. The result is the tool's structured content, the shapes [Write scripts](https://osmates.com/docs/api) and the schemas in [docs/reference](../../docs/reference/api.json) describe.
 
 That makes your program an agent in OSMates:
 

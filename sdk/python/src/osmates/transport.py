@@ -50,7 +50,7 @@ def _media_type(path: str) -> str:
 
 
 class CommandLine:
-    # The agent command line of docs/guide/agents.md, with the arguments on standard input.
+    # The agent command line of https://osmates.com/docs/agent-cli, with the arguments on standard input.
     def __init__(
         self,
         executable: str | os.PathLike[str] | None = None,

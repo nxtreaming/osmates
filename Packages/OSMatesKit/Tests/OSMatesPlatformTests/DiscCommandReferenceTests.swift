@@ -6,7 +6,7 @@ import Testing
 // off unless given (ADR-0152 point 10).
 @Suite(.timeLimit(.minutes(1))) struct DiscCommandReferenceTests {
     static func disc() throws -> [String: Any] {
-        let reference = try #require(try GuideTests.json("docs/reference/cli.json") as? [String: Any])
+        let reference = try #require(try ReferenceTests.json("docs/reference/cli.json") as? [String: Any])
         func subcommand(_ name: String, of command: [String: Any]?) -> [String: Any]? {
             (command?["subcommands"] as? [[String: Any]])?.first { $0["commandName"] as? String == name }
         }
@@ -53,8 +53,8 @@ import Testing
         "osmates vm disc eject dev --drive 2 --force",
     ])
     func takes(_ line: String) throws {
-        let words = try #require(GuideTests.words(line))
-        #expect(GuideTests.problem(with: words, in: try GuideTests.cli()) == nil)
+        let words = try #require(ReferenceTests.words(line))
+        #expect(ReferenceTests.problem(with: words, in: try ReferenceTests.cli()) == nil)
     }
 
     @Test(arguments: [
@@ -62,7 +62,7 @@ import Testing
         "osmates vm disc insert dev x.iso --json", "osmates vm disc eject dev --all", "osmates vm disc load dev x.iso",
     ])
     func refuses(_ line: String) throws {
-        let words = try #require(GuideTests.words(line))
-        #expect(GuideTests.problem(with: words, in: try GuideTests.cli()) != nil)
+        let words = try #require(ReferenceTests.words(line))
+        #expect(ReferenceTests.problem(with: words, in: try ReferenceTests.cli()) != nil)
     }
 }

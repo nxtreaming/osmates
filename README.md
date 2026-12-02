@@ -1,12 +1,12 @@
-<img src="docs/images/icon.png" width="96" height="96" alt="OSMates icon">
+<img src=".github/images/icon.png" width="96" height="96" alt="OSMates icon">
 
 # OSMates
 
 Run Windows, Linux and macOS virtual machines on your Mac. Let an AI agent drive them.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase-dark.png">
-  <img src="docs/images/showcase-light.png" alt="OSMates library with a macOS preview beside Ubuntu and Windows machine windows.">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/showcase-dark.png">
+  <img src=".github/images/showcase-light.png" alt="OSMates library with a macOS preview beside Ubuntu and Windows machine windows.">
 </picture>
 
 Used with permission from Microsoft. Microsoft and Windows are trademarks of the Microsoft group of companies.<br>
@@ -33,7 +33,7 @@ A Linux server can run on the OSMates engine instead.
 ## Requirements
 
 You need macOS 27 or later on a Mac with Apple silicon.
-See [system requirements](docs/guide/requirements.md) for memory and disk space.
+See [system requirements](https://osmates.com/docs/requirements) for memory and disk space.
 Windows needs your own license.
 
 ## Install
@@ -41,8 +41,8 @@ Windows needs your own license.
 OSMates is in private beta. [Request an invite at osmates.com](https://osmates.com).
 It's early. Expect bugs.
 
-With an invite, follow the [installation guide](docs/guide/install.md).
-Read [what isn't there yet](docs/guide/not-yet.md) and the [known issues](docs/guide/known-issues.md) before you start.
+With an invite, follow the [installation guide](https://osmates.com/docs/install).
+Read [what isn't there yet](https://osmates.com/docs/not-yet) and the [known issues](https://osmates.com/docs/known-issues) before you start.
 
 ## Quick start
 
@@ -60,12 +60,13 @@ osmates vm stop dev
 ```
 
 To use the app instead, choose Create Debian Machine in the welcome window.
-[Connect an AI agent](docs/guide/agents.md) when you're ready to give it work.
+[Connect an AI agent](https://osmates.com/docs/agents) when you're ready to give it work.
 
 ## Read the docs
 
-Read the [user guide at osmates.com/docs](https://osmates.com/docs) or browse its [source in docs/guide](docs/guide/index.md).
-The [command-line guide](docs/guide/cli.md) covers scripting.
+Read the [user guide at osmates.com/docs](https://osmates.com/docs).
+Its source is [osmates/docs](https://github.com/osmates/docs).
+The [command-line guide](https://osmates.com/docs/cli) covers scripting.
 The [architecture overview](docs/architecture.md) explains how the parts fit together.
 See the [threat model](docs/threat-model.md) for trust boundaries and limits.
 

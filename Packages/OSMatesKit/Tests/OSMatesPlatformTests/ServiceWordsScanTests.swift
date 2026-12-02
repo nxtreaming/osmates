@@ -6,7 +6,7 @@ import Testing
 // that run them, the test support and the errors only an agent's session gets. A lexical scan: a literal that holds
 // a command of the Mac or the guest is left to its allowlist, each of whose entries must still occur.
 @Suite(.timeLimit(.minutes(1))) struct ServiceWordsScanTests {
-    static let sources = GuideTests.repository.appending(path: "Packages/OSMatesKit/Sources")
+    static let sources = ReferenceTests.repository.appending(path: "Packages/OSMatesKit/Sources")
     static let skipped = ["OSMatesMCP", "OSMatesClients", "OSMatesTesting", "OSMatesUnpackerProbe"]
     // An agent's session's errors, and the words programs in a guest get, which no surface renders (ADR-0131); the
     // catalog that turns the trail's tool names into Activity's words, which shows only the words.
@@ -41,7 +41,7 @@ import Testing
     }
 
     @Test func noLiteralNamesAnOSMatesCommandFlagOrTool() throws {
-        let vocabulary = try ReferenceVocabulary(repository: GuideTests.repository)
+        let vocabulary = try ReferenceVocabulary(repository: ReferenceTests.repository)
         let files = try #require(FileManager.default.enumerator(atPath: Self.sources.path)).compactMap { $0 as? String }
             .filter { $0.hasSuffix(".swift") }
             .filter { path in !Self.skipped.contains { path.hasPrefix($0 + "/") } }

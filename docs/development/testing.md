@@ -397,13 +397,13 @@ then run `make fuzz FUZZ_TARGETS=<target>`.
 
 ## CI checks
 
-On every pull request, CI runs `make lint`, `make api-baseline`, `make test` with `GuideTests` and
+On every pull request, CI runs `make lint`, `make api-baseline`, `make test` with `ReferenceTests` and
 `APIBaselineTests`, an unsigned `make build`, `make docs-reference` and a check that `docs/reference` is committed,
 and `make build-tests`. It runs `make cask-check` when the cask's files change.
 
 `make lint` also checks the published schemas with `scripts/check/check-schemas.sh`, which installs the `jsonschema`
 that `scripts/check/jsonschema-requirements.txt` pins into `.build/schemas`, and local Markdown links and anchors with
 `scripts/check/check-links.sh`, which runs lychee offline and skips without it. CI also runs both in jobs of their own.
-`scripts/check/docs-style.sh --strict` fails on anything [the writing rules](docs.md) exclude from `docs/guide`.
+osmates/docs checks the user guide against `docs/reference` ([Write and update docs](docs.md)).
 
 See also: [Development docs](index.md), [Guest tests](guest-tests.md), [Guest agent development](guest-agent.md).

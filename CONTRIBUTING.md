@@ -47,7 +47,8 @@ make check
 
 This runs lint and unit tests. [Testing](docs/development/testing.md) explains the other checks.
 For workers, networking or the daemon, run the relevant [guest tests](docs/development/guest-tests.md).
-Update the [user guide](docs/guide/index.md) when behavior changes.
+A behavior change also needs the [user guide](https://github.com/osmates/docs) updated: open a draft pull request in
+osmates/docs that names this one, such as `osmates/osmates#123`.
 Regenerate the [reference](docs/development/docs.md#generated-reference) when commands or tools change.
 
 ## Commits and pull requests

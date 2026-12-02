@@ -2,23 +2,13 @@ import Foundation
 import OSMatesMCP
 import Testing
 
-// The Claude Code plugin's skill and the AGENTS.md snippet in docs/guide/agents.md: within the skill's budget, naming
-// only `osmates agent` commands and tools that exist (ADR-0143 point 11).
+// The Claude Code plugin's skill: within its budget, naming only `osmates agent` commands and tools that exist (ADR-0143
+// point 11).
 @Suite(.timeLimit(.minutes(1))) struct SkillTests {
     static func skill() throws -> String {
         try String(
-            contentsOf: GuideTests.repository.appending(path: "plugins/osmates/skills/osmates/SKILL.md"),
+            contentsOf: ReferenceTests.repository.appending(path: "plugins/osmates/skills/osmates/SKILL.md"),
             encoding: .utf8)
-    }
-
-    // The fenced Markdown block of agents.md, which a person copies into their AGENTS.md.
-    static func snippet() throws -> String {
-        let guide = try String(
-            contentsOf: GuideTests.repository.appending(path: "docs/guide/agents.md"), encoding: .utf8)
-        let lines = guide.components(separatedBy: "\n").drop { $0 != "```markdown" }.dropFirst()
-        let block = lines.prefix { $0 != "```" }
-        #expect(!block.isEmpty, "agents.md has the AGENTS.md snippet in a markdown block")
-        return block.joined(separator: "\n")
     }
 
     static func frontMatter(_ text: String) -> [String] {
@@ -41,22 +31,22 @@ import Testing
             ])
     }
 
-    @Test(arguments: ["SKILL.md", "agents.md"]) func namesCommandsAndToolsThatExist(_ source: String) throws {
-        let text = source == "SKILL.md" ? try Self.skill() : try Self.snippet()
-        let agent = try #require(try GuideTests.cli().subcommands["agent"])
+    @Test func namesCommandsAndToolsThatExist() throws {
+        let text = try Self.skill()
+        let agent = try #require(try ReferenceTests.cli().subcommands["agent"])
         var named = 0
         for match in text.matches(of: /osmates agent ([a-z-]+)(?: (read|write)\b)?/) {
             named += 1
-            let command = try #require(agent.subcommands[String(match.1)], "\(source): osmates agent \(match.1)")
+            let command = try #require(agent.subcommands[String(match.1)], "osmates agent \(match.1)")
             if let sub = match.2 {
-                #expect(command.subcommands[String(sub)] != nil, "\(source): osmates agent \(match.1) \(sub)")
+                #expect(command.subcommands[String(sub)] != nil, "osmates agent \(match.1) \(sub)")
             }
         }
-        #expect(named >= 4, "\(source)")
+        #expect(named >= 4)
         let tools = Set(VirtualMachineToolbox.allTools.map(\.name))
         for match in text.matches(of: /\b((?:vm|job|screen|control)_[a-z_]+|input_actions|type_text|element_action)\b/)
         {
-            #expect(tools.contains(String(match.1)), "\(source): \(match.1)")
+            #expect(tools.contains(String(match.1)), "\(match.1)")
         }
     }
 
@@ -80,9 +70,10 @@ import Testing
     }
 
     // The rest of `osmates` is the person's.
-    @Test(arguments: ["SKILL.md", "agents.md"]) func namesNoOtherCommand(_ source: String) throws {
-        let text = source == "SKILL.md" ? try Self.skill() : try Self.snippet()
-        let others = text.matches(of: /osmates ([a-z][a-z-]*)/).map { String($0.1) }.filter { $0 != "agent" }
-        #expect(others.isEmpty, "\(source): \(others)")
+    @Test func namesNoOtherCommand() throws {
+        let others = try Self.skill().matches(of: /osmates ([a-z][a-z-]*)/).map { String($0.1) }.filter {
+            $0 != "agent"
+        }
+        #expect(others.isEmpty, "\(others)")
     }
 }

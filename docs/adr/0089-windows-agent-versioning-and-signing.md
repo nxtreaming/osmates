@@ -73,7 +73,7 @@ alone, uses free options only, and applies to no programme.
 4. **Release notes.** After `docs/releases`' text, every release's notes say that `osmates-agent.exe` is unsigned and
    that Windows blocks it with Smart App Control on unless the cloud predicts it safe, and link
    `https://osmates.com/docs/windows-guest-agent`, the site's copy of
-   [`docs/guide/windows-guest-agent.md`](../guide/windows-guest-agent.md). The site publishes it before the first release
+   [`docs/guide/windows-guest-agent.md`](https://osmates.com/docs/windows-guest-agent). The site publishes it before the first release
    goes to anyone outside, as it does `https://osmates.com/docs` for OSMates Help (ADR-0087 point 7).
 5. **The guide.** `docs/guide/windows-guest-agent.md` says, with Microsoft's sources:
    - how to see the agent's version resource and its signature status;

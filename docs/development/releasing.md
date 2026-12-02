@@ -10,13 +10,18 @@ published once ([ADR-0083](../adr/0083-notarized-releases-and-sparkle-updates.md
 request, with the update's notes in `docs/releases/<version>.md`: no title, and only the Keep a Changelog headings that
 apply, as `## Added`, `## Changed`, `## Deprecated`, `## Removed`, `## Fixed` and `## Security`, and links that are
 absolute URLs. `make release` refuses a version without its notes. Sparkle shows them, then Known issues, the sections
-of [`docs/guide/known-issues.md`](../guide/known-issues.md) with their links made absolute, among them the unsigned
-Windows agent's, which links `https://osmates.com/docs/windows-guest-agent`
+of `guide/known-issues.md` in [osmates/docs](https://github.com/osmates/docs) with their links made absolute, among them
+the unsigned Windows agent's, which links `https://osmates.com/docs/windows-guest-agent`
 ([ADR-0089](../adr/0089-windows-agent-versioning-and-signing.md) point 4), then links to
 its SBOM and to WinFsp's source, which it puts beside the DMG
 ([ADR-0087](../adr/0087-open-source-notices-and-sbom.md)), then the release before it on its channel, from the
 appcast, and the guide's way back to it
 ([ADR-0094](../adr/0094-snapshots-before-machine-version-changes.md)).
+
+`make release` reads the known issues through `gh` at the commit `main` of osmates/docs is on, or from a checkout of it
+that `OSMATES_DOCS` names, at its `HEAD`. `OSMATES_DOCS_COMMIT` picks another commit. It writes the commit to
+`.build/release/<version>/docs.json` and prints it; the tag's message names it
+([ADR-0214](../adr/0214-user-guide-in-its-own-repository.md)).
 
 ## Build and publish
 
@@ -30,10 +35,10 @@ make sbom DMG=<image>                       # a disk image's SPDX document and W
 ```
 
 Once it is published, tag the merge commit `<tag>`: `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel.
-Push the tag and move the branch `site`, which osmates.com publishes the docs from, to it:
+Push the tag and move the branch `site`, which osmates.com publishes the reference and release notes from, to it:
 
 ```sh
-git tag -m "OSMates <version>" <tag> <commit>
+git tag -m "OSMates <version>" -m "Known issues: osmates/docs@<docs commit>" <tag> <commit>
 git push origin <tag>
 git push origin <tag>^{commit}:refs/heads/site
 ```
@@ -119,7 +124,7 @@ with `DISCORD_RELEASES_WEBHOOK` set to the webhook URL, then tag it `v0.1.0-beta
 which creates the branch:
 
 ```sh
-git tag -m "OSMates 0.1.0" v0.1.0-beta.1 <commit>
+git tag -m "OSMates 0.1.0" -m "Known issues: osmates/docs@<docs commit>" v0.1.0-beta.1 <commit>
 git push origin v0.1.0-beta.1
 git push origin v0.1.0-beta.1^{commit}:refs/heads/site
 ```
