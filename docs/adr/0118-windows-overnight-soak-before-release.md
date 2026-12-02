@@ -304,3 +304,16 @@ engine's guests.
     Transfer Service and Windows Modules Installer; its reason cites the pages. No Microsoft page documents the Windows
     Update Medic Service, so it is left out; a 7043 for it, for OSMates' services or for any other service stays a
     finding.
+
+- Points 4 and 7 are amended on 2026-12-02, a fifth time for point 7. The fifth run, on a clone of a base of Windows
+  build 26300.9457, failed cold boot 5 of the first cold phase on two errors of the System log, and restarts 46, 47
+  and 48 of the second restart phase on their `restarted` check.
+  - Service Control Manager 7024, `EVENT_SERVICE_EXIT_FAILED_SPECIFIC`, and Bits-Client 16392,
+    `BITS_EV_FAILED_TO_START`, at the stop of cold boot 5, which came seconds after the cycle signed in: BITS ended
+    with the service-specific error 1115, which the message spells out as "A system shutdown is in progress", and
+    failed to start with 0x8007045B, `HRESULT_FROM_WIN32` of 1115. Microsoft's system error codes give 1115 as
+    `ERROR_SHUTDOWN_IN_PROGRESS`, the cause DistributedCOM 10005's entry names. The 7024 entry names BITS and `%%1115`
+    as its second property only, the 16392 entry that error only; another service's 7024, BITS's with another code,
+    and a 16392 with another error, such as a disabled service's 0x80070422, stay findings.
+  - The feature update's stornvme 129, a reset of the disk after host transfers of 5 to 10 s at a load of 74 with
+    9.5 GB of swap, stays a finding, as the first list of point 7 has it: the Mac was overloaded.
