@@ -241,3 +241,7 @@ date: 2026-10-29
 - The welcome's Terms of Service link opens osmates.com's `/terms`, which carries the official app's license
   agreement with the terms of sale, by [ADR-0164](0164-free-pro-and-team-editions.md) point 17 on 2026-11-10;
   nothing is accepted in the app.
+- [ADR-0213](0213-drag-to-install-disk-image.md) on 2026-12-02 takes up the alternative of a background in the disk
+  image, which dmgbuild lays out, and replaces point 1's welcome on a read-only volume: a copy there or translocated
+  asks to be moved in an alert before any window, and quits. Point 3's explanation stays for App Intents and
+  `--register-daemon`.

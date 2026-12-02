@@ -10,18 +10,26 @@ Install the private beta and connect your account for updates. Your Mac must mee
 
 ## Open it the first time
 
-1. Open the disk image and drag OSMates to **Applications**.
+1. Open the disk image. In its window, drag **OSMates** onto **Applications**.
 2. Open OSMates from **Applications**. Confirm the prompt about an app downloaded from the internet.
 3. In the welcome window, click **Connect…** under **Beta Updates** and [connect your account](#connect-your-beta-account).
 4. Click **Create Debian Machine**, or **Another System…** to open [New Machine](create-machine.md).
-
-Move OSMates to **Applications** before you open it. It can't start its background service from the disk image.
 
 **Create Debian Machine** makes a machine with the [Debian defaults](requirements.md#what-each-machine-gets), your account name and the public keys in `~/.ssh`. The machine has no desktop. It's meant for Terminal or an agent. Nothing downloads until you click the button.
 
 Crash reports and usage statistics are off. You can turn them on in the welcome window or in **Settings > Privacy**. OSMates goes online only to check for updates and download systems, and once a day for [your account](account.md#what-a-signed-in-mac-sends) while you're signed in.
 
 To reopen the welcome window, choose **Help > Welcome to OSMates**.
+
+## If OSMates asks to be moved
+
+Opened from the disk image, or as a temporary copy macOS made, OSMates asks you to move it to **Applications**. It can't start its background service or install updates from there.
+
+1. Click **Show in Finder**. OSMates quits, and Finder shows it.
+2. Drag **OSMates** to the **Applications** folder.
+3. Open OSMates from **Applications**.
+
+Move it with Finder. A copy made in Terminal keeps asking.
 
 ## Start the background service
 

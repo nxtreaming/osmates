@@ -234,3 +234,7 @@ builds and publishes, with repository secrets while the repository is private.
 - Point 8 is amended on 2026-12-01: no workflow makes releases. `make release`, `make publish` and `make announce` run
   on a Mac with the identities in its login keychain, then the release's commit is tagged and `site` moved to it by
   hand ([ADR-0092](0092-publishing-docs-with-each-release.md) point 6). No repository secret holds a credential.
+- Points 4 and 9 are amended by [ADR-0213](0213-drag-to-install-disk-image.md) on 2026-12-02: dmgbuild lays out the
+  disk image, a fixed window with a background that shows the drag from the app to the Applications link, and the
+  app's icon for the volume's; a copy on a read-only volume or translocated asks at launch to be moved to Applications
+  in Finder, and quits.
