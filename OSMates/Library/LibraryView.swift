@@ -163,10 +163,9 @@ struct LibraryView: View {
         .focusedSceneValue(
             \.library,
             LibraryFocus(
-                model: model, navigation: navigation, handlers: handlers, isSidebarShown: columns != .detailOnly,
-                toggleSidebar: { columns = columns == .detailOnly ? .all : .detailOnly }, newMachine: newMachine,
-                open: chooseFile)
+                model: model, navigation: navigation, handlers: handlers, newMachine: newMachine, open: chooseFile)
         )
+        .focusedSceneValue(\.sidebarVisibility, $columns)
         .onOpenURL { open($0) }
         .onChange(of: model.otherBuild) { _, daemon in
             guard let link = unshownQuestion, let daemon else { return }
@@ -310,10 +309,7 @@ struct LibraryView: View {
             return
         }
         if let link = AccountLink(url) {
-            settings.showAccount(signingIn: link == .signIn, with: openWindow)
-            if link == .signIn, let account {
-                Task { await account.signIn() }
-            }
+            settings.open(link, account: account, with: openWindow)
             return
         }
         guard let link = AppLink(url) else {

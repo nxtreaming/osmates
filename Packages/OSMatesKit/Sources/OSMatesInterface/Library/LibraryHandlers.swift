@@ -72,6 +72,9 @@ public struct FindAction {
 extension FocusedValues {
     @Entry public var libraryFocusArea: LibraryFocusArea?
     @Entry public var find: FindAction?
+    // What View > Show Sidebar toggles, from each window whose sidebar hides: not SidebarCommands, which would also
+    // hide the sidebar Settings always shows (ADR-0218).
+    @Entry public var sidebarVisibility: Binding<NavigationSplitViewVisibility>?
 }
 
 extension MachineAction {

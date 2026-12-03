@@ -279,9 +279,14 @@ The app's `SettingsView` hands it the service's buttons, the terms and privacy l
   holds the rules.
 - The search matches each word of the query against the beginnings of the words of an entry's title, its keywords and
   its pane's title. `SettingsSearchTests` holds what the words find.
-- Nothing hides the sidebar: it has no toggle, and View > Show Sidebar ⌃⌘S is `LibraryCommands`' own, over the
-  library's column visibility. A new window with a sidebar to hide gets its own command, never `SidebarCommands()`,
-  which reaches every window's split view.
+- Nothing hides the sidebar: it has no toggle, and View > Show Sidebar ⌃⌘S is the app's own, in `LibraryCommands`.
+  It toggles the column visibility the window in front publishes with
+  `.focusedSceneValue(\.sidebarVisibility, $columns)`, as the library and Acknowledgments do. A new window whose
+  sidebar hides publishes its own; never add `SidebarCommands()`, which reaches every window's split view, Settings'
+  too.
+- An open Settings window takes `osmates://account` and its sign-in itself, with
+  `.handlesExternalEvents(preferring:allowing:)`, and comes forward. Without it SwiftUI hands the link to the library
+  window, which comes forward instead. A window that a link opens does the same.
 
 ## Project files
 
