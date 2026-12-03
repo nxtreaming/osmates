@@ -134,7 +134,9 @@ date: 2026-12-03
     pane alone at 560 points and its form's height.
 12. **Checks.** The toolbar, the title and subtitle, the search field's place, the window buttons and the menus are
     checked on the running app, as ADR-0218 point 9 says, opening the window with
-    `open -a <app> osmates://machine/<id>/settings?pane=<raw value>`.
+    `open -a <app> osmates://machine/<id>/settings?pane=<raw value>`. The panes load only from an osmatesd of the app's
+    own build ([ADR-0093](0093-daemon-updates-restore-running-machines.md)); another build's answers that it is another
+    build, and the window says OSMates isn't running.
 
 ## Consequences
 
