@@ -108,9 +108,9 @@ stapling it writes `OSMates-<version>.spdx.json` for the app in the DMG, which `
 A release of the default channel, a beta from 1.0.0, and a beta before 1.0.0 whose checkout has the private package are
 the official app ([ADR-0164](../adr/0164-free-pro-and-team-editions.md)), which follows the editions through its
 account: it stops before building unless `Packages/OSMatesEdition/Pro` is a submodule the commit records, checked out at
-that commit with no changes, and after building unless `osmatesd` alone carries `OSMatesPro` and reads neither of the
-Debug defaults `TestEdition` and `TestAccount`. Only a beta before 1.0.0 may leave the private package out, and then
-gives everyone everything. Every release writes the release commit's date in UTC to the app's `OSMatesReleaseDate`,
+that commit with no changes, and after building unless `osmatesd` alone carries `OSMatesPro` and reads none of the
+Debug defaults `TestEdition`, `TestAccount` and `TestMacOSVersion`. Only a beta before 1.0.0 may leave the private
+package out, and then gives everyone everything. Every release writes the release commit's date in UTC to the app's `OSMatesReleaseDate`,
 which Pro's year of updates covers releases by, and checks it. `appcast.sh write` dates the release's appcast item with
 the same date, which the app's Sparkle delegate compares with the year of updates, and checks it. The official app also
 stops until `ThirdParty/virtio-win/component.json` names viofs' source commit, which goes beside the DMG with WinFsp's,
@@ -120,6 +120,11 @@ After building, it checks the five programs and the framework they share:
 
 - Every executable Mach-O in the bundle, `OSMatesCore.framework` and Sparkle included, is signed with the Developer ID
   Application identity, a secure timestamp and the hardened runtime, without `get-task-allow`.
+- The floor ([ADR-0221](../adr/0221-current-and-previous-macos.md)): the app's and the worker's
+  `LSMinimumSystemVersion` are `MACOSX_DEPLOYMENT_TARGET` of `Configs/Shared.xcconfig`, no program or library in the
+  app but the macOS guest's tools needs a later macOS, as `vtool -show-build` reads each slice, and every Mach-O that
+  loads AccessoryAccess or DiskImageKit, which macOS 26 lacks, loads it weakly. `appcast.sh` checks that Sparkle wrote
+  the same floor as the item's `minimumSystemVersion`.
 - Each slice of the app, `osmatesd`, the worker, `osmates` and `osmates-remoted` carries Enhanced Security's
   entitlements exactly as `ENHANCED_SECURITY` in `scripts/release/release.sh` lists them
   ([ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md)). Change that list and the targets' entitlements files
@@ -237,6 +242,71 @@ other with `scripts/test/fakes/sparkle`.
 
 A release needs the network for timestamps and notarization. It downloads the appcast's disk images so Sparkle can
 build delta updates.
+
+## Check on the previous macOS
+
+OSMates supports the current macOS and the previous one, from 26.4
+([ADR-0221](../adr/0221-current-and-previous-macos.md)). Neither Virtualization nor Hypervisor runs inside a macOS
+machine, so the paths of macOS 26 run on hardware only here: unit tests and `TestMacOSVersion` reach them on a Mac on
+27, which is not the same. Before each release, check on a Mac on the newest 26.x, as 26.6 and 26.7 are most of 26, and
+check the launch and the 26.6 refusal on a Mac on 26.4 or 26.5. A second Mac kept on 26, macOS 26 on an external disk
+or a second APFS volume, or an EC2 Mac, taken for at least 24 hours, will do. Take the release's notarized disk image,
+write down what fails, and fix it or name it in the release's known issues.
+
+1. **Install.** The disk image opens, the app drags to Applications, and its first launch passes Gatekeeper. On 26.3,
+   LaunchServices refuses it with Apple's message naming 26.4.
+2. **Launch and the daemon.** `osmatesd` registers through `SMAppService` and macOS's background item prompt
+   ([ADR-0106](../adr/0106-first-launch-setup-and-machine-creation.md)). The worker, `osmates` and `osmates-remoted`
+   start, and a peer of another signature is refused (`XPCPeerRequirement`).
+3. **Libraries.** All five programs load `OSMatesCore.framework`, and none stops for AccessoryAccess or DiskImageKit,
+   which load weakly. ANGLE, the Vulkan loader, KosmicKrisp and the render server, built at 26.4, load in a machine
+   with 3D on the OSMates engine.
+4. **arm64e.** `osmatesd`, `osmates` and `osmates-remoted`, which ship `arm64e` alone
+   ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)), launch on 26.4, and `vmmap <pid>` shows them and
+   `OSMatesCore.framework` mapped as `arm64e`, with Hypervisor and Virtualization working in those processes.
+5. **Hardened process.** The five programs launch with the entitlements of
+   [ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md) point 1, and the system reports them for the running
+   process. No `EXC_GUARD` report appears over the whole check. Note whether guard objects are on: version `2` of
+   `enhanced-security-version-string` turns them on, and `no-guard-objects` is macOS 27's.
+6. **The worker's entitlement.** The worker launches with `com.apple.developer.accessory-access.usb` and its Developer
+   ID profile.
+7. **Linux on Apple Virtualization.** Create Debian 13 from the library. Check the network, shares, saving and
+   restoring memory with shares ([ADR-0082](../adr/0082-workspaces-and-shares-on-virtualization.md)), suspend and
+   resume, snapshots with memory, a clone, Rosetta for Linux, which a Mac on 26 may need installed, and nested
+   virtualization on an M3 or later. Debian 13 Desktop and Omarchy start on the basic display with 3D off.
+8. **Linux on the OSMates engine.** 3D through Venus on KosmicKrisp, sound, a camera, a security key, suspend and
+   resume. The library's Usage shows Mac CPU and Power, and Guest CPU reads "Needs macOS 27 or later".
+9. **Windows on the engine.** Install from the ISO, which `diskutil image` mounts. Check the network, the network
+   access policies (allowed destinations, blocked, the sandbox), a named host-only and a shared network
+   ([ADR-0148](../adr/0148-named-host-only-and-shared-networks.md)), Windows 3D with DXVK and vkd3d-proton reporting
+   tiled resources tier 1, which takes sparse placement from 26.4, the TPM, and suspend and resume.
+10. **The release soak.** `scripts/release/release-soak.sh` passes on the Mac on 26, and its record is committed beside
+    the one from a Mac on 27 ([Release soak](guest-tests.md#release-soak)).
+11. **Guest suites.** The guest suites pass on 26, but those that need macOS 27, which skip themselves.
+12. **Network and disk.** What the ADRs measured on 27 only: vmnet's start and stop
+    ([ADR-0078](../adr/0078-network-start-and-readiness.md)), loopback isolation
+    ([ADR-0153](../adr/0153-guest-isolation-from-host-loopback.md)), port forwards through the agent
+    ([ADR-0084](../adr/0084-port-forwards-through-the-guest-agent.md)), the network sharing service with the firewall's
+    stealth mode, and disk punch and flock ([ADR-0075](../adr/0075-disks-give-freed-blocks-back.md),
+    [ADR-0124](../adr/0124-machine-listing-storage-accounting-and-backups.md)).
+13. **macOS machines.** On 26.6 or later, a macOS 27 machine and a macOS 26 machine install through Setup Assistant,
+    and the agent installs by hand from My Shared Files. On 26.4 or 26.5, a macOS 27 creation is refused with the 26.6
+    note before its download. The black screen after a guest update stays, as the known issue says.
+14. **Gated features say why.** The machine window's USB menu and Machine Settings > USB, New Machine's 3D and Secure
+    Boot rows, Machine Settings' 3D and Secure Boot notes for a machine made on 27, New Machine for macOS, and the
+    command line's and MCP's refusals of `--3d`, `--secure-boot`, `macos-xcode` and a USB attach each say it needs
+    macOS 27 or later.
+15. **Moving between Macs.** A machine suspended on 27 starts from its disk on 26 when its saved state holds one of the
+    four macOS 27 ID registers or a pending SError. A Windows machine moved from 27 to 26 stays activated.
+16. **Swaps.** Hang reports arrive with crash reports on (`MXMetricManager`). The setup assistant drafts with Apple
+    Intelligence on. Shortcuts lists the actions and runs Start Machine in OSMates. A remote view works from this Mac
+    of a machine on a Mac on 27, and the other way. A recording's video, clipboard images, recordings' screens, and
+    sound in and out work.
+17. **Accessibility.** The worker's alert names System Settings > Privacy & Security > Accessibility, and VoiceOver
+    names the menu bar item OSMates.
+18. **Updates.** Sparkle offers the release to a Mac on 26.4, and the Homebrew cask installs on 26.
+19. **Interface.** The library, the creator, Settings and a machine window, in light and dark: no screenshot or review
+    has seen macOS 26.
 
 ## Release soak and publication
 

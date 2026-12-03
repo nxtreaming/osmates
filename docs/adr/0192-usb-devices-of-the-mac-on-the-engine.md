@@ -165,3 +165,5 @@ USB 2.0 port.
   with transaction lists, which replace the deprecated frame lists, and with a ring between the two clocks.
 - Point 4 is amended by [ADR-0208](0208-isochronous-usb-devices-on-the-engine.md) on 2026-11-14: every IN reply, the
   device's own answers and forwarded ones, is at most its wLength.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): on a Mac older than macOS 27 the engine opens
+  no device, as ADR-0191's amendment says.

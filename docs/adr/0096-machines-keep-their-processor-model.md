@@ -135,3 +135,7 @@ date: 2026-10-28
 - The cut above is undone on 2026-11-10 by [ADR-0155](0155-library-window-and-shared-engine.md) point 17's amendment: Machine Settings > Hardware has
   Processor Name for an engine machine, sent on Return or when the field loses focus while the machine is shut
   down, and a name type 4 cannot carry is refused before it is sent.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): a machine keeps ID_AA64PFR2_EL1,
+  ID_AA64ISAR2_EL1, ID_AA64MMFR3_EL1 and ID_AA64MMFR4_EL1 only on a Mac on macOS 27 or later, so a machine moved between
+  Macs on 26 and 27 sees another model in them, and a saved state that holds a nonzero value in one is refused on a Mac
+  on 26.

@@ -21,7 +21,7 @@ and 0137 to 0140 were never used.
 | --- | --- | --- |
 | 0001 | [Record architecture decisions](0001-record-architecture-decisions.md) | accepted |
 | 0002 | [Public, documented APIs and open standards only](0002-public-apis-only.md) | accepted |
-| 0003 | [Require macOS 27 on Apple silicon](0003-macos-27-minimum.md) | accepted |
+| 0003 | [Require macOS 27 on Apple silicon](0003-macos-27-minimum.md) | superseded by ADR-0221 |
 | 0004 | [Layered architecture with ports and adapters](0004-layered-architecture.md) | accepted |
 | 0005 | [UI app, supervising LaunchAgent and one worker app per VM](0005-process-model.md) | accepted |
 | 0006 | [Committed Xcode project, one local package, swift-format and a Makefile](0006-project-structure-and-tooling.md) | accepted |
@@ -230,3 +230,4 @@ and 0137 to 0140 were never used.
 | 0218 | [Settings opens in a window of its own with one toolbar, Back and Forward over a history of the panes shown, and a sidebar that always shows](0218-settings-window-toolbar-and-history.md) | accepted |
 | 0219 | [Machine Settings has the Settings window's sidebar, search and history, over an index of what each machine shows](0219-machine-settings-sidebar-search-and-history.md) | accepted |
 | 0220 | [The modules the helpers share with another program are one framework the app embeds, and the helpers ship arm64e alone](0220-shared-framework-and-arm64e-helpers.md) | accepted |
+| 0221 | [Support the current and the previous macOS from 26.4, with macOS 27 features behind availability gates](0221-current-and-previous-macos.md) | accepted |

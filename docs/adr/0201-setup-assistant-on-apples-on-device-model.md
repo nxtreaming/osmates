@@ -95,3 +95,5 @@ date: 2026-11-13
 
 - Point 6 is amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: a Windows draft asks for
   Microsoft's ISO and a password, and a Linux desktop's draft for a password.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 the session answers through
+  `respond(generating:includeSchemaInPrompt:options:)` and `LanguageModelSession.GenerationError` gives the failures.

@@ -187,6 +187,16 @@ arguments and structured content, and the error codes are one API, versioned by 
 
 - **Public APIs only.** No private SPI, no undocumented behavior, no workarounds for SIP, TCC or guest OS
   requirements ([ADR-0002](../adr/0002-public-apis-only.md)).
+- **The previous macOS.** The deployment target is macOS 26.4 ([ADR-0221](../adr/0221-current-and-previous-macos.md)).
+  - An API later than 26.4 needs a case of `MacOSFeature` in `OSMatesDomain`, and its gate reads
+    `host.has(feature)` together with `#available`, with `host` the `HostMacOS` osmatesd gives: `HostCapacity.macOS`
+    in clients, `MachineAssignment.macOS` in a worker, the `macOS` an engine's `makeMachine` takes.
+  - A macOS 27 type never sits in a stored property: its code goes in an `@available` adapter behind a protocol without
+    availability.
+  - A person who lacks a feature reads `HostMacOS.unavailable(_:)` under its setting, which stays while it is on so
+    that it can go off.
+  - Test both branches with an injected `HostMacOS`; a test that calls a macOS 27 API is `@available(macOS 27.0, *)`.
+  - C and Objective-C fail on an unguarded API, so guard it with `@available` there too.
 - **Style.** Follow the [Swift API Design Guidelines](https://www.swift.org/documentation/api-design-guidelines/)
   and keep `make lint` clean (`make format` fixes most findings). Do not force-unwrap, force-try or use
   implicitly unwrapped optionals. Name protocols by role, without a `Protocol` suffix.

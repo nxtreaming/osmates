@@ -402,3 +402,5 @@ What the trail and recordings cost:
   the focus. In the app, the first text field a person focuses in a session pays it, which can be this sheet's.
 - Under 12 busy loops besides other builds, every change and tail call showed within a second less the main
   thread's waits for a core.
+- Point 12 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 a recording's
+  screen reaches ImageIO only after its PNG signature, as ImageIO's per-call allow list is macOS 27's.

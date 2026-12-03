@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0221
 date: 2026-10-06
 ---
 
@@ -29,3 +29,8 @@ The deployment target of every target and module is macOS 27.0 (`Configs/Shared.
 Code may use macOS 27 APIs without availability checks. If beta feedback shows that too many users are
 still on macOS 26, a reduced build is considered in a new ADR rather than by adding `#available` branches
 throughout the code.
+
+## Amendments
+
+- Superseded by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the floor is macOS 26.4, the policy the
+  current and the previous macOS, and what macOS 27 adds sits behind availability gates.

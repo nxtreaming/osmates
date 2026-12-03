@@ -376,3 +376,6 @@ Point 5's archive was tried on the `tar` crate 0.4.46 on 2026-11-03 and stays th
   dependency.
 - Point 8 is amended by [ADR-0202](0202-app-window-spike.md) (2026-11-13): the resident helper also serves
   `windows`, hooks WinEvents on its thread at the first one, and does not idle while a windows watch is parked.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27, ImageIO has no allow list of
+  image types for one call, so a guest's clipboard image reaches ImageIO only after its 8-byte PNG signature, and the
+  `public.png` check after the read stays on both paths.

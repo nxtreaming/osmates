@@ -8,9 +8,10 @@ This page explains where code belongs and how a request crosses the system. The 
 subsystem's decisions and contracts. The [threat model](threat-model.md) identifies untrusted inputs and their controls.
 Start with the [development docs](development/index.md) for build instructions and contributor conventions.
 
-OSMates requires macOS 27 or later and uses public Apple APIs and open standards
-([ADR-0002](adr/0002-public-apis-only.md), [ADR-0003](adr/0003-macos-27-minimum.md)). Host processes run in the person's
-login session. There is no root daemon or privileged host helper; the guest service has privileges inside its own guest.
+OSMates requires macOS 26.4 or later, the current macOS and the previous one, and uses public Apple APIs and open
+standards ([ADR-0002](adr/0002-public-apis-only.md), [ADR-0221](adr/0221-current-and-previous-macos.md)). What macOS 27
+adds sits behind availability gates that osmatesd's `HostMacOS` and `#available` decide. Host processes run in the
+person's login session. There is no root daemon or privileged host helper; the guest service has privileges inside its own guest.
 
 ## Process map
 

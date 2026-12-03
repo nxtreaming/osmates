@@ -212,3 +212,6 @@ at its next start ([ADR-0033](0033-clones-and-runs.md) point 5), but:
     turned a sparse 1 GiB RAW holding 4 MiB into an ASIF that took 1 GiB.
 - Point 7 is amended by [ADR-0217](0217-settings-sidebar-and-search.md) on 2026-12-03: the switch is in Settings >
   Storage > Backups.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the Debug measurement's ASIF root disk opens
+  through DiskImageKit, which is macOS 27's; before it the start is refused with that reason, and DiskImageKit is linked
+  weakly.

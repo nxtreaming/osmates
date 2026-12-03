@@ -138,3 +138,9 @@ date: 2026-11-11
 - Pause, Resume, Restart, Revert, Delete and Open Window intents: not part of this decision; Revert and Delete lose
   data.
 - A test that makes shortcuts: no public API makes one; four shortcuts are made once by hand in the Shortcuts app.
+
+## Amendments
+
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): `allowedExecutionTargets` is
+  `@available(macOS 27.0, *)`; before macOS 27 an intent of the app's target runs in the app's process, as `.main` asks
+  on 27.

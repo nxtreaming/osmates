@@ -24,7 +24,8 @@ See [Architecture decisions](docs/development/docs.md#architecture-decisions) fo
 
 ## Build
 
-Use an Apple silicon Mac with macOS 27 and Xcode 27.1 or later.
+Use an Apple silicon Mac with macOS 27 and Xcode 27.1 or later. OSMates runs on macOS 26.4 and later
+([ADR-0221](docs/adr/0221-current-and-previous-macos.md)), and every suite runs on 27.
 Install [rustup](https://rustup.rs), then run these commands from the repository root:
 
 ```sh

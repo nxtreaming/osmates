@@ -769,3 +769,6 @@ The probes also put the 10 seconds near what the Mac gives: a calm host saved 8 
 - Point 3 is amended on 2026-11-22 by [ADR-0205](0205-nested-virtualization-at-el2.md)'s amendment of that date: a
   vCPU with EL2 is put at EL2h before step 1: EL2's registers written below EL2 read back as saved, but the guest's
   calls into EL2 then fail. Step 3's general registers give it its saved CPSR.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27, Hypervisor.framework reads
+  and writes no pending SError, so a save records it as unknown, and a saved state with one pending is refused on such a
+  Mac, which starts the machine from its disk.

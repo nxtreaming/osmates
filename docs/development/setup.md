@@ -4,7 +4,7 @@ Install the tools and configure signing before you [build OSMates](building.md).
 
 ## Requirements
 
-You need macOS 27 on an Apple silicon Mac, Xcode 27.1 or later with Swift 6.4, [rustup](https://rustup.rs) for the guest agent, and
+You need macOS 27 on an Apple silicon Mac, where every suite runs, Xcode 27.1 or later with Swift 6.4, [rustup](https://rustup.rs) for the guest agent, and
 autoconf, automake and libtool (`brew install autoconf automake libtool`), with which the first build makes libtpms
 for the engine's TPM ([ADR-0022](../adr/0022-hypervisor-tpm.md)). The first build downloads llvm-mingw, about
 125 MB, into `.build/` to link the agent for Windows; `make lint` fetches it too, since the agent's build script
