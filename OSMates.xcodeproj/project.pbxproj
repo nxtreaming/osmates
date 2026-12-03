@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1C0000000000000000002190 /* OSMatesCore in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000002190 /* OSMatesCore */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		1B0000000000000000002190 /* OSMatesCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000002190 /* OSMatesCore */; };
 		1B0000000000000000002191 /* OSMatesCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000002191 /* OSMatesCore */; };
 		1B0000000000000000002192 /* OSMatesCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000002192 /* OSMatesCore */; };
@@ -103,6 +104,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		0C0000000000000000000027 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				1C0000000000000000002190 /* OSMatesCore in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0C0000000000000000000024 /* Embed Helpers */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -444,6 +456,7 @@
 				0C0000000000000000000021 /* Sources */,
 				0C0000000000000000000022 /* Frameworks */,
 				0C0000000000000000000023 /* Resources */,
+				0C0000000000000000000027 /* Embed Frameworks */,
 				0C0000000000000000000026 /* Build Guest Agent */,
 				0C0000000000000000000028 /* Write Acknowledgments */,
 				0C0000000000000000000024 /* Embed Helpers */,
@@ -1067,6 +1080,7 @@
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Worker;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1097,6 +1111,7 @@
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Worker;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1114,6 +1129,10 @@
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Daemon;
 				PRODUCT_MODULE_NAME = OSMatesDaemon;
 				PRODUCT_NAME = osmatesd;
@@ -1128,6 +1147,10 @@
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Daemon;
 				PRODUCT_MODULE_NAME = OSMatesDaemon;
 				PRODUCT_NAME = osmatesd;
@@ -1143,6 +1166,10 @@
 				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.CLI;
 				PRODUCT_MODULE_NAME = OSMatesCLI;
 				PRODUCT_NAME = osmates;
@@ -1158,6 +1185,10 @@
 				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.CLI;
 				PRODUCT_MODULE_NAME = OSMatesCLI;
 				PRODUCT_NAME = osmates;
@@ -1190,6 +1221,12 @@
 		110000000000000000000012 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/PackageFrameworks",
+					"@executable_path",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.SBOMTool;
 				PRODUCT_MODULE_NAME = OSMatesSBOMTool;
 				PRODUCT_NAME = "osmates-sbom";
@@ -1200,6 +1237,12 @@
 		110000000000000000000013 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/PackageFrameworks",
+					"@executable_path",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.SBOMTool;
 				PRODUCT_MODULE_NAME = OSMatesSBOMTool;
 				PRODUCT_NAME = "osmates-sbom";
@@ -1214,6 +1257,10 @@
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Remote;
 				PRODUCT_MODULE_NAME = OSMatesRemoteHelper;
 				PRODUCT_NAME = "osmates-remoted";
@@ -1228,6 +1275,10 @@
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Remote;
 				PRODUCT_MODULE_NAME = OSMatesRemoteHelper;
 				PRODUCT_NAME = "osmates-remoted";

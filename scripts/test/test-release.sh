@@ -262,13 +262,15 @@ mapped() {
 }
 takes "" "" archived
 for argument in "OSMATES_APP_PROFILE=$app_profile" "OSMATES_APP_ENTITLEMENTS=$official_entitlements" \
-    "OSMATES_WORKER_PROFILE=$worker_profile" "$WORK/archive/official/ExportOptions.plist"; do
+    "OSMATES_WORKER_PROFILE=$worker_profile" "$WORK/archive/official/ExportOptions.plist" EXCLUDED_ARCHS=arm64e.x1; do
     grep -qxF "$argument" "$WORK/archive/official/xcodebuild" || fail "the official app's xcodebuild lacks $argument"
 done
 [[ "$(mapped official)" == \
     "{\"com.osmates.OSMates\":\"$app_profile\",\"com.osmates.OSMates.Worker\":\"$worker_profile\"}" ]] ||
     fail "the official app's export maps $(mapped official)"
 takes "" beta archived
+# The packages, and so the shared framework, leave out the arm64e.x1 slice in every archive (ADR-0220).
+grep -qxF EXCLUDED_ARCHS=arm64e.x1 "$WORK/archive/beta/xcodebuild" || fail "a beta's xcodebuild lacks EXCLUDED_ARCHS=arm64e.x1"
 if grep -q '^OSMATES_APP_' "$WORK/archive/beta/xcodebuild"; then
     fail "a beta from source archives with $(grep '^OSMATES_APP_' "$WORK/archive/beta/xcodebuild" | head -1)"
 fi

@@ -36,6 +36,9 @@ APP_DOMAINS='["webcredentials:account.tablepro.app","applinks:account.tablepro.a
 # The site's file that names the app for a question's https link, which the official app claims (ADR-0077 point 8).
 ASSOCIATION=https://osmates.com/.well-known/apple-app-site-association
 PROFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+# Xcode builds every package for arm64e.x1 too, which no program of OSMates runs; the archive leaves it out of the
+# packages and so of the shared framework (ADR-0220).
+EXCLUDED_ARCHS=arm64e.x1
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 # The bucket's R2_* values, which main takes out of the environment for appcast.sh alone.
 R2_ENV=()
@@ -391,7 +394,7 @@ archive() {
         CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
         OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
         OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_RELEASE_DATE="$RELEASE_DATE" OSMATES_REPORTS_URL="$REPORTS_URL" \
-        OSMATES_WORKER_PROFILE="$WORKER_PROFILE" ${signing[@]+"${signing[@]}"} -quiet
+        OSMATES_WORKER_PROFILE="$WORKER_PROFILE" EXCLUDED_ARCHS="$EXCLUDED_ARCHS" ${signing[@]+"${signing[@]}"} -quiet
     export_options "$OUT/ExportOptions.plist"
     xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
         -exportOptionsPlist "$OUT/ExportOptions.plist" -exportPath "$OUT/export" -quiet

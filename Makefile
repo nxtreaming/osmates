@@ -42,6 +42,9 @@ ATTACHMENTS   := .cache/integration-attachments
 LIBRARY       := $(HOME)/Library/Application Support/OSMates/Machines
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
+# Xcode builds every package for arm64e.x1 too, which no program of OSMates runs, and a setting on the command line is
+# the one that reaches the packages' targets: OSMatesCore.framework ships arm64 and arm64e alone (ADR-0220).
+XCODEBUILD_SETTINGS := EXCLUDED_ARCHS=arm64e.x1
 
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
 CLIENTS       ?= claude,codex,gemini,cursor,hermes
@@ -128,7 +131,7 @@ all: build ## Build the app.
 build: $(LIBTPMS) $(VIRGL) ## Build the app and sync string catalogs.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
-		$(XCODEBUILD_FLAGS) -quiet build
+		$(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build
 	scripts/build/sync-strings.sh $(DERIVED_DATA) $(CONFIGURATION)
 
 ## The official app: the build above with the private package in Packages/OSMatesEdition/Pro, which only the official
@@ -149,10 +152,10 @@ edition: ## Build the official app with its private package.
 build-tests: $(LIBTPMS) $(VIRGL) ## Build the unit and UI tests.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
-		$(XCODEBUILD_FLAGS) -quiet build-for-testing
+		$(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build-for-testing
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
-		$(XCODEBUILD_FLAGS) -quiet build-for-testing
+		$(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build-for-testing
 
 ## docs/reference from the build's osmates, api.json and schemas/ included; CI checks it is committed (ADR-0130).
 docs-reference: build ## Generate the CLI, MCP and schema reference.
@@ -176,7 +179,8 @@ update-variant: $(LIBTPMS) $(VIRGL) ## Build an app variant for update tests.
 	version="$$(sed -n 's/^MARKETING_VERSION *= *//p' Configs/Shared.xcconfig)" && \
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(UPDATE_VARIANT) -destination "platform=macOS,arch=arm64" \
-		$(XCODEBUILD_FLAGS) -quiet MARKETING_VERSION="$${version%.*}.99" OSMATES_AGENT_FEATURES=build-variant build
+		$(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet MARKETING_VERSION="$${version%.*}.99" \
+		OSMATES_AGENT_FEATURES=build-variant build
 
 ## libtpms and OpenSSL's libcrypto, which the TPM of the Hypervisor.framework engine links (ADR-0022).
 libtpms: $(LIBTPMS) ## Build libtpms and libcrypto.
@@ -227,13 +231,15 @@ fuzz-names:
 		[ -d "$$folder" ] || { echo "make fuzz: no fuzz target named $$target" >&2; exit 1; }; \
 	done
 
-fuzz-swift: $(LIBTPMS) $(VIRGL) $(LIBFUZZER_DIR)/libFuzzer.a ## Run the Swift fuzz targets.
+## swift test hands its linker flags to every link, libOSMatesCore.dylib's too, so both link the one libFuzzer.dylib and
+## its coverage counts the shared modules' code (ADR-0220).
+fuzz-swift: $(LIBTPMS) $(VIRGL) $(LIBFUZZER_DIR)/libFuzzer.dylib ## Run the Swift fuzz targets.
 	OSMATES_FUZZ_ENGINE=libfuzzer OSMATES_FUZZ_SECONDS=$(FUZZ_SECONDS) \
 		OSMATES_FUZZ_TARGETS="$(subst $(space),$(comma),$(strip $(SWIFT_FUZZ_NAMES)))" \
 		OSMATES_FUZZ_JOBS=$(FUZZ_JOBS) OSMATES_FUZZ_OUTPUT="$(abspath .build/fuzz)" ASAN_OPTIONS=$(FUZZ_ASAN_OPTIONS) \
 		swift test --package-path $(PACKAGE) --scratch-path .build/fuzz/swift --sanitize address \
 		-Xswiftc -sanitize-coverage=edge,inline-8bit-counters,pc-table,trace-cmp \
-		-Xlinker -force_load -Xlinker "$(abspath $(LIBFUZZER_DIR)/libFuzzer.a)" -Xlinker -lc++ \
+		-Xlinker "$(abspath $(LIBFUZZER_DIR)/libFuzzer.dylib)" -Xlinker -rpath -Xlinker "$(abspath $(LIBFUZZER_DIR))" \
 		--filter $(if $(OSMATES_FUZZ_REPLAY),FuzzTests/replays,FuzzTests)
 
 ## The agent's targets one after another, the committed corpus read only: libFuzzer writes new inputs to the first
@@ -247,7 +253,7 @@ fuzz-agent: $(CARGO_FUZZ) ## Run the guest agent fuzz targets.
 $(CARGO_FUZZ):
 	cd $(AGENT) && cargo install cargo-fuzz --version 0.13.2 --locked --root ../.build/cargo-fuzz
 
-$(LIBFUZZER_DIR)/libFuzzer.a: scripts/build/fetch-libfuzzer.sh
+$(LIBFUZZER_DIR)/libFuzzer.dylib: scripts/build/fetch-libfuzzer.sh
 	scripts/build/fetch-libfuzzer.sh $(LIBFUZZER_DIR)
 
 ## The Windows architecture probes the integration tests copy into the guest (ADR-0041).
@@ -260,11 +266,13 @@ $(GRAPHICS_PROBES)/graphics-probe.exe: scripts/test/make-graphics-probes.sh $(wi
 	scripts/test/make-graphics-probes.sh $(GRAPHICS_PROBES)
 
 ## The state probe, which saves and restores a small machine's vCPUs and GIC with the engine's code, signed ad hoc with
-## the hypervisor entitlement (ADR-0064). Swift builds it again only when its sources changed.
+## the hypervisor entitlement (ADR-0064), and beside it the shared modules' library, which it loads from its own folder
+## (ADR-0220). Swift builds it again only when its sources changed.
 $(STATE_PROBE): FORCE
 	swift build --package-path $(PACKAGE) --product OSMatesStateProbe
 	mkdir -p $(dir $@)
-	install -m 0755 "$$(swift build --package-path $(PACKAGE) --show-bin-path)/OSMatesStateProbe" $@
+	bin="$$(swift build --package-path $(PACKAGE) --show-bin-path)" && install -m 0755 "$$bin/OSMatesStateProbe" $@ && \
+		install -m 0755 "$$bin/libOSMatesCore.dylib" $(dir $@)
 	codesign --force --sign - --entitlements $(PACKAGE)/Sources/OSMatesStateProbe/OSMatesStateProbe.entitlements $@
 
 ## The Metal probe, which the benchmark runs in a macOS guest and on the Mac (ADR-0171); the linker signs it ad hoc.

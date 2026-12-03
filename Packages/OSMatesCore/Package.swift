@@ -1,14 +1,16 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// The modules osmatesd, osmates or osmates-remoted share with another program (ADR-0220). Every other package reaches
-// them through the one product; layers and dependency rules: docs/architecture.md and ADR-0004.
+// The modules osmatesd, osmates or osmates-remoted share with another program, as one framework the app embeds and all
+// five programs load (ADR-0220). Every other package reaches them through the one product; layers and dependency
+// rules: docs/architecture.md and ADR-0004.
 let package = Package(
     name: "OSMatesCore",
     platforms: [.macOS("27.0")],
     products: [
+        // Xcode links a product of no type statically into each program.
         .library(
-            name: "OSMatesCore",
+            name: "OSMatesCore", type: .dynamic,
             targets: [
                 "OSMatesDomain", "CMuslCrypt", "OSMatesApplication", "OSMatesProcess", "OSMatesPlatform",
                 "OSMatesContracts", "OSMatesXPC", "OSMatesAPI", "OSMatesMCP", "OSMatesClients", "OSMatesStorage",
