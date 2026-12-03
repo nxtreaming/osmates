@@ -142,3 +142,10 @@ date: 2026-12-03
   - Point 8: `show(_:with:)` takes `openWindow`, and a change of pane is a step Back and Forward walk.
   - The `Window` scene alternative is taken: Settings…, ⌘, and opening Settings from a view all have public
     replacements.
+- [ADR-0219](0219-machine-settings-sidebar-search-and-history.md), 2026-12-03:
+  - Points 4 to 8: the index, the search, the sidebar, the scroller, the marks and the navigation are generic over a
+    window's index, which Machine Settings shares. Each index's `.settingsItem(_:)` takes its cases; the environment
+    and the focus carry `AnyHashable`. `.settingsRecords()` marks a row that repeats a toggle per record, which the
+    index test doesn't count against one toggle per entry.
+  - The last consequence: Machine Settings searches the settings of its machine in its own window, Keep This Mac Awake
+    among them.

@@ -32,6 +32,7 @@ Use these rules to place code, keep the interface consistent and change the API 
 | Sending the library to a machine, one of its views or an Agents destination from any window | `LibraryNavigation` from the environment, then the library window; the destination takes what was asked once it shows ([Library navigation](#library-navigation), [ADR-0155](../adr/0155-library-window-and-shared-engine.md)) |
 | Opening Settings at a pane or a setting from any window | `SettingsNavigation` from the environment and its `show(_:with:)` with the environment's `openWindow`, which opens the Settings window ([Settings navigation](#settings-navigation), [ADR-0218](../adr/0218-settings-window-toolbar-and-history.md)) |
 | A setting in Settings | its row or section marked with `.settingsItem(_:)` and an entry in `SettingsItem` with its title and keywords; `SettingsIndexTests` fails until both are there ([Settings navigation](#settings-navigation)) |
+| A setting in Machine Settings | its row or section marked with `.settingsItem(_:)`, an entry in `MachineSettingsItem` with its title, keywords and the case of `isShown(by:screen:)` that says which machines show it, and a state in `MachineSettingsFixtures` that shows it; `MachineSettingsIndexTests` fails until they agree ([Settings navigation](#settings-navigation)) |
 | A word or symbol both the app and the worker show: a machine's status, an action's title, a confirmation, a failure's button | `OSMatesInterface`, read from the engine's types (`MachineStatus`, `MachineAction`), never a copy per surface |
 | An AppKit control that imports no model, such as `ListingTable` | `OSMatesInterface`, in `Tables/`, where package tests run it; the views hand it their rows and text ([ADR-0047](../adr/0047-library-window-and-machine-creator.md) point 2) |
 | Crash reports and usage statistics | the summaries and `ReportEnvelope` in `OSMatesDomain`, whose checks match the site's, with `Fixtures/Reports` as the contract both repositories test against; the `Reporter` use case; `OSMatesReports` (outbox, transport, MetricKit, switches), which only the app links; and `ReportsModel` in `OSMatesPresentation` ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)) |
@@ -255,38 +256,53 @@ use `OverviewHandlers`. This lets `make screenshots` draw the views over fixture
 
 ## Settings navigation
 
-Settings is a `Window` scene with the id `SettingsNavigation.windowID`. Its content is a `NavigationSplitView` of eight
-panes in a sidebar that always shows, with a search field atop it that finds panes and single settings, and Back and
-Forward in the toolbar ([ADR-0217](../adr/0217-settings-sidebar-and-search.md),
-[ADR-0218](../adr/0218-settings-window-toolbar-and-history.md)). `SettingsWindowView` in `OSMatesInterface` draws it.
-The app's `SettingsView` hands it the service's buttons, the terms and privacy links and the notification state, and
-`SettingsCommands` gives Settings… ⌘, and View > Back ⌘[ and Forward ⌘].
+Settings and Machine Settings are one split view: the panes in a sidebar that always shows, with a search field atop it
+that finds panes and single settings, and Back and Forward in the toolbar
+([ADR-0217](../adr/0217-settings-sidebar-and-search.md), [ADR-0218](../adr/0218-settings-window-toolbar-and-history.md),
+[ADR-0219](../adr/0219-machine-settings-sidebar-search-and-history.md)). `SettingsSplitView` in `OSMatesInterface` draws
+both; each window gives it its panes, its search, the prefix of its identifiers and its title.
 
-- `SettingsPane` lists the panes in sidebar order. The pane shown is kept in the `SettingsPane` default, so the last
-  one comes back and `-SettingsPane <raw value>` picks one; one that is gone opens General.
-- `SettingsItem` is the search's index: a row or a section of a pane, with its title and keywords in
-  `OSMatesInterface`'s String Catalog. A row whose label shows the entry's title takes it from `title`.
-- A view marks the setting with `.settingsItem(_:)` on the row, or on the section when the section is the setting,
-  and a further section of the same entry with `.settingsItem(member:)`. A section of separate settings marks each
-  row. `SettingsIndexTests` draws each pane in its fixtures' states and fails an entry no pane reports, a toggle,
-  picker or labeled row outside an entry, and an entry over two toggles.
+- Settings is a `Window` scene with the id `SettingsNavigation.windowID`. `SettingsWindowView` draws it, titled with the
+  pane. The app's `SettingsView` hands it the service's buttons, the terms and privacy links and the notification
+  state, and `SettingsCommands` gives Settings… ⌘, and View > Back ⌘[ and Forward ⌘].
+- Machine Settings is a `WindowGroup(for: VirtualMachineID.self)` scene, a window per machine. `MachineSettingsView`
+  draws it, titled "<machine> Settings" with the pane as the subtitle. The app's `MachineSettingsWindow` holds the
+  window's model and navigation.
+- An index lists what a window's search finds: `SettingsItem` over `SettingsPane`, and `MachineSettingsItem` over
+  `MachineSettingsPane`, both `SettingsIndexEntry`. An entry is a row or a section of a pane, with its title and
+  keywords in `OSMatesInterface`'s String Catalog. A row whose label shows the entry's title takes it from `title`.
+- What Machine Settings shows depends on the machine. `MachineSettingsPane.isShown(by:)` says which panes it lists and
+  `MachineSettingsItem.isShown(by:screen:)` which entries its panes draw; the sidebar and the search take only those.
+  A pane's `if` and its entry's case read the same model properties.
+- A view marks the setting with `.settingsItem(_:)` on the row, or on the section when the section is the setting, and
+  a further section of the same entry with `.settingsItem(member:)`. A section of separate settings marks each row.
+  Rows that repeat a toggle per record, as each share's Read Only, take `.settingsRecords()`. `SettingsIndexTests` and
+  `MachineSettingsIndexTests` draw each pane in their fixtures' states and fail an entry no pane reports, a toggle,
+  picker or labeled row outside an entry, and an entry over two toggles. The machine's test also fails a pane whose
+  entries differ from what the predicate shows for its machine, and an entry no fixture shows.
+- `SettingsSidebarNavigation` holds a window's pane, query, chosen result, target and history; `SettingsNavigation`
+  and `MachineSettingsNavigation` are its two typealiases. A change of pane is a step Back and Forward walk, a request
+  from another window or a link included; a result in the pane shown takes the current step. A window starts its
+  history when it opens. `SettingsNavigationTests` and `MachineSettingsNavigationTests` hold the rules.
 - A view opens Settings with `SettingsNavigation` from the environment and the environment's `openWindow`:
   `show(.account, with: openWindow)` for a pane, `show(.sshByName, with: openWindow)` for a setting, which the pane
   brings into view once it is laid out. Never `openSettings`: the app has no `Settings` scene. The library, Machine
   Settings and Settings carry the navigation in their environment.
-- A change of pane is a step of the history Back and Forward walk, a request from another window included; a result
-  in the pane shown takes the current step. The window starts the history when it opens. `SettingsNavigationTests`
-  holds the rules.
-- The search matches each word of the query against the beginnings of the words of an entry's title, its keywords and
-  its pane's title. `SettingsSearchTests` holds what the words find.
-- Nothing hides the sidebar: it has no toggle, and View > Show Sidebar ⌃⌘S is the app's own, in `LibraryCommands`.
-  It toggles the column visibility the window in front publishes with
-  `.focusedSceneValue(\.sidebarVisibility, $columns)`, as the library and Acknowledgments do. A new window whose
-  sidebar hides publishes its own; never add `SidebarCommands()`, which reaches every window's split view, Settings'
-  too.
-- An open Settings window takes `osmates://account` and its sign-in itself, with
-  `.handlesExternalEvents(preferring:allowing:)`, and comes forward. Without it SwiftUI hands the link to the library
-  window, which comes forward instead. A window that a link opens does the same.
+- A view opens Machine Settings at a pane with `WindowRequests.requestPane(_:of:)` and
+  `openWindow(id: MachineSettingsWindow.id, value:)`; the machine's window, in the worker, opens
+  `osmates://machine/<id>/settings?pane=<raw value>`. Each window makes its navigation from the request, else the
+  machine's last pane in `MachineSettingsMemory`, else Hardware. A pane the machine doesn't show opens Hardware, with no
+  step.
+- The search matches each word of the query against the beginnings of the words of an entry's title, its keywords, the
+  words the window adds at run time, such as the agent apps' names and the presets' hosts, and its pane's title.
+  `SettingsSearchTests` and `MachineSettingsSearchTests` hold what the words find.
+- Nothing hides either sidebar: neither has a toggle, and View > Show Sidebar ⌃⌘S is the app's own, in
+  `LibraryCommands`. It toggles the column visibility the window in front publishes with
+  `.focusedSceneValue(\.sidebarVisibility, $columns)`, as the library and Acknowledgments do. A new window whose sidebar
+  hides publishes its own; never add `SidebarCommands()`, which reaches every window's split view.
+- An open Settings window takes `osmates://account` and its sign-in itself, and an open Machine Settings window its
+  machine's settings links, with `.handlesExternalEvents(preferring:allowing:)`, and comes forward. Without it SwiftUI
+  hands the link to the library window, which comes forward instead. A window that a link opens does the same.
 
 ## Project files
 
