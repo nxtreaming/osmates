@@ -6,8 +6,10 @@ import Testing
 @Suite struct AllowAheadTests {
     static let key = #"identifier "com.anthropic.claude-code" and anchor apple generic"#
     static let allow = #"osmates agents allow 'identifier "com.anthropic.claude-code" and anchor apple generic'"#
-    static let waits = "Call again with the same arguments once they answered."
-    static let ahead = " The person answers in OSMates, or allows you ahead by running this themselves on the Mac: "
+    static let waits =
+        "Ask the person to switch to OSMates on the Mac, where the question waits in its Agent Question window, then "
+        + "call again with the same arguments once they answered."
+    static let ahead = " Or the person allows you ahead by running this themselves on the Mac: "
 
     func suggestion(_ ahead: AllowAhead?) -> String? {
         let ticket = ApprovalTicket(id: ApprovalID(), summary: "use dev", expiresAt: .distantFuture, allowAhead: ahead)

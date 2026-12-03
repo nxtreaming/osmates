@@ -175,12 +175,27 @@ import Testing
         #expect(ApprovalID(url: id.url) == id)
     }
 
+    // The site's address for the same id, which macOS opens in the app that claims osmates.com's links.
+    @Test func theWebLinkCarriesOnlyTheID() throws {
+        let id = try #require(ApprovalID("apr-0123456789ab"))
+        #expect(id.webURL.absoluteString == "https://osmates.com/approval/apr-0123456789ab")
+        #expect(ApprovalID(url: id.webURL) == id)
+        #expect(id.link(.web) == id.webURL && id.link(.appScheme) == id.url)
+        #expect(ApprovalLinkForm(associatedDomains: ["applinks:account.tablepro.app", "applinks:osmates.com"]) == .web)
+        #expect(ApprovalLinkForm(associatedDomains: ["webcredentials:osmates.com"]) == .appScheme)
+        #expect(ApprovalLinkForm(associatedDomains: []) == .appScheme)
+    }
+
     @Test func parsingRefusesAnythingElse() {
         for text in [
             "osmates://approval/apr-0123456789ab?answer=allow", "osmates://approval/apr-0123456789ab#allow",
             "osmates://approval/apr-0123456789ab/allow", "osmates://dev/info", "osmates://approval/",
             "https://approval/apr-0123456789ab", "osmates://user@approval/apr-0123456789ab",
-            "osmates://approval:80/apr-0123456789ab",
+            "osmates://approval:80/apr-0123456789ab", "http://osmates.com/approval/apr-0123456789ab",
+            "https://www.osmates.com/approval/apr-0123456789ab", "https://osmates.com/apr-0123456789ab",
+            "https://osmates.com/approval/apr-0123456789ab/allow", "https://osmates.com/approval/apr-0123456789ab?x=1",
+            "https://osmates.com:8443/approval/apr-0123456789ab", "https://osmates.com/approval/apr-0123456789AB",
+            "osmates://osmates.com/approval/apr-0123456789ab",
         ] {
             #expect(URL(string: text).flatMap(ApprovalID.init(url:)) == nil, "\(text)")
         }

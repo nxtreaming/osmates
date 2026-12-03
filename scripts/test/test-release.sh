@@ -212,7 +212,8 @@ grep -q 'OSMATES_WORKER_PROFILE="$WORKER_PROFILE"' "$SCRIPTS/../release/release.
 # The official file must hold the domains release.sh checks in the signature.
 official_entitlements="$(sed -n 's/^APP_ENTITLEMENTS=//p' "$SCRIPTS/../release/release.sh")"
 app_domains="$(sed -n "s/^APP_DOMAINS='\(.*\)'$/\1/p" "$SCRIPTS/../release/release.sh")"
-[[ "$app_domains" == '["webcredentials:account.tablepro.app","applinks:account.tablepro.app"]' ]] ||
+[[ "$app_domains" == \
+    '["webcredentials:account.tablepro.app","applinks:account.tablepro.app","applinks:osmates.com"]' ]] ||
     fail "release.sh names the app's associated domains $app_domains"
 [[ "$(plutil -convert json -o - "$ROOT/$official_entitlements" | jq -cS .)" == \
     "$(plutil -convert json -o - "$ROOT/OSMates/OSMates.entitlements" |
@@ -224,6 +225,27 @@ before_one() {
     VERSION=0.4.0
     PRIVATE_EDITION="$WORK/no-private-package"
 }
+
+# check_association reads $WORK/association.json for the site's file, or finds none without it.
+associated() {
+    before_one
+    association() { cat "$WORK/association.json"; }
+    check_association
+}
+takes "" beta associated
+refuses "osmates.com serves no https://osmates.com/.well-known/apple-app-site-association" "" "" associated
+echo '{"applinks":{"details":[{"appIDs":["D7HJ5TFYCU.com.osmates.OSMates"],"components":[{"/":"/approval/apr-????????????"}]}]}}' \
+    >"$WORK/association.json"
+takes "" "" associated
+echo '{"applinks":{"details":[{"appIDs":["D7HJ5TFYCU.com.TablePro"],"components":[{"/":"/approval/*"}]}]}}' \
+    >"$WORK/association.json"
+refuses "does not name D7HJ5TFYCU.com.osmates.OSMates for /approval/" "" "" associated
+echo '{"applinks":{"details":[{"appIDs":["D7HJ5TFYCU.com.osmates.OSMates"],"components":[{"/":"/oauth/*"}]}]}}' \
+    >"$WORK/association.json"
+refuses "does not name D7HJ5TFYCU.com.osmates.OSMates for /approval/" "" "" associated
+echo '<html>' >"$WORK/association.json"
+refuses "does not name D7HJ5TFYCU.com.osmates.OSMates for /approval/" "" "" associated
+rm "$WORK/association.json"
 
 # xcodebuild writes its arguments to <out>/xcodebuild.
 archived() {
@@ -456,7 +478,7 @@ takes "" "" exported
 echo '{"com.apple.developer.associated-domains": ["webcredentials:account.tablepro.app"]}' >"$WORK/app.json"
 refuses "the official app's arm64 slice claims com.apple.developer.associated-domains [\"webcredentials:" "" "" \
     exported
-echo "{\"com.apple.developer.associated-domains\": $(jq -c '. + ["applinks:osmates.com"]' <<<"$app_domains")}" \
+echo "{\"com.apple.developer.associated-domains\": $(jq -c '. + ["applinks:example.com"]' <<<"$app_domains")}" \
     >"$WORK/app.json"
 refuses "the official app's arm64 slice claims com.apple.developer.associated-domains" "" "" exported
 echo '{"com.apple.security.hardened-process": true}' >"$WORK/app.json"

@@ -6,25 +6,20 @@ import OSMatesDomain
 extension VirtualMachineToolbox {
     static let approvalWait = Duration.seconds(25)
 
-    static func approvalMessage(_ ticket: ApprovalTicket) -> String {
-        "OSMates asks the person on this Mac whether to \(ticket.summary). The link shows the question in OSMates, "
-            + "where only the person answers it."
-    }
-
     // A client that takes URL elicitation is given the link; any other waits up to wait_seconds for the answer.
     func ask(
         _ ticket: ApprovalTicket, _ name: String, _ arguments: [String: JSONValue], _ context: MCPCallContext
     ) async -> MCPToolOutcome {
+        let link = ticket.id.link(questionLinks)
+        let message = AgentSessionWords.questionLink(ticket)
         switch context.elicitation {
         case .inputRequest:
-            return .inputRequired(
-                MCPInputRequired(
-                    url: ticket.url, message: Self.approvalMessage(ticket), requestState: ticket.id.description))
+            return .inputRequired(MCPInputRequired(url: link, message: message, requestState: ticket.id.description))
         case .urlError:
             let access = access
             return .urlElicitationRequired(
                 MCPURLElicitation(
-                    id: ticket.id.description, url: ticket.url, message: Self.approvalMessage(ticket),
+                    id: ticket.id.description, url: link, message: message,
                     completion: {
                         while case .pending? = try? await access?.waitForApproval(ticket.id, waiting: .seconds(30)) {}
                     }))
@@ -81,7 +76,8 @@ extension VirtualMachineToolbox {
             return await run(name, arguments, plain, asking: context.elicitation != .unsupported)
         case .pending(let current) where context.elicitation == .inputRequest:
             return .inputRequired(
-                MCPInputRequired(url: nil, message: Self.approvalMessage(current), requestState: id.description))
+                MCPInputRequired(
+                    url: nil, message: AgentSessionWords.questionLink(current), requestState: id.description))
         case .pending(let current):
             return .result(.failure(Self.pending(current, id)))
         case .denied:
@@ -107,7 +103,7 @@ extension VirtualMachineToolbox {
             return Explanation(
                 code: ServiceError.EncodedCase.approvalPending.rawValue,
                 problem: "OSMates is asking the person on the Mac (question \(id)).",
-                suggestion: "Call again with the same arguments once they answered.", kind: .temporary)
+                suggestion: AgentSessionWords.answerInOSMates, kind: .temporary)
         }
         return ServiceError.approvalPending(ticket).explanation
     }

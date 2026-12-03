@@ -27,12 +27,17 @@ public enum AgentSessionWords {
         return Explanation(problem: problem, suggestion: suggestion)
     }
 
+    // The question's window comes forward when OSMates does, so switching to it is what always works, whether or not
+    // the client opened the link (ADR-0077 points 7 and 8).
+    public static let answerInOSMates =
+        "Ask the person to switch to OSMates on the Mac, where the question waits in its Agent Question window, then "
+        + "call again with the same arguments once they answered."
+
     static func approvalPending(_ ticket: ApprovalTicket) -> Explanation {
         Explanation(
             problem: "OSMates is asking the person on the Mac whether to \(ticket.summary) (question \(ticket.id), "
                 + "open until \(ticket.expiresAt.formatted(.iso8601))).",
-            suggestion: "Call again with the same arguments once they answered." + allowingAhead(ticket),
-            kind: .temporary)
+            suggestion: answerInOSMates + allowingAhead(ticket), kind: .temporary)
     }
 
     // A 2026-07-28 client's decline or cancel: the question stays (ADR-0077 point 8).
@@ -40,15 +45,26 @@ public enum AgentSessionWords {
         Explanation(
             problem: "The link to OSMates' question was not opened. The question (\(ticket.id)) stays open in OSMates "
                 + "on this Mac until \(ticket.expiresAt.formatted(.iso8601)).",
-            suggestion: "Call again with the same arguments once the person answered." + allowingAhead(ticket),
-            kind: .temporary)
+            suggestion: answerInOSMates + allowingAhead(ticket), kind: .temporary)
+    }
+
+    // What a client shows the person beside the question's link, which it may not open.
+    public static func questionLink(_ ticket: ApprovalTicket) -> String {
+        let ahead = commands(allowing: ticket).map {
+            " Or let it go ahead without asking, in Terminal on the Mac: \($0)"
+        }
+        return "OSMates on this Mac asks whether to \(ticket.summary). Switch to OSMates to answer: the question waits "
+            + "in its Agent Question window." + (ahead ?? "")
     }
 
     // A client nobody answers in, such as `claude -p` or `codex exec`, is told how the person lets it go ahead.
     private static func allowingAhead(_ ticket: ApprovalTicket) -> String {
-        guard let ahead = ticket.allowAhead else { return "" }
-        return " The person answers in OSMates, or allows you ahead by running this themselves on the Mac: "
-            + GrantRequest.allowing(ahead).map(command(granting:)).joined(separator: " && ")
+        guard let commands = commands(allowing: ticket) else { return "" }
+        return " Or the person allows you ahead by running this themselves on the Mac: " + commands
+    }
+
+    private static func commands(allowing ticket: ApprovalTicket) -> String? {
+        ticket.allowAhead.map { GrantRequest.allowing($0).map(command(granting:)).joined(separator: " && ") }
     }
 
     // Each request's folders share one mode.
