@@ -371,3 +371,10 @@ Some facts shape the seam:
   on by the same count, so a machine that runs keeps its place.
 - The amendment of 2026-11-11 is amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: Sparkle's channels follow Include beta
   versions, whose default follows `OSMatesReleaseChannel`.
+- Points 10 and 19 are amended by [ADR-0222](0222-pro-early-access-before-one-point-zero.md) on 2026-12-03: Pro
+  bought before 1.0 is early access, whose year of updates waits for 1.0.0's release date. `Entitlement` gains
+  `updatesFrom`, the release that starts the year while its date isn't known, only without `updateWindows`.
+  - Point 10 reads: `covers(released:)` holds when a release is dated within one of `updateWindows`, or when there are
+    none, which a year that waits has. Team, the beta and a year that waits have no end.
+  - Point 19: no windows offers every release on both channels before 1.0. From 1.0 the year runs from 0 to 12 months
+    after 1.0.0's date, and a later release is held back as for any Pro.
