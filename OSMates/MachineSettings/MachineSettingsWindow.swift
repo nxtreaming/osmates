@@ -15,7 +15,7 @@ struct MachineSettingsWindow: View {
     let machine: VirtualMachineID
     @Environment(\.daemon) private var daemon
     @Environment(WindowRequests.self) private var requests
-    @Environment(LibraryNavigation.self) private var navigation
+    @Environment(LibraryNavigation.self) private var library
     @Environment(ServiceRegistration.self) private var registration
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openWindow) private var openWindow
@@ -76,7 +76,7 @@ struct MachineSettingsWindow: View {
         MachineSettingsHost(
             screen: screen,
             showInLibrary: { item, machine in
-                navigation.show(item, machine: machine)
+                library.show(item, machine: machine)
                 openWindow(id: OSMatesApp.libraryWindow)
             },
             allowAgent: { machine in
