@@ -5,10 +5,11 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct ReleaseRemoteTests {
     static let helper = "OSMates.app/Contents/Helpers/osmates-remoted"
     static let daemon = "OSMates.app/Contents/Helpers/osmatesd"
-    // The programs that link neither SwiftNIO nor swift-certificates.
+    // The programs that link neither SwiftNIO nor swift-certificates, and the framework every program loads (ADR-0220).
     static let plain = [
         "OSMates.app/Contents/MacOS/OSMates", "OSMates.app/Contents/Helpers/osmates",
         "OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker",
+        "OSMates.app/Contents/Frameworks/OSMatesCore.framework/Versions/A/OSMatesCore",
     ]
     static let others = plain + [daemon]
     static let certificateMarkers = [" $s4X509", " $s9SwiftASN1", " CCryptoBoringSSL_SHA256"]
