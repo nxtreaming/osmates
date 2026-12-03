@@ -71,9 +71,10 @@ date: 2026-12-03
      a request chose before the window showed leaves no step.
    - `canGoBack`, `canGoForward`, `goBack()` and `goForward()` drive the toolbar.
 7. **The View menu.** `SettingsCommands` puts Back ⌘[ and Forward ⌘], then a separator, at the top of View with
-   `CommandGroup(before: .toolbar)`. In `before: .sidebar` they came after the library's Overview and Snapshots,
-   whatever the order of the commands. They read `FocusedValues.settingsHistory`, two closures the window publishes,
-   each nil when there is nowhere to go, so both are disabled unless Settings is in front.
+   `CommandGroup(before: .toolbar)`. In `before: .sidebar`, the placement of the library's Overview and Snapshots, they
+   came after those on the running app, though `SettingsCommands` comes first. They read
+   `FocusedValues.settingsHistory`, two closures the window publishes, each nil when there is nowhere to go, so both
+   are disabled unless Settings is in front.
 8. **The search's first results.** The panes sit in a `Section` without a header. A sidebar list whose rows turn into
    sections shows those sections collapsed, so the first query showed only its panes' names and no result; seen on
    the running window and in a spike, also with `Section(isExpanded:)` bound to true.
