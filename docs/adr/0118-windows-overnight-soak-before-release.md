@@ -330,3 +330,5 @@ engine's guests.
   entry knows shows in the report. Any other code stays a finding.
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): a release needs a passing soak record of each
   supported macOS major, a Mac on 26 and one on 27.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md)'s amendment of 2026-12-04: no Mac on 26 is kept, so a
+  release needs one passing soak record, made on the macOS the release Mac runs.

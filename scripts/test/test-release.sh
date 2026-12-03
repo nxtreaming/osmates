@@ -766,6 +766,40 @@ dated() {
 }
 takes "" "" dated
 
+# soak_passed in a checkout at $SOAKED: a committed passing soak of this commit's code made on this Mac's major is the
+# one a release needs; one from macOS 26, where no Mac is kept, is neither needed nor enough (ADR-0118, ADR-0221).
+SOAKED="$WORK/soaked"
+mkdir -p "$SOAKED/docs/soak/0.2.0" "$SOAKED/Configs"
+cp "$ROOT/Configs/Shared.xcconfig" "$SOAKED/Configs/"
+repo "$SOAKED" init -q
+repo "$SOAKED" add Configs
+repo "$SOAKED" commit -q -m code
+soaked_commit="$(repo "$SOAKED" rev-parse HEAD)"
+soak_record() {
+    jq -n --arg macOS "$1" --arg commit "$soaked_commit" \
+        '{macOS: $macOS, result: "passed", partial: false, build: "release", clean: true, commit: $commit}' \
+        >"$SOAKED/docs/soak/0.2.0/apple-m4-pro-macos-${1%%.*}.json"
+    repo "$SOAKED" add docs/soak
+    repo "$SOAKED" commit -q -m "soak on macOS $1"
+}
+soaked_on() {
+    VERSION=0.2.0
+    ROOT="$SOAKED"
+    THIS_MACOS="$1"
+    this_macos() { echo "$THIS_MACOS"; }
+    soak_passed
+}
+refuses "docs/soak/0.2.0 has no committed passing soak of this commit's code on macOS 27: run" "" "" soaked_on 27.1
+soak_record 26.4
+refuses "docs/soak/0.2.0 has no committed passing soak of this commit's code on macOS 27: run" "" "" soaked_on 27.1
+soak_record 27.1
+takes "" "" soaked_on 27.1
+repo "$SOAKED" rm -q docs/soak/0.2.0/apple-m4-pro-macos-26.json
+repo "$SOAKED" commit -q -m "no record from macOS 26"
+takes "" "" soaked_on 27.1
+takes "" "" soaked_on 27.0.1
+refuses "on macOS 28: run" "" "" soaked_on 28.0
+
 # check_edition <version> in a checkout at $EDITION: the official app, every release but a beta before 1.0.0 without the
 # private package, needs the private package at the commit HEAD records.
 edition_in() {
@@ -1049,6 +1083,6 @@ rendered="$(sips -g pixelWidth -g pixelHeight "$layout/background.png" | awk '/p
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "release.sh's feed and downloads, its edition and date, the programs' slices and shared framework, the worker's and" \
+echo "release.sh's feed and downloads, its edition, date and soak records, the programs' slices and shared framework, the worker's and" \
     "the official app's profiles, the notes' links and known issues, publish.sh and the disk image's background: all" \
     "cases passed."

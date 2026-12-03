@@ -243,8 +243,9 @@ Delete it when the check ends ([ADR-0133](../adr/0133-macos-snapshots-before-os-
 A Debug `osmatesd` reads `TestMacOSVersion` from `com.osmates.OSMates.Daemon`'s defaults at its launch, such as
 `26.4`, and takes this Mac for that macOS when it is earlier than the Mac's own: the app, the command line, MCP and each
 worker then follow the previous macOS's paths, as on a Mac on 26 ([ADR-0221](../adr/0221-current-and-previous-macos.md)).
-Unit tests reach the same paths with an injected `HostMacOS`; neither replaces the release's checks on a real Mac on 26
-in [Release OSMates](releasing.md#check-on-the-previous-macos). Delete the default and restart `osmatesd` after.
+Unit tests reach the same paths with an injected `HostMacOS`. With no Mac on 26, the two are how a release checks
+macOS 26, in [Check on the previous macOS](releasing.md#check-on-the-previous-macos). Delete the default and restart
+`osmatesd` after.
 
 `CloudImages.runsAnX86ProgramThroughRosetta` needs a Debug build too: it writes `TestRosettaAvailability` to
 `com.osmates.OSMates.Daemon`'s defaults, which a Debug `osmatesd` reads in place of the Mac's answer for Rosetta for

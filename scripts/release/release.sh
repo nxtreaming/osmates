@@ -414,16 +414,14 @@ this_macos() {
     sw_vers -productVersion
 }
 
-# The majors a release runs on: the floor's and the current one (ADR-0221).
+# The major a release soaks on: this Mac's. No Mac on the floor's major is kept (ADR-0221).
 soak_majors() {
-    local floor current
-    floor="$(deployment_target)"
+    local current
     current="$(this_macos)"
-    printf '%s\n' "${floor%%.*}" "${current%%.*}" | sort -nu
+    printf '%s\n' "${current%%.*}"
 }
 
-# A record's commit may differ from HEAD only outside the code inputs (ADR-0118); each supported major needs one
-# (ADR-0221).
+# A record's commit may differ from HEAD only outside the code inputs (ADR-0118).
 soak_passed() {
     local file record commit changed system major passed=" " missing=() reasons=()
     for file in "$ROOT/docs/soak/$VERSION"/*.json; do
@@ -457,7 +455,7 @@ soak_passed() {
     done
     [[ ${#missing[@]} -gt 0 ]] || return 0
     die "docs/soak/$VERSION has no committed passing soak of this commit's code on macOS ${missing[*]}: run" \
-        "scripts/release/release-soak.sh on a Mac on each and commit its record (ADR-0118, ADR-0221)${reasons[*]:+; $(
+        "scripts/release/release-soak.sh and commit its record (ADR-0118, ADR-0221)${reasons[*]:+; $(
             IFS=';'
             echo "${reasons[*]}"
         )}"

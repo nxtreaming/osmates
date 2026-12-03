@@ -739,9 +739,9 @@ clone's base still there, and redoes the cut cycle; otherwise it starts again an
 The report, the record, diagnostics and any minidumps or Setup logs are in `.build/soak/<run>`. `scripts/release/release-soak.sh
 record <run folder>` copies a passed, full record of a tree with no uncommitted changes in its code to
 `docs/soak/<version>/<chip>-macos-<major>.json`. `make release` refuses a version without a committed passing record of
-a commit whose code is the release's on each macOS major it supports: the floor's, 26, and the current one, 27, so the
-soak runs on a Mac on each ([ADR-0221](../adr/0221-current-and-previous-macos.md)); notes, known issues and records may
-change after the soak. On another Apple silicon Mac,
+a commit whose code is the release's, made on the macOS the release Mac runs. There is no soak on macOS 26
+([ADR-0221](../adr/0221-current-and-previous-macos.md)). Notes, known issues and records may change after the soak. On
+another Apple silicon Mac,
 `scripts/release/release-soak.sh --app <OSMates.app>` soaks a published release from the repository at its tag, which needs
 about 110 GB free with the base's install; its record says `installed` and documents that chip only.
 The official app's soak imports `OSMATES_SOAK_OFFLINE_FILE` first; see [The official build](testing.md#the-official-build).

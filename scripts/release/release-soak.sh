@@ -8,7 +8,7 @@ set -euo pipefail
 # phases and app in the same boot of the Mac goes on where the first was cut. --only, or OSMATES_SOAK_ONLY, picks
 # phases. With --app it soaks an installed release, whose version is this tree's, from the repository at that
 # release's tag; its record documents the chip and gates nothing. `record` copies a passed, full record of a clean tree
-# to docs/soak/<version>/<chip>-macos-<major>.json, one of which `make release` needs for each macOS major it supports
+# to docs/soak/<version>/<chip>-macos-<major>.json; `make release` needs the one of the macOS the release Mac runs
 # (ADR-0221).
 # Needs macOS 26.4 or later on Apple silicon, 16 GiB of memory, 60 GB free beside a base and about 50 GB more for the
 # base's install, Xcode 27.1 or later, which runs on macOS 26.6 or later, autoconf, automake and libtool, and
