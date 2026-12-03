@@ -131,3 +131,10 @@ date: 2026-12-03
 - A `NavigationStack` in the pane for Back: it pops a stack inside one column, not the sidebar's selection.
 - Changing the window through AppKit, or drawing the toolbar: custom chrome, against
   [ADR-0002](0002-public-apis-only.md).
+
+## Amendments
+
+- [ADR-0219](0219-machine-settings-sidebar-search-and-history.md), 2026-12-03: point 5 and its consequence. Machine
+  Settings has the same split view, without a sidebar toggle. It publishes no `sidebarVisibility`, so View > Show
+  Sidebar is disabled while it is in front, and it publishes `settingsHistory` and `find`, so View > Back ⌘[, Forward
+  ⌘] and ⌘F reach it.

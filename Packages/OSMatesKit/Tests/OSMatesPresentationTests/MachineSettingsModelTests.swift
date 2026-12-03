@@ -17,7 +17,6 @@ import Testing
     let supervisor: VirtualMachineSupervisor
     let service: ForwardingService
     let jobs: JobQueue
-    let memory = MachineSettingsMemory(suite: "com.osmates.tests.settings.\(UUID().uuidString)")
     let rosettaAvailability: Locked<RosettaAvailability>
 
     init() {
@@ -58,10 +57,10 @@ import Testing
     }
 
     func model(
-        _ machine: some ConfiguredMachine, pane: MachineSettingsPane? = nil, registration: ServiceRegistration? = nil
+        _ machine: some ConfiguredMachine, registration: ServiceRegistration? = nil
     ) async throws -> MachineSettingsModel {
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: pane,
+            machine: machine.id, service: service, jobs: jobs,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
             registration: registration)
         #expect(await model.load())
@@ -361,11 +360,11 @@ import Testing
         let machine = try await machine()
         let store = FakeRecordingStore()
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: .agents,
+            machine: machine.id, service: service, jobs: jobs,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
             recordings: RecordingReader(store: store))
         #expect(await model.load())
-        #expect(model.recording == .off && model.recordingCount == 0 && model.pane == .agents)
+        #expect(model.recording == .off && model.recordingCount == 0)
         await model.setRecording(.on)
         #expect(model.recording == .on && model.error(of: .recording) == nil)
         #expect(try await library.machine(named: machine.name).recording == .on)
@@ -398,7 +397,7 @@ import Testing
                 ],
                 creatorAccess: [CreatorAccess(machine: machine.id, client: client.key, scopes: [.observe])]))
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: .agents,
+            machine: machine.id, service: service, jobs: jobs,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
             access: access)
         #expect(await model.load())
@@ -429,7 +428,7 @@ import Testing
                 clients: [KnownClient(client: guest, firstSeen: .now, lastSeen: .now)],
                 grants: [PermissionGrant(clientKey: guest.key, target: .machine(machine.id), scopes: [.snapshots])]))
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: .agents,
+            machine: machine.id, service: service, jobs: jobs,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
             access: access)
         #expect(await model.load())
@@ -452,8 +451,8 @@ import Testing
     // (ADR-0109).
     @Test func setsKeepsMacAwakeAndSaysWhenItHolds() async throws {
         let machine = try await machine()
-        let model = try await model(machine, pane: .power)
-        #expect(model.pane == .power && !model.keepsMacAwake && !model.isKeepingMacAwake)
+        let model = try await model(machine)
+        #expect(!model.keepsMacAwake && !model.isKeepingMacAwake)
 
         await model.setKeepsMacAwake(true)
         #expect(model.keepsMacAwake && model.error(of: .keepsMacAwake) == nil)
@@ -480,7 +479,7 @@ import Testing
         let registration = ServiceRegistration(
             control: daemon, loginJob: loginJob, remoteHelper: FakeLaunchAgentControl(), isOnReadOnlyVolume: false,
             build: "build-1", openLoginItems: {}, whenRegistered: {})
-        let model = try await model(machine, pane: .power, registration: registration)
+        let model = try await model(machine, registration: registration)
         #expect(!model.startsAtLogin && model.canStartAtLogin && model.startAtLoginRefusal == nil)
 
         await model.setStartsAtLogin(true)
@@ -513,7 +512,7 @@ import Testing
                 other.owner = MachineOwner(processIdentifier: 4242, startedAt: Date(timeIntervalSince1970: 4242))
             }
             try await store.update(other)
-            let refused = try await self.model(other, pane: .power)
+            let refused = try await self.model(other)
             #expect(!refused.canStartAtLogin && refused.startAtLoginRefusal == refusal)
             await refused.setStartsAtLogin(true)
             #expect(refused.error(of: .startsAtLogin) as? ServiceError == .invalidInput(refusal))
@@ -524,7 +523,7 @@ import Testing
     // Recorded only, at any time, and never for a temporary machine (ADR-0158).
     @Test func setsTheWatchdog() async throws {
         let machine = try await machine()
-        let model = try await model(machine, pane: .power)
+        let model = try await model(machine)
         #expect(!model.watchdog && model.canWatch && model.watchdogRefusal == nil)
 
         await model.setWatchdog(true)
@@ -538,7 +537,7 @@ import Testing
         var temporary = try await self.machine("temp")
         temporary.isEphemeral = true
         try await store.update(temporary)
-        let refused = try await self.model(temporary, pane: .power)
+        let refused = try await self.model(temporary)
         #expect(!refused.canWatch && refused.watchdogRefusal == Watchdog.temporaryRefusal)
         await refused.setWatchdog(true)
         #expect(refused.error(of: .watchdog) as? ServiceError == .invalidInput(Watchdog.temporaryRefusal))
@@ -618,7 +617,7 @@ import Testing
 
         machine.display = DisplaySpec(width: 1280, height: 800)
         try await store.update(machine)
-        let model = try await model(machine, pane: .display)
+        let model = try await model(machine)
         #expect(model.hasAcceleratedGraphics && !model.acceleratedGraphics)
         await model.setAcceleratedGraphics(true)
         #expect(model.acceleratedGraphics && model.error(of: .acceleratedGraphics) == nil)
@@ -641,7 +640,7 @@ import Testing
         engine.secureBoot = nil
         engine.display = DisplaySpec(width: 1600, height: 900)
         try await store.update(engine)
-        let model = try await model(engine, pane: .display)
+        let model = try await model(engine)
         #expect(model.hasAcceleratedGraphics && !model.acceleratedGraphics)
         await model.setAcceleratedGraphics(true)
         #expect(model.acceleratedGraphics && model.error(of: .acceleratedGraphics) == nil)
@@ -664,26 +663,6 @@ import Testing
             machine.id,
             Suspension(savedAt: .now, hostBuild: "26A434", bytes: 3 << 30, flushed: true, networkPath: .direct))
         #expect(await model.load() && model.rosettaNote == .notInstalled)
-    }
-
-    @Test func restoresTheLastPanePerMachine() async throws {
-        let machine = try await machine()
-        let first = try await model(machine)
-        #expect(first.pane == .hardware)
-        first.pane = .network
-
-        #expect(try await model(machine).pane == .network)
-        memory.forget(besides: [])
-        #expect(try await model(machine).pane == .hardware, "a deleted machine's pane goes")
-    }
-
-    @Test func aPaneLinkWinsOverTheLastPane() async throws {
-        let machine = try await machine()
-        let first = try await model(machine)
-        first.pane = .network
-
-        #expect(try await model(machine, pane: .sharing).pane == .sharing)
-        #expect(try await model(machine).pane == .sharing)
     }
 
     @Test func followsChangesFromTheCLI() async throws {
@@ -715,7 +694,7 @@ import Testing
         let machine = try await machine()
         try await supervisor.deleteMachine(named: "dev")
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory,
+            machine: machine.id, service: service, jobs: jobs,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
 
         await model.run()

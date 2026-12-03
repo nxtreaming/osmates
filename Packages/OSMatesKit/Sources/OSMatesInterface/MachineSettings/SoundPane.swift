@@ -16,18 +16,20 @@ struct SoundPane: View {
                         get: { sound?.settings.muted ?? true },
                         set: { muted in Task { await model.setMuted(muted) } })
                 ) {
-                    Text("Mute", bundle: .module)
+                    Text(MachineSettingsItem.mute.title)
                 }
                 .accessibilityIdentifier("settings.mute")
+                .settingsItem(.mute)
                 SettingProblem(model.error(of: .mute))
                 Toggle(
                     isOn: Binding(
                         get: { sound?.settings.microphone ?? false },
                         set: { on in Task { await model.setMicrophone(on) } })
                 ) {
-                    Text("Microphone", bundle: .module)
+                    Text(MachineSettingsItem.microphone.title)
                 }
                 .accessibilityIdentifier("settings.microphone")
+                .settingsItem(.microphone)
                 SettingProblem(model.error(of: .microphone))
             } footer: {
                 Text(verbatim: MachineSettingsWords.soundApplies(atNextStart: nextStart))

@@ -15,9 +15,10 @@ struct SnapshotPolicyPane: View {
                         get: { policy.beforeReverting },
                         set: { on in Task { await model.setBeforeReverting(on) } })
                 ) {
-                    Text("Before Reverting", bundle: .module)
+                    Text(MachineSettingsItem.snapshotsBeforeReverting.title)
                 }
                 .accessibilityIdentifier("settings.beforeReverting")
+                .settingsItem(.snapshotsBeforeReverting)
                 Picker(
                     selection: Binding(
                         get: { policy.schedule },
@@ -27,17 +28,19 @@ struct SnapshotPolicyPane: View {
                     Text("Every Hour", bundle: .module).tag(SnapshotSchedule.hourly)
                     Text("Every Day", bundle: .module).tag(SnapshotSchedule.daily)
                 } label: {
-                    Text("While Running", bundle: .module)
+                    Text(MachineSettingsItem.snapshotSchedule.title)
                 }
                 .accessibilityIdentifier("settings.schedule")
+                .settingsItem(.snapshotSchedule)
                 Toggle(
                     isOn: Binding(
                         get: { policy.includesMemory },
                         set: { on in Task { await model.setIncludesMemory(on) } })
                 ) {
-                    Text("Include Memory", bundle: .module)
+                    Text(MachineSettingsItem.snapshotsIncludeMemory.title)
                 }
                 .accessibilityIdentifier("settings.includesMemory")
+                .settingsItem(.snapshotsIncludeMemory)
                 LabeledContent {
                     Stepper(
                         value: Binding(get: { policy.keep }, set: { keep in Task { await model.setKeep(keep) } }),
@@ -47,8 +50,9 @@ struct SnapshotPolicyPane: View {
                     }
                     .accessibilityIdentifier("settings.keep")
                 } label: {
-                    Text("Keep", bundle: .module)
+                    Text(MachineSettingsItem.snapshotsKeep.title)
                 }
+                .settingsItem(.snapshotsKeep)
                 SettingProblem(model.error(of: .policy))
             } header: {
                 Text("Automatic Snapshots", bundle: .module)

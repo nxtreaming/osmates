@@ -16,10 +16,11 @@ struct PowerPane: View {
                         get: { model.keepsMacAwake },
                         set: { on in Task { await model.setKeepsMacAwake(on) } })
                 ) {
-                    Text("Keep This Mac Awake While It Runs", bundle: .module)
+                    Text(MachineSettingsItem.keepMacAwake.title)
                 }
                 .disabled(requirement(.keepMacAwake, isOn: model.keepsMacAwake) != nil)
                 .accessibilityIdentifier("settings.keepAwake")
+                .settingsItem(.keepMacAwake)
                 SettingProblem(model.error(of: .keepsMacAwake))
                 if model.isKeepingMacAwake {
                     Text("Keeping the Mac awake now", bundle: .module)
@@ -41,10 +42,11 @@ struct PowerPane: View {
                         get: { model.startsAtLogin },
                         set: { on in Task { await model.setStartsAtLogin(on) } })
                 ) {
-                    Text("Start at Login", bundle: .module)
+                    Text(MachineSettingsItem.startAtLogin.title)
                 }
                 .disabled(!model.canStartAtLogin || requirement(.startAtLogin, isOn: model.startsAtLogin) != nil)
                 .accessibilityIdentifier("settings.startAtLogin")
+                .settingsItem(.startAtLogin)
                 if let refusal = model.startAtLoginRefusal {
                     Text(verbatim: refusal)
                         .accessibilityIdentifier("settings.startAtLoginRefusal")
@@ -69,6 +71,7 @@ struct PowerPane: View {
                                 .accessibilityHidden(true)
                         }
                     }
+                    .settingsItem(member: .startAtLogin)
                     if let problem = model.loginItemProblem {
                         ExplanationView(problem)
                             .accessibilityIdentifier("settings.loginItemProblem")
@@ -90,10 +93,11 @@ struct PowerPane: View {
                         get: { model.watchdog },
                         set: { on in Task { await model.setWatchdog(on) } })
                 ) {
-                    Text("Restart When Not Responding", bundle: .module)
+                    Text(MachineSettingsItem.watchdog.title)
                 }
                 .disabled(!model.canWatch || requirement(.watchdog, isOn: model.watchdog) != nil)
                 .accessibilityIdentifier("settings.watchdog")
+                .settingsItem(.watchdog)
                 if let refusal = model.watchdogRefusal {
                     Text(verbatim: refusal)
                         .accessibilityIdentifier("settings.watchdogRefusal")

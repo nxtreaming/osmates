@@ -275,7 +275,7 @@ extension MachineSettingsModelTests {
         let machine = try await machine()
         let store = FakeRecordingStore()
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory,
+            machine: machine.id, service: service, jobs: jobs,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
             recordings: RecordingReader(store: store))
         #expect(await model.load())

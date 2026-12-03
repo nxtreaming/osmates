@@ -148,8 +148,6 @@ public final class MachineSettingsModel {
             // A selection whose row went elsewhere is no selection.
             chosenRules.formIntersection(egressRules)
             if let chosenShare, !shares.contains(where: { $0.id == chosenShare }) { self.chosenShare = nil }
-            // A link or the last pane may name the Sound pane for a machine without sound.
-            if pane == .sound, info?.configuration != nil, !hasSound { pane = .hardware }
             // A size from elsewhere replaced the one the guest had yet to show.
             if let displayResult, case .pending = displayResult.outcome, let display = info?.configuration?.display,
                 !display.sameSize(as: displayResult.display)
@@ -195,9 +193,6 @@ public final class MachineSettingsModel {
     public var keepConfirmation: KeepConfirmation?
     // A change that failed other than by osmatesd's refusal, which an alert shows.
     public var failure: (any Error)?
-    public var pane: MachineSettingsPane {
-        didSet { memory.remember(pane, of: machine) }
-    }
     // What a running machine did with the window's last display change, when the guest did not show it (ADR-0044).
     public private(set) var displayResult: DisplayResizeResult?
 
@@ -207,7 +202,6 @@ public final class MachineSettingsModel {
     private let registration: ServiceRegistration?
     // The Mac's cameras for the Devices pane's picker; none without it (ADR-0198).
     @ObservationIgnored private let cameras: (any MacCameraList)?
-    private let memory: MachineSettingsMemory
     private let timing: Timing
     // A change, the load and a refresh one at a time, in the order they came, each held while osmatesd answers.
     private let queue = TurnQueue()
@@ -222,10 +216,8 @@ public final class MachineSettingsModel {
     private var chosenRules: Set<EgressRule> = []
     private var chosenShare: ShareRow.ID?
 
-    // A pane a link asks for wins over the one the person left the window on.
     public init(
-        machine: VirtualMachineID, service: any VirtualMachineService, jobs: any JobService,
-        memory: MachineSettingsMemory, requestedPane: MachineSettingsPane? = nil, timing: Timing = Timing(),
+        machine: VirtualMachineID, service: any VirtualMachineService, jobs: any JobService, timing: Timing = Timing(),
         recordings: (any RecordingService)? = nil, access: (any AgentAccessService)? = nil,
         credentials: (any CredentialService)? = nil, registration: ServiceRegistration? = nil,
         cameras: (any MacCameraList)? = nil
@@ -240,12 +232,7 @@ public final class MachineSettingsModel {
         self.service = service
         self.recordings = recordings
         self.registration = registration
-        self.memory = memory
         self.timing = timing
-        pane = requestedPane ?? memory.lastPane(of: machine) ?? .hardware
-        if let requestedPane {
-            memory.remember(requestedPane, of: machine)
-        }
         storage.starts = { [weak self] size in
             guard let self else { return false }
             await enqueue(.growDisk(size), field: .disk)
@@ -1247,7 +1234,7 @@ public final class MachineSettingsModel {
 }
 
 // The pane each machine's Settings window last showed, which outlives the window, kept in the user's defaults
-// (ADR-0079).
+// (ADR-0079, ADR-0219).
 public struct MachineSettingsMemory: Sendable {
     private let suite: String?
 

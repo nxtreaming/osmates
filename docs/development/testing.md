@@ -331,18 +331,28 @@ A `List` fills its rows on later main-queue turns that the harness cannot reach 
 Core Animation filters and looks nearly black in a dark bitmap. `LibraryShots` gives the harness the settled layers
 rendered with `CARenderer`.
 
-Settings draws twice. `AppSettingsScreenshots` and `AgentsRemoteScreenshots` draw each pane's states and sheets alone,
-the pane at its 560 points in the window and as tall as its form. `SettingsWindowScreenshots` draws the window's
-content through `LibraryShots` at 780 by 600 and at its shortest, 440: each pane, the search's results, no results, a
-chosen result brought into view and the large sidebar size; it also checks that Back brings a setting into view again.
-`SettingsIndexTests` draws every pane in the same fixtures' states to check the search's index against what the panes
-show ([ADR-0217](../adr/0217-settings-sidebar-and-search.md)).
+Settings and Machine Settings draw twice. `AppSettingsScreenshots` and `AgentsRemoteScreenshots` draw each Settings
+pane's states and sheets alone, and `MachineSettingsScreenshots`, `MachineSettingsNetworkScreenshots` and
+`CredentialsScreenshots` each Machine Settings pane's, the pane at its 560 points in the window and as tall as its
+form. `SettingsWindowScreenshots` and `MachineSettingsWindowScreenshots` draw each window's content through
+`LibraryShots` at 780 by 600 and at its shortest, 440: each pane, the search's results, no results, a chosen result
+brought into view and the large sidebar size, and Machine Settings' states before the load and while osmatesd doesn't
+answer. Both check that Back brings a setting into view again. `SettingsIndexTests` draws every Settings pane in the
+same fixtures' states, and `MachineSettingsIndexTests` every Machine Settings pane that each state of
+`MachineSettingsFixtures` shows, to check each search's index against what the panes show
+([ADR-0217](../adr/0217-settings-sidebar-and-search.md),
+[ADR-0219](../adr/0219-machine-settings-sidebar-search-and-history.md)).
 
-The Settings window's chrome is checked on the running app, since the harness draws none of it: the one toolbar row with
-Back, Forward and the title, the search field under the traffic lights, the window buttons, and Settings… and View's
-Back, Forward and Show Sidebar in the menus ([ADR-0218](../adr/0218-settings-window-toolbar-and-history.md)). Open the
-window with `open -a <app> osmates://account`, naming the build, since `open` alone hands the link to the copy Launch
-Services picks. Find its id among the windows `CGWindowListCopyWindowInfo` lists for the app's process, capture it with
+The chrome of Settings and Machine Settings is checked on the running app, since the harness draws none of it: the one
+toolbar row with Back, Forward, the title and Machine Settings' subtitle, the search field under the traffic lights, the
+window buttons, and Settings… and View's Back, Forward and Show Sidebar in the menus
+([ADR-0218](../adr/0218-settings-window-toolbar-and-history.md),
+[ADR-0219](../adr/0219-machine-settings-sidebar-search-and-history.md)). Open Settings with
+`open -a <app> osmates://account` and a machine's settings with
+`open -a <app> "osmates://machine/<id>/settings?pane=<raw value>"`, naming the build, since `open` alone hands the link
+to the copy Launch Services picks. Machine Settings shows its panes only when osmatesd is the same build as the app;
+another build's osmatesd answers that it is another build, and the window says OSMates isn't running. Find the window's
+id among the windows `CGWindowListCopyWindowInfo` lists for the app's process, capture it with
 `screencapture -o -l <id>`, and read frames, roles and menu items from the accessibility tree. A Debug app launched with
 `-TestAppearance dark` draws its windows in Dark without changing the Mac's appearance, which
 `-AppleInterfaceStyle Dark` no longer does on macOS 27.

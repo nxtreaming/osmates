@@ -22,10 +22,11 @@ struct AgentsPane: View {
                     Text("Screens, Output and Video", bundle: .module).tag(RecordingSetting.video)
                     Text("Trajectory", bundle: .module).tag(RecordingSetting.trajectory)
                 } label: {
-                    Text("Record Agent Sessions", bundle: .module)
+                    Text(MachineSettingsItem.recording.title)
                 }
                 .accessibilityIdentifier("settings.recording")
                 .disabled(model.configuration == nil)
+                .settingsItem(.recording)
                 SettingProblem(model.error(of: .recording))
                 LabeledContent {
                     Button {
@@ -41,6 +42,7 @@ struct AgentsPane: View {
                         Text(verbatim: count)
                     }
                 }
+                .settingsItem(member: .recording)
                 if let problem = model.recordingsProblem {
                     Label {
                         Text(verbatim: MachineSettingsWords.recordingsProblem(problem, of: model.name))
@@ -66,10 +68,11 @@ struct AgentsPane: View {
                             get: { model.guestRequests },
                             set: { allowed in Task { await model.setGuestRequests(allowed) } })
                     ) {
-                        Text("Programs in This Machine May Ask for Snapshots, Reverts and Restarts", bundle: .module)
+                        Text(MachineSettingsItem.guestRequests.title)
                     }
                     .disabled(!agents.isLoaded)
                     .accessibilityIdentifier("settings.agents.guest")
+                    .settingsItem(.guestRequests)
                     SettingProblem(agents.problem)
                 } footer: {
                     Text(
@@ -94,7 +97,7 @@ struct AgentsPane: View {
                 }
                 .accessibilityIdentifier("settings.agents.showPermissions")
             } header: {
-                Text("Permissions", bundle: .module)
+                Text(MachineSettingsItem.permissions.title)
             } footer: {
                 Text(
                     "Which agents may use “\(model.name)”, and what each may do, are in the library’s Permissions.",
@@ -102,6 +105,7 @@ struct AgentsPane: View {
                 )
                 .foregroundStyle(.primary)
             }
+            .settingsItem(.permissions)
             // Only a library machine holds grants, and a template never changes (ADR-0160 point 4, ADR-0161).
             if let credentials = model.credentials, let configuration = model.configuration, !configuration.isTemplate {
                 CredentialsSection(model: model, credentials: credentials, host: host)

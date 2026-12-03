@@ -432,3 +432,9 @@ What existed:
   snapshot's leaves as it is; `MachineSettingChange` gains `nestedVirtualization`, for a Windows or Linux machine while
   it is shut down; the Hardware pane gains Nested Virtualization; `vm set` gains `--[no-]nested-virtualization`; MCP
   gets no tool for it.
+- Point 8 is amended by [ADR-0219](0219-machine-settings-sidebar-search-and-history.md) (2026-12-03): the window is no
+  `TabView` but the Settings window's split view, with a sidebar that always shows, a search over the machine's single
+  settings, and Back and Forward. Its title is "<machine> Settings" and the pane its subtitle. It is 780 points wide,
+  600 tall at first and at least 440, and doesn't minimize or fill the screen. Display shows only for a machine with a
+  display, as Sound and Devices only for those that have them. The pane shown is the window's navigation's, kept per
+  machine as before, not the model's.

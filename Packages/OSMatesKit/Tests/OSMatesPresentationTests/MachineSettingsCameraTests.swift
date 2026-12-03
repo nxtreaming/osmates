@@ -29,7 +29,7 @@ extension MachineSettingsModelTests {
     @Test func turnsTheCameraOnAndChoosesTheMacsCamera() async throws {
         let machine = try await onTheEngine("win")
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory,
+            machine: machine.id, service: service, jobs: jobs,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
             cameras: FakeMacCameraList([MacCameraChoice(id: "0x8020000005ac8514", name: "FaceTime HD Camera")]))
         #expect(await model.load())
@@ -48,7 +48,7 @@ extension MachineSettingsModelTests {
         machine.camera = CameraSettings(on: true, device: "Desk View Camera")
         try await store.update(machine)
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory,
+            machine: machine.id, service: service, jobs: jobs,
             cameras: FakeMacCameraList([MacCameraChoice(id: "0x8020000005ac8514", name: "FaceTime HD Camera")]))
         #expect(await model.load())
         #expect(model.macCameras.map(\.id) == ["Desk View Camera", "0x8020000005ac8514"])
@@ -61,7 +61,7 @@ extension MachineSettingsModelTests {
         machine.camera = CameraSettings(on: true, device: "FaceTime HD Camera")
         try await store.update(machine)
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory,
+            machine: machine.id, service: service, jobs: jobs,
             cameras: FakeMacCameraList([MacCameraChoice(id: "0x8020000005ac8514", name: "FaceTime HD Camera")]))
         #expect(await model.load())
         #expect(model.macCameras.map(\.id) == ["0x8020000005ac8514"])

@@ -69,7 +69,7 @@ struct CredentialsSection: View {
             trustButtons
             SettingProblem(credentials.problem)
         } header: {
-            Text("Credentials", bundle: .module)
+            Text(MachineSettingsItem.credentials.title)
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(
@@ -86,6 +86,7 @@ struct CredentialsSection: View {
                 }
             }
         }
+        .settingsItem(.credentials)
         .sheet(item: $grant) { sheet in
             CredentialGrantView(
                 model: credentials, editor: sheet.editor, machines: [(id: model.machine, name: model.name)],

@@ -10,7 +10,6 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct MachineSettingsNestedVirtualizationTests {
     let store = FakeMachineStore()
-    let memory = MachineSettingsMemory(suite: "com.osmates.tests.settings.\(UUID().uuidString)")
 
     static func host(engineGivesIt: Bool) -> HostCapacity {
         HostCapacity(
@@ -35,7 +34,6 @@ import Testing
         let model = MachineSettingsModel(
             machine: machine.id, service: service,
             jobs: JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
-            memory: memory, requestedPane: .hardware,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
         #expect(await model.load())
         return model

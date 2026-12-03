@@ -16,18 +16,18 @@ extension MachineSettingsModelTests {
     }
 
     @Test func offersDisplaysOnlyWhereTheGuestDrawsEveryOne() async throws {
-        let windows = try await model(try await windows("win"), pane: .display)
+        let windows = try await model(try await windows("win"))
         #expect(!windows.offersDisplayCount && windows.displayCount == 1)
 
         var linux = try await machine()
         linux.display = DisplaySpec(width: 1280, height: 800)
         try await store.update(linux)
-        let framework = try await model(linux, pane: .display)
+        let framework = try await model(linux)
         #expect(!framework.offersDisplayCount, "Linux on Virtualization.framework has one display")
 
         let engine = try await linuxOnTheEngine("engine")
         #expect(engine.engine == .hypervisor)
-        let model = try await model(engine, pane: .display)
+        let model = try await model(engine)
         #expect(model.offersDisplayCount && model.displayCount == 1)
     }
 
@@ -36,7 +36,7 @@ extension MachineSettingsModelTests {
         let two = try await service.change(.displayCount(2), of: machine.name)
         #expect(two.configuration?.displayCount == 2 && two.guestDrawsOneDisplay == true)
         #expect(try await library.machine(named: machine.name).displayCount == 2)
-        let model = try await model(machine, pane: .display)
+        let model = try await model(machine)
         #expect(model.displayCount == 2 && !model.offersDisplayCount)
 
         let one = try await service.change(.displayCount(1), of: machine.name)
@@ -45,7 +45,7 @@ extension MachineSettingsModelTests {
 
     @Test func setsDisplaysOnLinuxOnTheEngineWithoutTheDriversCost() async throws {
         let machine = try await linuxOnTheEngine("engine")
-        let model = try await model(machine, pane: .display)
+        let model = try await model(machine)
         await model.setDisplayCount(3)
         #expect(model.error(of: .displayCount) == nil)
         #expect(model.displayCount == 3 && model.offersDisplayCount)

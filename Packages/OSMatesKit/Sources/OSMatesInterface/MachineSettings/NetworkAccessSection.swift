@@ -29,11 +29,12 @@ struct NetworkAccessSection: View {
                     .disabled(policy?.allows(.allowlist) == false)
                 Text("Blocked", bundle: .module).tag(EgressMode.blocked)
             } label: {
-                Text("Network Access", bundle: .module)
+                Text(MachineSettingsItem.networkAccess.title)
             }
             .pickerStyle(.radioGroup)
             .help(model.relaysWhenLimited ? ConfirmationWords.relaySpeed(machine: model.name) : "")
             .accessibilityIdentifier("settings.egress")
+            .settingsItem(.networkAccess)
             if model.egress.policy.mode == .allowlist {
                 ForEach(EgressPreset.allCases, id: \.self) { preset in
                     Toggle(
@@ -41,12 +42,14 @@ struct NetworkAccessSection: View {
                             get: { model.usesPreset(preset) },
                             set: { on in Task { await model.setPreset(preset, on: on) } })
                     ) {
-                        Text(verbatim: MachineSettingsWords.preset(preset))
+                        Text(MachineSettingsItem(preset).title)
                         Text(verbatim: preset.summary)
                     }
                     .accessibilityIdentifier("settings.egress.preset.\(preset.rawValue)")
+                    .settingsItem(MachineSettingsItem(preset))
                 }
                 DestinationsTable(model: model)
+                    .settingsItem(.allowedDestinations)
                 HStack(spacing: 0) {
                     Button {
                         addsDestination = true
@@ -64,6 +67,7 @@ struct NetworkAccessSection: View {
                     Spacer()
                 }
                 .buttonStyle(.borderless)
+                .settingsItem(member: .allowedDestinations)
             }
             SettingProblem(model.error(of: .egress))
             SettingProblem(model.error(of: .restart))

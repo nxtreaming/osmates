@@ -64,7 +64,7 @@ struct StoragePane: View {
                         .accessibilityIdentifier("settings.diskGrew")
                 }
             } header: {
-                Text("Disk", bundle: .module)
+                Text(MachineSettingsItem.disk.title)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     if let note = MachineSettingsWords.storage(growth.availability, of: model.name) {
@@ -77,6 +77,7 @@ struct StoragePane: View {
                 }
                 .foregroundStyle(.primary)
             }
+            .settingsItem(.disk)
             if let system = model.configuration?.operatingSystem,
                 let step = MachineSettingsWords.systemVolume(growth.guestStep, system: system)
             {
@@ -94,6 +95,7 @@ struct StoragePane: View {
                 } header: {
                     Text("System Volume", bundle: .module)
                 }
+                .settingsItem(member: .disk)
             }
         }
         .formStyle(.grouped)

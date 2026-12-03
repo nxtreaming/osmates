@@ -19,10 +19,11 @@ struct NetworkPane: View {
                     Text("Shared Network", bundle: .module).tag(NetworkSpec.Mode?.some(.shared))
                     Text("Host-Only Network", bundle: .module).tag(NetworkSpec.Mode?.some(.hostOnly))
                 } label: {
-                    Text("Connection", bundle: .module)
+                    Text(MachineSettingsItem.connection.title)
                 }
                 .pickerStyle(.radioGroup)
                 .accessibilityIdentifier("settings.network")
+                .settingsItem(.connection)
                 if let network = model.network.network {
                     LabeledContent {
                         HStack {
@@ -51,6 +52,7 @@ struct NetworkPane: View {
                     } label: {
                         Text("Name", bundle: .module)
                     }
+                    .settingsItem(member: .connection)
                 }
                 SettingProblem(model.error(of: .network))
             } footer: {
@@ -95,8 +97,9 @@ struct NetworkPane: View {
                 }
                 .accessibilityIdentifier("settings.addresses")
             } header: {
-                Text("Identity", bundle: .module)
+                Text(MachineSettingsItem.identity.title)
             }
+            .settingsItem(.identity)
             // Forwards change through the command line and agents, which ask the person for each (ADR-0084).
             Section {
                 if model.forwards.isEmpty {
@@ -112,11 +115,12 @@ struct NetworkPane: View {
                     .textSelection(.enabled)
                 }
             } header: {
-                Text("Port Forwards", bundle: .module)
+                Text(MachineSettingsItem.portForwards.title)
             } footer: {
                 Text("Only this Mac reaches them. Add forwards with the osmates command.", bundle: .module)
                     .foregroundStyle(.primary)
             }
+            .settingsItem(.portForwards)
         }
         .formStyle(.grouped)
         .sheet(isPresented: Binding(get: { newNetwork != nil }, set: { if !$0 { newNetwork = nil } })) {

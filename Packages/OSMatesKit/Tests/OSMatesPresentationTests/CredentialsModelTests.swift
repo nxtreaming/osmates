@@ -364,7 +364,6 @@ import Testing
             machine: dev.id, service: ForwardingService(supervisor),
             jobs: JobQueue(
                 service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
-            memory: MachineSettingsMemory(suite: "com.osmates.tests.settings.\(UUID().uuidString)"),
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(50), retry: .milliseconds(20)),
             credentials: supervisor)
         let credentials = try #require(settings.credentials)

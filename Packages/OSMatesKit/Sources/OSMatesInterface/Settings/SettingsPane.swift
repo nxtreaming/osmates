@@ -1,6 +1,6 @@
 import Foundation
 
-public enum SettingsPane: String, CaseIterable, Hashable, Sendable {
+public enum SettingsPane: String, SettingsIndexPane {
     public static let storageKey = "SettingsPane"
 
     case general, account, agents, commandLine, remote, storage, updates, privacy

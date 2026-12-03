@@ -4,7 +4,7 @@ import SwiftUI
 
 // A size the running guest did not show says why (ADR-0044); 3D acceleration changes only when shut down (ADR-0157),
 // and so do the number of displays (ADR-0188) and HDR (ADR-0206). Custom… takes any size the machine's engine and
-// system take, as `osmates vm resize` does.
+// system take, as `osmates vm resize` does. Only a machine with a display has the pane (ADR-0219).
 struct DisplayPane: View {
     let model: MachineSettingsModel
     let screen: MachineSettingsHost.Screen?
@@ -34,18 +34,20 @@ struct DisplayPane: View {
                         Divider()
                         Text("Custom…", bundle: .module).tag(SizeChoice.custom)
                     } label: {
-                        Text("Size", bundle: .module)
+                        Text(MachineSettingsItem.displaySize.title)
                     }
                     .accessibilityIdentifier("settings.displaySize")
+                    .settingsItem(.displaySize)
                     if model.offersRetina {
                         Toggle(
                             isOn: Binding(
                                 get: { display.scale == 2 },
                                 set: { retina in Task { await model.setRetina(retina) } })
                         ) {
-                            Text("Retina", bundle: .module)
+                            Text(MachineSettingsItem.retina.title)
                         }
                         .accessibilityIdentifier("settings.retina")
+                        .settingsItem(.retina)
                     }
                     SettingProblem(model.error(of: .display))
                     if let result = model.displayProblem {
@@ -91,17 +93,6 @@ struct DisplayPane: View {
                     CustomDisplaySheet(model: model, size: custom)
                 }
             }
-        } else {
-            ContentUnavailableView {
-                Label {
-                    Text("No Display", bundle: .module)
-                } icon: {
-                    Image(systemName: "display")
-                }
-            } description: {
-                Text("This machine has no display. Reach it with SSH.", bundle: .module)
-            }
-            .accessibilityIdentifier("settings.noDisplay")
         }
     }
 
@@ -116,10 +107,11 @@ struct DisplayPane: View {
                     Text(verbatim: count.formatted()).tag(count)
                 }
             } label: {
-                Text("Displays", bundle: .module)
+                Text(MachineSettingsItem.displayCount.title)
             }
             .disabled(!model.isHardwareEditable || model.applying.contains(.displayCount))
             .accessibilityIdentifier("settings.displayCount")
+            .settingsItem(.displayCount)
             SettingProblem(model.error(of: .displayCount))
         } footer: {
             Text(
@@ -138,10 +130,11 @@ struct DisplayPane: View {
                     get: { model.highDynamicRange },
                     set: { on in Task { await model.setHighDynamicRange(on) } })
             ) {
-                Text("High Dynamic Range", bundle: .module)
+                Text(MachineSettingsItem.highDynamicRange.title)
             }
             .disabled(!model.isHardwareEditable || model.applying.contains(.highDynamicRange))
             .accessibilityIdentifier("settings.highDynamicRange")
+            .settingsItem(.highDynamicRange)
             SettingProblem(model.error(of: .highDynamicRange))
         } footer: {
             Text(
@@ -160,10 +153,11 @@ struct DisplayPane: View {
                     get: { model.acceleratedGraphics },
                     set: { on in Task { await model.setAcceleratedGraphics(on) } })
             ) {
-                Text("3D Acceleration", bundle: .module)
+                Text(MachineSettingsItem.acceleratedGraphics.title)
             }
             .disabled(!model.isHardwareEditable || model.applying.contains(.acceleratedGraphics))
             .accessibilityIdentifier("settings.acceleratedGraphics")
+            .settingsItem(.acceleratedGraphics)
             SettingProblem(model.error(of: .acceleratedGraphics))
         } footer: {
             VStack(alignment: .leading, spacing: 4) {

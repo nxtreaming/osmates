@@ -484,6 +484,7 @@ struct OSMatesApp: App {
         }
         .menuBarExtraStyle(.menu)
 
+        // As wide as Settings, with its sidebar, search and Back and Forward; the title names the machine (ADR-0219).
         WindowGroup("Machine Settings", id: MachineSettingsWindow.id, for: VirtualMachineID.self) { $machine in
             if let machine {
                 MachineSettingsWindow(machine: machine)
@@ -496,7 +497,8 @@ struct OSMatesApp: App {
                     .environment(\.daemon, daemon)
             }
         }
-        .defaultSize(width: 760, height: 520)
+        .windowResizability(.contentSize)
+        .defaultSize(SettingsWindowSize.ideal)
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
 

@@ -11,7 +11,7 @@ extension MachineSettingsModelTests {
     func tracedModel(_ machine: MachineConfiguration) async throws -> (MachineSettingsModel, TracedService) {
         let traced = TracedService(service)
         let model = MachineSettingsModel(
-            machine: machine.id, service: traced, jobs: jobs, memory: memory,
+            machine: machine.id, service: traced, jobs: jobs,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
         #expect(await model.load())
         return (model, traced)

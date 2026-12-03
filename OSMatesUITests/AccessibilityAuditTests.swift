@@ -219,20 +219,21 @@ final class AccessibilityAuditTests: UITestCase {
     }
 
     // Each pane of a Debian machine's Settings window, stopped; a Linux machine on Virtualization.framework has no
-    // Sound pane (ADR-0144). Allowed Destinations Only brings Add Destination, empty and with a destination it can't
+    // Sound pane (ADR-0144), and one without a display no Display pane (ADR-0219). Allowed Destinations Only brings Add Destination, empty and with a destination it can't
     // read, and Shared Network brings New Network.
     @MainActor
     func testMachineSettingsInEachPane() throws {
         app.launch()
         let name = try machine()
         let window = MachineSettingsUITestSupport.open(name, in: app)
-        for pane in ["Hardware", "Storage", "Display", "Power", "Network", "Sharing", "Snapshots", "Agents"] {
+        for pane in ["Hardware", "Storage", "Power", "Network", "Sharing", "Snapshots", "Agents"] {
             let row = window.pane(pane)
             XCTAssertTrue(row.waitForExistence(timeout: 5), pane)
             row.click()
             try UITestSupport.audit(app, window: window, surface: "Machine Settings > \(pane)")
         }
         XCTAssertFalse(window.pane("Sound").exists)
+        XCTAssertFalse(window.pane("Display").exists)
 
         window.pane("Network").click()
         let allowlist = window.radioButtons["Allowed Destinations Only"]

@@ -12,7 +12,7 @@ struct HardwarePane: View {
         Form {
             Section {
                 ResourceField(
-                    Text("CPUs", bundle: .module),
+                    Text(MachineSettingsItem.processors.title),
                     processors: Binding(
                         get: { model.configuration?.cpuCount ?? model.processorRange.lowerBound },
                         set: { count in Task { await model.setProcessors(count) } }),
@@ -21,9 +21,10 @@ struct HardwarePane: View {
                 .disabled(!model.isHardwareEditable)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("settings.processors")
+                .settingsItem(.processors)
                 SettingProblem(model.error(of: .processors))
                 ResourceField(
-                    Text("Memory", bundle: .module),
+                    Text(MachineSettingsItem.memory.title),
                     size: Binding(
                         get: { model.configuration?.memorySize ?? model.memoryRange.lowerBound },
                         set: { size in Task { await model.setMemory(size) } }),
@@ -32,6 +33,7 @@ struct HardwarePane: View {
                 .disabled(!model.isHardwareEditable)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("settings.memory")
+                .settingsItem(.memory)
                 SettingProblem(model.error(of: .memory))
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
@@ -72,10 +74,11 @@ struct HardwarePane: View {
                     Toggle(
                         isOn: Binding(get: { model.rosetta }, set: { on in Task { await model.setRosetta(on) } })
                     ) {
-                        Text("Run x86_64 Programs with Rosetta", bundle: .module)
+                        Text(MachineSettingsItem.rosetta.title)
                     }
                     .disabled(!model.isHardwareEditable)
                     .accessibilityIdentifier("settings.rosetta")
+                    .settingsItem(.rosetta)
                     SettingProblem(model.error(of: .rosetta))
                     if let note = model.rosettaNote {
                         Label {
@@ -103,10 +106,11 @@ struct HardwarePane: View {
                         isOn: Binding(
                             get: { model.secureBoot }, set: { on in Task { await model.setSecureBoot(on) } })
                     ) {
-                        Text("Secure Boot", bundle: .module)
+                        Text(MachineSettingsItem.secureBoot.title)
                     }
                     .disabled(!model.isHardwareEditable || model.applying.contains(.secureBoot))
                     .accessibilityIdentifier("settings.secureBoot")
+                    .settingsItem(.secureBoot)
                     SettingProblem(model.error(of: .secureBoot))
                 } footer: {
                     Text(
@@ -136,10 +140,11 @@ private struct NestedVirtualizationSection: View {
                     get: { model.nestedVirtualization },
                     set: { on in Task { await model.setNestedVirtualization(on) } })
             ) {
-                Text("Nested Virtualization", bundle: .module)
+                Text(MachineSettingsItem.nestedVirtualization.title)
             }
             .disabled(!model.isHardwareEditable || model.applying.contains(.nestedVirtualization))
             .accessibilityIdentifier("settings.nestedVirtualization")
+            .settingsItem(.nestedVirtualization)
             SettingProblem(model.error(of: .nestedVirtualization))
             if model.nestedVirtualizationIsUnavailable {
                 Label {
@@ -185,7 +190,7 @@ private struct FirmwareSection: View {
                     .foregroundStyle(.primary)
                     .accessibilityIdentifier("settings.firmwareVersion")
             } label: {
-                Text("Firmware", bundle: .module)
+                Text(MachineSettingsItem.firmware.title)
             }
             if firmware.isUpdating {
                 LabeledContent {
@@ -233,6 +238,7 @@ private struct FirmwareSection: View {
             }
             .foregroundStyle(.primary)
         }
+        .settingsItem(.firmware)
         .alert(
             Text(verbatim: title(of: question)),
             isPresented: Binding(get: { question != nil }, set: { if !$0 { question = nil } }),
@@ -304,7 +310,7 @@ private struct EngineSection: View {
                     .textSelection(.enabled)
                     .accessibilityIdentifier("settings.engine")
             } label: {
-                Text("Engine", bundle: .module)
+                Text(MachineSettingsItem.engine.title)
             }
         } footer: {
             if let facts {
@@ -318,6 +324,7 @@ private struct EngineSection: View {
                 .foregroundStyle(.primary)
             }
         }
+        .settingsItem(.engine)
     }
 }
 
@@ -330,12 +337,13 @@ private struct ProcessorNameSection: View {
     var body: some View {
         Section {
             TextField(text: $text) {
-                Text("Processor Name", bundle: .module)
+                Text(MachineSettingsItem.processorName.title)
             }
             .focused($isFocused)
             .onSubmit(commit)
             .disabled(!model.isHardwareEditable || model.applying.contains(.processorName))
             .accessibilityIdentifier("settings.processorName")
+            .settingsItem(.processorName)
             SettingProblem(model.error(of: .processorName))
         } footer: {
             footer.foregroundStyle(.primary)
