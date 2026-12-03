@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let arguments = ProcessInfo.processInfo.arguments
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+            TestAppearance.apply()
+        #endif
         let launchAgent = OSMatesApp.launchAgent
         let followers = [("login job", OSMatesApp.loginAgent), ("Remote's helper", OSMatesApp.remoteHelper)]
         if arguments.contains("--register-daemon") {
