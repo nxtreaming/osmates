@@ -210,7 +210,12 @@ extension ConfiguredMachine {
     // What the engine changes on this Mac, whose macOS may lack a feature of one (ADR-0221, ADR-0223).
     public func chosenEngineFacts(on macOS: HostMacOS) -> EngineFacts? {
         guard VirtualMachineEngineKind.choices(for: operatingSystem).count > 1 else { return nil }
-        return engineFacts(on: macOS).distinguishing(for: operatingSystem, macOS: macOS)
+        var facts = engineFacts(on: macOS).distinguishing(for: operatingSystem, macOS: macOS)
+        // A desktop has sound on either engine (ADR-0144 point 10, ADR-0223).
+        if isLinuxDesktop, MachineTemplate.named(source?.image ?? "")?.isDesktop == true {
+            facts.has.removeAll { $0 == .sound }
+        }
+        return facts
     }
 
     // Machine Settings offers the count only where the guest draws every display; `vm set` takes it wherever the spec

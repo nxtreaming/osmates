@@ -30,7 +30,7 @@ extension MachineLibraryTests {
         let (creation, machine, install) = try await stageOmarchy()
         let bundle = store.stagingBundle(for: machine.id)
 
-        #expect(await images.requests == ["omarchy", FirmwarePackage.edk2.id], "and the engine's firmware")
+        #expect(await images.requests == ["omarchy"])
         #expect(await store.installerMedia[machine.id] == URL(filePath: "/fake/Images/omarchy.img"))
         #expect(machine.source?.image == "omarchy")
         #expect(machine.display == DisplaySpec(width: 1920, height: 1080) && machine.diskSize == 64 << 30)
@@ -73,7 +73,12 @@ extension MachineLibraryTests {
     // On the engine, its default, the installation boot has EDK2, the root disk is the first NVMe namespace, and the
     // sign-in types into the engine's virtio console (ADR-0223); on Apple Virtualization, /dev/vda and no firmware.
     @Test func omarchyStagesForItsEngine() async throws {
-        let (_, machine, install) = try await stageOmarchy()
+        let floor = MachineLibrary.fake(store: store, images: images, host: .fakeOnTheFloor)
+        var onTheEngine = request("arch", image: "omarchy")
+        onTheEngine.memorySize = 8 << 30
+        onTheEngine.diskSize = 64 << 30
+        let (_, machine, install) = try await floor.stageLinuxInstall(
+            try await floor.beginCreation(onTheEngine, file: nil)) { _ in }
         #expect(machine.engine == .hypervisor)
         #expect(await store.stagedFirmware[machine.id] != nil, "EDK2 in the bundle")
         #expect(install.signIn != nil)
@@ -89,7 +94,7 @@ extension MachineLibraryTests {
         request.engine = .virtualization
         let creation = try await library.beginCreation(request, file: nil)
         let (_, other, _) = try await library.stageLinuxInstall(creation) { _ in }
-        #expect(other.engine == .virtualization && other.sound != nil)
+        #expect(other.engine == .virtualization && other.sound != nil && other.chosenEngine == nil)
         #expect(await store.stagedFirmware[other.id] == nil)
         guard case .omarchy(let framework) = try #require(await store.installerAnswers[other.id]) else {
             Issue.record("Omarchy's answers")
@@ -99,9 +104,10 @@ extension MachineLibraryTests {
     }
 
     @Test func fedoraWorkstationStagesForItsEngine() async throws {
-        let creation = try await library.beginCreation(
+        let floor = MachineLibrary.fake(store: store, images: images, host: .fakeOnTheFloor)
+        let creation = try await floor.beginCreation(
             request("ws", image: MachineTemplate.fedoraWorkstationISOID), file: nil)
-        let (_, machine, install) = try await library.stageLinuxInstall(creation) { _ in }
+        let (_, machine, install) = try await floor.stageLinuxInstall(creation) { _ in }
         #expect(machine.engine == .hypervisor && install.consoleInput == nil)
         #expect(await store.stagedFirmware[machine.id] != nil)
         guard case .anaconda(let answers) = try #require(await store.installerAnswers[machine.id]) else {

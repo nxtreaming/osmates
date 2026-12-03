@@ -200,6 +200,21 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         desktop?.title ?? installer?.desktop
     }
 
+    // A desktop's engine on this Mac: Apple Virtualization where its macOS gives 3D there, as it starts to the agent in
+    // under half the engine's time on macOS 27; the OSMates engine, which has 3D on every macOS, elsewhere. The other
+    // stays a choice (ADR-0223).
+    public func onTheDesktopEngine(of macOS: HostMacOS) -> MachineTemplate {
+        guard isDesktop, engine == .hypervisor, macOS.has(.linuxGraphicsOnVirtualization),
+            let framework = on(.virtualization)
+        else { return self }
+        return framework
+    }
+
+    // The templates on this Mac, whose macOS decides a desktop's engine.
+    public static func catalog(images: [GuestImage] = GuestImage.catalog, on macOS: HostMacOS) -> [MachineTemplate] {
+        catalog(images: images).map { $0.onTheDesktopEngine(of: macOS) }
+    }
+
     public static func catalog(images: [GuestImage] = GuestImage.catalog) -> [MachineTemplate] {
         let cloudImages = images.filter { !$0.isInstaller && $0.system == .linux }.map(cloudImage)
         return cloudImages + desktopTemplates(images: images) + agentTemplates(images: images)
@@ -238,8 +253,8 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
 
     // Debian's cloud image with a desktop installed in the creation. A 16:10 display inside screen_capture's default
     // long edge, so agents get its pixels one to one; installedSize is the set-up's growth with its packages, 1.72 GB
-    // at its peak when measured (ADR-0136). Desktops run on the OSMates engine, which has 3D on every macOS OSMates
-    // runs on (ADR-0223).
+    // at its peak when measured (ADR-0136). A desktop is on the OSMates engine, which has 3D on every macOS OSMates
+    // runs on, until `onTheDesktopEngine(of:)` puts it on Apple Virtualization on macOS 27 (ADR-0223).
     static func desktopTemplates(images: [GuestImage]) -> [MachineTemplate] {
         guard let debian = images.first(where: { $0.id == GuestImage.defaultID }) else { return [] }
         let base = cloudImage(debian)

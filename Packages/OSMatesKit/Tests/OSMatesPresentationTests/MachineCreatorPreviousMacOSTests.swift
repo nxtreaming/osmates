@@ -76,10 +76,12 @@ extension MachineCreatorModelTests {
         try choose("debian-13-desktop", in: model)
         #expect(model.offersAcceleratedGraphics && model.hasAcceleratedGraphics)
         #expect(!model.acceleratedGraphicsNeedsMacOS && !model.secureBootNeedsMacOS)
-        #expect(model.engineFacts?.lacks == [.rosetta, .secureBoot])
-        model.engine = .virtualization
-        #expect(model.offersAcceleratedGraphics && model.hasAcceleratedGraphics, "3D on Apple Virtualization on 27")
+        // On 27 a desktop starts on Apple Virtualization, with the engine its other choice (ADR-0223).
+        #expect(model.engineTemplate?.engine == .virtualization)
         #expect(model.engineFacts?.has == [.rosetta, .secureBoot])
+        model.engine = .hypervisor
+        #expect(model.offersAcceleratedGraphics && model.hasAcceleratedGraphics)
+        #expect(model.engineFacts?.lacks == [.rosetta, .secureBoot])
         try choose("debian-13", in: model)
         model.engine = .hypervisor
         #expect(!model.secureBootNeedsMacOS, "the OSMates engine has no Secure Boot on any macOS")

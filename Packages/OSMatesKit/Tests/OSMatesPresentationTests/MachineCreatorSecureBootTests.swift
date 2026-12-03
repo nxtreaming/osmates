@@ -12,8 +12,6 @@ extension MachineCreatorModelTests {
         let model = try await makeModel()
         for id in ["debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "linux"] {
             try choose(id, in: model)
-            // A desktop takes Secure Boot on Apple Virtualization, its other engine (ADR-0223).
-            if id == "debian-13-desktop" { model.engine = .virtualization }
             #expect(model.engineTemplate?.takesSecureBoot == true, "\(id)")
             #expect(model.secureBoot == nil && model.request?.secureBoot == nil, "\(id)")
             model.secureBoot = false

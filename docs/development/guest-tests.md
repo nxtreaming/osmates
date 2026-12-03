@@ -237,8 +237,8 @@ adds `ExportCrossCheckTests`, which export a 4,100 MiB disk as qcow2 and RAW and
 `IntegrationTests.LinuxDesktop` makes desktop machines one at a time and deletes each at its end: `debian-13-desktop`
 from the catalog, with Xfce on X11, in about 25 minutes, and GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both on
 Wayland, from the plain images with the user-data fixtures in `Packages/OSMatesKit/Tests/OSMatesIntegrationTests/Fixtures`, about 45 minutes
-each, about 115 in all. The catalog's desktops, Xfce and Omarchy, run on the OSMates engine;
-`OSMATES_LINUX_DESKTOP_ENGINE=virtualization` runs their rows on Apple Virtualization, so both engines stay covered
+each, about 115 in all. The Xfce and Omarchy rows make their desktops on the OSMates engine, the default below
+macOS 27; `OSMATES_LINUX_DESKTOP_ENGINE=virtualization` makes them on Apple Virtualization, the default from it
 ([ADR-0223](../adr/0223-linux-desktops-on-the-engine.md)). Each creation downloads its packages from Debian's, Ubuntu's or Fedora's mirror. Its MCP rows
 read the screen with text recognition and click and type in the guest only, never on the Mac
 ([ADR-0136](../adr/0136-debian-desktop-creation-with-xfce.md)). Its tree rows read and

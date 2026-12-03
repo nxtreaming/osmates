@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-04
 ---
 
-# ADR-0223: Linux desktops run on the OSMates engine on every macOS, with Apple Virtualization a choice
+# ADR-0223: Linux desktops run on the OSMates engine below macOS 27 and on Apple Virtualization from it, with the other engine a choice
 
 ## Context
 
@@ -33,6 +33,18 @@ date: 2026-12-04
 
   Shared folders, the clipboard, every agent feature over vsock, nested virtualization, Retina at scale 2 and no TPM
   for Linux are the same on both.
+- Measured on a Mac mini M4 Pro on macOS 27, Debian 13 Desktop at 4 CPUs, 4 GiB and 1600 x 900, one machine at a
+  time:
+
+  | | OSMates engine | Apple Virtualization |
+  |---|---|---|
+  | glmark2-es2, mean of 3 | 3111 | 2910 |
+  | Start to the agent, mean of 5 | 13.6 s | 5.7 s |
+  | Worker CPU over 5 idle minutes, window open | 4.6% | 1.9% |
+  | fio, 1 MiB sequential and 4 KiB random reads | 7.7 GB/s, 89,000 IOPS | 15.4 GB/s, 363,000 IOPS, through the Mac's cache |
+
+  The engine draws as fast, and starts in more than twice the time at more than twice the idle CPU. glmark2 on the
+  engine at a simulated 26.4 was 3067.
 - The engine lacked what a desktop's creation used: a console at `hvc0`, where set-up lines go, installers run gettys
   and Omarchy's console sign-in types; console input; the root disk's name in installer answers; and EDK2 firmware in
   the set-up and installer staging.
@@ -40,15 +52,18 @@ date: 2026-12-04
 
 ## Decision
 
-1. **The rule.** A Linux machine made for a desktop runs on the OSMates engine on every macOS: Debian 13 Desktop,
-   Omarchy, Fedora Workstation 44 and Linux from an ISO. The default doesn't depend on the Mac's macOS, so a machine
-   made on 26 and one made on 27 are the same, and one set of tests and docs covers both. Servers keep Apple
-   Virtualization as their default ([ADR-0187](0187-linux-on-the-engine.md) point 2).
-2. **Apple Virtualization stays a choice** for each of them, in New Machine, `vm create --engine`, `vm_create`'s
-   `engine`, a draft and a spec file, for Rosetta, or on 27 for Secure Boot. On 26 that choice has no 3D: New Machine
-   keeps the switch off with "This Mac doesn't offer 3D acceleration on Apple Virtualization, which needs macOS 27 or
-   later. The OSMates engine has it.", `vm create` prints the sentence and "The machine is made without it.", and
-   `--3d` there is refused with the sentence and "The OSMates engine has it."
+1. **The rule.** A desktop runs on the engine that gives it 3D best on this Mac: the OSMates engine on macOS 26, the
+   only one with 3D there, and Apple Virtualization on macOS 27, which starts it in under half the time at under half
+   the idle CPU. The desktops are Debian 13 Desktop, Omarchy and Fedora Workstation 44.
+   `MachineTemplate.onTheDesktopEngine(of:)` applies it to the catalog osmatesd serves. Linux from an ISO runs on the
+   OSMates engine on both, whose window takes keys at the installer's boot menu and changes discs while it runs.
+   Servers keep Apple Virtualization as their default ([ADR-0187](0187-linux-on-the-engine.md) point 2).
+2. **The other engine stays a choice** for each of them, in New Machine, `vm create --engine`, `vm_create`'s
+   `engine`, a draft and a spec file: Apple Virtualization for Rosetta, the OSMates engine for a camera, a security
+   key, more displays and keys from the firmware on. On 26, Apple Virtualization has no 3D: New Machine keeps the
+   switch off with "This Mac doesn't offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later.
+   The OSMates engine has it.", `vm create` prints the sentence and "The machine is made without it.", and `--3d`
+   there is refused with the sentence and "The OSMates engine has it."
 3. **Which templates take the choice.** `takesEngineChoice` is Linux, not a template that becomes a template, and a
    cloud image without an installer, a desktop or an ISO installed by hand. `engines` lists the template's own first.
    Server ISOs, `agent-linux`, disk images and imports keep one engine. `VirtualMachineEngineKind.standard(for:
@@ -90,8 +105,10 @@ date: 2026-12-04
 
 ## Consequences
 
-- On macOS 26.4 and later, every desktop OSMates sets up has 3D, sound and the engine's devices.
+- On macOS 26.4 and later, every desktop OSMates sets up has 3D and sound.
 - On macOS 26, a Linux machine has Rosetta or 3D, not both. On 27, a desktop on Apple Virtualization has both.
+- The same template makes a machine on the engine on 26 and on Apple Virtualization on 27, and the guest checks run
+  a desktop on each. A desktop made on 26 keeps the engine and its 3D on 27.
 - Debian 13 Desktop on the engine has no Secure Boot until the engine's firmware gives Linux one.
 - A desktop made on Apple Virtualization on a Mac on 27 draws in software on 26, until a new desktop replaces it.
 - A Linux guest on the engine has one disk fewer.
@@ -100,9 +117,9 @@ date: 2026-12-04
 
 ## Alternatives
 
-- **Desktops on the engine only below 27.** The same template would make different machines on different Macs, a move
-  between 26 and 27 would change what a desktop has, and every check would run twice. On 27 it would give up the rows
-  above for Rosetta, which is off by default.
+- **Desktops on the engine on every macOS.** One machine on every Mac, with the engine's devices on 27 too, at more
+  than twice the start time and idle CPU there. The measured bounds for it were a start within 25% and idle CPU within
+  2 points. A faster firmware start on the engine reopens this.
 - **Keep Apple Virtualization for desktops and accept 2D on 26.** A desktop without 3D on most supported Macs.
 - **The PL011 for set-up lines and the sign-in.** Omarchy's installed system has a getty on `ttyAMA0` only if its own
   command line makes it a console, and the sign-in comes before OSMates' set-up could change it.
