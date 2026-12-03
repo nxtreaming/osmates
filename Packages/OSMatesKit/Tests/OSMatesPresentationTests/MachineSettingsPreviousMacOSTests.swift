@@ -5,12 +5,11 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// ADR-0219: on a Mac older than macOS 27, a Linux machine on Apple Virtualization keeps its 3D and Secure Boot switches
+// ADR-0221: on a Mac older than macOS 27, a Linux machine on Apple Virtualization keeps its 3D and Secure Boot switches
 // so that they can go off, says why, and osmatesd refuses either going on.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct MachineSettingsPreviousMacOSTests {
     let store = FakeMachineStore()
-    let memory = MachineSettingsMemory(suite: "com.osmates.tests.settings.\(UUID().uuidString)")
 
     func model(on host: HostCapacity, graphics: Bool? = nil, secureBoot: Bool? = nil) async throws
         -> MachineSettingsModel
@@ -29,7 +28,6 @@ import Testing
         let model = MachineSettingsModel(
             machine: machine.id, service: ForwardingService(supervisor),
             jobs: JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
-            memory: memory, requestedPane: .hardware,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
         #expect(await model.load())
         return model
