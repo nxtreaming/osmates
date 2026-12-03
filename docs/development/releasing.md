@@ -133,10 +133,12 @@ After building, it checks the five programs and the framework they share:
 - Each program has exactly the slices `PROGRAMS` in `release.sh` gives it: `arm64e` for `osmatesd`, `osmates` and
   `osmates-remoted`, `arm64` for the app and the worker.
 - `check_shared_framework` finds one `OSMatesCore.framework`, in `Contents/Frameworks`, versioned, with the install name
-  `@rpath/OSMatesCore.framework/Versions/A/OSMatesCore`, `arm64` and `arm64e`, and no entitlements. Each program loads
-  it through exactly the rpaths `PROGRAMS` gives it, loads nothing else outside `/System` and `/usr/lib` but Sparkle in
-  the app, and defines no class of the framework's modules, which would then run as two copies
-  ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
+  `@rpath/OSMatesCore.framework/Versions/A/OSMatesCore`, `arm64` and `arm64e`, no entitlements, and the name of each of
+  its modules in `CORE_MODULES`. Each program loads it through exactly the rpaths `PROGRAMS` gives it, loads nothing else
+  outside `/System` and `/usr/lib` but Sparkle in the app, and defines none of the framework's modules, by their names
+  and their classes, which would then run as two copies
+  ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)). `scripts/test/test-release.sh` holds
+  `CORE_MODULES` to OSMatesCore's Swift targets.
 - A module of the framework is in every process, so the checks that keep `OSMatesReports`, SwiftNIO,
   swift-certificates, BoringSSL, `OSMatesPro`, the Debug switches and the test defaults out of a program keep them out
   of the framework too.

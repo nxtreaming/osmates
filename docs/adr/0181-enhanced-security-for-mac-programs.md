@@ -20,7 +20,9 @@ date: 2026-11-11
     checks on every access, on Macs with an M5 or later, and nothing on earlier chips. `soft-mode` turns a mismatch
     into a simulated crash report instead of ending the process; Apple's path is soft mode first, then enforcement
     once the reports show no fault. `enable-pure-data` tags pure data at a cost in memory, and `no-tagged-receive` is
-    for processes that run generated code. Checked pointer arithmetic, the `arm64e.x1` slice, is for iOS and watchOS.
+    for processes that run generated code. Checked pointer arithmetic, `enforce-checked-pointer-arithmetic-overflow`
+    on top of it, is the `arm64e.x1` slice, from macOS 27 on Macs with an M6 or later (Apple's "Preparing your app to
+    work with pointer authentication").
 - Measured on an M4 Pro with macOS 27.0.1 and Xcode 27.1:
   - A program signed ad hoc with the entitlements starts without a provisioning profile, the kernel reports them for
     the running process, and its heap has more guard pages, split regions and an untagged region. macOS takes them
@@ -52,8 +54,9 @@ date: 2026-11-11
   | 11 to 15 (xnu-7195 to xnu-11417) | the kernel still picks it: a version other than the current 0 is a "future ABI", graded 11, above `arm64`'s 9 or 10 | off: `IMGPF_NOJOP`, and dyld gets `ptrauth_disabled=1` | load with pointer authentication off (dyld 1284) |
 
   - Apple: "arm64e is first supported in iOS 17.4, and generally supported starting with iOS 26 and macOS 26.
-    Universal binaries can be built for arm64e + arm64, and arm64 will be used when arm64e isn't supported." (the
-    Meet with Apple "Security strategies" Q&A, recapped on 2026-03-09).
+    Universal binaries can be built for arm64e + arm64, and arm64 will be used when arm64e isn't supported." (Apple's
+    "Q&A Summary - Fortify your app: Essential strategies to strengthen security", Apple Developer Forums thread
+    820703, from the Meet with Apple session of that name).
   - Xcode 26's release notes introduce the Enhanced Security capability, which builds with pointer authentication.
     Xcode 26.4's: an app with the capability "no longer crash[es] on OS versions prior to 26.0" once it uses the
     string entitlements.

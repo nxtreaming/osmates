@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		1C0000000000000000002190 /* OSMatesCore in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000002190 /* OSMatesCore */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		1C0000000000000000002194 /* OSMatesCore in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000002194 /* OSMatesCore */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		1B0000000000000000002190 /* OSMatesCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000002190 /* OSMatesCore */; };
 		1B0000000000000000002191 /* OSMatesCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000002191 /* OSMatesCore */; };
 		1B0000000000000000002192 /* OSMatesCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000002192 /* OSMatesCore */; };
@@ -111,6 +112,17 @@
 			dstSubfolderSpec = 10;
 			files = (
 				1C0000000000000000002190 /* OSMatesCore in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		100000000000000000000024 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				1C0000000000000000002194 /* OSMatesCore in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -586,6 +598,7 @@
 				100000000000000000000021 /* Sources */,
 				100000000000000000000022 /* Frameworks */,
 				100000000000000000000023 /* Resources */,
+				100000000000000000000024 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);

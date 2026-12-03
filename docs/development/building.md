@@ -47,7 +47,8 @@ The app, the worker, `osmatesd`, `osmates` and `osmates-remoted` run the modules
   and `swift test` as `libOSMatesCore.dylib`. Every other module is in `Packages/OSMatesKit` and links statically into
   the programs that use it.
 - The app's Embed Frameworks phase copies the framework into `Contents/Frameworks` and signs it with the app's identity.
-  The other four programs link it and embed nothing.
+  The other four programs link it and embed nothing. The UI tests' bundle embeds a copy of its own the same way, as
+  its runner has the hardened runtime and no other copy it may load.
 - Each program finds it through its own `@executable_path` rpaths: `@executable_path/../Frameworks` from
   `Contents/MacOS` and `Contents/Helpers`, and the worker its own `Frameworks` first, then
   `@executable_path/../../../../Frameworks`. A Debug build also gets `@loader_path` and
@@ -57,11 +58,11 @@ The app, the worker, `osmatesd`, `osmates` and `osmates-remoted` run the modules
   it, or beside it in an archive's build. It is a build tool that never ships, built without the hardened runtime, so
   it loads that copy.
 - A Release build makes `osmatesd`, `osmates` and `osmates-remoted` `arm64e` alone, the app and the worker `arm64`, and
-  the framework both, as every package. Xcode also builds packages for `arm64e.x1`, which no program of OSMates runs,
-  and for `x86_64`, as macOS 26.4 runs on Intel Macs; `make` passes `EXCLUDED_ARCHS="x86_64 arm64e.x1"` to
-  `xcodebuild`, the one way to reach the packages' targets, so a Release build from Xcode's window carries a third
-  slice in the framework. `Configs/Shared.xcconfig` keeps `x86_64` out of the project's own targets there. Debug builds
-  `arm64`.
+  the framework both, as every package. Xcode also builds packages for `arm64e.x1`, checked pointer arithmetic, which
+  no program of OSMates takes, and for `x86_64`, as macOS 26.4 runs on Intel Macs; `make` passes
+  `EXCLUDED_ARCHS="x86_64 arm64e.x1"` to `xcodebuild`, the one way to reach the packages' targets, so a Release build
+  from Xcode's window carries both slices in the framework too. `Configs/Shared.xcconfig` keeps `x86_64` out of the
+  project's own targets there. Debug builds `arm64`.
 - Run `osmates` from the bundle or through a link to it, as `~/.local/bin/osmates` and the Homebrew cask do: dyld
   resolves `@executable_path` from the link's target. A copy outside the bundle doesn't find the framework.
 
