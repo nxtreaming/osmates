@@ -307,7 +307,10 @@ import Testing
 
     @Test(arguments: [VirtualMachineEngineKind.virtualization, .hypervisor])
     func aCreationPlanFollowsItsEngine(engine: VirtualMachineEngineKind) {
-        let plan = LinuxCreationPlan(engine: engine)
+        let host = HostCapacity(
+            processorCount: 10, memorySize: 32 << 30,
+            virtualization: EngineLimits(cpuCounts: 1...10, memorySizes: (128 << 20)...(28 << 30)))
+        let plan = LinuxCreationPlan(engine: engine, host: host)
         switch engine {
         case .hypervisor:
             #expect(plan.firmware == .edk2 && plan.console == .pl011 && !plan.setsSecureBoot)

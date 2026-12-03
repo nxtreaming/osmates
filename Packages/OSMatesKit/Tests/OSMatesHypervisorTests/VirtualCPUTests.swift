@@ -1,5 +1,6 @@
 import Foundation
 import Hypervisor
+import OSMatesDomain
 import OSMatesGPU
 import Testing
 
@@ -45,7 +46,9 @@ import Testing
         var machine: Machine? = Machine()
         weak let released = machine
         if let machine {
-            machine.cpus = (0..<2).map { VirtualCPU(index: $0, processorID: nil, machine: machine) }
+            machine.cpus = (0..<2).map {
+                VirtualCPU(index: $0, processorID: nil, machine: machine, macOS: .everyFeature)
+            }
         }
 
         machine = nil
@@ -56,7 +59,7 @@ import Testing
     // ADR-0064: Hypervisor.framework reads and writes a vCPU's registers only on its own thread.
     @Test func runsWorkOnItsThreadWhileItWaitsToPowerOn() throws {
         let machine = Machine()
-        let cpu = VirtualCPU(index: 0, processorID: nil, machine: machine)
+        let cpu = VirtualCPU(index: 0, processorID: nil, machine: machine, macOS: .everyFeature)
         let ended = Self.onThread(named: "vCPU 0") { cpu.run() }
         let answer = Answer()
 
@@ -73,7 +76,7 @@ import Testing
     @Test func runsWorkOnItsThreadWhileTheGateHoldsIt() throws {
         let machine = Machine()
         machine.gate.holdForSnapshot([])
-        let cpu = VirtualCPU(index: 1, processorID: nil, machine: machine)
+        let cpu = VirtualCPU(index: 1, processorID: nil, machine: machine, macOS: .everyFeature)
         let entered = Self.onThread(named: "vCPU 1") { _ = machine.gate.enter(serving: cpu) }
         let answer = Answer()
 
@@ -91,7 +94,7 @@ import Testing
     @Test func countsTheTimeTheGateHoldsItAsIdle() throws {
         let machine = Machine()
         machine.gate.holdForSnapshot([])
-        let cpu = VirtualCPU(index: 1, processorID: nil, machine: machine) { _, time in
+        let cpu = VirtualCPU(index: 1, processorID: nil, machine: machine, macOS: .everyFeature) { _, time in
             time.pointee = 7
             return hv_return_t(HV_SUCCESS)
         }
@@ -122,7 +125,7 @@ import Testing
     @Test func failsWorkLeftWhenItsThreadEnds() throws {
         let machine = Machine()
         machine.gate.stop()
-        let cpu = VirtualCPU(index: 2, processorID: nil, machine: machine)
+        let cpu = VirtualCPU(index: 2, processorID: nil, machine: machine, macOS: .everyFeature)
         let answer = Answer()
         let answered = Self.post(to: cpu, answer)
         let deadline = Date.now.addingTimeInterval(10)

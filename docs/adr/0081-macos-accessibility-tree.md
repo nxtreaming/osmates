@@ -327,3 +327,5 @@ machine's details, `vm info`, `vm_info` and the error's text, with no notice in 
   hardened runtime, and the bundle's signature seals it, so the agent's build changes with it. The helper also
   serves `capture`, a call that carries the capture connection's descriptor and starts that program on it, and asks
   for Screen & System Audio Recording once in its life when the program finds it not allowed, never at login.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the worker names the Mac's own pane by the
+  Mac's macOS, Accessibility before macOS 27 and Device Control and Data Access from it.

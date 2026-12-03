@@ -84,6 +84,8 @@ public enum USBAvailability: Codable, Hashable, Sendable {
     case refused(USBRefusal)
     // macOS did not let OSMates follow its devices, for this reason.
     case unavailable(String)
+    // This Mac's macOS is older than this version, which USB passthrough needs (ADR-0221).
+    case needsMacOS(MacOSVersion)
 
     public var sentence: String {
         switch self {
@@ -92,13 +94,21 @@ public enum USBAvailability: Codable, Hashable, Sendable {
         case .notNow(let reason): reason.sentence
         case .refused(let refusal): "It takes no USB device in this run: \(refusal.reason)."
         case .unavailable(let reason): "macOS gives OSMates no USB device: \(reason)."
+        case .needsMacOS(let minimum):
+            "This Mac doesn't offer \(MacOSFeature.usbPassthrough.spoken ?? ""), which needs macOS "
+                + "\(minimum.shortDescription) or later."
         }
+    }
+
+    // Before anything else: a Mac without the feature takes no device in any machine.
+    public static func on(_ host: HostMacOS) -> USBAvailability? {
+        host.has(.usbPassthrough) ? nil : .needsMacOS(MacOSFeature.usbPassthrough.minimum)
     }
 }
 
 extension USBAvailability: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
-        case ready, notRunning, notNow, refused, unavailable
+        case ready, notRunning, notNow, refused, unavailable, needsMacOS
     }
 
     public var encodedCase: EncodedCase {
@@ -108,6 +118,7 @@ extension USBAvailability: EncodedCases {
         case .notNow: .notNow
         case .refused: .refused
         case .unavailable: .unavailable
+        case .needsMacOS: .needsMacOS
         }
     }
 
@@ -119,6 +130,7 @@ extension USBAvailability: EncodedCases {
         case .notNow: self = .notNow(try coded.value("reason"))
         case .refused: self = .refused(try coded.value("refusal"))
         case .unavailable: self = .unavailable(try coded.value("reason"))
+        case .needsMacOS: self = .needsMacOS(try coded.value("minimum"))
         }
     }
 
@@ -135,6 +147,9 @@ extension USBAvailability: EncodedCases {
         case .unavailable(let reason):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(reason, "reason")
+        case .needsMacOS(let minimum):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(minimum, "minimum")
         }
     }
 }

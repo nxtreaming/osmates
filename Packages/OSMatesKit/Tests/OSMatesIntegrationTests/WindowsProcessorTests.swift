@@ -117,7 +117,7 @@ extension IntegrationTests.Windows {
             readings.filter { range.contains(($0.at - start) / .seconds(1)) }.compactMap(\.activity)
         }
         func mean(_ values: [MachineActivity]) -> Double {
-            values.map(\.guestBusy).reduce(0, +) / Double(max(values.count, 1))
+            values.compactMap(\.guestBusy).reduce(0, +) / Double(max(values.count, 1))
         }
         let busy = activities(15...35, after: busyStart)
         let quiet = activities(60...80, after: busyStart)
@@ -154,11 +154,11 @@ extension IntegrationTests.Windows {
             let elapsed = Duration.milliseconds(figure.activity.elapsed.count)
             return figure.by > snapshotStart && figure.after - elapsed < snapshotEnd
         }.map(\.activity)
-        let after = figures.filter { !held.contains($0.activity) }.map(\.activity.guestBusy)
+        let after = figures.filter { !held.contains($0.activity) }.compactMap(\.activity.guestBusy)
 
         print(
             "Windows' guest CPU: busy \(mean(busy)) against GetSystemTimes' \(busyShare), quiet \(mean(quiet)) against "
-                + "\(quietShare), during a snapshot of \(snapshotEnd - snapshotStart) \(held.map(\.guestBusy)), after it "
+                + "\(quietShare), during a snapshot of \(snapshotEnd - snapshotStart) \(held.compactMap(\.guestBusy)), after it "
                 + "\(after). Mac CPU busy \(busy.map(\.macCPU)), "
                 + "watts busy \(busy.map(\.watts)) and quiet \(quiet.map(\.watts)).")
         Attachment.record(
@@ -166,7 +166,7 @@ extension IntegrationTests.Windows {
             named: "\(name)-activity.txt")
         #expect(mean(busy) >= 0.7 && abs(mean(busy) - busyShare) <= 0.1, "\(busy)")
         #expect(mean(quiet) <= mean(busy) - 0.4 && abs(mean(quiet) - quietShare) <= 0.15, "\(quiet)")
-        #expect(!held.isEmpty && held.allSatisfy { $0.guestBusy <= mean(quiet) + 0.1 }, "\(held)")
+        #expect(!held.isEmpty && held.allSatisfy { ($0.guestBusy ?? 1) <= mean(quiet) + 0.1 }, "\(held)")
         #expect(
             (busy + quiet).allSatisfy { $0.guestCPUs == count && (4_000...7_000).contains($0.elapsed.count) },
             "\(readings)")

@@ -7,12 +7,13 @@ import Testing
 
 @testable import OSMatesAccessories
 
-// IOKit's and AccessoryAccess's codes as the engine's passthrough reads them (ADR-0192).
+// IOKit's and AccessoryAccess's codes as the engine's passthrough reads them (ADR-0192), on macOS 27 (ADR-0221).
 @Suite struct IOUSBHostStatusTests {
     static func code(_ value: UInt32) -> IOReturn {
         IOReturn(bitPattern: value)
     }
 
+    @available(macOS 27.0, *)
     @Test func mapsIOKitsReturnCodes() {
         let expected: [(IOReturn, USBHostFailure?)] = [
             (IOReturn(kIOReturnSuccess), nil),
@@ -38,6 +39,7 @@ import Testing
         }
     }
 
+    @available(macOS 27.0, *)
     @Test func readsTheErrorsOfIOUSBHostsCalls() {
         let notReady = NSError(domain: IOUSBHostErrorDomain, code: Int(IOReturn(kIOReturnNotReady)))
         #expect(IOUSBHostConnection.failure(notReady as any Error) == .notReady)
@@ -45,6 +47,7 @@ import Testing
         #expect(IOUSBHostConnection.failure(other as any Error) == .failed(4))
     }
 
+    @available(macOS 27.0, *)
     @Test func keepsWhatAReadFilledAndNothingOfAWrite() {
         let buffer = IOBuffer(NSMutableData(data: Data([1, 2, 3, 4, 5, 6, 7, 8])))
         #expect(IOUSBHostConnection.result(IOReturn(kIOReturnSuccess), buffer, 3) == .success(Data([1, 2, 3])))
@@ -54,6 +57,7 @@ import Testing
     }
 
     // Without IOKit's match: an endpoint 0 of 64 bytes, as a full-speed security key has, is no high speed.
+    @available(macOS 27.0, *)
     @Test func takesTheSpeedTheDescriptorsTell() {
         func device(usb: UInt16, packetSize: UInt8) -> Data {
             Data([18, 1, UInt8(usb & 0xFF), UInt8(usb >> 8), 0, 0, 0, packetSize, 0x50, 0x10, 7, 4, 0, 1, 1, 2, 3, 1])
@@ -73,6 +77,7 @@ import Testing
         #expect(IOUSBHostConnection.speed(described: Data([1, 2, 3]), configuration: nil) == .full)
     }
 
+    @available(macOS 27.0, *)
     @Test func wordsAccessoryAccessCodesAsTheFrameworksAttachDoes() {
         func failure(_ code: AAError.Code) -> USBAttachFailure {
             AccessoryAccessDevices.attachFailure(NSError(domain: AAErrorDomain, code: code.rawValue))

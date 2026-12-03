@@ -247,3 +247,6 @@ date: 2026-10-29
   `--register-daemon`.
 - Amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: the welcome's Updates has no Beta Updates part, and its request that testers
   turn on Send crash reports shows in a beta build that can send reports.
+- Point 10 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the deployment target is macOS
+  26.4, `make release` checks the plists against `Configs/Shared.xcconfig`, and LaunchServices names 26.4 on an earlier
+  macOS.

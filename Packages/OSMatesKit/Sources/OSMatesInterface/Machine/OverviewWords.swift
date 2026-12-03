@@ -101,7 +101,7 @@ public enum OverviewWords {
         case .macOS:
             String(
                 localized:
-                    "macOS needs Remote Login, in System Settings > General > Sharing in the machine, and before macOS 27 the guest agent from My Shared Files.",
+                    "macOS needs Remote Login, in System Settings > General > Sharing in the machine, and, where its IPSW or this Mac was older than macOS 27, the guest agent from My Shared Files.",
                 bundle: .module)
         case .windows:
             String(localized: "Windows needs OpenSSH Server, which OSMates does not install.", bundle: .module)

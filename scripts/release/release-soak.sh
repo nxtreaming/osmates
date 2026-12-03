@@ -8,9 +8,11 @@ set -euo pipefail
 # phases and app in the same boot of the Mac goes on where the first was cut. --only, or OSMATES_SOAK_ONLY, picks
 # phases. With --app it soaks an installed release, whose version is this tree's, from the repository at that
 # release's tag; its record documents the chip and gates nothing. `record` copies a passed, full record of a clean tree
-# to docs/soak/<version>/<chip>.json, which `make release` needs.
-# Needs macOS 27 on Apple silicon, 16 GiB of memory, 60 GB free beside a base and about 50 GB more for the base's
-# install, Xcode 27.1, autoconf, automake and libtool, and OSMATES_WINDOWS_ISO.
+# to docs/soak/<version>/<chip>-macos-<major>.json, one of which `make release` needs for each macOS major it supports
+# (ADR-0221).
+# Needs macOS 26.4 or later on Apple silicon, 16 GiB of memory, 60 GB free beside a base and about 50 GB more for the
+# base's install, Xcode 27.1 or later, which runs on macOS 26.6 or later, autoconf, automake and libtool, and
+# OSMATES_WINDOWS_ISO.
 
 # release.sh's CODE_INPUTS, die and ROOT.
 # shellcheck source=scripts/release/release.sh
@@ -25,7 +27,7 @@ field() {
 }
 
 record() {
-    local run="$1" file version chip target
+    local run="$1" file version chip system target
     file="$run/record.json"
     [[ -f "$file" ]] || die "$file is missing: the soak writes it when it ends"
     version="$(marketing_version)"
@@ -36,7 +38,9 @@ record() {
         die "the record is of OSMates $(field "$file" version), and MARKETING_VERSION is $version"
     chip="$(field "$file" chipSlug)" || die "the record names no chip"
     [[ "$chip" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "the record's chip $chip is no file name"
-    target="$ROOT/docs/soak/$version/$chip.json"
+    system="$(field "$file" macOS)" || die "the record names no macOS"
+    [[ "${system%%.*}" =~ ^[0-9]+$ ]] || die "the record's macOS $system has no major version"
+    target="$ROOT/docs/soak/$version/$chip-macos-${system%%.*}.json"
     mkdir -p "$(dirname "$target")"
     cp "$file" "$target"
     echo "${target#"$ROOT/"}: commit it with the release's pull request."
@@ -60,11 +64,11 @@ soak() {
             ;;
         esac
     done
-    local missing=() version major memory free xcode tool
+    local missing=() version floor memory free xcode tool
     version="$(sw_vers -productVersion)"
-    major="${version%%.*}"
-    [[ "$major" -ge 27 && "$(uname -m)" == arm64 ]] ||
-        missing+=("macOS 27 or later on Apple silicon; this is $version on $(uname -m)")
+    floor="$(deployment_target)"
+    ! version_later "$floor" "$version" && [[ "$(uname -m)" == arm64 ]] ||
+        missing+=("macOS $floor or later on Apple silicon; this is $version on $(uname -m)")
     memory="$(sysctl -n hw.memsize)"
     ((memory >= 16 << 30)) || missing+=("16 GiB of memory; this Mac has $((memory >> 30)) GiB")
     # ReleaseSoakPlan.minimumFreeBytes; vm create checks the room for a base it installs.

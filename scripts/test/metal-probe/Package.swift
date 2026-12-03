@@ -5,7 +5,7 @@ import PackageDescription
 // what Metal offers there as JSON (ADR-0171). MetalProbeCore holds the report, the device's facts and the benchmarks.
 let package = Package(
     name: "OSMatesMetalProbe",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS("26.4")],
     products: [
         .executable(name: "osmates-metal-probe", targets: ["osmates-metal-probe"])
     ],

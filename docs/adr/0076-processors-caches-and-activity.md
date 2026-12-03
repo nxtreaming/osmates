@@ -163,3 +163,6 @@ Rejected:
   `MachineOverviewUITests.testShowsTheUsageOfARunningEngineMachine`, which finds Guest CPU and Mac CPU and no Power.
 - The Power row is back on 2026-11-10 by [ADR-0155](0155-library-window-and-shared-engine.md) point 17's amendment: Usage shows it, to a tenth of a
   watt, while `activity.watts` is there; the UI test expects it exactly then.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27, Hypervisor.framework counts
+  no time at WFI, so the meter gives the Mac's CPU and power without the guest's share, `MachineActivity.guestBusy` is
+  absent, and the library and `vm info` say the guest's own CPU time needs macOS 27 or later.

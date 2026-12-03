@@ -139,15 +139,18 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             }
         case .rosetta:
             guard spec.takesRosetta else { throw RosettaError.notOnThisMachine }
-        case .acceleratedGraphics:
+        case .acceleratedGraphics(let on):
             guard spec.takesAcceleratedGraphics else { throw AcceleratedGraphicsError.notOnThisMachine }
+            // Turning it off needs no check, as on a Mac the bundle moved to.
+            if on, limits?.lacks(.acceleratedGraphics, on: spec) == true { throw AcceleratedGraphicsError.needsMacOS }
         case .displayCount(let count):
             guard spec.takesDisplayCount else { throw DisplayError.countUnavailable }
             guard DisplaySpec.counts.contains(count) else { throw DisplayError.unsupportedCount(count) }
         case .highDynamicRange(let on):
             guard !on || spec.takesHighDynamicRange else { throw DisplayError.highDynamicRangeUnavailable }
-        case .secureBoot:
+        case .secureBoot(let on):
             guard case .uefi = spec.boot else { throw SecureBootError.notOnThisMachine }
+            if on, limits?.lacks(.secureBoot, on: spec) == true { throw SecureBootError.needsMacOS }
         case .securityKey:
             guard spec.takesSecurityKey else { throw SecurityKeyError.notOnThisMachine }
         case .nestedVirtualization(let on):

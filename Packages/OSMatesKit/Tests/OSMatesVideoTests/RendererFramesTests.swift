@@ -67,7 +67,7 @@ import Testing
     final class Troubles: Sendable {
         let seen = Mutex<[DecoderTrouble]>([])
 
-        func follow(_ decoder: RendererFrames) async -> Task<Void, Never> {
+        func follow(_ decoder: any ShownFrames) async -> Task<Void, Never> {
             let stream = await decoder.trouble()
             return Task { for await trouble in stream { seen.withLock { $0.append(trouble) } } }
         }
@@ -75,10 +75,14 @@ import Testing
         var all: [DecoderTrouble] { seen.withLock { $0 } }
     }
 
-    @Test func framesFromThisMacsEncoderAreAdmittedInOrder() async throws {
+    // The synchronizer's receiver of macOS 27 and the renderer's queue before it, which macOS 27 keeps (ADR-0221).
+    nonisolated static let macOSes = [HostMacOS.floor, HostMacOS.everyFeature]
+
+    @Test(arguments: macOSes)
+    func framesFromThisMacsEncoderAreAdmittedInOrder(macOS: HostMacOS) async throws {
         let (format, frames) = try await Self.encoded(3)
         #expect(frames.map(\.isKeyFrame) == [true, false, false])
-        let decoder = RendererFrames.showing(in: AVSampleBufferDisplayLayer())
+        let decoder = RendererFrames.showing(in: AVSampleBufferDisplayLayer(), macOS: macOS)
         let troubles = Troubles()
         let following = await troubles.follow(decoder)
 
@@ -93,9 +97,10 @@ import Testing
 
     // The system takes an avcC it can't decode with, then says so; the next frame comes back with its failures, and
     // after a flush the key frame under the stream's own avcC shows again.
-    @Test func parameterSetsTheDecoderCantUseAreReportedAndAFlushMendsThem() async throws {
+    @Test(arguments: macOSes)
+    func parameterSetsTheDecoderCantUseAreReportedAndAFlushMendsThem(macOS: HostMacOS) async throws {
         let (format, frames) = try await Self.encoded(2)
-        let decoder = RendererFrames.showing(in: AVSampleBufferDisplayLayer())
+        let decoder = RendererFrames.showing(in: AVSampleBufferDisplayLayer(), macOS: macOS)
         let troubles = Troubles()
         let following = await troubles.follow(decoder)
         let broken = ViewStreamFormat(size: Self.size, parameterSets: Data([0x01, 0x64, 0x00]))
@@ -115,9 +120,10 @@ import Testing
     }
 
     // A frame no sample buffer holds never reaches the receiver.
-    @Test func dataTheSystemWontTakeAsksForAFlush() async throws {
+    @Test(arguments: macOSes)
+    func dataTheSystemWontTakeAsksForAFlush(macOS: HostMacOS) async throws {
         let (format, frames) = try await Self.encoded(1)
-        let decoder = RendererFrames.showing(in: AVSampleBufferDisplayLayer())
+        let decoder = RendererFrames.showing(in: AVSampleBufferDisplayLayer(), macOS: macOS)
         var empty = frames[0]
         empty.data = Data()
 

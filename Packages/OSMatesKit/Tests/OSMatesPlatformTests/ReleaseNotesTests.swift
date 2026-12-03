@@ -255,6 +255,7 @@ import Testing
             try write("Packages/OSMatesKit/Package.swift", "// one\n")
             try write("scripts/build.sh", "true\n")
             try write("docs/releases/9.8.7.md", "## Fixed\n\n- A thing.\n")
+            try write("Configs/Shared.xcconfig", "MACOSX_DEPLOYMENT_TARGET = 26.4\n")
             try commit("The code")
         }
 
@@ -296,15 +297,16 @@ import Testing
         // What scripts/release/release-soak.sh record copies to docs/soak, as the soak's record.json has these fields.
         func record(
             of commit: String, result: String = "passed", partial: Bool = false, build: String = "release",
-            clean: Bool = true
+            clean: Bool = true, macOS: String = "27.2 (26C100)"
         ) throws {
             try write(
-                "docs/soak/9.8.7/apple-m4-pro.json",
+                "docs/soak/9.8.7/apple-m4-pro-macos-\(macOS.prefix { $0 != "." }).json",
                 """
                 {
                   "build" : "\(build)",
                   "clean" : \(clean),
                   "commit" : "\(commit)",
+                  "macOS" : "\(macOS)",
                   "partial" : \(partial),
                   "result" : "\(result)",
                   "version" : "9.8.7"
@@ -312,9 +314,17 @@ import Testing
                 """)
         }
 
+        // A release runs on the floor's macOS, 26, and the current one, 27 (ADR-0221).
+        func records(of commit: String) throws {
+            try record(of: commit, macOS: "26.7.3 (25H123)")
+            try record(of: commit)
+        }
+
+        // On a Mac on macOS 27.2, whatever this one runs.
         func soakPassed() throws -> Outcome {
             try ReleaseNotesTests.release(
-                "VERSION=9.8.7; soak_passed", in: folder, root: root, environment: Self.environment)
+                "VERSION=9.8.7; this_macos() { echo 27.2; }; soak_passed", in: folder, root: root,
+                environment: Self.environment)
         }
     }
 
@@ -338,7 +348,7 @@ import Testing
         let outcome = try repository.soakPassed()
 
         #expect(outcome.status == 1 && outcome.error.contains(Self.noSoak), "\(outcome.error)")
-        #expect(outcome.error.contains("apple-m4-pro.json is not committed"), "\(outcome.error)")
+        #expect(outcome.error.contains("apple-m4-pro-macos-27.json is not committed"), "\(outcome.error)")
     }
 
     @Test(arguments: [
@@ -395,13 +405,26 @@ import Testing
         }
     }
 
+    @Test func refusesAReleaseWithoutASoakOnEachMacOS() throws {
+        let repository = try Repository()
+        defer { repository.remove() }
+        try repository.record(of: try repository.git("rev-parse", "HEAD"))
+        try repository.commit("A record on macOS 27 alone")
+
+        let outcome = try repository.soakPassed()
+
+        #expect(outcome.status == 1, "\(outcome.error)")
+        #expect(outcome.error.contains("\(Self.noSoak) on macOS 26:"), "\(outcome.error)")
+        #expect(outcome.error.contains("ADR-0221"), "\(outcome.error)")
+    }
+
     @Test func acceptsTheSoakedCommitAndItsRecord() throws {
         let repository = try Repository()
         defer { repository.remove() }
         let soaked = try repository.git("rev-parse", "HEAD")
 
         // Before its commit, the record is known to git once it is added.
-        try repository.record(of: soaked)
+        try repository.records(of: soaked)
         try repository.git("add", "docs/soak")
         #expect(try repository.soakPassed().status == 0)
 
@@ -422,7 +445,7 @@ import Testing
     @Test func acceptsNotesWrittenAfterTheSoak() throws {
         let repository = try Repository()
         defer { repository.remove() }
-        try repository.record(of: try repository.git("rev-parse", "HEAD"))
+        try repository.records(of: try repository.git("rev-parse", "HEAD"))
         try repository.write("docs/releases/9.8.7.md", "## Fixed\n\n- A thing.\n- Another.\n")
         try repository.commit("The record and the notes")
 
@@ -435,7 +458,7 @@ import Testing
     // MARKETING_VERSION is 9.8.7.
     static func recordsASoak(
         result: String = "passed", partial: Bool = false, clean: Bool = true, version: String = "9.8.7",
-        chip: String = "apple-m4-pro"
+        chip: String = "apple-m4-pro", macOS: String? = "26.7.3 (25H123)"
     ) throws -> (outcome: Outcome, record: Data, target: Data?) {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -450,7 +473,7 @@ import Testing
             {
               "chip" : "Apple M4 Pro",
               "chipSlug" : "\(chip)",
-              "clean" : \(clean),
+              "clean" : \(clean),\(macOS.map { "\n  \"macOS\" : \"\($0)\"," } ?? "")
               "partial" : \(partial),
               "result" : "\(result)",
               "version" : "\(version)"
@@ -459,7 +482,10 @@ import Testing
         try record.write(to: folder.appending(path: "run/record.json"))
         let outcome = try release(
             "record \"$OUT/run\"", in: folder, root: root, sourcing: "scripts/release/release-soak.sh")
-        return (outcome, record, try? Data(contentsOf: root.appending(path: "docs/soak/9.8.7/\(chip).json")))
+        let major = macOS.map { String($0.prefix { $0 != "." }) } ?? "none"
+        return (
+            outcome, record, try? Data(contentsOf: root.appending(path: "docs/soak/9.8.7/\(chip)-macos-\(major).json"))
+        )
     }
 
     @Test func recordsAPassedSoak() throws {
@@ -483,6 +509,13 @@ import Testing
             result: result, partial: partial, clean: clean, version: version, chip: chip)
 
         #expect(outcome.status == 1 && outcome.error.contains(reason), "\(outcome.error)")
+        #expect(target == nil)
+    }
+
+    @Test func refusesToRecordASoakWithoutItsMacOS() throws {
+        let (outcome, _, target) = try Self.recordsASoak(macOS: nil)
+
+        #expect(outcome.status == 1 && outcome.error.contains("the record names no macOS"), "\(outcome.error)")
         #expect(target == nil)
     }
 

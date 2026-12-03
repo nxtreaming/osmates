@@ -358,7 +358,7 @@ struct OSMatesApp: App {
         return Reporter(
             switches: switches, outbox: outbox, transport: transport, reports: FileDiagnosticReports.forThisBuild,
             host: SystemHostFacts(), library: { try await service.library() }, audit: service,
-            hangs: MetricKitHangs(),
+            hangs: MetricKitReports.hangs(on: SystemHostFacts.macOS),
             app: ReportApp(
                 version: Bundle.main.releaseVersion,
                 channel: ReportChannel(infoPlistValue: info["OSMatesReleaseChannel"] as? String)),

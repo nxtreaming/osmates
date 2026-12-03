@@ -371,7 +371,7 @@
               },
               {
                 "abstract": "macOS: a restore image (IPSW) file to install instead of the newest one.",
-                "discussion": "One older than macOS 27 runs Setup Assistant in the machine's window, which asks for the account.",
+                "discussion": "One older than macOS 27, or any on a Mac older than macOS 27, runs Setup Assistant in the machine's window, which asks for the account.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -410,7 +410,7 @@
                 "valueName": "iso"
               },
               {
-                "abstract": "Read the account's password from standard input: Windows, macOS 27 and Linux desktops need one.",
+                "abstract": "Read the account's password from standard input: Windows, Linux desktops and macOS 27 on a Mac with macOS 27 need one.",
                 "discussion": "OSMates keeps a macOS or Windows password in your Keychain, to sign in. A Linux password is hashed on this Mac for the guest and never kept. It signs in at the guest's screen and console; SSH takes keys only.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -733,7 +733,7 @@
               }
             ],
             "commandName": "create",
-            "discussion": "With no options, makes a Debian 13 machine. `osmates vm images` lists the other systems and their defaults.\n\nWindows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS 27 on, it needs --password-stdin too, as a Linux desktop does. A Linux server takes one if you give it.\n\nControl-C deletes the unfinished machine and keeps the download. A creation that failed or stopped with osmatesd goes on with --resume, or goes with `osmates vm delete`.\n\nEach system's options: https://osmates.com/docs/create-machine\n\nExamples:\n$ osmates vm create dev\n$ osmates vm create web --image ubuntu-26.04 --memory 8G\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create desk --image debian-13-desktop --password-stdin",
+            "discussion": "With no options, makes a Debian 13 machine. `osmates vm images` lists the other systems and their defaults.\n\nWindows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS 27 on, on a Mac with macOS 27 or later, it needs --password-stdin too, as a Linux desktop does. A Linux server takes one if you give it.\n\nControl-C deletes the unfinished machine and keeps the download. A creation that failed or stopped with osmatesd goes on with --resume, or goes with `osmates vm delete`.\n\nEach system's options: https://osmates.com/docs/create-machine\n\nExamples:\n$ osmates vm create dev\n$ osmates vm create web --image ubuntu-26.04 --memory 8G\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create desk --image debian-13-desktop --password-stdin",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

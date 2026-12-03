@@ -14,7 +14,8 @@ struct VirtualMachineConfigurationBuilder {
     // `consoleInput` is the read end of the pipe a console sign-in types into (ADR-0156).
     // A test's control row attaches the disks with `diskCaching`; nil caches them. A measurement's `rootDiskImage`, opened
     // through DiskImageKit, takes the root disk's place (ADR-0124). `discs` are the clones of the discs a cold start puts
-    // in its drives, by drive from 0 (ADR-0152). `gpu` is a Linux display's accelerated GPU, in place of the framework's.
+    // in its drives, by drive from 0 (ADR-0152). `accelerated` is a Linux display's accelerated GPU, in place of the
+    // framework's.
     func makeConfiguration(
         for spec: VirtualMachineSpec,
         networkAttachment: VZNetworkDeviceAttachment?,
@@ -23,17 +24,32 @@ struct VirtualMachineConfigurationBuilder {
         diskCaching: VZDiskImageCachingMode? = nil,
         rootDiskImage: URL? = nil,
         discs: [Int: URL] = [:],
-        gpu: VZCustomVirtioDeviceConfiguration? = nil
+        accelerated: (any AcceleratedDisplay)? = nil
     ) throws -> VZVirtualMachineConfiguration {
         let configuration = try assemble(
             for: spec, networkAttachment: networkAttachment, console: console, consoleInput: consoleInput,
-            diskCaching: diskCaching, rootDiskImage: rootDiskImage, discs: discs, gpu: gpu)
+            diskCaching: diskCaching, rootDiskImage: rootDiskImage, discs: discs)
+        if let accelerated, spec.display != nil {
+            accelerated.replaceDisplay(of: configuration)
+        }
         do {
             try configuration.validate()
         } catch {
             throw VirtualizationError.configurationRejected(error.localizedDescription)
         }
         return configuration
+    }
+
+    // The accelerated GPU is the guest's only one, so its compositor has one GPU to choose. The framework's view hands
+    // no input to the framework's keyboard and pointer without its display, so the guest agent makes the machine's
+    // (ADR-0175).
+    @available(macOS 27.0, *)
+    static func accelerate(_ configuration: VZVirtualMachineConfiguration, with gpu: VZCustomVirtioDeviceConfiguration)
+    {
+        configuration.graphicsDevices = []
+        configuration.keyboards = []
+        configuration.pointingDevices = []
+        configuration.customVirtioDevices = [gpu]
     }
 
     // The configuration before the framework checks it, which needs the virtualization entitlement.
@@ -44,11 +60,13 @@ struct VirtualMachineConfigurationBuilder {
         consoleInput: FileHandle? = nil,
         diskCaching: VZDiskImageCachingMode? = nil,
         rootDiskImage: URL? = nil,
-        discs: [Int: URL] = [:],
-        gpu: VZCustomVirtioDeviceConfiguration? = nil
+        discs: [Int: URL] = [:]
     ) throws -> VZVirtualMachineConfiguration {
         let configuration = VZVirtualMachineConfiguration()
-        configuration.label = spec.name
+        // The framework's own name for the machine, in Apple's logs.
+        if #available(macOS 27.0, *) {
+            configuration.label = spec.name
+        }
         configuration.cpuCount = spec.cpuCount
         configuration.memorySize = spec.memorySize
         configuration.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
@@ -98,21 +116,14 @@ struct VirtualMachineConfigurationBuilder {
             configuration.keyboards = [VZMacKeyboardConfiguration()]
             configuration.pointingDevices = [VZMacTrackpadConfiguration()]
         } else if let display = spec.display {
-            // The accelerated GPU is the guest's only one, so its compositor has one GPU to choose. The framework's
-            // view hands no input to the framework's keyboard and pointer without its display, so the guest agent
-            // makes the machine's (ADR-0175).
-            if let gpu {
-                configuration.graphicsDevices = []
-                configuration.customVirtioDevices = [gpu]
-            } else {
-                let graphics = VZVirtioGraphicsDeviceConfiguration()
-                graphics.scanouts = [
-                    VZVirtioGraphicsScanoutConfiguration(widthInPixels: display.width, heightInPixels: display.height)
-                ]
-                configuration.graphicsDevices = [graphics]
-                configuration.keyboards = [VZUSBKeyboardConfiguration()]
-                configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
-            }
+            // The framework's 2D GPU, which an accelerated GPU replaces where this Mac has one (ADR-0221).
+            let graphics = VZVirtioGraphicsDeviceConfiguration()
+            graphics.scanouts = [
+                VZVirtioGraphicsScanoutConfiguration(widthInPixels: display.width, heightInPixels: display.height)
+            ]
+            configuration.graphicsDevices = [graphics]
+            configuration.keyboards = [VZUSBKeyboardConfiguration()]
+            configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
         }
 
         configuration.directorySharingDevices = try directorySharingDevices(for: spec)
@@ -346,9 +357,14 @@ struct VirtualMachineConfigurationBuilder {
     private func makeDisk(_ disk: DiskSpec, caching: VZDiskImageCachingMode, image: URL?) throws
         -> VZStorageDeviceConfiguration
     {
+        // A Debug build's measurement alone, on DiskImageKit, which is macOS 27's (ADR-0124, ADR-0221).
+        if let image, #unavailable(macOS 27.0) {
+            throw VirtualizationError.diskUnavailable(
+                image.path, "an ASIF root disk for a measurement needs macOS 27 or later")
+        }
         do {
             let attachment: VZDiskImageStorageDeviceAttachment
-            if let image {
+            if let image, #available(macOS 27.0, *) {
                 attachment = try VZDiskImageStorageDeviceAttachment(
                     diskImage: DiskImage(opening: .open(url: image, mode: .readWrite)), cachingMode: caching,
                     synchronizationMode: .full)

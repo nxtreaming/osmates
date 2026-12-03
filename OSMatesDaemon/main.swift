@@ -99,9 +99,21 @@ for driver in WindowsDriver.all.map(\.folder) + [WindowsInstaller.winFsp.folder]
     }
 }
 
+// Debug defaults simulate an older macOS: TestMacOSVersion lowers what osmatesd reads, never raising it past the Mac's
+// own, so that suites run the paths of the previous macOS on a Mac on the current one (ADR-0221).
+#if DEBUG
+    let testMacOSVersion = UserDefaults.standard.string(forKey: "TestMacOSVersion").flatMap { MacOSVersion($0) }
+#else
+    let testMacOSVersion: MacOSVersion? = nil
+#endif
+let macOS = SystemHostFacts.macOS.lowered(to: testMacOSVersion)
+if macOS != SystemHostFacts.macOS {
+    logger.notice("osmatesd takes this Mac for \(macOS.description, privacy: .public), as a test asks")
+}
 // Virtualization.framework says what it allows and whether it runs here; the engine has the Mac's processors and
 // memory (ADR-0047, ADR-0106). Each framework says whether its machines may run their own hypervisor (ADR-0205), and
-// Metal how the GPU aligns a Windows guest's surfaces, which the engine's 3D needs (ADR-0193).
+// Metal how the GPU aligns a Windows guest's surfaces, which the engine's 3D needs (ADR-0193); macOS what it offers
+// (ADR-0221).
 let allowed = VZVirtualMachineConfiguration.self
 let host = HostCapacity(
     processorCount: ProcessInfo.processInfo.processorCount, memorySize: ProcessInfo.processInfo.physicalMemory,
@@ -111,7 +123,7 @@ let host = HostCapacity(
         nestedVirtualization: VZGenericPlatformConfiguration.isNestedVirtualizationSupported),
     engineNestedVirtualization: HypervisorNestedVirtualization().isSupported,
     engineLinearTextureAlignments: MetalLinearTextures().alignments,
-    virtualizationIsSupported: VZVirtualMachine.isSupported)
+    virtualizationIsSupported: VZVirtualMachine.isSupported, macOS: macOS)
 // The audit trail beside the library, which osmatesd alone writes and which outlives every machine (ADR-0098).
 let version = Bundle.main.releaseVersion
 let auditStore = FileAuditStore()

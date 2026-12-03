@@ -262,3 +262,6 @@ date: 2026-11-09
   2026-11-14: screenshots, `wait`, thumbnails, recordings and views read an accelerated scanout up to
   `DisplaySpec.engineLargest`, 8184 a side and 16,777,216 pixels, every system's largest display on the engine, where
   they stopped at 4088 x 4095. The runner still holds a Linux display to 4088 x 4095.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the GPU rides on `VZCustomVirtioDevice`, which
+  is macOS 27's; on an older Mac, Linux on Apple Virtualization runs on the framework's 2D display, a new machine gets
+  no 3D, and the setting stays only so that it can go off.

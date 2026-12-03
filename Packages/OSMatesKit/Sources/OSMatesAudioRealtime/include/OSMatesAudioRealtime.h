@@ -6,6 +6,7 @@
 // Objective-C only.
 
 #include <CoreAudioTypes/CoreAudioTypes.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #pragma clang assume_nonnull begin
@@ -35,9 +36,10 @@ void OSMCopyFirstChannel(OSMSampleRing *ring, const AudioBufferList *list, uint3
 
 #pragma clang assume_nonnull begin
 
-// The nodes, made with the realtime-safe initializers; the ring outlives them.
-AVAudioSourceNode *OSMMakeSourceNode(AVAudioFormat *format, OSMSampleRing *ring);
-AVAudioSinkNode *OSMMakeSinkNode(OSMSampleRing *ring);
+// The nodes, made with the realtime-safe initializers where `realtimeSafe` and macOS 27 allow, else with the ones
+// before them (ADR-0221); the blocks are the same, and the ring outlives them.
+AVAudioSourceNode *OSMMakeSourceNode(AVAudioFormat *format, OSMSampleRing *ring, bool realtimeSafe);
+AVAudioSinkNode *OSMMakeSinkNode(OSMSampleRing *ring, bool realtimeSafe);
 
 #pragma clang assume_nonnull end
 #endif

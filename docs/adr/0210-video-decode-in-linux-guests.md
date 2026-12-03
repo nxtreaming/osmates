@@ -87,3 +87,8 @@ a third of a core at 1080p and two thirds of a core to more than one at 2160p.
   driver; Chromium would not use it, and Firefox only behind a preference.
 - **virtio-video.** Not a standard, no driver.
 - **A device of OSMates' own design.** A custom protocol where a standard one exists, with a guest driver to write.
+
+## Amendments
+
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): video decode rides on the accelerated GPU's
+  custom virtio device, so it needs macOS 27 on the Mac.

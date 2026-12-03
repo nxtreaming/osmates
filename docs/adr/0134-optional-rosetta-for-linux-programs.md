@@ -178,3 +178,6 @@ date: 2026-10-31
   `container_ro_file_t`, and container-selinux gives it `map` and `execute` too; unconfined domains may map and execute
   any `file_type`, which `files_mountpoint` makes it. Another policy, or none, mounts as before, and so does a policy
   that refuses the label to the agent (`EACCES` or `EPERM`), so Rosetta stays for programs outside containers.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): OSMates needs macOS 26.4, where Rosetta for
+  Linux may not be installed; the start without it says so as before, and the release checklist checks it on a Mac on
+  26.

@@ -185,8 +185,10 @@ struct Setup {
         try check(hv_vcpu_set_reg(handle, HV_REG_CPSR, 0x3C5), "hv_vcpu_set_reg")
         try check(hv_vcpu_set_reg(handle, HV_REG_FPCR, 0x0340_0000), "hv_vcpu_set_reg")
         try check(hv_vcpu_set_reg(handle, HV_REG_FPSR, 0x0800_009F), "hv_vcpu_set_reg")
-        // Masked by CPSR.A, so it stays pending.
-        try check(hv_vcpu_set_serror(handle, cpu.index == 1), "hv_vcpu_set_serror")
+        // Masked by CPSR.A, so it stays pending; Hypervisor.framework sets it from macOS 27 on (ADR-0221).
+        if #available(macOS 27.0, *) {
+            try check(hv_vcpu_set_serror(handle, cpu.index == 1), "hv_vcpu_set_serror")
+        }
 
         try setRedistributor(of: cpu)
         try setInterface(of: cpu)

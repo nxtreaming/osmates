@@ -165,3 +165,6 @@ What OSMates has already:
   carry one.
 - On 2026-12-01 no workflow makes releases, so no release job installs the worker's profile from
   `WORKER_PROVISIONING_PROFILE`: the Mac that releases has it installed.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): AccessoryAccess and `VZUSBPassthroughDevice`
+  are macOS 27's; on an older Mac no listener registers, every listing and attach says the Mac needs macOS 27 or later,
+  remembered devices stay, and the worker links AccessoryAccess weakly.

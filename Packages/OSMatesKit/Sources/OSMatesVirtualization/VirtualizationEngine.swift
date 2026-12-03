@@ -1,4 +1,3 @@
-import AccessoryAccess
 import AppKit
 import OSMatesApplication
 import OSMatesDomain
@@ -122,11 +121,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let openGuestDNS: GuestDNSOpener?
     // A macOS machine's display takes them.
     private let fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)?
-    private let usbAccessory: USBAccessoryLookup?
-
-    // Supplied by the composition root, because the person's devices are AccessoryAccess's adapter's: the framework's
-    // object of a device given to OSMates, by its registry ID, while it stays given (ADR-0191).
-    public typealias USBAccessoryLookup = @Sendable (UInt64) -> AAUSBAccessory?
+    // Supplied by the composition root, because the person's devices are AccessoryAccess's adapter's (ADR-0191).
+    private let usbDevices: FrameworkUSBDevices?
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
@@ -141,7 +137,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // - openGuestInput: without it, a Linux display on the accelerated GPU takes no input.
     // - openGuestDNS: without it, a Linux guest's DNS keeps the servers its network gives.
     // - fileDrags: without them, no display takes files dropped on it or dragged off it (ADR-0043).
-    // - usbAccessory: without it, no run takes a USB device of the Mac's.
+    // - usbDevices: without them, no run takes a USB device of the Mac's.
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
@@ -161,9 +157,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         openGuestInput: GuestInputOpener? = nil,
         openGuestDNS: GuestDNSOpener? = nil,
         fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil,
-        usbAccessory: USBAccessoryLookup? = nil
+        usbDevices: FrameworkUSBDevices? = nil
     ) {
-        self.usbAccessory = usbAccessory
+        self.usbDevices = usbDevices
         self.openGuestInput = openGuestInput
         self.openGuestDNS = openGuestDNS
         self.fileDrags = fileDrags
@@ -185,12 +181,17 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     }
 
     public func makeMachine(
-        for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs
+        for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs,
+        macOS: HostMacOS
     ) async throws -> any RunningMachine {
         await diskImages.separateDisks(of: spec)
+        // osmatesd makes a set-up boot only where the Mac has it (ADR-0221).
+        if spec.provisioning != nil, !macOS.has(.macGuestProvisioning) {
+            throw VirtualizationError.startFailed(HostMacOS.unavailable(.macGuestProvisioning))
+        }
         // Before the network is bound, so that a refusal holds no lease; a restore keeps the store its memory knows.
         if case .uefi(let boot) = spec.boot, let secureBoot = boot.secureBoot, spec.savedState == nil {
-            try SecureBootStore.apply(secureBoot, at: boot.variableStore)
+            try SecureBootStore.apply(secureBoot, at: boot.variableStore, macOS: macOS)
         }
         var networkBinding: (binding: NetworkBinding, rebind: VirtualizationMachine.Rebind)?
         if let network = spec.network {
@@ -210,20 +211,20 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         var built = spec
         built.frameworkSound = runSound?.thisRun
         var drives = try await FrameworkDrives.make(for: spec, discs: discs, images: discImages)
-        var accelerated = acceleratedGPU(for: spec)
+        var accelerated = acceleratedGPU(for: spec, macOS: macOS)
         let configuration: VZVirtualMachineConfiguration
         do {
             let builder = VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
-            func make(gpu: VZCustomVirtioDeviceConfiguration?) throws -> VZVirtualMachineConfiguration {
+            func make(gpu: (any AcceleratedDisplay)?) throws -> VZVirtualMachineConfiguration {
                 try builder.makeConfiguration(
                     for: built, networkAttachment: networkBinding?.binding.attachment,
                     console: console?.pipe.fileHandleForWriting,
                     consoleInput: console?.input?.pipe.fileHandleForReading,
-                    diskCaching: caching, rootDiskImage: rootDisk, discs: drives.clones, gpu: gpu)
+                    diskCaching: caching, rootDiskImage: rootDisk, discs: drives.clones, accelerated: gpu)
             }
             if let gpu = accelerated {
                 do {
-                    configuration = try make(gpu: gpu.configuration())
+                    configuration = try make(gpu: gpu)
                 } catch {
                     Self.logger.error(
                         "\(spec.name, privacy: .public) runs on the framework's display: its accelerated GPU was refused: \(String(describing: error), privacy: .public)"
@@ -279,16 +280,23 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             drives.removeAll()
             throw error
         }
-        machine.takeUSB(from: usbAccessory)
+        machine.takeUSB(from: macOS.has(.usbPassthrough) ? usbDevices : nil)
         if let view = machine.displayView, let input = machine.displayInput {
             presentDisplay(view, spec, input)
         }
         return machine
     }
 
-    // Nil for the framework's display: a renderer that did not start, or a restore of memory saved with that device.
-    private func acceleratedGPU(for spec: VirtualMachineSpec) -> AcceleratedGPU? {
+    // Nil for the framework's display: a Mac without custom virtio devices, a renderer that did not start, or a restore
+    // of memory saved with that device.
+    private func acceleratedGPU(for spec: VirtualMachineSpec, macOS: HostMacOS) -> (any AcceleratedDisplay)? {
         guard spec.hasAcceleratedGraphics, let display = spec.display else { return nil }
+        guard macOS.has(.linuxGraphicsOnVirtualization), #available(macOS 27.0, *) else {
+            Self.logger.notice(
+                "\(spec.name, privacy: .public) runs on the framework's display: \(HostMacOS.needs(.linuxGraphicsOnVirtualization), privacy: .public) is needed for 3D acceleration on Apple Virtualization"
+            )
+            return nil
+        }
         guard spec.savedState == nil else {
             Self.logger.notice(
                 "\(spec.name, privacy: .public) restores on the framework's display, which its saved memory has")

@@ -124,6 +124,10 @@ extension IntegrationTests {
         }
 
         func measures(_ machine: Machine, guest: String, in environment: IntegrationEnvironment) async throws {
+            guard #available(macOS 27.0, *) else {
+                Issue.record("the ASIF measurement needs DiskImageKit, macOS 27's")
+                return
+            }
             let (asif, took) = try await ASIFCopy.make(for: machine.id, in: machine.bundle, environment)
             print("Disk formats \(machine.system): the ASIF copy of the disk took \(took).")
             let diskSize = try #require(try environment.info(of: machine.name).configuration?.diskSize)

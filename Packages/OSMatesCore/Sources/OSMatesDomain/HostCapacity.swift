@@ -30,13 +30,15 @@ public struct HostCapacity: Codable, Hashable, Sendable {
     public var hypervisor: EngineLimits
     // VZVirtualMachine.isSupported, false inside a virtual machine; only the welcome gates on it (ADR-0106).
     public var virtualizationIsSupported: Bool
+    // What this Mac's macOS offers machines (ADR-0221).
+    public var macOS: HostMacOS
 
     // Without `hypervisor`, the engine has the Mac's processors and memory, nested virtualization where
     // `engineNestedVirtualization` says, and the GPU's `engineLinearTextureAlignments`.
     public init(
         processorCount: Int, memorySize: UInt64, virtualization: EngineLimits, hypervisor: EngineLimits? = nil,
         engineNestedVirtualization: Bool = false, engineLinearTextureAlignments: [LinearTextureAlignment] = [],
-        virtualizationIsSupported: Bool = true
+        virtualizationIsSupported: Bool = true, macOS: HostMacOS = .everyFeature
     ) {
         self.processorCount = processorCount
         self.memorySize = memorySize
@@ -49,6 +51,7 @@ public struct HostCapacity: Codable, Hashable, Sendable {
                 nestedVirtualization: engineNestedVirtualization,
                 linearTextureAlignments: engineLinearTextureAlignments)
         self.virtualizationIsSupported = virtualizationIsSupported
+        self.macOS = macOS
     }
 
     public static let virtualizationUnavailable = Explanation(
@@ -60,6 +63,15 @@ public struct HostCapacity: Codable, Hashable, Sendable {
         case .virtualization: virtualization
         case .hypervisor: hypervisor
         }
+    }
+
+    // The engine's table (ADR-0187), less what this Mac's macOS or chip lacks.
+    public func offers(
+        _ capability: MachineCapability, engine: VirtualMachineEngineKind, system: GuestOperatingSystem?
+    ) -> Bool {
+        guard engine.has(capability, for: system) else { return false }
+        if let feature = capability.macOSFeature(engine: engine, system: system), !macOS.has(feature) { return false }
+        return capability != .nestedVirtualization || limits(for: engine).nestedVirtualization
     }
 
     // A guest's memory is reserved when it starts, and one that uses it all pushes the Mac into swap below this; a

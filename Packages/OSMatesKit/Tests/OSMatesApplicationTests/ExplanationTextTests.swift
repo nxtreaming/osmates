@@ -119,7 +119,7 @@ import Testing
                     switch availability {
                     case .ready, .notNow: .temporary
                     case .notRunning, .refused: .wrongInput
-                    case .unavailable: .failed
+                    case .unavailable, .needsMacOS: .failed
                     }
                 #expect(error.explanation.kind == kind, "\(availability)")
                 continue

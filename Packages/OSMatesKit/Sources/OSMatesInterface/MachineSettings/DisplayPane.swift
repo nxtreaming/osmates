@@ -155,10 +155,17 @@ struct DisplayPane: View {
             ) {
                 Text(MachineSettingsItem.acceleratedGraphics.title)
             }
-            .disabled(!model.isHardwareEditable || model.applying.contains(.acceleratedGraphics))
+            .disabled(
+                !model.isHardwareEditable || model.applying.contains(.acceleratedGraphics)
+                    || (model.acceleratedGraphicsRefusal != nil && !model.acceleratedGraphics)
+            )
             .accessibilityIdentifier("settings.acceleratedGraphics")
             .settingsItem(.acceleratedGraphics)
             SettingProblem(model.error(of: .acceleratedGraphics))
+            if let refusal = model.acceleratedGraphicsRefusal {
+                MacOSRefusal(refusal)
+                    .accessibilityIdentifier("settings.acceleratedGraphicsNote")
+            }
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(

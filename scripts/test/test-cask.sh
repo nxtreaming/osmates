@@ -46,6 +46,17 @@ grep -qx "    url \"${downloads}appcast.xml\"" "$RENDERED" ||
 grep -qxF "  url \"${downloads}OSMates-#{version}.dmg\"" "$RENDERED" ||
     fail "the disk image is not at ${downloads}OSMates-<version>.dmg: $(grep '^  url' "$RENDERED")"
 
+# The cask takes the floor's major, whose minor LaunchServices checks: the DSL names no minor version (ADR-0221).
+floor="$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *//p' "$SCRIPTS/../../Configs/Shared.xcconfig")"
+case "${floor%%.*}" in
+26) macos=tahoe ;;
+27) macos=golden_gate ;;
+*) macos="" ;;
+esac
+[[ -n "$macos" ]] || fail "test-cask.sh knows no Homebrew name for macOS ${floor%%.*}"
+grep -qx "  depends_on macos: :$macos" "$RENDERED" ||
+    fail "the cask does not depend on macOS ${floor%%.*}, :$macos: $(grep 'depends_on macos' "$RENDERED")"
+
 # Machines, keys and the audit trail stay.
 zap="$(sed -n '/zap trash:/,/\]/p' "$RENDERED")"
 [[ -n "$zap" ]] || fail "the cask has no zap"

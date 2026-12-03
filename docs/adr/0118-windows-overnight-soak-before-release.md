@@ -328,3 +328,5 @@ engine's guests.
   The entry now takes the code as 1115 or as its HRESULT 0x8007045B, which the log may write signed or unsigned
   (`%%-2147023781`, `%%2147943515`), and a finding's line adds a second property that starts with `%%`, so a code no
   entry knows shows in the report. Any other code stays a finding.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): a release needs a passing soak record of each
+  supported macOS major, a Mac on 26 and one on 27.

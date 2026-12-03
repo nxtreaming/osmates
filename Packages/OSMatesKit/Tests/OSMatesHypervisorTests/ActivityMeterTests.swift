@@ -28,7 +28,7 @@ import Testing
             process: Self.process(at: 15))
         let activity = try #require(ActivityMeter.activity(from: start, to: end, timebase: Self.timebase))
         #expect(activity.guestCPUs == 2)
-        #expect(abs(activity.guestBusy - 0.4) < 1e-9)
+        #expect(abs((activity.guestBusy ?? 0) - 0.4) < 1e-9)
         #expect(activity.elapsed == .milliseconds(5_000))
     }
 
@@ -73,13 +73,13 @@ import Testing
         }
         let end = Self.sample(records.map { $0.sample(at: 15 * Self.second) }, process: Self.process(at: 15))
         let activity = try #require(ActivityMeter.activity(from: start, to: end, timebase: Self.timebase))
-        #expect(abs(activity.guestBusy - 0.6) < 1e-9)
+        #expect(abs((activity.guestBusy ?? 0) - 0.6) < 1e-9)
 
         let overcounted = Self.sample(
             [.init(at: 15 * Self.second, idle: 9 * Self.second), .init(at: 15 * Self.second, idle: 0)],
             process: Self.process(at: 15))
         let clamped = try #require(ActivityMeter.activity(from: start, to: overcounted, timebase: Self.timebase))
-        #expect(abs(clamped.guestBusy - 0.5) < 1e-9)
+        #expect(abs((clamped.guestBusy ?? 0) - 0.5) < 1e-9)
     }
 
     @Test func reportsMacCPUAndWatts() throws {
@@ -100,5 +100,24 @@ import Testing
         var record = ActivityRecord()
         record.markUnavailable()
         #expect(record.sample(at: 0) == nil)
+    }
+
+    // ADR-0221: before macOS 27 no vCPU reads its time at WFI, and the meter still gives the Mac's CPU and power.
+    @Test func givesTheMacsSideWithoutTheGuestsTime() throws {
+        let start = Self.sample([nil, nil], process: Self.process(at: 0, cpu: 1_000_000_000, energy: 2_000_000_000))
+        let end = Self.sample([nil, nil], process: Self.process(at: 5, cpu: 3_500_000_000, energy: 7_000_000_000))
+        let activity = try #require(
+            ActivityMeter.activity(from: start, to: end, timebase: Self.timebase, readsGuestTime: false))
+        #expect(activity.guestBusy == nil && activity.guestCPUs == 2)
+        #expect(abs(activity.macCPU - 0.5) < 1e-9)
+        #expect(abs((activity.watts ?? 0) - 1.0) < 1e-9)
+        #expect(ActivityMeter.activity(from: start, to: end, timebase: Self.timebase) == nil)
+    }
+
+    @Test func readsTheTimeAtWFIOnlyWhereTheMacHasIt() {
+        #expect(VirtualCPU.waitTimeReader(on: .floor) == nil)
+        if #available(macOS 27.0, *) {
+            #expect(VirtualCPU.waitTimeReader(on: .everyFeature) != nil)
+        }
     }
 }

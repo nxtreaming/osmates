@@ -4,14 +4,28 @@ import Virtualization
 import os
 
 // A Linux machine's variable store made to match its Secure Boot setting at a cold start, through the framework's
-// calls with its default keys; OSMates holds no key (ADR-0167). A store that matches is not written.
+// calls with its default keys; OSMates holds no key (ADR-0167). A store that matches is not written. The calls are
+// macOS 27's (ADR-0221).
 enum SecureBootStore {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "virtualization")
 
     // On: the store is made when there is none, the default keys enrolled while db is empty, and Secure Boot turned
     // on with the default platform key; a failure fails the start. Off: Secure Boot is turned off with the keys and the
-    // guest's dbx updates kept; a failure is logged, and the firmware decides.
-    static func apply(_ on: Bool, at url: URL) throws {
+    // guest's dbx updates kept; a failure is logged, and the firmware decides. Without the calls, on fails the start
+    // before the store is touched, and off leaves the store as the firmware has it.
+    static func apply(_ on: Bool, at url: URL, macOS: HostMacOS) throws {
+        guard macOS.has(.linuxSecureBootOnVirtualization), #available(macOS 27.0, *) else {
+            if on { throw VirtualizationError.secureBootNeedsMacOS }
+            logger.notice(
+                "The variable store \(url.path, privacy: .public) keeps the firmware's Secure Boot setting: \(HostMacOS.needs(.linuxSecureBootOnVirtualization), privacy: .public) is needed to read it"
+            )
+            return
+        }
+        try applyOnMacOS27(on, at: url)
+    }
+
+    @available(macOS 27.0, *)
+    private static func applyOnMacOS27(_ on: Bool, at url: URL) throws {
         if on {
             do {
                 let store =

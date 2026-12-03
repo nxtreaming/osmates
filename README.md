@@ -32,7 +32,9 @@ A Linux server can run on the OSMates engine instead.
 
 ## Requirements
 
-You need macOS 27 or later on a Mac with Apple silicon.
+You need macOS 26.4 or later on a Mac with Apple silicon.
+USB devices in machines, 3D acceleration and Secure Boot for Linux on Apple Virtualization, and unattended setup of
+macOS machines need macOS 27.
 See [system requirements](https://osmates.com/docs/requirements) for memory and disk space.
 Windows needs your own license.
 

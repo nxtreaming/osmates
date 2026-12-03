@@ -189,3 +189,6 @@ date: 2026-10-24
 - Points 9 and 10 are amended by [ADR-0125](0125-macos-creation-applies-regional-settings.md): the set-up presses cmd+q and cmd+w first, on provisioning's
   layout, then runs its guest steps, the locale's, then the settle; a Resume whose agent answers at the start
   maps those two keys through the guest's layout, or presses neither and ends Terminal through the agent.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the set-up boot needs macOS 27 on the Mac as
+  well as in the guest; on an older Mac every macOS creation runs Setup Assistant and the agent is installed by hand,
+  and a macOS 27 guest needs macOS 26.6 or later on the Mac.

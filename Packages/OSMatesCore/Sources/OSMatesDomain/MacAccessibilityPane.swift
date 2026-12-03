@@ -19,6 +19,11 @@ public enum MacAccessibilityPane: String, Codable, Hashable, Sendable {
         self.init(operatingSystem: guest.operatingSystem)
     }
 
+    // This Mac's, for OSMates' own trust on the Mac (ADR-0221).
+    public init(host: HostMacOS) {
+        self = host.version.major >= 27 ? .deviceControlAndDataAccess : .accessibility
+    }
+
     public var path: String {
         "System Settings > Privacy & Security > \(rawValue)"
     }

@@ -6,7 +6,12 @@ import OSMatesDomain
 // Apple's on-device model, `SystemLanguageModel.default`, which works offline; never Private Cloud Compute, which
 // would send the person's words off the Mac (ADR-0201).
 public struct SystemLanguageModelDrafter: MachineDrafter {
-    public init() {}
+    private let macOS: HostMacOS
+
+    // `macOS` picks the session's call: macOS 27's with its context options, or the one before (ADR-0221).
+    public init(macOS: HostMacOS = HostMacOS(ProcessInfo.processInfo.operatingSystemVersion)) {
+        self.macOS = macOS
+    }
 
     public var availability: SetupAssistantAvailability {
         SetupAssistantAvailability(SystemLanguageModel.default.availability)
@@ -23,13 +28,24 @@ public struct SystemLanguageModelDrafter: MachineDrafter {
             tools: [ImagesTool(facts: facts), LimitsTool(facts: facts), EditionTool(facts: facts)],
             instructions: Self.instructions(for: .current))
         let words = String(words.prefix(MachineDraft.maximumWordsLength))
+        let options = GenerationOptions(samplingMode: .greedy)
         do {
-            let response = try await session.respond(
-                generating: DraftOutput.self, options: GenerationOptions(samplingMode: .greedy),
-                contextOptions: ContextOptions(includeSchemaInPrompt: true)
-            ) {
-                "The person's request:"
-                words
+            let response: LanguageModelSession.Response<DraftOutput>
+            if macOS.has(.languageModelContextOptions), #available(macOS 27.0, *) {
+                response = try await session.respond(
+                    generating: DraftOutput.self, options: options,
+                    contextOptions: ContextOptions(includeSchemaInPrompt: true)
+                ) {
+                    "The person's request:"
+                    words
+                }
+            } else {
+                response = try await session.respond(
+                    generating: DraftOutput.self, includeSchemaInPrompt: true, options: options
+                ) {
+                    "The person's request:"
+                    words
+                }
             }
             return response.content.draft
         } catch {
@@ -74,7 +90,29 @@ extension SetupAssistantAvailability {
 }
 
 extension SetupAssistantFailure {
+    // macOS 27's errors, or the session's of before, which 27 deprecates (ADR-0221).
     init(_ error: any Error) {
+        if #available(macOS 27.0, *), let failure = Self(macOS27: error) {
+            self = failure
+            return
+        }
+        switch error {
+        case let error as LanguageModelSession.GenerationError:
+            switch error {
+            case .exceededContextWindowSize: self = .tooLong
+            case .guardrailViolation, .refusal: self = .declined
+            case .unsupportedLanguageOrLocale: self = .unsupportedLanguage
+            // The model's assets went away, as when Apple Intelligence was turned off while it answered.
+            case .assetsUnavailable: self = .unavailable
+            default: self = .failed(error.localizedDescription)
+            }
+        default:
+            self = .failed(error.localizedDescription)
+        }
+    }
+
+    @available(macOS 27.0, *)
+    private init?(macOS27 error: any Error) {
         switch error {
         case let error as LanguageModelError:
             switch error {
@@ -87,7 +125,7 @@ extension SetupAssistantFailure {
         case is SystemLanguageModel.Error:
             self = .unavailable
         default:
-            self = .failed(error.localizedDescription)
+            return nil
         }
     }
 }

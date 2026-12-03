@@ -96,6 +96,8 @@ final class ActivityMeter: @unchecked Sendable {
     static let settling = DispatchTimeInterval.milliseconds(20)
 
     private let queue: DispatchQueue
+    // False where the vCPUs cannot read their time at WFI: the meter gives the Mac's side alone (ADR-0221).
+    private let readsGuestTime: Bool
     private var cpus: [VirtualCPU] = []
     private var timer: (any DispatchSourceTimer)?
     private var previous: Sample?
@@ -106,8 +108,9 @@ final class ActivityMeter: @unchecked Sendable {
         return timebase
     }()
 
-    init(queue: DispatchQueue) {
+    init(queue: DispatchQueue, readsGuestTime: Bool = true) {
         self.queue = queue
+        self.readsGuestTime = readsGuestTime
     }
 
     // Nil until the second sample.
@@ -137,6 +140,7 @@ final class ActivityMeter: @unchecked Sendable {
     // A vCPU in the guest reads its count when the kick takes it out; one waiting at WFI inside the framework is
     // kicked out of the wait too. Those waiting in the engine are left alone.
     private func requestSamples() {
+        guard readsGuestTime else { return read() }
         for cpu in cpus {
             cpu.requestSample()
         }
@@ -150,9 +154,11 @@ final class ActivityMeter: @unchecked Sendable {
     private func read() {
         guard timer != nil else { return }
         let now = mach_absolute_time()
-        let sample = Sample(cpus: cpus.map { $0.sample(at: now) }, process: .current(at: now))
+        let sample = Sample(
+            cpus: cpus.map { readsGuestTime ? $0.sample(at: now) : nil }, process: .current(at: now))
         if let previous {
-            let activity = Self.activity(from: previous, to: sample, timebase: timebase)
+            let activity = Self.activity(
+                from: previous, to: sample, timebase: timebase, readsGuestTime: readsGuestTime)
             latest.withLock { $0 = activity }
         }
         previous = sample
@@ -160,21 +166,28 @@ final class ActivityMeter: @unchecked Sendable {
 
     // Each vCPU's time between its two samples, less the part it was idle, over all of their time; nil when a vCPU
     // could not read its count. The process's CPU time and energy per second of the same moments; no watts when the
-    // energy stood still while the CPU time grew, as a counter that does not count would.
-    static func activity(from start: Sample, to end: Sample, timebase: mach_timebase_info_data_t) -> MachineActivity? {
+    // energy stood still while the CPU time grew, as a counter that does not count would. Without `readsGuestTime`,
+    // the process's alone.
+    static func activity(
+        from start: Sample, to end: Sample, timebase: mach_timebase_info_data_t, readsGuestTime: Bool = true
+    ) -> MachineActivity? {
         guard !start.cpus.isEmpty, start.cpus.count == end.cpus.count, end.process.at > start.process.at else {
             return nil
         }
-        var span: UInt64 = 0
-        var busy: UInt64 = 0
-        for (first, last) in zip(start.cpus, end.cpus) {
-            guard let first, let last else { return nil }
-            let cpuSpan = last.at > first.at ? last.at - first.at : 0
-            let idle = min(cpuSpan, last.idle > first.idle ? last.idle - first.idle : 0)
-            span += cpuSpan
-            busy += cpuSpan - idle
+        var guestBusy: Double?
+        if readsGuestTime {
+            var span: UInt64 = 0
+            var busy: UInt64 = 0
+            for (first, last) in zip(start.cpus, end.cpus) {
+                guard let first, let last else { return nil }
+                let cpuSpan = last.at > first.at ? last.at - first.at : 0
+                let idle = min(cpuSpan, last.idle > first.idle ? last.idle - first.idle : 0)
+                span += cpuSpan
+                busy += cpuSpan - idle
+            }
+            guard span > 0 else { return nil }
+            guestBusy = Double(busy) / Double(span)
         }
-        guard span > 0 else { return nil }
         let wall = Double(end.process.at - start.process.at) * Double(timebase.numer) / Double(timebase.denom)
         let cpuTime = end.process.cpuTime > start.process.cpuTime ? end.process.cpuTime - start.process.cpuTime : 0
         var watts: Double?
@@ -183,6 +196,6 @@ final class ActivityMeter: @unchecked Sendable {
         }
         return MachineActivity(
             elapsed: Milliseconds(.nanoseconds(Int64(wall))), guestCPUs: start.cpus.count,
-            guestBusy: Double(busy) / Double(span), macCPU: Double(cpuTime) / wall, watts: watts)
+            guestBusy: guestBusy, macCPU: Double(cpuTime) / wall, watts: watts)
     }
 }

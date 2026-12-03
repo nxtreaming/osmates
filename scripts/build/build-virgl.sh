@@ -10,7 +10,7 @@
 # Usage: scripts/build/build-virgl.sh <path of CVirgl.xcframework>
 set -eu
 
-DEPLOYMENT_TARGET=27.0
+DEPLOYMENT_TARGET=26.4
 # gclient comes from the depot_tools commit ANGLE's DEPS pins as third_party/depot_tools.
 DEPOT_TOOLS_REVISION=3de62e5b4fe72ecae5eff72356d0527eccb3b8c0
 ANGLE_DISK_GB=30

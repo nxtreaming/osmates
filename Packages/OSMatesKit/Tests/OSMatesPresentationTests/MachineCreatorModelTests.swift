@@ -30,10 +30,11 @@ import Testing
     }
 
     func makeModel(
-        taken: Set<String> = [], discChoice: @escaping @Sendable (URL) throws -> URL = { $0 }
+        taken: Set<String> = [], discChoice: @escaping @Sendable (URL) throws -> URL = { $0 },
+        host: HostCapacity = .fake
     ) async throws -> MachineCreatorModel {
         MachineCreatorModel(
-            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
+            service: service, jobs: jobs, templates: try await supervisor.templates(), host: host,
             takenNames: taken, defaultUser: "me", availableKeys: ["ssh-ed25519 AAAA me@mac"],
             timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)), discChoice: discChoice)
     }

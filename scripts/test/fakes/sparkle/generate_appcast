@@ -2,7 +2,9 @@
 
 # Sparkle's generate_appcast as appcast.sh runs it, without a key or an archive's Info.plist. It adds an item for each
 # OSMates-<version>.dmg of the folder that the feed lacks, dated by the file's modification time, and names the folder's
-# archives under --download-url-prefix. FAKE_SPARKLE_DROPS leaves that version out, as Sparkle's own pruning could.
+# archives under --download-url-prefix. Each item's minimum is the LSMinimumSystemVersion a build of this tree has, its
+# deployment target, or FAKE_SPARKLE_MINIMUM. FAKE_SPARKLE_DROPS leaves that version out, as Sparkle's own pruning
+# could.
 
 import os
 import re
@@ -45,6 +47,12 @@ while arguments:
 if not prefix or not folder:
     fail("needs --download-url-prefix and a folder")
 
+configuration = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../Configs/Shared.xcconfig")
+with open(configuration, encoding="utf-8") as settings:
+    floor = next(
+        line.split("=", 1)[1].strip() for line in settings if line.startswith("MACOSX_DEPLOYMENT_TARGET"))
+minimum = os.environ.get("FAKE_SPARKLE_MINIMUM") or floor
+
 feed = os.path.join(folder, "appcast.xml")
 if os.path.exists(feed):
     tree = ET.parse(feed)
@@ -75,7 +83,7 @@ for name in sorted(os.listdir(folder)):
     ET.SubElement(item, sparkle("shortVersionString")).text = version
     if channel:
         ET.SubElement(item, sparkle("channel")).text = channel
-    ET.SubElement(item, sparkle("minimumSystemVersion")).text = "27.0"
+    ET.SubElement(item, sparkle("minimumSystemVersion")).text = minimum
     notes = os.path.join(folder, "OSMates-%s.md" % version)
     if os.path.exists(notes):
         with open(notes, encoding="utf-8") as text:

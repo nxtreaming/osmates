@@ -162,6 +162,7 @@ import Testing
         #expect(Set(refusals.map(\.encodedCase)) == Set(USBRefusal.EncodedCase.allCases))
         let availabilities: [USBAvailability] = [
             .ready, .notRunning, .notNow(.paused), .refused(.noController), .unavailable("no entitlement"),
+            .needsMacOS(MacOSVersion(27)),
         ]
         #expect(Set(availabilities.map(\.encodedCase)) == Set(USBAvailability.EncodedCase.allCases))
         for refusal in refusals {

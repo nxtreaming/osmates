@@ -137,7 +137,8 @@ Provisioners and `vagrant ssh-config` use a key Vagrant keeps in `.vagrant`. At 
 
 ### macOS and Windows guests
 
-- macOS needs Remote Login. On macOS 27 or later, create the template with `osmates vm create --remote-login`. Provisioners that use `sudo` need it without a password.
+- macOS needs Remote Login. With macOS 27 or later in the guest and on the Mac, create the template with
+  `osmates vm create --remote-login`; otherwise turn it on in the guest. Provisioners that use `sudo` need it without a password.
 - Windows needs OpenSSH Server, as in [Add OpenSSH Server to Windows](https://osmates.com/docs/ssh#add-openssh-server-to-windows). Set `config.vm.communicator = "winssh"`. The key opens administrators' accounts only.
 
 ## Share folders

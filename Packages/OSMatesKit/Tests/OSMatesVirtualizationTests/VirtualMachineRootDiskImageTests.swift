@@ -7,7 +7,7 @@ import Virtualization
 @testable import OSMatesVirtualization
 
 // The disk format measurement's ASIF image takes the root disk's place, attached as every disk is; the seed and the
-// bundle's disk stay as they were (ADR-0124).
+// bundle's disk stay as they were (ADR-0124). DiskImageKit is macOS 27's (ADR-0221).
 @Suite struct VirtualMachineRootDiskImageTests {
     let folder: URL
     let root: URL
@@ -25,6 +25,10 @@ import Virtualization
             try handle.truncate(atOffset: 64 << 20)
             try handle.close()
         }
+    }
+
+    @available(macOS 27.0, *)
+    func makeASIF() throws {
         _ = try DiskImage(creating: .asif(url: asif, blockCount: (64 << 20) / 512, blockSize: .bytes512))
     }
 
@@ -41,8 +45,10 @@ import Virtualization
         ).storageDevices.map { try #require($0.attachment as? VZDiskImageStorageDeviceAttachment) }
     }
 
+    @available(macOS 27.0, *)
     @Test func anASIFImageTakesTheRootDisksPlace() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
+        try makeASIF()
         let disks = try attachments(rootDiskImage: asif)
 
         #expect(disks.map(\.url) == [asif, seed])
@@ -59,15 +65,29 @@ import Virtualization
         #expect(disks.first?.cachingMode == .cached && disks.first?.synchronizationMode == .full)
     }
 
+    @available(macOS 27.0, *)
     @Test func anImageThatCannotOpenNamesItself() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let missing = folder.appending(path: "missing.asif")
+        try makeASIF()
 
         #expect {
             _ = try attachments(rootDiskImage: missing)
         } throws: { error in
             guard case VirtualizationError.diskUnavailable(let path, _) = error else { return false }
             return path == missing.path
+        }
+    }
+
+    // Before macOS 27, DiskImageKit is missing and the start says so (ADR-0221).
+    @Test func aMacBeforeMacOS27RefusesTheMeasurement() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        if #available(macOS 27.0, *) { return }
+        #expect {
+            _ = try attachments(rootDiskImage: asif)
+        } throws: { error in
+            guard case VirtualizationError.diskUnavailable(_, let reason) = error else { return false }
+            return reason == "an ASIF root disk for a measurement needs macOS 27 or later"
         }
     }
 }

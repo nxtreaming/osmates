@@ -160,3 +160,7 @@ date: 2026-11-11
   helpers ship `arm64e` alone, the shared framework `arm64` and `arm64e`, and the release check wants each program's
   slices exactly; the context records which macOS versions run a third-party `arm64e` program, for a later minimum
   below 27.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the floor is macOS 26.4, so point 3's
+  "every macOS OSMates runs on" is 26.4 and later. The context's row for macOS 26 and Apple DTS (forum thread 706442)
+  say macOS 26 runs a third-party `arm64e` program, so the helpers keep `arm64e` alone; the release checklist runs them
+  on a Mac on 26.4. The string forms of point 1's entitlements are 26.4's.

@@ -1,4 +1,5 @@
 import Hypervisor
+import OSMatesDomain
 
 // The processor a guest saw, which a restore on another Mac or after a macOS update has to give it again (ADR-0064).
 struct ProcessorIdentity: Codable, Equatable, Sendable {
@@ -53,46 +54,62 @@ struct ProcessorIdentity: Codable, Equatable, Sendable {
         }
     }
 
-    static let featureRegisters: [FeatureRegister] = [
-        FeatureRegister(
-            name: "ID_AA64PFR0_EL1", register: HV_SYS_REG_ID_AA64PFR0_EL1,
-            signedFields: [16, 20]),
-        FeatureRegister(
-            name: "ID_AA64PFR1_EL1", register: HV_SYS_REG_ID_AA64PFR1_EL1),
-        FeatureRegister(
-            name: "ID_AA64PFR2_EL1", register: HV_SYS_REG_ID_AA64PFR2_EL1),
-        FeatureRegister(
-            name: "ID_AA64ZFR0_EL1", register: HV_SYS_REG_ID_AA64ZFR0_EL1),
-        // A feature in each bit but four fields of 4 bits (Linux's arch/arm64/tools/sysreg).
-        FeatureRegister(
-            name: "ID_AA64SMFR0_EL1", register: HV_SYS_REG_ID_AA64SMFR0_EL1, width: 1,
-            widths: [36: 4, 44: 4, 52: 4, 56: 4]),
-        FeatureRegister(
-            name: "ID_AA64DFR0_EL1", register: HV_SYS_REG_ID_AA64DFR0_EL1,
-            signedFields: [36, 48]),
-        // The breakpoint, watchpoint and context comparator counts and the system PMU's ID take 8 bits each.
-        FeatureRegister(
-            name: "ID_AA64DFR1_EL1", register: HV_SYS_REG_ID_AA64DFR1_EL1,
-            widths: [0: 8, 8: 8, 16: 8, 24: 8, 56: 8]),
-        FeatureRegister(
-            name: "ID_AA64ISAR0_EL1", register: HV_SYS_REG_ID_AA64ISAR0_EL1),
-        FeatureRegister(
-            name: "ID_AA64ISAR1_EL1", register: HV_SYS_REG_ID_AA64ISAR1_EL1),
-        FeatureRegister(
-            name: "ID_AA64ISAR2_EL1", register: HV_SYS_REG_ID_AA64ISAR2_EL1),
-        FeatureRegister(
-            name: "ID_AA64MMFR0_EL1", register: HV_SYS_REG_ID_AA64MMFR0_EL1,
-            signedFields: [24, 28]),
-        FeatureRegister(
-            name: "ID_AA64MMFR1_EL1", register: HV_SYS_REG_ID_AA64MMFR1_EL1),
-        FeatureRegister(
-            name: "ID_AA64MMFR2_EL1", register: HV_SYS_REG_ID_AA64MMFR2_EL1),
-        FeatureRegister(
-            name: "ID_AA64MMFR3_EL1", register: HV_SYS_REG_ID_AA64MMFR3_EL1),
-        FeatureRegister(
-            name: "ID_AA64MMFR4_EL1", register: HV_SYS_REG_ID_AA64MMFR4_EL1,
-            signedFields: [24]),
+    // The ID registers a vCPU reads and a restore writes back, in the order a saved state lists them; four of them only
+    // where this Mac's Hypervisor.framework has them, from macOS 27 on (ADR-0096, ADR-0221).
+    static func featureRegisters(on macOS: HostMacOS) -> [FeatureRegister] {
+        let newer = macOS.has(.processorRegisters27) ? macOS27Registers() : [:]
+        let registers: [FeatureRegister?] = [
+            FeatureRegister(
+                name: "ID_AA64PFR0_EL1", register: HV_SYS_REG_ID_AA64PFR0_EL1,
+                signedFields: [16, 20]),
+            FeatureRegister(
+                name: "ID_AA64PFR1_EL1", register: HV_SYS_REG_ID_AA64PFR1_EL1),
+            newer["ID_AA64PFR2_EL1"],
+            FeatureRegister(
+                name: "ID_AA64ZFR0_EL1", register: HV_SYS_REG_ID_AA64ZFR0_EL1),
+            // A feature in each bit but four fields of 4 bits (Linux's arch/arm64/tools/sysreg).
+            FeatureRegister(
+                name: "ID_AA64SMFR0_EL1", register: HV_SYS_REG_ID_AA64SMFR0_EL1, width: 1,
+                widths: [36: 4, 44: 4, 52: 4, 56: 4]),
+            FeatureRegister(
+                name: "ID_AA64DFR0_EL1", register: HV_SYS_REG_ID_AA64DFR0_EL1,
+                signedFields: [36, 48]),
+            // The breakpoint, watchpoint and context comparator counts and the system PMU's ID take 8 bits each.
+            FeatureRegister(
+                name: "ID_AA64DFR1_EL1", register: HV_SYS_REG_ID_AA64DFR1_EL1,
+                widths: [0: 8, 8: 8, 16: 8, 24: 8, 56: 8]),
+            FeatureRegister(
+                name: "ID_AA64ISAR0_EL1", register: HV_SYS_REG_ID_AA64ISAR0_EL1),
+            FeatureRegister(
+                name: "ID_AA64ISAR1_EL1", register: HV_SYS_REG_ID_AA64ISAR1_EL1),
+            newer["ID_AA64ISAR2_EL1"],
+            FeatureRegister(
+                name: "ID_AA64MMFR0_EL1", register: HV_SYS_REG_ID_AA64MMFR0_EL1,
+                signedFields: [24, 28]),
+            FeatureRegister(
+                name: "ID_AA64MMFR1_EL1", register: HV_SYS_REG_ID_AA64MMFR1_EL1),
+            FeatureRegister(
+                name: "ID_AA64MMFR2_EL1", register: HV_SYS_REG_ID_AA64MMFR2_EL1),
+            newer["ID_AA64MMFR3_EL1"],
+            newer["ID_AA64MMFR4_EL1"],
+        ]
+        return registers.compactMap(\.self)
+    }
+
+    static let macOS27RegisterNames: Set<String> = [
+        "ID_AA64PFR2_EL1", "ID_AA64ISAR2_EL1", "ID_AA64MMFR3_EL1", "ID_AA64MMFR4_EL1",
     ]
+
+    private static func macOS27Registers() -> [String: FeatureRegister] {
+        guard #available(macOS 27.0, *) else { return [:] }
+        return [
+            "ID_AA64PFR2_EL1": FeatureRegister(name: "ID_AA64PFR2_EL1", register: HV_SYS_REG_ID_AA64PFR2_EL1),
+            "ID_AA64ISAR2_EL1": FeatureRegister(name: "ID_AA64ISAR2_EL1", register: HV_SYS_REG_ID_AA64ISAR2_EL1),
+            "ID_AA64MMFR3_EL1": FeatureRegister(name: "ID_AA64MMFR3_EL1", register: HV_SYS_REG_ID_AA64MMFR3_EL1),
+            "ID_AA64MMFR4_EL1": FeatureRegister(
+                name: "ID_AA64MMFR4_EL1", register: HV_SYS_REG_ID_AA64MMFR4_EL1, signedFields: [24]),
+        ]
+    }
 
     // The engine sets it at creation to report a PMUv3, and does so again at a restore.
     static let setAtCreation = "ID_AA64DFR0_EL1"
@@ -112,8 +129,9 @@ struct ProcessorIdentity: Codable, Equatable, Sendable {
             zeroBlock: try value(HV_FEATURE_REG_DCZID_EL0), features: features)
     }
 
-    // Why a guest that saw this processor cannot run on `host`: another model, or a feature `host` lacks.
-    func problems(on host: ProcessorIdentity) -> [String] {
+    // Why a guest that saw this processor cannot run on `host`: another model, a feature `host` lacks, or an ID register
+    // this Mac's macOS does not write back.
+    func problems(on host: ProcessorIdentity, macOS: HostMacOS) -> [String] {
         var problems: [String] = []
         for (name, saved, here) in [
             ("MIDR_EL1", midr, host.midr), ("CTR_EL0", cacheType, host.cacheType),
@@ -121,7 +139,16 @@ struct ProcessorIdentity: Codable, Equatable, Sendable {
         ] where saved != here {
             problems.append("\(name) is \(Self.hex(saved)) in the saved state and \(Self.hex(here)) here")
         }
-        for register in Self.featureRegisters where register.name != Self.setAtCreation {
+        let registers = Self.featureRegisters(on: macOS)
+        let unwritten = features.filter { name, value in
+            value != 0 && Self.macOS27RegisterNames.contains(name) && !registers.contains { $0.name == name }
+        }
+        for name in unwritten.keys.sorted() {
+            problems.append(
+                "\(name) is \(Self.hex(features[name] ?? 0)) in the saved state, and only "
+                    + "\(HostMacOS.needs(.processorRegisters27)) restores it")
+        }
+        for register in registers where register.name != Self.setAtCreation {
             guard let saved = features[register.name] else { continue }
             let here = host.features[register.name] ?? 0
             for field in register.fields where field.level(in: saved) > field.level(in: here) {

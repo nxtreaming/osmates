@@ -137,3 +137,6 @@ date: 2026-11-10
   stays absent, as an unsigned one does; `--secure-boot` and On still give `true`, and the creator says Automatic leaves
   it off for that key. A worker logs a Linux start with no write to its disks and no agent answer within the agent's
   wait, with the machine's Secure Boot setting; its screenshot and console show where it stopped.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the store's Secure Boot calls are macOS 27's;
+  on an older Mac a new Linux machine gets no Secure Boot, a machine with it on is refused at its start with the reason,
+  and off leaves the store as the firmware has it.

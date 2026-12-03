@@ -81,6 +81,9 @@
         "hypervisor": {
           "$ref": "#/$defs/EngineLimits"
         },
+        "macOS": {
+          "$ref": "#/$defs/HostMacOS"
+        },
         "memorySize": {
           "minimum": 0,
           "type": "integer"
@@ -97,10 +100,22 @@
       },
       "required": [
         "hypervisor",
+        "macOS",
         "memorySize",
         "processorCount",
         "virtualization",
         "virtualizationIsSupported"
+      ],
+      "type": "object"
+    },
+    "HostMacOS": {
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "version"
       ],
       "type": "object"
     },
@@ -178,6 +193,9 @@
       "type": "object"
     },
     "MACAddress": {
+      "type": "string"
+    },
+    "MacOSVersion": {
       "type": "string"
     },
     "NetworkSpec": {

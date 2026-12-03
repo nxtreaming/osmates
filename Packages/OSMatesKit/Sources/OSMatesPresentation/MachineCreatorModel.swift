@@ -699,7 +699,7 @@ public final class MachineCreatorModel {
         request.volume = volume
         request.user = user.isEmpty ? nil : user
         request.authorizedKeys = template.takesAuthorizedKeys ? authorizedKeys : []
-        request.password = template.takesPassword && !password.isEmpty ? password : nil
+        request.password = takesPassword && !password.isEmpty ? password : nil
         request.enablesRemoteLogin = template.system == .macOS && enablesRemoteLogin
         request.installationFileName = installationFile?.name
         // Nothing is copied: the drive opens the ISO where it is, by the path the disc check gave (ADR-0204).
@@ -714,14 +714,14 @@ public final class MachineCreatorModel {
         }
         request.userData = template.takesUserData ? userData?.data : nil
         request.engine = template.takesEngineChoice ? engine : nil
-        request.acceleratedGraphics = takesAcceleratedGraphics ? acceleratedGraphics : nil
+        request.acceleratedGraphics = takesAcceleratedGraphics && offersAcceleratedGraphics ? acceleratedGraphics : nil
         request.egress = egress == .open ? nil : egress
         let folders = shares.compactMap { share in
             share.folder.map { SharedFolder(name: share.name, folder: $0, readOnly: share.readOnly) }
         }
         request.shares = folders.isEmpty ? nil : folders
-        request.secureBoot = request.template(from: template).takesSecureBoot ? secureBoot : nil
-        if template.system == .macOS {
+        request.secureBoot = request.template(from: template).takesSecureBoot && offersSecureBoot ? secureBoot : nil
+        if template.system == .macOS, setsUpMacOS {
             let locale = LocaleChoices(
                 languages: macLanguage.map { [$0] }, region: macRegion, keyboards: macKeyboard.map { [$0] },
                 timeZone: macTimeZone)
@@ -752,9 +752,54 @@ public final class MachineCreatorModel {
         return template.system == .linux && display != nil && template.engine.has(.acceleratedGraphics, for: .linux)
     }
 
+    // Apple Virtualization's 3D needs macOS 27 on this Mac (ADR-0221).
+    public var offersAcceleratedGraphics: Bool {
+        guard let template = engineTemplate else { return false }
+        return host.offers(.acceleratedGraphics, engine: template.engine, system: template.system)
+    }
+
     public var hasAcceleratedGraphics: Bool {
-        get { takesAcceleratedGraphics && (acceleratedGraphics ?? engineTemplate?.acceleratedGraphics ?? false) }
+        get {
+            takesAcceleratedGraphics && offersAcceleratedGraphics
+                && (acceleratedGraphics ?? engineTemplate?.acceleratedGraphics ?? false)
+        }
         set { acceleratedGraphics = newValue }
+    }
+
+    // Why the switch stays off on this Mac, with the engine that has it where the image takes either.
+    public var acceleratedGraphicsRefusal: String? {
+        guard takesAcceleratedGraphics, !offersAcceleratedGraphics else { return nil }
+        let refusal = HostMacOS.unavailable(.linuxGraphicsOnVirtualization)
+        return template?.takesEngineChoice == true ? refusal + " The OSMates engine has it." : refusal
+    }
+
+    // Apple Virtualization's Secure Boot needs macOS 27 on this Mac (ADR-0221).
+    public var offersSecureBoot: Bool {
+        guard let template = engineTemplate else { return false }
+        return host.offers(.secureBoot, engine: template.engine, system: template.system)
+    }
+
+    public var secureBootRefusal: String? {
+        offersSecureBoot ? nil : HostMacOS.unavailable(.linuxSecureBootOnVirtualization)
+    }
+
+    // macOS sets up its account and locale on a Mac with macOS 27 or later; before it, Setup Assistant asks
+    // (ADR-0221).
+    public var setsUpMacOS: Bool {
+        host.macOS.has(.macGuestProvisioning)
+    }
+
+    public var takesPassword: Bool {
+        guard let template else { return false }
+        return template.takesPassword && (template.system != .macOS || setsUpMacOS)
+    }
+
+    // Apple's newest image needs a later macOS on this Mac, which the creation would refuse before its download
+    // (ADR-0221).
+    public var latestRestoreImageNeedsMacOS: Explanation? {
+        guard let problem = latestRestoreImage?.problem(on: host.macOS) else { return nil }
+        let explained = problem.explanation(file: "", creation: "")
+        return Explanation(problem: explained.problem, suggestion: explained.suggestion, kind: explained.kind)
     }
 
     public func usesPreset(_ preset: EgressPreset) -> Bool {
@@ -1186,7 +1231,7 @@ public final class MachineCreatorModel {
         if choice?.takesFile == true, template.system == .macOS {
             found.removeAll { $0.reason == .passwordRequired }
         }
-        if template.takesPassword, password != passwordConfirmation {
+        if takesPassword, password != passwordConfirmation {
             found.append(MachineRequestProblem(.passwordConfirmation, .passwordsDiffer))
         }
         for share in shares where share.folder == nil {

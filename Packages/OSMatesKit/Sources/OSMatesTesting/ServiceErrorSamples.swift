@@ -406,6 +406,7 @@ public enum ServiceErrorSamples {
                 .usbNotNow(machine: machine, .notRunning), .usbNotNow(machine: machine, .notNow(.paused)),
                 .usbNotNow(machine: machine, .refused(.noController)),
                 .usbNotNow(machine: machine, .unavailable("Internal AccessoryAccess error.")),
+                .usbNotNow(machine: machine, .needsMacOS(MacOSVersion(27))),
             ]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
@@ -549,7 +550,8 @@ public enum ServiceErrorSamples {
             ]
         case .restoreImageRefused:
             [
-                .restoreImageRefused(creation: machine, file: "UniversalMac.ipsw", .needsHostUpdate)
+                .restoreImageRefused(creation: machine, file: "UniversalMac.ipsw", .needsHostUpdate),
+                .restoreImageRefused(creation: machine, file: "UniversalMac.ipsw", .needsMacOS(MacOSVersion(26, 6))),
             ]
         case .volumeFilled:
             [

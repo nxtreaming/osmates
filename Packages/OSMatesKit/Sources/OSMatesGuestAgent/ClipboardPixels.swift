@@ -14,9 +14,17 @@ enum ClipboardPixels {
     }
 
     // The Mac's own image, which may be in another color space, drawn in sRGB. An MCP client's bytes reach ImageIO's
-    // PNG reader alone.
-    static func bgra(fromPNG png: Data) throws -> (pixels: Data, width: Int, height: Int) {
-        let options = [kCGImageSourceAllowableTypes: [UTType.png.identifier as CFString]] as CFDictionary
+    // PNG reader alone: by ImageIO's allow list from macOS 27 on, by the signature before (ADR-0221).
+    static func bgra(
+        fromPNG png: Data, macOS: HostMacOS = HostMacOS(ProcessInfo.processInfo.operatingSystemVersion)
+    ) throws -> (pixels: Data, width: Int, height: Int) {
+        let options: CFDictionary?
+        if macOS.has(.imageTypeAllowList), #available(macOS 27.0, *) {
+            options = [kCGImageSourceAllowableTypes: [UTType.png.identifier as CFString]] as CFDictionary
+        } else {
+            guard PNGSignature.starts(png) else { throw ClipboardError.notAPNG }
+            options = nil
+        }
         guard let source = CGImageSourceCreateWithData(png as CFData, options),
             CGImageSourceGetType(source) as String? == UTType.png.identifier, CGImageSourceGetCount(source) >= 1,
             let image = CGImageSourceCreateImageAtIndex(source, 0, options)

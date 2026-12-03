@@ -37,6 +37,8 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case rosettaUnavailable(String)
     // The store did not take Secure Boot on (ADR-0167).
     case secureBootUnavailable(String, String)
+    // This Mac's macOS has no Secure Boot calls for the store (ADR-0221).
+    case secureBootNeedsMacOS
     case nestedVirtualizationUnsupported
 }
 
@@ -54,6 +56,8 @@ extension VirtualizationError: CustomStringConvertible {
         case .secureBootUnavailable(let path, let reason):
             "The firmware's variable store \(path) did not take Secure Boot: \(reason). With Secure Boot off in its "
                 + "settings, the machine starts without it."
+        case .secureBootNeedsMacOS:
+            "\(HostMacOS.unavailable(.linuxSecureBootOnVirtualization)) Turn it off in the machine's settings to start it."
         case .diskUnavailable(let path, let reason):
             "Cannot attach the disk image \(path): \(reason)"
         case .configurationRejected(let reason):

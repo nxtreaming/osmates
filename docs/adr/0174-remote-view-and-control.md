@@ -543,3 +543,6 @@ date: 2026-11-10
   3. **Sources.** `format` keeps the sources that send: 1 (X11), 3 (macOS) and 4 (console). Source 2 (Wayland) goes,
      and a guest that sends it breaks the protocol.
   - Changes: decisions 4, 5 and 7; the `osmates-capture` amendment's `screenRecordingToConfirm`.
+- Point 11 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 the viewing Mac
+  decodes through `AVSampleBufferVideoRenderer.enqueue`, its readiness and its notifications, on the same synchronizer;
+  `CMReadySampleBuffer` stays on macOS 27's path.

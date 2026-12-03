@@ -230,12 +230,15 @@ struct OverviewUsage: View {
         if activity != nil || memory != nil {
             Section(String(localized: "Usage", bundle: .module)) {
                 if let activity {
-                    ValueRow(Formats.percent(activity.guestBusy)) { Text("Guest CPU", bundle: .module) }
-                        .help(
-                            String(
-                                localized:
-                                    "Share of the machine’s CPU time it did not spend waiting, over the last 5 seconds.",
-                                bundle: .module))
+                    ValueRow(
+                        activity.guestBusy.map { Formats.percent($0) }
+                            ?? String(localized: "Needs macOS 27 or later", bundle: .module)
+                    ) { Text("Guest CPU", bundle: .module) }
+                    .help(
+                        String(
+                            localized:
+                                "Share of the machine’s CPU time it did not spend waiting, over the last 5 seconds.",
+                            bundle: .module))
                     ValueRow(Formats.percent(activity.macCPU)) { Text("Mac CPU", bundle: .module) }
                         .help(
                             String(

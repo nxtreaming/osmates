@@ -43,8 +43,9 @@ LIBRARY       := $(HOME)/Library/Application Support/OSMates/Machines
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 # Xcode builds every package for arm64e.x1 too, which no program of OSMates runs, and a setting on the command line is
-# the one that reaches the packages' targets: OSMatesCore.framework ships arm64 and arm64e alone (ADR-0220).
-XCODEBUILD_SETTINGS := EXCLUDED_ARCHS=arm64e.x1
+# the one that reaches the packages' targets: OSMatesCore.framework ships arm64 and arm64e alone (ADR-0220). It
+# replaces Configs/Shared.xcconfig's, so it keeps x86_64 out too (ADR-0221).
+XCODEBUILD_SETTINGS := EXCLUDED_ARCHS="x86_64 arm64e.x1"
 
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
 CLIENTS       ?= claude,codex,gemini,cursor,hermes

@@ -250,3 +250,5 @@ date: 2026-10-31
   `SUFeedURL`, `https://downloads.osmates.com/appcast.xml`, which is `<downloads>appcast.xml`. A beta still gets no
   cask, since one would hand out the disk image past osmates.com's gated beta page; if betas go public, Homebrew's
   convention is `osmates@beta` in the tap, with a livecheck for the `beta` channel.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the cask depends on `:tahoe`, macOS 26 or
+  later, and LaunchServices refuses the app below 26.4.

@@ -206,3 +206,7 @@ they are unavailable in Swift: "Swift is not supported for use with audio realti
   its ring has none or no room for ends with Missed Service, a failed one with USB Transaction Error and an IN one past
   its TD's room with Isoch Buffer Overrun, and the endpoint goes on. The consequence of three TDs a millisecond held
   for the audio device alone.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 the nodes come from
+  `initWithFormat:renderBlock:` and `initWithReceiverBlock:` with the same `CA_REALTIME_API` blocks, and AVAudioEngine
+  from `connect(_:to:format:)`, `audioUnit` and `auAudioUnit`; the target also fails on an unguarded API later than the
+  deployment target.

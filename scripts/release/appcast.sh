@@ -12,6 +12,7 @@ set -euo pipefail
 
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 RELEASE_DATE="${OSMATES_RELEASE_DATE:-}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ACCOUNT=osmates
 NAMESPACE='local-name()'
 
@@ -164,7 +165,9 @@ check() {
     field="$(xpath "string($item/*[$NAMESPACE='shortVersionString'])" "$feed")"
     [[ "$field" == "$version" ]] || die "$version's short version is $field"
     field="$(xpath "string($item/*[$NAMESPACE='minimumSystemVersion'])" "$feed")"
-    [[ "$field" == 27.0 ]] || die "$version's minimum system version is $field, not 27.0"
+    local floor
+    floor="$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *//p' "$ROOT/Configs/Shared.xcconfig" | head -1)"
+    [[ "$field" == "$floor" ]] || die "$version's minimum system version is $field, not $floor"
     field="$(xpath "string($item/*[$NAMESPACE='channel'])" "$feed")"
     [[ "$field" == "$channel" ]] || die "$version is on the channel '$field', not '$channel'"
     field="$(xpath "string($item/pubDate)" "$feed")"

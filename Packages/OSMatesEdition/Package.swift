@@ -9,7 +9,7 @@ let official = FileManager.default.fileExists(atPath: Context.packageDirectory +
 
 let package = Package(
     name: "OSMatesEdition",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS("26.4")],
     products: [
         .library(name: "OSMatesEdition", targets: ["OSMatesEdition"])
     ],

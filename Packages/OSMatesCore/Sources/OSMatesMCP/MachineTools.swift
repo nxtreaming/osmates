@@ -75,19 +75,23 @@ extension VirtualMachineToolbox {
             info, acceleratedGraphicsRefusal: try await Self.acceleratedGraphicsRefusal(of: info, service: service))
     }
 
-    // Why this Mac starts a Debug build's Windows clone with 3D on on the 2D GPU, which `vm info` and `vm_info` say; nil
-    // for any other machine (ADR-0193, amendment of 2026-11-15).
+    // Why this Mac starts a machine with 3D on on the 2D GPU, which `vm info` and `vm_info` say: its macOS lacks
+    // Apple Virtualization's (ADR-0221), or a Debug build's Windows clone's GPU skews its surfaces (ADR-0193, amendment
+    // of 2026-11-15); nil for any other machine.
     public static func acceleratedGraphicsRefusal(of info: MachineInfo, service: any VirtualMachineService)
         async throws -> AcceleratedGraphicsError?
     {
+        guard let machine = info.configuration, machine.acceleratedGraphics == true else { return nil }
         #if DEBUG
-            guard let machine = info.configuration, machine.acceleratedGraphics == true,
-                DeveloperAcceleratedGraphics.takes(machine)
-            else { return nil }
-            return try await service.resourceLimits(of: info.status.name).windowsAcceleratedGraphicsRefusal
-        #else
-            return nil
+            if DeveloperAcceleratedGraphics.takes(machine) {
+                return try await service.resourceLimits(of: info.status.name).windowsAcceleratedGraphicsRefusal
+            }
         #endif
+        guard
+            let feature = MachineCapability.acceleratedGraphics.macOSFeature(
+                engine: machine.engine, system: machine.operatingSystem)
+        else { return nil }
+        return try await service.resourceLimits(of: info.status.name).macOS.has(feature) ? nil : .needsMacOS
     }
 
     // An agent learns no name of the Mac's sound devices or cameras, from vm_info or the info resource (ADR-0099 point
@@ -573,6 +577,10 @@ extension VirtualMachineToolbox {
         acceleratedGraphics: Bool, of machine: MachineDetails?, refusal: AcceleratedGraphicsError? = nil
     ) -> String {
         guard acceleratedGraphics, let machine else { return describe(acceleratedGraphics: acceleratedGraphics) }
+        if refusal == .needsMacOS {
+            return "3D acceleration: on. \(HostMacOS.unavailable(.linuxGraphicsOnVirtualization).dropLast()), so the "
+                + "machine starts on the basic display."
+        }
         #if DEBUG
             if DeveloperAcceleratedGraphics.takes(machine) {
                 guard let refusal else { return DeveloperAcceleratedGraphics.description }
@@ -874,12 +882,18 @@ extension VirtualMachineToolbox {
             + "discard_memory) discards its memory."
     }
 
-    // ADR-0076: whole percents, where a CPU of the Mac is 100, and watts to a tenth.
+    // ADR-0076: whole percents, where a CPU of the Mac is 100, and watts to a tenth; the guest's share only where this
+    // Mac's macOS counts it (ADR-0221).
     public static func describe(_ activity: MachineActivity) -> String {
         func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
-        let cpus = activity.guestCPUs == 1 ? "CPU was" : "\(activity.guestCPUs) CPUs were"
         let power = activity.watts.map { String(format: " and %.1f W", $0) } ?? ""
-        return "In the last \(activity.elapsed.wholeSeconds) s the guest's \(cpus) \(percent(activity.guestBusy)) "
+        let seconds = activity.elapsed.wholeSeconds
+        guard let guestBusy = activity.guestBusy else {
+            return "In the last \(seconds) s the machine took \(percent(activity.macCPU)) CPU\(power) on the Mac. "
+                + "The guest's own CPU time needs \(HostMacOS.needs(.guestWaitTime))."
+        }
+        let cpus = activity.guestCPUs == 1 ? "CPU was" : "\(activity.guestCPUs) CPUs were"
+        return "In the last \(seconds) s the guest's \(cpus) \(percent(guestBusy)) "
             + "busy, and the machine took \(percent(activity.macCPU)) CPU\(power) on the Mac."
     }
 

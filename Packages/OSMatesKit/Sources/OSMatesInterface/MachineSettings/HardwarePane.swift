@@ -108,10 +108,17 @@ struct HardwarePane: View {
                     ) {
                         Text(MachineSettingsItem.secureBoot.title)
                     }
-                    .disabled(!model.isHardwareEditable || model.applying.contains(.secureBoot))
+                    .disabled(
+                        !model.isHardwareEditable || model.applying.contains(.secureBoot)
+                            || (model.secureBootRefusal != nil && !model.secureBoot)
+                    )
                     .accessibilityIdentifier("settings.secureBoot")
                     .settingsItem(.secureBoot)
                     SettingProblem(model.error(of: .secureBoot))
+                    if let refusal = model.secureBootRefusal {
+                        MacOSRefusal(refusal)
+                            .accessibilityIdentifier("settings.secureBootNote")
+                    }
                 } footer: {
                     Text(
                         "The firmware starts only a boot loader signed with Apple’s default keys, such as the shim of Debian, Ubuntu or Fedora, and most distributions then load only signed kernel modules. Turn it off to start an unsigned loader or kernel module.",
@@ -370,5 +377,25 @@ private struct ProcessorNameSection: View {
                 text = model.processorName ?? typed
             }
         }
+    }
+}
+
+// What this Mac's macOS lacks for a setting, in osmatesd's words, under its switch (ADR-0221).
+struct MacOSRefusal: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Label {
+            Text(verbatim: text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .symbolRenderingMode(.multicolor)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

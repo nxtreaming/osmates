@@ -1918,6 +1918,13 @@ extension HostCapacity {
     public static let fake = HostCapacity(
         processorCount: 10, memorySize: 32 << 30,
         virtualization: EngineLimits(cpuCounts: 1...10, memorySizes: (128 << 20)...(28 << 30)))
+
+    // The same Mac on OSMates' floor, macOS 26.4 (ADR-0221).
+    public static let fakeOnTheFloor: HostCapacity = {
+        var host = HostCapacity.fake
+        host.macOS = .floor
+        return host
+    }()
 }
 
 extension MachineLibrary {

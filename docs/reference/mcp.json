@@ -8799,7 +8799,7 @@
             "type": "string"
           },
           "password": {
-            "description": "The account's password. macos and windows: kept in the Keychain for vm_sign_in; required for windows, and for macos unless an IPSW older than macOS 27 is handed. linux: hashed, never kept; required for a desktop, optional for a server; SSH takes keys only.",
+            "description": "The account's password. macos and windows: kept in the Keychain for vm_sign_in; required for windows, and for macos unless an IPSW older than macOS 27 is handed or the Mac is older than macOS 27. linux: hashed, never kept; required for a desktop, optional for a server; SSH takes keys only.",
             "type": "string"
           },
           "product_key": {
@@ -17952,7 +17952,6 @@
             },
             "required": [
               "elapsed",
-              "guestBusy",
               "guestCPUs",
               "macCPU"
             ],
@@ -29213,6 +29212,9 @@
             ],
             "type": "object"
           },
+          "MacOSVersion": {
+            "type": "string"
+          },
           "USBAvailability": {
             "oneOf": [
               {
@@ -29281,6 +29283,25 @@
                 },
                 "required": [
                   "unavailable"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "needsMacOS": {
+                    "properties": {
+                      "minimum": {
+                        "$ref": "#/$defs/MacOSVersion"
+                      }
+                    },
+                    "required": [
+                      "minimum"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "needsMacOS"
                 ],
                 "type": "object"
               }

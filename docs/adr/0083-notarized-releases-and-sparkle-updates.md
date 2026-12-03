@@ -244,3 +244,5 @@ builds and publishes, with repository secrets while the repository is private.
   header, and Include beta versions is always shown, enabled while Sparkle runs, on by default in a beta build and off
   in a release (5); the feed and every file sit at the root of `osmates-downloads`, served at
   `https://downloads.osmates.com/`, with no `R2_FOLDER` (6, 7); both channels release to the same addresses (8).
+- Point 7 and the release checks are amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the appcast
+  item's `minimumSystemVersion` is the deployment target in `Configs/Shared.xcconfig`, 26.4, not 27.0.

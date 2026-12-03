@@ -76,4 +76,30 @@ struct SystemLanguageModelDrafterTests {
         }
         #expect(SetupAssistantFailure(Broken()) == .failed("It broke."))
     }
+
+    // Before macOS 27 the session throws its own errors, which 27 deprecates and a Mac on 27 can still be given
+    // (ADR-0221).
+    @Test func theSessionsErrorsOfBeforeMacOS27BecomeTheSameFailures() {
+        let context = LanguageModelSession.GenerationError.Context(debugDescription: "test")
+        #expect(
+            SetupAssistantFailure(LanguageModelSession.GenerationError.exceededContextWindowSize(context)) == .tooLong)
+        #expect(SetupAssistantFailure(LanguageModelSession.GenerationError.guardrailViolation(context)) == .declined)
+        #expect(
+            SetupAssistantFailure(
+                LanguageModelSession.GenerationError.refusal(
+                    LanguageModelSession.GenerationError.Refusal(transcriptEntries: []), context)) == .declined)
+        #expect(
+            SetupAssistantFailure(LanguageModelSession.GenerationError.unsupportedLanguageOrLocale(context))
+                == .unsupportedLanguage)
+        #expect(SetupAssistantFailure(LanguageModelSession.GenerationError.assetsUnavailable(context)) == .unavailable)
+        if case .failed = SetupAssistantFailure(LanguageModelSession.GenerationError.decodingFailure(context)) {
+        } else {
+            Issue.record("a decoding failure is a failure with its words")
+        }
+    }
+
+    @Test func picksTheCallOfTheMacsMacOS() {
+        _ = SystemLanguageModelDrafter(macOS: .floor)
+        _ = SystemLanguageModelDrafter(macOS: .everyFeature)
+    }
 }
