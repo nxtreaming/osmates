@@ -139,6 +139,7 @@ export const ERROR_CODES: ReadonlySet<string> = new Set([
     'notThisSessionsJob',
     'notThisSessionsProcess',
     'notTypeable',
+    'nothingToStartFrom',
     'otherBuild',
     'previousWorkerRunning',
     'remoteTokenRefused',

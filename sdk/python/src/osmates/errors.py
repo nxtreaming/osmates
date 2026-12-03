@@ -143,6 +143,7 @@ ERROR_CODES: frozenset[str] = frozenset(
         "notThisSessionsJob",
         "notThisSessionsProcess",
         "notTypeable",
+        "nothingToStartFrom",
         "otherBuild",
         "previousWorkerRunning",
         "remoteTokenRefused",
