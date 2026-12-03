@@ -2,6 +2,7 @@ import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
 import OSMatesInterface
+import OSMatesPlatform
 import OSMatesPresentation
 import SwiftUI
 import os
@@ -259,7 +260,8 @@ struct LibraryView: View {
         return LibraryUnavailable(explanation: explanation, waitingFile: requests.creationFile?.name)
     }
 
-    // Each osmates:// link or dropped file opens its window or sheet; anything else is dropped (ADR-0164).
+    // Each osmates:// link, a question's https link or a dropped file opens its window or sheet; anything else is
+    // dropped (ADR-0164, ADR-0077 point 8).
     private func open(_ url: URL) {
         if url.isFileURL, url.pathExtension == MachineBundle.pathExtension {
             openBundle(url)
@@ -269,9 +271,14 @@ struct LibraryView: View {
             requests.requestCreation(ChosenFiles.opened(url))
             return
         }
-        if ApprovalID(url: url) != nil || RemoteApprovalLink(url: url) != nil {
-            if questions.open(url) {
+        if let link = ApprovalID(url: url)?.url ?? RemoteApprovalLink(url: url)?.url {
+            if questions.open(link) {
                 openWindow(id: AgentQuestionWindow.id)
+            } else if let daemon = model.otherBuild,
+                !UpdateTransition.isSamePath(daemon.application, Bundle.main.bundleURL)
+            {
+                // Only the copy osmatesd runs from reads its questions (ADR-0093 point 3).
+                AppLinkOpener.open(link, in: URL(filePath: daemon.application))
             }
             return
         }
