@@ -5,7 +5,7 @@ import OSMatesDomain
 import Synchronization
 
 // MetricKit's reports of this Mac's macOS: MetricManager from macOS 27 on, MXMetricManager's payloads before it
-// (ADR-0126 point 5, ADR-0219).
+// (ADR-0126 point 5, ADR-0221).
 public enum MetricKitReports {
     public static func hangs(on macOS: HostMacOS) -> any HangReports {
         if macOS.has(.metricManager), #available(macOS 27.0, *) {

@@ -7,7 +7,7 @@ import os
 
 // The person's devices for the framework's passthrough, which the worker makes from AccessoryAccess's adapter: the
 // framework's object of a device given to OSMates, by its registry ID, while it stays given (ADR-0191). Both are macOS
-// 27's, so a machine holds the passthrough without knowing its types (ADR-0219).
+// 27's, so a machine holds the passthrough without knowing its types (ADR-0221).
 public struct FrameworkUSBDevices: Sendable {
     let make: @MainActor @Sendable (_ left: @escaping @MainActor (UInt64) -> Void) -> any FrameworkUSBPassthrough
 

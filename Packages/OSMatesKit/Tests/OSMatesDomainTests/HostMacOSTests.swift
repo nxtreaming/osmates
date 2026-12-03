@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// ADR-0219: OSMates runs from macOS 26.4; what macOS 27 adds is gated by the Mac's macOS, which osmatesd reads once and
+// ADR-0221: OSMates runs from macOS 26.4; what macOS 27 adds is gated by the Mac's macOS, which osmatesd reads once and
 // hands every client and worker, and which a test lowers to run the older paths on a newer Mac.
 @Suite struct HostMacOSTests {
     static let floor = HostMacOS(MacOSVersion(26, 4))
@@ -107,7 +107,7 @@ import Testing
     }
 }
 
-// ADR-0219: a macOS machine's unattended setup needs macOS 27 in the guest and on the Mac; macOS 27 guests need 26.6.
+// ADR-0221: a macOS machine's unattended setup needs macOS 27 in the guest and on the Mac; macOS 27 guests need 26.6.
 @Suite struct RestoreImageOnHostTests {
     static func image(_ version: String) -> RestoreImage {
         RestoreImage(
@@ -140,7 +140,7 @@ import Testing
     }
 }
 
-// ADR-0219: a Mac older than macOS 27 takes no device in any machine and keeps what each remembers.
+// ADR-0221: a Mac older than macOS 27 takes no device in any machine and keeps what each remembers.
 @Suite struct USBOnHostTests {
     @Test func aMacBeforeMacOS27TakesNoDevice() throws {
         #expect(USBAvailability.on(HostMacOSTests.macOS27) == nil)
@@ -160,7 +160,7 @@ import Testing
     }
 }
 
-// ADR-0219: on a Mac older than macOS 27, Apple Virtualization's Linux 3D and Secure Boot can go off and not on, and a
+// ADR-0221: on a Mac older than macOS 27, Apple Virtualization's Linux 3D and Secure Boot can go off and not on, and a
 // request that asks for them is refused with the reason.
 @Suite struct MacOS27SettingsTests {
     static func limits(_ macOS: HostMacOS) -> ResourceLimits {

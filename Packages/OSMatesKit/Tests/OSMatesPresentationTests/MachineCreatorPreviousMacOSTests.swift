@@ -5,7 +5,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// ADR-0219: on a Mac older than macOS 27, New Machine keeps Apple Virtualization's Linux 3D and Secure Boot off with the
+// ADR-0221: on a Mac older than macOS 27, New Machine keeps Apple Virtualization's Linux 3D and Secure Boot off with the
 // reason, sends neither, and asks no account of a macOS machine, which Setup Assistant sets up.
 extension MachineCreatorModelTests {
     @Test func aDesktopOnTheFloorStarts3DOffWithTheReason() async throws {

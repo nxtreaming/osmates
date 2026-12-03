@@ -4,7 +4,7 @@ import CoreAudio
 import OSMatesDomain
 
 // AVAudioEngine's calls of macOS 27, or before it the ones 27 deprecates and keeps, which a Mac on 27 also runs
-// (ADR-0219).
+// (ADR-0221).
 struct AudioEngineCalls: Sendable {
     let macOS: HostMacOS
 

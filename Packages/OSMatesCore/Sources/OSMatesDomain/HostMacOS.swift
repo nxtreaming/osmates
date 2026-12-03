@@ -2,7 +2,7 @@ import Foundation
 
 // What macOS 27 adds over OSMates' floor, macOS 26.4, each with the version it needs. A gate reads
 // `HostMacOS.has(_:)` together with `#available`, so that a test on a newer Mac can take the older branch; once the
-// floor reaches a feature's version, deleting its case lists every gate to remove (ADR-0219).
+// floor reaches a feature's version, deleting its case lists every gate to remove (ADR-0221).
 public enum MacOSFeature: String, Codable, CaseIterable, Hashable, Sendable {
     // AccessoryAccess and VZUSBPassthroughDevice, on both engines (ADR-0191, ADR-0192).
     case usbPassthrough
@@ -56,7 +56,7 @@ public enum MacOSFeature: String, Codable, CaseIterable, Hashable, Sendable {
 }
 
 // The macOS this Mac runs, as osmatesd reads it once and hands the app, the command line, MCP and each worker, so that
-// none of them decides on its own (ADR-0219).
+// none of them decides on its own (ADR-0221).
 public struct HostMacOS: Codable, Hashable, Sendable, CustomStringConvertible {
     public var version: MacOSVersion
 

@@ -4,7 +4,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// The renderer's own queue, before macOS 27 gave the synchronizer a receiver (ADR-0219): a hand-over waits while the
+// The renderer's own queue, before macOS 27 gave the synchronizer a receiver (ADR-0221): a hand-over waits while the
 // renderer is not ready for more, a decode failure since the one before comes back with the next, and the renderer's
 // notifications are the decoder's trouble.
 actor EnqueuedFrames: ShownFrames {
