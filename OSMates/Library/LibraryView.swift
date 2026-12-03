@@ -160,10 +160,9 @@ struct LibraryView: View {
         .focusedSceneValue(
             \.library,
             LibraryFocus(
-                model: model, navigation: navigation, handlers: handlers, isSidebarShown: columns != .detailOnly,
-                toggleSidebar: { columns = columns == .detailOnly ? .all : .detailOnly }, newMachine: newMachine,
-                open: chooseFile)
+                model: model, navigation: navigation, handlers: handlers, newMachine: newMachine, open: chooseFile)
         )
+        .focusedSceneValue(\.sidebarVisibility, $columns)
         .onOpenURL { open($0) }
         // A deleted machine's Settings window forgets its last pane (ADR-0079).
         .onChange(of: model.items.map(\.id)) { _, ids in
