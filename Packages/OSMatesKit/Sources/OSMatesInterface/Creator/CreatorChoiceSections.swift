@@ -45,9 +45,13 @@ struct GraphicsSection: View {
             }
             .disabled(!creator.offersAcceleratedGraphics)
             .accessibilityIdentifier("creator.acceleratedGraphics")
-            if let refusal = creator.acceleratedGraphicsRefusal {
-                ProblemLabel(refusal, severity: .warning)
-                    .accessibilityIdentifier("creator.acceleratedGraphicsNote")
+            if creator.acceleratedGraphicsNeedsMacOS {
+                ProblemLabel(
+                    CreatorWords.acceleratedGraphicsNeedsMacOS(
+                        otherEngineHasIt: creator.template?.takesEngineChoice == true),
+                    severity: .warning
+                )
+                .accessibilityIdentifier("creator.acceleratedGraphicsNote")
             }
         } footer: {
             Text(

@@ -110,13 +110,13 @@ struct HardwarePane: View {
                     }
                     .disabled(
                         !model.isHardwareEditable || model.applying.contains(.secureBoot)
-                            || (model.secureBootRefusal != nil && !model.secureBoot)
+                            || model.secureBootNeedsMacOS == .off
                     )
                     .accessibilityIdentifier("settings.secureBoot")
                     .settingsItem(.secureBoot)
                     SettingProblem(model.error(of: .secureBoot))
-                    if let refusal = model.secureBootRefusal {
-                        MacOSRefusal(refusal)
+                    if let note = model.secureBootNeedsMacOS {
+                        MacOSRefusal(MachineSettingsWords.secureBoot(note))
                             .accessibilityIdentifier("settings.secureBootNote")
                     }
                 } footer: {
@@ -380,7 +380,7 @@ private struct ProcessorNameSection: View {
     }
 }
 
-// What this Mac's macOS lacks for a setting, in osmatesd's words, under its switch (ADR-0221).
+// What this Mac's macOS lacks for a setting, under its switch, as nested virtualization's note (ADR-0221).
 struct MacOSRefusal: View {
     let text: String
 

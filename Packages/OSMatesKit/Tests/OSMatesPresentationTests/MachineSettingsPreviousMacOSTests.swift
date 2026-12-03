@@ -36,12 +36,7 @@ import Testing
     @Test func offSwitchesSayWhyAndRefuseToGoOn() async throws {
         let model = try await model(on: .fakeOnTheFloor, secureBoot: false)
         #expect(model.hasAcceleratedGraphics && model.hasSecureBoot)
-        #expect(
-            model.acceleratedGraphicsRefusal
-                == "This Mac doesn't offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later.")
-        #expect(
-            model.secureBootRefusal
-                == "This Mac doesn't offer Secure Boot on Apple Virtualization, which needs macOS 27 or later.")
+        #expect(model.acceleratedGraphicsNeedsMacOS == .off && model.secureBootNeedsMacOS == .off)
 
         await model.setAcceleratedGraphics(true)
         #expect(
@@ -57,18 +52,18 @@ import Testing
     // A machine made on a Mac on macOS 27 keeps them on until turned off.
     @Test func onSwitchesStaySoThatTheyCanGoOff() async throws {
         let model = try await model(on: .fakeOnTheFloor, graphics: true, secureBoot: true)
-        #expect(model.acceleratedGraphicsRefusal?.hasSuffix(", so the machine starts on the basic display.") == true)
-        #expect(model.secureBootRefusal?.hasSuffix(" Turn it off to start the machine.") == true)
+        #expect(model.acceleratedGraphicsNeedsMacOS == .on && model.secureBootNeedsMacOS == .on)
 
         await model.setAcceleratedGraphics(false)
         await model.setSecureBoot(false)
         #expect(!model.acceleratedGraphics && !model.secureBoot)
         #expect(model.error(of: .acceleratedGraphics) == nil && model.error(of: .secureBoot) == nil)
+        #expect(model.acceleratedGraphicsNeedsMacOS == .off && model.secureBootNeedsMacOS == .off)
     }
 
     @Test func aMacOnMacOS27SaysNothing() async throws {
         let model = try await model(on: .fake)
-        #expect(model.acceleratedGraphicsRefusal == nil && model.secureBootRefusal == nil)
+        #expect(model.acceleratedGraphicsNeedsMacOS == nil && model.secureBootNeedsMacOS == nil)
         await model.setAcceleratedGraphics(true)
         #expect(model.acceleratedGraphics && model.error(of: .acceleratedGraphics) == nil)
     }

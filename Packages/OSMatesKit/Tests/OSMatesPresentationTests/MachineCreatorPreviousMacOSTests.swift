@@ -13,10 +13,7 @@ extension MachineCreatorModelTests {
         try choose("debian-13-desktop", in: model)
 
         #expect(model.takesAcceleratedGraphics && !model.offersAcceleratedGraphics)
-        #expect(!model.hasAcceleratedGraphics)
-        #expect(
-            model.acceleratedGraphicsRefusal
-                == "This Mac doesn't offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later.")
+        #expect(!model.hasAcceleratedGraphics && model.acceleratedGraphicsNeedsMacOS)
         model.hasAcceleratedGraphics = true
         #expect(model.request?.acceleratedGraphics == nil)
     }
@@ -25,18 +22,15 @@ extension MachineCreatorModelTests {
         let model = try await makeModel(host: .fakeOnTheFloor)
         try choose("debian-13", in: model)
         model.display = DisplaySpec(width: 1280, height: 800)
-        #expect(model.acceleratedGraphicsRefusal?.hasSuffix("The OSMates engine has it.") == true)
+        #expect(model.acceleratedGraphicsNeedsMacOS && model.template?.takesEngineChoice == true)
         model.engine = .hypervisor
-        #expect(model.offersAcceleratedGraphics && model.acceleratedGraphicsRefusal == nil)
+        #expect(model.offersAcceleratedGraphics && !model.acceleratedGraphicsNeedsMacOS)
     }
 
     @Test func secureBootOnTheFloorIsOffWithTheReason() async throws {
         let model = try await makeModel(host: .fakeOnTheFloor)
         try choose("debian-13", in: model)
-        #expect(!model.offersSecureBoot)
-        #expect(
-            model.secureBootRefusal
-                == "This Mac doesn't offer Secure Boot on Apple Virtualization, which needs macOS 27 or later.")
+        #expect(!model.offersSecureBoot && model.secureBootNeedsMacOS)
         model.secureBoot = true
         #expect(model.request?.secureBoot == nil)
     }
@@ -55,7 +49,10 @@ extension MachineCreatorModelTests {
         let model = try await makeModel()
         try choose("debian-13-desktop", in: model)
         #expect(model.offersAcceleratedGraphics && model.hasAcceleratedGraphics)
-        #expect(model.acceleratedGraphicsRefusal == nil && model.secureBootRefusal == nil)
+        #expect(!model.acceleratedGraphicsNeedsMacOS && !model.secureBootNeedsMacOS)
+        try choose("debian-13", in: model)
+        model.engine = .hypervisor
+        #expect(!model.secureBootNeedsMacOS, "the OSMates engine has no Secure Boot on any macOS")
         try choose("macos", in: model)
         #expect(model.setsUpMacOS && model.takesPassword)
     }

@@ -164,6 +164,15 @@ public enum CreatorWords {
         }
     }
 
+    // An image that takes either engine has 3D on the OSMates engine (ADR-0221).
+    static func acceleratedGraphicsNeedsMacOS(otherEngineHasIt: Bool) -> String {
+        guard otherEngineHasIt else { return needsMacOS(.linuxGraphicsOnVirtualization) }
+        return String(
+            localized:
+                "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later. The OSMates engine has it.",
+            bundle: .module)
+    }
+
     static func problem(_ problem: MachineRequestProblem) -> String {
         switch problem.reason {
         case .nameNotALabel:

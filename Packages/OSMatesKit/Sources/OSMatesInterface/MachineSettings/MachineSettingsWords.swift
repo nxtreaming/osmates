@@ -41,6 +41,36 @@ enum MachineSettingsWords {
         }
     }
 
+    // As nested virtualization's note, with the macOS the setting needs (ADR-0221).
+    static func secureBoot(_ note: MachineSettingsModel.MacOSNote) -> String {
+        switch note {
+        case .off:
+            String(
+                localized: "This Mac doesn’t offer Secure Boot on Apple Virtualization, which needs macOS 27 or later.",
+                bundle: .module)
+        case .on:
+            String(
+                localized:
+                    "This Mac doesn’t offer Secure Boot on Apple Virtualization, which needs macOS 27 or later. Turn it off to start the machine.",
+                bundle: .module)
+        }
+    }
+
+    static func acceleratedGraphics(_ note: MachineSettingsModel.MacOSNote) -> String {
+        switch note {
+        case .off:
+            String(
+                localized:
+                    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later.",
+                bundle: .module)
+        case .on:
+            String(
+                localized:
+                    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later, so the machine starts on the 2D display.",
+                bundle: .module)
+        }
+    }
+
     static func rosetta(_ note: MachineSettingsModel.RosettaNote) -> String {
         switch note {
         case .notInstalled:

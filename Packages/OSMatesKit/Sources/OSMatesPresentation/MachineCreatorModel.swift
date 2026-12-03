@@ -766,11 +766,9 @@ public final class MachineCreatorModel {
         set { acceleratedGraphics = newValue }
     }
 
-    // Why the switch stays off on this Mac, with the engine that has it where the image takes either.
-    public var acceleratedGraphicsRefusal: String? {
-        guard takesAcceleratedGraphics, !offersAcceleratedGraphics else { return nil }
-        let refusal = HostMacOS.unavailable(.linuxGraphicsOnVirtualization)
-        return template?.takesEngineChoice == true ? refusal + " The OSMates engine has it." : refusal
+    // The switch stays off on this Mac, and the line under it says why.
+    public var acceleratedGraphicsNeedsMacOS: Bool {
+        takesAcceleratedGraphics && !offersAcceleratedGraphics
     }
 
     // Apple Virtualization's Secure Boot needs macOS 27 on this Mac (ADR-0221).
@@ -779,8 +777,8 @@ public final class MachineCreatorModel {
         return host.offers(.secureBoot, engine: template.engine, system: template.system)
     }
 
-    public var secureBootRefusal: String? {
-        offersSecureBoot ? nil : HostMacOS.unavailable(.linuxSecureBootOnVirtualization)
+    public var secureBootNeedsMacOS: Bool {
+        engineTemplate?.takesSecureBoot == true && !offersSecureBoot
     }
 
     // macOS sets up its account and locale on a Mac with macOS 27 or later; before it, Setup Assistant asks

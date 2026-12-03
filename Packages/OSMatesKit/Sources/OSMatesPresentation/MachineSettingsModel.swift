@@ -919,19 +919,24 @@ public final class MachineSettingsModel {
         await enqueue(.setting(.secureBoot(on)), field: .secureBoot)
     }
 
-    // Apple Virtualization's needs macOS 27 on this Mac: off, the switch can't go on; on, as on a machine made on a
-    // Mac on 27, it stays so that it can go off (ADR-0221).
-    public var secureBootRefusal: String? {
-        guard hasSecureBoot, lacks(.secureBoot) else { return nil }
-        let refusal = HostMacOS.unavailable(.linuxSecureBootOnVirtualization)
-        return secureBoot ? refusal + " Turn it off to start the machine." : refusal
+    // Apple Virtualization's needs macOS 27 on this Mac (ADR-0221).
+    public var secureBootNeedsMacOS: MacOSNote? {
+        hasSecureBoot ? note(.secureBoot, on: secureBoot) : nil
     }
 
-    private func lacks(_ capability: MachineCapability) -> Bool {
+    // Off, a setting this Mac's macOS lacks can't go on; on, as on a machine made on a Mac on macOS 27, it stays so that
+    // it can go off (ADR-0221).
+    public enum MacOSNote: Hashable, Sendable {
+        case off
+        case on
+    }
+
+    private func note(_ capability: MachineCapability, on: Bool) -> MacOSNote? {
         guard let configuration, let macOS = limits?.macOS,
-            let feature = capability.macOSFeature(engine: configuration.engine, system: configuration.operatingSystem)
-        else { return false }
-        return !macOS.has(feature)
+            let feature = capability.macOSFeature(engine: configuration.engine, system: configuration.operatingSystem),
+            !macOS.has(feature)
+        else { return nil }
+        return on ? .on : .off
     }
 
     // MARK: - Security key (ADR-0199)
@@ -984,12 +989,9 @@ public final class MachineSettingsModel {
         await enqueue(.setting(.acceleratedGraphics(on)), field: .acceleratedGraphics)
     }
 
-    // As Secure Boot's: a machine with it on starts on the basic display here (ADR-0221).
-    public var acceleratedGraphicsRefusal: String? {
-        guard hasAcceleratedGraphics, lacks(.acceleratedGraphics) else { return nil }
-        let refusal = HostMacOS.unavailable(.linuxGraphicsOnVirtualization)
-        guard acceleratedGraphics else { return refusal }
-        return String(refusal.dropLast()) + ", so the machine starts on the basic display."
+    // As Secure Boot's; a machine with it on starts on the 2D display here (ADR-0221).
+    public var acceleratedGraphicsNeedsMacOS: MacOSNote? {
+        hasAcceleratedGraphics ? note(.acceleratedGraphics, on: acceleratedGraphics) : nil
     }
 
     // MARK: - Displays (ADR-0188)
