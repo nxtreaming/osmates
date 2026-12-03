@@ -35,6 +35,17 @@ import Testing
         #expect(info["structuredContent"]?["engine"]?["lacks"]?.arrayValue?.count == 2)
     }
 
+    // On macOS 26.4 Apple Virtualization has no Secure Boot either, so the engine lacks Rosetta alone (ADR-0223).
+    @Test func vmInfoSaysWhatTheEngineLacksOnThisMac() async throws {
+        let floor = Harness(store: store, host: .fakeOnTheFloor)
+        let result = try await floor.callTool(
+            "vm_create", ["name": "dev", "image": "ubuntu-26.04", "engine": "hypervisor", "wait_seconds": 10])
+        #expect(result["isError"] != true, "\(text(result))")
+        let info = try await floor.callTool("vm_info", ["vm": "dev"])
+        #expect(text(info).contains("; without Rosetta."), "\(text(info))")
+        #expect(info["structuredContent"]?["engine"]?["lacks"]?.arrayValue?.count == 1)
+    }
+
     @Test func refusesAnEngineTheImageDoesNotRunOn() async throws {
         let refused = try await harness.callTool(
             "vm_create",

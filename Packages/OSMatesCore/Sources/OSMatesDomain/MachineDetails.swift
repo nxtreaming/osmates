@@ -193,9 +193,14 @@ extension ConfiguredMachine {
 
     // Settings have lines of their own in `vm info`, so they stay out, and so do the memory snapshots 3D rules out.
     public var engineFacts: EngineFacts {
+        engineFacts(on: .everyFeature)
+    }
+
+    // On this Mac, whose macOS may lack what one engine needs (ADR-0221, ADR-0223).
+    public func engineFacts(on macOS: HostMacOS) -> EngineFacts {
         EngineFacts(
             engine: engine, system: operatingSystem, settingsOn: [], adding: takesSound ? [.sound] : [],
-            removing: hasAcceleratedGraphics ? [.memorySnapshots] : [])
+            removing: hasAcceleratedGraphics ? [.memorySnapshots] : [], macOS: macOS)
     }
 
     public var chosenEngineFacts: EngineFacts? {
@@ -205,10 +210,7 @@ extension ConfiguredMachine {
     // What the engine changes on this Mac, whose macOS may lack a feature of one (ADR-0221, ADR-0223).
     public func chosenEngineFacts(on macOS: HostMacOS) -> EngineFacts? {
         guard VirtualMachineEngineKind.choices(for: operatingSystem).count > 1 else { return nil }
-        return EngineFacts(
-            engine: engine, system: operatingSystem, settingsOn: [], adding: takesSound ? [.sound] : [],
-            removing: hasAcceleratedGraphics ? [.memorySnapshots] : [], macOS: macOS
-        ).distinguishing(for: operatingSystem, macOS: macOS)
+        return engineFacts(on: macOS).distinguishing(for: operatingSystem, macOS: macOS)
     }
 
     // Machine Settings offers the count only where the guest draws every display; `vm set` takes it wherever the spec

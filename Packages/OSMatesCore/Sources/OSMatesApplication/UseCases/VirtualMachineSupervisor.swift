@@ -1484,7 +1484,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if let configuration { await status(of: configuration) } else { record?.status }
         guard let status = listed else { throw ServiceError.noSuchMachine(name) }
         var info = MachineInfo(status: status, configuration: configuration)
-        if configuration == nil, let spec = record?.spec {
+        if let configuration {
+            info.engine = configuration.engineFacts(on: library.host.macOS)
+        } else if let spec = record?.spec {
             info.engine = spec.engineFacts
         }
         expireLeases()
