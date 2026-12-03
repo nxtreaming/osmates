@@ -157,7 +157,7 @@ extension IntegrationTests {
             try checkTheAccountAndLocale(name, in: environment)
         }
 
-        // The creation's password, as its SHA-512-crypt hash, makes the account an administrator, and SSH takes it
+        // The creation's password, as its SHA-512-crypt hash, makes the account an administrator, and SSH refuses it
         // (ADR-0215).
         func checkThePassword(_ name: String, group: String, in environment: IntegrationEnvironment) throws {
             let hash = "getent shadow \(Self.account) | cut -d: -f2 | cut -d'$' -f1-3"
@@ -165,9 +165,7 @@ extension IntegrationTests {
             #expect(try guest(name, "passwd -S \(Self.account) | cut -d' ' -f2", in: environment) == "P")
             #expect(
                 try guest(name, "id -nG \(Self.account)", in: environment).split(separator: " ").contains("\(group)"))
-            let ssh = "sshd -T 2> /dev/null | grep '^passwordauthentication '"
-            #expect(
-                try guest(name, ssh, in: environment) == "passwordauthentication yes")
+            try environment.checkSSHRefusesPasswords(name)
         }
 
         // What both installers take from the creation: the host name, the Mac's ID and sudo, an ext4 root, the

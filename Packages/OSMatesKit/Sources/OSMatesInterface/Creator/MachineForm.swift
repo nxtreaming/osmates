@@ -714,10 +714,10 @@ private struct AccountSection: View {
         }
     }
 
-    // SSH takes the keys on every library Linux machine, and a password the account has (ADR-0056, ADR-0215).
+    // SSH takes keys alone on every library Linux machine (ADR-0056, ADR-0215).
     private var linuxAccountNote: Text {
         Text(
-            "SSH takes these keys, and the password when the account has one. OSMates gives the machine a key of its own too, for Open in Terminal and the command line.",
+            "SSH takes keys, never the password: these, and a key OSMates gives the machine for Open in Terminal and the command line.",
             bundle: .module)
     }
 
@@ -739,7 +739,9 @@ private struct AccountSection: View {
                 bundle: .module)
         case let template? where template.system == .linux:
             String(
-                localized: "Leave it empty to sign in with SSH keys only. OSMates doesn’t keep it.", bundle: .module)
+                localized:
+                    "The password signs in at the console and answers admin prompts, and OSMates doesn’t keep it.",
+                bundle: .module)
         default:
             String(
                 localized:

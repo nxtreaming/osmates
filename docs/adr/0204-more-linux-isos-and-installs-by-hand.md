@@ -231,4 +231,4 @@ date: 2026-11-13
 - Points 2 and 4 are amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: Fedora Workstation's
   account takes the password its creation needs, through the kickstart, and is in `wheel`; GNOME locks when the person
   locks it, never when idle. openSUSE's profile gives the account the hash of an optional password, or `!` without
-  one. With a password, the set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf`, so SSH takes it.
+  one. With a password, the set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf`, which keeps SSH to keys.

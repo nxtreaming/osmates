@@ -131,8 +131,8 @@ extension VirtualMachineCommand {
                 "Read the account's password from standard input: Windows, macOS 27 and Linux desktops need one.",
                 discussion: """
                     OSMates keeps a macOS or Windows password in your Keychain, to sign in. A Linux password is \
-                    hashed on this Mac for the guest and never kept; without one, a Linux server's account signs in \
-                    with SSH keys only.
+                    hashed on this Mac for the guest and never kept. It signs in at the guest's screen and console; \
+                    SSH takes keys only.
                     """))
         var passwordStdin = false
 

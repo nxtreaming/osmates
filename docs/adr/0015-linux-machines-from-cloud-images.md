@@ -152,6 +152,7 @@ Checks and the integration test established:
   OSMates' own engine when the creation chooses it; the seed's console script then points the kernel at `ttyAMA0`,
   and the guest's DNS goes through its agent over the engine's socket device as well.
 - Point 7 is amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: the account may have a password.
-  The creation's first seed gives it the SHA-512-crypt hash in `hashed_passwd`, with `lock_passwd: false`, the image's
-  admin group and `ssh_pwauth: true`; no start writes a server's first seed again until the guest agent's first
-  answer. Every seed written again has `lock_passwd: false` and no hash.
+  The creation's first seed gives it the SHA-512-crypt hash in `hashed_passwd`, with `lock_passwd: false` and the
+  image's admin group; no start writes a server's first seed again until the guest agent's first answer. Every seed
+  written again has `lock_passwd: false` and no hash. The seed sets no `ssh_pwauth`, so SSH keeps the image's
+  `PasswordAuthentication no` and takes keys alone.

@@ -23,7 +23,7 @@ public struct CloudInitSeed: Hashable, Sendable {
     public var generatesLocale: Bool
     // The serial console of the machine's engine, where the kernel writes from the second boot (ADR-0187).
     public var console: LinuxConsole
-    // The account's password, with which it joins `adminGroup` and SSH takes it beside the keys (ADR-0215).
+    // The account's password, with which it joins `adminGroup` (ADR-0215).
     public var password: LinuxPassword?
     // The group polkit and sudo take an administrator from, where the image's system is known.
     public var adminGroup: String?
@@ -170,8 +170,8 @@ public struct CloudInitSeed: Hashable, Sendable {
                     ])
                 )
             ] : []
-        let ssh: [(String, YAML)] = password == nil ? [] : [("ssh_pwauth", .bool(true))]
-        return merge + [("users", .list([.map(account)]))] + ssh + [
+        return merge + [
+            ("users", .list([.map(account)])),
             (
                 "write_files",
                 .list(
@@ -182,7 +182,7 @@ public struct CloudInitSeed: Hashable, Sendable {
                             ("content", .string(file.content)),
                         ])
                     } + localeToGenerate)
-            )
+            ),
         ] + (sealsTemplate ? Self.sealing : [])
     }
 
