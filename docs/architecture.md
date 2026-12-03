@@ -264,8 +264,9 @@ through ports. Adapters supply files, frameworks and transports. Composition roo
 initializers and closures, without a dependency container. A port's types stay independent of its adapter's framework.
 
 The package manifests enforce which targets can depend on one another. OSMatesCore's manifest does so among the shared
-modules. OSMatesKit's targets reach the shared modules through OSMatesCore's one product, which would let a target
-import any of them, so `SharedModuleImportsTests` holds each OSMatesKit module to the shared modules listed for it below
+modules. OSMatesKit's targets and the programs reach the shared modules through OSMatesCore's one product, which would
+let a target import any of them, so `SharedModuleImportsTests` holds each OSMatesKit module to the shared modules listed
+for it below and each program to the ones its target linked
 ([ADR-0220](adr/0220-shared-framework-and-arm64e-helpers.md)). Domain depends only on `CMuslCrypt`; Application depends
 only on Domain. Most adapters depend on those two modules. Contracts is an additional dependency of XPC, API of MCP,
 Process of the adapters that run the Mac's programs, and the support dependencies listed below are explicit exceptions.
