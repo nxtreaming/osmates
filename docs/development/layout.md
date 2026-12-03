@@ -4,7 +4,7 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 
 | Path | Contents |
 |---|---|
-| `OSMates.xcodeproj/` | Committed project, with synchronized target folders and the package in a Packages group; one scheme. |
+| `OSMates.xcodeproj/` | Committed project, with synchronized target folders and the local packages in a Packages group; one scheme. |
 | `UnitTests.xctestplan`, `UITests.xctestplan` | The scheme's unit and UI test plans; see [Testing](testing.md). |
 | `Makefile` | Task entry points; see [Building](building.md#make-targets) and [Testing](testing.md#test-targets). |
 | `OSMates/` | the app: the library with its machines, their snapshots and the agents' permissions, credentials, activity and recordings, its welcome, the creator and its setup assistant, Settings, the menu bar extra, notifications, each machine's Settings window and the Agent windows of the person's own agent |
@@ -15,8 +15,9 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 | `OSMatesCLI/` | `osmates`, the command-line tool |
 | `OSMatesRemoteHelper/` | `osmates-remoted`, Remote's helper, which serves MCP over HTTP on 127.0.0.1:7330 while Local is on, and its LaunchAgent's property list |
 | `OSMatesSBOMTool/` | `osmates-sbom`, the build tool that writes the SPDX document of the app and of a release |
+| `Packages/OSMatesCore/` | `Sources/<Module>` of the modules a helper shares with another program, the one product `OSMatesCore`, which the app embeds as `OSMatesCore.framework` ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)); no tests of its own |
 | `Packages/OSMatesEdition/` | the official app's edition: `OfficialEdition`, which only `osmatesd` links, and `Pro`, the private package only the official build's checkout has ([Editions](building.md#editions)) |
-| `Packages/OSMatesKit/` | `Sources/<Module>` and `Tests/<Module>Tests`; `Fuzz/<target>` holds seeds and fixed findings; screenshot suites are in `Tests/OSMatesInterfaceTests/Screenshots` |
+| `Packages/OSMatesKit/` | `Sources/<Module>` of every other module, and `Tests/<Module>Tests` of both packages; `Fuzz/<target>` holds seeds and fixed findings; `Frameworks/` the binary targets `make libtpms` and `make virgl` build; screenshot suites are in `Tests/OSMatesInterfaceTests/Screenshots` |
 | `osmates-agent/` | the guest agent, in Rust; `macos/` has its app metadata, launchd jobs and installer scripts, and `macos/capture/` the Swift package of `osmates-capture`; `src/lib.rs` exposes parsers and `src/tree/` the accessibility code; `fuzz/` is the cargo-fuzz crate |
 | `plugins/osmates/` | the agent plugin: a skill for `osmates agent`; `.claude-plugin/` is its marketplace |
 | `sdk/` | the SDKs for programs that drive machines: `python/`, the `osmates` package, and `typescript/`, `@osmates/sdk`, each with its computer-use drivers, examples and tests ([ADR-0182](../adr/0182-outside-programs-drive-the-command-line.md)) |

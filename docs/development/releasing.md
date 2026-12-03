@@ -92,7 +92,7 @@ Issues links what it lacks
 `OSMatesReleaseChannel` and the release checks
 ([ADR-0092](../adr/0092-publishing-docs-with-each-release.md)).
 A release also sets `OSMATES_REPORTS_URL`, which the app's Info.plist carries as `OSMatesReportsURL`, and checks that
-only the app's binary carries `OSMatesReports`
+only the app's binary carries `OSMatesReports`, not the other programs or the framework they share
 ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
 
 ## Release checks
@@ -116,16 +116,31 @@ the same date, which the app's Sparkle delegate compares with the year of update
 stops until `ThirdParty/virtio-win/component.json` names viofs' source commit, which goes beside the DMG with WinFsp's,
 as it hands WinFsp on under plain GPLv3. See [Editions](building.md#editions).
 
-After building, it checks that each slice of the app, `osmatesd`, the worker, `osmates` and `osmates-remoted` carries
-Enhanced Security's entitlements exactly as `ENHANCED_SECURITY` in `scripts/release/release.sh` lists them
-([ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md)). Change that list and the targets' entitlements files
-together; `scripts/test/test-release.sh` compares them. It also stops unless `osmatesd`, `osmates` and
-`osmates-remoted` have an arm64e slice, and unless the app's App Intents metadata names the five intents and
-`MachineEntity` with four App Shortcuts on four intent types
-([ADR-0180](../adr/0180-app-intents-for-library-machines.md)). The worker must embed the installed
-`OSMates Worker Developer ID` profile and claim `com.apple.developer.accessory-access.usb` in each slice. The archive
-names the profile through the worker's `OSMATES_WORKER_PROFILE`, which other builds leave empty to sign automatically,
-and `Configs/ExportOptions.plist` maps the worker to it.
+After building, it checks the five programs and the framework they share:
+
+- Every executable Mach-O in the bundle, `OSMatesCore.framework` and Sparkle included, is signed with the Developer ID
+  Application identity, a secure timestamp and the hardened runtime, without `get-task-allow`.
+- Each slice of the app, `osmatesd`, the worker, `osmates` and `osmates-remoted` carries Enhanced Security's
+  entitlements exactly as `ENHANCED_SECURITY` in `scripts/release/release.sh` lists them
+  ([ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md)). Change that list and the targets' entitlements files
+  together; `scripts/test/test-release.sh` compares them.
+- Each program has exactly the slices `PROGRAMS` in `release.sh` gives it: `arm64e` for `osmatesd`, `osmates` and
+  `osmates-remoted`, `arm64` for the app and the worker.
+- `check_shared_framework` finds one `OSMatesCore.framework`, in `Contents/Frameworks`, versioned, with the install name
+  `@rpath/OSMatesCore.framework/Versions/A/OSMatesCore`, `arm64` and `arm64e`, and no entitlements. Each program loads
+  it through exactly the rpaths `PROGRAMS` gives it, loads nothing else outside `/System` and `/usr/lib` but Sparkle in
+  the app, and defines no class of the framework's modules, which would then run as two copies
+  ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
+- A module of the framework is in every process, so the checks that keep `OSMatesReports`, SwiftNIO,
+  swift-certificates, BoringSSL, `OSMatesPro`, the Debug switches and the test defaults out of a program keep them out
+  of the framework too.
+- The app's App Intents metadata names the five intents and `MachineEntity` with four App Shortcuts on four intent types
+  ([ADR-0180](../adr/0180-app-intents-for-library-machines.md)).
+
+The worker must embed the installed `OSMates Worker Developer ID` profile and claim
+`com.apple.developer.accessory-access.usb` in each slice. The archive names the profile through the worker's
+`OSMATES_WORKER_PROFILE`, which other builds leave empty to sign automatically, and `Configs/ExportOptions.plist` maps
+the worker to it.
 
 The official app must embed the installed `OSMates Developer ID` profile and claim exactly
 `webcredentials:account.tablepro.app`, `applinks:account.tablepro.app` and `applinks:osmates.com` in

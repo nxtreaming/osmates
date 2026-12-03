@@ -6,6 +6,7 @@ Use these rules to place code, keep the interface consistent and change the API 
 
 | Change | Place |
 |---|---|
+| A new module | `Packages/OSMatesCore` when `osmatesd`, `osmates` or `osmates-remoted` and another program link it and no ADR keeps it to fewer programs, `Packages/OSMatesKit` otherwise; its tests in `Packages/OSMatesKit/Tests` either way, and the shared modules an OSMatesKit module imports in `SharedModuleImportsTests` ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)) |
 | A value, identifier or validation rule | `OSMatesDomain` |
 | A key of `config.json` | `OSMatesDomain`; from the first release on, an optional key whose absence means what the machine did before it, or a new `MachineConfiguration` version with its migration and a line under Changed in the release's text ([ADR-0094](../adr/0094-snapshots-before-machine-version-changes.md)) |
 | A key or origin of a snapshot's `manifest.json` | `OSMatesDomain`; from the first release on, only optional keys and new `SnapshotOrigin` cases, whose snapshots an earlier build leaves out of its listing and keeps on disk ([ADR-0094](../adr/0094-snapshots-before-machine-version-changes.md)) |
@@ -307,8 +308,12 @@ both; each window gives it its panes, its search, the prefix of its identifiers 
 
 ## Project files
 
-Edit the project file in Xcode. Source files need no project change because folders are synchronized and
-the package is a folder of the project ([ADR-0006](../adr/0006-project-structure-and-tooling.md),
-[ADR-0038](../adr/0038-xcode-test-plan.md)).
+Edit the project file in Xcode. Source files need no project change because folders are synchronized and the local
+packages are folders of the project ([ADR-0006](../adr/0006-project-structure-and-tooling.md),
+[ADR-0038](../adr/0038-xcode-test-plan.md)). A target that links the shared modules links the product `OSMatesCore`
+and embeds nothing: the app's Embed Frameworks phase alone embeds `OSMatesCore.framework`. A new program in the bundle
+gets `@executable_path` rpaths that reach `Contents/Frameworks` and a row in `PROGRAMS` in
+`scripts/release/release.sh`, whose `check_shared_framework` checks them
+([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
 
 See also: [Development docs](index.md), [Architecture](../architecture.md), [Writing docs](docs.md), [Testing](testing.md).
