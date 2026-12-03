@@ -10,13 +10,12 @@ public enum SettingsWindowSize {
     public static let minimumHeight: CGFloat = 440
 }
 
-// The Settings scene's content: the panes in a sidebar with a search field atop it, the pane's form beside it
-// (ADR-0217). The app gives what only it has: the service's buttons, its terms and whether macOS turned notifications
-// off.
+// The Settings window's content: the panes in a sidebar that always shows, with a search field atop it, and the
+// pane's form beside it under Back, Forward and the pane's title (ADR-0217, ADR-0218). The app gives what only it has:
+// the service's buttons, its terms and whether macOS turned notifications off.
 public struct SettingsWindowView<ServiceActions: View>: View {
     @Environment(SettingsNavigation.self) private var navigation
     @Environment(AgentAppsModel.self) private var agentApps: AgentAppsModel?
-    @State private var columns = NavigationSplitViewVisibility.all
     @FocusState private var searchFocused: Bool
     private let notificationsAreOff: Bool
     private let licenseAgreement: URL
@@ -34,31 +33,39 @@ public struct SettingsWindowView<ServiceActions: View>: View {
     }
 
     public var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView {
             SettingsSidebar(search: search, searchFocused: $searchFocused)
+                .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(SettingsWindowSize.sidebar)
         } detail: {
             SettingsPaneScroller { pane }
                 .id(navigation.pane)
                 .navigationTitle(navigation.pane.title)
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        SettingsHistoryButtons()
+                    }
+                }
         }
         .frame(width: SettingsWindowSize.ideal.width)
         .frame(minHeight: SettingsWindowSize.minimumHeight, maxHeight: .infinity)
         .windowMinimizeBehavior(.disabled)
         .windowFullScreenBehavior(.disabled)
-        .focusedSceneValue(
-            \.find,
-            FindAction {
-                columns = .all
-                searchFocused = true
-            }
-        )
+        .focusedSceneValue(\.find, FindAction { searchFocused = true })
+        .focusedSceneValue(\.settingsHistory, history)
+        .onAppear { navigation.clearHistory() }
         // The apps' names are search words; their files are read once a search starts, unless the Agents pane did.
         .task(id: navigation.query.isEmpty) {
             if !navigation.query.isEmpty, agentApps?.apps.isEmpty == true {
                 await agentApps?.refresh()
             }
         }
+    }
+
+    private var history: SettingsHistory {
+        SettingsHistory(
+            back: navigation.canGoBack ? navigation.goBack : nil,
+            forward: navigation.canGoForward ? navigation.goForward : nil)
     }
 
     private var search: SettingsSearch {
@@ -76,6 +83,33 @@ public struct SettingsWindowView<ServiceActions: View>: View {
         case .updates: UpdatesSettingsView()
         case .privacy: PrivacySettingsView(privacyPolicy: privacyPolicy)
         }
+    }
+}
+
+// The View menu's Back ⌘[ and Forward ⌘] do the same.
+struct SettingsHistoryButtons: View {
+    @Environment(SettingsNavigation.self) private var navigation
+
+    var body: some View {
+        ControlGroup {
+            Button {
+                navigation.goBack()
+            } label: {
+                Label(String(localized: "Back", bundle: .module), systemImage: "chevron.backward")
+            }
+            .disabled(!navigation.canGoBack)
+            .help(String(localized: "See what you viewed before", bundle: .module))
+            .accessibilityIdentifier("settings.back")
+            Button {
+                navigation.goForward()
+            } label: {
+                Label(String(localized: "Forward", bundle: .module), systemImage: "chevron.forward")
+            }
+            .disabled(!navigation.canGoForward)
+            .help(String(localized: "See what you viewed next", bundle: .module))
+            .accessibilityIdentifier("settings.forward")
+        }
+        .controlGroupStyle(.navigation)
     }
 }
 

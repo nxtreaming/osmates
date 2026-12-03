@@ -8,6 +8,7 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
     @Binding private var selection: SidebarItem?
     @Binding private var machineView: LibraryNavigation.MachineView
     @Binding private var isInspectorShown: Bool
+    @Binding private var columns: NavigationSplitViewVisibility
     @Binding private var search: String
     @FocusState private var searchFocused: Bool
     private let sections: LibrarySections
@@ -19,8 +20,9 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
 
     public init(
         selection: Binding<SidebarItem?>, machineView: Binding<LibraryNavigation.MachineView>,
-        isInspectorShown: Binding<Bool> = .constant(true), sections: LibrarySections, detail: LibraryDetail,
-        search: Binding<String>, unavailable: LibraryUnavailable,
+        isInspectorShown: Binding<Bool> = .constant(true),
+        columns: Binding<NavigationSplitViewVisibility> = .constant(.automatic),
+        sections: LibrarySections, detail: LibraryDetail, search: Binding<String>, unavailable: LibraryUnavailable,
         @ViewBuilder destination: @escaping (LibraryDetail) -> Destination,
         @ViewBuilder updatePending: @escaping () -> UpdatePending,
         @ViewBuilder serviceActions: @escaping () -> ServiceActions
@@ -28,6 +30,7 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
         _selection = selection
         _machineView = machineView
         _isInspectorShown = isInspectorShown
+        _columns = columns
         self.sections = sections
         self.detail = detail
         _search = search
@@ -38,7 +41,7 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
     }
 
     public var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             LibrarySidebar(sections, selection: $selection)
         } detail: {
             detailView

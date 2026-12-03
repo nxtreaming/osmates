@@ -23,7 +23,6 @@ struct LibraryView: View {
     @Environment(AccountModel.self) private var account: AccountModel?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
-    @Environment(\.openSettings) private var openSettings
     @Environment(SettingsNavigation.self) private var settings
     @Environment(\.diagnostics) private var diagnosticsFactory
     @Environment(\.daemon) private var daemon
@@ -32,6 +31,7 @@ struct LibraryView: View {
     @AppStorage(LibraryNavigation.selectionKey) private var storedSelection = ""
     @AppStorage(LibraryNavigation.machineViewKey) private var storedView = LibraryNavigation.MachineView.overview
     @AppStorage(LibraryNavigation.inspectorKey) private var storedInspector = true
+    @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var showsCreator = false
     @State private var diagnostics: DiagnosticsModel?
     // The sheet that takes the welcome's place once it has gone: one sheet at a time (ADR-0106).
@@ -46,7 +46,7 @@ struct LibraryView: View {
     var body: some View {
         LibraryShell(
             selection: Bindable(navigation).selection, machineView: Bindable(navigation).machineView,
-            isInspectorShown: Bindable(navigation).isInspectorShown,
+            isInspectorShown: Bindable(navigation).isInspectorShown, columns: $columns,
             sections: LibrarySections(
                 entries: model.visibleItems,
                 waitingQuestions: MenuBarContent.questions(of: approvals, remoteMacs).count,
@@ -160,7 +160,9 @@ struct LibraryView: View {
         .focusedSceneValue(
             \.library,
             LibraryFocus(
-                model: model, navigation: navigation, handlers: handlers, newMachine: newMachine, open: chooseFile)
+                model: model, navigation: navigation, handlers: handlers, isSidebarShown: columns != .detailOnly,
+                toggleSidebar: { columns = columns == .detailOnly ? .all : .detailOnly }, newMachine: newMachine,
+                open: chooseFile)
         )
         .onOpenURL { open($0) }
         // A deleted machine's Settings window forgets its last pane (ADR-0079).
@@ -284,7 +286,7 @@ struct LibraryView: View {
             return
         }
         if let link = AccountLink(url) {
-            settings.showAccount(signingIn: link == .signIn, with: openSettings)
+            settings.showAccount(signingIn: link == .signIn, with: openWindow)
             if link == .signIn, let account {
                 Task { await account.signIn() }
             }
@@ -433,7 +435,7 @@ struct LibraryView: View {
 
     private func perform(_ action: RecoveryAction, for failure: LibraryModel.Failure?) {
         LibraryActions.perform(
-            action, for: failure, in: model, openURL: openURL, settings: settings, openSettings: openSettings)
+            action, for: failure, in: model, openURL: openURL, settings: settings, openWindow: openWindow)
     }
 
     private func title(of failure: LibraryModel.Failure) -> String {

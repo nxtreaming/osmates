@@ -10,9 +10,10 @@ import Testing
 
 @testable import OSMatesInterface
 
-// The whole Settings window at its first size and its shortest: each pane, the search's results, no results, a chosen
-// result brought into view, and the large sidebar size. A sidebar's vibrant text draws only through LibraryShots'
-// layers; the title bar and its toolbar don't draw here.
+// The whole Settings window's content at its first size and its shortest: each pane, the search's results, no results,
+// a chosen result brought into view, and the large sidebar size. A sidebar's vibrant text draws only through
+// LibraryShots' layers. The toolbar, with Back, Forward and the title, and the search field's place under it don't draw
+// here; they are checked on the running app (ADR-0218).
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5)))
 struct SettingsWindowScreenshots {
@@ -61,9 +62,48 @@ struct SettingsWindowScreenshots {
         let fixture = try await SettingsWindowFixture()
         let navigation = fixture.navigation
         navigation.query = "token"
-        let host = NSHostingView(rootView: fixture.view())
+        try await Self.hosted(fixture.view()) { host in
+            navigation.choose(.remoteTokens, focusing: false)
+            try await Self.scrolled(host)
+        }
+        #expect(navigation.target == nil)
+        #expect(navigation.selection == .item(.remoteTokens))
+    }
+
+    // Back to a result opens its pane scrolled to it again, now that the window opened and started its history.
+    @Test func backBringsTheSettingIntoViewAgain() async throws {
+        let fixture = try await SettingsWindowFixture()
+        let navigation = fixture.navigation
+        navigation.select(.general)
+        navigation.query = "token"
+        try await Self.hosted(fixture.view()) { host in
+            navigation.choose(.remoteTokens, focusing: false)
+            try await Self.scrolled(host)
+            navigation.select(.privacy)
+            try await eventually(timeout: .seconds(10)) {
+                host.layoutSubtreeIfNeeded()
+                return !Self.scrollViews(in: host).contains { $0.contentView.bounds.origin.y > 0 }
+            }
+            navigation.goBack()
+            try await Self.scrolled(host)
+        }
+        #expect(navigation.pane == .remote)
+        #expect(navigation.target == nil)
+        #expect(navigation.canGoBack)
+        #expect(navigation.canGoForward)
+    }
+
+    @Test func largeSidebar() async throws {
+        let fixture = try await SettingsWindowFixture()
+        fixture.navigation.select(.commandLine)
+        try await shots.expect(
+            fixture.view().environment(\.sidebarRowSize, .large), "sidebar-large", size: SettingsWindowSize.ideal)
+    }
+
+    private static func hosted(_ view: some View, _ body: (NSView) async throws -> Void) async throws {
+        let host = NSHostingView(rootView: view)
         let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: Self.shortest), styleMask: [.borderless], backing: .buffered,
+            contentRect: NSRect(origin: .zero, size: shortest), styleMask: [.borderless], backing: .buffered,
             defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -75,20 +115,14 @@ struct SettingsWindowScreenshots {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(25))
         }
-        navigation.choose(.remoteTokens, focusing: false)
-        try await eventually(timeout: .seconds(10)) {
-            host.layoutSubtreeIfNeeded()
-            return Self.scrollViews(in: host).contains { $0.contentView.bounds.origin.y > 0 }
-        }
-        #expect(navigation.target == nil)
-        #expect(navigation.selection == .item(.remoteTokens))
+        try await body(host)
     }
 
-    @Test func largeSidebar() async throws {
-        let fixture = try await SettingsWindowFixture()
-        fixture.navigation.select(.commandLine)
-        try await shots.expect(
-            fixture.view().environment(\.sidebarRowSize, .large), "sidebar-large", size: SettingsWindowSize.ideal)
+    private static func scrolled(_ host: NSView) async throws {
+        try await eventually(timeout: .seconds(10)) {
+            host.layoutSubtreeIfNeeded()
+            return scrollViews(in: host).contains { $0.contentView.bounds.origin.y > 0 }
+        }
     }
 
     private static func scrollViews(in view: NSView) -> [NSScrollView] {

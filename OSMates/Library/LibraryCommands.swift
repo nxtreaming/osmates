@@ -8,6 +8,8 @@ struct LibraryFocus {
     var model: LibraryModel
     var navigation: LibraryNavigation
     var handlers: LibraryHandlers
+    var isSidebarShown: Bool
+    var toggleSidebar: () -> Void
     var newMachine: () -> Void
     var open: () -> Void
 }
@@ -16,7 +18,8 @@ extension FocusedValues {
     @Entry var library: LibraryFocus?
 }
 
-// Disabled rather than hidden without a selection (ADR-0155).
+// Disabled rather than hidden without a selection (ADR-0155). Show Sidebar is the library's own, where SidebarCommands
+// would also hide the sidebar Settings always shows (ADR-0218).
 struct LibraryCommands: Commands {
     @FocusedValue(\.library) private var library
     @FocusedValue(\.find) private var find
@@ -44,6 +47,9 @@ struct LibraryCommands: Commands {
                 .keyboardShortcut("2")
                 .disabled(selected?.actions.allows(.showSnapshots) != true)
             Divider()
+            Button(sidebarTitle) { library?.toggleSidebar() }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .disabled(library == nil)
         }
         // A paired Mac's machine window in front has the menu to itself (ADR-0174).
         CommandMenu("Machine") {
@@ -58,6 +64,10 @@ struct LibraryCommands: Commands {
 
     private var selected: LibraryEntry? {
         library?.model.selectedItem
+    }
+
+    private var sidebarTitle: String {
+        library?.isSidebarShown == true ? String(localized: "Hide Sidebar") : String(localized: "Show Sidebar")
     }
 }
 

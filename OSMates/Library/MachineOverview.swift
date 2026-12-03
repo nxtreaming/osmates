@@ -11,7 +11,7 @@ struct LibraryMachineOverview: View {
     @Environment(LibraryModel.self) private var model
     @Environment(LibraryNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     @Environment(SettingsNavigation.self) private var settings
     let entry: LibraryEntry
 
@@ -31,13 +31,13 @@ struct LibraryMachineOverview: View {
         OverviewHandlers(
             recover: {
                 LibraryActions.perform(
-                    $0, in: model, openURL: openURL, settings: settings, openSettings: openSettings)
+                    $0, in: model, openURL: openURL, settings: settings, openWindow: openWindow)
             },
             cancelCompaction: { entry in Task { await model.cancelCompaction(entry) } },
             cancelMove: { entry in Task { await model.cancelMove(entry) } },
             cancelExport: { entry in Task { await model.cancelExport(entry) } },
             insertDisc: { file, entry in Task { await model.insertDisc(file, into: entry) } },
-            turnOnSSHByName: { settings.show(.sshByName, with: openSettings) },
+            turnOnSSHByName: { settings.show(.sshByName, with: openWindow) },
             refreshInfo: { model.refreshInfo() },
             tookDrop: { urls, target in
                 #if DEBUG

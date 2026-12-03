@@ -1223,6 +1223,9 @@
     "Available" : {
 
     },
+    "Back" : {
+
+    },
     "Back up machines with Time Machine" : {
 
     },
@@ -2444,6 +2447,9 @@
 
     },
     "Format:" : {
+
+    },
+    "Forward" : {
 
     },
     "Forward ports" : {
@@ -5411,6 +5417,12 @@
 
     },
     "See its screen, state and logs" : {
+
+    },
+    "See what you viewed before" : {
+
+    },
+    "See what you viewed next" : {
 
     },
     "Select a component to see its license and notices." : {
