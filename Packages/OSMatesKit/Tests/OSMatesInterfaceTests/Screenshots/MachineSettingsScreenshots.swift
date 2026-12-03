@@ -98,6 +98,22 @@ struct MachineSettingsScreenshots {
         }
     }
 
+    // ADR-0221: on a Mac before macOS 27, 3D and Secure Boot say why under their switches, off and on.
+    @Test func linuxBeforeMacOS27() async throws {
+        let floor = MachineSettingsFixtures(host: .fakeOnTheFloor)
+        let off = try await floor.model(try await floor.debian())
+        let on = try await floor.model(
+            try await floor.debian("made-on-27") { machine in
+                machine.acceleratedGraphics = true
+                machine.secureBoot = true
+            })
+        for (model, state) in [(off, "before-macos-27-off"), (on, "before-macos-27-on")] {
+            #expect(model.acceleratedGraphicsNeedsMacOS != nil && model.secureBootNeedsMacOS != nil)
+            try await shoot(model, .display, state)
+            try await shoot(model, .hardware, state)
+        }
+    }
+
     @Test func displayAndHardwareStates() async throws {
         let windows = try await fixtures.windows()
         try await fixtures.run(windows)

@@ -20,17 +20,19 @@ struct CreatorScreenshots {
 
     func model(
         importing survey: ImportSurvey = .sample(), refusing: ImportProblem? = nil, taken: Set<String> = [],
-        templateMachines: [TemplateMachine] = [], organizationImages: FakeOrganizationImages? = nil
+        templateMachines: [TemplateMachine] = [], organizationImages: FakeOrganizationImages? = nil,
+        host: HostCapacity = .fake
     ) async throws -> MachineCreatorModel {
         let importer = FakeMachineImporter(survey)
         if let refusing { importer.refuse(refusing) }
         let supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(),
-            library: .fake(store: store, images: images, importer: importer), hostNetwork: FakeHostNetwork(),
+            library: .fake(store: store, images: images, host: host, importer: importer),
+            hostNetwork: FakeHostNetwork(),
             processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
         let jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         let model = MachineCreatorModel(
-            service: supervisor, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
+            service: supervisor, jobs: jobs, templates: try await supervisor.templates(), host: host,
             takenNames: taken, defaultUser: "alex",
             availableKeys: [FakeSSHKeys.line(1, comment: "alex@studio"), FakeSSHKeys.line(2, comment: "alex@laptop")],
             timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(1)), hostLocaleSource: FakeHostLocale(),
@@ -158,6 +160,28 @@ struct CreatorScreenshots {
         try choose("debian-13", in: model)
         try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-linux", "no-space", full: 1000)
+    }
+
+    // ADR-0221: on a Mac before macOS 27, Apple Virtualization's 3D and Secure Boot stay off with the reason, macOS asks
+    // for no account, and below 26.6 Apple's newest image of macOS 27 is refused.
+    @Test func beforeMacOS27() async throws {
+        let model = try await model(host: .fakeOnTheFloor)
+        try await eventually(timeout: .seconds(5)) { model.latestRestoreImage != nil }
+        #expect(model.latestRestoreImageNeedsMacOS != nil)
+        try await shoot(model, "creator-systems", "before-macos-27", full: 820)
+        try choose("debian-13-desktop", in: model)
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
+        #expect(model.acceleratedGraphicsNeedsMacOS)
+        try await shoot(model, "creator-linux-desktop", "before-macos-27", full: 1000)
+        try choose("debian-13", in: model)
+        model.display = DisplaySpec(width: 1280, height: 800)
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
+        #expect(model.acceleratedGraphicsNeedsMacOS && model.secureBootNeedsMacOS)
+        try await shoot(model, "creator-linux", "before-macos-27", full: 1400)
+        try choose("macos", in: model)
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
+        #expect(!model.takesPassword)
+        try await shoot(model, "creator-macos", "before-macos-27", full: 1300)
     }
 
     // Any arm64 ISO, installed by hand in the window; an ISO without Windows that has one opens it (ADR-0204).
