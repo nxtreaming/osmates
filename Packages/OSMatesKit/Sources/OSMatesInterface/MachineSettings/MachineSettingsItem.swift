@@ -108,85 +108,257 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
     // Plural where people may type either form: a word is found by its beginning.
     public var keywords: [LocalizedStringResource] {
         switch self {
-        case .processors: [LocalizedStringResource("processors", bundle: Self.bundle), LocalizedStringResource("cores", bundle: Self.bundle)]
+        case .processors:
+            [
+                LocalizedStringResource("processors", bundle: Self.bundle),
+                LocalizedStringResource("cores", bundle: Self.bundle),
+            ]
         case .memory: [LocalizedStringResource("RAM", bundle: Self.bundle)]
-        case .engine: [LocalizedStringResource("Apple Virtualization", bundle: Self.bundle), LocalizedStringResource("OSMates engine", bundle: Self.bundle), LocalizedStringResource("hypervisor", bundle: Self.bundle)]
-        case .processorName: [LocalizedStringResource("CPU name", bundle: Self.bundle), LocalizedStringResource("model", bundle: Self.bundle)]
+        case .engine:
+            [
+                LocalizedStringResource("Apple Virtualization", bundle: Self.bundle),
+                LocalizedStringResource("OSMates engine", bundle: Self.bundle),
+                LocalizedStringResource("hypervisor", bundle: Self.bundle),
+            ]
+        case .processorName:
+            [
+                LocalizedStringResource("CPU name", bundle: Self.bundle),
+                LocalizedStringResource("model", bundle: Self.bundle),
+            ]
         case .firmware:
-            [LocalizedStringResource("UEFI", bundle: Self.bundle), LocalizedStringResource("EDK2", bundle: Self.bundle), LocalizedStringResource("BitLocker", bundle: Self.bundle), LocalizedStringResource("update firmware", bundle: Self.bundle)]
-        case .rosetta: [LocalizedStringResource("Intel", bundle: Self.bundle), LocalizedStringResource("x86", bundle: Self.bundle), LocalizedStringResource("amd64", bundle: Self.bundle)]
+            [
+                LocalizedStringResource("UEFI", bundle: Self.bundle),
+                LocalizedStringResource("EDK2", bundle: Self.bundle),
+                LocalizedStringResource("BitLocker", bundle: Self.bundle),
+                LocalizedStringResource("update firmware", bundle: Self.bundle),
+            ]
+        case .rosetta:
+            [
+                LocalizedStringResource("Intel", bundle: Self.bundle),
+                LocalizedStringResource("x86", bundle: Self.bundle),
+                LocalizedStringResource("amd64", bundle: Self.bundle),
+            ]
         case .secureBoot:
-            [LocalizedStringResource("shim", bundle: Self.bundle), LocalizedStringResource("signed", bundle: Self.bundle), LocalizedStringResource("boot loader", bundle: Self.bundle), LocalizedStringResource("kernel modules", bundle: Self.bundle)]
+            [
+                LocalizedStringResource("shim", bundle: Self.bundle),
+                LocalizedStringResource("signed", bundle: Self.bundle),
+                LocalizedStringResource("boot loader", bundle: Self.bundle),
+                LocalizedStringResource("kernel modules", bundle: Self.bundle),
+            ]
         case .nestedVirtualization:
-            [LocalizedStringResource("hypervisor", bundle: Self.bundle), LocalizedStringResource("KVM", bundle: Self.bundle), LocalizedStringResource("WSL", bundle: Self.bundle), LocalizedStringResource("Hyper-V", bundle: Self.bundle)]
+            [
+                LocalizedStringResource("hypervisor", bundle: Self.bundle),
+                LocalizedStringResource("KVM", bundle: Self.bundle),
+                LocalizedStringResource("WSL", bundle: Self.bundle),
+                LocalizedStringResource("Hyper-V", bundle: Self.bundle),
+            ]
         case .disk:
             [
-                LocalizedStringResource("size", bundle: Self.bundle), LocalizedStringResource("grow", bundle: Self.bundle), LocalizedStringResource("resize", bundle: Self.bundle), LocalizedStringResource("space", bundle: Self.bundle),
+                LocalizedStringResource("size", bundle: Self.bundle),
+                LocalizedStringResource("grow", bundle: Self.bundle),
+                LocalizedStringResource("resize", bundle: Self.bundle),
+                LocalizedStringResource("space", bundle: Self.bundle),
                 LocalizedStringResource("system volume", bundle: Self.bundle),
             ]
         case .displaySize:
             [
-                LocalizedStringResource("resolution", bundle: Self.bundle), LocalizedStringResource("Custom", bundle: Self.bundle), LocalizedStringResource("This Mac’s Screen", bundle: Self.bundle), LocalizedStringResource("pixels", bundle: Self.bundle),
-                LocalizedStringResource("width", bundle: Self.bundle), LocalizedStringResource("height", bundle: Self.bundle),
+                LocalizedStringResource("resolution", bundle: Self.bundle),
+                LocalizedStringResource("Custom", bundle: Self.bundle),
+                LocalizedStringResource("This Mac’s Screen", bundle: Self.bundle),
+                LocalizedStringResource("pixels", bundle: Self.bundle),
+                LocalizedStringResource("width", bundle: Self.bundle),
+                LocalizedStringResource("height", bundle: Self.bundle),
             ]
-        case .retina: [LocalizedStringResource("scale", bundle: Self.bundle), LocalizedStringResource("HiDPI", bundle: Self.bundle)]
-        case .displayCount: [LocalizedStringResource("monitors", bundle: Self.bundle), LocalizedStringResource("screens", bundle: Self.bundle)]
-        case .highDynamicRange: [LocalizedStringResource("HDR", bundle: Self.bundle), LocalizedStringResource("EDR", bundle: Self.bundle), LocalizedStringResource("brightness", bundle: Self.bundle)]
-        case .acceleratedGraphics: [LocalizedStringResource("GPU", bundle: Self.bundle), LocalizedStringResource("OpenGL", bundle: Self.bundle), LocalizedStringResource("graphics", bundle: Self.bundle)]
-        case .mute: [LocalizedStringResource("speakers", bundle: Self.bundle), LocalizedStringResource("audio", bundle: Self.bundle), LocalizedStringResource("output", bundle: Self.bundle), LocalizedStringResource("volume", bundle: Self.bundle)]
-        case .microphone: [LocalizedStringResource("input", bundle: Self.bundle), LocalizedStringResource("record", bundle: Self.bundle), LocalizedStringResource("mic", bundle: Self.bundle)]
-        case .keepMacAwake: [LocalizedStringResource("sleep", bundle: Self.bundle), LocalizedStringResource("awake", bundle: Self.bundle), LocalizedStringResource("lid", bundle: Self.bundle), LocalizedStringResource("energy", bundle: Self.bundle)]
+        case .retina:
+            [
+                LocalizedStringResource("scale", bundle: Self.bundle),
+                LocalizedStringResource("HiDPI", bundle: Self.bundle),
+            ]
+        case .displayCount:
+            [
+                LocalizedStringResource("monitors", bundle: Self.bundle),
+                LocalizedStringResource("screens", bundle: Self.bundle),
+            ]
+        case .highDynamicRange:
+            [
+                LocalizedStringResource("HDR", bundle: Self.bundle),
+                LocalizedStringResource("EDR", bundle: Self.bundle),
+                LocalizedStringResource("brightness", bundle: Self.bundle),
+            ]
+        case .acceleratedGraphics:
+            [
+                LocalizedStringResource("GPU", bundle: Self.bundle),
+                LocalizedStringResource("OpenGL", bundle: Self.bundle),
+                LocalizedStringResource("graphics", bundle: Self.bundle),
+            ]
+        case .mute:
+            [
+                LocalizedStringResource("speakers", bundle: Self.bundle),
+                LocalizedStringResource("audio", bundle: Self.bundle),
+                LocalizedStringResource("output", bundle: Self.bundle),
+                LocalizedStringResource("volume", bundle: Self.bundle),
+            ]
+        case .microphone:
+            [
+                LocalizedStringResource("input", bundle: Self.bundle),
+                LocalizedStringResource("record", bundle: Self.bundle),
+                LocalizedStringResource("mic", bundle: Self.bundle),
+            ]
+        case .keepMacAwake:
+            [
+                LocalizedStringResource("sleep", bundle: Self.bundle),
+                LocalizedStringResource("awake", bundle: Self.bundle),
+                LocalizedStringResource("lid", bundle: Self.bundle),
+                LocalizedStringResource("energy", bundle: Self.bundle),
+            ]
         case .startAtLogin:
-            [LocalizedStringResource("login", bundle: Self.bundle), LocalizedStringResource("launch", bundle: Self.bundle), LocalizedStringResource("automatically", bundle: Self.bundle), LocalizedStringResource("restart", bundle: Self.bundle)]
+            [
+                LocalizedStringResource("login", bundle: Self.bundle),
+                LocalizedStringResource("launch", bundle: Self.bundle),
+                LocalizedStringResource("automatically", bundle: Self.bundle),
+                LocalizedStringResource("restart", bundle: Self.bundle),
+            ]
         case .watchdog:
-            [LocalizedStringResource("watchdog", bundle: Self.bundle), LocalizedStringResource("hangs", bundle: Self.bundle), LocalizedStringResource("frozen", bundle: Self.bundle), LocalizedStringResource("unresponsive", bundle: Self.bundle)]
+            [
+                LocalizedStringResource("watchdog", bundle: Self.bundle),
+                LocalizedStringResource("hangs", bundle: Self.bundle),
+                LocalizedStringResource("frozen", bundle: Self.bundle),
+                LocalizedStringResource("unresponsive", bundle: Self.bundle),
+            ]
         case .connection:
             [
-                LocalizedStringResource("NAT", bundle: Self.bundle), LocalizedStringResource("Shared Network", bundle: Self.bundle), LocalizedStringResource("Host-Only Network", bundle: Self.bundle),
-                LocalizedStringResource("network name", bundle: Self.bundle), LocalizedStringResource("New Network", bundle: Self.bundle),
+                LocalizedStringResource("NAT", bundle: Self.bundle),
+                LocalizedStringResource("Shared Network", bundle: Self.bundle),
+                LocalizedStringResource("Host-Only Network", bundle: Self.bundle),
+                LocalizedStringResource("network name", bundle: Self.bundle),
+                LocalizedStringResource("New Network", bundle: Self.bundle),
             ]
         case .networkAccess:
             [
-                LocalizedStringResource("egress", bundle: Self.bundle), LocalizedStringResource("firewall", bundle: Self.bundle), LocalizedStringResource("internet", bundle: Self.bundle),
-                LocalizedStringResource("Allowed Destinations Only", bundle: Self.bundle), LocalizedStringResource("Blocked", bundle: Self.bundle), LocalizedStringResource("Open", bundle: Self.bundle), LocalizedStringResource("GitHub", bundle: Self.bundle),
-                LocalizedStringResource("packages", bundle: Self.bundle), LocalizedStringResource("model APIs", bundle: Self.bundle),
+                LocalizedStringResource("egress", bundle: Self.bundle),
+                LocalizedStringResource("firewall", bundle: Self.bundle),
+                LocalizedStringResource("internet", bundle: Self.bundle),
+                LocalizedStringResource("Allowed Destinations Only", bundle: Self.bundle),
+                LocalizedStringResource("Blocked", bundle: Self.bundle),
+                LocalizedStringResource("Open", bundle: Self.bundle),
+                LocalizedStringResource("GitHub", bundle: Self.bundle),
+                LocalizedStringResource("packages", bundle: Self.bundle),
+                LocalizedStringResource("model APIs", bundle: Self.bundle),
             ]
         case .packageRegistries, .gitHub, .modelAPIs: []
         case .allowedDestinations:
             [
-                LocalizedStringResource("destinations", bundle: Self.bundle), LocalizedStringResource("rules", bundle: Self.bundle), LocalizedStringResource("hosts", bundle: Self.bundle), LocalizedStringResource("domains", bundle: Self.bundle),
+                LocalizedStringResource("destinations", bundle: Self.bundle),
+                LocalizedStringResource("rules", bundle: Self.bundle),
+                LocalizedStringResource("hosts", bundle: Self.bundle),
+                LocalizedStringResource("domains", bundle: Self.bundle),
                 LocalizedStringResource("ports", bundle: Self.bundle),
             ]
-        case .identity: [LocalizedStringResource("MAC address", bundle: Self.bundle), LocalizedStringResource("IP address", bundle: Self.bundle), LocalizedStringResource("addresses", bundle: Self.bundle)]
-        case .portForwards: [LocalizedStringResource("forwards", bundle: Self.bundle), LocalizedStringResource("ports", bundle: Self.bundle), LocalizedStringResource("localhost", bundle: Self.bundle)]
+        case .identity:
+            [
+                LocalizedStringResource("MAC address", bundle: Self.bundle),
+                LocalizedStringResource("IP address", bundle: Self.bundle),
+                LocalizedStringResource("addresses", bundle: Self.bundle),
+            ]
+        case .portForwards:
+            [
+                LocalizedStringResource("forwards", bundle: Self.bundle),
+                LocalizedStringResource("ports", bundle: Self.bundle),
+                LocalizedStringResource("localhost", bundle: Self.bundle),
+            ]
         case .clipboard:
             [
-                LocalizedStringResource("copy", bundle: Self.bundle), LocalizedStringResource("paste", bundle: Self.bundle), LocalizedStringResource("Mac to Machine", bundle: Self.bundle), LocalizedStringResource("Machine to Mac", bundle: Self.bundle),
+                LocalizedStringResource("copy", bundle: Self.bundle),
+                LocalizedStringResource("paste", bundle: Self.bundle),
+                LocalizedStringResource("Mac to Machine", bundle: Self.bundle),
+                LocalizedStringResource("Machine to Mac", bundle: Self.bundle),
                 LocalizedStringResource("Both Ways", bundle: Self.bundle),
             ]
-        case .sharedFolders: [LocalizedStringResource("shares", bundle: Self.bundle), LocalizedStringResource("folders", bundle: Self.bundle), LocalizedStringResource("files", bundle: Self.bundle), LocalizedStringResource("Read Only", bundle: Self.bundle)]
-        case .camera: [LocalizedStringResource("webcam", bundle: Self.bundle), LocalizedStringResource("video", bundle: Self.bundle)]
-        case .macCamera: [LocalizedStringResource("camera", bundle: Self.bundle), LocalizedStringResource("Preferred by macOS", bundle: Self.bundle)]
-        case .securityKey: [LocalizedStringResource("FIDO2", bundle: Self.bundle), LocalizedStringResource("passkeys", bundle: Self.bundle), LocalizedStringResource("WebAuthn", bundle: Self.bundle), LocalizedStringResource("Touch ID", bundle: Self.bundle)]
+        case .sharedFolders:
+            [
+                LocalizedStringResource("shares", bundle: Self.bundle),
+                LocalizedStringResource("folders", bundle: Self.bundle),
+                LocalizedStringResource("files", bundle: Self.bundle),
+                LocalizedStringResource("Read Only", bundle: Self.bundle),
+            ]
+        case .camera:
+            [
+                LocalizedStringResource("webcam", bundle: Self.bundle),
+                LocalizedStringResource("video", bundle: Self.bundle),
+            ]
+        case .macCamera:
+            [
+                LocalizedStringResource("camera", bundle: Self.bundle),
+                LocalizedStringResource("Preferred by macOS", bundle: Self.bundle),
+            ]
+        case .securityKey:
+            [
+                LocalizedStringResource("FIDO2", bundle: Self.bundle),
+                LocalizedStringResource("passkeys", bundle: Self.bundle),
+                LocalizedStringResource("WebAuthn", bundle: Self.bundle),
+                LocalizedStringResource("Touch ID", bundle: Self.bundle),
+            ]
         case .usbDevices:
             [
-                LocalizedStringResource("USB", bundle: Self.bundle), LocalizedStringResource("attach", bundle: Self.bundle), LocalizedStringResource("detach", bundle: Self.bundle), LocalizedStringResource("Virtual Machine Accessories", bundle: Self.bundle),
-                LocalizedStringResource("remembered", bundle: Self.bundle), LocalizedStringResource("forget", bundle: Self.bundle),
+                LocalizedStringResource("USB", bundle: Self.bundle),
+                LocalizedStringResource("attach", bundle: Self.bundle),
+                LocalizedStringResource("detach", bundle: Self.bundle),
+                LocalizedStringResource("Virtual Machine Accessories", bundle: Self.bundle),
+                LocalizedStringResource("remembered", bundle: Self.bundle),
+                LocalizedStringResource("forget", bundle: Self.bundle),
             ]
-        case .snapshotsBeforeReverting: [LocalizedStringResource("automatic snapshots", bundle: Self.bundle), LocalizedStringResource("revert", bundle: Self.bundle)]
+        case .snapshotsBeforeReverting:
+            [
+                LocalizedStringResource("automatic snapshots", bundle: Self.bundle),
+                LocalizedStringResource("revert", bundle: Self.bundle),
+            ]
         case .snapshotSchedule:
-            [LocalizedStringResource("automatic snapshots", bundle: Self.bundle), LocalizedStringResource("schedule", bundle: Self.bundle), LocalizedStringResource("Every Hour", bundle: Self.bundle), LocalizedStringResource("Every Day", bundle: Self.bundle)]
-        case .snapshotsIncludeMemory: [LocalizedStringResource("automatic snapshots", bundle: Self.bundle), LocalizedStringResource("memory", bundle: Self.bundle)]
-        case .snapshotsKeep: [LocalizedStringResource("automatic snapshots", bundle: Self.bundle), LocalizedStringResource("keep", bundle: Self.bundle), LocalizedStringResource("delete", bundle: Self.bundle)]
+            [
+                LocalizedStringResource("automatic snapshots", bundle: Self.bundle),
+                LocalizedStringResource("schedule", bundle: Self.bundle),
+                LocalizedStringResource("Every Hour", bundle: Self.bundle),
+                LocalizedStringResource("Every Day", bundle: Self.bundle),
+            ]
+        case .snapshotsIncludeMemory:
+            [
+                LocalizedStringResource("automatic snapshots", bundle: Self.bundle),
+                LocalizedStringResource("memory", bundle: Self.bundle),
+            ]
+        case .snapshotsKeep:
+            [
+                LocalizedStringResource("automatic snapshots", bundle: Self.bundle),
+                LocalizedStringResource("keep", bundle: Self.bundle),
+                LocalizedStringResource("delete", bundle: Self.bundle),
+            ]
         case .recording:
-            [LocalizedStringResource("recordings", bundle: Self.bundle), LocalizedStringResource("screenshots", bundle: Self.bundle), LocalizedStringResource("video", bundle: Self.bundle), LocalizedStringResource("trajectory", bundle: Self.bundle)]
+            [
+                LocalizedStringResource("recordings", bundle: Self.bundle),
+                LocalizedStringResource("screenshots", bundle: Self.bundle),
+                LocalizedStringResource("video", bundle: Self.bundle),
+                LocalizedStringResource("trajectory", bundle: Self.bundle),
+            ]
         case .guestRequests:
-            [LocalizedStringResource("osmates-agent host", bundle: Self.bundle), LocalizedStringResource("guest", bundle: Self.bundle), LocalizedStringResource("revert", bundle: Self.bundle), LocalizedStringResource("restart", bundle: Self.bundle)]
-        case .permissions: [LocalizedStringResource("Allow an Agent", bundle: Self.bundle), LocalizedStringResource("access", bundle: Self.bundle), LocalizedStringResource("grants", bundle: Self.bundle)]
+            [
+                LocalizedStringResource("osmates-agent host", bundle: Self.bundle),
+                LocalizedStringResource("guest", bundle: Self.bundle),
+                LocalizedStringResource("revert", bundle: Self.bundle),
+                LocalizedStringResource("restart", bundle: Self.bundle),
+            ]
+        case .permissions:
+            [
+                LocalizedStringResource("Allow an Agent", bundle: Self.bundle),
+                LocalizedStringResource("access", bundle: Self.bundle),
+                LocalizedStringResource("grants", bundle: Self.bundle),
+            ]
         case .credentials:
             [
-                LocalizedStringResource("tokens", bundle: Self.bundle), LocalizedStringResource("secrets", bundle: Self.bundle), LocalizedStringResource("API keys", bundle: Self.bundle), LocalizedStringResource("placeholder", bundle: Self.bundle),
-                LocalizedStringResource("grant", bundle: Self.bundle), LocalizedStringResource("revoke", bundle: Self.bundle), LocalizedStringResource("authority", bundle: Self.bundle),
+                LocalizedStringResource("tokens", bundle: Self.bundle),
+                LocalizedStringResource("secrets", bundle: Self.bundle),
+                LocalizedStringResource("API keys", bundle: Self.bundle),
+                LocalizedStringResource("placeholder", bundle: Self.bundle),
+                LocalizedStringResource("grant", bundle: Self.bundle),
+                LocalizedStringResource("revoke", bundle: Self.bundle),
+                LocalizedStringResource("authority", bundle: Self.bundle),
             ]
         }
     }

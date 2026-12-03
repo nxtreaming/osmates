@@ -43,13 +43,14 @@ public struct SettingsWindowView<ServiceActions: View>: View {
     public var body: some View {
         SettingsSplitView(
             panes: Array(SettingsPane.allCases), search: search, identifier: "settings",
-            title: navigation.pane.title, subtitle: nil, pane: pane)
-            // The apps' names are search words; their files are read once a search starts, unless the Agents pane did.
-            .task(id: navigation.query.isEmpty) {
-                if !navigation.query.isEmpty, agentApps?.apps.isEmpty == true {
-                    await agentApps?.refresh()
-                }
+            title: navigation.pane.title, subtitle: nil, pane: pane
+        )
+        // The apps' names are search words; their files are read once a search starts, unless the Agents pane did.
+        .task(id: navigation.query.isEmpty) {
+            if !navigation.query.isEmpty, agentApps?.apps.isEmpty == true {
+                await agentApps?.refresh()
             }
+        }
     }
 
     private var search: SettingsSearch<SettingsItem> {

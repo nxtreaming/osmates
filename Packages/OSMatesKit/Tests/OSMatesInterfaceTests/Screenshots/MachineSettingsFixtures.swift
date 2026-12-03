@@ -47,7 +47,7 @@ final class MachineSettingsFixtures {
             whenRegistered: {})
     }
 
-    // On Apple Virtualization, with a display, as `osmates vm create` makes one.
+    // Linux on Apple Virtualization, with a display.
     func debian(
         _ name: String = "debian", _ change: (inout MachineConfiguration) throws -> Void = { _ in }
     ) async throws -> MachineConfiguration {
@@ -233,7 +233,8 @@ final class MachineSettingsFixtures {
         states.append(State(name: "linux on the engine stopped", model: try await fixtures.model(engine)))
 
         let windows = try await fixtures.windows {
-            $0.egress = EgressPolicy(mode: .allowlist, rules: [try EgressRule(transport: nil, destination: .preset(.github))])
+            $0.egress = EgressPolicy(
+                mode: .allowlist, rules: [try EgressRule(transport: nil, destination: .preset(.github))])
         }
         try await fixtures.grantGitHub(to: windows)
         states.append(State(name: "windows stopped", model: try await fixtures.model(windows)))

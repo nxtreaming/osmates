@@ -89,7 +89,8 @@ struct MachineSettingsNetworkScreenshots {
     @Test func newNetwork() async throws {
         let web = try await supervisor.createMachine(
             MachineRequest(
-                name: "fedora", image: "debian-13", cpuCount: 2, memorySize: 2 * MachineSettingsFixtures.gib, diskSize: 32 * MachineSettingsFixtures.gib))
+                name: "fedora", image: "debian-13", cpuCount: 2, memorySize: 2 * MachineSettingsFixtures.gib,
+                diskSize: 32 * MachineSettingsFixtures.gib))
         _ = try await supervisor.change(.network(.hostOnly(name: "lab")), of: web.name)
         let model = try await fixtures.model(try await fixtures.networked())
         try await shootSheet(NewNetworkSheet(model: model, mode: .shared), "new-network", "empty")

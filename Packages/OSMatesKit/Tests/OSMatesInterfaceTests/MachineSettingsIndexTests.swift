@@ -36,6 +36,8 @@ struct MachineSettingsIndexTests {
                 #expect(!report.items.isEmpty, "\(state.name): \(pane) shows no setting")
             }
         }
-        #expect(reported == Set(MachineSettingsItem.allCases), "no fixture shows \(Set(MachineSettingsItem.allCases).subtracting(reported))")
+        #expect(
+            reported == Set(MachineSettingsItem.allCases),
+            "no fixture shows \(Set(MachineSettingsItem.allCases).subtracting(reported))")
     }
 }

@@ -34,7 +34,7 @@ import Testing
         let model = MachineSettingsModel(
             machine: machine.id, service: service,
             jobs: JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
-                        timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
+            timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
         #expect(await model.load())
         return model
     }
