@@ -79,7 +79,7 @@ public struct MachineDraftFacts: Sendable {
         text += " Disk \(Self.size(onEngine.minimums.diskSize)) to \(Self.size(MachineConfiguration.maximumDiskSize))."
         let graphics =
             onEngine.system == .linux && onEngine.display != nil
-            && onEngine.engine.has(.acceleratedGraphics, for: .linux)
+            && host.offers(.acceleratedGraphics, engine: onEngine.engine, system: .linux)
         text += graphics ? " 3D: yes." : " 3D: no."
         return text
     }

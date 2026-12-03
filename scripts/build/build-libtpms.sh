@@ -3,7 +3,7 @@
 # Needs autoconf, automake and libtool. Usage: scripts/build/build-libtpms.sh <path of the .xcframework>
 set -eu
 
-DEPLOYMENT_TARGET=27.0
+DEPLOYMENT_TARGET=26.4
 
 output=$1
 root=$(cd "$(dirname "$0")/../.." && pwd)

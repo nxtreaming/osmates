@@ -72,6 +72,17 @@ import Testing
         #expect(Self.problems(request, restoreImage: older).map(\.reason).contains(.xcodeNeedsSetUp))
     }
 
+    // Its set-up needs unattended setup, which a Mac older than macOS 27 doesn't offer (ADR-0221).
+    @Test func aMacBeforeMacOS27IsRefused() {
+        var host = Self.host
+        host.macOS = .floor
+        let reasons = Self.request().problems(template: .macOSXcode, host: host).map(\.reason)
+        #expect(reasons.contains(.needsMacOS(.macGuestProvisioning)))
+        #expect(
+            MachineRequestProblem(.xcode, .needsMacOS(.macGuestProvisioning)).description
+                == "This Mac doesn't offer unattended macOS setup, which needs macOS 27 or later.")
+    }
+
     @Test func theShareIsXcodesFolderReadOnlyWithoutEvents() {
         let share = XcodeSetUp.share(of: Self.xcode)
         #expect(

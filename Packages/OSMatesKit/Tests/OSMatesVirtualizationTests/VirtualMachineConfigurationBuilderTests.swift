@@ -251,22 +251,33 @@ import Virtualization
         #expect(!VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(mac), "macOS drives its USB controller")
     }
 
+    static let accelerationSpec = VirtualMachineSpec(
+        name: "omarchy", cpuCount: 2, memorySize: 2 << 30,
+        boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/vmlinuz"), commandLine: "")),
+        display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux, acceleratedGraphics: true)
+
     // The accelerated GPU replaces the framework's, and the guest agent's keyboard and tablet the framework's USB
-    // devices, which get nothing from the view without its display (ADR-0175).
+    // devices, which get nothing from the view without its display (ADR-0175). Custom virtio devices are macOS 27's.
+    @available(macOS 27.0, *)
     @Test func theAcceleratedGPUIsALinuxDisplaysOnlyGPU() throws {
-        let spec = VirtualMachineSpec(
-            name: "omarchy", cpuCount: 2, memorySize: 2 << 30,
-            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/vmlinuz"), commandLine: "")),
-            display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux)
         let gpu = VZCustomVirtioDeviceConfiguration()
         let accelerated = try VirtualMachineConfigurationBuilder().assemble(
-            for: spec, networkAttachment: nil, gpu: gpu)
+            for: Self.accelerationSpec, networkAttachment: nil)
+        VirtualMachineConfigurationBuilder.accelerate(accelerated, with: gpu)
         #expect(accelerated.graphicsDevices.isEmpty)
         #expect(accelerated.customVirtioDevices.count == 1 && accelerated.customVirtioDevices.first === gpu)
         #expect(accelerated.keyboards.isEmpty && accelerated.pointingDevices.isEmpty)
-
-        let framework = try VirtualMachineConfigurationBuilder().assemble(for: spec, networkAttachment: nil)
+        let framework = try VirtualMachineConfigurationBuilder().assemble(
+            for: Self.accelerationSpec, networkAttachment: nil)
         #expect(framework.customVirtioDevices.isEmpty)
+    }
+
+    // Without the accelerated GPU, as on a Mac before macOS 27, a spec with 3D on gets the framework's 2D GPU
+    // (ADR-0221).
+    @Test func aSpecWith3DGetsTheFrameworksDisplayWithoutTheAcceleratedGPU() throws {
+        let spec = Self.accelerationSpec
+        let framework = try VirtualMachineConfigurationBuilder().assemble(for: spec, networkAttachment: nil)
+        #expect(framework.graphicsDevices.count == 1)
         #expect(framework.keyboards.first is VZUSBKeyboardConfiguration)
         #expect(framework.pointingDevices.first is VZUSBScreenCoordinatePointingDeviceConfiguration)
         let graphics = try #require(framework.graphicsDevices.first as? VZVirtioGraphicsDeviceConfiguration)
@@ -279,8 +290,7 @@ import Virtualization
             name: "desk", cpuCount: 2, memorySize: 2 << 30,
             boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/vmlinuz"), commandLine: "")),
             display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux)
-        let configuration = try VirtualMachineConfigurationBuilder().assemble(
-            for: spec, networkAttachment: nil, gpu: VZCustomVirtioDeviceConfiguration())
+        let configuration = try VirtualMachineConfigurationBuilder().assemble(for: spec, networkAttachment: nil)
         #expect(
             VirtualizationMachine.memorySaving(of: configuration, accelerated: true)
                 == .unsupported(AcceleratedGraphics.memoryNotSaved))

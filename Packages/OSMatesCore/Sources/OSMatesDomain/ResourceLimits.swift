@@ -31,8 +31,8 @@ public struct MachineRequirements: Codable, Hashable, Sendable {
 }
 
 // The processors and memory a machine may have on this Mac: within the host's, its engine's and its system's
-// (ADR-0079). Memory goes in whole MiB. Nested virtualization where its engine offers it here (ADR-0205), and the
-// GPU's row alignment a Windows machine's 3D needs (ADR-0193).
+// (ADR-0079). Memory goes in whole MiB. Nested virtualization where its engine offers it here (ADR-0205), the GPU's
+// row alignment a Windows machine's 3D needs (ADR-0193), and what this Mac's macOS offers (ADR-0221).
 public struct ResourceLimits: Codable, Hashable, Sendable {
     public var cpuCounts: ClosedRange<Int>
     public var memorySizes: ClosedRange<UInt64>
@@ -41,10 +41,12 @@ public struct ResourceLimits: Codable, Hashable, Sendable {
     public var hostMemory: UInt64
     public var nestedVirtualization: Bool
     public var linearTextureAlignments: [LinearTextureAlignment]
+    public var macOS: HostMacOS
 
     public init(
         cpuCounts: ClosedRange<Int>, memorySizes: ClosedRange<UInt64>, hostProcessors: Int, hostMemory: UInt64,
-        nestedVirtualization: Bool = false, linearTextureAlignments: [LinearTextureAlignment] = []
+        nestedVirtualization: Bool = false, linearTextureAlignments: [LinearTextureAlignment] = [],
+        macOS: HostMacOS = .everyFeature
     ) {
         self.cpuCounts = cpuCounts
         self.memorySizes = memorySizes
@@ -52,6 +54,7 @@ public struct ResourceLimits: Codable, Hashable, Sendable {
         self.hostMemory = hostMemory
         self.nestedVirtualization = nestedVirtualization
         self.linearTextureAlignments = linearTextureAlignments
+        self.macOS = macOS
     }
 
     // Why this Mac's engine runs a Windows machine with 3D on the 2D GPU; nil where its GPU draws the guest's surfaces.
@@ -60,6 +63,14 @@ public struct ResourceLimits: Codable, Hashable, Sendable {
     }
 
     public static let mebibyte: UInt64 = 1 << 20
+
+    // A setting this Mac's macOS does not offer the machine's engine (ADR-0221).
+    public func lacks(_ capability: MachineCapability, on spec: VirtualMachineSpec) -> Bool {
+        guard let feature = capability.macOSFeature(engine: spec.boot.engine, system: spec.guestSystem) else {
+            return false
+        }
+        return !macOS.has(feature)
+    }
 
     public init(host: HostCapacity, engine: VirtualMachineEngineKind, requirements: MachineRequirements?) {
         let limits = host.limits(for: engine)
@@ -75,7 +86,7 @@ public struct ResourceLimits: Codable, Hashable, Sendable {
         self.init(
             cpuCounts: leastCPUs...mostCPUs, memorySizes: leastMemory...mostMemory, hostProcessors: host.processorCount,
             hostMemory: host.memorySize, nestedVirtualization: limits.nestedVirtualization,
-            linearTextureAlignments: limits.linearTextureAlignments)
+            linearTextureAlignments: limits.linearTextureAlignments, macOS: host.macOS)
     }
 
     public init(of machine: MachineConfiguration, host: HostCapacity) {

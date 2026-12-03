@@ -19,6 +19,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     public let windowInputs: AsyncStream<WindowInput>
     private let windowInputContinuation: AsyncStream<WindowInput>.Continuation
     private let spec: VirtualMachineSpec
+    // This Mac's, as osmatesd read it (ADR-0221).
+    private let macOS: HostMacOS
     // What the machine's saved state records and a restore needs to be the same (ADR-0093 point 12).
     private let engineRevision: String?
     private let boot: FirmwareBoot
@@ -126,9 +128,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         engineRevision: String?, discs: [OpenedDisc?] = [], openUSB: MachineUSBPassthrough.Opener? = nil,
         camera: HypervisorEngine.CameraHost? = nil, makeSecurityKey: HypervisorEngine.SecurityKeyMaker? = nil,
         nestedVirtualization: (any NestedVirtualizationSupport)? = nil,
-        linearTextures: (any LinearTextureSupport)? = nil
+        linearTextures: (any LinearTextureSupport)? = nil, macOS: HostMacOS = .everyFeature
     ) throws {
         self.spec = spec
+        self.macOS = macOS
         self.linearTextures = linearTextures
         self.makeSecurityKey = makeSecurityKey
         self.nestedVirtualization = nestedVirtualization
@@ -170,7 +173,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             } ?? []
         let queue = DispatchQueue(label: "com.osmates.hypervisor.machine", qos: .userInitiated)
         self.queue = queue
-        meter = ActivityMeter(queue: queue)
+        meter = ActivityMeter(queue: queue, readsGuestTime: VirtualCPU.waitTimeReader(on: macOS) != nil)
     }
 
     deinit {
@@ -429,7 +432,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         ).deviceTree().encoded()
 
         cpus = (0..<spec.cpuCount).map {
-            VirtualCPU(index: $0, processorID: processor.midr, machine: self, hasEL2: hasEL2)
+            VirtualCPU(index: $0, processorID: processor.midr, machine: self, hasEL2: hasEL2, macOS: macOS)
         }
         running.withLock { $0 = true }
         try await startThreads()
@@ -894,7 +897,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             streamingVectorLength: cpus[0].hasEL2 ? nil : VirtualCPU.streamingVectorLength,
             systemRegisters: Set(cpus[0].acceptedRegisters.map { UInt32($0.rawValue) }),
             hypervisorInterfaceRegisters: Set(cpus[0].acceptedHypervisorInterface.map(\.id)),
-            engineRevision: engineRevision)
+            engineRevision: engineRevision, macOS: macOS)
         let offset = gate.continueCounter(from: state.guestCounter)
         return try processors.restore(state, on: host, counterOffset: offset)
     }

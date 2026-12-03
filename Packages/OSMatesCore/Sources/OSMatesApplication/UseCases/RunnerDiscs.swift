@@ -31,7 +31,8 @@ extension VirtualMachineRunner {
         return try await engine.makeMachine(
             for: assignment.spec, sharedNetwork: assignment.sharedNetwork, networkPath: networkPath,
             discs: MachineDiscs(
-                discs: opened, clones: assignment.discClones, startsFromThem: assignment.startsFromDisc))
+                discs: opened, clones: assignment.discClones, startsFromThem: assignment.startsFromDisc),
+            macOS: assignment.macOS)
     }
 
     // A disc that does not open leaves its drive empty and its record goes, as a share that does not open is left out;

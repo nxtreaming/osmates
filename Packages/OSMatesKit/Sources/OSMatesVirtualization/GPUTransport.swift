@@ -13,6 +13,7 @@ protocol GPUQueueElement: AnyObject {
     func giveBack()
 }
 
+@available(macOS 27.0, *)
 extension VZVirtioQueueElement: GPUQueueElement {
     var readableCount: Int { Int(readBuffersByteCount) }
     var writableCount: Int { Int(writeBuffersAvailableByteCount) }

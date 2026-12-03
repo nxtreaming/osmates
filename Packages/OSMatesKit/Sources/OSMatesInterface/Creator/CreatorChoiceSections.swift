@@ -33,7 +33,8 @@ struct DraftSection: View {
     }
 }
 
-// A Linux machine with a display draws with the Mac's GPU when this is on (ADR-0157).
+// A Linux machine with a display draws with the Mac's GPU when this is on (ADR-0157); off and disabled where this
+// Mac's macOS lacks it on the engine, which the line under it says (ADR-0221).
 struct GraphicsSection: View {
     @Bindable var creator: MachineCreatorModel
 
@@ -42,7 +43,12 @@ struct GraphicsSection: View {
             Toggle(isOn: $creator.hasAcceleratedGraphics) {
                 Text("3D Acceleration", bundle: .module)
             }
+            .disabled(!creator.offersAcceleratedGraphics)
             .accessibilityIdentifier("creator.acceleratedGraphics")
+            if let refusal = creator.acceleratedGraphicsRefusal {
+                ProblemLabel(refusal, severity: .warning)
+                    .accessibilityIdentifier("creator.acceleratedGraphicsNote")
+            }
         } footer: {
             Text(
                 "Draws the display with the Mac’s GPU, with OpenGL ES 3.0. A machine with it on can’t be suspended or keep its memory in a snapshot.",

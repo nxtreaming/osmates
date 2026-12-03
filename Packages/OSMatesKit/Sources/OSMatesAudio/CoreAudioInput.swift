@@ -17,13 +17,16 @@ public final class CoreAudioInput: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.osmates.audio.input", qos: .userInitiated)
     private let lock = NSLock()
     private let problem: @Sendable (String) -> Void
+    private let calls: AudioEngineCalls
     private var observation: DefaultDevices.Observation?
     private var configurationChanges: (any NSObjectProtocol)?
     // Rings of earlier devices, freed with the input: a block may still read one as the engine stops.
     private var retired: [OpaquePointer] = []
 
-    init(problem: @escaping @Sendable (String) -> Void) throws {
+    init(macOS: HostMacOS, problem: @escaping @Sendable (String) -> Void) throws {
         self.problem = problem
+        let calls = AudioEngineCalls(macOS: macOS)
+        self.calls = calls
         guard DefaultDevices.device(.input) != nil else {
             throw CoreAudioSoundError.unavailable("the Mac has no input device")
         }
@@ -34,7 +37,7 @@ public final class CoreAudioInput: @unchecked Sendable {
         self.ring = ring
         deviceRate = format.sampleRate
         self.converter = converter
-        node = OSMMakeSinkNode(ring)
+        node = OSMMakeSinkNode(ring, calls.takesRealtimeSafeNodes)
         // From here a throw runs `deinit`, which frees the ring.
         try queue.sync { try connect(format) }
         observation = DefaultDevices.observe(.input, on: queue) { [weak self] in self?.followDefaultDevice() }
@@ -75,14 +78,14 @@ public final class CoreAudioInput: @unchecked Sendable {
         guard let device = DefaultDevices.device(.input), let deviceLatency = DefaultDevices.latency(of: device, .input)
         else { return nil }
         let (ring, rate, converter) = lock.withLock { (self.ring, deviceRate, self.converter) }
-        let buffer = engine.inputNode.withAudioUnit { unit -> UInt32 in
-            guard let unit = copy unit else { return 0 }
-            var frames: UInt32 = 0
-            var size = UInt32(MemoryLayout<UInt32>.size)
-            let status = AudioUnitGetProperty(
-                unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &frames, &size)
-            return status == noErr ? frames : 0
-        }
+        let buffer =
+            calls.withAudioUnit(of: engine.inputNode) { unit -> UInt32 in
+                var frames: UInt32 = 0
+                var size = UInt32(MemoryLayout<UInt32>.size)
+                let status = AudioUnitGetProperty(
+                    unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &frames, &size)
+                return status == noErr ? frames : 0
+            } ?? 0
         let ours =
             DefaultDevices.duration(frames: Double(OSMSampleRingCount(ring)) + Double(buffer), rate: rate)
             + converter.delay
@@ -106,7 +109,7 @@ public final class CoreAudioInput: @unchecked Sendable {
     private func connect(_ format: AVAudioFormat) throws {
         engine.attach(node)
         do {
-            try engine.connectNode(engine.inputNode, to: node, format: format)
+            try calls.connect(engine.inputNode, to: node, format: format, in: engine)
             engine.prepare()
             try engine.start()
         } catch {
@@ -121,7 +124,7 @@ public final class CoreAudioInput: @unchecked Sendable {
             return
         }
         do {
-            try engine.inputNode.withAUAudioUnit { unit in try unit.setDeviceID(device) }
+            try calls.setDevice(device, of: engine.inputNode)
         } catch {
             problem("the Mac's new input device cannot be used: \(error.localizedDescription)")
             return
@@ -137,7 +140,7 @@ public final class CoreAudioInput: @unchecked Sendable {
         guard format.sampleRate > 0, format.channelCount > 0, let converter = InputConverter(from: format.sampleRate),
             let ring = OSMSampleRingCreate(UInt32(format.sampleRate), 1)
         else { return problem("the Mac's input has no format OSMates takes") }
-        let node = OSMMakeSinkNode(ring)
+        let node = OSMMakeSinkNode(ring, calls.takesRealtimeSafeNodes)
         lock.withLock {
             retired.append(self.ring)
             self.ring = ring

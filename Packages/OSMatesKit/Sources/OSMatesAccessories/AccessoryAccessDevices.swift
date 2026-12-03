@@ -9,7 +9,9 @@ import os
 
 // The devices the person gives OSMates in macOS's Virtual Machine Accessories menu, which the worker follows with one
 // listener while its machine runs. The menu shows while a listener of a Dock app is registered, so only the worker,
-// whose machine holds the device, registers one; no app can ask for a device (ADR-0191).
+// whose machine holds the device, registers one; no app can ask for a device (ADR-0191). AccessoryAccess is macOS
+// 27's, which the worker checks before it makes this (ADR-0221).
+@available(macOS 27.0, *)
 public final class AccessoryAccessDevices: NSObject, USBAccessories, AAUSBAccessoryListener, Sendable {
     private struct State {
         var continuation: AsyncStream<USBAccessoryEvent>.Continuation?

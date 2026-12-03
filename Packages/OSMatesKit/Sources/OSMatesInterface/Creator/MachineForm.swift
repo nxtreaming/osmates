@@ -520,7 +520,7 @@ private struct WindowsSection: View {
     }
 }
 
-// Each pop-up starts at This Mac's, which sends nothing (ADR-0125).
+// Each pop-up starts at This Mac's, which sends nothing (ADR-0125); a Mac older than macOS 27 sets none (ADR-0221).
 private struct MacOSSection: View {
     @Bindable var creator: MachineCreatorModel
 
@@ -577,9 +577,20 @@ private struct MacOSSection: View {
         } header: {
             Text("Language & Region", bundle: .module)
         } footer: {
-            Text("Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant.", bundle: .module)
-                .foregroundStyle(.primary)
+            Group {
+                if creator.setsUpMacOS {
+                    Text(
+                        "Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant.",
+                        bundle: .module)
+                } else {
+                    Text(
+                        "macOS asks for these in Setup Assistant. OSMates sets them up on a Mac with macOS 27 or later.",
+                        bundle: .module)
+                }
+            }
+            .foregroundStyle(.primary)
         }
+        .disabled(!creator.setsUpMacOS)
     }
 }
 
@@ -666,9 +677,15 @@ private struct AccountSection: View {
             }
             .accessibilityIdentifier("creator.user")
             ProblemLabels(creator.problems(for: .user))
-            if let template = creator.template, template.takesPassword {
+            if let template = creator.template, creator.takesPassword {
                 PasswordFields(creator: creator, prompt: passwordPrompt(template))
                 Text(passwordNote)
+            } else if creator.template?.system == .macOS {
+                ProblemLabel(HostMacOS.unavailable(.macGuestProvisioning), severity: .warning)
+                    .accessibilityIdentifier("creator.macSetUpNote")
+                Text(
+                    "macOS asks for the account in Setup Assistant, and you install the guest agent from My Shared Files in the machine.",
+                    bundle: .module)
             }
             if creator.template?.system == .macOS {
                 Toggle(isOn: $creator.enablesRemoteLogin) {
@@ -880,7 +897,7 @@ private struct SecureBootSection: View {
 
     var body: some View {
         Section {
-            Picker(selection: $creator.secureBoot) {
+            Picker(selection: creator.offersSecureBoot ? $creator.secureBoot : .constant(Bool?.some(false))) {
                 Text("Automatic", bundle: .module).tag(Bool?.none)
                 Divider()
                 Text("On", bundle: .module).tag(Bool?.some(true))
@@ -888,8 +905,13 @@ private struct SecureBootSection: View {
             } label: {
                 Text("Secure Boot", bundle: .module)
             }
+            .disabled(!creator.offersSecureBoot)
             .accessibilityIdentifier("creator.secureBoot")
             ProblemLabels(creator.problems(for: .secureBoot))
+            if let refusal = creator.secureBootRefusal {
+                ProblemLabel(refusal, severity: .warning)
+                    .accessibilityIdentifier("creator.secureBootRefusal")
+            }
         } footer: {
             note
                 .foregroundStyle(.primary)

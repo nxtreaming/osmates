@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OSMatesDomain
 
 // What a machine saves beside its memory, in a binary property list, so that the GIC's data and the registers stay raw
 // (ADR-0064). The host writes it, and a restore still checks every value, as a file can be damaged or edited.
@@ -112,6 +113,8 @@ struct MachineState: Codable, Equatable, Sendable {
         var hypervisorInterfaceRegisters: Set<UInt32> = []
         // The engine's revision of this build.
         var engineRevision: String? = nil
+        // This Mac's, whose Hypervisor.framework writes back what a save holds or not (ADR-0221).
+        var macOS: HostMacOS = .everyFeature
     }
 
     // Another format, or another engine's: a field can change its meaning and still decode, so nothing is read further
@@ -135,7 +138,7 @@ struct MachineState: Codable, Equatable, Sendable {
         if let problem = formatProblem(engineRevision: host.engineRevision) {
             return [problem]
         }
-        var problems = processor.problems(on: host.processor)
+        var problems = processor.problems(on: host.processor, macOS: host.macOS)
         if cpus.count != host.cpuCount {
             problems.append("it has \(cpus.count) vCPUs and the machine \(host.cpuCount)")
         }

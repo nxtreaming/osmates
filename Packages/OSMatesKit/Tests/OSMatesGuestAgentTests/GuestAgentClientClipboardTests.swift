@@ -306,11 +306,16 @@ import Testing
         #expect([UInt8](transparent.pixels) == [0, 0, 0, 0])
     }
 
-    @Test(arguments: ["public.tiff", "com.compuserve.gif", "public.jpeg"])
-    func refusesAnImageThatIsNotAPNG(_ type: String) throws {
+    // By ImageIO's allow list on macOS 27 and by the signature before it, which macOS 27 runs too (ADR-0221).
+    @Test(arguments: ["public.tiff", "com.compuserve.gif", "public.jpeg"], [HostMacOS.floor, .everyFeature])
+    func refusesAnImageThatIsNotAPNG(_ type: String, macOS: HostMacOS) throws {
         let image = try Self.image(type: type, red: 255, green: 0, blue: 0, alpha: 255)
-        #expect(throws: ClipboardError.notAPNG) { try ClipboardPixels.bgra(fromPNG: image) }
-        #expect(try ClipboardPixels.bgra(fromPNG: try Self.png(red: 255, green: 0, blue: 0, alpha: 255)).width == 1)
+        #expect(throws: ClipboardError.notAPNG) { try ClipboardPixels.bgra(fromPNG: image, macOS: macOS) }
+        #expect(
+            throws: ClipboardError.notAPNG,
+            performing: { try ClipboardPixels.bgra(fromPNG: Data(PNGSignature.bytes) + Data(count: 64), macOS: macOS) })
+        let png = try Self.png(red: 255, green: 0, blue: 0, alpha: 255)
+        #expect(try ClipboardPixels.bgra(fromPNG: png, macOS: macOS).width == 1)
     }
 
     // The guest gets the image's pixels and a PNG encoded from them, which decodes to the same pixels.

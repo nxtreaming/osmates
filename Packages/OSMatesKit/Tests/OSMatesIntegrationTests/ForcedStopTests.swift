@@ -87,6 +87,10 @@ extension IntegrationTests {
                 if Self.onASIF { ASIFCopy.detach(environment) }
             }
             if Self.onASIF {
+                guard #available(macOS 27.0, *) else {
+                    Issue.record("the ASIF disk needs DiskImageKit, macOS 27's")
+                    return
+                }
                 try await environment.stopsAndWaits(name)
                 let (image, took) = try await ASIFCopy.make(for: machine.id, in: bundle, environment)
                 print("Forced stops \(machine.system): the ASIF copy of the disk took \(took).")

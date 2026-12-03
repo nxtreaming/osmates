@@ -102,7 +102,7 @@ func emit(_ report: some Encodable) {
 // its values back after.
 func featureWrites(_ cpu: VirtualCPU) throws -> [FeatureWrite] {
     try cpu.perform {
-        ProcessorIdentity.featureRegisters.compactMap { register in
+        ProcessorIdentity.featureRegisters(on: cpu.macOS).compactMap { register in
             var value: UInt64 = 0
             guard hv_vcpu_get_sys_reg(cpu.handle, register.register, &value) == HV_SUCCESS else { return nil }
             var write = FeatureWrite(

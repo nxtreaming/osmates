@@ -77,13 +77,13 @@ final class RemoteWindowSession {
     let display = RemoteDisplayView()
     let model: RemoteMachineModel
     let capture: RemoteInputCapture
-    private let decoder: RendererFrames
+    private let decoder: any ShownFrames
 
     init(
         mac: RemoteMacsModel.Mac, machine: RemoteMachine, connector: any RemoteMacConnector,
         remoteMacs: RemoteMacsModel
     ) {
-        let decoder = RendererFrames.showing(in: display.videoLayer)
+        let decoder = RendererFrames.showing(in: display.videoLayer, macOS: SystemHostFacts.macOS)
         self.decoder = decoder
         let (macID, machineID) = (mac.id, machine.id)
         model = RemoteMachineModel(

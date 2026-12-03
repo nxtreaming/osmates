@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Hypervisor
+import OSMatesDomain
 import Synchronization
 
 @testable import OSMatesHypervisor
@@ -34,8 +35,9 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
         ram = guestRAM.memory
         bus = MMIOBus(devices: [device])
         gate.change { holds, _ in holds.holdForSnapshot() }
-        // The probe reads the framework's own MIDR_EL1.
-        cpus = (0..<Self.cpuCount).map { VirtualCPU(index: $0, processorID: nil, machine: self) }
+        // The probe reads the framework's own MIDR_EL1, with what this Mac's macOS offers.
+        let macOS = HostMacOS(ProcessInfo.processInfo.operatingSystemVersion)
+        cpus = (0..<Self.cpuCount).map { VirtualCPU(index: $0, processorID: nil, machine: self, macOS: macOS) }
         do {
             try VirtualCPUThreads.start(cpus, qualityOfService: .default, running: finished)
         } catch {

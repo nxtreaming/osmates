@@ -524,7 +524,8 @@ extension VirtualMachineSupervisor {
                 try await library.commitStaged(set)
                 return set
             }
-            // A worker installs macOS into the staged bundle and stops; from macOS 27 on, the set-up boot follows.
+            // A worker installs macOS into the staged bundle and stops; from macOS 27 on, on a Mac with macOS 27 or
+            // later, the set-up boot follows (ADR-0221).
             let (staged, machine, install) = try await library.stageMacOS(creation, progress: progress)
             setRecord(staged)
             let setUp = try await library.setUpSpec(for: staged, machine: machine)

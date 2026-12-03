@@ -1052,9 +1052,6 @@
     "Always Allow" : {
 
     },
-    "An IPSW older than macOS 27 asks for these in Setup Assistant." : {
-
-    },
     "An agent" : {
 
     },
@@ -3730,6 +3727,9 @@
 
     },
     "Needed" : {
+
+    },
+    "Needs macOS 27 or later" : {
 
     },
     "Nested Virtualization" : {
@@ -6633,7 +6633,22 @@
     "This Mac couldn’t sign out." : {
 
     },
+    "This Mac doesn’t install or run macOS 27, which needs macOS 26.6 or later." : {
+
+    },
+    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later." : {
+
+    },
+    "This Mac doesn’t offer Secure Boot on Apple Virtualization, which needs macOS 27 or later." : {
+
+    },
+    "This Mac doesn’t offer USB devices in machines, which needs macOS 27 or later." : {
+
+    },
     "This Mac doesn’t offer nested virtualization. Turn it off to start the machine." : {
+
+    },
+    "This Mac doesn’t offer unattended macOS setup, which needs macOS 27 or later." : {
 
     },
     "This Mac doesn’t support Rosetta for Linux." : {
@@ -8066,6 +8081,15 @@
     "macOS Update" : {
 
     },
+    "macOS asks for the account in Setup Assistant, and you install the guest agent from My Shared Files in the machine." : {
+
+    },
+    "macOS asks for these in Setup Assistant when its IPSW or this Mac is older than macOS 27." : {
+
+    },
+    "macOS asks for these in Setup Assistant. OSMates sets them up on a Mac with macOS 27 or later." : {
+
+    },
     "macOS asks once whether OSMates may use the local network." : {
 
     },
@@ -8105,7 +8129,7 @@
     "macOS has no such time zone." : {
 
     },
-    "macOS needs Remote Login, in System Settings > General > Sharing in the machine, and before macOS 27 the guest agent from My Shared Files." : {
+    "macOS needs Remote Login, in System Settings > General > Sharing in the machine, and, where its IPSW or this Mac was older than macOS 27, the guest agent from My Shared Files." : {
 
     },
     "macOS version changed" : {

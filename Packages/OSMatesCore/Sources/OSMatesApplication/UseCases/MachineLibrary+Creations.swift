@@ -228,7 +228,7 @@ extension MachineLibrary {
         var machine = made.machine
         // The guest's first boot takes the password from this seed, which no start writes again until then (ADR-0215).
         machine.seedHoldsPassword = seed.password?.cryptHash == nil ? nil : true
-        let plan = LinuxCreationPlan(engine: machine.engine)
+        let plan = LinuxCreationPlan(engine: machine.engine, host: host)
         var firmware: UEFIFirmware?
         if let package = plan.firmware {
             firmware = try await fetching { try await images.firmware(package) }
@@ -427,8 +427,9 @@ extension MachineLibrary {
             volume: creation.request.volume)
         machine.source = source
         machine.source?.linuxLocale = creation.linuxLocale
-        // OSMates' own engine starts Linux without Secure Boot, which the request's check refused to ask for.
-        if LinuxCreationPlan(engine: machine.engine).setsSecureBoot {
+        // OSMates' own engine starts Linux without Secure Boot, and Apple Virtualization's needs macOS 27, which the
+        // request's check refused to ask for.
+        if LinuxCreationPlan(engine: machine.engine, host: host).setsSecureBoot {
             do {
                 machine.secureBoot = try LinuxSecureBoot.forNewMachine(
                     requested: creation.request.secureBoot, signers: base.info.loaderSigners,
@@ -568,6 +569,9 @@ extension MachineLibrary {
             } catch {
                 throw ServiceError.imageUnavailable("\(handed.name): \(error)")
             }
+            if let problem = image.problem(on: host.macOS) {
+                throw ServiceError.restoreImageRefused(creation: creation.name, file: handed.name, problem)
+            }
             creation.restoreImage = image
         } else {
             if let known = creation.restoreImage {
@@ -577,6 +581,11 @@ extension MachineLibrary {
                 creation.restoreImage = image
                 try await update(creation)
             }
+            // Before the download (ADR-0221).
+            if let problem = image.problem(on: host.macOS) {
+                throw ServiceError.restoreImageRefused(
+                    creation: creation.name, file: image.url.lastPathComponent, problem)
+            }
             file = try await resumable(creation, file: nil) {
                 try await fetching { try await images.restoreImage(image, progress: progress) }
             }
@@ -585,8 +594,9 @@ extension MachineLibrary {
         var request = creation.request
         request.password = try password(ofCreation: creation.id)
         try validate(request, restoreImage: image)
-        // Setup Assistant asks an image older than macOS 27, which a given value refused above (ADR-0125).
-        if !image.providesAccount {
+        // Setup Assistant asks an image older than macOS 27, or on a Mac older than macOS 27, which a given value refused
+        // above (ADR-0125, ADR-0221).
+        if !image.providesAccount(on: host.macOS) {
             creation.macOSLocale = nil
         }
         var machine = try newMachine(for: creation, template: template)
@@ -608,9 +618,10 @@ extension MachineLibrary {
         return (creation, machine, install)
     }
 
-    // Every set-up boot carries the options: macOS reads them on its first boot only, and before 27 never (ADR-0080).
+    // Every set-up boot carries the options: macOS reads them on its first boot only, and before 27 never (ADR-0080);
+    // a Mac older than macOS 27 has none to give (ADR-0221).
     public func setUpSpec(for creation: MachineCreation, machine: MachineConfiguration) throws -> VirtualMachineSpec? {
-        guard creation.restoreImage?.providesAccount == true else { return nil }
+        guard creation.restoreImage?.providesAccount(on: host.macOS) == true else { return nil }
         guard let password = try password(ofCreation: creation.id), !password.isEmpty else {
             throw ServiceError.invalidSpecification(MachineRequestProblem(.password, .passwordRequired).description)
         }
@@ -1138,8 +1149,12 @@ extension MachineLibrary {
             try checkShares(shares)
             machine.shares = shares
         }
-        // A request that asks for it where it can't be is refused by the check below.
-        if request.acceleratedGraphics ?? (template.acceleratedGraphics && machine.takesAcceleratedGraphics) {
+        // A request that asks for it where it can't be is refused by the check below; a template's default needs this
+        // Mac to offer it (ADR-0221).
+        let offersGraphics = host.offers(.acceleratedGraphics, engine: machine.engine, system: machine.operatingSystem)
+        if request.acceleratedGraphics
+            ?? (template.acceleratedGraphics && machine.takesAcceleratedGraphics && offersGraphics)
+        {
             machine.acceleratedGraphics = true
         }
         do {

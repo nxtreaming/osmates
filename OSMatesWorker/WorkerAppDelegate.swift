@@ -151,8 +151,21 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             take: { [weak self] point, nudge in await self?.takeDrag(at: point, nudge: nudge) ?? [] },
             copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) })
         // The person's devices from macOS's Virtual Machine Accessories menu, which this worker, a Dock app, follows
-        // while its machine runs, and which either engine attaches (ADR-0191, ADR-0192).
-        let usbDevices = AccessoryAccessDevices()
+        // while its machine runs, and which either engine attaches (ADR-0191, ADR-0192). AccessoryAccess is macOS 27's,
+        // and a run follows the assignment's macOS too (ADR-0221).
+        let usbAccessories: (any USBAccessories)?
+        let frameworkUSB: FrameworkUSBDevices?
+        let openUSB: HypervisorEngine.USBOpener?
+        if #available(macOS 27.0, *) {
+            let devices = AccessoryAccessDevices()
+            usbAccessories = devices
+            frameworkUSB = FrameworkUSBDevices { devices.accessory($0) }
+            openUSB = { try await devices.open($0) }
+        } else {
+            usbAccessories = nil
+            frameworkUSB = nil
+            openUSB = nil
+        }
         let virtualization = VirtualizationEngine(
             bindNetwork: { attachment, lease, path in
                 try await networks.bind(attachment, lease: lease, path: path)
@@ -181,7 +194,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openGuestInput: { connection in try await GuestInputConnection.open(over: connection) },
             openGuestDNS: { connection in try await GuestDNSConnection.open(over: connection) },
             fileDrags: (drop: dropFiles, dragOut: dragOut),
-            usbAccessory: { usbDevices.accessory($0) }
+            usbDevices: frameworkUSB
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()
@@ -231,7 +244,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 sound: SoundHosts.make(machine: id, logger: logger), makeVideo: makeVideo,
                 makeViewSource: makeEngineViews, engineRevision: build.engine,
                 presentFurtherDisplays: { [weak self] displays in self?.present(displays) },
-                openUSB: { try await usbDevices.open($0) }, makeGPURenderer: makeGPURenderer,
+                openUSB: openUSB, makeGPURenderer: makeGPURenderer,
                 camera: CameraHosts.make(machine: id, logger: logger),
                 makeSecurityKey: SecurityKeys.maker(questions: securityKeyQuestions),
                 nestedVirtualization: HypervisorNestedVirtualization(), linearTextures: MetalLinearTextures()),
@@ -275,7 +288,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             windowsDriverFiles: WindowsDriverFolder(
                 url: resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)),
             hostLocale: SystemHostLocale(), processMemory: SystemProcessMemory(), memoryAllowance: memoryAllowance,
-            egress: egress, egressLog: FileEgressLog(), discImages: discImages, usbAccessories: usbDevices,
+            egress: egress, egressLog: FileEgressLog(), discImages: discImages, usbAccessories: usbAccessories,
             policy: Self.policy)
         activations = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main

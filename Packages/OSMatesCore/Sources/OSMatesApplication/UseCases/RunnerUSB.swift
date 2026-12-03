@@ -17,9 +17,10 @@ struct RunnerUSB {
 }
 
 extension VirtualMachineRunner {
-    // Once the machine runs; a creation takes no device.
+    // Once the machine runs; a creation, or a Mac without USB passthrough, takes no device (ADR-0221).
     func startUSB() async {
         guard installation == nil, usb.follower == nil else { return }
+        guard usbOnThisMac == nil else { return publishUSB() }
         usb.engineRefusal = await machine?.usbRefusal
         _ = await machine?.limitUSB(usbLimit)
         defer { publishUSB() }
@@ -90,7 +91,7 @@ extension VirtualMachineRunner {
     // Each remembered device that is given and not in, while nothing holds the run: a refusal is recorded once a
     // connection.
     func attachRemembered() async {
-        guard usbTakesDevicesNow == nil, let machine else { return }
+        guard usbOnThisMac == nil, usbTakesDevicesNow == nil, let machine else { return }
         let keys = assignment?.spec.usbDevices ?? []
         for device in usb.given where !usb.attached.contains(device.registryID) {
             guard keys.contains(where: { $0.matches(device) }) else { continue }
@@ -113,6 +114,11 @@ extension VirtualMachineRunner {
                 await record(.usbNotAttached(device: label, reason: reason))
             }
         }
+    }
+
+    // This Mac's macOS, as osmatesd read it, has no USB passthrough: the machine keeps its remembered devices.
+    var usbOnThisMac: USBAvailability? {
+        assignment.flatMap { USBAvailability.on($0.macOS) }
     }
 
     // Why nothing goes in now, as a listing says; nil once the machine runs and nothing holds it.
@@ -143,7 +149,7 @@ extension VirtualMachineRunner {
 
     func usbListing() -> USBDeviceListing {
         let keys = assignment?.spec.usbDevices ?? []
-        var availability = usbTakesDevicesNow ?? .ready
+        var availability = usbOnThisMac ?? usbTakesDevicesNow ?? .ready
         let engineRefusal = machine == nil ? nil : usb.engineRefusal
         if availability == .ready, let reason = usb.unavailable {
             availability = .unavailable(reason)
@@ -172,7 +178,9 @@ extension VirtualMachineRunner {
     // The person's or an agent's attach, which the machine remembers; a run without the controller remembers the
     // device for its next start.
     public func attachUSB(_ selector: USBDeviceSelector) async throws -> USBDeviceChange {
-        if let notNow = usbTakesDevicesNow { throw ServiceError.usbNotNow(machine: machineName, notNow) }
+        if let notNow = usbOnThisMac ?? usbTakesDevicesNow {
+            throw ServiceError.usbNotNow(machine: machineName, notNow)
+        }
         if let reason = usb.unavailable { throw ServiceError.usbNotNow(machine: machineName, .unavailable(reason)) }
         guard let machine else { throw ServiceError.workerNotReady(id) }
         let device = try pick(selector)

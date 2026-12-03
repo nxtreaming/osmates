@@ -18,6 +18,10 @@ public struct MacOSVersion: Hashable, Sendable, Comparable, LosslessStringConver
         self.components = components
     }
 
+    init(components: [Int]) {
+        self.components = components
+    }
+
     // guest/info's `operating_system`, "macOS 27.0.1" (ADR-0080).
     public init?(operatingSystem: String) {
         guard operatingSystem.hasPrefix("macOS ") else { return nil }

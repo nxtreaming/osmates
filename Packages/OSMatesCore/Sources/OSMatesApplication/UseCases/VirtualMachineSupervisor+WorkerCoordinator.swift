@@ -171,7 +171,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             spec: record.spec, lock: record.lock, sharedNetwork: record.sharedNetwork,
             protectedFolders: library.protectedFolders, installation: record.installation,
             opensWindow: record.opensWindow, ownDiscs: library.ownDiscs(of: id),
-            discClones: library.discClones(of: id, lock: record.lock), startsFromDisc: record.startsFromDisc)
+            discClones: library.discClones(of: id, lock: record.lock), startsFromDisc: record.startsFromDisc,
+            macOS: library.host.macOS)
     }
 
     // Throws NetworkSetupError when the network does not start (ADR-0078). A lease gives back the one it replaces, and

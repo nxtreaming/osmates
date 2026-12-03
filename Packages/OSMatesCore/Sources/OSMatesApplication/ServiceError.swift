@@ -372,8 +372,9 @@ public enum SpacePurpose: String, Codable, Hashable, Sendable {
 
 extension ServiceError {
     static let whereTheAgentComesFrom =
-        "Linux and Windows machines from the library run the agent once they have booted; a macOS guest older than "
-        + "macOS 27 needs OSMates Agent.pkg from \(MacGuestTools.mountPoint) installed once."
+        "Linux and Windows machines from the library run the agent once they have booted; a macOS guest needs "
+        + "OSMates Agent.pkg from \(MacGuestTools.mountPoint) installed once where its IPSW or the Mac was older than "
+        + "macOS 27."
 
     public static let displayChangedSize = ServiceError.controlFailed(
         "The display changed size while its elements were read; read them again.")
@@ -547,7 +548,7 @@ extension ServiceError: CustomStringConvertible {
             return Explanation(
                 problem: problem, actions: refusal.waitsForRestart ? [.shutDown(machine: machine)] : [],
                 kind: .wrongInput)
-        case .unavailable:
+        case .unavailable, .needsMacOS:
             return Explanation(problem: problem)
         }
     }

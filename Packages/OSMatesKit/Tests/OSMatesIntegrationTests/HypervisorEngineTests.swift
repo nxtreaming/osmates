@@ -1896,7 +1896,7 @@ extension IntegrationTests {
             let busy = try activities(after: "BUSY", 20...40)
             try #require(idle.count >= 3 && busy.count >= 3, "\(readings)")
             let (idleShare, busyShare) = (try guestShare("IDLE15", "IDLE45"), try guestShare("BUSY10", "BUSY40"))
-            let (idleBusy, busyBusy) = (mean(idle.map(\.guestBusy)), mean(busy.map(\.guestBusy)))
+            let (idleBusy, busyBusy) = (mean(idle.compactMap(\.guestBusy)), mean(busy.compactMap(\.guestBusy)))
             let idleWatts = mean(idle.compactMap(\.watts))
             let busyWatts = mean(busy.compactMap(\.watts))
             let busyCPU = mean(busy.map(\.macCPU))

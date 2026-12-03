@@ -8,7 +8,7 @@ let core: Target.Dependency = .product(name: "OSMatesCore", package: "OSMatesCor
 let package = Package(
     name: "OSMatesKit",
     defaultLocalization: "en",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS("26.4")],
     products: [
         // The worker's egress filter (ADR-0086).
         .library(name: "OSMatesEgress", targets: ["OSMatesEgress"]),
@@ -98,10 +98,14 @@ let package = Package(
             resources: [.process("Resources")]),
         .target(name: "OSMatesSBOM", dependencies: [core]),
         // What runs on Core Audio's realtime threads, with function effects checked as errors: the SDK's realtime-safe
-        // initializers are C and Objective-C only (ADR-0099).
+        // initializers are C and Objective-C only (ADR-0099). An API later than the deployment target fails the build
+        // unless `@available` guards it, as Swift's do (ADR-0221).
         .target(
             name: "OSMatesAudioRealtime",
-            cSettings: [.enableWarning("function-effects"), .treatWarning("function-effects", as: .error)],
+            cSettings: [
+                .enableWarning("function-effects"), .treatWarning("function-effects", as: .error),
+                .treatWarning("unguarded-availability-new", as: .error),
+            ],
             linkerSettings: [.linkedFramework("AVFAudio")]),
         .target(name: "OSMatesAudio", dependencies: [core, "OSMatesAudioRealtime"]),
         // A recording's video, which the worker hands both engines (ADR-0101 point 13), and a view's picture (ADR-0174).
@@ -131,7 +135,7 @@ let package = Package(
         // Saves and restores a small machine's vCPUs and GIC across two processes with the engine's code (ADR-0064).
         // It imports OSMatesHypervisor for testing, so it builds in Debug; `make integration` signs it.
         .executableTarget(
-            name: "OSMatesStateProbe", dependencies: ["OSMatesHypervisor"],
+            name: "OSMatesStateProbe", dependencies: ["OSMatesHypervisor", core],
             exclude: ["OSMatesStateProbe.entitlements"]),
         // osmatesd's unpacker child, which ImageUnpackerTests run as its parent does (ADR-0090).
         .executableTarget(name: "OSMatesUnpackerProbe", dependencies: ["OSMatesImages"]),

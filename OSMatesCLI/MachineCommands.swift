@@ -18,7 +18,8 @@ extension VirtualMachineCommand {
 
                 Windows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. \
                 macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS \
-                27 on, it needs --password-stdin too, as a Linux desktop does. A Linux server takes one if you give it.
+                27 on, on a Mac with macOS 27 or later, it needs --password-stdin too, as a Linux desktop does. A \
+                Linux server takes one if you give it.
 
                 Control-C deletes the unfinished machine and keeps the download. A creation that failed or stopped \
                 with osmatesd goes on with --resume, or goes with `osmates vm delete`.
@@ -112,8 +113,8 @@ extension VirtualMachineCommand {
         @Option(
             help: ArgumentHelp(
                 "macOS: a restore image (IPSW) file to install instead of the newest one.",
-                discussion: "One older than macOS 27 runs Setup Assistant in the machine's window, which asks for the "
-                    + "account."))
+                discussion: "One older than macOS 27, or any on a Mac older than macOS 27, runs Setup Assistant in the "
+                    + "machine's window, which asks for the account."))
         var ipsw: String?
 
         @Option(
@@ -128,7 +129,8 @@ extension VirtualMachineCommand {
 
         @Flag(
             help: ArgumentHelp(
-                "Read the account's password from standard input: Windows, macOS 27 and Linux desktops need one.",
+                "Read the account's password from standard input: Windows, Linux desktops and macOS 27 on a Mac "
+                    + "with macOS 27 need one.",
                 discussion: """
                     OSMates keeps a macOS or Windows password in your Keychain, to sign in. A Linux password is \
                     hashed on this Mac for the guest and never kept. It signs in at the guest's screen and console; \

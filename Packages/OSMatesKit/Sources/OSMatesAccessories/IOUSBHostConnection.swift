@@ -10,6 +10,7 @@ import os
 // A device the person gave OSMates, opened for this worker through AccessoryAccess, on IOUSBHost's documented device,
 // interface and pipe APIs (ADR-0192). Every completion of IOUSBHost's runs on `queue`, the service queue the accessory
 // was opened with, or on the queue of an interface.
+@available(macOS 27.0, *)
 final class IOUSBHostConnection: USBHostConnection, @unchecked Sendable {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "usb")
     // IOUSBHostDefaultControlCompletionTimeout, which is a macro.
@@ -280,6 +281,7 @@ final class IOBuffer: @unchecked Sendable {
     }
 }
 
+@available(macOS 27.0, *)
 private final class HostInterface: USBHostInterface, @unchecked Sendable {
     private let interface: IOUSBHostInterface
     private let queue: DispatchQueue
@@ -310,6 +312,7 @@ private final class HostInterface: USBHostInterface, @unchecked Sendable {
     }
 }
 
+@available(macOS 27.0, *)
 private final class HostPipe: USBHostPipe, @unchecked Sendable {
     private let pipe: IOUSBHostPipe
     private let queue: DispatchQueue

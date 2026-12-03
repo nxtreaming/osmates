@@ -417,7 +417,7 @@ public actor MachineLibrary {
             locale: machine.origin == nil ? machine.source?.linuxLocale : nil,
             // An image with a fixed list of locales holds them in packages, as Fedora Cloud does (ADR-0165).
             generatesLocale: template?.localeLanguages == nil,
-            console: LinuxCreationPlan(engine: machine.engine).console,
+            console: LinuxCreationPlan(engine: machine.engine, host: host).console,
             password: passwordHash.map(LinuxPassword.hash) ?? (machine.account.hasPassword == true ? .kept : nil),
             adminGroup: template?.adminGroup,
             refusesSSHPasswords: template?.source == .diskImage

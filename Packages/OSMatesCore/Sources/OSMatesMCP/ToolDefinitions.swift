@@ -195,8 +195,9 @@ extension VirtualMachineToolbox {
                     ],
                     "password": string(
                         "The account's password. macos and windows: kept in the Keychain for vm_sign_in; required for "
-                            + "windows, and for macos unless an IPSW older than macOS 27 is handed. linux: hashed, never "
-                            + "kept; required for a desktop, optional for a server; SSH takes keys only."),
+                            + "windows, and for macos unless an IPSW older than macOS 27 is handed or the Mac is older "
+                            + "than macOS 27. linux: hashed, never kept; required for a desktop, optional for a server; "
+                            + "SSH takes keys only."),
                     "installation_media": string(
                         "windows: the path of Microsoft's Windows 11 multi-edition ISO for Arm64, read before its "
                             + "copy. macos: an IPSW file instead of the newest macOS. With resume: the file again."),

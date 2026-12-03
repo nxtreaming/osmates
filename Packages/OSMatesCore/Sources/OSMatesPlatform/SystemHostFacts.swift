@@ -40,6 +40,11 @@ public struct SystemHostFacts: HostFacts {
             version: "\(version.majorVersion).\(version.minorVersion)\(patch)", build: string("kern.osversion") ?? "")
     }
 
+    // The macOS this process runs on, which osmatesd hands every client and worker (ADR-0221).
+    public static var macOS: HostMacOS {
+        HostMacOS(ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
     // The admin group, which reads the unified log and the system's reports. getgroups(2) returns 16 groups at most,
     // and an account can be in more.
     public static var isAdministrator: Bool {

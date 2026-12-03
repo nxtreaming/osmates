@@ -1,11 +1,11 @@
 import Foundation
 import Testing
 
-// scripts/release/release.sh checks that the app and its worker need macOS 27, which LaunchServices names on an earlier macOS
-// (ADR-0106).
+// scripts/release/release.sh checks that the app and its worker need the deployment target, macOS 26.4, which
+// LaunchServices names on an earlier macOS (ADR-0106, ADR-0221).
 @Suite(.timeLimit(.minutes(1))) struct MinimumSystemVersionTests {
-    @Test func acceptsMacOS27InTheAppAndTheWorker() throws {
-        let folder = try Self.app(minimum: "27.0", workerMinimum: "27.0")
+    @Test func acceptsTheFloorInTheAppAndTheWorker() throws {
+        let folder = try Self.app(minimum: "26.4", workerMinimum: "26.4")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let outcome = try ReleaseNotesTests.release("check_minimum_macos \"$OUT/OSMates.app\"", in: folder)
@@ -13,8 +13,8 @@ import Testing
         #expect(outcome.status == 0, "\(outcome.error)")
     }
 
-    @Test func refusesAnEarlierMacOSInTheWorkerAndNamesItsFile() throws {
-        let folder = try Self.app(minimum: "27.0", workerMinimum: "26.0")
+    @Test func refusesAnotherMacOSInTheWorkerAndNamesItsFile() throws {
+        let folder = try Self.app(minimum: "26.4", workerMinimum: "26.3")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let outcome = try ReleaseNotesTests.release("check_minimum_macos \"$OUT/OSMates.app\"", in: folder)
@@ -22,12 +22,12 @@ import Testing
         #expect(outcome.status == 1, "\(outcome.error)")
         #expect(
             outcome.error.contains(
-                "OSMatesWorker.app/Contents/Info.plist's LSMinimumSystemVersion is '26.0', not '27.0'"),
+                "OSMatesWorker.app/Contents/Info.plist's LSMinimumSystemVersion is '26.3', not '26.4'"),
             "\(outcome.error)")
     }
 
     @Test func refusesAnAppWithoutTheKey() throws {
-        let folder = try Self.app(minimum: nil, workerMinimum: "27.0")
+        let folder = try Self.app(minimum: nil, workerMinimum: "26.4")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let outcome = try ReleaseNotesTests.release("check_minimum_macos \"$OUT/OSMates.app\"", in: folder)
@@ -35,6 +35,28 @@ import Testing
         #expect(outcome.status == 1, "\(outcome.error)")
         #expect(
             outcome.error.contains("OSMates.app/Contents/Info.plist has no LSMinimumSystemVersion"), "\(outcome.error)")
+    }
+
+    // The xcconfig is the one source: both packages, the xcframeworks' builds and the Metal probe name its floor.
+    @Test func everyBuildOfTheMacNamesTheDeploymentTarget() throws {
+        let root = ReleaseNotesTests.repository
+        func text(_ path: String) throws -> String {
+            try String(contentsOf: root.appending(path: path), encoding: .utf8)
+        }
+        let target = try #require(
+            try text("Configs/Shared.xcconfig").firstMatch(of: /\nMACOSX_DEPLOYMENT_TARGET = ([0-9.]+)\n/).map {
+                String($0.1)
+            })
+        #expect(target == "26.4")
+        for manifest in [
+            "Packages/OSMatesCore/Package.swift", "Packages/OSMatesKit/Package.swift",
+            "Packages/OSMatesEdition/Package.swift", "scripts/test/metal-probe/Package.swift",
+        ] {
+            #expect(try text(manifest).contains("platforms: [.macOS(\"\(target)\")]"), "\(manifest)")
+        }
+        for script in ["scripts/build/build-virgl.sh", "scripts/build/build-libtpms.sh"] {
+            #expect(try text(script).contains("\nDEPLOYMENT_TARGET=\(target)\n"), "\(script)")
+        }
     }
 
     // The app's two Info.plist files, which is all check_minimum_macos reads.

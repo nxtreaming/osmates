@@ -9,6 +9,8 @@ public enum AcceleratedGraphics {
 
 public enum AcceleratedGraphicsError: Error, Equatable, Sendable, CustomStringConvertible {
     case notOnThisMachine
+    // Apple Virtualization's needs macOS 27 on the Mac (ADR-0221).
+    case needsMacOS
     // A Windows guest's on a Mac whose GPU would skew its surfaces (ADR-0193, amendment of 2026-11-15).
     case windowsSurfaceRows(LinearTextureAlignment)
 
@@ -20,6 +22,8 @@ public enum AcceleratedGraphicsError: Error, Equatable, Sendable, CustomStringCo
         switch self {
         case .notOnThisMachine:
             "3D acceleration is for Linux machines with a display."
+        case .needsMacOS:
+            HostMacOS.unavailable(.linuxGraphicsOnVirtualization)
         case .windowsSurfaceRows(let alignment):
             "This Mac's GPU aligns the rows of a linear \(alignment.format) texture to \(alignment.bytes) bytes, and "
                 + "the Windows 3D driver aligns its surfaces' rows to \(LinearTextureAlignment.windowsSurfaceRows), "

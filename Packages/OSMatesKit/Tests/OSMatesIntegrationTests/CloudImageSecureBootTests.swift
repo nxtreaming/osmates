@@ -122,8 +122,10 @@ extension IntegrationTests.CustomImages {
 
 extension IntegrationTests {
     // On the Mac, with no guest: what Virtualization.framework's default enrollment writes is what the boot check
-    // trusts, so that a macOS update that changes it fails here and not in every pull request.
+    // trusts, so that a macOS update that changes it fails here and not in every pull request. The store's Secure Boot
+    // calls are macOS 27's (ADR-0221).
     @Suite struct SecureBootStore {
+        @available(macOS 27.0, *)
         @Test func theDefaultEnrollmentIsTheDomainsLists() throws {
             let folder = FileManager.default.temporaryDirectory.appending(
                 path: "osmates-secure-boot-\(UUID().uuidString)", directoryHint: .isDirectory)

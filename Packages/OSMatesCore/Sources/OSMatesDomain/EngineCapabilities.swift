@@ -109,6 +109,15 @@ extension EngineFacts {
 }
 
 extension MachineCapability {
+    // The macOS feature a capability needs on an engine, where the engine's table alone does not decide (ADR-0221).
+    public func macOSFeature(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?) -> MacOSFeature? {
+        switch (self, engine, system ?? .linux) {
+        case (.acceleratedGraphics, .virtualization, .linux): .linuxGraphicsOnVirtualization
+        case (.secureBoot, .virtualization, .linux): .linuxSecureBootOnVirtualization
+        default: nil
+        }
+    }
+
     public var isSetting: Bool {
         switch self {
         case .rosetta, .secureBoot, .acceleratedGraphics, .camera, .securityKey, .nestedVirtualization: true
@@ -159,15 +168,16 @@ extension EngineFacts {
     }
 }
 
-// The engine's EDK2 has no Secure Boot, so its bundle keeps its own firmware and variable store (ADR-0187).
+// The engine's EDK2 has no Secure Boot, so its bundle keeps its own firmware and variable store (ADR-0187); Apple
+// Virtualization's needs macOS 27 (ADR-0221).
 public struct LinuxCreationPlan: Hashable, Sendable {
     public var firmware: FirmwarePackage?
     public var console: LinuxConsole
     public var setsSecureBoot: Bool
 
-    public init(engine: VirtualMachineEngineKind) {
+    public init(engine: VirtualMachineEngineKind, host: HostCapacity) {
         firmware = engine == .hypervisor ? .edk2 : nil
         console = LinuxConsole(engine: engine)
-        setsSecureBoot = engine.has(.secureBoot, for: .linux)
+        setsSecureBoot = host.offers(.secureBoot, engine: engine, system: .linux)
     }
 }

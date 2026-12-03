@@ -118,9 +118,19 @@ struct MachineRequestValidationTests {
                     MachineRequestProblem(.password, .passwordRequired)
                 ])
         }
-        #expect(mac(password: nil).needsPassword(template: .macOS, restoreImage: nil))
-        #expect(!linux().needsPassword(template: .named("debian-13")!, restoreImage: nil))
-        #expect(windows().needsPassword(template: .windows, restoreImage: nil))
+        #expect(mac(password: nil).needsPassword(template: .macOS, restoreImage: nil, host: host.macOS))
+        #expect(!linux().needsPassword(template: .named("debian-13")!, restoreImage: nil, host: host.macOS))
+        #expect(windows().needsPassword(template: .windows, restoreImage: nil, host: host.macOS))
+    }
+
+    // A Mac older than macOS 27 sets up no macOS machine: Setup Assistant asks for the account (ADR-0221).
+    @Test func aMacBeforeMacOS27AsksNoMacPassword() {
+        var older = host
+        older.macOS = .floor
+        #expect(!mac(password: nil).needsPassword(template: .macOS, restoreImage: nil, host: older.macOS))
+        #expect(
+            mac(password: nil).problems(template: .macOS, host: older, restoreImage: image("27.1")).isEmpty)
+        #expect(windows().needsPassword(template: .windows, restoreImage: nil, host: older.macOS))
     }
 
     @Test func aHandedIPSWIsCheckedOnceItsVersionIsKnown() {

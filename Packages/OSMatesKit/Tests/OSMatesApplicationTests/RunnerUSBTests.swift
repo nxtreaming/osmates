@@ -25,13 +25,13 @@ extension VirtualMachineRunnerTests {
     func usbRun(
         given: [HostUSBDevice] = [], remembered: [USBDeviceKey] = [], egress: EgressPolicy? = nil,
         sandbox: Bool = false,
-        unavailable: String? = nil
+        unavailable: String? = nil, macOS: HostMacOS = .everyFeature
     ) async throws -> USBRun {
         var spec = spec
         spec.usbDevices = remembered.isEmpty ? nil : remembered
         spec.egress = egress
         spec.isSandbox = sandbox ? true : nil
-        let assignment = MachineAssignment(spec: spec)
+        let assignment = MachineAssignment(spec: spec, macOS: macOS)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         let accessories = FakeUSBAccessories(given: given, unavailable: unavailable)
         let runner = VirtualMachineRunner(
@@ -43,12 +43,39 @@ extension VirtualMachineRunnerTests {
         try await eventually { coordinator.reportedStates.last == .running }
         let machine = try #require(engine.machines.dropFirst(made).first)
         try await eventually {
-            (try? await runner.usbDevices())?.availability != .notNow(.starting) && accessories.isFollowed
+            (try? await runner.usbDevices())?.availability != .notNow(.starting)
+                && (accessories.isFollowed || !macOS.has(.usbPassthrough))
         }
         return USBRun(runner: runner, machine: machine, run: run, coordinator: coordinator, accessories: accessories)
     }
 
     static let blocked = EgressPolicy(mode: .blocked, rules: [])
+
+    // ADR-0221: on a Mac older than macOS 27 nothing follows the devices, every listing and attach says why, and the
+    // machine keeps what it remembers.
+    @Test func aMacBeforeMacOS27TakesNoDeviceAndKeepsWhatItRemembers() async throws {
+        let drive = FakeUSBDevices.flashDrive(registryID: 1, serial: "4C530001")
+        let key = USBDeviceKey(vendorID: 0x0781, productID: 0x5581, serial: "4C530001", name: "Ultra")
+        let run = try await usbRun(given: [drive], remembered: [key], macOS: .floor)
+
+        let listing = try await run.runner.usbDevices()
+        #expect(listing.availability == .needsMacOS(MacOSVersion(27)))
+        #expect(listing.devices.isEmpty && listing.remembered == [USBRememberedDevice(key: key, present: false)])
+        #expect(!listing.pointsToAccessoriesMenu)
+        #expect(run.accessories.follows == 0)
+        #expect(run.machine.usbSteps.isEmpty)
+        let name = await run.runner.machineName
+        await #expect(throws: ServiceError.usbNotNow(machine: name, .needsMacOS(MacOSVersion(27)))) {
+            _ = try await run.runner.attachUSB(USBDeviceSelector("0781:5581"))
+        }
+        await run.end()
+    }
+
+    @Test func eachRunTakesTheMacOSItsAssignmentGives() async throws {
+        let run = try await usbRun(macOS: .floor)
+        #expect(engine.macOSOfRuns.last == .floor)
+        await run.end()
+    }
 
     @Test func listsTheGivenDevicesWithTheirSerialsWarningsAndRefusals() async throws {
         let one = FakeUSBDevices.flashDrive(registryID: 1, serial: "4C530001")

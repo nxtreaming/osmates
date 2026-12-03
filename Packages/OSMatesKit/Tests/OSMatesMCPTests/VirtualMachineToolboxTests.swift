@@ -798,6 +798,13 @@ import Testing
         #expect(
             VirtualMachineToolbox.describe(untold).description
                 == "In the last 5 s the guest's CPU was 3% busy, and the machine took 12% CPU on the Mac.")
+        // Before macOS 27 the engine counts no time at WFI (ADR-0221).
+        var macSide = activity
+        macSide.guestBusy = nil
+        #expect(
+            VirtualMachineToolbox.describe(macSide).description
+                == "In the last 5 s the machine took 12% CPU and 0.4 W on the Mac. The guest's own CPU time needs "
+                + "macOS 27 or later.")
 
         try await startMachine()
         #expect(!text(try await harness.callTool("vm_info", ["vm": "alpine"])).contains("In the last"))

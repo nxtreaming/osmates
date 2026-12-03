@@ -7,12 +7,14 @@ import Testing
 // An ASIF image of a stopped machine's RAW disk that holds its data and nothing more, which the Debug worker's
 // TestASIFRootDisks attaches in place of the disk (ADR-0124). `diskutil image create from --format ASIF` writes every
 // block of a sparse RAW, holes too, so the data ranges go through the raw device of a blank image attached unmounted.
+// DiskImageKit is macOS 27's (ADR-0221).
 enum ASIFCopy {
     static let diskutil = URL(filePath: "/usr/sbin/diskutil")
     static let domain = "com.osmates.OSMates.Worker"
     static let key = "TestASIFRootDisks"
 
     // In the bundle, so that the machine's delete takes it; once the stopped machine's worker has let the disk go.
+    @available(macOS 27.0, *)
     static func make(for machine: VirtualMachineID, in bundle: MachineBundle, _ environment: IntegrationEnvironment)
         async throws -> (image: URL, took: Duration)
     {
@@ -24,6 +26,7 @@ enum ASIFCopy {
         return (image, try make(from: bundle.rootDisk, to: image))
     }
 
+    @available(macOS 27.0, *)
     static func make(from raw: URL, to asif: URL) throws -> Duration {
         let started = ContinuousClock.now
         var status = stat()

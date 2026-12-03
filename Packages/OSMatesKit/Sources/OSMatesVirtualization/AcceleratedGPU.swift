@@ -4,9 +4,22 @@ import OSMatesGPU
 import Virtualization
 import os
 
+// A Linux display on the app's virgl GPU in place of the framework's 2D one, as a machine holds it: the custom virtio
+// device it rides on is macOS 27's, and nothing that holds this needs to know (ADR-0157, ADR-0221).
+public protocol AcceleratedDisplay: AnyObject, Sendable {
+    var gpu: VirglGPU { get }
+    // Another GPU in the process waits for this, as virglrenderer keeps its state in the process; never on its queue.
+    func stop()
+    // `read` comes once the driver read them, at once while none runs; false for a size no EDID describes.
+    func resize(to display: DisplaySpec, read: @escaping @Sendable () -> Void) -> Bool
+    // The GPU in place of the framework's display, keyboard and pointer: the guest agent makes those (ADR-0175).
+    func replaceDisplay(of configuration: VZVirtualMachineConfiguration)
+}
+
 // On Virtualization.framework's custom virtio device; its state is not part of a machine's saved state.
-public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDelegate, VZCustomVirtioDeviceDelegate,
-    @unchecked Sendable
+@available(macOS 27.0, *)
+public final class AcceleratedGPU: NSObject, AcceleratedDisplay, VZCustomVirtioDeviceConfigurationDelegate,
+    VZCustomVirtioDeviceDelegate, @unchecked Sendable
 {
     // The framework calls the delegate on `queue`, which guards the transport and the display's events.
     let transport: GPUTransport
@@ -84,6 +97,10 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
         configuration.provider = VZCustomVirtioDeviceDelegateProvider(deviceQueue: transport.queue, delegate: self)
         configuration.supportsSaveRestore = false
         return configuration
+    }
+
+    public func replaceDisplay(of configuration: VZVirtualMachineConfiguration) {
+        VirtualMachineConfigurationBuilder.accelerate(configuration, with: self.configuration())
     }
 
     public var gpu: VirglGPU { transport.gpu }
@@ -223,6 +240,7 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
 }
 
 // The framework's host-visible region, which maps and unmaps on the device's queue and answers there.
+@available(macOS 27.0, *)
 final class FrameworkSharedMemory: GPUSharedMemory, @unchecked Sendable {
     // `region` is used on `queue` alone.
     private let region: VZVirtioSharedMemoryRegion

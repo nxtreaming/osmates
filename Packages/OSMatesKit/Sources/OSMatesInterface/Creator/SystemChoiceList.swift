@@ -81,6 +81,9 @@ struct SystemChoiceList: View {
                         if group == .macOS, let problem = creator.latestRestoreImageProblem {
                             ExplanationView(Explanation(problem))
                                 .accessibilityIdentifier("creator.appleProblem")
+                        } else if group == .macOS, let needsMacOS = creator.latestRestoreImageNeedsMacOS {
+                            ExplanationView(needsMacOS)
+                                .accessibilityIdentifier("creator.appleNeedsMacOS")
                         }
                     } header: {
                         group.title

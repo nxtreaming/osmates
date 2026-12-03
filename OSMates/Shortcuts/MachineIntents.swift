@@ -9,6 +9,7 @@ struct StartMachineIntent: AppIntent {
     static let description = IntentDescription(
         "Starts a machine of your OSMates library, or continues one where it was suspended.")
     static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+    @available(macOS 27.0, *)
     static let allowedExecutionTargets: ExecutionTargets = .main
 
     @Parameter(title: "Machine") var machine: MachineEntity
@@ -56,6 +57,7 @@ struct ShutDownMachineIntent: AppIntent {
         "Asks a machine to shut down, as OSMates does. A machine still running 30 seconds later is turned off, unless Windows is installing updates."
     )
     static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+    @available(macOS 27.0, *)
     static let allowedExecutionTargets: ExecutionTargets = .main
 
     @Parameter(title: "Machine") var machine: MachineEntity
@@ -77,6 +79,7 @@ struct ForceStopMachineIntent: AppIntent {
     static let description = IntentDescription(
         "Turns a machine off at once, as a computer that loses power. It always asks first.")
     static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+    @available(macOS 27.0, *)
     static let allowedExecutionTargets: ExecutionTargets = .main
 
     @Parameter(title: "Machine") var machine: MachineEntity
@@ -98,6 +101,7 @@ struct SuspendMachineIntent: AppIntent {
     static let description = IntentDescription(
         "Saves a running machine’s memory and turns it off. Start Machine continues it where it was.")
     static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+    @available(macOS 27.0, *)
     static let allowedExecutionTargets: ExecutionTargets = .main
 
     @Parameter(title: "Machine") var machine: MachineEntity
@@ -119,6 +123,7 @@ struct TakeSnapshotIntent: AppIntent {
     static let description = IntentDescription(
         "Takes a snapshot of a machine, with its memory while it has some, as the Snapshots view does.")
     static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+    @available(macOS 27.0, *)
     static let allowedExecutionTargets: ExecutionTargets = .main
 
     @Parameter(title: "Machine") var machine: MachineEntity

@@ -1,12 +1,16 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import OSMatesDomain
 import OSMatesPlatform
 import Testing
 import UniformTypeIdentifiers
 
-// A recording's screen decodes only as PNG and only at its index's size (ADR-0107 point 12).
+// A recording's screen decodes only as PNG and only at its index's size (ADR-0107 point 12), by ImageIO's allow list on
+// macOS 27 and by the signature before it, which macOS 27 runs too (ADR-0221).
 @Suite struct PNGScreenTests {
+    static let macOSes = [HostMacOS.floor, HostMacOS.everyFeature]
+
     static func image(_ type: UTType, width: Int = 4, height: Int = 2) throws -> Data {
         let context = try #require(
             CGContext(
@@ -24,18 +28,24 @@ import UniformTypeIdentifiers
         return data as Data
     }
 
-    @Test func decodesAPNGOfItsSize() throws {
-        let image = try #require(PNGScreen.image(from: try Self.image(.png), width: 4, height: 2))
+    @Test(arguments: macOSes)
+    func decodesAPNGOfItsSize(macOS: HostMacOS) throws {
+        let image = try #require(PNGScreen.image(from: try Self.image(.png), width: 4, height: 2, macOS: macOS))
         #expect(image.width == 4 && image.height == 2)
     }
 
-    @Test func refusesAJPEG() throws {
-        #expect(PNGScreen.image(from: try Self.image(.jpeg), width: 4, height: 2) == nil)
-        #expect(PNGScreen.image(from: try Self.image(.tiff), width: 4, height: 2) == nil)
-        #expect(PNGScreen.image(from: Data("not an image".utf8), width: 4, height: 2) == nil)
+    @Test(arguments: macOSes)
+    func refusesAJPEG(macOS: HostMacOS) throws {
+        for type in [UTType.jpeg, .tiff, .gif] {
+            #expect(PNGScreen.image(from: try Self.image(type), width: 4, height: 2, macOS: macOS) == nil, "\(type)")
+        }
+        #expect(PNGScreen.image(from: Data("not an image".utf8), width: 4, height: 2, macOS: macOS) == nil)
+        let broken = Data(PNGSignature.bytes) + Data(repeating: 0, count: 64)
+        #expect(PNGScreen.image(from: broken, width: 4, height: 2, macOS: macOS) == nil)
     }
 
-    @Test func refusesAnotherSize() throws {
-        #expect(PNGScreen.image(from: try Self.image(.png), width: 2, height: 4) == nil)
+    @Test(arguments: macOSes)
+    func refusesAnotherSize(macOS: HostMacOS) throws {
+        #expect(PNGScreen.image(from: try Self.image(.png), width: 2, height: 4, macOS: macOS) == nil)
     }
 }

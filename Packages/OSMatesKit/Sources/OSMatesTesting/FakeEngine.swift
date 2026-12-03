@@ -171,10 +171,18 @@ public final class FakeEngine: VirtualMachineEngine {
     }
 
     private let discs = Mutex<(takes: Bool, guest: FakeDiscGuest)>((true, .letsGo))
+    private let madeOn = Mutex<[HostMacOS]>([])
+
+    // The macOS each run was made for, as its assignment gave it.
+    public var macOSOfRuns: [HostMacOS] {
+        madeOn.withLock { $0 }
+    }
 
     public func makeMachine(
-        for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs
+        for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs,
+        macOS: HostMacOS
     ) async throws -> any RunningMachine {
+        madeOn.withLock { $0.append(macOS) }
         making.withLock { $0 += 1 }
         await pass { $0.machines }
         making.withLock { $0 -= 1 }

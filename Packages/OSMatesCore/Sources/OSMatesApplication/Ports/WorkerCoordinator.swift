@@ -122,12 +122,15 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     // What the guest agent hears on each connection, stripped already while programs in the guest may not ask
     // (ADR-0131).
     public var guestNotice: GuestNotice?
+    // This Mac's macOS as osmatesd read it, which the worker's gates follow (ADR-0221).
+    public var macOS: HostMacOS
 
     public init(
         spec: VirtualMachineSpec, lock: URL? = nil, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
         installation: Installation? = nil, opensWindow: Bool = true, control: MachineLease? = nil,
         canUndo: Bool = false, keptForThePerson: Bool = false, networkProblem: HostNetworkProblem? = nil,
-        guestNotice: GuestNotice? = nil, ownDiscs: [URL] = [], discClones: URL? = nil, startsFromDisc: Bool = false
+        guestNotice: GuestNotice? = nil, ownDiscs: [URL] = [], discClones: URL? = nil, startsFromDisc: Bool = false,
+        macOS: HostMacOS = .everyFeature
     ) {
         self.spec = spec
         self.lock = lock
@@ -143,6 +146,7 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
         self.keptForThePerson = keptForThePerson
         self.networkProblem = networkProblem
         self.guestNotice = guestNotice
+        self.macOS = macOS
     }
 
     public var isInstallation: Bool { installation != nil }

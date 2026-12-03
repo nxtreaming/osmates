@@ -7,6 +7,8 @@ public enum RestoreImageProblem: Codable, Hashable, Sendable {
     case unreadable(code: Int)
     // VZErrorInstallationRequiresUpdate.
     case needsHostUpdate
+    // A macOS 27 image on a Mac older than this version (ADR-0221).
+    case needsMacOS(MacOSVersion)
 
     // VZError.h's VZErrorRestoreImageLoadFailed, VZErrorInvalidRestoreImage and VZErrorInstallationRequiresUpdate.
     public static let loadFailed = 10004
@@ -20,6 +22,9 @@ public enum RestoreImageProblem: Codable, Hashable, Sendable {
         default: return nil
         }
     }
+
+    static let updateSuggestion =
+        "Update this Mac in System Settings > General > Software Update, or use an IPSW of an older macOS."
 
     public func explanation(file: String, creation: String) -> Explanation {
         let (problem, suggestion) =
@@ -37,7 +42,12 @@ public enum RestoreImageProblem: Codable, Hashable, Sendable {
             case .needsHostUpdate:
                 (
                     "Installing macOS from \(file) needs a software update of this Mac first.",
-                    "Update this Mac in System Settings > General > Software Update, or use an IPSW of an older macOS."
+                    Self.updateSuggestion
+                )
+            case .needsMacOS(let version):
+                (
+                    "This Mac doesn't install or run macOS 27, which needs macOS \(version.shortDescription) or later.",
+                    Self.updateSuggestion
                 )
             }
         return Explanation(

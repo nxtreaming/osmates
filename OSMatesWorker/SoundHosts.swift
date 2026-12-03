@@ -2,6 +2,7 @@ import Foundation
 import OSMatesAudio
 import OSMatesDomain
 import OSMatesHypervisor
+import OSMatesPlatform
 import OSMatesVirtualization
 import os
 
@@ -11,13 +12,13 @@ import os
 // (ADR-0144).
 nonisolated enum SoundHosts {
     static func framework() -> VirtualizationEngine.FrameworkSoundHost {
-        let coreAudio = CoreAudioSound()
+        let coreAudio = CoreAudioSound(macOS: SystemHostFacts.macOS)
         return VirtualizationEngine.FrameworkSoundHost(
             hasInput: { CoreAudioSound.hasDefaultInput }, microphoneAccess: { coreAudio.microphoneAccess() })
     }
 
     static func make(machine: VirtualMachineID, logger: Logger) -> HypervisorEngine.SoundHost {
-        let coreAudio = CoreAudioSound()
+        let coreAudio = CoreAudioSound(macOS: SystemHostFacts.macOS)
         return HypervisorEngine.SoundHost(
             startOutput: { problem in
                 #if DEBUG

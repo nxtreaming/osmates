@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Hypervisor
+import OSMatesDomain
 import Synchronization
 import Testing
 
@@ -136,9 +137,42 @@ import Testing
 
         #expect(state.problems(on: host).isEmpty)
         #expect(
-            host.processor.problems(on: state.processor) == [
+            host.processor.problems(on: state.processor, macOS: .everyFeature) == [
                 "ID_AA64DFR1_EL1 bits 15:8 are 16 in the saved state and 15 here"
             ])
+    }
+
+    // ADR-0221: before macOS 27, Hypervisor.framework has neither the four newer ID registers nor a pending SError.
+    @Test func aMacBeforeMacOS27ListsNoneOfTheFourRegisters() {
+        let names = ProcessorIdentity.featureRegisters(on: .floor).map(\.name)
+        #expect(names.count == 11 && ProcessorIdentity.macOS27RegisterNames.isDisjoint(with: names))
+        if #available(macOS 27.0, *) {
+            let every = ProcessorIdentity.featureRegisters(on: .everyFeature).map(\.name)
+            #expect(every.count == 15 && ProcessorIdentity.macOS27RegisterNames.isSubset(of: every))
+            #expect(Array(every.filter(names.contains)) == names, "the older ones keep their order")
+        }
+    }
+
+    @Test func aMacBeforeMacOS27RefusesWhatItCannotWriteBack() {
+        var state = SavedStates.state()
+        state.processor.features["ID_AA64ISAR2_EL1"] = 0x11
+        var older = SavedStates.host()
+        older.macOS = .floor
+
+        #expect(
+            state.problems(on: older) == [
+                "ID_AA64ISAR2_EL1 is 0x11 in the saved state, and only macOS 27 or later restores it",
+                "vCPU 1's saved memory has a pending SError, which macOS restores from macOS 27 on",
+            ])
+        var newer = SavedStates.host()
+        newer.processor.features["ID_AA64ISAR2_EL1"] = 0x11
+        #expect(state.problems(on: newer).isEmpty, "a Mac on macOS 27 restores both")
+
+        state.processor.features["ID_AA64ISAR2_EL1"] = 0
+        for index in state.cpus.indices {
+            state.cpus[index].hasPendingError = index == 1 ? nil : false
+        }
+        #expect(state.problems(on: older).isEmpty, "a zero register and an unknown SError restore anywhere")
     }
 
     // The engine sets ID_AA64DFR0_EL1 at creation, and again at a restore.

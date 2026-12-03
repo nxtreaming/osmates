@@ -18,25 +18,28 @@ public final class CoreAudioOutput: @unchecked Sendable {
     private let format: AVAudioFormat
     private let queue = DispatchQueue(label: "com.osmates.audio.output", qos: .userInitiated)
     private let problem: @Sendable (String) -> Void
+    private let calls: AudioEngineCalls
     private var scratch: [Float] = []
     private var observation: DefaultDevices.Observation?
     private var configurationChanges: (any NSObjectProtocol)?
 
-    init(problem: @escaping @Sendable (String) -> Void) throws {
+    init(macOS: HostMacOS, problem: @escaping @Sendable (String) -> Void) throws {
+        let calls = AudioEngineCalls(macOS: macOS)
+        self.calls = calls
         guard let format = AVAudioFormat(standardFormatWithSampleRate: Self.rate, channels: 2),
             let ring = OSMSampleRingCreate(UInt32(Self.rate / 10), 2)
         else { throw CoreAudioSoundError.unavailable("the output's format cannot be made") }
         self.format = format
         self.ring = ring
         self.problem = problem
-        node = OSMMakeSourceNode(format, ring)
+        node = OSMMakeSourceNode(format, ring, calls.takesRealtimeSafeNodes)
         // From here a throw runs `deinit`, which frees the ring.
         guard DefaultDevices.device(.output) != nil else {
             throw CoreAudioSoundError.unavailable("the Mac has no output device")
         }
         try queue.sync {
             engine.attach(node)
-            try engine.connectNode(node, to: engine.mainMixerNode, format: format)
+            try calls.connect(node, to: engine.mainMixerNode, format: format, in: engine)
             try startEngine()
         }
         observation = DefaultDevices.observe(.output, on: queue) { [weak self] in self?.followDefaultDevice() }
@@ -111,8 +114,7 @@ public final class CoreAudioOutput: @unchecked Sendable {
 
     // On `queue`.
     private func startEngine() throws {
-        engine.outputNode.withAudioUnit { unit in
-            guard let unit = copy unit else { return }
+        calls.withAudioUnit(of: engine.outputNode) { unit in
             var frames = Self.bufferFrames
             AudioUnitSetProperty(
                 unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &frames,
@@ -133,7 +135,7 @@ public final class CoreAudioOutput: @unchecked Sendable {
             return
         }
         do {
-            try engine.outputNode.withAUAudioUnit { unit in try unit.setDeviceID(device) }
+            try calls.setDevice(device, of: engine.outputNode)
         } catch {
             problem("the Mac's new output device cannot be used: \(error.localizedDescription)")
             return
@@ -145,7 +147,7 @@ public final class CoreAudioOutput: @unchecked Sendable {
     private func restart() {
         engine.stop()
         do {
-            try engine.connectNode(node, to: engine.mainMixerNode, format: format)
+            try calls.connect(node, to: engine.mainMixerNode, format: format, in: engine)
             try startEngine()
         } catch {
             problem(String(describing: error))

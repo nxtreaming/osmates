@@ -134,6 +134,36 @@ public enum CreatorWords {
             : String(localized: "Downloads \(Formats.fileSize(size))", bundle: .module)
     }
 
+    // What this Mac's macOS lacks for a choice (ADR-0221).
+    static func needsMacOS(_ feature: MacOSFeature) -> String {
+        switch feature {
+        case .usbPassthrough:
+            String(
+                localized: "This Mac doesn’t offer USB devices in machines, which needs macOS 27 or later.",
+                bundle: .module)
+        case .linuxGraphicsOnVirtualization:
+            String(
+                localized:
+                    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later.",
+                bundle: .module)
+        case .linuxSecureBootOnVirtualization:
+            String(
+                localized: "This Mac doesn’t offer Secure Boot on Apple Virtualization, which needs macOS 27 or later.",
+                bundle: .module)
+        case .macGuestProvisioning:
+            String(
+                localized: "This Mac doesn’t offer unattended macOS setup, which needs macOS 27 or later.",
+                bundle: .module)
+        case .macOS27Guests:
+            String(
+                localized: "This Mac doesn’t install or run macOS 27, which needs macOS 26.6 or later.", bundle: .module
+            )
+        case .guestWaitTime, .pendingSError, .processorRegisters27, .metricManager, .languageModelContextOptions,
+            .audioUnitAccess, .imageTypeAllowList, .sampleBufferReceiver:
+            HostMacOS.unavailable(feature)
+        }
+    }
+
     static func problem(_ problem: MachineRequestProblem) -> String {
         switch problem.reason {
         case .nameNotALabel:
@@ -267,6 +297,8 @@ public enum CreatorWords {
             String(localized: "This image runs on Apple Virtualization only.", bundle: .module)
         case .engineLacks:
             String(localized: "The OSMates engine lacks this for Linux.", bundle: .module)
+        case .needsMacOS(let feature):
+            CreatorWords.needsMacOS(feature)
         case .shareRefused(let reason):
             reason
         case .shareNeedsFolder(let name):
@@ -325,7 +357,9 @@ public enum CreatorWords {
         case .localeNotForSystem:
             String(localized: "These settings are for machines OSMates sets up from an image.", bundle: .module)
         case .localeNeedsSetUp:
-            String(localized: "An IPSW older than macOS 27 asks for these in Setup Assistant.", bundle: .module)
+            String(
+                localized: "macOS asks for these in Setup Assistant when its IPSW or this Mac is older than macOS 27.",
+                bundle: .module)
         // The creator leaves the template for Xcode work out (ADR-0179).
         case .xcodeNotForTemplate, .xcodeLicenseNotAgreed, .xcodeNotAnApp, .xcodeMissing, .xcodeNotApple,
             .xcodeNeedsSetUp:

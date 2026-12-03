@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Hypervisor
+import OSMatesDomain
 import Synchronization
 import os
 
@@ -17,6 +18,8 @@ final class VirtualCPU: @unchecked Sendable {
     private let processorID: UInt32?
     // The vCPU starts at EL2, in a VM created with it (ADR-0205).
     let hasEL2: Bool
+    // This Mac's, which decides the calls of macOS 27 the vCPU makes (ADR-0221).
+    let macOS: HostMacOS
     // The machine holds its vCPUs, and the vCPU's thread holds the machine while it runs.
     private unowned let machine: MachineContext
     private let condition = NSCondition()
@@ -44,7 +47,8 @@ final class VirtualCPU: @unchecked Sendable {
     // The activity meter asks; the vCPU reads its count at its next exit (ADR-0076).
     private let sampleRequested = Atomic(false)
     private let activity = Mutex(ActivityRecord())
-    private let readWaitTime: WaitTimeReader
+    // Nil where Hypervisor.framework does not count the time at WFI (ADR-0076, ADR-0221).
+    private let readWaitTime: WaitTimeReader?
 
     typealias WaitTimeReader = @Sendable (hv_vcpu_t, UnsafeMutablePointer<UInt64>) -> hv_return_t
 
@@ -62,16 +66,27 @@ final class VirtualCPU: @unchecked Sendable {
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
+    // Without `readWaitTime`, the one of `macOS`.
     init(
-        index: Int, processorID: UInt32?, machine: MachineContext, hasEL2: Bool = false,
-        readWaitTime: @escaping WaitTimeReader = hv_vcpu_get_wait_for_interrupt_time
+        index: Int, processorID: UInt32?, machine: MachineContext, hasEL2: Bool = false, macOS: HostMacOS,
+        readWaitTime: WaitTimeReader? = nil
     ) {
         self.index = index
         self.processorID = processorID
         self.hasEL2 = hasEL2
         self.machine = machine
-        self.readWaitTime = readWaitTime
+        self.macOS = macOS
+        self.readWaitTime = readWaitTime ?? Self.waitTimeReader(on: macOS)
     }
+
+    // With the in-kernel GIC, the framework waits at WFI inside hv_vcpu_run, so only its count tells the time.
+    static func waitTimeReader(on macOS: HostMacOS) -> WaitTimeReader? {
+        guard macOS.has(.guestWaitTime), #available(macOS 27.0, *) else { return nil }
+        return { hv_vcpu_get_wait_for_interrupt_time($0, $1) }
+    }
+
+    // Whether the activity meter gets the guest's share of time from this vCPU.
+    var readsWaitTime: Bool { readWaitTime != nil }
 
     var mpidr: UInt64 { 1 << 31 | Self.affinity(ofIndex: index) }
 
@@ -761,6 +776,7 @@ final class VirtualCPU: @unchecked Sendable {
 
     // How long the guest waited at WFI in Hypervisor.framework, which only the vCPU's thread may ask.
     private func waitedForInterrupts() -> UInt64? {
+        guard let readWaitTime else { return nil }
         var time: UInt64 = 0
         let result = readWaitTime(handle, &time)
         guard result != HV_SUCCESS else { return time }
@@ -822,7 +838,8 @@ extension VirtualCPU {
         var interface: [RegisterValue]
         // ICC_RPR_EL1, which is read-only: a restore compares it.
         var runningPriority: UInt64
-        var hasPendingError: Bool
+        // Nil where Hypervisor.framework could not tell, before macOS 27 (ADR-0221).
+        var hasPendingError: Bool?
         var matrix: SMEState?
         var isTimerMasked: Bool
         var isTimerInjected: Bool
@@ -846,6 +863,9 @@ extension VirtualCPU {
             }
             if (hypervisorInterface ?? []).contains(where: { !host.hypervisorInterfaceRegisters.contains($0.id) }) {
                 problems.append("vCPU \(index) holds GIC hypervisor registers, which a vCPU here does not take")
+            }
+            if hasPendingError == true, !host.macOS.has(.pendingSError) {
+                problems.append(VirtualCPU.pendingErrorRefusal(index))
             }
             switch (matrix, host.streamingVectorLength) {
             case (nil, _):
@@ -973,7 +993,7 @@ extension VirtualCPU {
     // The ID registers as this vCPU's guest reads them. On the vCPU's thread.
     func featureRegisters() -> [String: UInt64] {
         var values: [String: UInt64] = [:]
-        for register in ProcessorIdentity.featureRegisters {
+        for register in ProcessorIdentity.featureRegisters(on: macOS) {
             var value: UInt64 = 0
             if hv_vcpu_get_sys_reg(handle, register.register, &value) == HV_SUCCESS {
                 values[register.name] = value
@@ -990,8 +1010,12 @@ extension VirtualCPU {
             try check(hv_vcpu_get_simd_fp_reg(handle, Self.vector(number), &value), "hv_vcpu_get_simd_fp_reg")
             withUnsafeBytes(of: value) { vectors.append(contentsOf: $0) }
         }
-        var hasPendingError = false
-        try check(hv_vcpu_get_serror(handle, &hasPendingError), "hv_vcpu_get_serror")
+        var hasPendingError: Bool?
+        if macOS.has(.pendingSError), #available(macOS 27.0, *) {
+            var pending = false
+            try check(hv_vcpu_get_serror(handle, &pending), "hv_vcpu_get_serror")
+            hasPendingError = pending
+        }
         var isTimerMasked = false
         try check(hv_vcpu_get_vtimer_mask(handle, &isTimerMasked), "hv_vcpu_get_vtimer_mask")
         return SavedState(
@@ -1058,7 +1082,11 @@ extension VirtualCPU {
             guard register.read(handle) != entry.value else { continue }
             try register.write(entry.value, to: handle)
         }
-        try check(hv_vcpu_set_serror(handle, saved.hasPendingError), "hv_vcpu_set_serror")
+        if macOS.has(.pendingSError), #available(macOS 27.0, *) {
+            try check(hv_vcpu_set_serror(handle, saved.hasPendingError ?? false), "hv_vcpu_set_serror")
+        } else if saved.hasPendingError == true {
+            throw HypervisorError.savedStateUnusable(Self.pendingErrorRefusal(index))
+        }
         try check(hv_vcpu_set_vtimer_offset(handle, counterOffset), "hv_vcpu_set_vtimer_offset")
         self.counterOffset = counterOffset
         try check(hv_vcpu_set_vtimer_mask(handle, saved.isTimerMasked), "hv_vcpu_set_vtimer_mask")
@@ -1108,10 +1136,16 @@ extension VirtualCPU {
         }
     }
 
+    static func pendingErrorRefusal(_ index: Int) -> String {
+        "vCPU \(index)'s saved memory has a pending SError, which macOS restores from macOS "
+            + "\(MacOSFeature.pendingSError.minimum.shortDescription) on"
+    }
+
     // On the vCPU's thread, before the GIC and anything else of the restore. The framework may not take an ID register
     // back, and then it has to read as saved already.
     func restoreFeatureRegisters(_ features: [String: UInt64]) throws {
-        for register in ProcessorIdentity.featureRegisters where register.name != ProcessorIdentity.setAtCreation {
+        for register in ProcessorIdentity.featureRegisters(on: macOS)
+        where register.name != ProcessorIdentity.setAtCreation {
             guard let saved = features[register.name] else { continue }
             let result = hv_vcpu_set_sys_reg(handle, register.register, saved)
             let here = try systemRegister(register.register)

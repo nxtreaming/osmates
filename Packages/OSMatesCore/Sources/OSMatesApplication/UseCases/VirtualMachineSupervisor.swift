@@ -2799,6 +2799,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard configuration != nil || record != nil else { throw ServiceError.noSuchMachine(name) }
         let machine = configuration?.name ?? record?.status.name ?? name
         let keys = configuration?.usbDevices ?? record?.spec.usbDevices ?? []
+        if let needs = USBAvailability.on(library.host.macOS) {
+            return .remembered(keys, machine: machine, availability: needs)
+        }
         if let record, !record.status.state.isFinal {
             if let notNow = Self.usbNotNow(record) {
                 return .remembered(keys, machine: machine, availability: .notNow(notNow))
@@ -2823,6 +2826,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try Self.refuseTemplate(configuration)
         }
         let machine = configuration?.name ?? record?.status.name ?? name
+        if let needs = USBAvailability.on(library.host.macOS) { throw ServiceError.usbNotNow(machine: machine, needs) }
         guard let record, !record.status.state.isFinal else {
             if let configuration, await suspendedRefusal(of: configuration) != nil {
                 throw ServiceError.usbNotNow(machine: machine, .notNow(.suspended))

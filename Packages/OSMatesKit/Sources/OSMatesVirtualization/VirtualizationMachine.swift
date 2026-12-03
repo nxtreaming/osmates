@@ -1,4 +1,3 @@
-import AccessoryAccess
 import Darwin
 import Foundation
 import OSMatesApplication
@@ -41,10 +40,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     private let virtualMachine: VZVirtualMachine
     private let eventContinuation: AsyncStream<MachineEvent>.Continuation
-    // The framework's objects of the devices the worker follows, and the passthrough devices in the guest by their
-    // registry IDs (ADR-0191).
-    private var usbAccessory: VirtualizationEngine.USBAccessoryLookup?
-    private var passthrough: [UInt64: VZUSBPassthroughDevice] = [:]
+    // The devices the worker follows in the guest; nil where this Mac or worker passes none through (ADR-0191).
+    private var usb: (any FrameworkUSBPassthrough)?
     // Whether the machine has a network; what keeps an attachment working is the link's alone.
     private let hasNetwork: Bool
     private let rebindNetwork: Rebind?
@@ -101,7 +98,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // The discs in the run's drives, on its xHCI controller (ADR-0152).
     private var drives: FrameworkDrives
     // A Linux machine's virgl GPU in place of the framework's, whose display the window and the stream draw from.
-    private let accelerated: AcceleratedGPU?
+    private let accelerated: (any AcceleratedDisplay)?
     // An accelerated run's keyboard and tablet, which the guest agent makes over a connection of its own that the run
     // opens again after each end (ADR-0175).
     private let guestInput: GuestInputDevices?
@@ -131,7 +128,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         makeViewSource: VirtualizationEngine.ViewSourceMaker? = nil,
         sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil,
         drives: FrameworkDrives,
-        accelerated: AcceleratedGPU? = nil,
+        accelerated: (any AcceleratedDisplay)? = nil,
         openGuestInput: VirtualizationEngine.GuestInputOpener? = nil,
         openGuestDNS: VirtualizationEngine.GuestDNSOpener? = nil,
         fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil
@@ -477,19 +474,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     func start() async throws {
         var options: VZMacOSVirtualMachineStartOptions?
         if let provisioning {
-            let account = VZMacGuestProvisioningOptions()
-            account.fullName = provisioning.fullName
-            account.username = provisioning.user
-            account.password = provisioning.password
-            account.logsInAutomatically = true
-            account.enablesRemoteLogin = provisioning.enablesRemoteLogin
-            let macOptions = VZMacOSVirtualMachineStartOptions()
-            do {
-                try macOptions.setGuestProvisioning(account)
-            } catch {
-                throw VirtualizationError.startFailed(error.localizedDescription)
+            // The engine refused the spec already on a Mac without it (ADR-0221).
+            guard #available(macOS 27.0, *) else {
+                throw VirtualizationError.startFailed(HostMacOS.unavailable(.macGuestProvisioning))
             }
-            options = macOptions
+            options = try Self.startOptions(provisioning)
         }
         let clock = ContinuousClock()
         let started = clock.now
@@ -1092,7 +1081,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     // Done once the guest's driver read the size and EDID, or after `displayReadLimit`; its compositor sets the mode.
-    private func resizeAccelerated(_ gpu: AcceleratedGPU, to requested: DisplaySpec) async -> DisplayDeviceResult {
+    private func resizeAccelerated(_ gpu: any AcceleratedDisplay, to requested: DisplaySpec) async
+        -> DisplayDeviceResult
+    {
         displayStream?.reconfigurationBegan()
         let answer = OneAnswer()
         let described = await withCheckedContinuation { continuation in
@@ -1287,73 +1278,54 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         try? await controller.detach(device: device)
     }
 
+    // The account and the agent a macOS guest makes on its first boot (ADR-0080).
+    @available(macOS 27.0, *)
+    private static func startOptions(_ provisioning: GuestProvisioning) throws -> VZMacOSVirtualMachineStartOptions {
+        let account = VZMacGuestProvisioningOptions()
+        account.fullName = provisioning.fullName
+        account.username = provisioning.user
+        account.password = provisioning.password
+        account.logsInAutomatically = true
+        account.enablesRemoteLogin = provisioning.enablesRemoteLogin
+        let options = VZMacOSVirtualMachineStartOptions()
+        do {
+            try options.setGuestProvisioning(account)
+        } catch {
+            throw VirtualizationError.startFailed(error.localizedDescription)
+        }
+        return options
+    }
+
     // MARK: - USB passthrough (ADR-0191)
 
-    func takeUSB(from lookup: VirtualizationEngine.USBAccessoryLookup?) {
-        usbAccessory = lookup
-        virtualMachine.usbControllers.first?.delegate = self
+    func takeUSB(from devices: FrameworkUSBDevices?) {
+        usb = devices?.make { [weak self] registryID in
+            self?.eventContinuation.yield(.usbDeviceLeft(registryID: registryID))
+        }
+        if let usb, let controller = virtualMachine.usbControllers.first {
+            usb.follow(controller)
+        }
     }
 
     // Only on the xHCI controller the run started with, and only with the worker's follower.
     var usbRefusal: USBRefusal? {
         get async {
-            guard usbAccessory != nil else { return .notOnThisEngine }
+            guard usb != nil else { return .notOnThisEngine }
             return virtualMachine.usbControllers.isEmpty ? .noController : nil
         }
     }
 
-    // The framework captures the device as it attaches it, on the machine's queue.
     func attachUSB(_ device: HostUSBDevice) async throws {
         guard let controller = virtualMachine.usbControllers.first else { throw USBRefusal.noController }
-        guard passthrough[device.registryID] == nil else { throw USBAttachFailure.alreadyAttached }
-        guard let accessory = usbAccessory?(device.registryID) else { throw USBAttachFailure.gone }
-        let passthroughDevice: VZUSBPassthroughDevice
-        do {
-            passthroughDevice = try VZUSBPassthroughDevice(
-                configuration: VZUSBPassthroughDeviceConfiguration(device: accessory))
-        } catch {
-            throw Self.usbFailure(error)
-        }
-        do {
-            try await controller.attach(device: passthroughDevice)
-        } catch {
-            throw Self.usbFailure(error)
-        }
-        passthrough[device.registryID] = passthroughDevice
+        guard let usb else { throw USBRefusal.notOnThisEngine }
+        let uuid = try await usb.attach(device, to: controller)
         Self.logger.notice(
-            "\(self.name, privacy: .public): \(device.hexID, privacy: .public) is attached as \(passthroughDevice.uuid.uuidString, privacy: .public)"
+            "\(self.name, privacy: .public): \(device.hexID, privacy: .public) is attached as \(uuid.uuidString, privacy: .public)"
         )
     }
 
-    // A detach that failed keeps the record, as the device stays in the guest.
     func detachUSB(registryID: UInt64) async throws {
-        guard let device = passthrough[registryID] else { return }
-        if let controller = device.usbController ?? virtualMachine.usbControllers.first {
-            do {
-                try await controller.detach(device: device)
-            } catch let error as NSError
-                where error.domain == VZErrorDomain
-                && error.code == VZError.Code.deviceNotFound.rawValue
-            {
-                // Already out of the guest.
-            } catch {
-                throw Self.usbFailure(error)
-            }
-        }
-        if passthrough[registryID] === device {
-            passthrough[registryID] = nil
-        }
-    }
-
-    // AccessoryAccess's and the framework's documented codes; any other error keeps the framework's own words.
-    static func usbFailure(_ error: any Error) -> USBAttachFailure {
-        let error = error as NSError
-        switch (error.domain, error.code) {
-        case (AAErrorDomain, AAError.Code.accessoryNotAccessible.rawValue): return .inUse
-        case (AAErrorDomain, AAError.Code.invalidAccessoryState.rawValue): return .notReady
-        case (VZErrorDomain, VZError.Code.deviceAlreadyAttached.rawValue): return .alreadyAttached
-        default: return .refused(error.frameworkReason)
-        }
+        try await usb?.detach(registryID: registryID, fallback: virtualMachine.usbControllers.first)
     }
 
     func soundStatus() async -> SoundStatus? {
@@ -1518,17 +1490,6 @@ private final class OneAnswer: Sendable {
             return state.waiter
         }
         waiter?.resume(returning: answer)
-    }
-}
-
-// The framework detached the device already, as its IOService went away (ADR-0191).
-extension VirtualizationMachine: @MainActor VZUSBController.Delegate {
-    func usbController(
-        _ usbController: VZUSBController, usbPassthroughDeviceDidDisconnect device: VZUSBPassthroughDevice
-    ) {
-        guard let registryID = passthrough.first(where: { $0.value === device })?.key else { return }
-        passthrough[registryID] = nil
-        eventContinuation.yield(.usbDeviceLeft(registryID: registryID))
     }
 }
 

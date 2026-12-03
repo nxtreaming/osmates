@@ -6,7 +6,7 @@ import PackageDescription
 // rules: docs/architecture.md and ADR-0004.
 let package = Package(
     name: "OSMatesCore",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS("26.4")],
     products: [
         // Xcode links a product of no type statically into each program.
         .library(

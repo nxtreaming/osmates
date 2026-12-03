@@ -8,7 +8,8 @@ import Virtualization
 
 @testable import OSMatesVirtualization
 
-// What the transport copies, maps, writes back and drops, and a new display size told through a display event.
+// What the transport copies, maps, writes back and drops, and a new display size told through a display event. The
+// custom virtio device is macOS 27's (ADR-0221).
 @Suite(.timeLimit(.minutes(1))) struct AcceleratedGPUTests {
     // A queue element; the transport's queue uses it, and the test reads it once given back.
     final class Element: GPUQueueElement, @unchecked Sendable {
@@ -74,6 +75,7 @@ import Virtualization
         transport.queue.sync { transport.receive(element, from: index, map: map) }
     }
 
+    @available(macOS 27.0, *)
     @Test func isAVirtioGPUWithVirglEDIDBlobsAndContextInit() throws {
         transport.gpu.stop()
         let gpu = try AcceleratedGPU(display: DisplaySpec(width: 2880, height: 1800, scale: 2)) { FakeGPURenderer() }
@@ -99,6 +101,7 @@ import Virtualization
     }
 
     // Venus maps into the host-visible region, so a machine whose framework allows the device none gets two sets.
+    @available(macOS 27.0, *)
     @Test func offersVenusWithTheHostVisibleRegion() throws {
         transport.gpu.stop()
         let gpu = try AcceleratedGPU(display: DisplaySpec(width: 1280, height: 800, scale: 1)) {
@@ -198,6 +201,7 @@ import Virtualization
     }
 
     // A reply the GPU sent before a reset reaches the queue after it: the element is not the guest's any more.
+    @available(macOS 27.0, *)
     @Test func dropsAReplyThatComesAfterAReset() {
         defer { transport.gpu.stop() }
         let element = Element(Self.header(0x0100))
@@ -247,6 +251,7 @@ import Virtualization
         }
     }
 
+    @available(macOS 27.0, *)
     func display(_ seen: Seen, driver: Bool) throws -> AcceleratedGPU {
         transport.gpu.stop()
         let gpu = try AcceleratedGPU(display: DisplaySpec(width: 1280, height: 800)) { FakeGPURenderer() }
@@ -259,6 +264,7 @@ import Virtualization
         return gpu
     }
 
+    @available(macOS 27.0, *)
     func ask(_ gpu: AcceleratedGPU, _ request: [UInt8]) -> Data {
         let element = Element(request)
         gpu.transport.queue.sync { gpu.transport.receive(element, from: 0) { _, _ in nil } }
@@ -267,6 +273,7 @@ import Virtualization
     }
 
     // Linux reads events_read, the EDID and the display info, whose read clears the event and lets the resize go on.
+    @available(macOS 27.0, *)
     @Test func announcesANewDisplayUntilTheDriverReadsIt() throws {
         let seen = Seen()
         let gpu = try display(seen, driver: true)
@@ -295,6 +302,7 @@ import Virtualization
 
     // The window's pixels and the display's size at its scale, so a desktop that scales by density picks it; the EDID
     // of the same points at scale 1 says the same size (ADR-0157).
+    @available(macOS 27.0, *)
     @Test func tellsTheDisplaysSizeAtItsScale() throws {
         let seen = Seen()
         let gpu = try display(seen, driver: false)
@@ -311,6 +319,7 @@ import Virtualization
     }
 
     // Before a driver runs there is nobody to tell: the driver reads the new size when it starts.
+    @available(macOS 27.0, *)
     @Test func answersAtOnceWithoutADriver() throws {
         let seen = Seen()
         let gpu = try display(seen, driver: false)
@@ -321,6 +330,7 @@ import Virtualization
         #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 2560, 1600, 1, 0))
     }
 
+    @available(macOS 27.0, *)
     @Test func refusesASizeNoEDIDDescribes() throws {
         let seen = Seen()
         let gpu = try display(seen, driver: true)
@@ -337,6 +347,7 @@ import Virtualization
     }
 
     // A reset, a stop or a machine that stops ends the wait: no driver reads the display any more.
+    @available(macOS 27.0, *)
     @Test func aDriverThatEndsAnswersWhoWaits() throws {
         let seen = Seen()
         let gpu = try display(seen, driver: true)

@@ -114,7 +114,7 @@ public struct MachineDraft: Codable, Hashable, Sendable {
 
         let takesGraphics =
             onEngine.system == .linux && onEngine.display != nil
-            && onEngine.engine.has(.acceleratedGraphics, for: .linux)
+            && host.offers(.acceleratedGraphics, engine: onEngine.engine, system: .linux)
         if acceleratedGraphics == true, !takesGraphics {
             adjustments.append(.noAcceleratedGraphics)
         }

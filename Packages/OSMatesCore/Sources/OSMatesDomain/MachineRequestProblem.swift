@@ -115,8 +115,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case unknownLinuxKeyboard(String)
         // None of the layouts types ASCII, and US joins them within the most a machine takes.
         case linuxKeyboardsNeedUS(maximum: Int)
-        // A machine whose system is not set up by OSMates, or an agent's template; an IPSW older than macOS 27 asks in
-        // Setup Assistant.
+        // A machine whose system is not set up by OSMates, or an agent's template; a macOS machine OSMates does not set
+        // up asks in Setup Assistant (ADR-0125, ADR-0221).
         case localeNotForSystem
         case localeNeedsSetUp
         // A Windows machine from another app (ADR-0117).
@@ -137,6 +137,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case xcodeNeedsSetUp
         case engineNotForTemplate(VirtualMachineEngineKind)
         case engineLacks(MachineCapability)
+        // What this Mac's macOS lacks (ADR-0221).
+        case needsMacOS(MacOSFeature)
         // A share's name, folder or count, as SharedFolder checks them; and the creator's check of a suggested share
         // whose folder the person has not chosen.
         case shareRefused(String)
@@ -178,7 +180,7 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .rootUser:
             "The account cannot be root."
         case .passwordRequired:
-            "A Windows machine, a Linux desktop, or a macOS machine of macOS 27 or later needs a password for its "
+            "A Windows machine, a Linux desktop, or a macOS machine that OSMates sets up needs a password for its "
                 + "account."
         case .passwordTooShort(let minimum):
             "The password needs at least \(minimum) characters."
@@ -280,6 +282,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "This image does not run on \(engine.spoken). A Linux server from a cloud image runs on either engine."
         case .engineLacks(let capability):
             "The OSMates engine has no \(capability.spoken) for Linux; leave it out or use Apple Virtualization."
+        case .needsMacOS(let feature):
+            HostMacOS.unavailable(feature)
         case .shareRefused(let reason):
             reason
         case .shareNeedsFolder(let name):
@@ -336,7 +340,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "Language, region, keyboard and time zone are for macOS, Windows and Linux machines that OSMates sets up "
                 + "from an image."
         case .localeNeedsSetUp:
-            "An IPSW older than macOS 27 asks for the language, region, keyboard and time zone in Setup Assistant."
+            "A macOS machine asks for the language, region, keyboard and time zone in Setup Assistant when its IPSW or "
+                + "this Mac is older than macOS 27."
         case .machineRequired:
             "Choose another app's machine folder, or its disk file."
         case .identityRequired:
@@ -366,8 +371,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .xcodeNotApple(let path):
             "\(path) is not Xcode as Apple signed it, and only Apple's Xcode is copied whole into a machine."
         case .xcodeNeedsSetUp:
-            "\(MachineTemplate.macOSXcodeID) needs macOS 27 or later, whose first boot makes the account and installs "
-                + "the guest agent that sets Xcode up."
+            "\(MachineTemplate.macOSXcodeID) needs an IPSW of macOS 27 or later, whose first boot makes the account and "
+                + "installs the guest agent that sets Xcode up."
         case .memoryLeavesTheMacLittle(let left):
             "This leaves the Mac \(DiskGrowth.spoken(left)) of memory while the machine runs; it may become slow."
         case .diskLargerThanFreeSpace(let available):
@@ -394,10 +399,14 @@ extension MachineRequest {
             problems.append(MachineRequestProblem(.engine, .engineNotForTemplate(engine)))
         }
         let template = self.template(from: template)
-        if acceleratedGraphics == true, template.system == .linux,
-            !template.engine.has(.acceleratedGraphics, for: template.system)
-        {
-            problems.append(MachineRequestProblem(.engine, .engineLacks(.acceleratedGraphics)))
+        if acceleratedGraphics == true, template.system == .linux {
+            if !template.engine.has(.acceleratedGraphics, for: template.system) {
+                problems.append(MachineRequestProblem(.engine, .engineLacks(.acceleratedGraphics)))
+            } else if let feature = MachineCapability.acceleratedGraphics.macOSFeature(
+                engine: template.engine, system: template.system), !host.macOS.has(feature)
+            {
+                problems.append(MachineRequestProblem(.engine, .needsMacOS(feature)))
+            }
         }
         if (try? MachineName.validate(name)) == nil {
             problems.append(MachineRequestProblem(.name, .nameNotALabel))
@@ -423,7 +432,7 @@ extension MachineRequest {
                 problems.append(MachineRequestProblem(.user, .rootUser))
             }
         }
-        problems += passwordProblems(template: template, restoreImage: restoreImage)
+        problems += passwordProblems(template: template, restoreImage: restoreImage, host: host.macOS)
 
         // The rule every later clone, start and change checks (ADR-0079).
         let limits = ResourceLimits(of: template, restoreImage: restoreImage, host: host)
@@ -481,17 +490,24 @@ extension MachineRequest {
         }
         if secureBoot != nil, !template.takesSecureBoot {
             problems.append(MachineRequestProblem(.secureBoot, .secureBootNotForSystem))
+        } else if secureBoot == true, !host.offers(.secureBoot, engine: template.engine, system: template.system) {
+            problems.append(MachineRequestProblem(.secureBoot, .needsMacOS(.linuxSecureBootOnVirtualization)))
         }
         guard template.source != .otherApp else { return problems }
         problems += imageProblems(template: template)
         problems += windowsProblems(template: template, media: media)
-        problems += localeProblems(template: template, restoreImage: restoreImage, keyboardLayouts: keyboardLayouts)
+        problems += localeProblems(
+            template: template, restoreImage: restoreImage, keyboardLayouts: keyboardLayouts, host: host.macOS)
         if userData != nil, !template.takesUserData {
             problems.append(MachineRequestProblem(.userData, .userDataNotForSystem))
         }
         problems += xcodeProblems(template: template)
-        if template.setsUpXcode, restoreImage?.providesAccount == false {
-            problems.append(MachineRequestProblem(.installationFile, .xcodeNeedsSetUp))
+        if template.setsUpXcode {
+            if !host.macOS.has(.macGuestProvisioning) {
+                problems.append(MachineRequestProblem(.xcode, .needsMacOS(.macGuestProvisioning)))
+            } else if restoreImage?.providesAccount(on: host.macOS) == false {
+                problems.append(MachineRequestProblem(.installationFile, .xcodeNeedsSetUp))
+            }
         }
         if let imageSize, imageSize > diskSize {
             problems.append(
@@ -524,11 +540,12 @@ extension MachineRequest {
         }
     }
 
-    // Windows checks its locale against the ISO; macOS against the Mac's layouts, once a handed IPSW is known to
-    // provide an account; Linux against glibc's locales and the layouts OSMates maps to, where cloud-init sets the
-    // machine up. The Mac's own values fill only what the request leaves out (ADR-0125, ADR-0165).
+    // Windows checks its locale against the ISO; macOS against the Mac's layouts, where this Mac sets it up and a handed
+    // IPSW is not known to be too old; Linux against glibc's locales and the layouts OSMates maps to, where cloud-init
+    // sets the machine up. The Mac's own values fill only what the request leaves out (ADR-0125, ADR-0165).
     private func localeProblems(
-        template: MachineTemplate, restoreImage: RestoreImage?, keyboardLayouts: [HostKeyboardLayout]?
+        template: MachineTemplate, restoreImage: RestoreImage?, keyboardLayouts: [HostKeyboardLayout]?,
+        host: HostMacOS
     ) -> [MachineRequestProblem] {
         guard let locale, !locale.isEmpty else { return [] }
         switch template.system {
@@ -546,7 +563,7 @@ extension MachineRequest {
                 return error.problems
             }
         case .macOS:
-            if restoreImage?.providesAccount == false {
+            if !host.has(.macGuestProvisioning) || restoreImage?.providesAccount(on: host) == false {
                 return [MachineRequestProblem(.language, .localeNeedsSetUp)]
             }
             do {
@@ -633,15 +650,19 @@ extension MachineRequest {
     }
 
     // Without a file, macOS is the newest this Mac runs, 27 or later; a handed IPSW is known once copied (ADR-0080).
-    public func needsPassword(template: MachineTemplate, restoreImage: RestoreImage?) -> Bool {
+    // A Mac older than macOS 27 sets up no macOS machine (ADR-0221).
+    public func needsPassword(template: MachineTemplate, restoreImage: RestoreImage?, host: HostMacOS) -> Bool {
         guard template.system == .macOS else { return template.needsPassword }
-        return restoreImage?.providesAccount ?? (installationFileName == nil)
+        guard host.has(.macGuestProvisioning) else { return false }
+        return restoreImage?.providesAccount(on: host) ?? (installationFileName == nil)
     }
 
-    private func passwordProblems(template: MachineTemplate, restoreImage: RestoreImage?) -> [MachineRequestProblem] {
+    private func passwordProblems(template: MachineTemplate, restoreImage: RestoreImage?, host: HostMacOS)
+        -> [MachineRequestProblem]
+    {
         guard template.takesPassword else { return [] }
         guard let password, !password.isEmpty else {
-            return needsPassword(template: template, restoreImage: restoreImage)
+            return needsPassword(template: template, restoreImage: restoreImage, host: host)
                 ? [MachineRequestProblem(.password, .passwordRequired)] : []
         }
         // OSMates never types a Linux password: the guest takes its hash (ADR-0215).
