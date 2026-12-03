@@ -8,7 +8,7 @@ date: 2026-12-03
 ## Context
 
 - In 0.1.0 the app, OSMatesWorker, osmatesd, osmates and osmates-remoted each link their own static copy of
-  OSMatesKit's modules: 36 to 45 MB of text each, 327.3 MB of the 368.6 MB bundle. osmatesd, osmates and
+  OSMatesKit's modules: 36 to 45 MB of text each, 327.3 MB of the 367.9 MB bundle. osmatesd, osmates and
   osmates-remoted also ship `arm64` beside `arm64e`, a slice macOS 27 never runs
   ([ADR-0181](0181-enhanced-security-for-mac-programs.md)).
 - Apple's "Placing content in a bundle" puts frameworks in `Contents/Frameworks` and helper tools and apps in
@@ -28,8 +28,11 @@ date: 2026-12-03
   settings list `arm64`, `arm64e` and `arm64e.x1`, checked pointer arithmetic, for macOS. The app's and the worker's own
   package modules must be `arm64`, as Sparkle and the worker's libraries are. A setting on `xcodebuild`'s command line
   is the only one that reaches a package's targets; the project's settings do not.
-- No program of OSMates runs `arm64e.x1`: an `arm64e` helper maps a universal framework's `arm64e` slice (measured with
-  `vmmap` on macOS 27.0.1), and dyld's source grades no `arm64e.x1` for a process on macOS.
+- `arm64e.x1` is checked pointer arithmetic, which a program takes with the entitlement
+  `checked-allocations.enforce-checked-pointer-arithmetic-overflow`, from macOS 27 on Macs with an M6 or later
+  (Apple's "Preparing your app to work with pointer authentication"). No program of OSMates takes it, so none is built
+  for that slice. On this M4 Pro an `arm64e` helper maps a universal framework's `arm64e` slice (measured with `vmmap`
+  on macOS 27.0.1).
 - dyld finds `@rpath` libraries through the loading executable's `LC_RPATH` entries, with `@executable_path` taken
   from the executable's real path, so a symbolic link elsewhere changes nothing. It loads a universal `arm64` and
   `arm64e` framework's `arm64e` slice into `arm64` and `arm64e` processes alike; an `arm64e` process refuses an `arm64`
@@ -61,15 +64,18 @@ date: 2026-12-03
    osmatesd ([ADR-0151](0151-mac-pairing-and-remote-machine-control.md),
    [ADR-0160](0160-proxy-credentials.md)), the edition in osmatesd
    ([ADR-0164](0164-free-pro-and-team-editions.md)), and the modules only the app and the worker link, which would
-   add an `arm64e` slice nothing runs and make osmates load SwiftUI, AVKit and VideoToolbox. Every target of
-   OSMatesKit, OSMatesEdition and the private package reaches the shared modules through the product; imports are
-   unchanged. That product would let an OSMatesKit module import any shared module, so `SharedModuleImportsTests`
-   holds each to the ones its layer used as a target of the same package
+   add an `arm64e` slice nothing runs and make osmates load SwiftUI, AVKit and VideoToolbox. The targets of
+   OSMatesKit, OSMatesEdition and the private package and the Xcode targets reach the shared modules through the
+   product; imports are unchanged. That product would let any of them import any shared module, so
+   `SharedModuleImportsTests` holds each OSMatesKit module to the ones its layer used as a target of the same package,
+   and each program, the UI tests and the edition to the ones their targets linked
    ([ADR-0004](0004-layered-architecture.md)). The shared modules' tests stay in OSMatesKit and link the library as the
    programs do.
 2. **Embedding.** The app embeds `OSMatesCore.framework` once, in `Contents/Frameworks`, through an Embed Frameworks
    phase that signs it on copy and removes its headers. The worker, osmatesd, osmates and osmates-remoted link it and
-   embed nothing. No library evolution: the framework and its programs ship and update together.
+   embed nothing. The UI tests' bundle, which runs in a runner app of its own with the hardened runtime, embeds its
+   own copy the same way: library validation refuses the linker-signed one in `PackageFrameworks`, and the runner has
+   no other. No library evolution: the framework and its programs ship and update together.
 3. **rpaths.** Each target's `LD_RUNPATH_SEARCH_PATHS`:
 
    | Program | In the bundle | rpaths |
@@ -100,10 +106,14 @@ date: 2026-12-03
    `allow-dyld-environment-variables`.
 6. **The release check.** `check_shared_framework` in `scripts/release/release.sh`, after `check_enhanced_security`:
    - one `OSMatesCore.framework` in the bundle, in `Contents/Frameworks`, a versioned framework with `Versions/A`,
-     `Current` and its links; its install name, its slices exactly `arm64 arm64e`, no entitlements;
-   - each program's slices load the framework by its install name, have exactly point 3's rpaths, load nothing else
-     outside `/System` and `/usr/lib` but Sparkle in the app, and define no class of the framework's modules
-     (`dyld_info -objc`), so no module runs as two copies.
+     `Current` and its links; its install name, its slices exactly `arm64 arm64e`, no entitlements, and a string with
+     the name of each of its Swift modules, which the module's context descriptor carries;
+   - each program's slices load the framework by its install name, have exactly point 3's rpaths and load nothing else
+     outside `/System` and `/usr/lib` but Sparkle in the app;
+   - no program defines one of the framework's modules: it has no string with a module's name and no class of one
+     (`dyld_info -objc`), so no module runs as two copies, those without a class, such as `OSMatesContracts`, included.
+
+   `scripts/test/test-release.sh` holds the check's list of modules to OSMatesCore's Swift targets.
 
    `check_code` already covers the framework's signature, as every executable Mach-O in the bundle. A module in the
    framework is in every process, so `check_reports_reach`, `check_remote_reach`, `check_edition_reach` and
@@ -119,15 +129,15 @@ date: 2026-12-03
 
 ## Consequences
 
-- Sizes, on Developer ID archives of main at `281dd09e` and of this change, exported as a release exports them, the
-  disk image from `make dmg`:
+- Sizes, on Developer ID archives of the official app at main's `8303b6d9` and with this change on it, exported as a
+  release exports them, the disk image from `make dmg`:
 
   | | Before | After |
   |---|---|---|
-  | `OSMates.app` | 367.8 MB | 174.9 MB |
-  | Disk image | 141.3 MB | 66.6 MB |
-  | `OSMates` | 44.0 MB, `arm64` | 13.8 MB, `arm64` |
-  | `OSMatesWorker` | 49.8 MB, `arm64` | 22.0 MB, `arm64` |
+  | `OSMates.app` | 368.0 MB | 175.2 MB |
+  | Disk image | 141.4 MB | 66.7 MB |
+  | `OSMates` | 44.1 MB, `arm64` | 14.0 MB, `arm64` |
+  | `OSMatesWorker` | 49.9 MB, `arm64` | 22.2 MB, `arm64` |
   | `osmatesd` | 80.1 MB, `arm64` `arm64e` | 8.6 MB, `arm64e` |
   | `osmates` | 72.0 MB, `arm64` `arm64e` | 3.6 MB, `arm64e` |
   | `osmates-remoted` | 81.4 MB, `arm64` `arm64e` | 9.0 MB, `arm64e` |
@@ -139,15 +149,17 @@ date: 2026-12-03
   every running program.
 - Sparkle replaces the whole bundle: a running osmatesd or worker keeps the framework it mapped, and the next launch
   gets the new executable and framework together. The first delta after this change adds the framework whole and
-  rewrites the five programs: 23.9 MB from 0.1.0 to this change. Later ones diff one framework where they diffed five
-  programs: 2.8 MB between two builds that change one string of a shared module and the version. Both applied to a
+  rewrites the five programs: 24.2 MB from 0.1.0 to this change. Later ones diff one framework where they diffed five
+  programs: 3.0 MB between two builds that change one string of a shared module and the version. Both applied to a
   copy of the old app give the new one, which `codesign --verify --deep --strict` accepts. A program started in the
   instant of the swap can find the new bundle's framework and stop in dyld, as the app and Sparkle can today; running
   it again works.
 - The framework's `arm64` slice, 35.4 MB, is loaded by no process until the app and the worker are `arm64e` (ADR-0181
   point 5).
 - A module moves into the framework when a helper and another program come to link it, and out when they stop.
-- The engine's revision changed once, as it counts the paths of the Domain files it reads (ADR-0093 point 12).
+- The engine's revision changed once, as it counts the paths of the Domain files it reads (ADR-0093 point 12). A macOS
+  base made before this change is stale once too: its manifest keys the set-up's code by path, and five of those files
+  moved into OSMatesCore, so the next macOS integration run asks for `make macos-base`.
 
 ## Alternatives
 
