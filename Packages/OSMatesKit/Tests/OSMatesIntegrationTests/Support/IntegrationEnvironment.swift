@@ -415,6 +415,19 @@ extension IntegrationEnvironment {
         return (ended.output.trimmingCharacters(in: .whitespacesAndNewlines), ended.errors)
     }
 
+    // ssh with no key to offer fails and names the ways the guest's sshd takes; a password must be none of them.
+    func checkSSHRefusesPasswords(_ machine: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let ended = try Self.finished(
+            cli, ["ssh", machine, "--", "-o", "BatchMode=yes", "-o", "PubkeyAuthentication=no", "-n", "true"])
+        let denied = try #require(
+            ended.errors.firstMatch(of: /Permission denied \(([^)]*)\)/), "\(ended.errors)",
+            sourceLocation: sourceLocation)
+        let methods = denied.1.split(separator: ",")
+        #expect(
+            methods.contains("publickey") && !methods.contains("password") && !methods.contains("keyboard-interactive"),
+            "\(methods)", sourceLocation: sourceLocation)
+    }
+
     // ssh as the person runs it once the Include is in, from a configuration of the line install writes, with its `~`
     // and quotes, so that ~/.ssh is left alone.
     // Over the dial too: ssh prints what ssh-proxy says on standard error, which names the guest agent (ADR-0084).

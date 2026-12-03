@@ -91,7 +91,7 @@ public enum InstallerAnswers: Hashable, Sendable {
             + "&& sh /run/osmates/\(setUpScriptName)"
     }
 
-    // An account with a password signs in over SSH with it too, in a script that has `target` and `fail` (ADR-0215).
+    // SSH keeps to keys when the account has a password, in a script that has `target` and `fail` (ADR-0215).
     static let sshdSetUp = #"""
         sshd_settings=\#(LinuxPassword.sshdSettingsPath)
         { mkdir -p "$target${sshd_settings%/*}" \

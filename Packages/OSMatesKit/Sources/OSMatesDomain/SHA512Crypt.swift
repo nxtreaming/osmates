@@ -42,8 +42,8 @@ public enum LinuxPassword: Hashable, Sendable {
         if case .hash(let hash) = self { hash } else { nil }
     }
 
-    // sshd takes the first value it reads, and its Include of sshd_config.d comes first in each of these systems'
-    // sshd_config: SSH takes the password beside the keys.
+    // Fedora's, CentOS's, openSUSE's and Arch's sshd take a password by default, openSUSE's through PAM's
+    // keyboard-interactive too. sshd keeps the first value it reads, and each includes sshd_config.d first.
     public static let sshdSettingsPath = "/etc/ssh/sshd_config.d/10-osmates.conf"
-    public static let sshdSettings = "PasswordAuthentication yes\n"
+    public static let sshdSettings = "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
 }

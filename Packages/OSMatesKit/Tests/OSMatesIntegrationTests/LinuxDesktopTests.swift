@@ -170,14 +170,12 @@ extension IntegrationTests {
             try environment.guestOutput(name, "sh", "-c", script)
         }
 
-        // The creation's password, which the screen and SSH take (ADR-0215).
+        // The creation's password, which the screen takes and SSH refuses (ADR-0215).
         func checkThePassword(of name: String, in environment: IntegrationEnvironment) throws {
             #expect(try guest(name, "passwd -S \(Self.account) | cut -d' ' -f2", in: environment) == "P")
             let hash = "getent shadow \(Self.account) | cut -d: -f2 | cut -d'$' -f1-3"
             #expect(try guest(name, hash, in: environment) == "$6$rounds=\(LinuxPassword.rounds)")
-            let ssh = "sshd -T 2> /dev/null | grep '^passwordauthentication '"
-            #expect(
-                try guest(name, ssh, in: environment) == "passwordauthentication yes")
+            try environment.checkSSHRefusesPasswords(name)
         }
 
         func desktop(_ name: String, _ script: String, in environment: IntegrationEnvironment) throws -> String {

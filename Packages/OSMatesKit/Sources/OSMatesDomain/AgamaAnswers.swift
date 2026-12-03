@@ -158,7 +158,7 @@ public struct AgamaAnswers: Hashable, Sendable {
 
     // Agama runs it in the live system with the installed one at /mnt, and goes on whatever it exits with, so a
     // failure line is the only report. Agama's account gets the Mac user's ID, the keys, sudo without a password and
-    // SSH, which takes a password the account has beside the keys; the installed system enforces SELinux.
+    // SSH; the installed system enforces SELinux.
     var setUpScript: String {
         let uid = seed.uid.map(String.init) ?? ""
         let keys = seed.authorizedKeys.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
