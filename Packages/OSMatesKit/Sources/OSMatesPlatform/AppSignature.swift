@@ -85,6 +85,20 @@ public struct AppSignature: InstalledApp {
             engine: plist[engineRevisionKey] as? String)
     }
 
+    // What the app's signature claims in com.apple.developer.associated-domains, which macOS holds to its profile at
+    // launch; none for a build without the claim.
+    public static func associatedDomains(ofApp url: URL) -> [String] {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return [] }
+        var information: CFDictionary?
+        let flags = SecCSFlags(rawValue: UInt32(kSecCSRequirementInformation))
+        guard SecCodeCopySigningInformation(code, flags, &information) == errSecSuccess,
+            let info = information as? [String: Any],
+            let entitlements = info[kSecCodeInfoEntitlementsDict as String] as? [String: Any]
+        else { return [] }
+        return entitlements["com.apple.developer.associated-domains"] as? [String] ?? []
+    }
+
     private static func unsignedBuild(of url: URL) -> AppBuild? {
         let file = url.appending(path: "Contents/Info.plist")
         guard let data = try? Data(contentsOf: file),

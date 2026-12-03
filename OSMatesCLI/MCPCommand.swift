@@ -53,6 +53,8 @@ struct MCPCommand: AsyncParsableCommand {
             let service = XPCVirtualMachineService(connection: connection)
             let toolbox = VirtualMachineToolbox(
                 service: service, jobs: service, access: service, recognizer: VisionTextRecognizer(), profile: profile,
+                questionLinks: ApprovalLinkForm(
+                    associatedDomains: AppSignature.associatedDomains(ofApp: CommandBuild.launchPath)),
                 openFile: { path in try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath)) },
                 openSource: { path in
                     try HandedFiles.openSource(URL(filePath: (path as NSString).expandingTildeInPath))

@@ -74,6 +74,23 @@ import Testing
         #expect(first.version == "0.2.0" && first.engine == "e1" && !first.isUnsigned)
     }
 
+    // An app that claims osmates.com's links gives clients the https link of a question (ADR-0077 point 8).
+    @Test func readsTheAssociatedDomainsTheSignatureClaims() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let plain = try app("a", resource: "one")
+        let claiming = try app("b", resource: "one")
+        let entitlements = folder.appending(path: "claims.entitlements")
+        let claims = ["webcredentials:account.tablepro.app", "applinks:osmates.com"]
+        try PropertyListSerialization.data(
+            fromPropertyList: ["com.apple.developer.associated-domains": claims], format: .xml, options: 0
+        ).write(to: entitlements)
+        try tool("/usr/bin/codesign", ["--force", "--sign", "-", "--entitlements", entitlements.path, claiming.path])
+
+        #expect(AppSignature.associatedDomains(ofApp: plain).isEmpty)
+        #expect(AppSignature.associatedDomains(ofApp: claiming) == claims)
+        #expect(AppSignature.associatedDomains(ofApp: folder.appending(path: "none/OSMates.app")).isEmpty)
+    }
+
     // Sparkle's swap: renamex_np with RENAME_SWAP, then its cleanup deletes the earlier bundle.
     @Test func aSwappedBundleIsReplaced() throws {
         defer { try? FileManager.default.removeItem(at: folder) }

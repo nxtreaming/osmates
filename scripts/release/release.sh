@@ -32,7 +32,9 @@ APP_PROFILE="OSMates Developer ID"
 APP_ID=com.osmates.OSMates
 APP_ENTITLEMENTS=OSMates/OSMatesOfficial.entitlements
 DOMAINS_ENTITLEMENT=com.apple.developer.associated-domains
-APP_DOMAINS='["webcredentials:account.tablepro.app","applinks:account.tablepro.app"]'
+APP_DOMAINS='["webcredentials:account.tablepro.app","applinks:account.tablepro.app","applinks:osmates.com"]'
+# The site's file that names the app for a question's https link, which the official app claims (ADR-0077 point 8).
+ASSOCIATION=https://osmates.com/.well-known/apple-app-site-association
 PROFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 # The bucket's R2_* values, which main takes out of the environment for appcast.sh alone.
@@ -216,6 +218,7 @@ preflight() {
     # Before the tree's check, which would take a private package at another commit for a change of the tree.
     check_edition
     check_aggregate_sources
+    check_association
     git -C "$ROOT" diff --quiet HEAD -- || die "the tree has changes: a release builds a commit"
     local untracked
     untracked="$(git -C "$ROOT" ls-files --others --exclude-standard -- "${BUILD_INPUTS[@]}")"
@@ -291,6 +294,20 @@ known_issues() {
 # 1.0.0 may leave the private package out, and then runs everything (ADR-0164 point 5).
 official_app() {
     [[ -z "${CHANNEL:-}" || -f "$PRIVATE_EDITION/Package.swift" ]] || ((10#${VERSION%%.*} >= 1))
+}
+
+association() {
+    curl -fsS --max-redirs 0 --max-time 30 "$ASSOCIATION"
+}
+
+# Without it, a question's link from the official app opens a browser at a page the site doesn't serve.
+check_association() {
+    official_app || return 0
+    local file
+    file="$(association)" || die "osmates.com serves no $ASSOCIATION, which the official app's question links need"
+    jq -e --arg id "$TEAM.$APP_ID" '[.applinks.details[]? | select(.appIDs | index($id))
+        | .components[]? | .["/"] | select(startswith("/approval/"))] | length > 0' <<<"$file" >/dev/null 2>&1 ||
+        die "$ASSOCIATION does not name $TEAM.$APP_ID for /approval/, which the official app's question links need"
 }
 
 # The official app carries the private package at the commit this one records (ADR-0164).
