@@ -94,6 +94,24 @@ final class AccountSettingsUITests: UITestCase {
         XCTAssertTrue(element("settings.account.validThrough").exists)
     }
 
+    // Pro bought before 1.0 has no year yet: the row says it starts with 1.0, with no badge or countdown (ADR-0222).
+    @MainActor
+    func testProBoughtBeforeOnePointZeroSaysWhenItsYearStarts() throws {
+        try launch(
+            Entitlement(
+                edition: .pro, basis: .account, features: Set(EditionFeature.allCases), updatesFrom: "1.0.0",
+                validThrough: Self.day))
+        SettingsUITestSupport.open("Account", in: app)
+
+        XCTAssertEqual(text("settings.account.edition"), "OSMates Pro")
+        XCTAssertEqual(text("settings.account.updatesFrom"), "A year from OSMates 1.0")
+        XCTAssertEqual(
+            text("settings.account.updatesFromDetail"),
+            "Your year of updates starts on the day OSMates 1.0 comes out. Until then, every beta runs as Pro.")
+        XCTAssertFalse(element("settings.account.updatesThrough").exists)
+        XCTAssertTrue(element("settings.account.validThrough").exists)
+    }
+
     @MainActor
     func testALapsedMacSaysWhyItRunsFree() throws {
         try launch(.free(.account, lapse: .ended(on: Self.day)))

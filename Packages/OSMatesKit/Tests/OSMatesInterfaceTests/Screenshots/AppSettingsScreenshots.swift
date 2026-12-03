@@ -514,6 +514,10 @@ enum AccountFixtures {
         return [
             ("signed-out", FakeAccountService.signedOut, .free(.account)),
             ("pro", FakeAccountService.signedIn, pro),
+            (
+                "pro-before-one", FakeAccountService.signedIn,
+                Self.pro(validThrough: confirmed, updateWindows: nil, updatesFrom: "1.0.0")
+            ),
             ("team", signedIn { $0.teams = ["Acme"] }, team),
             ("signed-in-free", FakeAccountService.signedIn, .free(.account)),
             (
@@ -554,10 +558,10 @@ enum AccountFixtures {
     }
 
     // Pro's own features, since an entitlement with a Team feature is Team.
-    static func pro(validThrough: Date, updateWindows: [UpdateWindow]) -> Entitlement {
+    static func pro(validThrough: Date, updateWindows: [UpdateWindow]?, updatesFrom: String? = nil) -> Entitlement {
         Entitlement(
             edition: .pro, basis: .account, features: Set(EditionFeature.allCases.filter { $0.edition == .pro }),
-            updateWindows: updateWindows, validThrough: validThrough)
+            updateWindows: updateWindows, updatesFrom: updatesFrom, validThrough: validThrough)
     }
 
     private static func mac(_ id: String) -> AccountMacID {

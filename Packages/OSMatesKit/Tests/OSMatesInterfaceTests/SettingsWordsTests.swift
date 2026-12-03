@@ -108,6 +108,7 @@ import Testing
             + [AccountWords.alsoRemove(FakeAccountService.signedIn, heldUntil: day), AccountWords.held(until: day)]
             + [AccountWords.signedOut(activatedUntil: day), AccountWords.signedOut(activatedUntil: nil)]
             + [true, false].map(AccountWords.confirmedThrough)
+            + [EditionWords.updatesFrom("1.0"), EditionWords.updatesFromDetail("1.0")]
             + [FakeAccountService.signedOut, AccountStatus(availability: .signedOut)].flatMap {
                 [
                     AccountWords.activationSteps($0), AccountWords.activateHelp($0),
@@ -171,6 +172,18 @@ import Testing
                 + "so it runs Free. A renewal gives Pro to releases dated from the day you pay. To run Pro now, install "
                 + "a release from before that day.")
         #expect(!words.contains("Renew Pro") && !words.contains("until you renew"))
+    }
+
+    // Pro bought before 1.0: its year starts with 1.0, and the betas before it run as Pro; no countdown (ADR-0222).
+    @Test func proBeforeOnePointZeroSaysWhenItsYearStarts() throws {
+        let waiting = Entitlement.pro(validThrough: Self.day, updatesFrom: "1.0.0")
+        let release = try #require(waiting.updatesFromName)
+        #expect(EditionWords.updatesFrom(release) == "A year from OSMates 1.0")
+        #expect(
+            EditionWords.updatesFromDetail(release)
+                == "Your year of updates starts on the day OSMates 1.0 comes out. Until then, every beta runs as Pro.")
+        #expect(EditionWords.edition(waiting.edition) == "OSMates Pro")
+        #expect(EditionWords.standing(waiting) == "This Mac’s account gives it everything Pro adds.")
     }
 
     // A release dated in a year the token left out never reads as one past the last year.

@@ -98,6 +98,8 @@ public enum AccountText {
         }
         if let updatesThrough = entitlement.updatesThrough {
             lines.append("Pro on releases through: \(day(updatesThrough))")
+        } else if let release = entitlement.updatesFromName {
+            lines.append("Pro updates: a year from OSMates \(GuestText.escaped(release))")
         }
         for late in entitlement.lateRenewals {
             lines.append("Free on releases between: \(day(late.ended)) and \(day(late.renewed)) (renewed late)")

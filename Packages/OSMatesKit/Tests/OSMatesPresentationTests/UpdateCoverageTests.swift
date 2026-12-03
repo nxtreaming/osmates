@@ -135,6 +135,15 @@ import Testing
         #expect(UpdateCoverage(.free(.account, lapse: .accountLocked)) == nil)
     }
 
+    // Pro bought before 1.0 has no windows until 1.0's date starts its year, so Sparkle offers it every release, betas
+    // included, as any account without a year (ADR-0222).
+    @Test func proWhoseYearWaitsIsOfferedEveryRelease() {
+        let waiting = Entitlement.pro(validThrough: Self.end, updatesFrom: "1.0.0")
+        #expect(UpdateCoverage(waiting) == .every)
+        let (offer, uncovered) = offer(.every, [Self.later, Self.before, Self.undated])
+        #expect(picksItself(offer) && uncovered == nil)
+    }
+
     // The coverage rule the offers follow is the one that keeps Pro on a release (Entitlement.covers).
     @Test func theOfferFollowsTheRuleThatKeepsPro() {
         let pro = Entitlement.pro(updateWindows: Self.year)

@@ -271,6 +271,9 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
     public var features: [EditionFeature]
     // Pro's years of updates, oldest first and apart; none covers every release (ADR-0164 point 10).
     public var updateWindows: [UpdateWindow]?
+    // The release whose date starts Pro's year, such as 1.0.0, while that date isn't known: Pro bought before 1.0 covers
+    // every release until then, so it comes without `updateWindows` (ADR-0222).
+    public var updatesFrom: String?
     // The account's word holds until then; past it the Mac runs Free until it hears again.
     public var validThrough: Date?
     public var lapse: EditionLapse?
@@ -279,19 +282,21 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
 
     public init(
         edition: Edition, basis: EditionBasis, features: Set<EditionFeature>, updateWindows: [UpdateWindow]? = nil,
-        validThrough: Date? = nil, lapse: EditionLapse? = nil, renewalPrice: RenewalPrice? = nil
+        updatesFrom: String? = nil, validThrough: Date? = nil, lapse: EditionLapse? = nil,
+        renewalPrice: RenewalPrice? = nil
     ) {
         self.edition = edition
         self.basis = basis
         self.features = features.sorted()
         self.updateWindows = updateWindows
+        self.updatesFrom = updatesFrom
         self.validThrough = validThrough
         self.lapse = lapse
         self.renewalPrice = renewalPrice
     }
 
     private enum CodingKeys: String, CodingKey {
-        case edition, basis, features, updateWindows, validThrough, lapse, renewalPrice
+        case edition, basis, features, updateWindows, updatesFrom, validThrough, lapse, renewalPrice
     }
 
     // Through `init`, so a file written by hand gets its features sorted and each once.
@@ -302,6 +307,7 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
             basis: try container.decode(EditionBasis.self, forKey: .basis),
             features: Set(try container.decode([EditionFeature].self, forKey: .features)),
             updateWindows: try container.decodeIfPresent([UpdateWindow].self, forKey: .updateWindows),
+            updatesFrom: try container.decodeIfPresent(String.self, forKey: .updatesFrom),
             validThrough: try container.decodeIfPresent(Date.self, forKey: .validThrough),
             lapse: try container.decodeIfPresent(EditionLapse.self, forKey: .lapse),
             renewalPrice: try container.decodeIfPresent(RenewalPrice.self, forKey: .renewalPrice))
@@ -330,6 +336,14 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
     // The last year's end, which is never stored, so it can't disagree with the windows.
     public var updatesThrough: Date? {
         updateWindows?.last?.until
+    }
+
+    // `updatesFrom` as people name the release: 1.0 for 1.0.0, 1.2.3 as it is.
+    public var updatesFromName: String? {
+        updatesFrom.map { version in
+            let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+            return parts.count == 3 && parts[2] == "0" ? parts.prefix(2).joined(separator: ".") : version
+        }
     }
 
     // A build without a release date, a Debug build or one from source, is covered.
