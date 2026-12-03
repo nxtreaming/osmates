@@ -49,8 +49,8 @@ import Testing
     }
 
     @Test func refusesAnEngineTheImageDoesNotRunOn() async throws {
-        var request = MachineRequest(template: try #require(MachineTemplate.named("debian-13-desktop")), name: "desk")
-        request.display = DisplaySpec(width: 1280, height: 800)
+        var request = MachineRequest(
+            template: try #require(MachineTemplate.named(MachineTemplate.ubuntuServerISOID)), name: "srv")
         request.engine = .hypervisor
         await #expect(
             throws: ServiceError.machineRequestRefused(

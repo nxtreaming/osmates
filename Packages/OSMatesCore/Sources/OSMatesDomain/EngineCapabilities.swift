@@ -72,39 +72,81 @@ public struct EngineFacts: Codable, Hashable, Sendable {
         self.init(engine: engine, system: system, offered: engine.capabilities(for: system), on: nil)
     }
 
-    // A setting left off is not lacking; `taken` is what a setting that is on rules out, which its own line says.
+    // A setting left off is not lacking; `taken` is what a setting that is on rules out, which its own line says. On a
+    // Mac whose macOS lacks a feature, neither engine has what needs it (ADR-0221).
     public init(
         engine: VirtualMachineEngineKind, system: GuestOperatingSystem, settingsOn: Set<MachineCapability>,
-        adding extra: Set<MachineCapability> = [], removing taken: Set<MachineCapability> = []
+        adding extra: Set<MachineCapability> = [], removing taken: Set<MachineCapability> = [],
+        macOS: HostMacOS = .everyFeature
     ) {
         self.init(
-            engine: engine, system: system, offered: engine.capabilities(for: system).union(extra), on: settingsOn)
+            engine: engine, system: system, offered: engine.capabilities(for: system, on: macOS).union(extra),
+            on: settingsOn, macOS: macOS)
         has.removeAll(where: taken.contains)
+    }
+
+    // What the template's machine gets on its engine on this Mac, against what its other engine gives it there: sound
+    // as the template has it, Secure Boot where the template takes it (ADR-0223).
+    public init(template: MachineTemplate, host: HostCapacity) {
+        let mine = Self.offered(template, host: host)
+        let anywhere = template.engines.compactMap(template.on).reduce(into: Set<MachineCapability>()) {
+            $0.formUnion(Self.offered($1, host: host))
+        }
+        engine = template.engine
+        has = MachineCapability.allCases.filter(mine.contains)
+        lacks = MachineCapability.allCases.filter { anywhere.contains($0) && !mine.contains($0) }
     }
 
     private init(
         engine: VirtualMachineEngineKind, system: GuestOperatingSystem, offered: Set<MachineCapability>,
-        on settings: Set<MachineCapability>?
+        on settings: Set<MachineCapability>?, macOS: HostMacOS = .everyFeature
     ) {
         let has = settings.map { on in offered.filter { !$0.isSetting || on.contains($0) } } ?? offered
         let anywhere = VirtualMachineEngineKind.choices(for: system).reduce(into: Set<MachineCapability>()) {
-            $0.formUnion($1.capabilities(for: system))
+            $0.formUnion($1.capabilities(for: system, on: macOS))
         }
         self.engine = engine
         self.has = MachineCapability.allCases.filter(has.contains)
         lacks = MachineCapability.allCases.filter { anywhere.contains($0) && !offered.contains($0) }
     }
+
+    private static func offered(_ template: MachineTemplate, host: HostCapacity) -> Set<MachineCapability> {
+        var offered = Set(
+            MachineCapability.allCases.filter { host.offers($0, engine: template.engine, system: template.system) })
+        if template.sound { offered.insert(.sound) }
+        if !template.takesSecureBoot { offered.remove(.secureBoot) }
+        return offered
+    }
 }
 
 extension EngineFacts {
     // The app says only what choosing an engine changes.
-    public func distinguishing(for system: GuestOperatingSystem) -> EngineFacts {
+    public func distinguishing(for system: GuestOperatingSystem, macOS: HostMacOS = .everyFeature) -> EngineFacts {
         let everywhere = VirtualMachineEngineKind.choices(for: system).reduce(Set(MachineCapability.allCases)) {
-            $0.intersection($1.capabilities(for: system))
+            $0.intersection($1.capabilities(for: system, on: macOS))
         }
         var facts = self
         facts.has = has.filter { !everywhere.contains($0) }
         return facts
+    }
+
+    // The template on each of its engines on this Mac (ADR-0223).
+    public func distinguishing(for template: MachineTemplate, host: HostCapacity) -> EngineFacts {
+        let everywhere = template.engines.compactMap(template.on).reduce(Set(MachineCapability.allCases)) {
+            $0.intersection(Self.offered($1, host: host))
+        }
+        var facts = self
+        facts.has = has.filter { !everywhere.contains($0) }
+        return facts
+    }
+}
+
+extension VirtualMachineEngineKind {
+    // The table less what this Mac's macOS lacks (ADR-0221).
+    public func capabilities(for system: GuestOperatingSystem?, on macOS: HostMacOS) -> Set<MachineCapability> {
+        capabilities(for: system).filter { capability in
+            capability.macOSFeature(engine: self, system: system).map(macOS.has) ?? true
+        }
     }
 }
 

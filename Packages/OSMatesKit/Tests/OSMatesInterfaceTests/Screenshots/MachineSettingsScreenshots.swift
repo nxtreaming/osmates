@@ -112,6 +112,16 @@ struct MachineSettingsScreenshots {
             try await shoot(model, .display, state)
             try await shoot(model, .hardware, state)
         }
+        // A desktop made on Apple Virtualization on a Mac on 27 hears where desktops have 3D (ADR-0223).
+        let desktop = try await floor.model(
+            try await floor.debian("desktop-made-on-27") { machine in
+                machine.source = ImageSource(image: "debian-13-desktop")
+                machine.display = DisplaySpec(width: 1280, height: 800)
+                machine.acceleratedGraphics = true
+            })
+        #expect(desktop.isLinuxDesktop && desktop.acceleratedGraphicsNeedsMacOS == .on)
+        try await shoot(desktop, .display, "before-macos-27-desktop")
+        try await shoot(desktop, .hardware, "before-macos-27-desktop")
     }
 
     @Test func displayAndHardwareStates() async throws {

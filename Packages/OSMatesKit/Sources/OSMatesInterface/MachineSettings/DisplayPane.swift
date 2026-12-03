@@ -163,7 +163,7 @@ struct DisplayPane: View {
             .settingsItem(.acceleratedGraphics)
             SettingProblem(model.error(of: .acceleratedGraphics))
             if let note = model.acceleratedGraphicsNeedsMacOS {
-                MacOSRefusal(MachineSettingsWords.acceleratedGraphics(note))
+                MacOSRefusal(MachineSettingsWords.acceleratedGraphics(note, desktop: model.isLinuxDesktop))
                     .accessibilityIdentifier("settings.acceleratedGraphicsNote")
             }
         } footer: {

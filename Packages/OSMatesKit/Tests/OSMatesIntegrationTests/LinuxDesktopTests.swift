@@ -192,10 +192,12 @@ extension IntegrationTests {
                 [
                     "--image", "debian-13-desktop", "--user", Self.account, "--memory", "4G", "--user-data",
                     Self.fixtures.appending(path: "desktop-zenity.yaml").path,
-                ], name: name, password: Self.password, timeout: .seconds(2700), in: environment)
+                ] + IntegrationEnvironment.linuxDesktopEngineArguments, name: name, password: Self.password,
+                timeout: .seconds(2700), in: environment)
             print("Linux desktop Xfce creation: \(created.seconds) s, steps \(created.steps.map(\.description))")
             let machine = created.machine
             #expect(machine.source?.image == "debian-13-desktop")
+            #expect(machine.engine == IntegrationEnvironment.linuxDesktopEngine)
             #expect(machine.display == DisplaySpec(width: 1280, height: 800))
             #expect(created.setUpWorkerFound, "the set-up's worker, looked for while the desktop installs")
             #expect(created.windows == 0, "the set-up's worker opens no window")
@@ -551,11 +553,13 @@ extension IntegrationTests {
             let name = "om-\(UUID().uuidString.prefix(6).lowercased())"
             defer { release(name, row: "omarchy", in: environment) }
             let created = try await create(
-                ["--image", "omarchy", "--user", Self.account, "--memory", "4G", "--disk", "32G"],
+                ["--image", "omarchy", "--user", Self.account, "--memory", "4G", "--disk", "32G"]
+                    + IntegrationEnvironment.linuxDesktopEngineArguments,
                 name: name, password: Self.password, timeout: .seconds(3600), in: environment)
             print("Linux desktop Omarchy creation: \(created.seconds) s, steps \(created.steps.map(\.description))")
             let machine = created.machine
             #expect(machine.source?.image == "omarchy")
+            #expect(machine.engine == IntegrationEnvironment.linuxDesktopEngine)
             #expect(machine.memorySize == 4 << 30 && machine.diskSize == 32 << 30)
             #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
             #expect(machine.clipboard == .both)

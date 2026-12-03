@@ -364,9 +364,10 @@ public final class MachineCreatorModel {
         return engine.flatMap(template.on) ?? template
     }
 
+    // What the chosen engine gives this template on this Mac, against its other engine (ADR-0223).
     public var engineFacts: EngineFacts? {
         guard let template = engineTemplate, template.takesEngineChoice else { return nil }
-        return EngineFacts(engine: template.engine, system: template.system).distinguishing(for: template.system)
+        return EngineFacts(template: template, host: host).distinguishing(for: template, host: host)
     }
 
     // Attached volumes only; a volume a machine can't go on stays listed with why (ADR-0159).

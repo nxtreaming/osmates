@@ -35,6 +35,16 @@ import Testing
         #expect(keyless.setUpScript.contains("systemctl enable sshd.service"))
     }
 
+    // On the engine the installation boot's root disk is the first NVMe namespace (ADR-0223).
+    @Test func theConfigurationNamesTheEnginesDisk() throws {
+        var engine = answers
+        engine.disk = LinuxRootDisk(engine: .hypervisor).path
+        let configuration = try Self.object(engine.files["user_configuration.json"])
+        let disk = try #require(configuration["disk_config"] as? [String: Any])
+        let device = try #require((disk["device_modifications"] as? [[String: Any]])?.first)
+        #expect(device["device"] as? String == "/dev/nvme0n1")
+    }
+
     // The upstream fixture's layout for a 64 GiB /dev/vda, the size measured on 2026-11-09.
     @Test func configurationLaysTheDiskOutAsTheConfiguratorDoes() throws {
         let configuration = try Self.object(answers.files["user_configuration.json"])

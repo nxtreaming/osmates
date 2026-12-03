@@ -901,7 +901,7 @@ public final class MachineSettingsModel {
     }
 
     public var engineFacts: EngineFacts? {
-        configuration?.chosenEngineFacts
+        configuration?.chosenEngineFacts(on: limits?.macOS ?? .everyFeature)
     }
 
     // MARK: - Secure Boot (ADR-0167)
@@ -992,6 +992,11 @@ public final class MachineSettingsModel {
     // As Secure Boot's; a machine with it on starts on the 2D display here (ADR-0221).
     public var acceleratedGraphicsNeedsMacOS: MacOSNote? {
         hasAcceleratedGraphics ? note(.acceleratedGraphics, on: acceleratedGraphics) : nil
+    }
+
+    // Its note says where desktops have 3D (ADR-0223).
+    public var isLinuxDesktop: Bool {
+        configuration?.isLinuxDesktop == true
     }
 
     // MARK: - Displays (ADR-0188)

@@ -579,7 +579,8 @@ extension VirtualMachineToolbox {
     ) -> String {
         guard acceleratedGraphics, let machine else { return describe(acceleratedGraphics: acceleratedGraphics) }
         if let refusal, refusal == .needsMacOS {
-            return "3D acceleration: on, but the machine starts on the 2D display here. \(refusal)"
+            let desktops = machine.isLinuxDesktop ? " \(AcceleratedGraphics.desktopsOnTheEngine)" : ""
+            return "3D acceleration: on, but the machine starts on the 2D display here. \(refusal)\(desktops)"
         }
         #if DEBUG
             if DeveloperAcceleratedGraphics.takes(machine) {

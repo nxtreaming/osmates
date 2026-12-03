@@ -136,3 +136,7 @@ buffers posted.
 - Point 1 is amended by [ADR-0205](0205-nested-virtualization-at-el2.md) on 2026-11-13: the table gains nested
   virtualization, for Windows and Linux on the engine and Linux on Virtualization.framework, and
   `takesNestedVirtualization` reads it. Whether this Mac offers it is each engine's `EngineLimits`, outside the table.
+- Points 2 and 5 and the alternative "Desktops, installers and disk images on the engine too" are amended by
+  [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: Debian 13 Desktop, Omarchy, Fedora Workstation and Linux from an ISO run on the engine
+  by default and take Apple Virtualization as their other choice, and a Linux guest on the engine gets a virtio console
+  at hvc0 in the slot after the socket device, so it attaches 25 disks at most.

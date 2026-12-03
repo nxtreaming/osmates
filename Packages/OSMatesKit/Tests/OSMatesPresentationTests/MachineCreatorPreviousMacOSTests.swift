@@ -8,12 +8,20 @@ import Testing
 // ADR-0221: on a Mac older than macOS 27, New Machine keeps Apple Virtualization's Linux 3D and Secure Boot off with the
 // reason, sends neither, and asks no account of a macOS machine, which Setup Assistant sets up.
 extension MachineCreatorModelTests {
-    @Test func aDesktopOnTheFloorStarts3DOffWithTheReason() async throws {
+    // A desktop runs on the OSMates engine with 3D; on Apple Virtualization 3D is off with where it is (ADR-0223).
+    @Test func aDesktopOnTheFloorHas3DOnTheEngine() async throws {
         let model = try await makeModel(host: .fakeOnTheFloor)
         try choose("debian-13-desktop", in: model)
+        #expect(model.engineTemplate?.engine == .hypervisor)
+        #expect(model.offersAcceleratedGraphics && model.hasAcceleratedGraphics)
+        #expect(!model.acceleratedGraphicsNeedsMacOS)
+        #expect(model.engineFacts?.has == [.battery, .fiveMouseButtons, .acceleratedGraphics, .camera, .securityKey])
+        #expect(model.engineFacts?.lacks == [.rosetta])
 
+        model.engine = .virtualization
         #expect(model.takesAcceleratedGraphics && !model.offersAcceleratedGraphics)
         #expect(!model.hasAcceleratedGraphics && model.acceleratedGraphicsNeedsMacOS)
+        #expect(model.engineFacts?.has == [.rosetta])
         model.hasAcceleratedGraphics = true
         #expect(model.request?.acceleratedGraphics == nil)
     }
@@ -68,6 +76,10 @@ extension MachineCreatorModelTests {
         try choose("debian-13-desktop", in: model)
         #expect(model.offersAcceleratedGraphics && model.hasAcceleratedGraphics)
         #expect(!model.acceleratedGraphicsNeedsMacOS && !model.secureBootNeedsMacOS)
+        #expect(model.engineFacts?.lacks == [.rosetta, .secureBoot])
+        model.engine = .virtualization
+        #expect(model.offersAcceleratedGraphics && model.hasAcceleratedGraphics, "3D on Apple Virtualization on 27")
+        #expect(model.engineFacts?.has == [.rosetta, .secureBoot])
         try choose("debian-13", in: model)
         model.engine = .hypervisor
         #expect(!model.secureBootNeedsMacOS, "the OSMates engine has no Secure Boot on any macOS")

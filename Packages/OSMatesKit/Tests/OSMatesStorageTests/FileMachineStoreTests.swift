@@ -368,7 +368,7 @@ extension FileMachineStoreTests {
                 hostname: "arch", user: "me", diskSize: machine.diskSize, rootPasswordHash: "$6$s$root",
                 userPasswordHash: "$6$s$user"))
 
-        let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed)
+        let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed, firmware: nil)
 
         #expect(try Data(contentsOf: staging.installationMedia) == Data(contentsOf: baseImage))
         let disc = try Data(contentsOf: staging.answerFile)
@@ -386,7 +386,7 @@ extension FileMachineStoreTests {
         try await store.restageInstall(machine.id)
         #expect(FileManager.default.fileExists(atPath: staging.installationMedia.path), "kept for Resume")
         #expect(!FileManager.default.fileExists(atPath: staging.answerFile.path))
-        _ = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed)
+        _ = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed, firmware: nil)
         try await store.commitStaged(machine.id)
         let bundle = store.bundle(for: machine.id)
         #expect(!FileManager.default.fileExists(atPath: bundle.installationMedia.path))
@@ -410,7 +410,7 @@ extension FileMachineStoreTests {
                     diskSize: 8 << 30)))
         let answers = InstallerAnswers.anaconda(KickstartAnswers(seed: seed))
 
-        let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed)
+        let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed, firmware: nil)
 
         let disc = try Data(contentsOf: staging.answerFile)
         #expect(disc.range(of: executable) != nil)

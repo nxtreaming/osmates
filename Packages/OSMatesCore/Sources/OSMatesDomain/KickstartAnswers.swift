@@ -6,13 +6,19 @@ public struct KickstartAnswers: Hashable, Sendable {
     // The host name, account, keys, network and locale every Linux machine's seed carries.
     public var seed: CloudInitSeed
     public var product: Product
-    // The root disk, the machine's only virtio disk; the ISO and the answer disc are USB drives.
+    // The root disk's name, the machine's only disk; the ISO and the answer disc are USB drives.
     public var disk: String
+    // The installed kernel's console, which serial.log keeps.
+    public var console: LinuxConsole
 
-    public init(seed: CloudInitSeed, product: Product = .fedoraServer, disk: String = "vda") {
+    public init(
+        seed: CloudInitSeed, product: Product = .fedoraServer, disk: String = LinuxRootDisk(engine: .virtualization).name,
+        console: LinuxConsole = .virtio
+    ) {
         self.seed = seed
         self.product = product
         self.disk = disk
+        self.console = console
     }
 
     // What an ISO's Anaconda installs: Fedora Server from its DVD, Fedora Workstation and CentOS Stream from their
@@ -74,7 +80,9 @@ public struct KickstartAnswers: Hashable, Sendable {
     static let defaultLocale = "en_US.UTF-8"
     static let defaultTimeZone = "Etc/UTC"
     // The kernel's messages reach serial.log from the first boot, and tty0 stays /dev/console (ADR-0073).
-    static let kernelConsoles = LinuxConsole.virtio.kernelArguments
+    var kernelConsoles: String {
+        console.kernelArguments
+    }
 
     public var files: [String: String] {
         [
@@ -102,7 +110,7 @@ public struct KickstartAnswers: Hashable, Sendable {
             // The EFI system partition, then an ext4 root on the rest; no swap partition, as a cloud image has none.
             "reqpart",
             "part / --fstype=ext4 --grow --ondisk=" + Self.word(disk),
-            "bootloader --append=" + Self.word(Self.kernelConsoles),
+            "bootloader --append=" + Self.word(kernelConsoles),
             "rootpw --lock",
             account,
         ] + authorizedKeys.map { "sshkey --username=" + Self.word(seed.user) + " " + Self.word($0) } + [

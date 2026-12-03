@@ -6645,7 +6645,13 @@
     "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later, so the machine starts on the 2D display." : {
 
     },
+    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later, so the machine starts on the 2D display. Desktops made on the OSMates engine have it." : {
+
+    },
     "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later." : {
+
+    },
+    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later. Desktops made on the OSMates engine have it." : {
 
     },
     "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later. The OSMates engine has it." : {
@@ -6835,7 +6841,7 @@
     "This image is in the library already, so the machine is made at once." : {
 
     },
-    "This image runs on Apple Virtualization only." : {
+    "This image runs on its own engine only." : {
 
     },
     "This image’s boot loader is signed only with Microsoft’s 2023 key, which no image has started with on this firmware yet, so Automatic leaves Secure Boot off. Choose On to try it." : {

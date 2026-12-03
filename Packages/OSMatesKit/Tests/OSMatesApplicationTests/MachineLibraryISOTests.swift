@@ -25,7 +25,7 @@ extension MachineLibraryTests {
     {
         let (machine, install, disc) = try await stage(image)
         let bundle = store.stagingBundle(for: machine.id)
-        #expect(await images.requests == [image])
+        #expect(await images.requests == [image] + (machine.engine == .hypervisor ? [FirmwarePackage.edk2.id] : []))
         guard case .anaconda(let answers) = disc else {
             Issue.record("\(image)'s answers")
             return
@@ -84,13 +84,17 @@ extension MachineLibraryTests {
         #expect(await store.baseImages[machine.id] == nil, "an empty disk")
         #expect(await store.stagedByHand == [machine.id])
         #expect(await store.seeds[machine.id] == nil)
-        #expect(await images.requests.isEmpty)
+        // On the engine, its default, the bundle keeps EDK2, and the OSMATES disc is a second drive (ADR-0223).
+        #expect(machine.engine == .hypervisor)
+        #expect(await images.requests == [FirmwarePackage.edk2.id])
+        #expect(await store.stagedFirmware[machine.id] != nil)
         let bundle = store.bundle(for: machine.id)
         let spec = machine.spec(in: bundle)
-        #expect(spec.discDrives == [DiscDrive(disc: Self.iso)], "the person's, which an eject takes out")
-        #expect(spec.guestToolsDisc == bundle.agentDisc && spec.guestTools == true)
         #expect(
-            spec.disks.map(\.image) == [bundle.rootDisk, bundle.agentDisc], "no seed for a live system's cloud-init")
+            spec.discDrives == [DiscDrive(disc: Self.iso), DiscDrive(disc: bundle.agentDisc, isRequired: true)],
+            "the person's, which an eject takes out, then the OSMATES disc")
+        #expect(spec.guestToolsDisc == bundle.agentDisc && spec.guestTools == true)
+        #expect(spec.disks.map(\.image) == [bundle.rootDisk], "no seed for a live system's cloud-init")
         #expect(machine.takesAgentFromDisc && machine.carriesGuestTools)
         try await library.refreshSeed(of: machine)
         #expect(await store.rewrittenSeeds[machine.id] == nil)
@@ -126,11 +130,12 @@ extension MachineLibraryTests {
     }
 
     // Virtualization.framework reads a clone of the ISO in the bundle, which another volume cannot hold: the machine
-    // would start with an empty drive and stop at once (ADR-0152).
+    // would start with an empty drive and stop at once (ADR-0152). The engine opens the ISO where it is.
     @Test func linuxFromAnISORefusesAnISOOnAnotherVolume() async throws {
         await store.placeOnAnotherVolume(URL(filePath: "/Volumes/T7"))
         var elsewhere = anyISORequest()
         elsewhere.disc = URL(filePath: "/Volumes/T7/ubuntu-26.04.1-desktop-arm64.iso")
+        elsewhere.engine = .virtualization
 
         await #expect(
             throws: ServiceError.discUnavailable(disc: "ubuntu-26.04.1-desktop-arm64.iso", reason: .otherVolume)

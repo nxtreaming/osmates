@@ -1,0 +1,113 @@
+---
+status: accepted
+date: 2026-12-04
+---
+
+# ADR-0223: Linux desktops run on the OSMates engine on every macOS, with Apple Virtualization a choice
+
+## Context
+
+- From macOS 26.4 ([ADR-0221](0221-current-and-previous-macos.md)), 3D on Apple Virtualization needs
+  `VZCustomVirtioDevice`, which is macOS 27. Debian 13 Desktop, Omarchy and Fedora Workstation ran on Apple
+  Virtualization only, so on a Mac on 26 they drew in software.
+- The OSMates engine has OpenGL through virgl and Vulkan through Venus on 26.4, with the same renderer and render server
+  ([ADR-0157](0157-accelerated-linux-graphics.md), [ADR-0193](0193-accelerated-gpu-on-the-engine.md) point 2), and runs
+  Linux servers already ([ADR-0187](0187-linux-on-the-engine.md)).
+- What a desktop gets on macOS 27, by engine:
+
+  | | Apple Virtualization | OSMates engine |
+  |---|---|---|
+  | 3D, OpenGL and Vulkan | Yes | Yes |
+  | Keys and pointer with 3D on | Once the agent runs ([ADR-0175](0175-accelerated-linux-input-through-the-agent.md)) | USB keyboard and tablet from the firmware on |
+  | Capture Pointer | No | Yes |
+  | Displays | 1 | Up to 4 ([ADR-0188](0188-several-displays-on-the-engine.md)) |
+  | 120 Hz | No | Yes ([ADR-0189](0189-120-hz-on-the-engine.md)) |
+  | Viewed from another Mac or a browser | X11 only | Host frames, Wayland too ([ADR-0174](0174-remote-view-and-control.md)) |
+  | Microphone switch | At the next start | At once |
+  | Camera, security key | No | Yes ([ADR-0198](0198-usb-camera-on-the-engine.md), [ADR-0199](0199-fido-security-key-on-the-engine.md)) |
+  | The Mac's battery, back and forward buttons | No | Yes |
+  | Network activity and the egress switch while running | No | Yes |
+  | Rosetta for x86_64 programs | Yes, off by default ([ADR-0134](0134-optional-rosetta-for-linux-programs.md)) | No |
+  | Secure Boot | Yes; Debian 13 Desktop takes it by default ([ADR-0167](0167-secure-boot-for-signed-linux-loaders.md)) | No |
+  | Suspend and memory in snapshots with 3D on | No | No |
+
+  Shared folders, the clipboard, every agent feature over vsock, nested virtualization, Retina at scale 2 and no TPM
+  for Linux are the same on both.
+- The engine lacked what a desktop's creation used: a console at `hvc0`, where set-up lines go, installers run gettys
+  and Omarchy's console sign-in types; console input; the root disk's name in installer answers; and EDK2 firmware in
+  the set-up and installer staging.
+- Apple offers Rosetta for Linux only as `VZLinuxRosettaDirectoryShare`, a Virtualization.framework share.
+
+## Decision
+
+1. **The rule.** A Linux machine made for a desktop runs on the OSMates engine on every macOS: Debian 13 Desktop,
+   Omarchy, Fedora Workstation 44 and Linux from an ISO. The default doesn't depend on the Mac's macOS, so a machine
+   made on 26 and one made on 27 are the same, and one set of tests and docs covers both. Servers keep Apple
+   Virtualization as their default ([ADR-0187](0187-linux-on-the-engine.md) point 2).
+2. **Apple Virtualization stays a choice** for each of them, in New Machine, `vm create --engine`, `vm_create`'s
+   `engine`, a draft and a spec file, for Rosetta, or on 27 for Secure Boot. On 26 that choice has no 3D: New Machine
+   keeps the switch off with "This Mac doesn't offer 3D acceleration on Apple Virtualization, which needs macOS 27 or
+   later. The OSMates engine has it.", `vm create` prints the sentence and "The machine is made without it.", and
+   `--3d` there is refused with the sentence and "The OSMates engine has it."
+3. **Which templates take the choice.** `takesEngineChoice` is Linux, not a template that becomes a template, and a
+   cloud image without an installer, a desktop or an ISO installed by hand. `engines` lists the template's own first.
+   Server ISOs, `agent-linux`, disk images and imports keep one engine. `VirtualMachineEngineKind.standard(for:
+   .linux)` stays Apple Virtualization, so `config.json` records `chosenEngine` for a desktop on the engine
+   ([ADR-0187](0187-linux-on-the-engine.md) point 3). A desktop on Apple Virtualization keeps its sound, virtio-snd
+   ([ADR-0144](0144-macos-audio-configuration-at-startup.md) point 10).
+4. **A console at hvc0.** The engine gives a Linux guest a virtio console (VIRTIO 1.3, 5.3): PCI `1af4:1043`, class
+   07:80:00, in the slot after the socket device, port 0 alone, with none of the device's features. Transmitted bytes
+   go to the console log; bytes the host sends wait, bounded at 1 MiB, until the driver posts receive buffers; it saves
+   its transport, the buffers it holds and the input that waits. A Linux guest on the engine attaches 25 disks at
+   most. The kernel's console stays the PL011, which has the earliest messages and the panics that stop a machine,
+   and the engine's kernel arguments give hvc0 a size too ([ADR-0073](0073-guest-disk-space-and-kernel-faults.md)).
+   The fuzz target `virtio-console` covers the device.
+5. **One log, line by line.** The PL011 and hvc0 write one console log. Each keeps its own partial line: a whole line,
+   ended by CR or LF or cut at a KiB, goes to the log at once, and a partial one after 100 ms of quiet or at the run's
+   end, so that a getty's terminal reset never lands inside a set-up line.
+6. **Console input on both engines.** `VirtualMachineSpec.consoleInput` runs on either engine through one type,
+   `ConsolePrompts`, which reads the console's own output, not the merged log, so that a prompt without a line end
+   matches, and types each reply into a pipe on Apple Virtualization or the console's receive queue on the engine.
+7. **The root disk's name and console in the answers.** `LinuxRootDisk(engine:)` is `/dev/vda` on Apple
+   Virtualization and `/dev/nvme0n1` on the engine, as the installation boot has the root disk alone. Omarchy's,
+   Kickstart's, Autoinstall's and Agama's answers take it; Kickstart's `bootloader --append` takes
+   `LinuxConsole(engine:)`.
+8. **Firmware in staging.** The set-up, installer and by-hand stagings write EDK2's `firmware.fd` and `nvram.bin` for
+   the engine. Limine's fallback loader, archinstall's boot entry and shim's `BOOTAA64.EFI` start the installed system
+   on a fresh store.
+9. **Facts that know the Mac and the template.** `EngineFacts(template:host:)` says what each engine gives the template
+   on this Mac, from `HostCapacity.offers`, the template's sound and whether it takes Secure Boot;
+   `distinguishing(for:host:)` keeps what the choice changes. Machine Settings' note takes this Mac's macOS too. On
+   26.4 the engine's note reads "With the Mac's battery, back and forward mouse buttons, 3D acceleration, a camera, and
+   a security key. Without Rosetta."
+10. **Existing desktops on Apple Virtualization never change engine.** On 26 they start on the 2D display, as
+    ADR-0221 point 4 has it, and Machine Settings, `vm info` and `vm_info` add "Desktops made on the OSMates engine
+    have it." Their clones, throwaway runs and templates keep their engine. A copy onto the other engine is a later
+    decision.
+11. **Tests.** Unit tests inject `HostMacOS` 26.4 and every feature for the rule, the facts and the words. The desktop
+    integration rows run on the engine; `OSMATES_LINUX_DESKTOP_ENGINE=virtualization` runs them on Apple
+    Virtualization.
+
+## Consequences
+
+- On macOS 26.4 and later, every desktop OSMates sets up has 3D, sound and the engine's devices.
+- On macOS 26, a Linux machine has Rosetta or 3D, not both. On 27, a desktop on Apple Virtualization has both.
+- Debian 13 Desktop on the engine has no Secure Boot until the engine's firmware gives Linux one.
+- A desktop made on Apple Virtualization on a Mac on 27 draws in software on 26, until a new desktop replaces it.
+- A Linux guest on the engine has one disk fewer.
+- More machines move between Macs on 26 and 27 on the engine, where a saved state with a macOS 27 register starts from
+  its disk (ADR-0221 point 5).
+
+## Alternatives
+
+- **Desktops on the engine only below 27.** The same template would make different machines on different Macs, a move
+  between 26 and 27 would change what a desktop has, and every check would run twice. On 27 it would give up the rows
+  above for Rosetta, which is off by default.
+- **Keep Apple Virtualization for desktops and accept 2D on 26.** A desktop without 3D on most supported Macs.
+- **The PL011 for set-up lines and the sign-in.** Omarchy's installed system has a getty on `ttyAMA0` only if its own
+  command line makes it a console, and the sign-in comes before OSMates' set-up could change it.
+- **`console=hvc0` for the kernel on the engine too.** The earliest messages and panics, which the PL011 has, would be
+  lost or doubled.
+- **virtio-blk on the engine for Linux.** The same disk name on both engines, for a new storage device with its own
+  data-integrity work; NVMe on the engine is measured and serves Linux servers already.
+- **Rosetta on the engine.** Apple offers it only as a Virtualization.framework share.

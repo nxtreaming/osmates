@@ -18,7 +18,7 @@ extension FileMachineStoreTests {
         try await store.beginCreation(
             MachineCreation(id: machine.id, request: MachineRequest(template: .linuxISO, name: "kde")))
 
-        try await store.stageInstalledByHand(machine)
+        try await store.stageInstalledByHand(machine, firmware: nil)
         try await store.commitStaged(machine.id)
 
         let bundle = store.bundle(for: machine.id)

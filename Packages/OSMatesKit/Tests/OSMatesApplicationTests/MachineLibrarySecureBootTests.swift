@@ -100,6 +100,8 @@ import Testing
         var request = MachineRequest(template: MachineTemplate.named("debian-13-desktop")!, name: "desk")
         request.display = DisplaySpec(width: 1280, height: 800)
         request.password = "desk-secret"
+        // Secure Boot is Apple Virtualization's, the desktop's other engine (ADR-0223).
+        request.engine = .virtualization
         let creation = try await library.beginCreation(request, file: nil)
         let (_, machine, install) = try await library.stageLinuxSetUp(creation) { _ in }
         #expect(machine.secureBoot == true)

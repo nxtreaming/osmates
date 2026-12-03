@@ -165,22 +165,26 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
             && installer == nil
     }
 
-    // Every other template's set-up was made for Virtualization.framework's console and devices (ADR-0187).
+    // A Linux machine OSMates sets up from a cloud image, a desktop and Linux from an ISO run on either engine; server
+    // ISOs, templates for agents, disk images and imports keep their own (ADR-0187, ADR-0223).
     public var takesEngineChoice: Bool {
-        system == .linux && source == .cloudImage && desktop == nil && installer == nil && !becomesTemplate
+        system == .linux && !becomesTemplate
+            && ((source == .cloudImage && installer == nil) || isDesktop || source == .installerDisc)
     }
 
     // The engines a request may name, the template's own first.
     public var engines: [VirtualMachineEngineKind] {
-        takesEngineChoice ? VirtualMachineEngineKind.choices(for: system) : [engine]
+        guard takesEngineChoice else { return [engine] }
+        return [engine] + VirtualMachineEngineKind.choices(for: system).filter { $0 != engine }
     }
 
+    // A desktop keeps its sound on Apple Virtualization, where its kernel loads virtio_snd (ADR-0144 point 10).
     public func on(_ engine: VirtualMachineEngineKind) -> MachineTemplate? {
         guard engine != self.engine else { return self }
         guard engines.contains(engine) else { return nil }
         var template = self
         template.engine = engine
-        template.sound = engine.takesSound(system)
+        template.sound = engine.takesSound(system) || (sound && isDesktop)
         template.acceleratedGraphics = acceleratedGraphics && engine.has(.acceleratedGraphics, for: system)
         if let display, (try? display.validate(engine: engine, system: system)) == nil {
             template.display = DisplaySpec(width: display.width, height: display.height)
@@ -234,13 +238,14 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
 
     // Debian's cloud image with a desktop installed in the creation. A 16:10 display inside screen_capture's default
     // long edge, so agents get its pixels one to one; installedSize is the set-up's growth with its packages, 1.72 GB
-    // at its peak when measured (ADR-0136).
+    // at its peak when measured (ADR-0136). Desktops run on the OSMates engine, which has 3D on every macOS OSMates
+    // runs on (ADR-0223).
     static func desktopTemplates(images: [GuestImage]) -> [MachineTemplate] {
         guard let debian = images.first(where: { $0.id == GuestImage.defaultID }) else { return [] }
         let base = cloudImage(debian)
         return [
             MachineTemplate(
-                id: "debian-13-desktop", title: "Debian 13 Desktop", system: .linux, engine: .virtualization,
+                id: "debian-13-desktop", title: "Debian 13 Desktop", system: .linux, engine: .hypervisor,
                 source: .cloudImage, defaults: base.defaults,
                 minimums: MachineResources(
                     cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 16 << 30),
@@ -279,7 +284,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         if let omarchy = images.first(where: { $0.id == "omarchy" }) {
             templates.append(
                 MachineTemplate(
-                    id: omarchy.id, title: "Omarchy", system: .linux, engine: .virtualization, source: .cloudImage,
+                    id: omarchy.id, title: "Omarchy", system: .linux, engine: .hypervisor, source: .cloudImage,
                     defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
                     minimums: MachineResources(
                         cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 32 << 30),
@@ -313,7 +318,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
             templates.append(
                 MachineTemplate(
                     id: workstation.id, title: "Fedora Workstation 44 (ISO)", system: .linux,
-                    engine: .virtualization, source: .cloudImage,
+                    engine: .hypervisor, source: .cloudImage,
                     defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
                     minimums: MachineResources(
                         cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 20 << 30),
@@ -390,9 +395,10 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     public static let linuxISOID = "linux-iso"
 
     // Any arm64 ISO the person installs by hand in the window, with Debian 13 Desktop's display; most such installs are
-    // desktops, so it has their defaults. Nothing is downloaded or copied: the ISO stays where it is (ADR-0204).
+    // desktops, so it has their defaults, the engine among them. Nothing is downloaded or copied: the ISO stays where
+    // it is (ADR-0204, ADR-0223).
     public static let linuxISO = MachineTemplate(
-        id: linuxISOID, title: "Linux from an ISO", system: .linux, engine: .virtualization, source: .installerDisc,
+        id: linuxISOID, title: "Linux from an ISO", system: .linux, engine: .hypervisor, source: .installerDisc,
         defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
         minimums: MachineResources(
             cpuCount: MachineRequirements.linux.cpuCount, memorySize: MachineRequirements.linux.memorySize,

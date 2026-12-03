@@ -38,7 +38,7 @@ import Testing
     @Test func refusesAnEngineTheImageDoesNotRunOn() async throws {
         let refused = try await harness.callTool(
             "vm_create",
-            ["name": "desk", "image": "debian-13-desktop", "engine": "hypervisor", "wait_seconds": 10])
+            ["name": "srv", "image": "ubuntu-26.04-server-iso", "engine": "hypervisor", "wait_seconds": 10])
         #expect(refused["isError"] == true)
         #expect(
             text(refused) == MachineRequestProblem(.engine, .engineNotForTemplate(.hypervisor)).description,

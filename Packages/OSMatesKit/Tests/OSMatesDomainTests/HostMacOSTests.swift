@@ -203,19 +203,25 @@ import Testing
             for: Self.linux(engine: .hypervisor), limits: Self.limits(.floor))
     }
 
+    // A desktop on Apple Virtualization hears that its own engine, the OSMates engine, has 3D (ADR-0223).
     @Test func aRequestFor3DOrSecureBootOnAppleVirtualizationNeedsMacOS27() throws {
-        let debian = try #require(MachineTemplate.named("debian-13-desktop") ?? MachineTemplate.named("debian-13"))
+        let debian = try #require(MachineTemplate.named("debian-13-desktop"))
         var request = MachineRequest(template: debian, name: "dev")
         request.password = "a password"
-        request.acceleratedGraphics = debian.display == nil ? nil : true
+        request.engine = .virtualization
+        request.acceleratedGraphics = true
         request.secureBoot = true
         let older = HostMacOSTests.host(.floor)
         let reasons = request.problems(template: debian, host: older).map(\.reason)
         #expect(reasons.contains(.needsMacOS(.linuxSecureBootOnVirtualization)))
-        if debian.display != nil {
-            #expect(reasons.contains(.needsMacOS(.linuxGraphicsOnVirtualization)))
-        }
+        #expect(reasons.contains(.needsMacOSOnThisEngine(.linuxGraphicsOnVirtualization)))
         let newer = request.problems(template: debian, host: HostMacOSTests.host(HostMacOSTests.macOS27))
-        #expect(!newer.contains { if case .needsMacOS = $0.reason { true } else { false } })
+        #expect(
+            !newer.contains {
+                switch $0.reason {
+                case .needsMacOS, .needsMacOSOnThisEngine: true
+                default: false
+                }
+            })
     }
 }

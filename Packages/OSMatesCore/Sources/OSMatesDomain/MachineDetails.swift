@@ -163,6 +163,15 @@ extension ConfiguredMachine {
         operatingSystem == .linux && engine.has(.acceleratedGraphics, for: operatingSystem) && display != nil
     }
 
+    // Made from a desktop template or installed by hand, which run on the OSMates engine unless the person chose
+    // otherwise (ADR-0223).
+    public var isLinuxDesktop: Bool {
+        guard operatingSystem == .linux, let image = source?.image, let template = MachineTemplate.named(image) else {
+            return false
+        }
+        return template.isDesktop || template.source == .installerDisc
+    }
+
     public var hasAcceleratedGraphics: Bool {
         guard acceleratedGraphics == true else { return false }
         #if DEBUG
@@ -190,8 +199,16 @@ extension ConfiguredMachine {
     }
 
     public var chosenEngineFacts: EngineFacts? {
+        chosenEngineFacts(on: .everyFeature)
+    }
+
+    // What the engine changes on this Mac, whose macOS may lack a feature of one (ADR-0221, ADR-0223).
+    public func chosenEngineFacts(on macOS: HostMacOS) -> EngineFacts? {
         guard VirtualMachineEngineKind.choices(for: operatingSystem).count > 1 else { return nil }
-        return engineFacts.distinguishing(for: operatingSystem)
+        return EngineFacts(
+            engine: engine, system: operatingSystem, settingsOn: [], adding: takesSound ? [.sound] : [],
+            removing: hasAcceleratedGraphics ? [.memorySnapshots] : [], macOS: macOS
+        ).distinguishing(for: operatingSystem, macOS: macOS)
     }
 
     // Machine Settings offers the count only where the guest draws every display; `vm set` takes it wherever the spec

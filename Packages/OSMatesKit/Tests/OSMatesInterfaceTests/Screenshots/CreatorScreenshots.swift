@@ -169,10 +169,16 @@ struct CreatorScreenshots {
         try await eventually(timeout: .seconds(5)) { model.latestRestoreImage != nil }
         #expect(model.latestRestoreImageNeedsMacOS != nil)
         try await shoot(model, "creator-systems", "before-macos-27", full: 820)
+        // A desktop runs on the OSMates engine with 3D; chosen on Apple Virtualization, 3D is off with where it is
+        // (ADR-0223).
         try choose("debian-13-desktop", in: model)
         try await eventually(timeout: .seconds(5)) { model.estimate != nil }
+        #expect(!model.acceleratedGraphicsNeedsMacOS && model.hasAcceleratedGraphics)
+        try await shoot(model, "creator-linux-desktop", "before-macos-27", full: 1200)
+        model.engine = .virtualization
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         #expect(model.acceleratedGraphicsNeedsMacOS)
-        try await shoot(model, "creator-linux-desktop", "before-macos-27", full: 1000)
+        try await shoot(model, "creator-linux-desktop", "before-macos-27-apple-virtualization", full: 1200)
         try choose("debian-13", in: model)
         model.display = DisplaySpec(width: 1280, height: 800)
         try await eventually(timeout: .seconds(5)) { model.estimate != nil }

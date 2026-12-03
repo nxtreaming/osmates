@@ -137,8 +137,10 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case xcodeNeedsSetUp
         case engineNotForTemplate(VirtualMachineEngineKind)
         case engineLacks(MachineCapability)
-        // What this Mac's macOS lacks (ADR-0221).
+        // What this Mac's macOS lacks (ADR-0221), on Apple Virtualization where the image's other engine, the OSMates
+        // engine, has it (ADR-0223).
         case needsMacOS(MacOSFeature)
+        case needsMacOSOnThisEngine(MacOSFeature)
         // A share's name, folder or count, as SharedFolder checks them; and the creator's check of a suggested share
         // whose folder the person has not chosen.
         case shareRefused(String)
@@ -279,11 +281,14 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
                 + "Windows machine always has it on, a Mac checks its own startup, an installer's or another app's "
                 + "machine starts with the firmware's own store, and the OSMates engine has none for Linux."
         case .engineNotForTemplate(let engine):
-            "This image does not run on \(engine.spoken). A Linux server from a cloud image runs on either engine."
+            "This image does not run on \(engine.spoken). A Linux machine OSMates sets up from a cloud image, a "
+                + "desktop and Linux from an ISO run on either engine."
         case .engineLacks(let capability):
             "The OSMates engine has no \(capability.spoken) for Linux; leave it out or use Apple Virtualization."
         case .needsMacOS(let feature):
             HostMacOS.unavailable(feature)
+        case .needsMacOSOnThisEngine(let feature):
+            "\(HostMacOS.unavailable(feature)) The OSMates engine has it."
         case .shareRefused(let reason):
             reason
         case .shareNeedsFolder(let name):
@@ -405,7 +410,11 @@ extension MachineRequest {
             } else if let feature = MachineCapability.acceleratedGraphics.macOSFeature(
                 engine: template.engine, system: template.system), !host.macOS.has(feature)
             {
-                problems.append(MachineRequestProblem(.engine, .needsMacOS(feature)))
+                let otherEngineHasIt = template.engines.contains {
+                    $0 != template.engine && host.offers(.acceleratedGraphics, engine: $0, system: template.system)
+                }
+                problems.append(
+                    MachineRequestProblem(.engine, otherEngineHasIt ? .needsMacOSOnThisEngine(feature) : .needsMacOS(feature)))
             }
         }
         if (try? MachineName.validate(name)) == nil {

@@ -65,6 +65,7 @@ public struct SystemLanguageModelDrafter: MachineDrafter {
             "Choose only an image id that images lists. A Windows machine needs the windows image.",
             "Keep CPUs, memory and disk within the limits, and leave this Mac its memory.",
             "3D needs a Linux desktop image. Turn it on only when the person needs 3D graphics.",
+            "Leave the engine empty unless the person asks for one: a desktop takes its own, which has 3D.",
             "Network is open unless the person asks to limit it. Allowlist allows only the presets you name.",
             "Suggest a shared folder only when the person mentions their files, by a short name, never a path.",
         ]
