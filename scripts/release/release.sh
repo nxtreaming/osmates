@@ -37,8 +37,9 @@ APP_DOMAINS='["webcredentials:account.tablepro.app","applinks:account.tablepro.a
 ASSOCIATION=https://osmates.com/.well-known/apple-app-site-association
 PROFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 # Xcode builds every package for arm64e.x1 too, which no program of OSMates runs; the archive leaves it out of the
-# packages and so of the shared framework (ADR-0220).
-EXCLUDED_ARCHS=arm64e.x1
+# packages and so of the shared framework (ADR-0220). It replaces Configs/Shared.xcconfig's, so it keeps x86_64 out too
+# (ADR-0221).
+EXCLUDED_ARCHS="x86_64 arm64e.x1"
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 # The bucket's R2_* values, which main takes out of the environment for appcast.sh alone.
 R2_ENV=()

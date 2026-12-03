@@ -57,9 +57,11 @@ The app, the worker, `osmatesd`, `osmates` and `osmates-remoted` run the modules
   it, or beside it in an archive's build. It is a build tool that never ships, built without the hardened runtime, so
   it loads that copy.
 - A Release build makes `osmatesd`, `osmates` and `osmates-remoted` `arm64e` alone, the app and the worker `arm64`, and
-  the framework both, as every package. Xcode also builds packages for `arm64e.x1`, which no program of OSMates runs;
-  `make` passes `EXCLUDED_ARCHS=arm64e.x1` to `xcodebuild`, the one way to reach the packages' targets, so a Release
-  build from Xcode's window carries a third slice in the framework. Debug builds `arm64`.
+  the framework both, as every package. Xcode also builds packages for `arm64e.x1`, which no program of OSMates runs,
+  and for `x86_64`, as macOS 26.4 runs on Intel Macs; `make` passes `EXCLUDED_ARCHS="x86_64 arm64e.x1"` to
+  `xcodebuild`, the one way to reach the packages' targets, so a Release build from Xcode's window carries a third
+  slice in the framework. `Configs/Shared.xcconfig` keeps `x86_64` out of the project's own targets there. Debug builds
+  `arm64`.
 - Run `osmates` from the bundle or through a link to it, as `~/.local/bin/osmates` and the Homebrew cask do: dyld
   resolves `@executable_path` from the link's target. A copy outside the bundle doesn't find the framework.
 

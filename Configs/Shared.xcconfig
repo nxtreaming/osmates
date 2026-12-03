@@ -6,7 +6,8 @@ CODE_SIGN_STYLE = Automatic
 ENABLE_HARDENED_RUNTIME = YES
 
 MACOSX_DEPLOYMENT_TARGET = 26.4
-// macOS 26 also runs on Intel Macs, and Virtualization's and Hypervisor's Arm guests need Apple silicon (ADR-0221).
+// macOS 26 also runs on Intel Macs, and Virtualization's and Hypervisor's Arm guests need Apple silicon. `make` and the
+// release's archive pass their own on the command line, which replaces this one, with x86_64 in it too (ADR-0221).
 EXCLUDED_ARCHS = x86_64
 // The release version, which a release's tag repeats (ADR-0083).
 MARKETING_VERSION = 0.1.0
