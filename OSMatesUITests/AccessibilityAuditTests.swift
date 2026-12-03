@@ -219,8 +219,8 @@ final class AccessibilityAuditTests: UITestCase {
     }
 
     // Each pane of a Debian machine's Settings window, stopped; a Linux machine on Virtualization.framework has no
-    // Sound pane (ADR-0144), and one without a display no Display pane (ADR-0219). Allowed Destinations Only brings Add Destination, empty and with a destination it can't
-    // read, and Shared Network brings New Network.
+    // Sound pane (ADR-0144), and one without a display no Display pane (ADR-0219). Allowed Destinations Only brings Add
+    // Destination, empty and with a destination it can't read, and Shared Network brings New Network.
     @MainActor
     func testMachineSettingsInEachPane() throws {
         app.launch()

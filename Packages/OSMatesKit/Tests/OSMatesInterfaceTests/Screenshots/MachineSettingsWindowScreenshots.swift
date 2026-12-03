@@ -87,6 +87,27 @@ struct MachineSettingsWindowScreenshots {
         #expect(navigation.selection == .item(.portForwards))
     }
 
+    // "awake", then Return in the field: Power opens with Keep This Mac Awake laid out and brought into view.
+    @Test func awakeOpensPowerAtTheSetting() async throws {
+        let model = try await fixtures.model(try await fixtures.debian())
+        let navigation = MachineSettingsNavigation(machine: model.machine, requested: .hardware, memory: memory)
+        navigation.query = "awake"
+        let search = MachineSettingsItem.search(
+            of: model, screen: MachineSettingsFixtures.screen, locale: Locale(identifier: "en_US"))
+        let first = try #require(search.results(for: navigation.query).first?.items.first)
+        try await SettingsWindowScreenshots.hosted(window(model, navigation)) { host in
+            navigation.choose(first, focusing: true)
+            try await eventually(timeout: .seconds(10)) {
+                host.layoutSubtreeIfNeeded()
+                return navigation.target == nil
+            }
+        }
+        #expect(first == .keepMacAwake)
+        #expect(navigation.pane == .power)
+        #expect(navigation.selection == .item(.keepMacAwake))
+        #expect(navigation.focusTarget == nil)
+    }
+
     // Back to a result opens its pane scrolled to it again, now that the window opened and started its history.
     @Test func backBringsTheSettingIntoViewAgain() async throws {
         let model = try await fixtures.model(try await fixtures.networked())

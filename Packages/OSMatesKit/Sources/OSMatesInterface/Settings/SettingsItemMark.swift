@@ -2,8 +2,8 @@ import SwiftUI
 
 // Each index names its entries by their cases with `.settingsItem(_:)`, which comes here.
 extension View {
-    // The id `scrollTo` looks for, the entry the index test reads, and on a row the focus a result asks for. The id goes
-    // outside the focus: a form finds no id under a branch of a modifier's body.
+    // The id `scrollTo` looks for, the entry the index test reads, and on a row the focus a result asks for. The id
+    // goes outside the focus: a form finds no id under a branch of a modifier's body.
     func settingsEntry<Entry: SettingsIndexEntry>(_ item: Entry) -> some View {
         modifier(SettingsFocusMark(item: AnyHashable(item)))
             .environment(\.settingsItem, AnyHashable(item))

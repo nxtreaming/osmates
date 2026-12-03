@@ -17,18 +17,14 @@ extension SettingsSidebarNavigation where Entry == MachineSettingsItem {
         }
     }
 
-    // A request from a link or another window. One for a pane the machine doesn't show opens Hardware, with no step;
-    // before the first load, the window checks the pane once it has the machine.
+    // A request from a link or another window; one for a pane the machine doesn't show asks for Hardware. Before the
+    // first load, the window checks the pane once it has the machine.
     public func select(_ pane: MachineSettingsPane, shownBy model: MachineSettingsModel?) {
         guard let model, model.configuration != nil else { return select(pane) }
-        if pane.isShown(by: model) {
-            select(pane)
-        } else {
-            settle(on: .hardware)
-        }
+        select(pane.isShown(by: model) ? pane : .hardware)
     }
 
-    // The remembered pane, or one Back returns to, that the machine doesn't show gives way to Hardware.
+    // The remembered pane, or one Back or Forward returns to, that the machine doesn't show gives way to Hardware.
     func keepShown(by model: MachineSettingsModel) {
         if model.configuration != nil, !pane.isShown(by: model) {
             settle(on: .hardware)

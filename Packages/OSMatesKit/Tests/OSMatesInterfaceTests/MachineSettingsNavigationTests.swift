@@ -40,21 +40,37 @@ struct MachineSettingsNavigationTests {
     }
 
     // A machine on Apple Virtualization without sound has no Sound or Devices pane.
-    @Test func aPaneTheMachineDoesntShowOpensHardwareWithNoStep() async throws {
+    @Test func aRequestForAPaneTheMachineDoesntShowAsksForHardware() async throws {
         let model = try await fixtures.model(try await fixtures.debian())
-        let remembered = navigation(of: model.machine, requested: .sound)
+        let open = navigation(of: model.machine)
+        open.select(.devices, shownBy: model)
+        #expect(open.pane == .hardware)
+        #expect(!open.canGoBack, "Hardware was shown")
+
+        open.select(.storage)
+        open.select(.sound, shownBy: model)
+        #expect(open.pane == .hardware)
+        open.goBack()
+        #expect(open.pane == .storage)
+    }
+
+    // The memory, Back or Forward on a pane the machine no longer shows: Hardware in its place, and no step to it.
+    @Test func aPlaceTheMachineDoesntShowGivesWayToHardware() async throws {
+        let model = try await fixtures.model(try await fixtures.debian { $0.display = nil })
+        let remembered = navigation(of: model.machine, requested: .display)
         remembered.keepShown(by: model)
         #expect(remembered.pane == .hardware)
         #expect(!remembered.canGoBack)
 
         let open = navigation(of: model.machine)
-        open.select(.devices, shownBy: model)
-        #expect(open.pane == .hardware)
-        #expect(!open.canGoBack)
-
+        open.select(.display)
         open.select(.storage)
-        open.select(.sound, shownBy: model)
-        #expect(open.pane == .hardware, "in place of the pane shown")
+        open.goBack()
+        open.keepShown(by: model)
+        #expect(open.pane == .hardware)
+        #expect(!open.canGoBack, "Back would show Hardware again")
+        open.goForward()
+        #expect(open.pane == .storage)
     }
 
     // A link or another window's request to an open window: Back returns from it.

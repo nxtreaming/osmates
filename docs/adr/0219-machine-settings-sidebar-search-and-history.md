@@ -20,13 +20,9 @@ date: 2026-12-03
   sidebar toggle, Back and Forward, the title leading, and a search over its pane names and its single settings that
   opens the pane and brings the setting into view. Each window searches what it holds. Panes may be regrouped if that
   is clearer. Public API only, and the Settings window's pieces are shared, not copied.
-- Measured on a spike `WindowGroup(for:)` window with the Settings window's content, S being the sidebar's width:
-  - the unified 52-point toolbar the `Window` scene got in ADR-0218;
-  - Back and Forward one 73 × 36 group at S + 8, y 8, segments 36 and 37 wide;
-  - the title and a subtitle under it, both from S + 85 and 52 tall;
-  - the search field at x 10, y 61, S − 20 by 28; the list from y 98; the divider fixed at 220;
-  - minimize dimmed, zoom on.
-  With the pane as the title, two machines' windows were both "Power"; without a subtitle the title is one line.
+- A spike `WindowGroup(for:)` window with the Settings window's content got the same unified toolbar and frames as
+  the `Window` scene in ADR-0218. With the pane as the title, two machines' windows were both "Power"; with the
+  machine's name as the title and the pane as the subtitle, each names its machine.
 - An audit spike drawn as `SettingsIndexTests` draws: a `Picker` and a `TextField` in a grouped `Form` report as
   labeled rows, and the toggles in the rows of a `List` inside a form section reach the root with the section's entry,
   so two shared folders give one entry two Read Only toggles.
@@ -39,9 +35,10 @@ date: 2026-12-03
 1. **The window.** `MachineSettingsView` draws the shared `SettingsSplitView`: the panes the machine shows in a
    220-point sidebar `List` in one header-less `Section`, `.searchable(placement: .sidebar)`,
    `.toolbar(removing: .sidebarToggle)` before the outermost column width, Back and Forward in
-   `ToolbarItem(placement: .navigation)`, and the pane's grouped `Form` in `SettingsPaneScroller`. While osmatesd doesn't answer after a load, the notice sits above the pane and the
-   pane is disabled. Before the first load the window shows "Loading Settings" or "OSMates Isn't Running" at the same
-   size; a failed change shows "The setting did not change." as before.
+   `ToolbarItem(placement: .navigation)`, and the pane's grouped `Form` in `SettingsPaneScroller`. While osmatesd
+   doesn't answer after a load, the notice sits above the pane and the pane is disabled. Before the first load the
+   window shows "Loading Settings" or "OSMates Isn't Running" at the same width; a failed change shows "The setting did
+   not change." as before.
 2. **Title.** "<machine> Settings" is the title and the pane's name the subtitle, both leading after Back and Forward.
    The title names the machine to the Window menu, Mission Control and VoiceOver, since several machines' windows can
    be open.
@@ -89,8 +86,9 @@ date: 2026-12-03
    machine's goes.
    - `.onChange(of: requests.panes)` asks the navigation for the pane, a step as in ADR-0218 point 6. A request for
      the pane shown is no step.
-   - A pane the machine doesn't show, from a link, a request, the memory or Back, opens Hardware in place of the pane
-     shown, with no step.
+   - A link or a request for a pane the machine doesn't show asks for Hardware, a step like any other.
+   - The memory, Back or Forward landing on a pane the machine doesn't show opens Hardware in its place, with no
+     step, and a step beside it to Hardware goes, since it would change nothing.
    - The history starts when the split view appears, so a request before the first load leaves no step; a reload
      after osmatesd comes back keeps it.
    - The window publishes `find` and `settingsHistory` as focused scene values, so ⌘F and View > Back ⌘[ and Forward
@@ -106,7 +104,7 @@ date: 2026-12-03
    | --- | --- |
    | `osmates://machine/<id>/settings` | the remembered pane, else Hardware; an open window comes forward with no step |
    | `?pane=<raw value>` | that pane; to an open window, a step Back returns from |
-   | `?pane=sound`, `devices` or `display` for a machine without it | Hardware, with no step |
+   | `?pane=sound`, `devices` or `display` for a machine without it | Hardware; to an open window on another pane, a step |
    | an unknown value | dropped by `AppLink`, as before |
    | Edit Allowed Destinations…, USB Settings…, Automatic Snapshots…, Open Machine Settings… | Network, USB, Snapshots, Agents |
 
@@ -114,9 +112,10 @@ date: 2026-12-03
    `.windowResizability(.contentSize)` and `.defaultSize(SettingsWindowSize.ideal)` on the scene. Minimize and full
    screen are off; zoom stays on with a resizable height, as ADR-0218 point 3 found. A restored window opens at its
    machine's remembered pane with an empty history and query.
-10. **Identifiers.** `machineSettings.sidebar`, `machineSettings.pane.<raw value>`, `machineSettings.result.<raw value>`,
-    `machineSettings.noResults`, `machineSettings.back` and `machineSettings.forward`, so `settings.sidebar` finds only
-    the app's Settings. The panes' controls keep their `settings.*` identifiers.
+10. **Identifiers.** `machineSettings.sidebar`, `machineSettings.pane.<raw value>`,
+    `machineSettings.result.<raw value>`, `machineSettings.noResults`, `machineSettings.back` and
+    `machineSettings.forward`, so `settings.sidebar` finds only the app's Settings. The panes' controls keep their
+    `settings.*` identifiers.
 11. **Tests.** `MachineSettingsFixtures` makes Linux on Apple Virtualization stopped, running and suspended, with
     sound, headless and under an allowlist with two shares; Linux on the engine with its camera, HDR and two displays;
     Windows with a credential granted; macOS; FreeBSD; a temporary machine, a template and an agent sandbox; nested
@@ -130,20 +129,43 @@ date: 2026-12-03
     - across all states the entries reported are all 41.
 
     `MachineSettingsSearchTests` and `MachineSettingsNavigationTests` hold the search's and the navigation's rules.
-    `MachineSettingsWindowScreenshots` draws the window's content through `LibraryShots`; the per-pane suites draw each
-    pane alone at 560 points and its form's height.
+    `MachineSettingsWindowScreenshots` draws the window's content through `LibraryShots`, and checks that "awake" and
+    Return open Power with its switch laid out and brought into view; the per-pane suites draw each pane alone at 560
+    points and its form's height.
 12. **Checks.** The toolbar, the title and subtitle, the search field's place, the window buttons and the menus are
     checked on the running app, as ADR-0218 point 9 says, opening the window with
     `open -a <app> osmates://machine/<id>/settings?pane=<raw value>`. The panes load only from an osmatesd of the app's
     own build ([ADR-0093](0093-daemon-updates-restore-running-machines.md)); another build's answers that it is another
-    build, and the window says OSMates isn't running.
+    build, and the window says OSMates isn't running. So the check registers the app's own osmatesd first, as
+    [Troubleshooting](../development/troubleshooting.md#the-daemon-runs-another-copy) says, and the one it replaced
+    again after.
 
 ## Consequences
 
+- Measured on the running app on 2026-12-03 with its own osmatesd, a Linux machine with a display and a headless one,
+  points from the window's top-left, S being the sidebar's width (220), against the Settings window of ADR-0218:
+
+  | What | Machine Settings | Settings |
+  | --- | --- | --- |
+  | Toolbar | one row, 52 points, full width | the same |
+  | Back and Forward | one 73 × 36 group at S + 8, y 8, segments 36 and 37 wide | the same |
+  | Title | "<machine> Settings" and the pane under it, from S + 85, 52 tall | the pane, from S + 85 |
+  | Search field | x 10, y 61, S − 20 by 28 | the same |
+  | Sidebar list | from y 98, its divider fixed at 220 | the same |
+  | Pane | from y 52 | the same |
+  | Window buttons | minimize dimmed, zoom on, no full screen | the same |
+  | View menu | Back ⌘[ and Forward ⌘] after a step; Show Sidebar ⌃⌘S and Enter Full Screen disabled | the same |
+  | Window menu | "<machine> Settings (<pane>)" | not listed |
+
+  With the query set and the result selected through the accessibility API, "awake" lists Power > Keep This Mac Awake
+  While It Runs, and selecting it opens Power with the switch in view; "forwards" from Network's top scrolls the form
+  until Port Forwards, below the fold before, is in view. A headless machine's sidebar has no Display, and
+  `?pane=display` opens it at Hardware.
 - A person finds a machine's setting by its words, as in Settings, and goes back with Back or ⌘[.
 - A new setting in Machine Settings needs an entry, its mark and its predicate, or `MachineSettingsIndexTests` fails;
   a new kind of machine needs a fixture.
-- Machine Settings is 780 points wide and keeps that width; it opens 600 tall.
+- Machine Settings is 780 points wide and keeps that width. A machine's first window opens 600 tall; a window whose
+  height macOS saved before keeps that height, from 440 up.
 - Minimize and full screen are off in Machine Settings.
 - A headless machine has no Display pane, and a link to it opens Hardware.
 - ⌘F, ⌘[ and ⌘] work in Machine Settings, and View > Show Sidebar is disabled there.
