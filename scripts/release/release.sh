@@ -35,6 +35,8 @@ DOMAINS_ENTITLEMENT=com.apple.developer.associated-domains
 APP_DOMAINS='["webcredentials:account.tablepro.app","applinks:account.tablepro.app","applinks:osmates.com"]'
 # The site's file that names the app for a question's https link, which the official app claims (ADR-0077 point 8).
 ASSOCIATION=https://osmates.com/.well-known/apple-app-site-association
+# The account service's prices, the plans the official app is sold with (ADR-0212 point 19).
+PRICING=https://api.osmates.com/v2/pricing
 PROFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 # Xcode builds every package for arm64e.x1 too, checked pointer arithmetic, which no program of OSMates takes; the
 # archive leaves it out of the packages and so of the shared framework (ADR-0220). It replaces
@@ -243,6 +245,7 @@ preflight() {
     check_edition
     check_aggregate_sources
     check_association
+    check_pricing
     git -C "$ROOT" diff --quiet HEAD -- || die "the tree has changes: a release builds a commit"
     local untracked
     untracked="$(git -C "$ROOT" ls-files --others --exclude-standard -- "${BUILD_INPUTS[@]}")"
@@ -332,6 +335,43 @@ check_association() {
     jq -e --arg id "$TEAM.$APP_ID" '[.applinks.details[]? | select(.appIDs | index($id))
         | .components[]? | .["/"] | select(startswith("/approval/"))] | length > 0' <<<"$file" >/dev/null 2>&1 ||
         die "$ASSOCIATION does not name $TEAM.$APP_ID for /approval/, which the official app's question links need"
+}
+
+pricing() {
+    curl -fsS --max-redirs 0 --max-time 30 "$PRICING"
+}
+
+# Pro's codes, or Team's, which are every code, as docs/reference/edition-features.json names them.
+edition_codes() {
+    jq -c --arg edition "$1" '[.features[] | select($edition == "team" or .edition == $edition) | .code] | sort' \
+        "$ROOT/docs/reference/edition-features.json"
+}
+
+# The codes the licenses of a plan for sale leave out: <prices> <plan> <codes>.
+codes_left_out() {
+    jq -r --arg plan "$2" --argjson codes "$3" '[.plans[] | select(.plan == $plan and .kind == "license")
+        | $codes - (.features // [])] | add // [] | unique | join(", ")' <<<"$1"
+}
+
+# The official app gives what the account service sells: Pro's license lists every Pro code, and Team's, while Team is
+# for sale, every code. Before 1.0.0 Pro is sold as early access, whose year of updates starts at a release from 1.0.0
+# on, which the license names in updates_from (ADR-0222).
+check_pricing() {
+    official_app || return 0
+    local prices missing release
+    prices="$(pricing)" || die "$PRICING doesn't answer, and the official app gives what it sells"
+    jq -e '[.plans[] | select(.plan == "starter" and .kind == "license")] | length > 0' <<<"$prices" >/dev/null 2>&1 ||
+        die "$PRICING sells no Pro license, which the official app gives"
+    missing="$(codes_left_out "$prices" starter "$(edition_codes pro)")"
+    [[ -z "$missing" ]] || die "Pro's license in $PRICING leaves out $missing"
+    missing="$(codes_left_out "$prices" team "$(edition_codes team)")"
+    [[ -z "$missing" ]] || die "Team's license in $PRICING leaves out $missing"
+    ((10#${VERSION%%.*} < 1)) || return 0
+    while IFS= read -r release; do
+        [[ "$release" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]] && ! version_later 1.0.0 "$release" ||
+            die "Pro's license in $PRICING has updates_from '$release': before 1.0.0 Pro is early access, whose year" \
+                "of updates starts at a release from 1.0.0 on"
+    done < <(jq -r '.plans[] | select(.plan == "starter" and .kind == "license") | .updates_from // ""' <<<"$prices")
 }
 
 # The official app carries the private package at the commit this one records (ADR-0164).
