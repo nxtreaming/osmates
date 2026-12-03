@@ -291,7 +291,8 @@ both; each window gives it its panes, its search, the prefix of its identifiers 
 - A view opens Machine Settings at a pane with `WindowRequests.requestPane(_:of:)` and
   `openWindow(id: MachineSettingsWindow.id, value:)`; the machine's window, in the worker, opens
   `osmates://machine/<id>/settings?pane=<raw value>`. Each window makes its navigation from the request, else the
-  machine's last pane in `MachineSettingsMemory`, else Hardware. A pane the machine doesn't show opens Hardware, with no
+  machine's last pane in `MachineSettingsMemory`, else Hardware. A request for a pane the machine doesn't show asks for
+  Hardware; a remembered pane, or one Back or Forward returns to, that it doesn't show gives way to Hardware with no
   step.
 - The search matches each word of the query against the beginnings of the words of an entry's title, its keywords, the
   words the window adds at run time, such as the agent apps' names and the presets' hosts, and its pane's title.

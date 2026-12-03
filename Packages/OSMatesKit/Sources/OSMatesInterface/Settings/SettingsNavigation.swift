@@ -78,9 +78,15 @@ public final class SettingsSidebarNavigation<Entry: SettingsIndexEntry> {
         focusTarget = focusing && item.kind == .row ? item : nil
     }
 
-    // In place of a pane the window doesn't show, which leaves no step.
-    public func settle(on pane: Entry.Pane) {
+    // In place of a pane the window doesn't show, with no step. A step beside it to the same pane would change nothing.
+    func settle(on pane: Entry.Pane) {
         place = .pane(pane)
+        if back.last?.pane == pane {
+            back.removeLast()
+        }
+        if forward.last?.pane == pane {
+            forward.removeLast()
+        }
         open(.pane(pane))
     }
 
