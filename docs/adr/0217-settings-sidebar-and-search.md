@@ -126,3 +126,19 @@ date: 2026-12-03
 - MCP over HTTP and Tokens in a pane of their own: it splits the words the command line, the managed keys and
   ADR-0150 share.
 - A drawn highlight on the found setting: custom chrome, and no public API matches System Settings'.
+
+## Amendments
+
+- [ADR-0218](0218-settings-window-toolbar-and-history.md), 2026-12-03, after a look at a running build:
+  - Point 1: Settings is a `Window` scene, since the `Settings` scene's window keeps its toolbar in a row of its own
+    under a centered title. `SettingsCommands` gives Settings… ⌘,, and `openWindow` takes the place of
+    `openSettings`.
+  - Point 3: the toolbar holds Back and Forward and the title leading after them. The sidebar has no toggle and View
+    has no command that hides it. The window grows taller from 440, which the `Settings` scene's window never did, and
+    keeps zoom on.
+  - Point 5: ⌘F focuses the field; no sidebar is hidden to show again. The panes sit in a section without a header,
+    since a sidebar list whose rows turn into sections shows those sections collapsed, and the first results showed
+    only their panes' names.
+  - Point 8: `show(_:with:)` takes `openWindow`, and a change of pane is a step Back and Forward walk.
+  - The `Window` scene alternative is taken: Settings…, ⌘, and opening Settings from a view all have public
+    replacements.
