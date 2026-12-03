@@ -709,6 +709,9 @@
     "A time counts from now." : {
 
     },
+    "API keys" : {
+
+    },
     "About %@, %@ unpacked" : {
       "localizations" : {
         "en" : {
@@ -1025,6 +1028,9 @@
     "Allowed" : {
 
     },
+    "Allowed Destinations" : {
+
+    },
     "Allowed Destinations Only" : {
 
     },
@@ -1285,6 +1291,9 @@
     "Between “%@” and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
 
     },
+    "BitLocker" : {
+
+    },
     "Blocked" : {
 
     },
@@ -1329,6 +1338,9 @@
 
     },
     "CLI" : {
+
+    },
+    "CPU name" : {
 
     },
     "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
@@ -1998,6 +2010,9 @@
     "Ctrl+Shift+Esc (Task Manager)" : {
 
     },
+    "Custom" : {
+
+    },
     "Custom Size" : {
 
     },
@@ -2226,7 +2241,13 @@
     "Duration" : {
 
     },
+    "EDK2" : {
+
+    },
     "EDK2 %@" : {
+
+    },
+    "EDR" : {
 
     },
     "Each display opens in a window of its own once the guest shows something on it. Shut the machine down to change this." : {
@@ -2345,6 +2366,9 @@
 
     },
     "Export…" : {
+
+    },
+    "FIDO2" : {
 
     },
     "Failed" : {
@@ -2530,6 +2554,9 @@
     "GB" : {
 
     },
+    "GPU" : {
+
+    },
     "Gap" : {
 
     },
@@ -2652,6 +2679,9 @@
     "Guest logs" : {
 
     },
+    "HDR" : {
+
+    },
     "HTTP" : {
 
     },
@@ -2680,6 +2710,9 @@
 
     },
     "Held while an agent drives the machine: the machine sees black" : {
+
+    },
+    "HiDPI" : {
 
     },
     "Hide personal details" : {
@@ -2713,6 +2746,12 @@
 
     },
     "Hourly snapshot" : {
+
+    },
+    "Hyper-V" : {
+
+    },
+    "IP address" : {
 
     },
     "IPSW" : {
@@ -2881,6 +2920,9 @@
 
     },
     "Installing the Agent" : {
+
+    },
+    "Intel" : {
 
     },
     "It Did" : {
@@ -3139,6 +3181,9 @@
 
     },
     "Job" : {
+
+    },
+    "KVM" : {
 
     },
     "Keep" : {
@@ -3455,6 +3500,9 @@
     "MAC Address" : {
 
     },
+    "MAC address" : {
+
+    },
     "MCP" : {
 
     },
@@ -3666,6 +3714,9 @@
     "Muted, the Mac plays nothing from the machine, and the machine still plays. With the microphone on, macOS asks once for OSMates, and the machine hears the Mac’s microphone only while it records and no agent drives it. Machines that agents make or clone, and throwaway runs, start muted, and every machine starts with its microphone off." : {
 
     },
+    "NAT" : {
+
+    },
     "Name" : {
 
     },
@@ -3744,6 +3795,9 @@
     "New Machine…" : {
 
     },
+    "New Network" : {
+
+    },
     "New Network…" : {
 
     },
@@ -3796,9 +3850,6 @@
 
     },
     "No Credentials" : {
-
-    },
-    "No Display" : {
 
     },
     "No Internet Connection" : {
@@ -4182,6 +4233,9 @@
     "OSMates ends what you chose, then starts its new service and brings the machines back." : {
 
     },
+    "OSMates engine" : {
+
+    },
     "OSMates found none of these apps on this Mac." : {
 
     },
@@ -4400,6 +4454,9 @@
 
     },
     "Open the machine in VS Code over SSH" : {
+
+    },
+    "OpenGL" : {
 
     },
     "Opening" : {
@@ -4714,6 +4771,9 @@
 
     },
     "Quitting OSMates from its library stops no machine. Quitting a machine, with ⌘Q in its window or from its Dock icon, does what you choose here. Logging out or restarting the Mac never asks: it suspends machines that can be suspended, unless you choose Shut Down." : {
+
+    },
+    "RAM" : {
 
     },
     "Range" : {
@@ -6676,6 +6736,9 @@
     "This Mac’s Key" : {
 
     },
+    "This Mac’s Screen" : {
+
+    },
     "This Mac’s Screen (%@)" : {
 
     },
@@ -6767,9 +6830,6 @@
 
     },
     "This machine doesn’t take that size. Choose one within the sizes below." : {
-
-    },
-    "This machine has no display. Reach it with SSH." : {
 
     },
     "This range holds more than 100,000 records. Choose a shorter range to see the oldest." : {
@@ -6904,6 +6964,9 @@
     "Total on This Mac" : {
 
     },
+    "Touch ID" : {
+
+    },
     "Touch ID or your Mac’s password confirms it." : {
 
     },
@@ -6992,6 +7055,9 @@
 
     },
     "UDP %@" : {
+
+    },
+    "UEFI" : {
 
     },
     "URL" : {
@@ -7286,7 +7352,13 @@
     "Viewed from %@" : {
 
     },
+    "Virtual Machine Accessories" : {
+
+    },
     "Volume" : {
+
+    },
+    "WSL" : {
 
     },
     "Wait" : {
@@ -7341,6 +7413,9 @@
 
     },
     "Waiting to Start" : {
+
+    },
+    "WebAuthn" : {
 
     },
     "Website" : {
@@ -7673,7 +7748,16 @@
     "a security key" : {
 
     },
+    "access" : {
+
+    },
     "activate" : {
+
+    },
+    "addresses" : {
+
+    },
+    "amd64" : {
 
     },
     "an unidentified program" : {
@@ -7682,13 +7766,31 @@
     "analytics" : {
 
     },
+    "attach" : {
+
+    },
     "attach USB devices" : {
 
     },
     "attached" : {
 
     },
+    "audio" : {
+
+    },
+    "authority" : {
+
+    },
     "automatic" : {
+
+    },
+    "automatic snapshots" : {
+
+    },
+    "automatically" : {
+
+    },
+    "awake" : {
 
     },
     "back and forward mouse buttons" : {
@@ -7701,6 +7803,15 @@
 
     },
     "betas" : {
+
+    },
+    "boot loader" : {
+
+    },
+    "brightness" : {
+
+    },
+    "camera" : {
 
     },
     "certificates" : {
@@ -7742,7 +7853,13 @@
     "connectors" : {
 
     },
+    "copy" : {
+
+    },
     "copy files with this Mac" : {
+
+    },
+    "cores" : {
 
     },
     "crashes" : {
@@ -7759,7 +7876,19 @@
         }
       }
     },
+    "delete" : {
+
+    },
+    "destinations" : {
+
+    },
+    "detach" : {
+
+    },
     "device key" : {
+
+    },
+    "domains" : {
 
     },
     "downloads" : {
@@ -7768,7 +7897,13 @@
     "drives" : {
 
     },
+    "egress" : {
+
+    },
     "email" : {
+
+    },
+    "energy" : {
 
     },
     "erase the security key of “%@”" : {
@@ -7792,25 +7927,67 @@
     "fingerprint" : {
 
     },
+    "firewall" : {
+
+    },
     "fish" : {
 
     },
     "folder" : {
 
     },
+    "folders" : {
+
+    },
+    "forget" : {
+
+    },
     "forward ports" : {
+
+    },
+    "forwards" : {
+
+    },
+    "frozen" : {
+
+    },
+    "grant" : {
+
+    },
+    "grants" : {
+
+    },
+    "graphics" : {
+
+    },
+    "grow" : {
+
+    },
+    "guest" : {
 
     },
     "hangs" : {
 
     },
+    "height" : {
+
+    },
     "host names" : {
+
+    },
+    "hosts" : {
+
+    },
+    "hypervisor" : {
 
     },
     "image" : {
       "comment" : "A clipboard part inside a list"
     },
     "image cache" : {
+
+    },
+    "input" : {
 
     },
     "install" : {
@@ -7822,6 +7999,15 @@
     "installers" : {
 
     },
+    "internet" : {
+
+    },
+    "keep" : {
+
+    },
+    "kernel modules" : {
+
+    },
     "keyboard %@" : {
 
     },
@@ -7831,7 +8017,13 @@
     "last checked" : {
 
     },
+    "launch" : {
+
+    },
     "license" : {
+
+    },
+    "lid" : {
 
     },
     "link" : {
@@ -7857,6 +8049,9 @@
 
     },
     "log out" : {
+
+    },
+    "login" : {
 
     },
     "login window language %@" : {
@@ -7925,10 +8120,28 @@
     "manage its lifecycle" : {
 
     },
+    "memory" : {
+
+    },
     "menu bar" : {
 
     },
+    "mic" : {
+
+    },
+    "model" : {
+
+    },
+    "model APIs" : {
+
+    },
+    "monitors" : {
+
+    },
     "nested virtualization" : {
+
+    },
+    "network name" : {
 
     },
     "new token" : {
@@ -7943,10 +8156,19 @@
     "osmates in Terminal" : {
 
     },
+    "osmates-agent host" : {
+
+    },
     "osmates-remoted isn’t running yet." : {
 
     },
     "osmatesd" : {
+
+    },
+    "output" : {
+
+    },
+    "packages" : {
 
     },
     "pair" : {
@@ -7955,10 +8177,22 @@
     "passkeys" : {
 
     },
+    "paste" : {
+
+    },
     "phones" : {
 
     },
+    "pixels" : {
+
+    },
+    "placeholder" : {
+
+    },
     "plans" : {
+
+    },
+    "ports" : {
 
     },
     "prerelease" : {
@@ -7967,10 +8201,19 @@
     "process" : {
 
     },
+    "processors" : {
+
+    },
     "quit" : {
 
     },
     "read and write files" : {
+
+    },
+    "record" : {
+
+    },
+    "recordings" : {
 
     },
     "register" : {
@@ -7991,13 +8234,25 @@
     "reports" : {
 
     },
+    "resize" : {
+
+    },
+    "resolution" : {
+
+    },
     "restart" : {
 
     },
     "restore images" : {
 
     },
+    "revert" : {
+
+    },
     "revoke" : {
+
+    },
+    "rules" : {
 
     },
     "run programs" : {
@@ -8006,7 +8261,22 @@
     "run programs as an administrator" : {
 
     },
+    "scale" : {
+
+    },
+    "schedule" : {
+
+    },
     "scp" : {
+
+    },
+    "screens" : {
+
+    },
+    "screenshots" : {
+
+    },
+    "secrets" : {
 
     },
     "see the screen" : {
@@ -8021,7 +8291,13 @@
     "sha256:… or the URL of the checksum file" : {
 
     },
+    "shares" : {
+
+    },
     "shell" : {
+
+    },
+    "shim" : {
 
     },
     "sign in" : {
@@ -8041,10 +8317,25 @@
     "sign out" : {
 
     },
+    "signed" : {
+
+    },
+    "size" : {
+
+    },
+    "sleep" : {
+
+    },
     "snapshots with memory and suspend" : {
 
     },
     "sound" : {
+
+    },
+    "space" : {
+
+    },
+    "speakers" : {
 
     },
     "ssh" : {
@@ -8057,6 +8348,9 @@
 
     },
     "status" : {
+
+    },
+    "system volume" : {
 
     },
     "take and revert snapshots" : {
@@ -8080,6 +8374,12 @@
     "token “%@”" : {
 
     },
+    "tokens" : {
+
+    },
+    "trajectory" : {
+
+    },
     "type and click" : {
 
     },
@@ -8087,6 +8387,12 @@
 
     },
     "unregister" : {
+
+    },
+    "unresponsive" : {
+
+    },
+    "update firmware" : {
 
     },
     "updates through" : {
@@ -8098,10 +8404,28 @@
     "version" : {
 
     },
+    "video" : {
+
+    },
+    "volume" : {
+
+    },
     "waiting" : {
 
     },
+    "watchdog" : {
+
+    },
     "web" : {
+
+    },
+    "webcam" : {
+
+    },
+    "width" : {
+
+    },
+    "x86" : {
 
     },
     "yes" : {
