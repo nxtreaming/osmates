@@ -107,7 +107,7 @@ struct MacOSBaseManifestTests {
         #expect(other.digest != setUp.digest)
         #expect(Manifest.installCodePaths.contains("osmates-agent/src/locale.rs"))
         #expect(Manifest.installCodePaths.contains("osmates-agent/src/locale/macos.rs"))
-        #expect(Manifest.installCodePaths.contains("Packages/OSMatesKit/Sources/OSMatesDomain/MacOSLocale.swift"))
+        #expect(Manifest.installCodePaths.contains("Packages/OSMatesCore/Sources/OSMatesDomain/MacOSLocale.swift"))
     }
 
     @Test func readsTheRestorePlist() throws {

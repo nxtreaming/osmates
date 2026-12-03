@@ -372,3 +372,6 @@ Tools on this platform:
   and failures at frames the input sets, and has a Bluetooth adapter's and a camera's configurations.
 - Point 7 is amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: `app-links` no longer reads a beta callback, since the app has no
   beta link.
+- Point 4 is amended by [ADR-0220](0220-shared-framework-and-arm64e-helpers.md) on 2026-12-03: `fetch-libfuzzer.sh`
+  builds libFuzzer as `libFuzzer.dylib`, which `make fuzz` links into the test bundle and into `libOSMatesCore.dylib`
+  alike, so one libFuzzer counts the shared modules' coverage with the rest.

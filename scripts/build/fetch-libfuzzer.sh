@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds libFuzzer with Xcode's clang from the LLVM sources libfuzzer-sys carries, for make fuzz (ADR-0103), which
-# runs it again when the library is missing or older than this script.
+# runs it again when the library is missing or older than this script. A dynamic library, so the test bundle and
+# libOSMatesCore.dylib share one libFuzzer and its coverage (ADR-0220).
 # Usage: scripts/build/fetch-libfuzzer.sh <folder>
 set -eu
 # The agent's fuzz crate pins the same libfuzzer-sys version.
@@ -22,4 +23,4 @@ for source in "$output"/libfuzzer/Fuzzer*.cpp; do
     [ "$(basename "$source")" = FuzzerMain.cpp ] && continue
     xcrun clang++ -std=c++17 -O2 -g -c "$source" -o "$output/objects/$(basename "$source" .cpp).o"
 done
-libtool -static -no_warning_for_no_symbols -o "$output/libFuzzer.a" "$output"/objects/*.o
+xcrun clang++ -dynamiclib -install_name @rpath/libFuzzer.dylib -o "$output/libFuzzer.dylib" "$output"/objects/*.o

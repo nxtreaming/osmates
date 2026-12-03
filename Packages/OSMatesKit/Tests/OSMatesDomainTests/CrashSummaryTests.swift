@@ -97,6 +97,8 @@ import Testing
         #expect(summary.backtrace.filter { $0.image == home }.allSatisfy { $0.symbol == nil })
         #expect(ReportImage(uuid: nil, name: nil, path: nil) == ReportImage(uuid: nil, name: nil))
         #expect(ReportImage(uuid: "x", name: "Sparkle", path: "/Users/jane/Sparkle").name == "Sparkle")
+        let core = "/Users/jane/OSMates.app/Contents/Frameworks/OSMatesCore.framework/Versions/A/OSMatesCore"
+        #expect(ReportImage(uuid: "x", name: "OSMatesCore", path: core).keepsSymbols)
         #expect(ReportImage(uuid: nil, name: "Acme", path: "/System/Volumes/Data/Users/jane/Acme.dylib").name == nil)
         #expect(
             ReportImage(uuid: nil, name: "WebKit", path: "/System/Volumes/Preboot/Cryptexes/OS/System/Library/WebKit")

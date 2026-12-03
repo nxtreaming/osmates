@@ -7,8 +7,8 @@ import Testing
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     static let inputs = [
         "Packages/OSMatesKit/Sources/OSMatesHypervisor", "Packages/OSMatesKit/Sources/OSMatesTPM",
-        "Packages/OSMatesKit/Sources/OSMatesFUSE", "Packages/OSMatesKit/Sources/OSMatesDomain/Display.swift",
-        "Packages/OSMatesKit/Sources/OSMatesDomain/MachineGeneration.swift", "scripts/build/build-libtpms.sh",
+        "Packages/OSMatesKit/Sources/OSMatesFUSE", "Packages/OSMatesCore/Sources/OSMatesDomain/Display.swift",
+        "Packages/OSMatesCore/Sources/OSMatesDomain/MachineGeneration.swift", "scripts/build/build-libtpms.sh",
     ]
 
     let root = FileManager.default.temporaryDirectory.appending(
@@ -43,9 +43,9 @@ import Testing
         #expect(try revision() == first, "the same tree gives the same revision")
 
         try FileManager.default.createDirectory(
-            at: root.appending(path: "Packages/OSMatesKit/Sources/OSMatesMCP"), withIntermediateDirectories: true)
+            at: root.appending(path: "Packages/OSMatesCore/Sources/OSMatesMCP"), withIntermediateDirectories: true)
         try Data("// another module\n".utf8).write(
-            to: root.appending(path: "Packages/OSMatesKit/Sources/OSMatesMCP/A.swift"))
+            to: root.appending(path: "Packages/OSMatesCore/Sources/OSMatesMCP/A.swift"))
         #expect(try revision() == first, "a file outside the list")
 
         let source = root.appending(path: "Packages/OSMatesKit/Sources/OSMatesHypervisor/MachineState.swift")

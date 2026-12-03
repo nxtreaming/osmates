@@ -100,3 +100,7 @@ are rare and small. A new target needs an edit in Xcode, or of `project.pbxproj`
   osmatesd links and which adds the official app's private package at `Packages/OSMatesEdition/Pro` when a checkout has
   it. A checkout with it builds in `.build/xcode-official`; `make edition` builds the official app and checks it, and
   `make release` of the default channel needs it.
+- Layout and build settings are amended by [ADR-0220](0220-shared-framework-and-arm64e-helpers.md) on 2026-12-03: a
+  third local package, `Packages/OSMatesCore`, holds the modules a helper shares with another program, and its one
+  dynamic product is `OSMatesCore.framework`, which the app embeds and every program links through `@executable_path`
+  rpaths; their tests stay in `Packages/OSMatesKit`.

@@ -22,10 +22,11 @@ field() {
     plutil -extract "$2" raw -o - "$1" 2>/dev/null
 }
 
-# osmates-sbom is in no archive, so it is built on its own.
+# osmates-sbom is in no archive, so it is built on its own, with its packages for arm64e but not arm64e.x1, as the
+# archive builds them (ADR-0220).
 build_tool() {
     xcodebuild -project "$ROOT/OSMates.xcodeproj" -target OSMatesSBOMTool -configuration Release \
-        SYMROOT="$WORK" OBJROOT="$WORK/objects" CODE_SIGNING_ALLOWED=NO -quiet build
+        SYMROOT="$WORK" OBJROOT="$WORK/objects" CODE_SIGNING_ALLOWED=NO EXCLUDED_ARCHS=arm64e.x1 -quiet build
 }
 
 commit_of() {

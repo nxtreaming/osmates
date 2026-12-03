@@ -49,6 +49,11 @@ skipped without a Metal device) and these script checks:
 - `scripts/test/test-hermes.sh`, the Hermes integration's unittest suite on the first Python 3.11 or later on your
   PATH; skipped without one
 
+The tests of the shared modules in `Packages/OSMatesCore` are in `Packages/OSMatesKit/Tests` with the others.
+`swift test` links those modules as one library, `libOSMatesCore.dylib`, as the programs load `OSMatesCore.framework`.
+`AppSignatureTests`, which copies a probe into an app's `Contents/Helpers`, and `make integration`'s state probe carry
+the library beside the probe, which finds it there ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
+
 `ScanoutHDRLookTests` shows an HDR test pattern in EDR for you to look at, with `make virgl`'s libraries, and runs only
 with `OSMATES_HDR_LOOK` set to the seconds to show it ([ADR-0206](../adr/0206-retina-and-hdr-displays-for-windows.md)).
 `OSMATES_WRITE_REPORT_FIXTURES=1` rewrites `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Reports`, the reports
@@ -379,7 +384,10 @@ tests, in a second `swift test` on the same build. Each target runs in its own c
 `make fuzz` runs each target for `FUZZ_SECONDS` (60) with libFuzzer's coverage under AddressSanitizer.
 `FUZZ_TARGETS=xhci,nvme-prp` selects targets; `FUZZ_JOBS` sets how many run at once. Use `make fuzz-swift` for
 Swift targets only. The first run downloads libfuzzer-sys' crate, checks its SHA-256 and builds libFuzzer with
-Xcode's clang into `.build/fuzz/libfuzzer`, with the package in `.build/fuzz/swift`.
+Xcode's clang into `.build/fuzz/libfuzzer`, with the package in `.build/fuzz/swift`. libFuzzer is a dynamic library
+there, `libFuzzer.dylib`, which the test bundle and `libOSMatesCore.dylib` both link: one copy registers the coverage of
+the shared modules and of the rest, and libFuzzer's `INFO: Loaded N modules` counts both
+([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
 Each input has a 10-second limit enforced by the harness's watchdog. An allocation over 512 MiB is a finding.
 
 A finding fails its target's test case with the input and the end of the child's standard error attached.

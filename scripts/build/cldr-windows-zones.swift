@@ -1,5 +1,5 @@
 // Usage: swift scripts/build/cldr-windows-zones.swift
-// Writes Packages/OSMatesKit/Sources/OSMatesDomain/WindowsTimeZones.swift from ThirdParty/cldr: each IANA zone of
+// Writes Packages/OSMatesCore/Sources/OSMatesDomain/WindowsTimeZones.swift from ThirdParty/cldr: each IANA zone of
 // windowsZones.xml, with its aliases and its iana name from bcp47/timezone.xml, to its Windows time zone ID, and each
 // Windows ID to its zone at territory 001 (ADR-0115).
 
@@ -7,7 +7,7 @@ import Foundation
 
 let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let cldr = root.appending(path: "ThirdParty/cldr")
-let output = root.appending(path: "Packages/OSMatesKit/Sources/OSMatesDomain/WindowsTimeZones.swift")
+let output = root.appending(path: "Packages/OSMatesCore/Sources/OSMatesDomain/WindowsTimeZones.swift")
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("cldr-windows-zones: \(message)\n".utf8))

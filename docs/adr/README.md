@@ -229,3 +229,4 @@ and 0137 to 0140 were never used.
 | 0217 | [Settings is a sidebar of eight panes with a search that finds single settings, and a test keeps its index in step with the panes](0217-settings-sidebar-and-search.md) | accepted |
 | 0218 | [Settings opens in a window of its own with one toolbar, Back and Forward over a history of the panes shown, and a sidebar that always shows](0218-settings-window-toolbar-and-history.md) | accepted |
 | 0219 | [Machine Settings has the Settings window's sidebar, search and history, over an index of what each machine shows](0219-machine-settings-sidebar-search-and-history.md) | accepted |
+| 0220 | [The modules the helpers share with another program are one framework the app embeds, and the helpers ship arm64e alone](0220-shared-framework-and-arm64e-helpers.md) | accepted |

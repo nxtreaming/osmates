@@ -33,6 +33,10 @@ import Testing
             .write(to: contents.appending(path: "Info.plist"))
         try FileManager.default.copyItem(at: URL(filePath: "/bin/sleep"), to: contents.appending(path: "MacOS/sleeper"))
         try FileManager.default.copyItem(at: Probe.executable, to: contents.appending(path: "Helpers/probe"))
+        if let library = Probe.library {
+            try FileManager.default.copyItem(
+                at: library, to: contents.appending(path: "Helpers/\(library.lastPathComponent)"))
+        }
         try Data(resource.utf8).write(to: contents.appending(path: "Resources/resource.txt"))
         try tool("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", app.path])
         return app
@@ -173,6 +177,14 @@ import Testing
 final class Probe {
     static var executable: URL {
         Bundle(for: Probe.self).bundleURL.deletingLastPathComponent().appending(path: "OSMatesSignatureProbe")
+    }
+
+    // The shared modules' library that swift test builds beside the probe, which loads it through @loader_path. A Debug
+    // build in Xcode has none there: the probe finds the framework in PackageFrameworks by Xcode's absolute rpath
+    // (ADR-0220).
+    static var library: URL? {
+        let library = executable.deletingLastPathComponent().appending(path: "libOSMatesCore.dylib")
+        return FileManager.default.fileExists(atPath: library.path) ? library : nil
     }
 
     private let process = Process()

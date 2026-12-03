@@ -155,15 +155,26 @@ secured() {
 mkdir -p "$WORK/secure"
 for role in app daemon cli remote worker; do
     secured "$role"
-    echo "arm64 arm64e" >"$WORK/secure/$role.archs"
 done
 secured worker '{"com.apple.security.hypervisor": true}'
+# The helpers ship arm64e alone; the app and the worker arm64, as Sparkle and the renderer's libraries are.
+for role in daemon cli remote; do
+    echo arm64e >"$WORK/secure/$role.archs"
+done
 echo arm64 >"$WORK/secure/app.archs"
 echo arm64 >"$WORK/secure/worker.archs"
 takes "" "" security_of
-echo arm64 >"$WORK/secure/cli.archs"
-refuses "osmates has no arm64e slice" "" "" security_of
 echo "arm64 arm64e" >"$WORK/secure/cli.archs"
+refuses "Helpers/osmates's slices are arm64 arm64e, not arm64e" "" "" security_of
+echo arm64 >"$WORK/secure/cli.archs"
+refuses "Helpers/osmates's slices are arm64, not arm64e" "" "" security_of
+echo arm64e >"$WORK/secure/cli.archs"
+echo "arm64 arm64e" >"$WORK/secure/worker.archs"
+refuses "OSMatesWorker's slices are arm64 arm64e, not arm64" "" "" security_of
+echo arm64 >"$WORK/secure/worker.archs"
+echo arm64e >"$WORK/secure/app.archs"
+refuses "MacOS/OSMates's slices are arm64e, not arm64" "" "" security_of
+echo arm64 >"$WORK/secure/app.archs"
 secured daemon
 jq 'del(.["com.apple.security.hardened-process.checked-allocations.soft-mode"])' "$WORK/secure/daemon.json" \
     >"$WORK/secure/daemon.edited"
@@ -182,6 +193,110 @@ refuses "MacOS/OSMates's arm64 slice has no entitlements" "" "" security_of
 secured app
 rm "$WORK/secure/remote.archs"
 refuses "osmates-remoted is not a program lipo reads" "" "" security_of
+
+# check_shared_framework reads a bundle in $WORK/Shared.app, whose framework is folders and links, each slice's load
+# commands from $WORK/shared/<role>.<arch>.<install|libraries|rpaths|json> and each program's classes from
+# $WORK/shared/<role>.classes.
+shared_of() {
+    role() {
+        case "$1" in
+        */MacOS/OSMates) echo app ;;
+        */osmatesd) echo daemon ;;
+        */osmates) echo cli ;;
+        */osmates-remoted) echo remote ;;
+        */OSMatesWorker) echo worker ;;
+        */Versions/A/OSMatesCore) echo core ;;
+        esac
+    }
+    architectures_of() { cat "$WORK/shared/$(role "$1").archs"; }
+    install_name_of() { cat "$WORK/shared/$(role "$1").$2.install"; }
+    libraries_of() { cat "$WORK/shared/$(role "$1").$2.libraries"; }
+    rpaths_of() { cat "$WORK/shared/$(role "$1").$2.rpaths"; }
+    classes_of() { cat "$WORK/shared/$(role "$1").classes"; }
+    entitlements_of() { cat "$WORK/shared/$(role "$1").$2.json" 2>/dev/null; }
+    check_shared_framework "$WORK/Shared.app"
+}
+# program <role> <slices> <rpath>...: a program that loads the framework and the system's libraries alone.
+program() {
+    local role="$1" slices="$2" arch
+    shift 2
+    echo "$slices" >"$WORK/shared/$role.archs"
+    for arch in $slices; do
+        printf '%s\n' @rpath/OSMatesCore.framework/Versions/A/OSMatesCore /usr/lib/libSystem.B.dylib \
+            /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation >"$WORK/shared/$role.$arch.libraries"
+        printf '%s\n' "$@" >"$WORK/shared/$role.$arch.rpaths"
+    done
+    printf '_TtC%s%s7Program\n_TtCs12_SwiftObject\n' "${#role}" "$role" >"$WORK/shared/$role.classes"
+}
+core="$WORK/Shared.app/Contents/Frameworks/OSMatesCore.framework"
+mkdir -p "$WORK/shared" "$core/Versions/A/Resources" "$WORK/Shared.app/Contents/MacOS" \
+    "$WORK/Shared.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS"
+echo binary >"$core/Versions/A/OSMatesCore"
+ln -s A "$core/Versions/Current"
+ln -s Versions/Current/OSMatesCore "$core/OSMatesCore"
+ln -s Versions/Current/Resources "$core/Resources"
+echo "arm64 arm64e" >"$WORK/shared/core.archs"
+for arch in arm64 arm64e; do
+    echo @rpath/OSMatesCore.framework/Versions/A/OSMatesCore >"$WORK/shared/core.$arch.install"
+done
+program app arm64 @executable_path/../Frameworks
+echo @rpath/Sparkle.framework/Versions/B/Sparkle >>"$WORK/shared/app.arm64.libraries"
+for role in daemon cli remote; do
+    program "$role" arm64e @executable_path/../Frameworks
+done
+program worker arm64 @executable_path/../Frameworks @executable_path/../../../../Frameworks
+takes "" "" shared_of
+mkdir -p "$WORK/Shared.app/Contents/Helpers/OSMatesWorker.app/Contents/Frameworks"
+cp -R "$core" "$WORK/Shared.app/Contents/Helpers/OSMatesWorker.app/Contents/Frameworks/"
+refuses "OSMatesWorker.app/Contents/Frameworks/OSMatesCore.framework, not once in Contents/Frameworks" "" "" shared_of
+rm -r "$WORK/Shared.app/Contents/Helpers/OSMatesWorker.app/Contents/Frameworks"
+mv "$core" "$WORK/core"
+refuses "the app has OSMatesCore.framework at no place, not once in Contents/Frameworks" "" "" shared_of
+mv "$WORK/core" "$core"
+rm "$core/Versions/Current"
+refuses "OSMatesCore.framework is not a versioned framework" "" "" shared_of
+ln -s A "$core/Versions/Current"
+echo arm64 >"$WORK/shared/core.archs"
+refuses "OSMatesCore.framework's slices are arm64, not arm64 arm64e" "" "" shared_of
+echo "arm64 arm64e" >"$WORK/shared/core.archs"
+echo /Library/Frameworks/OSMatesCore.framework/Versions/A/OSMatesCore >"$WORK/shared/core.arm64e.install"
+refuses "OSMatesCore.framework's arm64e install name is /Library/Frameworks/" "" "" shared_of
+echo @rpath/OSMatesCore.framework/Versions/A/OSMatesCore >"$WORK/shared/core.arm64e.install"
+echo '{"com.apple.security.hardened-process": true}' >"$WORK/shared/core.arm64.json"
+refuses "OSMatesCore.framework's arm64 slice has entitlements" "" "" shared_of
+rm "$WORK/shared/core.arm64.json"
+# The rpaths Xcode adds in a Debug build, or none of the bundle's.
+program worker arm64 @executable_path/../Frameworks
+refuses "OSMatesWorker's rpaths are @executable_path/../Frameworks, not" "" "" shared_of
+program worker arm64 @executable_path/../Frameworks @executable_path/../../../../Frameworks
+program daemon arm64e @executable_path/../Frameworks /Users/jane/OSMates/.build/xcode/Build/Products/Debug/PackageFrameworks
+refuses "Helpers/osmatesd's rpaths are @executable_path/../Frameworks /Users/jane/" "" "" shared_of
+program daemon arm64e
+refuses "Helpers/osmatesd's rpaths are none, not @executable_path/../Frameworks" "" "" shared_of
+program daemon arm64e @executable_path/../Frameworks
+sed -i '' '/OSMatesCore/d' "$WORK/shared/cli.arm64e.libraries"
+refuses "Helpers/osmates does not load @rpath/OSMatesCore.framework" "" "" shared_of
+program cli arm64e @executable_path/../Frameworks
+echo @rpath/Sparkle.framework/Versions/B/Sparkle >>"$WORK/shared/remote.arm64e.libraries"
+refuses "Helpers/osmates-remoted loads @rpath/Sparkle.framework/Versions/B/Sparkle, outside the system" "" "" shared_of
+program remote arm64e @executable_path/../Frameworks
+echo /opt/homebrew/lib/libssl.3.dylib >>"$WORK/shared/app.arm64.libraries"
+refuses "MacOS/OSMates loads /opt/homebrew/lib/libssl.3.dylib" "" "" shared_of
+program app arm64 @executable_path/../Frameworks
+echo @rpath/Sparkle.framework/Versions/B/Sparkle >>"$WORK/shared/app.arm64.libraries"
+# A class of a module outside the framework is the program's own.
+echo _TtC13OSMatesImages10Downloader >>"$WORK/shared/daemon.classes"
+takes "" "" shared_of
+for class in _TtC13OSMatesDomain7Machine _TtCC10OSMatesMCP9MCPServer7Session _TtCV18OSMatesApplication3Job4Box; do
+    program worker arm64 @executable_path/../Frameworks @executable_path/../../../../Frameworks
+    echo "$class" >>"$WORK/shared/worker.classes"
+    refuses "OSMatesWorker defines classes of" "" "" shared_of
+done
+program worker arm64 @executable_path/../Frameworks @executable_path/../../../../Frameworks
+: >"$WORK/shared/cli.classes"
+refuses "dyld_info lists no class of Helpers/osmates" "" "" shared_of
+program cli arm64e @executable_path/../Frameworks
+takes "" "" shared_of
 
 # Only the app's and the worker's configurations name a profile, by settings only a release's archive sets.
 worker_profile="$(sed -n 's/^WORKER_PROFILE="\(.*\)"$/\1/p' "$SCRIPTS/../release/release.sh")"
@@ -262,13 +377,15 @@ mapped() {
 }
 takes "" "" archived
 for argument in "OSMATES_APP_PROFILE=$app_profile" "OSMATES_APP_ENTITLEMENTS=$official_entitlements" \
-    "OSMATES_WORKER_PROFILE=$worker_profile" "$WORK/archive/official/ExportOptions.plist"; do
+    "OSMATES_WORKER_PROFILE=$worker_profile" "$WORK/archive/official/ExportOptions.plist" EXCLUDED_ARCHS=arm64e.x1; do
     grep -qxF "$argument" "$WORK/archive/official/xcodebuild" || fail "the official app's xcodebuild lacks $argument"
 done
 [[ "$(mapped official)" == \
     "{\"com.osmates.OSMates\":\"$app_profile\",\"com.osmates.OSMates.Worker\":\"$worker_profile\"}" ]] ||
     fail "the official app's export maps $(mapped official)"
 takes "" beta archived
+# The packages, and so the shared framework, leave out the arm64e.x1 slice in every archive (ADR-0220).
+grep -qxF EXCLUDED_ARCHS=arm64e.x1 "$WORK/archive/beta/xcodebuild" || fail "a beta's xcodebuild lacks EXCLUDED_ARCHS=arm64e.x1"
 if grep -q '^OSMATES_APP_' "$WORK/archive/beta/xcodebuild"; then
     fail "a beta from source archives with $(grep '^OSMATES_APP_' "$WORK/archive/beta/xcodebuild" | head -1)"
 fi
@@ -577,8 +694,11 @@ reach_of() {
 }
 reach="$WORK/Reach.app"
 spdx="$reach/Contents/Resources/Acknowledgments/OSMates.spdx.json"
-mkdir -p "$reach/Contents/MacOS" "$reach/Contents/Helpers/OSMatesWorker.app/Contents/MacOS" "$(dirname "$spdx")"
-for file in MacOS/OSMates Helpers/osmates Helpers/osmates-remoted Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker; do
+reach_core="$reach/Contents/Frameworks/OSMatesCore.framework/Versions/A/OSMatesCore"
+mkdir -p "$reach/Contents/MacOS" "$reach/Contents/Helpers/OSMatesWorker.app/Contents/MacOS" "$(dirname "$spdx")" \
+    "$(dirname "$reach_core")"
+for file in MacOS/OSMates Helpers/osmates Helpers/osmates-remoted Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker \
+    Frameworks/OSMatesCore.framework/Versions/A/OSMatesCore; do
     echo program >"$reach/Contents/$file"
 done
 echo osmatesd >"$reach/Contents/Helpers/osmatesd"
@@ -601,6 +721,12 @@ echo '{"licenseDeclared": "MIT AND LicenseRef-OSMates-License-Agreement"}' >"$sp
 echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmates"
 refuses "osmates carries OSMatesPro" "" "" reach_of 1.0.0 "$official"
 echo program >"$reach/Contents/Helpers/osmates"
+# A module in the shared framework is in every program.
+echo '$s10OSMatesPro0B7EditionV' >"$reach_core"
+refuses "OSMatesCore carries OSMatesPro" "" "" reach_of 1.0.0 "$official"
+echo TestAccount >"$reach_core"
+refuses "OSMatesCore reads the TestAccount default" "" "" reach_of 1.0.0 "$official"
+echo program >"$reach_core"
 echo TestEdition >>"$reach/Contents/Helpers/osmatesd"
 refuses "reads the TestEdition default" "" "" reach_of 1.0.0 "$official"
 echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmatesd"
@@ -783,5 +909,6 @@ rendered="$(sips -g pixelWidth -g pixelHeight "$layout/background.png" | awk '/p
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "release.sh's feed and downloads, its edition and date, the worker's and the official app's profiles, the notes'" \
-    "links and known issues, publish.sh and the disk image's background: all cases passed."
+echo "release.sh's feed and downloads, its edition and date, the programs' slices and shared framework, the worker's and" \
+    "the official app's profiles, the notes' links and known issues, publish.sh and the disk image's background: all" \
+    "cases passed."

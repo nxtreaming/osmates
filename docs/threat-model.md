@@ -100,7 +100,13 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 
 ## Processes
 
-[Architecture](architecture.md#process-map) has the processes and what each owns. Their security side:
+[Architecture](architecture.md#process-map) has the processes and what each owns. The app, `osmatesd`, the worker,
+`osmates` and `osmates-remoted` run most of their code in one framework, `OSMatesCore.framework`, which the app embeds
+in `Contents/Frameworks` and each finds through its own `@executable_path` rpaths, never an environment variable
+([ADR-0220](adr/0220-shared-framework-and-arm64e-helpers.md)). The hardened runtime's library validation loads it only
+signed with OSMates' Team ID, as every library they load but Apple's; none of the five carries an exception to it. A
+fault in the framework's code costs the process it runs in, as a fault in the program's own code would. Their security
+side:
 
 | Process | Runs as | Sandbox and entitlements | Untrusted bytes it reads | A crash costs | Code execution gives |
 |---|---|---|---|---|---|
@@ -1210,9 +1216,10 @@ These input surfaces have no fuzz target. The list includes features not yet imp
 - Enhanced Security's runtime protections in the app, osmatesd, the worker, the command line and the remote helper
   are guard objects, a hardened heap, a read-only loader and checks of loaded libraries and Mach messages. Memory
   tagging runs only on an M5 or later, and in soft mode, which reports a tag fault and goes on. Only osmatesd, the
-  command line and the remote helper have pointer authentication, in Release builds; the render server and the
-  guest agent have none of it
-  ([ADR-0181](adr/0181-enhanced-security-for-mac-programs.md)).
+  command line and the remote helper have pointer authentication, in Release builds, in their own code and in the
+  shared framework's; the app and the worker run that framework's code without it, and the render server and the
+  guest agent have none of the protections ([ADR-0181](adr/0181-enhanced-security-for-mac-programs.md),
+  [ADR-0220](adr/0220-shared-framework-and-arm64e-helpers.md)).
 - libtpms and libcrypto are C in the worker. libtpms is fuzzed upstream in OSS-Fuzz, not as OSMates builds it, and
   AddressSanitizer does not see either; libtpms also reads the TPM state a machine's bundle holds.
 - One microphone grant serves every worker. A guest that escapes into any worker's process inherits it; the

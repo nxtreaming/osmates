@@ -13,8 +13,10 @@ import Testing
     ]
     // Every product's sources.
     static let folders = [
-        "Packages/OSMatesKit/Sources", "OSMates", "OSMatesCLI", "OSMatesDaemon", "OSMatesWorker", "OSMatesRemoteHelper",
+        "Packages/OSMatesCore/Sources", "Packages/OSMatesKit/Sources", "OSMates", "OSMatesCLI", "OSMatesDaemon",
+        "OSMatesWorker", "OSMatesRemoteHelper",
     ]
+    static let manifests = ["Packages/OSMatesCore/Package.swift", "Packages/OSMatesKit/Package.swift"]
     static let compilationSettings = ["SWIFT_ACTIVE_COMPILATION_CONDITIONS", "OTHER_SWIFT_FLAGS", "GCC_PREPROCESSOR"]
 
     // Each build configuration's settings in the project, by its name.
@@ -51,9 +53,10 @@ import Testing
             "the project's Debug configuration defines it, so the check reads the right lines")
         let shared = try String(contentsOf: Self.repository.appending(path: "Configs/Shared.xcconfig"), encoding: .utf8)
         #expect(!Self.conditions(shared).contains { $0.contains("DEBUG") })
-        let package = try String(
-            contentsOf: Self.repository.appending(path: "Packages/OSMatesKit/Package.swift"), encoding: .utf8)
-        #expect(!package.contains("define(\"DEBUG\""), "SwiftPM defines DEBUG in debug builds alone")
+        for manifest in Self.manifests {
+            let package = try String(contentsOf: Self.repository.appending(path: manifest), encoding: .utf8)
+            #expect(!package.contains("define(\"DEBUG\""), "\(manifest): SwiftPM defines DEBUG in debug builds alone")
+        }
     }
 
     // Lines of a Swift file inside `#if DEBUG`, not its `#else`.

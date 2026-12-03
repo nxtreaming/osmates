@@ -13,13 +13,12 @@ let package = Package(
     products: [
         .library(name: "OSMatesEdition", targets: ["OSMatesEdition"])
     ],
-    dependencies: [.package(path: "../OSMatesKit")] + (official ? [.package(path: "Pro")] : []),
+    dependencies: [.package(path: "../OSMatesCore")] + (official ? [.package(path: "Pro")] : []),
     targets: [
         .target(
             name: "OSMatesEdition",
             dependencies: [
-                .product(name: "OSMatesApplication", package: "OSMatesKit"),
-                .product(name: "OSMatesDomain", package: "OSMatesKit"),
+                .product(name: "OSMatesCore", package: "OSMatesCore")
             ] + (official ? [.product(name: "OSMatesPro", package: "Pro")] : []),
             swiftSettings: official ? [.define("OSMATES_OFFICIAL_EDITION")] : [])
     ]

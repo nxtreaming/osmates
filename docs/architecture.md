@@ -45,31 +45,38 @@ Engine capabilities still differ: a common port does not imply that every guest 
 
 ## Module map
 
-Shared Swift code lives in [`Packages/OSMatesKit`](../Packages/OSMatesKit/Package.swift). Domain values and application
-ports form the core. Adapters implement the ports, and executable entry points connect them. Package targets make these
-source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
+Shared Swift code lives in two local packages. [`Packages/OSMatesCore`](../Packages/OSMatesCore/Package.swift) holds
+the modules that `osmatesd`, `osmates` or `osmates-remoted` share with another program. Its one product is
+`OSMatesCore.framework`, which the app embeds once in `Contents/Frameworks` and all five programs load
+([ADR-0220](adr/0220-shared-framework-and-arm64e-helpers.md)).
+[`Packages/OSMatesKit`](../Packages/OSMatesKit/Package.swift) holds every other module, linked statically into the
+programs that use it, and the tests of both packages. Domain values and application ports form the core. Adapters
+implement the ports, and executable entry points connect them. Package targets make these source dependencies explicit
+([ADR-0004](adr/0004-layered-architecture.md)).
 
-| Layer or job | Modules |
-|---|---|
-| Values and validation | `OSMatesDomain`, `CMuslCrypt` |
-| Ports and use cases | `OSMatesApplication` |
-| Process messages and transport | `OSMatesContracts`, `OSMatesXPC` |
-| Engines | `OSMatesVirtualization`, `OSMatesHypervisor` |
-| Accelerated graphics | `OSMatesGPU`, `OSMatesScanout`, `OSMatesVirgl`, `OSMatesVirglBridge` |
-| Device support | `OSMatesTPM`, `OSMatesFUSE`, `OSMatesAccessories`, `OSMatesSecurityKey` |
-| Networking | `OSMatesVmnet`, `OSMatesEgress`, `OSMatesCredentialProxy` |
-| Bundles and images | `OSMatesStorage`, `OSMatesImages` |
-| Host and guest services | `OSMatesPlatform`, `OSMatesProcess`, `OSMatesGuestAgent`, `OSMatesSSH` |
-| Agent tools and API | `OSMatesMCP`, `OSMatesClients`, `OSMatesACP`, `OSMatesAPI` |
-| Presentation | `OSMatesPresentation`, `OSMatesInterface`, `OSMatesVision`, `OSMatesLanguageModel` |
-| Sound and video | `OSMatesAudio`, `OSMatesAudioRealtime`, `OSMatesVideo` |
-| Remote access and reports | `OSMatesRemote`, `OSMatesReports` |
-| Notices and build metadata | `OSMatesSBOM`, `OSMatesThirdParty` |
-| Test support | `OSMatesTesting`, `OSMatesExpectations` |
+| Layer or job | In OSMatesCore | In OSMatesKit |
+|---|---|---|
+| Values and validation | `OSMatesDomain`, `CMuslCrypt` | |
+| Ports and use cases | `OSMatesApplication` | |
+| Process messages and transport | `OSMatesContracts`, `OSMatesXPC` | |
+| Engines | | `OSMatesVirtualization`, `OSMatesHypervisor` |
+| Accelerated graphics | | `OSMatesGPU`, `OSMatesScanout`, `OSMatesVirgl`, `OSMatesVirglBridge` |
+| Device support | | `OSMatesTPM`, `OSMatesFUSE`, `OSMatesAccessories`, `OSMatesSecurityKey` |
+| Networking | `OSMatesVmnet` | `OSMatesEgress`, `OSMatesCredentialProxy` |
+| Bundles and images | `OSMatesStorage` | `OSMatesImages` |
+| Host and guest services | `OSMatesPlatform`, `OSMatesProcess`, `OSMatesSSH` | `OSMatesGuestAgent` |
+| Agent tools and API | `OSMatesMCP`, `OSMatesClients`, `OSMatesAPI` | `OSMatesACP` |
+| Presentation | `OSMatesVision` | `OSMatesPresentation`, `OSMatesInterface`, `OSMatesLanguageModel` |
+| Sound and video | | `OSMatesAudio`, `OSMatesAudioRealtime`, `OSMatesVideo` |
+| Remote access and reports | | `OSMatesRemote`, `OSMatesReports` |
+| Notices and build metadata | | `OSMatesSBOM`, `OSMatesThirdParty` |
+| Test support | | `OSMatesTesting`, `OSMatesExpectations` |
 
-The [layers](#layers) section describes each module and its permitted package dependencies. The package also contains
-the `CLibTPMS` and `CVirgl` binary targets and three small test executables. A second local package,
-`Packages/OSMatesEdition`, holds the official app's edition, which only `osmatesd` links
+A module is in OSMatesCore when a helper and at least one other program link it and no ADR keeps it to fewer programs;
+the others stay in the programs that use them, so Reports stays in the app, SwiftNIO in the remote helper and the
+engines' modules in the worker. The [layers](#layers) section describes each module and its permitted dependencies.
+OSMatesKit also contains the `CLibTPMS` and `CVirgl` binary targets and three small test executables. A third local
+package, `Packages/OSMatesEdition`, holds the official app's edition, which only `osmatesd` links
 ([OSMatesEdition](#osmatesedition)). The main app, daemon, worker, command line and remote helper are Xcode targets,
 each with its own composition root.
 
@@ -125,15 +132,16 @@ case:
 - [`OSMatesCLI/OSMatesCommand.swift`](../OSMatesCLI/OSMatesCommand.swift): command-line entry point.
 - [`OSMatesCLI/MCPCommand.swift`](../OSMatesCLI/MCPCommand.swift): stdio MCP composition.
 - [`OSMatesRemoteHelper/main.swift`](../OSMatesRemoteHelper/main.swift): remote listeners and sessions.
-- [`Ports`](../Packages/OSMatesKit/Sources/OSMatesApplication/Ports): interfaces between use cases and adapters.
-- [`UseCases`](../Packages/OSMatesKit/Sources/OSMatesApplication/UseCases): supervisor, runner, library, jobs and
+- [`Ports`](../Packages/OSMatesCore/Sources/OSMatesApplication/Ports): interfaces between use cases and adapters.
+- [`UseCases`](../Packages/OSMatesCore/Sources/OSMatesApplication/UseCases): supervisor, runner, library, jobs and
   access.
 - [`osmates-agent/src`](../osmates-agent/src): Rust guest services and session helpers.
 - [`sdk`](../sdk) and [`integrations`](../integrations): SDKs and other tools' plugins, which drive the command line
   from outside the app.
 - [`OSMatesSBOMTool`](../OSMatesSBOMTool): build-time dependency notices.
 
-Package sources and tests are grouped by module under [`Sources`](../Packages/OSMatesKit/Sources) and
+Package sources are grouped by module under OSMatesCore's [`Sources`](../Packages/OSMatesCore/Sources) and
+OSMatesKit's [`Sources`](../Packages/OSMatesKit/Sources); the tests of both are under OSMatesKit's
 [`Tests`](../Packages/OSMatesKit/Tests). See [Repository layout](development/layout.md) for the rest of the tree. The
 [API reference](reference/api.json) describes the published command and tool outputs; it is not the private XPC
 contract.
@@ -254,12 +262,14 @@ Dependencies point toward the core. Domain values describe machines and requests
 through ports. Adapters supply files, frameworks and transports. Composition roots pass these implementations through
 initializers and closures, without a dependency container. A port's types stay independent of its adapter's framework.
 
-The package manifest enforces which package targets can depend on one another. Domain depends only on `CMuslCrypt`;
-Application depends only on Domain. Most adapters depend on those two modules. Contracts is an additional dependency of
-XPC, API of MCP, Process of the adapters that run the Mac's programs, and the support dependencies listed below are
-explicit exceptions. External networking products belong to Remote. The architectural rules also forbid Domain and
-Application from importing Virtualization, vmnet, XPC, AppKit, SwiftUI or ServiceManagement
-([ADR-0004](adr/0004-layered-architecture.md)).
+The package manifests enforce which targets can depend on one another. OSMatesCore's manifest does so among the shared
+modules. OSMatesKit's targets reach the shared modules through OSMatesCore's one product, which would let a target
+import any of them, so `SharedModuleImportsTests` holds each OSMatesKit module to the shared modules listed for it below
+([ADR-0220](adr/0220-shared-framework-and-arm64e-helpers.md)). Domain depends only on `CMuslCrypt`; Application depends
+only on Domain. Most adapters depend on those two modules. Contracts is an additional dependency of XPC, API of MCP,
+Process of the adapters that run the Mac's programs, and the support dependencies listed below are explicit exceptions.
+External networking products belong to Remote. The architectural rules also forbid Domain and Application from importing
+Virtualization, vmnet, XPC, AppKit, SwiftUI or ServiceManagement ([ADR-0004](adr/0004-layered-architecture.md)).
 
 An adapter covers a technology area, and composition roots connect separate adapters. For example, the worker's
 `NetworkBinder` supplies engine networking through closures rather than an engine importing the vmnet adapter. A port
@@ -332,10 +342,11 @@ image's cosign bundle against the organization's keys before a pull writes anyth
 
 ### `OSMatesEdition`
 
-The second local package's one module returns the official app's account, which is also its edition source, from the
+The third local package's one module returns the official app's account, which is also its edition source, from the
 private package that only the official build's checkout has at `Packages/OSMatesEdition/Pro`, and nil without it. It
-depends on Application and Domain, and on that package's `OSMatesPro` when the manifest finds it. Only `osmatesd`
-links it; `make release` checks that no other program carries `OSMatesPro`
+depends on Application and Domain, through OSMatesCore's product, and on that package's `OSMatesPro` when the manifest
+finds it. Only `osmatesd` links it, statically; `make release` checks that no other program and not the shared
+framework carry `OSMatesPro`
 ([ADR-0164](adr/0164-free-pro-and-team-editions.md), [ADR-0212](adr/0212-account-sign-in-and-entitlements.md)).
 
 ### `OSMatesContracts`

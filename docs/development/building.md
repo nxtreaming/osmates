@@ -37,6 +37,32 @@ follow [Troubleshooting](troubleshooting.md).
 | `make announce VERSION=0.2.0` | Post its notes to `#osmates-releases` on Discord. |
 | `make clean` | Remove `.build`, the package build folder, libtpms, the renderer and the agent's `target` folder. |
 
+## Shared framework
+
+The app, the worker, `osmatesd`, `osmates` and `osmates-remoted` run the modules they share from one framework,
+`OSMatesCore.framework` ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)):
+
+- `Packages/OSMatesCore` holds those modules. Its one product, `OSMatesCore`, is a dynamic library: Xcode builds it as a
+  versioned framework with the install name `@rpath/OSMatesCore.framework/Versions/A/OSMatesCore`, and `swift build`
+  and `swift test` as `libOSMatesCore.dylib`. Every other module is in `Packages/OSMatesKit` and links statically into
+  the programs that use it.
+- The app's Embed Frameworks phase copies the framework into `Contents/Frameworks` and signs it with the app's identity.
+  The other four programs link it and embed nothing.
+- Each program finds it through its own `@executable_path` rpaths: `@executable_path/../Frameworks` from
+  `Contents/MacOS` and `Contents/Helpers`, and the worker its own `Frameworks` first, then
+  `@executable_path/../../../../Frameworks`. A Debug build also gets `@loader_path` and
+  `$(BUILT_PRODUCTS_DIR)/PackageFrameworks` from Xcode ahead of them. The copy there is signed by the linker alone, so
+  library validation refuses it in a program with the hardened runtime and dyld goes on to the app's copy.
+- `osmates-sbom` runs in the build from `$(BUILT_PRODUCTS_DIR)` and finds the framework in `PackageFrameworks` beside
+  it, or beside it in an archive's build. It is a build tool that never ships, built without the hardened runtime, so
+  it loads that copy.
+- A Release build makes `osmatesd`, `osmates` and `osmates-remoted` `arm64e` alone, the app and the worker `arm64`, and
+  the framework both, as every package. Xcode also builds packages for `arm64e.x1`, which no program of OSMates runs;
+  `make` passes `EXCLUDED_ARCHS=arm64e.x1` to `xcodebuild`, the one way to reach the packages' targets, so a Release
+  build from Xcode's window carries a third slice in the framework. Debug builds `arm64`.
+- Run `osmates` from the bundle or through a link to it, as `~/.local/bin/osmates` and the Homebrew cask do: dyld
+  resolves `@executable_path` from the link's target. A copy outside the bundle doesn't find the framework.
+
 ## Editions
 
 OSMates comes as Free, Pro and Team, and `osmatesd` decides each Mac's edition
@@ -48,9 +74,11 @@ before 1.0.0 included.
 The official app adds a private package at `Packages/OSMatesEdition/Pro`, a submodule of the private repository
 `osmates/pro`. Its entry in `.gitmodules` sets `update = none`, so a clone, `--recurse-submodules` included, and
 `git submodule update` leave the folder empty, and `make build` never needs it. It is a SwiftPM package with the
-product and module `OSMatesPro`, which depends on `../../OSMatesKit` and exports
-`OSMatesPro.account(_ context: AccountContext) -> any OfficialAccount`: the account that decides the edition, which
-`osmatesd` hands its keychain service, this Mac's identity and `~/Library/Application Support/OSMates/Account`.
+product and module `OSMatesPro`, which depends on `../../OSMatesCore`, its tests also on `../../OSMatesKit` for
+`OSMatesTesting`, and exports `OSMatesPro.account(_ context: AccountContext) -> any OfficialAccount`: the account that
+decides the edition, which `osmatesd` hands its keychain service, this Mac's identity and
+`~/Library/Application Support/OSMates/Account`. `osmatesd` links it statically, so it stays out of the shared
+framework the other programs load ([Shared framework](#shared-framework)).
 Without it, `osmatesd` reports that the build has no account, and refuses sign-in, the Macs, refresh and import with
 `accountUnavailable`.
 

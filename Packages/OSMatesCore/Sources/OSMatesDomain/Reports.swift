@@ -238,8 +238,11 @@ public enum RunTime: String, Codable, Hashable, Sendable, CaseIterable {
 
 // An image a crash's frames or a hang's stack name: its UUID, and its name only when Apple or OSMates gave it.
 public struct ReportImage: Codable, Hashable, Sendable {
-    // OSMates' own images, whatever their path: a fixed name leaks nothing.
-    public static let ownNames: Set<String> = ["OSMates", "osmatesd", "osmates", "OSMatesWorker", "Sparkle"]
+    // OSMates' own images, whatever their path: a fixed name leaks nothing. OSMatesCore is the framework every program
+    // runs most of its code in (ADR-0220).
+    public static let ownNames: Set<String> = [
+        "OSMates", "osmatesd", "osmates", "OSMatesWorker", "OSMatesCore", "Sparkle",
+    ]
     // Where only Apple's code is: the sealed system volume's folders and the cryptexes. Not `/System/Volumes/`, where
     // the data volume is mounted.
     public static let applePaths = [
