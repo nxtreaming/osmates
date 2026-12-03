@@ -74,6 +74,9 @@
     "Asks a machine to shut down, as OSMates does. A machine still running 30 seconds later is turned off, unless Windows is installing updates." : {
 
     },
+    "Back" : {
+
+    },
     "Cancel" : {
 
     },
@@ -137,7 +140,13 @@
     "Force Stop Machine" : {
 
     },
+    "Forward" : {
+
+    },
     "FreeBSD" : {
+
+    },
+    "Hide Sidebar" : {
 
     },
     "Include Memory" : {
@@ -237,6 +246,15 @@
 
     },
     "Saves a running machine’s memory and turns it off. Start Machine continues it where it was." : {
+
+    },
+    "Settings" : {
+
+    },
+    "Settings…" : {
+
+    },
+    "Show Sidebar" : {
 
     },
     "Show in Finder" : {

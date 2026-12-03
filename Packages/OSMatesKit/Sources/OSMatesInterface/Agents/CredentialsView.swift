@@ -8,7 +8,7 @@ import SwiftUI
 public struct CredentialsView: View {
     @Environment(AccountModel.self) private var account: AccountModel?
     @Environment(\.openURL) private var openURL
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     @Environment(SettingsNavigation.self) private var settings: SettingsNavigation?
     private let model: CredentialsModel
     private let machines: [(id: VirtualMachineID, name: String)]
@@ -305,7 +305,7 @@ public struct CredentialsView: View {
     private func perform(_ action: RecoveryAction) {
         switch action {
         case .openPage(let link): openURL(link.url)
-        case .accountSettings: SettingsNavigation.show(.account, in: settings, with: openSettings)
+        case .accountSettings: SettingsNavigation.show(.account, in: settings, with: openWindow)
         default: break
         }
     }

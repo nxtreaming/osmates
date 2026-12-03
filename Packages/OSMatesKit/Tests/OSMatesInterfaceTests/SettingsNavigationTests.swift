@@ -3,7 +3,7 @@ import Testing
 
 @testable import OSMatesInterface
 
-// Where each request lands in the Settings window (ADR-0217).
+// Where each request lands in the Settings window, and where Back and Forward go (ADR-0217, ADR-0218).
 @MainActor
 @Suite struct SettingsNavigationTests {
     let suite = "com.osmates.tests.settings-navigation.\(UUID().uuidString)"
@@ -87,5 +87,93 @@ import Testing
         #expect(navigation.pane == .storage)
         navigation.selection = nil
         #expect(navigation.pane == .storage)
+    }
+
+    @Test func aPaneChangeIsAStepAndANewStepClearsForward() throws {
+        let navigation = SettingsNavigation(defaults: try defaults())
+        #expect(!navigation.canGoBack)
+        #expect(!navigation.canGoForward)
+        navigation.selection = .pane(.general)
+        #expect(!navigation.canGoBack, "the pane shown again is no step")
+
+        navigation.selection = .pane(.storage)
+        navigation.selection = .pane(.remote)
+        navigation.goBack()
+        #expect(navigation.pane == .storage)
+        #expect(navigation.selection == .pane(.storage))
+        navigation.goBack()
+        #expect(navigation.pane == .general)
+        #expect(!navigation.canGoBack)
+        navigation.goForward()
+        #expect(navigation.pane == .storage)
+        #expect(navigation.canGoForward)
+
+        navigation.select(.privacy)
+        #expect(!navigation.canGoForward)
+        navigation.goBack()
+        #expect(navigation.pane == .storage)
+    }
+
+    // Arrows through the results of one pane leave one step, the last result.
+    @Test func aResultInAnotherPaneIsAStepAndOneInThePaneShownIsNot() throws {
+        let navigation = SettingsNavigation(defaults: try defaults())
+        navigation.query = "images"
+        navigation.choose(.backUpMachines, focusing: false)
+        navigation.choose(.downloadedImages, focusing: false)
+        navigation.goBack()
+        #expect(navigation.pane == .general)
+        #expect(navigation.query.isEmpty, "a pane comes back without the search")
+        #expect(navigation.target == nil)
+        #expect(!navigation.canGoBack)
+
+        navigation.goForward()
+        #expect(navigation.pane == .storage)
+        #expect(navigation.target == .downloadedImages, "the setting comes back into view")
+        #expect(navigation.selection == .pane(.storage))
+    }
+
+    @Test func aResultComesBackSelectedWhileTheSearchShows() throws {
+        let navigation = SettingsNavigation(defaults: try defaults())
+        navigation.query = "token"
+        navigation.choose(.remoteTokens, focusing: true)
+        navigation.choose(.betaVersions, focusing: true)
+        navigation.target = nil
+        navigation.focusTarget = nil
+
+        navigation.goBack()
+        #expect(navigation.query == "token")
+        #expect(navigation.pane == .remote)
+        #expect(navigation.selection == .item(.remoteTokens))
+        #expect(navigation.target == .remoteTokens)
+        #expect(navigation.focusTarget == nil, "Back leaves the focus in the sidebar")
+    }
+
+    // What `show(_:with:)` asks for before it opens the window, from a link or another window.
+    @Test func aRequestIsAStep() throws {
+        let navigation = SettingsNavigation(defaults: try defaults("storage"))
+        navigation.select(.agentApps)
+        navigation.selectAccount(signingIn: true)
+        navigation.goBack()
+        #expect(navigation.pane == .agents)
+        #expect(navigation.target == .agentApps)
+        navigation.goBack()
+        #expect(navigation.pane == .storage)
+        #expect(navigation.target == nil)
+    }
+
+    @Test func theHistoryStartsWhenTheWindowOpens() throws {
+        let navigation = SettingsNavigation(defaults: try defaults())
+        navigation.select(.storage)
+        navigation.select(.remote)
+        navigation.goBack()
+        navigation.clearHistory()
+        #expect(!navigation.canGoBack)
+        #expect(!navigation.canGoForward)
+        #expect(navigation.pane == .storage)
+
+        navigation.select(.privacy)
+        navigation.goBack()
+        #expect(navigation.pane == .storage)
+        #expect(!navigation.canGoBack)
     }
 }

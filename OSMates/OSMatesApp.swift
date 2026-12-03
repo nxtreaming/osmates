@@ -436,7 +436,7 @@ struct OSMatesApp: App {
         .commands {
             AboutCommands()
             UpdateCommands(updater: Self.updater)
-            SidebarCommands()
+            SettingsCommands()
             LibraryCommands()
             HelpCommands(requests: requests)
             InspectorCommands()
@@ -545,7 +545,9 @@ struct OSMatesApp: App {
         .windowResizability(.contentMinSize)
         .handlesExternalEvents(matching: [])
 
-        Settings {
+        // Not a Settings scene, whose window keeps a row of its own under the title for the toolbar, with no room for
+        // Back and Forward beside the title (ADR-0218). Settings… and SettingsNavigation open it.
+        Window("Settings", id: SettingsNavigation.windowID) {
             SettingsView()
                 .environment(library)
                 .environment(navigation)
@@ -561,6 +563,12 @@ struct OSMatesApp: App {
                 .environment(account)
                 .environment(managedPolicy)
         }
+        .windowResizability(.contentSize)
         .defaultSize(SettingsWindowSize.ideal)
+        .defaultPosition(.center)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
     }
 }

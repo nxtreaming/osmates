@@ -332,11 +332,19 @@ Core Animation filters and looks nearly black in a dark bitmap. `LibraryShots` g
 rendered with `CARenderer`.
 
 Settings draws twice. `AppSettingsScreenshots` and `AgentsRemoteScreenshots` draw each pane's states and sheets alone,
-the pane at its 560 points in the window and as tall as its form. `SettingsWindowScreenshots` draws the whole window
-through `LibraryShots` at 780 by 600 and at its shortest, 440: each pane, the search's results, no results, a chosen
-result brought into view and the large sidebar size. `SettingsIndexTests` draws every pane in the same fixtures'
-states to check the search's index against what the panes show
-([ADR-0217](../adr/0217-settings-sidebar-and-search.md)).
+the pane at its 560 points in the window and as tall as its form. `SettingsWindowScreenshots` draws the window's
+content through `LibraryShots` at 780 by 600 and at its shortest, 440: each pane, the search's results, no results, a
+chosen result brought into view and the large sidebar size; it also checks that Back brings a setting into view again.
+`SettingsIndexTests` draws every pane in the same fixtures' states to check the search's index against what the panes
+show ([ADR-0217](../adr/0217-settings-sidebar-and-search.md)).
+
+The Settings window's chrome is checked on the running app, since the harness draws none of it: the one toolbar row
+with Back, Forward and the title, the search field under the traffic lights, the window buttons, and Settings… and
+View's Back, Forward and Show Sidebar in the menus ([ADR-0218](../adr/0218-settings-window-toolbar-and-history.md)).
+Open the window with `open osmates://account`, find its id among the windows `CGWindowListCopyWindowInfo` lists for the
+app's process, capture it with `screencapture -o -l <id>`, and read frames, roles and menu items from the accessibility
+tree. A Debug app launched with `-TestAppearance dark` draws its windows in Dark without changing the Mac's appearance,
+which `-AppleInterfaceStyle Dark` no longer does on macOS 27.
 
 Use `OSMATES_PSEUDOLANGUAGE=double` to draw every string at twice its length. Use `accented` for an accented copy of
 the interface catalog made by `scripts/test/accented-strings.py`. Foundation's accented mode changes the letters in

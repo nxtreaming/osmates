@@ -1,7 +1,7 @@
 import XCTest
 
-// The Settings window's sidebar in order, the pane it kept, its search, General's background service and the Agents
-// pane with the apps agents connect through (ADR-0141, ADR-0155, ADR-0217).
+// The Settings window's sidebar in order, the pane it kept, its search, Back and Forward, General's background service
+// and the Agents pane with the apps agents connect through (ADR-0141, ADR-0155, ADR-0217, ADR-0218).
 final class SettingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var home: URL?
@@ -92,19 +92,48 @@ final class SettingsUITests: UITestCase {
         XCTAssertTrue(element("settings.noResults").waitForExistence(timeout: 5))
     }
 
-    // ⌘F shows a hidden sidebar and puts the focus in its field.
+    // ⌘F puts the focus in the field. The sidebar always shows: ⌃⌘S is the library's, and does nothing here.
     @MainActor
     func testFindFocusesTheSearchField() throws {
         app = UITestSupport.launch()
         let window = SettingsUITestSupport.open("General", in: app)
         app.typeKey("s", modifierFlags: [.command, .control])
-        XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 5) { !SettingsUITestSupport.row("Privacy", in: self.app).isHittable })
+        XCTAssertTrue(SettingsUITestSupport.row("Privacy", in: app).isHittable)
 
         app.typeKey("f", modifierFlags: .command)
         app.typeText("ssh")
         XCTAssertTrue(element("settings.result.sshByName").waitForExistence(timeout: 5))
         XCTAssertEqual(window.searchFields.firstMatch.value as? String, "ssh")
+    }
+
+    // Two panes after General, then the toolbar's Back, ⌘[ and View > Forward walk the history.
+    @MainActor
+    func testBackAndForwardWalkThePanesShown() throws {
+        app = UITestSupport.application()
+        app.launchArguments += ["-SettingsPane", "general"]
+        app.launch()
+        XCTAssertTrue(app.buttons["toolbar.newMachine"].waitForExistence(timeout: 30))
+        let window = SettingsUITestSupport.open("General", in: app)
+        let back = element("settings.back")
+        let forward = element("settings.forward")
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        SettingsUITestSupport.row("Storage", in: app).click()
+        SettingsUITestSupport.row("Remote", in: app).click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { window.title == "Remote" }, window.title)
+        XCTAssertFalse(forward.isEnabled)
+
+        back.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { window.title == "Storage" }, window.title)
+        app.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { window.title == "General" }, window.title)
+        XCTAssertFalse(back.isEnabled)
+
+        let view = app.menuBars.menuBarItems["View"]
+        view.click()
+        XCTAssertFalse(view.menuItems["Show Sidebar"].isEnabled)
+        view.menuItems["Forward"].click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { window.title == "Storage" }, window.title)
+        XCTAssertTrue(forward.isEnabled)
     }
 
     // Status, version and the Details osmatesd gave; Unregister… asks, and Cancel leaves it running.

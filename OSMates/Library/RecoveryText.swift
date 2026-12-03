@@ -25,11 +25,11 @@ enum RecoveryText {
 enum LibraryActions {
     static func perform(
         _ action: RecoveryAction, for failure: LibraryModel.Failure? = nil, in model: LibraryModel,
-        openURL: OpenURLAction, settings: SettingsNavigation, openSettings: OpenSettingsAction
+        openURL: OpenURLAction, settings: SettingsNavigation, openWindow: OpenWindowAction
     ) {
         switch action {
         case .accountSettings:
-            settings.show(.account, with: openSettings)
+            settings.show(.account, with: openWindow)
         case .delete(let name):
             guard let item = model.items.first(where: { $0.name == name }) else { return }
             Task { await Confirmation.delete(item, in: model) }

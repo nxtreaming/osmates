@@ -227,3 +227,4 @@ and 0137 to 0140 were never used.
 | 0215 | [A Linux account takes a password at its creation, which a desktop needs, and the guest gets only its SHA-512-crypt hash](0215-linux-account-passwords.md) | accepted |
 | 0216 | [Releases of both channels come from one public appcast at downloads.osmates.com, and the private beta is gated on the website alone](0216-one-public-appcast-for-both-channels.md) | accepted |
 | 0217 | [Settings is a sidebar of eight panes with a search that finds single settings, and a test keeps its index in step with the panes](0217-settings-sidebar-and-search.md) | accepted |
+| 0218 | [Settings opens in a window of its own with one toolbar, Back and Forward over a history of the panes shown, and a sidebar that always shows](0218-settings-window-toolbar-and-history.md) | accepted |
