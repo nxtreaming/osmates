@@ -32,6 +32,8 @@ date: 2026-12-03
   `NavigationControlGroupStyle` is documented as the style for back and forward buttons, and
   `ToolbarItem(placement: .navigation)` puts its item at the pane's leading edge ahead of the inline title.
 - The Human Interface Guidelines, Toolbars, macOS: make every toolbar item available as a command in the menu bar.
+  Settings, macOS: dim a settings window's minimize and maximize buttons, since ⌘, opens it quickly and it fits its
+  pane.
 - `SidebarCommands()`, which the library scene added, puts View > Hide Sidebar ⌃⌘S in every window. The Settings
   window answers it and hides its sidebar, also with `.toolbar(removing: .sidebarToggle)` and with the column
   visibility bound to a constant `.all`, which still reads `.all` while the sidebar is hidden.
@@ -41,24 +43,27 @@ date: 2026-12-03
 1. **The scene.** Settings is `Window("Settings", id: SettingsNavigation.windowID)`, `"settings"`, with
    `.windowResizability(.contentSize)`, `.defaultSize(SettingsWindowSize.ideal)`, `.defaultPosition(.center)`,
    `.defaultLaunchBehavior(.suppressed)`, `.restorationBehavior(.disabled)`, `.handlesExternalEvents(matching: [])` and
-   `.commandsRemoved()`, so it opens only when asked, comes back at no launch, takes no link itself and stays out of
-   the Window menu. The default toolbar style is the unified one; no `.windowToolbarStyle`.
+   `.commandsRemoved()`, so it opens only when asked, comes back at no launch, opens for no link and stays out of the
+   Window menu. The default toolbar style is the unified one; no `.windowToolbarStyle`.
 2. **What the `Settings` scene gave.** `SettingsCommands` in the app puts Settings… ⌘, in the App menu with
    `CommandGroup(replacing: .appSettings)` and `openWindow(id:)`. `SettingsNavigation.show(_:with:)` and
-   `showAccount(signingIn:with:)` take the environment's `openWindow` where they took `openSettings`, and the link
-   `osmates://account` still reaches Settings through the library.
+   `showAccount(signingIn:with:)` take the environment's `openWindow` where they took `openSettings`.
 3. **The window.** 780 points wide, a 220-point sidebar beside the 560-point form, opening at 780 by 600 and taller
-   from 440 (`SettingsWindowSize`). Minimize and full screen are off. Zoom stays on, as AppKit keeps it on a window
-   that resizes, as in System Settings.
+   from 440 (`SettingsWindowSize`). Minimize and full screen are off. Zoom stays on: SwiftUI dims it only with
+   `.windowResizeBehavior(.disabled)`, which also fixes the height, and System Settings keeps it on too.
 4. **The toolbar.** One unified row. `ToolbarItem(placement: .navigation)` on the pane holds a `ControlGroup` of Back
    (`chevron.backward`) and Forward (`chevron.forward`) in `.controlGroupStyle(.navigation)`, each disabled when it has
    nowhere to go, and the pane's `navigationTitle` leads after it. The sidebar has
    `.toolbar(removing: .sidebarToggle)` before `.navigationSplitViewColumnWidth`, which stays outermost. The search
    field, `.searchable(placement: .sidebar)`, sits under the traffic lights, and the pane starts right under the
    toolbar.
-5. **The sidebar always shows.** No toggle, and no command reaches it: the library scene drops `SidebarCommands()`,
-   and `LibraryCommands` has its own Show Sidebar and Hide Sidebar ⌃⌘S, which toggles the library's column visibility
-   through `LibraryFocus` and is disabled while another window is in front. ⌘F only focuses the search field.
+5. **The sidebar always shows.** No toggle, and no command reaches it. The library scene drops `SidebarCommands()`,
+   whose Hide Sidebar reaches the split view of whichever window is in front. View > Show Sidebar and Hide Sidebar ⌃⌘S
+   in `LibraryCommands` toggle the column visibility the window in front publishes as
+   `FocusedValues.sidebarVisibility`: the library and Acknowledgments publish theirs, Settings none, so the item is
+   disabled while Settings is in front. Machine Settings' sidebar is a `TabView` in `.sidebarAdaptable`, whose
+   visibility SwiftUI does not expose, so it keeps its toolbar button without a menu item. ⌘F only focuses the search
+   field.
 6. **The history.** `SettingsNavigation` keeps the place shown and the places before and after it, each a
    `SettingsSidebarRow`, a pane or a setting.
    - A step is a change of pane: a pane chosen in the sidebar, a result in another pane, or a request from another
@@ -79,9 +84,16 @@ date: 2026-12-03
    sections shows those sections collapsed, so the first query showed only its panes' names and no result; seen on
    the running window and in a spike, also with `Section(isExpanded:)` bound to true.
 9. **Checks.** The harness draws the window's content as before. The toolbar, the search field's place, the window
-   buttons and the menus are checked on the running app: `open osmates://account`, `screencapture -o -l` of the window
-   the app's process owns, and the accessibility tree. A Debug app takes `-TestAppearance dark` for those checks in
-   Dark, since `-AppleInterfaceStyle Dark` no longer changes an app's appearance on macOS 27.
+   buttons and the menus are checked on the running app: `open -a <app> osmates://account`, naming the build, since
+   `open` alone hands the link to the copy Launch Services picks, `screencapture -o -l` of the window the app's process
+   owns, and the accessibility tree. A Debug app takes `-TestAppearance dark` for those checks in Dark, since
+   `-AppleInterfaceStyle Dark` no longer changes an app's appearance on macOS 27.
+10. **Links.** An open Settings window prefers `osmates://account` and `osmates://account/sign-in` with
+    `.handlesExternalEvents(preferring:allowing:)` on its content, as an open Machine Settings window prefers its own
+    ([ADR-0079](0079-snapshots-and-machine-settings.md) point 5), so SwiftUI hands them to it and it comes forward at
+    Account. The app's `SettingsView` and the library share `SettingsNavigation.open(_:account:with:)`, which also
+    starts a sign-in. With Settings closed, the library window takes the link, opens Settings and ends in front of it:
+    it allows every `osmates` link, which `handlesExternalEvents(matching:)` on the Settings scene does not change.
 
 ## Consequences
 
@@ -99,13 +111,13 @@ date: 2026-12-03
 
 - A person goes back to the pane, or the setting, seen before with Back or ⌘[, after a link or a request from another
   window too.
-- View > Show Sidebar is the library's alone. Machine Settings loses it from the View menu and keeps its sidebar
-  button in the toolbar.
+- View > Show Sidebar ⌃⌘S reaches the library and Acknowledgments. Machine Settings loses it from the View menu and
+  keeps its sidebar button in the toolbar.
 - Settings grows taller; its width stays.
 - The split view's saved sizes move to the new window's name, so what the old window saved is not read.
 - UI tests open Settings with ⌘, and find its window by its sidebar, as before.
-- A link to Settings, `osmates://account`, still comes through the library window, which ends in front of Settings,
-  as it did with the `Settings` scene.
+- With Settings open, `osmates://account` brings it forward at Account, a step Back returns from. With Settings
+  closed, the library window ends in front of the Settings window it opens, as with the `Settings` scene.
 
 ## Alternatives
 

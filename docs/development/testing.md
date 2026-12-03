@@ -338,13 +338,14 @@ chosen result brought into view and the large sidebar size; it also checks that 
 `SettingsIndexTests` draws every pane in the same fixtures' states to check the search's index against what the panes
 show ([ADR-0217](../adr/0217-settings-sidebar-and-search.md)).
 
-The Settings window's chrome is checked on the running app, since the harness draws none of it: the one toolbar row
-with Back, Forward and the title, the search field under the traffic lights, the window buttons, and Settings… and
-View's Back, Forward and Show Sidebar in the menus ([ADR-0218](../adr/0218-settings-window-toolbar-and-history.md)).
-Open the window with `open osmates://account`, find its id among the windows `CGWindowListCopyWindowInfo` lists for the
-app's process, capture it with `screencapture -o -l <id>`, and read frames, roles and menu items from the accessibility
-tree. A Debug app launched with `-TestAppearance dark` draws its windows in Dark without changing the Mac's appearance,
-which `-AppleInterfaceStyle Dark` no longer does on macOS 27.
+The Settings window's chrome is checked on the running app, since the harness draws none of it: the one toolbar row with
+Back, Forward and the title, the search field under the traffic lights, the window buttons, and Settings… and View's
+Back, Forward and Show Sidebar in the menus ([ADR-0218](../adr/0218-settings-window-toolbar-and-history.md)). Open the
+window with `open -a <app> osmates://account`, naming the build, since `open` alone hands the link to the copy Launch
+Services picks. Find its id among the windows `CGWindowListCopyWindowInfo` lists for the app's process, capture it with
+`screencapture -o -l <id>`, and read frames, roles and menu items from the accessibility tree. A Debug app launched with
+`-TestAppearance dark` draws its windows in Dark without changing the Mac's appearance, which
+`-AppleInterfaceStyle Dark` no longer does on macOS 27.
 
 Use `OSMATES_PSEUDOLANGUAGE=double` to draw every string at twice its length. Use `accented` for an accented copy of
 the interface catalog made by `scripts/test/accented-strings.py`. Foundation's accented mode changes the letters in

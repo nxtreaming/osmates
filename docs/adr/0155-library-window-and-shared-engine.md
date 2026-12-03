@@ -479,5 +479,5 @@ Note of 2026-11-08 (accessibility and keyboard):
   panes with a search atop it, 780 points wide; Storage takes Backups and Downloaded Images from General, and
   `SettingsNavigation` opens a pane or a setting from any window.
 - Amended by [ADR-0218](0218-settings-window-toolbar-and-history.md) on 2026-12-03: point 12's View menu starts with
-  Back ⌘[ and Forward ⌘], for the Settings window, and its Show Sidebar ⌃⌘S is the library's own command, which no
-  other window answers.
+  Back ⌘[ and Forward ⌘], for the Settings window. Its Show Sidebar ⌃⌘S takes the place of `SidebarCommands()` and
+  toggles the sidebar of the library or Acknowledgments, whichever is in front, never Settings'.
