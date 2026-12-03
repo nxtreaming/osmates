@@ -286,10 +286,7 @@ struct LibraryView: View {
             return
         }
         if let link = AccountLink(url) {
-            settings.showAccount(signingIn: link == .signIn, with: openWindow)
-            if link == .signIn, let account {
-                Task { await account.signIn() }
-            }
+            settings.open(link, account: account, with: openWindow)
             return
         }
         guard let link = AppLink(url) else {
