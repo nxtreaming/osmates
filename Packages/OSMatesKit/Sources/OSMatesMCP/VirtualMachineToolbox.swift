@@ -66,6 +66,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
     let access: (any AgentAccessService)?
     let recognizer: any TextRecognizer
     let profile: AgentProfile
+    // The link a question gives a client that takes URL elicitation, by what the app's signature claims.
+    let questionLinks: ApprovalLinkForm
     // Opens a host file to hand to osmatesd, which reads it through the descriptor alone (ADR-0047), or another app's
     // machine as its folder's entries and descriptors (ADR-0117).
     let openFile: @Sendable (String) throws -> HandedFile
@@ -77,7 +79,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
 
     public init(
         service: any VirtualMachineService, jobs: any JobService, access: (any AgentAccessService)? = nil,
-        recognizer: any TextRecognizer, profile: AgentProfile = .full,
+        recognizer: any TextRecognizer, profile: AgentProfile = .full, questionLinks: ApprovalLinkForm = .appScheme,
         openFile: @escaping @Sendable (String) throws -> HandedFile,
         openSource: @escaping @Sendable (String) throws -> HandedSource,
         otherBuild: @escaping @Sendable (ServiceIdentity) async -> MCPToolOutcome = {
@@ -90,6 +92,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
         self.access = access
         self.recognizer = recognizer
         self.profile = profile
+        self.questionLinks = questionLinks
         self.openFile = openFile
         self.openSource = openSource
     }

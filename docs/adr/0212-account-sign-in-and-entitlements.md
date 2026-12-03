@@ -410,3 +410,7 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
 - Amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: the beta link of [ADR-0154](0154-beta-updates-and-release-announcements.md) is
   gone; `WebAuthentication`, `SystemWebAuthentication` and `BrowserCallback.customScheme` serve the account's sign-in
   alone.
+- The amendment of 2026-11-29 is amended on 2026-12-03 with [ADR-0077](0077-agent-permissions-approvals-and-leases.md)
+  point 8: the official app also claims `applinks:osmates.com`, for agents' question links, under the same profile.
+  `make release` checks that each slice claims exactly the three domains, and stops for the official app unless
+  osmates.com's `apple-app-site-association` names it for `/approval/`.

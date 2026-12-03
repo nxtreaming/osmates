@@ -1,6 +1,6 @@
 import Foundation
 
-// A question for the person, by its id in `osmates://approval/<id>`.
+// A question for the person, by its id in `osmates://approval/<id>` and `https://osmates.com/approval/<id>`.
 public struct ApprovalID: Hashable, Sendable, Codable, LosslessStringConvertible {
     public let rawValue: String
 
@@ -16,19 +16,37 @@ public struct ApprovalID: Hashable, Sendable, Codable, LosslessStringConvertible
 
     public static let scheme = "osmates"
     static let host = "approval"
+    // The site whose association file names the app for /approval/ alone (ADR-0077 point 8).
+    public static let webHost = "osmates.com"
 
-    // The link carries the id and nothing else, so it cannot answer the question (ADR-0077 point 7).
+    // Either link carries the id and nothing else, so it cannot answer the question (ADR-0077 point 7).
     public var url: URL {
         URL(string: "\(Self.scheme)://\(Self.host)/\(rawValue)") ?? URL(filePath: "/")
     }
 
-    // Only osmates://approval/apr- and 12 hexadecimal digits, without a query, a fragment or anything else.
+    public var webURL: URL {
+        URL(string: "https://\(Self.webHost)/\(Self.host)/\(rawValue)") ?? url
+    }
+
+    public func link(_ form: ApprovalLinkForm) -> URL {
+        switch form {
+        case .appScheme: url
+        case .web: webURL
+        }
+    }
+
+    // Only osmates://approval/ or https://osmates.com/approval/, then apr- and 12 hexadecimal digits, without a query, a
+    // fragment or anything else.
     public init?(url: URL) {
-        guard url.scheme == Self.scheme, url.host() == Self.host, url.user() == nil, url.port == nil,
-            url.query() == nil, url.fragment() == nil
-        else { return nil }
+        guard url.user() == nil, url.port == nil, url.query() == nil, url.fragment() == nil else { return nil }
+        let prefix: String
+        switch (url.scheme, url.host()) {
+        case (Self.scheme, Self.host): prefix = "/"
+        case ("https", Self.webHost): prefix = "/\(Self.host)/"
+        default: return nil
+        }
         let path = url.path(percentEncoded: true)
-        guard path.hasPrefix("/"), let id = ApprovalID(String(path.dropFirst())) else { return nil }
+        guard path.hasPrefix(prefix), let id = ApprovalID(String(path.dropFirst(prefix.count))) else { return nil }
         self = id
     }
 
@@ -284,6 +302,20 @@ public struct ApprovalTicket: Codable, Hashable, Sendable {
     }
 
     public var url: URL { id.url }
+}
+
+// The link an agent's client gets for a question. An app whose signature claims osmates.com's links gets the https
+// address, which macOS opens in the app and a client opens as any web page; any other build gets its own scheme, which
+// some clients won't open (ADR-0077 point 8).
+public enum ApprovalLinkForm: Sendable, Hashable {
+    case appScheme
+    case web
+
+    public static let claim = "applinks:\(ApprovalID.webHost)"
+
+    public init(associatedDomains: [String]) {
+        self = associatedDomains.contains(Self.claim) ? .web : .appScheme
+    }
 }
 
 // The person's answer to a session that waits for it.

@@ -7,11 +7,13 @@ import UserNotifications
 import os
 
 // In front means OSMates is active with the Agent Question window on screen. A question that comes while OSMates is
-// active otherwise opens its link, which opens or restores the window; while OSMates is not active it bounces its Dock
-// icon once and posts a notification whose only action is Don't Allow, and a click on it opens the question's link in
-// this copy. Only the window allows, and it shows why a Don't Allow from the notification was not taken (ADR-0077
-// point 7, ADR-0111, ADR-0155 point 11). It goes to its machine's thread, or the agents' (ADR-0110 point 10). A paired
-// Mac's question does the same through that Mac's link (ADR-0151 point 7).
+// active otherwise opens its link, which opens or restores the window. While OSMates is not active, the link opens the
+// window without activating OSMates, so it waits behind the person's app, which keeps the focus; the Dock icon bounces
+// once and a notification whose only action is Don't Allow posts, and a click on it opens the question's link in this
+// copy. Whenever OSMates becomes active while a question waits, its window comes forward, so switching to OSMates
+// shows it with notifications off too. Only the window allows, and it shows why a Don't Allow from the
+// notification was not taken (ADR-0077 point 7, ADR-0111, ADR-0155 point 11). It goes to its machine's thread, or the
+// agents' (ADR-0110 point 10). A paired Mac's question does the same through that Mac's link (ADR-0151 point 7).
 @MainActor
 final class ApprovalNotifier {
     nonisolated static let identifier = "approval"
@@ -59,6 +61,7 @@ final class ApprovalNotifier {
             AppLinkOpener.open(link, in: Bundle.main.bundleURL)
             return
         }
+        AppLinkOpener.open(link, in: Bundle.main.bundleURL, activating: false)
         NSApp.requestUserAttention(.informationalRequest)
         let content = UNMutableNotificationContent()
         content.title = title
@@ -72,6 +75,12 @@ final class ApprovalNotifier {
             NoticeLog.write("post", id: request.identifier, content: request.content, actions: Self.category.actions)
         #endif
         NotificationRequests.post(request, in: posts, logger: logger)
+    }
+
+    // The window brings itself in front when it shows; closed, minimized or wholly covered, its link brings it back.
+    func appBecameActive() {
+        guard let questions, let waiting = questions.current, !questions.isOnScreen else { return }
+        AppLinkOpener.open(waiting.link, in: Bundle.main.bundleURL)
     }
 
     func withdraw(_ id: ApprovalID) {

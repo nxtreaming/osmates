@@ -27,7 +27,10 @@ struct GatedHarness {
     let jobs: JobQueue
     let reported = Reported()
 
-    init(profile: AgentProfile = .full, now: @escaping @Sendable () -> Date = { .now }) async throws {
+    init(
+        profile: AgentProfile = .full, questionLinks: ApprovalLinkForm = .appScheme,
+        now: @escaping @Sendable () -> Date = { .now }
+    ) async throws {
         let store = FakeMachineStore()
         let processes = FakeProcessMonitor()
         let identities = FakeCodeIdentity()
@@ -64,7 +67,7 @@ struct GatedHarness {
         server = MCPServer(
             toolbox: VirtualMachineToolbox(
                 service: gate, jobs: gate, access: gate, recognizer: FakeTextRecognizer(), profile: profile,
-                openFile: { _ in throw CancellationError() },
+                questionLinks: questionLinks, openFile: { _ in throw CancellationError() },
                 openSource: { _ in throw CancellationError() }),
             name: "osmates", version: "1.0", instructions: "Test server.",
             clientName: { name in reported.names.withLock { $0.append(name) } }, send: { await client.send($0) })
@@ -114,6 +117,24 @@ struct GatedHarness {
         #expect(input["method"] == "elicitation/create")
         #expect(input["params"]?["mode"] == "url")
         #expect(input["params"]?["url"] == .string("osmates://approval/\(question.id)"))
+        // A client may refuse a link that is not https, so its words say what works anyway.
+        let message = try #require(input["params"]?["message"]?.stringValue)
+        #expect(
+            message.hasPrefix("OSMates on this Mac asks whether to use dev (observe). Switch to OSMates"), "\(message)")
+        #expect(message.hasSuffix("--vm dev --scope observe --for 24h"), "\(message)")
+    }
+
+    // An app that claims osmates.com's links sends clients there, which macOS opens in it (ADR-0077 point 8).
+    @Test func aClaimedLinkIsTheSitesAddress() async throws {
+        let harness = try await GatedHarness(questionLinks: .web)
+
+        let result = try #require(
+            try await harness.call(1, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true))["result"])
+
+        let question = try await harness.openQuestion()
+        let input = try #require(result["inputRequests"]?["approval"])
+        #expect(input["params"]?["url"] == .string("https://osmates.com/approval/\(question.id)"))
+        #expect(result["requestState"] == .string(question.id.description))
     }
 
     @Test func refusesArgumentsBeforeAskingThePerson() async throws {
@@ -206,7 +227,7 @@ struct GatedHarness {
         #expect(text.contains("asking the person on the Mac"))
         #expect(
             text.hasSuffix(
-                "or allows you ahead by running this themselves on the Mac: osmates agents allow "
+                "Or the person allows you ahead by running this themselves on the Mac: osmates agents allow "
                     + #"'identifier "com.anthropic.claude-code" and anchor apple generic and certificate "#
                     + #"leaf[subject.OU] = Q6L2SF6YDW' --vm dev --scope lifecycle --for 24h"#), "\(text)")
         #expect(result["structuredContent"]?["error"]?["code"] == "approvalPending")
@@ -279,7 +300,7 @@ struct GatedHarness {
         // Claude Code 2.1.319 cancels the link in `claude -p`, so the person's command comes with the refusal.
         #expect(
             text.hasSuffix(
-                "or allows you ahead by running this themselves on the Mac: osmates agents allow "
+                "Or the person allows you ahead by running this themselves on the Mac: osmates agents allow "
                     + #"'identifier "com.anthropic.claude-code" and anchor apple generic and certificate "#
                     + #"leaf[subject.OU] = Q6L2SF6YDW' --vm dev --scope observe --for 24h"#), "\(text)")
         #expect(try await harness.openQuestion().state == .pending)
@@ -424,7 +445,7 @@ struct GatedHarness {
             ServiceError.notPermitted(PermissionDenial(operation: "Setting a password", reason: .personOnly))
                 .description,
         ]
-        #expect(texts[0].contains("Call again with the same arguments"))
+        #expect(texts[0].contains("switch to OSMates") && texts[0].contains("call again with the same arguments"))
         #expect(texts[1].localizedCaseInsensitiveContains("ask the person"))
         #expect(texts[2].contains("Call again"))
         #expect(texts[3].contains("control_acquire"))

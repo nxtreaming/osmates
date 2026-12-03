@@ -181,4 +181,5 @@ read-only USB mass storage and a 64 GiB virtio disk:
 - Points 3 and 6 are amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: `user_credentials.json` has
   the hash of the password the creation needs, and the set-up keeps it. Omarchy's lock plugin, Super+Ctrl+L and the
   Lock row are as shipped; stay-awake, an `idle.lock` of 0 and the sleep switch keep the screen from locking or
-  sleeping by itself. The set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf`, so SSH takes the password.
+  sleeping by itself. The set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf`, which keeps SSH to keys, as Arch's
+  sshd would take the password.

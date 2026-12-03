@@ -212,7 +212,8 @@ struct OSMatesApp: App {
         }
         AppLifetime.current = AppLifetime(
             library: library, approvals: approvals, update: update, registration: registration,
-            commandLine: commandLine, askToFinishUpdate: { notifications.update.askToFinish() })
+            commandLine: commandLine, askToFinishUpdate: { notifications.update.askToFinish() },
+            showWaitingQuestion: { notifications.approvals.appBecameActive() })
     }
 
     private var menuBarExtraShown: Binding<Bool> {

@@ -4,7 +4,7 @@ import Testing
 @testable import OSMatesDomain
 
 // A Linux account's password reaches the guest as its SHA-512-crypt hash, in each installer's own way; the setup media
-// never holds the password, and a server without one is set up as before (ADR-0215).
+// never holds the password, SSH keeps to keys, and a server without one is set up as before (ADR-0215).
 @Suite struct LinuxPasswordTests {
     static let password = "correct horse battery"
     static let hash = LinuxPassword.crypt(password)
@@ -68,7 +68,6 @@ import Testing
                 groups: ["sudo"]
                 uid: 501
                 ssh_authorized_keys: ["ssh-ed25519 AAAA me@mac"]
-            ssh_pwauth: true
             write_files:
 
             """
@@ -83,7 +82,6 @@ import Testing
         let parts = Self.texts(["user-data": seed.userData])
         let osmates = try #require(parts.first { $0.contains("merge_how") })
         #expect(osmates.contains("    hashed_passwd: \"\(Self.hash)\"\n    groups: [\"wheel\"]\n"))
-        #expect(osmates.contains("\nssh_pwauth: true\n"))
         Self.keepsThePasswordOut(seed.files)
     }
 
@@ -92,7 +90,6 @@ import Testing
         let seed = Self.given(.kept, adminGroup: "sudo")
         #expect(seed.userData.contains("    lock_passwd: false\n    groups: [\"sudo\"]\n    uid: 501\n"))
         #expect(!seed.userData.contains("hashed_passwd") && !seed.userData.contains("$6$"))
-        #expect(seed.userData.contains("\nssh_pwauth: true\n"))
     }
 
     // Today's account, word for word: locked, no group of OSMates' choice, and SSH as the image has it.
@@ -102,6 +99,24 @@ import Testing
         #expect(!seed.userData.contains("hashed_passwd") && !seed.userData.contains("groups:"))
         #expect(!seed.userData.contains("ssh_pwauth"))
         #expect(seed.userData == Self.seed.userData)
+    }
+
+    // A disk image's sshd may take a password, so its seed turns cloud-init's ssh_pwauth off; a catalog image keeps its
+    // own setting, and a seed without a password has the key nowhere.
+    @Test func aDiskImagesSeedWithAPasswordTurnsSSHPasswordsOff() throws {
+        var seed = Self.given(.hash(Self.hash))
+        seed.refusesSSHPasswords = true
+        #expect(seed.userData.contains("\nssh_pwauth: false\n"))
+        seed.password = .kept
+        #expect(seed.userData.contains("\nssh_pwauth: false\n"))
+        seed.personsUserData = try GuestUserData(content: Data("#cloud-config\npackages: [htop]\n".utf8))
+        let osmates = try #require(Self.texts(["user-data": seed.userData]).first { $0.contains("merge_how") })
+        #expect(osmates.contains("\nssh_pwauth: false\n"))
+
+        var plain = Self.given(nil)
+        plain.refusesSSHPasswords = true
+        #expect(Self.texts(plain.files).allSatisfy { !$0.contains("ssh_pwauth") })
+        #expect(!Self.given(.hash(Self.hash), adminGroup: "sudo").userData.contains("ssh_pwauth"))
     }
 
     @Test func anImageOfAnUnknownSystemGetsNoGroup() {
@@ -117,12 +132,12 @@ import Testing
         let userData = try #require(answers.files["user-data"])
         #expect(userData.contains("        lock_passwd: false\n        hashed_passwd: \"\(Self.hash)\"\n"))
         #expect(userData.contains("        groups: [\"sudo\"]\n"))
-        #expect(userData.contains("    allow-pw: true\n"), "SSH takes the password")
+        #expect(userData.contains("    allow-pw: false\n"), "SSH keeps to keys")
         #expect(!userData.contains("identity:"))
         Self.keepsThePasswordOut(answers.files)
         let plain = try #require(AutoinstallAnswers(seed: Self.seed).files["user-data"])
         #expect(plain.contains("        lock_passwd: true\n") && !plain.contains("hashed_passwd"))
-        #expect(plain.contains("    allow-pw: false\n"), "without one, SSH takes keys alone")
+        #expect(plain.contains("    allow-pw: false\n"))
     }
 
     // MARK: - Anaconda's kickstart
@@ -143,9 +158,9 @@ import Testing
         #expect(!plain.setUpScript.contains("sshd_settings"))
     }
 
-    @Test func theSSHSettingsTakeThePassword() {
+    @Test func theSSHSettingsKeepSSHToKeys() {
         #expect(LinuxPassword.sshdSettingsPath == "/etc/ssh/sshd_config.d/10-osmates.conf")
-        #expect(LinuxPassword.sshdSettings == "PasswordAuthentication yes\n")
+        #expect(LinuxPassword.sshdSettings == "PasswordAuthentication no\nKbdInteractiveAuthentication no\n")
         #expect(InstallerAnswers.sshdSetUp.contains(#"> "$target$sshd_settings"; } || fail ssh $?"#))
     }
 
@@ -176,7 +191,7 @@ import Testing
         Self.keepsThePasswordOut(answers.files)
     }
 
-    // The lock screen is Omarchy's own, nothing locks or sleeps by itself, and SSH takes the password.
+    // The lock screen is Omarchy's own, nothing locks or sleeps by itself, and SSH keeps to keys.
     @Test func omarchysSetUpLeavesTheLockScreenOn() {
         let script = OmarchyAnswers(
             hostname: "om", user: "me", diskSize: 64 << 30, rootPasswordHash: "$6$root$x", userPasswordHash: Self.hash
@@ -188,6 +203,49 @@ import Testing
             script.contains(OmarchyAnswers.stayAwakePath) && OmarchyAnswers.shellSettingsProgram == ".idle.lock = 0")
         #expect(script.contains("\ntarget=\n" + InstallerAnswers.sshdSetUp))
         #expect(script.contains(OmarchyAnswers.sleepOffPath))
+    }
+
+    // MARK: - SSH
+
+    static var setUpsWithAPassword: [(String, [String: String])] {
+        var withUserData = given(.hash(hash), adminGroup: "wheel")
+        withUserData.personsUserData = try? GuestUserData(content: Data("#cloud-config\npackages: [htop]\n".utf8))
+        var desktop = given(.hash(hash), adminGroup: "sudo")
+        desktop.desktop = .xfce
+        let seed = given(.hash(hash), adminGroup: "wheel")
+        var diskImage = given(.hash(hash))
+        diskImage.refusesSSHPasswords = true
+        return [
+            ("cloud image", given(.hash(hash), adminGroup: "sudo").files),
+            ("disk image", diskImage.files),
+            ("cloud image with the person's user-data", withUserData.files),
+            ("seed written again", given(.kept, adminGroup: "sudo").files),
+            ("Debian desktop", desktop.files),
+            ("Ubuntu Server", AutoinstallAnswers(seed: given(.hash(hash), adminGroup: "sudo")).files),
+            ("Fedora Server", KickstartAnswers(seed: seed).files),
+            ("Fedora Workstation", KickstartAnswers(seed: seed, product: .fedoraWorkstation).files),
+            ("CentOS Stream", KickstartAnswers(seed: seed, product: .centOSStream).files),
+            ("openSUSE", AgamaAnswers(seed: given(.hash(hash))).files),
+            (
+                "Omarchy",
+                OmarchyAnswers(
+                    hostname: "om", user: "me", diskSize: 64 << 30, rootPasswordHash: "$6$root$x",
+                    userPasswordHash: hash
+                ).files
+            ),
+        ]
+    }
+
+    // No set-up turns SSH's password logins on, in any file of its disc (ADR-0215).
+    @Test(arguments: setUpsWithAPassword)
+    func noSetUpLetsSSHTakeThePassword(_ setUp: String, files: [String: String]) {
+        let enabling = [
+            #"ssh_pwauth:\s*true"#, #"allow-pw:\s*true"#, #"PasswordAuthentication\s+yes"#,
+            #"KbdInteractiveAuthentication\s+yes"#,
+        ].joined(separator: "|")
+        for text in Self.texts(files) {
+            #expect(text.range(of: enabling, options: [.regularExpression, .caseInsensitive]) == nil, "\(setUp)")
+        }
     }
 
     // MARK: - Requests

@@ -19,7 +19,8 @@ guard let executable = Bundle.main.executableURL else {
     logger.fault("osmates-remoted cannot locate its own executable")
     exit(EXIT_FAILURE)
 }
-guard let build = AppSignature.ownBuild(launchedFrom: AppSignature.launchPath(executable: executable)).build else {
+let launchPath = AppSignature.launchPath(executable: executable)
+guard let build = AppSignature.ownBuild(launchedFrom: launchPath).build else {
     logger.notice("OSMates was replaced before osmates-remoted started")
     exit(EXIT_SUCCESS)
 }
@@ -36,7 +37,9 @@ do {
 let daemon = XPCVirtualMachineService(connection: .remoteHelper(build: build.signature))
 let activity = NetworkClientActivity()
 let opener = XPCRemoteSessionOpener(build: build.signature, helper: daemon, cloud: daemon)
-let makeServer = MCPEndpoint.sessionServer(version: Bundle.main.releaseVersion, recognizer: VisionTextRecognizer())
+let makeServer = MCPEndpoint.sessionServer(
+    version: Bundle.main.releaseVersion, recognizer: VisionTextRecognizer(),
+    questionLinks: ApprovalLinkForm(associatedDomains: AppSignature.associatedDomains(ofApp: launchPath)))
 let endpoint = MCPEndpoint(
     rules: .local, opener: opener, activity: { activity.clientActed() }, makeServer: makeServer)
 // osmatesd keeps each paired Mac's session's lines as they change, so a helper that goes at once still hands it on.

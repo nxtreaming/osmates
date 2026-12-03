@@ -22,11 +22,13 @@ public actor MCPEndpoint: CloudMCPEndpoint {
         @Sendable (any RemoteSessionLink, @escaping @Sendable (JSONValue, MCPRoute) async -> Void) -> MCPServer
 
     // No file of this Mac is opened for a client over HTTP (ADR-0150 point 5).
-    public static func sessionServer(version: String, recognizer: any TextRecognizer) -> ServerMaker {
+    public static func sessionServer(
+        version: String, recognizer: any TextRecognizer, questionLinks: ApprovalLinkForm = .appScheme
+    ) -> ServerMaker {
         { link, send in
             let toolbox = VirtualMachineToolbox(
                 service: link.service, jobs: link.jobs, access: link.access, recognizer: recognizer,
-                profile: link.session.profile, openFile: { _ in throw noMacFiles },
+                profile: link.session.profile, questionLinks: questionLinks, openFile: { _ in throw noMacFiles },
                 openSource: { _ in throw noMacFiles })
             return MCPServer(
                 toolbox: toolbox, name: "osmates", version: version, instructions: VirtualMachineToolbox.instructions,

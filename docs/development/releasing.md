@@ -128,10 +128,13 @@ names the profile through the worker's `OSMATES_WORKER_PROFILE`, which other bui
 and `Configs/ExportOptions.plist` maps the worker to it.
 
 The official app must embed the installed `OSMates Developer ID` profile and claim exactly
-`webcredentials:account.tablepro.app` and `applinks:account.tablepro.app` in `com.apple.developer.associated-domains`
-in each slice, so its sign-in in the browser comes back at
+`webcredentials:account.tablepro.app`, `applinks:account.tablepro.app` and `applinks:osmates.com` in
+`com.apple.developer.associated-domains` in each slice, so its sign-in in the browser comes back at
 `https://account.tablepro.app/oauth/callback/osmates-macos`
-([ADR-0212](../adr/0212-account-sign-in-and-entitlements.md)). Its archive alone sets `OSMATES_APP_PROFILE` to the
+([ADR-0212](../adr/0212-account-sign-in-and-entitlements.md)) and macOS opens a question's
+`https://osmates.com/approval/<id>` link in it. Before the build, the release stops for the official app unless
+`https://osmates.com/.well-known/apple-app-site-association` names `D7HJ5TFYCU.com.osmates.OSMates` for `/approval/`
+([ADR-0077](../adr/0077-agent-permissions-approvals-and-leases.md) point 8). Its archive alone sets `OSMATES_APP_PROFILE` to the
 profile and `OSMATES_APP_ENTITLEMENTS` to `OSMates/OSMatesOfficial.entitlements`, and its export maps
 `com.osmates.OSMates` to the profile. A beta built without the private package must carry neither. No other bundle
 may carry a profile.

@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-02
+date: 2026-12-03
 ---
 
 # ADR-0215: A Linux account takes a password at its creation, which a desktop needs, and the guest gets only its SHA-512-crypt hash
@@ -41,14 +41,40 @@ and keeps its keys alone.
   a new account and on one that exists, `passwd` on a new one only, and `lock_passwd`, true by default, locks the
   password last. With `lock_passwd: false` and no password given, an account that exists keeps the one it has,
   unlocked. Its schema documents `mkpasswd --method=SHA-512 --rounds=500000`. `chpasswd` expires what it sets unless
-  `expire` is false, and `ssh_pwauth` writes `PasswordAuthentication`.
+  `expire` is false.
 - Subiquity: `identity.password` takes a crypt hash, but `identity` sets no user ID, so ADR-0173 gives the installed
-  system the seed's account in `user-data`; `ssh.allow-pw` decides SSH's passwords.
+  system the seed's account in `user-data`.
 - Kickstart (pykickstart): `user --password=<hash> --iscrypted`, `--groups`, and `--lock` without a password.
 - Agama: `user.password` with `hashedPassword: true`.
 - Omarchy: `enc_password` in `user_credentials.json`, SHA-512-crypt, and `sudo: true`, which adds the account to
   `wheel`.
 - Debian's installer is not used: Debian comes from its cloud image (ADR-0173 point 2).
+
+### What SSH does once the account has a password
+
+OpenSSH's sshd takes a password by default: `PasswordAuthentication` and `KbdInteractiveAuthentication` are both yes,
+and keyboard-interactive asks PAM for the password where `UsePAM` is on. sshd keeps the first value it reads, and
+each system below includes `/etc/ssh/sshd_config.d/*.conf` before its own settings.
+
+- cloud-init leaves `PasswordAuthentication` as the image has it unless `ssh_pwauth` is set ("Default: leave the value
+  unchanged", its schema). `ssh_pwauth: false` writes `PasswordAuthentication no` and nothing else
+  (`cc_set_passwords`): `KbdInteractiveAuthentication` stays as the image has it.
+- Debian 13's cloud image: its build turns `#PasswordAuthentication yes` into `PasswordAuthentication no` in
+  `sshd_config` (debian-cloud-images, `config_space/13/scripts/DEBIAN/11-misc`, for every vendor), and Debian's
+  `sshd_config` has `KbdInteractiveAuthentication no`.
+- Ubuntu's cloud images: livecd-rootfs writes `PasswordAuthentication no` to
+  `/etc/ssh/sshd_config.d/60-cloudimg-settings.conf`, after cloud-init's `50-cloud-init.conf` so that `ssh_pwauth`
+  still wins.
+- Fedora 44's cloud image: cloud-init 25.3's `/etc/cloud/cloud.cfg` has `ssh_pwauth: false`, which writes
+  `PasswordAuthentication no`, and Fedora's `50-redhat.conf` has `KbdInteractiveAuthentication no`.
+- Subiquity: `allow-pw` defaults to true when `ssh.authorized-keys` is empty, as ADR-0173's answers leave it with the
+  keys in `user-data`, and becomes the installed system's `ssh_pwauth`.
+- Anaconda: the kickstart's `user` has no SSH option, and `rootpw --allow-ssh` is root's alone. Fedora's and CentOS
+  Stream's `50-redhat.conf` leaves `PasswordAuthentication` at its default.
+- Agama: the profile's `user` has nothing for sshd. openSUSE Leap 16.0's `/usr/etc/ssh/sshd_config` has `UsePAM yes`
+  and leaves both at their defaults.
+- Omarchy: archinstall has no SSH option. Arch's `99-archlinux.conf` has `KbdInteractiveAuthentication no` and
+  `UsePAM yes`, and leaves `PasswordAuthentication` at its default.
 
 ### Hashing on a Mac
 
@@ -83,10 +109,10 @@ and keeps its keys alone.
    a catalog image, an installer's ISO or a disk image, and false for `agent-linux`, `linux-iso`, `linux-import` and
    FreeBSD. `needsPassword` is true for a Linux desktop: `debian-13-desktop`, `omarchy` and
    `fedora-44-workstation-iso`. A server's password is optional; an empty one is none.
-2. **What the password is for.** The lock screen, polkit's prompts, and a sign-in at the console or over SSH. A desktop
-   signs its account in by itself at every start, and sudo takes no password (`NOPASSWD:ALL`), as before: agents use
-   the desktop from its start, programs in the guest and coding agents run sudo unattended, and OSMates keeps no Linux
-   password to type.
+2. **What the password is for.** The lock screen, polkit's prompts and a sign-in at the console; SSH takes keys alone
+   (point 7). A desktop signs its account in by itself at every start, and sudo takes no password (`NOPASSWD:ALL`), as
+   before: agents use the desktop from its start, programs in the guest and coding agents run sudo unattended, and
+   OSMates keeps no Linux password to type.
 3. **The request.** The password is the request's `password`, as for macOS and Windows: the creator's Password and
    Verify, `osmates vm create --password-stdin` and `vm_create`'s `password`. It is never an argument on a command
    line. OSMates types no Linux password, so any character goes but a control character
@@ -104,19 +130,25 @@ and keeps its keys alone.
    running machine keeps reading the seed it started with. The configuration keeps `account.hasPassword`.
 6. **Each installer's own form.**
    - cloud-init: the first seed's account has `lock_passwd: false`, `hashed_passwd` and `groups` with the image's admin
-     group, and the seed has `ssh_pwauth: true`. A seed written again, at a start or for a clone, has
-     `lock_passwd: false` and no hash. An account without a password has the seed of ADR-0015, word for word.
-   - Ubuntu Server: the installed system's `user-data` has that account, `allow-pw` is true, and there is no
-     `identity`.
+     group. A seed written again, at a start or for a clone, has `lock_passwd: false` and no hash. An account without a
+     password has the seed of ADR-0015, word for word.
+   - Ubuntu Server: the installed system's `user-data` has that account, and there is no `identity`.
    - Anaconda: `user --name=<name> --uid=<id> --shell=/bin/bash --groups=wheel --iscrypted --password=<hash>`, and
      `--lock` without one.
    - Agama: the hash with `hashedPassword: true`, and `!` without one.
    - Omarchy: the person's hash is the account's `enc_password`, which the set-up keeps. Root has a random password
      for the console sign-in, which the set-up locks.
-7. **SSH.** The person's keys and the machine's key work as before (ADR-0056), and SSH takes a password the account
-   has: through `ssh_pwauth: true` and `allow-pw: true` where the installer has a switch, and otherwise through
-   `/etc/ssh/sshd_config.d/10-osmates.conf` with `PasswordAuthentication yes`, which the kickstart's, Agama's and
-   Omarchy's set-up write and relabel for SELinux. An account without a password takes keys alone, as before.
+7. **SSH.** Keys alone, with a password or without: the person's keys and the machine's key (ADR-0056), as the
+   official cloud images and Ubuntu's installer keep it when keys are given. Each path adds only what its default
+   needs to stay there:
+   - a cloud image: nothing; the seed sets no `ssh_pwauth`, and each catalog image keeps its own
+     `PasswordAuthentication no`;
+   - a disk image, whose sshd is unknown: with a password, the seed's `ssh_pwauth: false`. Without one the seed has no
+     `ssh_pwauth`. The person's user-data may set it otherwise, as any key of theirs (ADR-0090);
+   - Ubuntu Server: `allow-pw: false`, as ADR-0173 has it;
+   - Anaconda, Agama and Omarchy: with a password, the set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf` with
+     `PasswordAuthentication no` and `KbdInteractiveAuthentication no`, relabeled where SELinux is on, since their sshd
+     would take it. Without one it writes nothing, as before.
 8. **An administrator to polkit.** With a password the account joins the image's admin group, `sudo` or `wheel`
    (`MachineTemplate.adminGroup`). A disk image, whose system is unknown, and openSUSE get none.
 9. **The screen.** A desktop's screen locks when the person locks it, never when idle, and the machine never sleeps;
@@ -149,8 +181,10 @@ and keeps its keys alone.
   agent then updates itself (ADR-0040), and the guest's DNS goes through it.
 - A revert to a snapshot taken before a server's first start sets the account up again without its password, since
   no seed carries the hash after that start; `passwd` sets one.
-- Each password check in the guest costs about 0.15 s. A machine on a bridged network answers password guesses over
-  SSH at that pace, so its password is the person's to make strong.
+- Each password check in the guest costs about 0.15 s. SSH refuses passwords on every machine from the catalog, and
+  a disk image's seed turns `PasswordAuthentication` off, so a machine on a bridged network takes no guesses over it.
+  The one remainder is a disk image whose sshd takes keyboard-interactive through PAM, as openSUSE's does: cloud-init
+  documents no key for it, so the image keeps taking the password that way.
 - After an automatic sign-in, GNOME's login keyring stays locked until the password unlocks it.
 - Debian 13 Desktop's set-up downloads light-locker with Xfce.
 
@@ -167,5 +201,9 @@ and keeps its keys alone.
 - **No automatic sign-in on a desktop**: agents would meet the login screen at every start, and nothing could pass it.
 - **sudo with the password**: `sudo osmates-agent host` and coding agents would stop at a prompt.
 - **Subiquity's `identity`**: it sets no user ID (ADR-0173).
-- **SSH with keys alone**: the password signs in over SSH as at the console, and keys keep working beside it.
+- **SSH with the password too**, through `ssh_pwauth: true`, `allow-pw: true` and `PasswordAuthentication yes`:
+  a machine on a bridged network would take password guesses, which no official cloud image or Ubuntu's installer
+  allows when keys are given, and the keys already reach every machine.
 - **A password for the template for agents**: jobs make it, and its clones are agents' throwaway machines.
+- **`KbdInteractiveAuthentication no` on a disk image too**, in a drop-in like the installers' set-ups write: a change
+  to the person's image beyond cloud-init's documented `ssh_pwauth`.

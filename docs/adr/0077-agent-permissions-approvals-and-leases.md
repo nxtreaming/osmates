@@ -416,3 +416,46 @@ user cannot already do.
   message sent after `osmatesd` answered the opening has no such limit, as a call may wait on a machine for long: in
   `osmates mcp` it ends on the client's `notifications/cancelled`, which MCP asks a client to send once its own timeout
   for the request passes, or 60 seconds after the input ends ([ADR-0012](0012-mcp-server.md) point 3).
+- Points 7 and 8, the context's paragraph on URL mode and the consequence on the approval link are amended on
+  2026-12-03: a waiting question is in front whenever OSMates is, and a client gets a link it can open.
+  - What was found. A question that came while OSMates was not active opened no window: the Dock bounced once and the
+    notification posted, so a person who turned OSMates' notifications off saw only Permissions' count in the library,
+    also after switching to OSMates. Claude Code 2.1.335 opens only http and https links from a URL elicitation ("This
+    isn't a valid http or https link, so it won't open from here."). With another copy of OSMates running, Launch
+    Services answered osmatesd's open of its own app with that copy, which can't read the questions of another build,
+    so no copy asked. A question's `osmates://` link opened by hand goes to the copy Launch Services picks for the
+    scheme, which on a Mac with several builds need not be the copy osmatesd runs from, and that copy dropped it.
+  - The context's sentences on HTTPS and on OSMates having no web server read: the spec asks servers to use HTTPS
+    outside development, and SEP-1036 allows HTTPS alone; a client opens the link with the Mac's URL handler, after the
+    person's consent. A link carries only a question's id, so it is not pre-authenticated. macOS opens an https link
+    that another app opens through Launch Services in the app whose signature claims its domain under `applinks` and
+    whose domain's `apple-app-site-association` names it, for a Developer ID app too, through its profile; a link
+    typed in a browser, or one the person chose to keep in the browser, opens the page there.
+  - Point 7, after ADR-0155 point 11: when no app follows questions, osmatesd opens the copy it runs from without
+    activating it, as a new instance when only a copy at another path runs. While OSMates is active, a new question's
+    Agent Question window opens and becomes key. While it is not, the question's link opens the window without
+    activating OSMates (`NSWorkspace.OpenConfiguration.activates` false), behind the person's app; the Dock icon
+    bounces once (`informationalRequest`) and the notification posts. Each time OSMates becomes active while a
+    question waits, the window comes in front of OSMates' other windows, through the question's link when it is
+    closed, minimized or wholly covered. Nothing takes the focus from the person's app: no floating panel,
+    `orderFrontRegardless` or activation. The Dock icon gets no badge, which Apple's guidelines keep for unread
+    notifications and the person's notification settings may hide.
+  - Point 7's link: `osmates://approval/<id>` and `https://osmates.com/approval/<id>` bring that question forward and
+    do nothing else: only `apr-` and 12 lowercase hexadecimal digits, with no user, port, query or anything after. A
+    copy of OSMates that meets osmatesd of another build hands a question's link it can't show to the copy osmatesd
+    runs from, which alone reads its questions ([ADR-0093](0093-daemon-updates-restore-running-machines.md) point 3).
+  - Point 8: the link of the input request and of `-32042` is `https://osmates.com/approval/<id>` when the signature
+    of the app that `osmates mcp` or `osmates-remoted` runs from claims `applinks:osmates.com`, and
+    `osmates://approval/<id>` otherwise. osmates.com's `/.well-known/apple-app-site-association` names
+    `D7HJ5TFYCU.com.osmates.OSMates` for `/approval/apr-????????????` alone, so macOS opens the link in OSMates. In a
+    browser, the page at that path says to switch to OSMates on the Mac where the agent runs, and offers Open OSMates,
+    the `osmates://` link. The words a client shows beside the link, the pending text and the not-opened failure say
+    to switch to OSMates, where the question waits in its window, and end with the `osmates agents allow` commands
+    where a grant answers the question. They hold whether or not the client opened the link.
+  - The official app claims `applinks:osmates.com` beside the account host's domains
+    ([ADR-0212](0212-account-sign-in-and-entitlements.md)), under its Developer ID profile, whose Associated Domains
+    capability allows any domain. `make release` checks the three domains, and stops for the official app unless
+    osmates.com serves the association file that names it for `/approval/`. Debug builds, builds from source and a
+    beta without the private package claim nothing and give the `osmates://` link.
+  - The consequence on the approval link reads: a build that does not claim osmates.com gives a link that is not
+    HTTPS, against a SHOULD in MCP, and a client may refuse to open it; its words still say what to do.

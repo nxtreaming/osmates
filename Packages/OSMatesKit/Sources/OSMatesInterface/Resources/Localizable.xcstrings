@@ -3258,9 +3258,6 @@
     "Later" : {
 
     },
-    "Leave it empty to sign in with SSH keys only. OSMates doesn’t keep it." : {
-
-    },
     "Left Out" : {
 
     },
@@ -5236,7 +5233,7 @@
     "SSH Command" : {
 
     },
-    "SSH takes these keys, and the password when the account has one. OSMates gives the machine a key of its own too, for Open in Terminal and the command line." : {
+    "SSH takes keys, never the password: these, and a key OSMates gives the machine for Open in Terminal and the command line." : {
 
     },
     "Save" : {
@@ -6438,6 +6435,9 @@
 
     },
     "The paired Mac doesn’t list it now. Open it again from Remote Macs in the library." : {
+
+    },
+    "The password signs in at the console and answers admin prompts, and OSMates doesn’t keep it." : {
 
     },
     "The passwords differ." : {

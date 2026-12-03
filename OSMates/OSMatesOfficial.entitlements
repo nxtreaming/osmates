@@ -6,6 +6,7 @@
 	<array>
 		<string>webcredentials:account.tablepro.app</string>
 		<string>applinks:account.tablepro.app</string>
+		<string>applinks:osmates.com</string>
 	</array>
 	<key>com.apple.security.hardened-process</key>
 	<true/>
