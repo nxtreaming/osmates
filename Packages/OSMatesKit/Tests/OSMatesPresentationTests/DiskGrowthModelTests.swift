@@ -144,10 +144,4 @@ extension MachineSettingsModelTests {
             .partitionGrown(volume: "/", size: 70 * Self.gibibyte, free: 60 * Self.gibibyte), for: machine.id)
         try await eventually(timeout: .seconds(3)) { model.storage.guestStep == .none }
     }
-
-    @Test func remembersTheStoragePane() async throws {
-        let machine = try await machine()
-        try await model(machine).pane = .storage
-        #expect(try await model(machine).pane == .storage)
-    }
 }

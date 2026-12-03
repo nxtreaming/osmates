@@ -8,38 +8,6 @@ enum MachineSettingsWords {
         String(localized: "\(machine) Settings", bundle: .module, comment: "A machine's Settings window, by its name")
     }
 
-    static func pane(_ pane: MachineSettingsPane) -> String {
-        switch pane {
-        case .hardware: String(localized: "Hardware", bundle: .module)
-        case .storage: String(localized: "Storage", bundle: .module)
-        case .display: String(localized: "Display", bundle: .module)
-        case .sound: String(localized: "Sound", bundle: .module)
-        case .power: String(localized: "Power", bundle: .module)
-        case .network: String(localized: "Network", bundle: .module)
-        case .sharing: String(localized: "Sharing", bundle: .module)
-        case .devices: String(localized: "Devices", bundle: .module)
-        case .usb: String(localized: "USB", bundle: .module)
-        case .snapshots: String(localized: "Snapshots", bundle: .module)
-        case .agents: String(localized: "Agents", bundle: .module)
-        }
-    }
-
-    static func symbol(_ pane: MachineSettingsPane) -> String {
-        switch pane {
-        case .hardware: "cpu"
-        case .storage: "internaldrive"
-        case .display: "display"
-        case .sound: "speaker.wave.2"
-        case .power: "powersleep"
-        case .network: "network"
-        case .sharing: "folder"
-        case .devices: "key.horizontal"
-        case .usb: "cable.connector"
-        case .snapshots: "clock.arrow.circlepath"
-        case .agents: "person.badge.key"
-        }
-    }
-
     static func limits(_ limits: ResourceLimits) -> String {
         String(
             localized:

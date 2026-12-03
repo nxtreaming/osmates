@@ -23,10 +23,11 @@ struct SharingPane: View {
                             Text(verbatim: sharing.title).tag(sharing)
                         }
                     } label: {
-                        Text("Clipboard", bundle: .module)
+                        Text(MachineSettingsItem.clipboard.title)
                     }
                     .disabled(model.isAgentSandbox || clipboardManaged)
                     .accessibilityIdentifier("settings.clipboard")
+                    .settingsItem(.clipboard)
                     SettingProblem(model.error(of: .clipboard))
                 } else {
                     Text("Windows, Linux and macOS machines share the clipboard with this Mac.", bundle: .module)
@@ -44,6 +45,7 @@ struct SharingPane: View {
                         ForEach(model.shares) { row in
                             ShareRowView(row: row, model: model)
                                 .tag(row.id)
+                                .settingsRecords()
                         }
                     }
                     .contextMenu(forSelectionType: MachineSettingsModel.ShareRow.ID.self) { ids in
@@ -83,7 +85,7 @@ struct SharingPane: View {
                     Text("Shared folders are for machines in the library.", bundle: .module)
                 }
             } header: {
-                Text("Shared Folders", bundle: .module)
+                Text(MachineSettingsItem.sharedFolders.title)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     if sharesManaged {
@@ -102,6 +104,7 @@ struct SharingPane: View {
                 }
                 .foregroundStyle(.primary)
             }
+            .settingsItem(.sharedFolders)
         }
         .formStyle(.grouped)
         .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.folder]) { result in

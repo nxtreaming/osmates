@@ -20,13 +20,14 @@ struct SecurityKeySection: View {
                         }
                     })
             ) {
-                Text("Security Key", bundle: .module)
+                Text(MachineSettingsItem.securityKey.title)
                 Text(
                     "A FIDO2 security key for passkeys in Windows and Linux. Each time a site uses it, OSMates asks you on this Mac, with Touch ID or your password.",
                     bundle: .module)
             }
             .disabled(!model.isHardwareEditable || model.applying.contains(.securityKey))
             .accessibilityIdentifier("settings.securityKey")
+            .settingsItem(.securityKey)
             SettingProblem(model.error(of: .securityKey))
         } footer: {
             Text(

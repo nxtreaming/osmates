@@ -14,19 +14,19 @@ extension MachineSettingsModelTests {
         onTheEngine.secureBoot = nil
         onTheEngine.sound = SoundSettings(muted: false, microphone: false)
         try await store.update(onTheEngine)
-        let engine = try await model(onTheEngine, pane: .hardware)
+        let engine = try await model(onTheEngine)
         #expect(engine.engine == .hypervisor)
         #expect(engine.engineFacts?.has == [.battery, .fiveMouseButtons, .sound])
         #expect(engine.engineFacts?.lacks == [.rosetta, .secureBoot])
         #expect(!engine.hasRosetta && !engine.hasSecureBoot && engine.hasSound)
         #expect(!engine.hasAcceleratedGraphics, "no display")
 
-        let framework = try await model(try await machine("framework"), pane: .hardware)
+        let framework = try await model(try await machine("framework"))
         #expect(framework.engine == .virtualization)
         #expect(framework.engineFacts?.has == [])
         #expect(framework.engineFacts?.lacks == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
 
-        let windows = try await model(try await windows("windows"), pane: .hardware)
+        let windows = try await model(try await windows("windows"))
         #expect(windows.engine == .hypervisor && windows.engineFacts == nil, "Windows has one engine")
     }
 }

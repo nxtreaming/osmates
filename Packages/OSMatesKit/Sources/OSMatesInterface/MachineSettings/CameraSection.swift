@@ -15,13 +15,14 @@ struct CameraSection: View {
                     get: { camera?.settings.on ?? false },
                     set: { on in Task { await model.setCamera(on) } })
             ) {
-                Text("Camera", bundle: .module)
+                Text(MachineSettingsItem.camera.title)
                 Text(
                     "A USB camera in Windows and Linux that shows what the Mac’s camera sees. macOS asks once whether OSMates may use the camera.",
                     bundle: .module)
             }
             .disabled(model.configuration == nil || model.applying.contains(.camera))
             .accessibilityIdentifier("settings.camera")
+            .settingsItem(.camera)
             SettingProblem(model.error(of: .camera))
             Picker(
                 selection: Binding(
@@ -33,10 +34,11 @@ struct CameraSection: View {
                     Text(verbatim: choice.name).tag(String?.some(choice.id))
                 }
             } label: {
-                Text("Mac Camera", bundle: .module)
+                Text(MachineSettingsItem.macCamera.title)
             }
             .disabled(model.configuration == nil || model.applying.contains(.cameraDevice))
             .accessibilityIdentifier("settings.cameraDevice")
+            .settingsItem(.macCamera)
             SettingProblem(model.error(of: .cameraDevice))
             if let camera, camera.settings.on {
                 LabeledContent {
@@ -45,6 +47,7 @@ struct CameraSection: View {
                     Text("Status", bundle: .module)
                 }
                 .accessibilityIdentifier("settings.cameraStatus")
+                .settingsItem(member: .camera)
             }
         } footer: {
             Text(

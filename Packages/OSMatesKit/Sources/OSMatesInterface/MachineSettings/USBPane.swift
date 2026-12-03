@@ -22,6 +22,7 @@ struct USBPane: View {
                         }
                         .accessibilityIdentifier("settings.usb.availability")
                     }
+                    .settingsItem(member: .usbDevices)
                 }
                 Section {
                     if model.devices.isEmpty {
@@ -43,7 +44,7 @@ struct USBPane: View {
                         }
                     }
                 } header: {
-                    Text("Devices Given to OSMates", bundle: .module)
+                    Text(MachineSettingsItem.usbDevices.title)
                 } footer: {
                     Text(
                         "A device goes to OSMates once you choose it in the Virtual Machine Accessories menu. An attached device is remembered and attached again whenever it comes back.",
@@ -51,6 +52,7 @@ struct USBPane: View {
                     )
                     .foregroundStyle(.secondary)
                 }
+                .settingsItem(.usbDevices)
                 if !model.away.isEmpty {
                     Section {
                         ForEach(model.away, id: \.key) { remembered in
@@ -59,11 +61,13 @@ struct USBPane: View {
                     } header: {
                         Text("Remembered", bundle: .module)
                     }
+                    .settingsItem(member: .usbDevices)
                 }
                 if let failure = model.failure {
                     Section {
                         SettingProblem(failure)
                     }
+                    .settingsItem(member: .usbDevices)
                 }
             } else if let problem = model.readProblem {
                 ContentUnavailableView {
@@ -81,10 +85,12 @@ struct USBPane: View {
                         Text("Try Again", bundle: .module)
                     }
                 }
+                .settingsItem(.usbDevices)
             } else {
                 ProgressView {
                     Text("Loading USB Devices", bundle: .module)
                 }
+                .settingsItem(.usbDevices)
             }
         }
         .formStyle(.grouped)

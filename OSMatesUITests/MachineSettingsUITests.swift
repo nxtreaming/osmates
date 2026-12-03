@@ -186,12 +186,14 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertTrue(reopened.radioButtons["Shared with the Mac"].waitForExistence(timeout: 5))
     }
 
-    // Linux sound on Virtualization.framework is not supported yet (ADR-0144).
+    // Linux sound on Virtualization.framework is not supported yet (ADR-0144), and a machine without a display has no
+    // Display pane (ADR-0219).
     @MainActor
     func testLinuxMachineHasNoSoundPane() throws {
         let (_, window) = try settingsWindow()
-        XCTAssertTrue(window.pane("Display").waitForExistence(timeout: 5))
+        XCTAssertTrue(window.pane("Hardware").waitForExistence(timeout: 5))
         XCTAssertFalse(window.pane("Sound").exists)
+        XCTAssertFalse(window.pane("Display").exists)
     }
 
     @MainActor
@@ -294,7 +296,7 @@ final class MachineSettingsUITests: UITestCase {
     @MainActor
     func testPanesAreReachableByKeyboard() throws {
         let (_, window) = try settingsWindow()
-        window.outlines.firstMatch.click()
+        window.pane("Hardware").click()
         for _ in 0..<6 {
             app.typeKey(.downArrow, modifierFlags: [])
         }
@@ -343,7 +345,7 @@ final class MachineSettingsUITests: UITestCase {
     }
 
     // Sizes, this Mac's screen and Custom…, whose sheet takes a size the machine takes and says what it takes; a
-    // machine without a display says how to reach it.
+    // machine without a display has no Display pane.
     @MainActor
     func testDisplayPaneOffersSizesAndCustom() throws {
         let name = UITestSupport.uniqueName()
@@ -400,9 +402,8 @@ final class MachineSettingsUITests: UITestCase {
         window.typeKey("w", modifierFlags: .command)
 
         let (_, headless) = try settingsWindow()
-        headless.pane("Display").click()
-        XCTAssertTrue(
-            headless.staticTexts["This machine has no display. Reach it with SSH."].waitForExistence(timeout: 5))
+        XCTAssertTrue(headless.pane("Hardware").waitForExistence(timeout: 5))
+        XCTAssertFalse(headless.pane("Display").exists)
     }
 
     // The Agents pane is reachable by keyboard: the recording setting, off at first, Show Recordings, which opens the
@@ -411,7 +412,7 @@ final class MachineSettingsUITests: UITestCase {
     @MainActor
     func testAgentsPane() throws {
         let (name, window) = try settingsWindow()
-        window.outlines.firstMatch.click()
+        window.pane("Hardware").click()
         for _ in 0..<7 {
             app.typeKey(.downArrow, modifierFlags: [])
         }

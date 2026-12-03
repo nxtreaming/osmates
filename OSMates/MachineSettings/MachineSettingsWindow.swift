@@ -8,6 +8,7 @@ import OSMatesVideo
 import SwiftUI
 
 // The app gives the window the screen it is on, the library it sends the person to, and the grant editor (ADR-0079).
+// Each window keeps its own navigation, which a link or another window's request moves (ADR-0219).
 struct MachineSettingsWindow: View {
     static let id = "machine-settings"
 
@@ -19,11 +20,12 @@ struct MachineSettingsWindow: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openWindow) private var openWindow
     @State private var model: MachineSettingsModel?
+    @State private var navigation: MachineSettingsNavigation?
     @State private var screen = WindowScreenView.dimensions(of: NSScreen.main)
     @State private var editing: EditorItem?
 
     var body: some View {
-        MachineSettingsView(model: model, host: host)
+        MachineSettingsView(model: model, navigation: navigation, host: host)
             .background(WindowScreen(screen: $screen))
             .sheet(item: $editing) { item in
                 if let agents = model?.agents {
@@ -32,10 +34,12 @@ struct MachineSettingsWindow: View {
             }
             .task(id: machine) {
                 guard let daemon else { return }
+                navigation = MachineSettingsNavigation(
+                    machine: machine, requested: requests.takePane(of: machine), memory: MachineSettingsMemory())
                 let model = MachineSettingsModel(
-                    machine: machine, service: daemon.service, jobs: daemon.jobs, memory: MachineSettingsMemory(),
-                    requestedPane: requests.takePane(of: machine), recordings: daemon.recordings, access: daemon.access,
-                    credentials: daemon.credentials, registration: registration, cameras: AVFoundationCameraList())
+                    machine: machine, service: daemon.service, jobs: daemon.jobs, recordings: daemon.recordings,
+                    access: daemon.access, credentials: daemon.credentials, registration: registration,
+                    cameras: AVFoundationCameraList())
                 self.model = model
                 await model.run()
                 if model.isGone {
@@ -45,10 +49,10 @@ struct MachineSettingsWindow: View {
                     }
                 }
             }
+            // Before the window made its navigation, the request waits for it.
             .onChange(of: requests.panes) {
-                if let pane = requests.takePane(of: machine) {
-                    model?.pane = pane
-                }
+                guard let navigation, let pane = requests.takePane(of: machine) else { return }
+                navigation.select(pane, shownBy: model)
             }
             // Otherwise SwiftUI hands its links to the library window, which comes forward instead.
             .handlesExternalEvents(preferring: [link], allowing: [link])

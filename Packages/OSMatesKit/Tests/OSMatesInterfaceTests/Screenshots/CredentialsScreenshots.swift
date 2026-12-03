@@ -1,11 +1,12 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesInterface
 import OSMatesPresentation
 import OSMatesTesting
 import SwiftUI
 import Testing
+
+@testable import OSMatesInterface
 
 // No shot holds a value (ADR-0107 point 17, ADR-0160).
 @MainActor
@@ -15,12 +16,10 @@ struct CredentialsScreenshots {
     let store = FakeMachineStore()
     let supervisor: VirtualMachineSupervisor
     let jobs: JobQueue
-    let memory = MachineSettingsMemory(suite: "com.osmates.tests.screenshots.\(UUID().uuidString)")
     static let size = CGSize(width: 820, height: 640)
     static let narrow = CGSize(width: 460, height: 470)
     static let sheet = CGSize(width: 540, height: 640)
     static let smallSheet = CGSize(width: 460, height: 420)
-    static let settings = CGSize(width: 760, height: 520)
     static let value = Data("ghp_4f2a9c0e1b7d58aa".utf8)
 
     init() {
@@ -145,20 +144,9 @@ struct CredentialsScreenshots {
 
     @Test func machineSettings() async throws {
         let (debian, _) = try await fixtures()
-        let model = MachineSettingsModel(
-            machine: debian.id, service: supervisor, jobs: jobs, memory: memory, requestedPane: .agents,
-            credentials: supervisor)
+        let model = MachineSettingsModel(machine: debian.id, service: supervisor, jobs: jobs, credentials: supervisor)
         #expect(await model.load())
-        let host = MachineSettingsHost(
-            screen: MachineSettingsHost.Screen(width: 1512, height: 982, visibleWidth: 1512, visibleHeight: 945))
-        let view = MachineSettingsView(model: model, host: host)
-        for (size, small) in [(Self.settings, false), (CGSize(width: 640, height: 440), true)] {
-            let shots = try await screenshots.shoot(
-                view, surface: "machine-settings-agents", state: "credentials", size: size, small: small)
-            try #require(shots.count == Screenshots.Appearance.allCases.count)
-            for shot in shots {
-                #expect(!shot.windowWasShown && shot.png.count > 1_000, "\(shot.name)")
-            }
-        }
+        try await MachineSettingsFixtures.shoot(
+            MachineSettingsFixtures.pane(.agents, of: model), .agents, "credentials", in: screenshots)
     }
 }

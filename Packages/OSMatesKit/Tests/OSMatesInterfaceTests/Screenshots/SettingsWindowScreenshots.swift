@@ -23,7 +23,7 @@ struct SettingsWindowScreenshots {
         LibraryShots(screenshots: screenshots, surface: "settings-window")
     }
 
-    private static let shortest = CGSize(
+    static let shortest = CGSize(
         width: SettingsWindowSize.ideal.width, height: SettingsWindowSize.minimumHeight)
 
     @Test func panes() async throws {
@@ -100,7 +100,7 @@ struct SettingsWindowScreenshots {
             fixture.view().environment(\.sidebarRowSize, .large), "sidebar-large", size: SettingsWindowSize.ideal)
     }
 
-    private static func hosted(_ view: some View, _ body: (NSView) async throws -> Void) async throws {
+    static func hosted(_ view: some View, _ body: (NSView) async throws -> Void) async throws {
         let host = NSHostingView(rootView: view)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: shortest), styleMask: [.borderless], backing: .buffered,
@@ -118,14 +118,14 @@ struct SettingsWindowScreenshots {
         try await body(host)
     }
 
-    private static func scrolled(_ host: NSView) async throws {
+    static func scrolled(_ host: NSView) async throws {
         try await eventually(timeout: .seconds(10)) {
             host.layoutSubtreeIfNeeded()
             return scrollViews(in: host).contains { $0.contentView.bounds.origin.y > 0 }
         }
     }
 
-    private static func scrollViews(in view: NSView) -> [NSScrollView] {
+    static func scrollViews(in view: NSView) -> [NSScrollView] {
         ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews(in: $0) }
     }
 

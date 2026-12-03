@@ -11,7 +11,7 @@ import Testing
 extension MachineSettingsModelTests {
     @Test func offersHDROnlyWhereTheGuestDrawsIt() async throws {
         let machine = try await windows("win", display: DisplaySpec(width: 2880, height: 1800, scale: 2))
-        let model = try await model(machine, pane: .display)
+        let model = try await model(machine)
         #expect(!model.offersHighDynamicRange(screenShowsExtendedRange: true) && !model.highDynamicRange)
         #expect(!model.offersHighDynamicRange(screenShowsExtendedRange: false))
     }
@@ -21,7 +21,7 @@ extension MachineSettingsModelTests {
         let on = try await service.change(.highDynamicRange(true), of: machine.name)
         #expect(on.configuration?.highDynamicRange == true && on.guestDrawsNoHighDynamicRange == true)
         #expect(try await library.machine(named: machine.name).highDynamicRange == true)
-        let model = try await model(machine, pane: .display)
+        let model = try await model(machine)
         #expect(model.highDynamicRange && model.offersHighDynamicRange(screenShowsExtendedRange: false))
         await model.setHighDynamicRange(false)
         #expect(model.error(of: .highDynamicRange) == nil && !model.highDynamicRange)

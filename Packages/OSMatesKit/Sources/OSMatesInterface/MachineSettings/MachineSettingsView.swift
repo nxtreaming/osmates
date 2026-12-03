@@ -2,38 +2,46 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// A per-machine window has no toolbar panes, which only the app's Settings scene builds, so the panes are a sidebar.
+// One machine's settings in the Settings window's split view: its panes in the sidebar, the search over what this
+// machine shows, Back and Forward, and its name as the title with the pane under it (ADR-0219).
 public struct MachineSettingsView: View {
     let model: MachineSettingsModel?
+    let navigation: MachineSettingsNavigation?
     let host: MachineSettingsHost
 
-    public init(model: MachineSettingsModel?, host: MachineSettingsHost) {
+    public init(model: MachineSettingsModel?, navigation: MachineSettingsNavigation?, host: MachineSettingsHost) {
         self.model = model
+        self.navigation = navigation
         self.host = host
     }
 
     public var body: some View {
-        Group {
-            if let model, model.isLoaded {
-                MachineSettingsPanes(model: model, host: host)
-            } else if let problem = model?.connectionProblem {
-                ContentUnavailableView {
-                    Label {
-                        Text("OSMates Isn’t Running", bundle: .module)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle")
-                    }
-                } description: {
-                    Text(verbatim: Explanation(problem).description)
+        if let model, let navigation, model.isLoaded {
+            MachineSettingsPanes(model: model, host: host)
+                .environment(navigation)
+        } else {
+            placeholder
+                .settingsWindowFrame()
+        }
+    }
+
+    @ViewBuilder private var placeholder: some View {
+        if let problem = model?.connectionProblem {
+            ContentUnavailableView {
+                Label {
+                    Text("OSMates Isn’t Running", bundle: .module)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
                 }
-                .accessibilityIdentifier("settings.unavailable")
-            } else {
-                ProgressView {
-                    Text("Loading Settings", bundle: .module)
-                }
+            } description: {
+                Text(verbatim: Explanation(problem).description)
+            }
+            .accessibilityIdentifier("settings.unavailable")
+        } else {
+            ProgressView {
+                Text("Loading Settings", bundle: .module)
             }
         }
-        .frame(minWidth: 640, minHeight: 440)
     }
 }
 
@@ -74,33 +82,28 @@ public struct MachineSettingsHost {
 }
 
 private struct MachineSettingsPanes: View {
-    @Bindable var model: MachineSettingsModel
+    let model: MachineSettingsModel
+    @Environment(MachineSettingsNavigation.self) private var navigation
     let host: MachineSettingsHost
 
     var body: some View {
-        TabView(selection: $model.pane) {
-            tab(.hardware) { HardwarePane(model: model) }
-            tab(.storage) { StoragePane(model: model) }
-            tab(.display) { DisplayPane(model: model, screen: host.screen) }
-            if model.hasSound {
-                tab(.sound) { SoundPane(model: model) }
-            }
-            tab(.power) { PowerPane(model: model) }
-            tab(.network) { NetworkPane(model: model) }
-            tab(.sharing) { SharingPane(model: model) }
-            // A builder takes ten tabs at most.
-            Group {
-                if model.hasSecurityKey || model.hasCamera {
-                    tab(.devices) { DevicesPane(model: model) }
+        let panes = MachineSettingsPane.allCases.filter { $0.isShown(by: model) }
+        SettingsSplitView(
+            panes: panes, search: MachineSettingsItem.search(of: model, screen: host.screen),
+            identifier: "machineSettings", title: MachineSettingsWords.title(of: model.name),
+            subtitle: navigation.pane.title
+        ) { pane in
+            VStack(spacing: 0) {
+                if let problem = model.connectionProblem {
+                    UnreachableNotice(problem: problem)
+                    Divider()
                 }
-                tab(.usb) { USBPane(model: model.usb, machine: model.name) }
-                tab(.snapshots) { SnapshotPolicyPane(model: model) }
-                tab(.agents) { AgentsPane(model: model, host: host) }
+                MachineSettingsPaneView(pane: pane, model: model, host: host)
+                    .disabled(!model.isReachable)
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
-        .navigationTitle(MachineSettingsWords.title(of: model.name))
-        .navigationSubtitle(MachineSettingsWords.pane(model.pane))
+        .onChange(of: panes, initial: true) { navigation.keepShown(by: model) }
+        .onChange(of: navigation.pane) { navigation.keepShown(by: model) }
         .alert(
             Text("The setting did not change.", bundle: .module),
             isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } })
@@ -114,24 +117,31 @@ private struct MachineSettingsPanes: View {
             Text(verbatim: model.failure.map { Explanation($0).description } ?? "")
         }
     }
+}
 
-    private func tab<Content: View>(
-        _ pane: MachineSettingsPane, @ViewBuilder content: @escaping () -> Content
-    ) -> some TabContent<MachineSettingsPane> {
-        Tab(MachineSettingsWords.pane(pane), systemImage: MachineSettingsWords.symbol(pane), value: pane) {
-            VStack(spacing: 0) {
-                if let problem = model.connectionProblem {
-                    UnreachableNotice(problem: problem)
-                    Divider()
-                }
-                content()
-                    .disabled(!model.isReachable)
-            }
+// One pane's form, as the window and the index test draw it.
+struct MachineSettingsPaneView: View {
+    let pane: MachineSettingsPane
+    let model: MachineSettingsModel
+    let host: MachineSettingsHost
+
+    var body: some View {
+        switch pane {
+        case .hardware: HardwarePane(model: model)
+        case .storage: StoragePane(model: model)
+        case .display: DisplayPane(model: model, screen: host.screen)
+        case .sound: SoundPane(model: model)
+        case .power: PowerPane(model: model)
+        case .network: NetworkPane(model: model)
+        case .sharing: SharingPane(model: model)
+        case .devices: DevicesPane(model: model)
+        case .usb: USBPane(model: model.usb, machine: model.name)
+        case .snapshots: SnapshotPolicyPane(model: model)
+        case .agents: AgentsPane(model: model, host: host)
         }
     }
 }
 
-// A plain Label: a height-fitted text above the pane's form leaves the sidebar's TabView blank.
 private struct UnreachableNotice: View {
     let problem: any Error
 

@@ -10,9 +10,8 @@ import Testing
 // ADR-0144).
 extension MachineSettingsModelTests {
     @Test func showsTheSoundPaneForEngineMachinesAndNotForLinux() async throws {
-        let linux = try await model(try await machine(), pane: .sound)
+        let linux = try await model(try await machine())
         #expect(!linux.hasSound && linux.sound == nil)
-        #expect(linux.pane == .hardware, "a link to the Sound pane opens Hardware")
         let windows = try await model(try await windows("win"))
         #expect(windows.hasSound)
         #expect(windows.sound?.settings == .quiet, "made before sound: muted")
@@ -42,9 +41,9 @@ extension MachineSettingsModelTests {
     }
 
     @Test func aMacOSMachineOnVirtualizationHasTheSoundPane() async throws {
-        let model = try await model(try await mac(), pane: .sound)
+        let model = try await model(try await mac())
 
-        #expect(model.hasSound && model.pane == .sound)
+        #expect(model.hasSound)
         #expect(model.sound?.settings == .quiet && model.soundAppliesAtNextStart)
         await model.setMuted(false)
         #expect(model.error(of: .mute) == nil)
@@ -61,7 +60,7 @@ extension MachineSettingsModelTests {
         _ = try await supervisor.startMachine(named: mac.name)
         _ = try await supervisor.checkIn(mac.id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: mac.id)
-        let model = try await model(mac, pane: .sound)
+        let model = try await model(mac)
         let started = try #require(model.sound)
         #expect(started.thisRun == run && started.settings == SoundSettings(muted: false, microphone: true))
         #expect(run.follows(started.settings), "the settings give what the run has")
@@ -76,7 +75,7 @@ extension MachineSettingsModelTests {
     }
 
     @Test func aLinuxMachineOnVirtualizationHasNone() async throws {
-        let model = try await model(try await machine(), pane: .sound)
+        let model = try await model(try await machine())
 
         #expect(!model.hasSound && model.sound == nil && !model.soundAppliesAtNextStart)
     }
@@ -86,9 +85,9 @@ extension MachineSettingsModelTests {
         var desktop = try await machine("desk")
         desktop.sound = .standard
         try await store.update(desktop)
-        let model = try await model(desktop, pane: .sound)
+        let model = try await model(desktop)
 
-        #expect(model.hasSound && model.pane == .sound && model.soundAppliesAtNextStart)
+        #expect(model.hasSound && model.soundAppliesAtNextStart)
         await model.setMicrophone(true)
         #expect(model.error(of: .microphone) == nil)
         #expect(try await store.machines().first { $0.name == "desk" }?.sound?.microphone == true)
