@@ -308,7 +308,7 @@
                 "valueName": "no-secure-boot"
               },
               {
-                "abstract": "A Linux machine's engine: hypervisor for the OSMates engine, or virtualization for Apple Virtualization. Default: hypervisor for a desktop or an ISO you install, virtualization otherwise.",
+                "abstract": "A Linux machine's engine: hypervisor for the OSMates engine, or virtualization for Apple Virtualization. Default: virtualization, but hypervisor for an ISO you install, and for a desktop on a Mac before macOS 27.",
                 "allValues": [
                   "virtualization",
                   "hypervisor"
