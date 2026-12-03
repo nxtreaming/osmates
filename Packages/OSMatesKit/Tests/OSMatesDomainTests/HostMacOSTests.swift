@@ -62,6 +62,9 @@ import Testing
             HostMacOS.unavailable(.macGuestProvisioning)
                 == "This Mac doesn't offer unattended macOS setup, which needs macOS 27 or later.")
         #expect(MacOSFeature.allCases.filter { $0.spoken != nil }.count == 4)
+        #expect(
+            HostMacOS.unavailable(.macOS27Guests)
+                == "This Mac doesn't install or run macOS 27, which needs macOS 26.6 or later.")
     }
 
     @Test func travelsWithTheHostCapacity() throws {

@@ -157,13 +157,13 @@ struct DisplayPane: View {
             }
             .disabled(
                 !model.isHardwareEditable || model.applying.contains(.acceleratedGraphics)
-                    || (model.acceleratedGraphicsRefusal != nil && !model.acceleratedGraphics)
+                    || model.acceleratedGraphicsNeedsMacOS == .off
             )
             .accessibilityIdentifier("settings.acceleratedGraphics")
             .settingsItem(.acceleratedGraphics)
             SettingProblem(model.error(of: .acceleratedGraphics))
-            if let refusal = model.acceleratedGraphicsRefusal {
-                MacOSRefusal(refusal)
+            if let note = model.acceleratedGraphicsNeedsMacOS {
+                MacOSRefusal(MachineSettingsWords.acceleratedGraphics(note))
                     .accessibilityIdentifier("settings.acceleratedGraphicsNote")
             }
         } footer: {

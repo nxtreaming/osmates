@@ -250,15 +250,16 @@ OSMates supports the current macOS and the previous one, from 26.4
 ([ADR-0221](../adr/0221-current-and-previous-macos.md)). Neither Virtualization nor Hypervisor runs inside a macOS
 machine, so the paths of macOS 26 run on hardware only here: unit tests and `TestMacOSVersion` reach them on a Mac on
 27, which is not the same. Before each release, check on a Mac on the newest 26.x, as 26.6 and 26.7 are most of 26, and
-check the launch and the 26.6 refusal on a Mac on 26.4 or 26.5. A second Mac kept on 26, macOS 26 on an external disk
-or a second APFS volume, or an EC2 Mac, taken for at least 24 hours, will do. Take the release's notarized disk image,
-write down what fails, and fix it or name it in the release's known issues.
+check the launch and the 26.6 rule on a Mac on 26.4 or 26.5. A second Mac kept on 26, macOS 26 on an external disk or a
+second APFS volume, or an EC2 Mac, taken for at least 24 hours, will do. Take the release's notarized disk image, write
+down what fails, and fix it or name it in the release's known issues.
 
 1. **Install.** The disk image opens, the app drags to Applications, and its first launch passes Gatekeeper. On 26.3,
    LaunchServices refuses it with Apple's message naming 26.4.
 2. **Launch and the daemon.** `osmatesd` registers through `SMAppService` and macOS's background item prompt
    ([ADR-0106](../adr/0106-first-launch-setup-and-machine-creation.md)). The worker, `osmates` and `osmates-remoted`
-   start, and a peer of another signature is refused (`XPCPeerRequirement`).
+   start, and a peer of another signature is refused (`XPCPeerRequirement`). The official app signs in to its account
+   and shows its edition.
 3. **Libraries.** All five programs load `OSMatesCore.framework`, and none stops for AccessoryAccess or DiskImageKit,
    which load weakly. ANGLE, the Vulkan loader, KosmicKrisp and the render server, built at 26.4, load in a machine
    with 3D on the OSMates engine.
@@ -267,14 +268,15 @@ write down what fails, and fix it or name it in the release's known issues.
    `OSMatesCore.framework` mapped as `arm64e`, with Hypervisor and Virtualization working in those processes.
 5. **Hardened process.** The five programs launch with the entitlements of
    [ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md) point 1, and the system reports them for the running
-   process. No `EXC_GUARD` report appears over the whole check. Note whether guard objects are on: version `2` of
-   `enhanced-security-version-string` turns them on, and `no-guard-objects` is macOS 27's.
+   process. Note whether guard objects are on: version `2` of `enhanced-security-version-string` turns them on, and
+   `no-guard-objects` is macOS 27's. Over the whole check, Console's Crash Reports has no report of an OSMates program,
+   `EXC_GUARD` or a missing symbol included.
 6. **The worker's entitlement.** The worker launches with `com.apple.developer.accessory-access.usb` and its Developer
    ID profile.
 7. **Linux on Apple Virtualization.** Create Debian 13 from the library. Check the network, shares, saving and
    restoring memory with shares ([ADR-0082](../adr/0082-workspaces-and-shares-on-virtualization.md)), suspend and
    resume, snapshots with memory, a clone, Rosetta for Linux, which a Mac on 26 may need installed, and nested
-   virtualization on an M3 or later. Debian 13 Desktop and Omarchy start on the basic display with 3D off.
+   virtualization on an M3 or later. Debian 13 Desktop and Omarchy are made with 3D off and run on the 2D display.
 8. **Linux on the OSMates engine.** 3D through Venus on KosmicKrisp, sound, a camera, a security key, suspend and
    resume. The library's Usage shows Mac CPU and Power, and Guest CPU reads "Needs macOS 27 or later".
 9. **Windows on the engine.** Install from the ISO, which `diskutil image` mounts. Check the network, the network
@@ -292,13 +294,19 @@ write down what fails, and fix it or name it in the release's known issues.
     [ADR-0124](../adr/0124-machine-listing-storage-accounting-and-backups.md)).
 13. **macOS machines.** On 26.6 or later, a macOS 27 machine and a macOS 26 machine install through Setup Assistant,
     and the agent installs by hand from My Shared Files. On 26.4 or 26.5, a macOS 27 creation is refused with the 26.6
-    note before its download. The black screen after a guest update stays, as the known issue says.
+    note before its download, from Apple's newest image and from an IPSW. Start a macOS 27 machine made on a Mac on
+    26.6 or later there too, and write down what Virtualization says, as OSMates refuses only the creation. The black
+    screen after a guest update stays, as the known issue says.
 14. **Gated features say why.** The machine window's USB menu and Machine Settings > USB, New Machine's 3D and Secure
-    Boot rows, Machine Settings' 3D and Secure Boot notes for a machine made on 27, New Machine for macOS, and the
-    command line's and MCP's refusals of `--3d`, `--secure-boot`, `macos-xcode` and a USB attach each say it needs
-    macOS 27 or later.
-15. **Moving between Macs.** A machine suspended on 27 starts from its disk on 26 when its saved state holds one of the
-    four macOS 27 ID registers or a pending SError. A Windows machine moved from 27 to 26 stays activated.
+    Boot rows, Machine Settings' 3D and Secure Boot notes, New Machine for macOS, and the command line's and MCP's
+    refusals of `--3d`, `--secure-boot`, `macos-xcode` and a USB attach each say it needs macOS 27 or later.
+15. **Moving between Macs.** Bring machines made on a Mac on 27:
+    - a machine suspended there starts from its disk when its saved state holds one of the four macOS 27 ID registers
+      or a pending SError;
+    - a Linux machine with 3D on starts on the 2D display, and Machine Settings and `vm info` say why;
+    - a Linux machine with Secure Boot on is refused until it's turned off, then starts, its firmware still checking
+      signatures;
+    - a Windows machine stays activated.
 16. **Swaps.** Hang reports arrive with crash reports on (`MXMetricManager`). The setup assistant drafts with Apple
     Intelligence on. Shortcuts lists the actions and runs Start Machine in OSMates. A remote view works from this Mac
     of a machine on a Mac on 27, and the other way. A recording's video, clipboard images, recordings' screens, and

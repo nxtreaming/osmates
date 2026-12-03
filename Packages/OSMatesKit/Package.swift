@@ -86,8 +86,11 @@ let package = Package(
         .target(name: "OSMatesGPU", dependencies: [core]),
         // An accelerated GPU's scanout on a Metal layer and its reads, which both engines show (ADR-0157).
         .target(name: "OSMatesScanout", dependencies: ["OSMatesGPU"]),
-        // EGL on ANGLE's Metal back end and virglrenderer's callbacks, in C.
-        .target(name: "OSMatesVirglBridge", dependencies: ["CVirgl"]),
+        // EGL on ANGLE's Metal back end and virglrenderer's callbacks, in C, which fails on an API later than the
+        // deployment target, as Swift does (ADR-0221).
+        .target(
+            name: "OSMatesVirglBridge", dependencies: ["CVirgl"],
+            cSettings: [.treatWarning("unguarded-availability-new", as: .error)]),
         .target(name: "OSMatesVirgl", dependencies: ["OSMatesGPU", "OSMatesVirglBridge"]),
         // Foundation Models' on-device model and its tools, behind the MachineDrafter port (ADR-0201).
         .target(name: "OSMatesLanguageModel", dependencies: [core]),

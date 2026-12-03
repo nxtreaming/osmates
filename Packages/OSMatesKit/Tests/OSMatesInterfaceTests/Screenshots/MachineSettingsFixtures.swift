@@ -302,6 +302,17 @@ final class MachineSettingsFixtures {
             states.append(State(name: name, model: try await nested.model(machine)))
         }
 
+        // A Mac before macOS 27: Apple Virtualization's 3D and Secure Boot off, and on as a Mac on 27 made them
+        // (ADR-0221).
+        let floor = MachineSettingsFixtures(host: .fakeOnTheFloor)
+        let madeHere = try await floor.debian("made-here")
+        states.append(State(name: "linux before macOS 27", model: try await floor.model(madeHere)))
+        let madeOn27 = try await floor.debian("made-on-27") { machine in
+            machine.acceleratedGraphics = true
+            machine.secureBoot = true
+        }
+        states.append(State(name: "linux before macOS 27 with both on", model: try await floor.model(madeOn27)))
+
         let loginItem = MachineSettingsFixtures(loginJob: .notRegistered)
         let starts = try await loginItem.debian { $0.startsAtLogin = true }
         states.append(State(name: "login item missing", model: try await loginItem.model(starts)))

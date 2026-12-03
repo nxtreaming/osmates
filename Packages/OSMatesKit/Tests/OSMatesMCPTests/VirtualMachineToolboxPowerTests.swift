@@ -67,6 +67,31 @@ import Testing
         #expect(VirtualMachineToolbox.describe(acceleratedGraphics: true, of: MachineDetails(machine)) == line)
     }
 
+    // ADR-0221: a Linux machine made with 3D on a Mac on macOS 27 starts on the 2D display on an older Mac, which says
+    // why; a Mac on 27 draws it with the GPU.
+    @Test(.timeLimit(.minutes(1))) func saysWhyAMacBeforeMacOS27StartsLinuxOnThe2DDisplay() async throws {
+        var machine = MachineConfiguration(
+            name: "desk", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
+            network: nil, display: DisplaySpec(width: 1280, height: 800), account: GuestAccount(user: "me"))
+        machine.acceleratedGraphics = true
+        let store = FakeMachineStore()
+        try await store.update(machine)
+        let line =
+            "3D acceleration: on, but the machine starts on the 2D display here. This Mac doesn't offer 3D acceleration "
+            + "on Apple Virtualization, which needs macOS 27 or later."
+        func text(on host: HostCapacity) async throws -> String {
+            let info = try await Harness(store: store, host: host).callTool("vm_info", ["vm": "desk"])
+            return (info["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined()
+        }
+
+        let older = try await text(on: .fakeOnTheFloor)
+        #expect(older.contains(line), "\(older)")
+        #expect(!older.contains("OpenGL ES"))
+        let newer = try await text(on: .fake)
+        #expect(newer.contains("3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU"), "\(newer)")
+        #expect(!newer.contains("2D display"))
+    }
+
     // What a Release build says of a Windows clone a Debug build gave 3D, through a machine no build takes it on.
     @Test func saysAMachineThatDoesNotTakeItWontStart() {
         var base = MachineConfiguration(

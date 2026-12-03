@@ -44,6 +44,29 @@ extension VirtualMachineSupervisorTests {
         #expect(words.actions == [.start(machine: machine.name, withoutNetwork: false, queue: false)])
     }
 
+    // ADR-0221: a Mac before macOS 27 lists what a machine remembers and takes no device, whatever the machine's state.
+    @Test func aMacBeforeMacOS27KeepsWhatAMachineRemembersAndTakesNoDevice() async throws {
+        let older = MachineLibrary.fake(
+            store: store, images: images, secrets: secrets, host: .fakeOnTheFloor, bundleLock: bundleLock,
+            exporter: exporter)
+        let supervisor = makeSupervisor(library: older)
+        let machine = try await libraryMachine(supervisor)
+        try await older.rememberUSB([Self.driveKey], for: machine)
+        let needs = USBAvailability.needsMacOS(MacOSVersion(27))
+
+        let listing = try await supervisor.usbDevices(of: machine.name)
+
+        #expect(listing.availability == needs)
+        #expect(listing.devices.isEmpty)
+        #expect(listing.remembered == [USBRememberedDevice(key: Self.driveKey, present: false)])
+        #expect(!listing.pointsToAccessoriesMenu)
+        await #expect(throws: ServiceError.usbNotNow(machine: machine.name, needs)) {
+            _ = try await supervisor.attachUSB(USBDeviceSelector("0781:5581"), to: machine.name)
+        }
+        #expect(try await older.machine(named: machine.name).usbDevices == [Self.driveKey])
+        #expect(Explanation(ServiceError.usbNotNow(machine: machine.name, needs)).actions.isEmpty)
+    }
+
     @Test func aRunningMachinesAttachIsRecordedInItsConfiguration() async throws {
         let supervisor = makeSupervisor()
         let machine = try await libraryMachine(supervisor)

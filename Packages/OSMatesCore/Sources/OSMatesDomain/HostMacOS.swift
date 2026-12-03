@@ -79,7 +79,12 @@ public struct HostMacOS: Codable, Hashable, Sendable, CustomStringConvertible {
 
     // "This Mac doesn't offer USB devices in machines, which needs macOS 27 or later."
     public static func unavailable(_ feature: MacOSFeature) -> String {
-        "This Mac doesn't offer \(feature.spoken ?? feature.rawValue), which needs \(needs(feature))."
+        switch feature {
+        case .macOS27Guests:
+            "This Mac doesn't install or run macOS 27, which needs \(needs(feature))."
+        default:
+            "This Mac doesn't offer \(feature.spoken ?? feature.rawValue), which needs \(needs(feature))."
+        }
     }
 
     // "macOS 27 or later".

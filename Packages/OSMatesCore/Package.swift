@@ -20,8 +20,12 @@ let package = Package(
     targets: [
         .target(name: "OSMatesDomain", dependencies: ["CMuslCrypt"]),
         // musl's SHA-512-crypt, unchanged, for an installer's password hashes (ADR-0156); it narrows a rounds count it
-        // has range-checked.
-        .target(name: "CMuslCrypt", cSettings: [.disableWarning("shorten-64-to-32")]),
+        // has range-checked. An API later than the deployment target fails the build, as in Swift (ADR-0221).
+        .target(
+            name: "CMuslCrypt",
+            cSettings: [
+                .disableWarning("shorten-64-to-32"), .treatWarning("unguarded-availability-new", as: .error),
+            ]),
         .target(name: "OSMatesApplication", dependencies: ["OSMatesDomain"]),
         // The one runner of the Mac's programs, for the adapters that start them.
         .target(name: "OSMatesProcess"),

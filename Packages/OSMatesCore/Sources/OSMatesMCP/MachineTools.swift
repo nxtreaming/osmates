@@ -572,14 +572,14 @@ extension VirtualMachineToolbox {
     }
 
     // A Windows clone a Debug build gave 3D has no OpenGL ES line in either build (ADR-0193, amendment of 2026-11-14),
-    // and `refusal` says why this Mac starts it on the 2D GPU (amendment of 2026-11-15).
+    // and `refusal` says why this Mac starts it on the 2D GPU (amendment of 2026-11-15), or a Linux machine on Apple
+    // Virtualization on the 2D display (ADR-0221).
     public static func describe(
         acceleratedGraphics: Bool, of machine: MachineDetails?, refusal: AcceleratedGraphicsError? = nil
     ) -> String {
         guard acceleratedGraphics, let machine else { return describe(acceleratedGraphics: acceleratedGraphics) }
-        if refusal == .needsMacOS {
-            return "3D acceleration: on. \(HostMacOS.unavailable(.linuxGraphicsOnVirtualization).dropLast()), so the "
-                + "machine starts on the basic display."
+        if let refusal, refusal == .needsMacOS {
+            return "3D acceleration: on, but the machine starts on the 2D display here. \(refusal)"
         }
         #if DEBUG
             if DeveloperAcceleratedGraphics.takes(machine) {

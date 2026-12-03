@@ -6636,10 +6636,19 @@
     "This Mac doesn’t install or run macOS 27, which needs macOS 26.6 or later." : {
 
     },
+    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later, so the machine starts on the 2D display." : {
+
+    },
     "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later." : {
 
     },
+    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later. The OSMates engine has it." : {
+
+    },
     "This Mac doesn’t offer Secure Boot on Apple Virtualization, which needs macOS 27 or later." : {
+
+    },
+    "This Mac doesn’t offer Secure Boot on Apple Virtualization, which needs macOS 27 or later. Turn it off to start the machine." : {
 
     },
     "This Mac doesn’t offer USB devices in machines, which needs macOS 27 or later." : {

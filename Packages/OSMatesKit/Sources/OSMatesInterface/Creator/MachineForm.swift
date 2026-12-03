@@ -681,7 +681,7 @@ private struct AccountSection: View {
                 PasswordFields(creator: creator, prompt: passwordPrompt(template))
                 Text(passwordNote)
             } else if creator.template?.system == .macOS {
-                ProblemLabel(HostMacOS.unavailable(.macGuestProvisioning), severity: .warning)
+                ProblemLabel(CreatorWords.needsMacOS(.macGuestProvisioning), severity: .warning)
                     .accessibilityIdentifier("creator.macSetUpNote")
                 Text(
                     "macOS asks for the account in Setup Assistant, and you install the guest agent from My Shared Files in the machine.",
@@ -908,14 +908,17 @@ private struct SecureBootSection: View {
             .disabled(!creator.offersSecureBoot)
             .accessibilityIdentifier("creator.secureBoot")
             ProblemLabels(creator.problems(for: .secureBoot))
-            if let refusal = creator.secureBootRefusal {
-                ProblemLabel(refusal, severity: .warning)
+            if creator.secureBootNeedsMacOS {
+                ProblemLabel(CreatorWords.needsMacOS(.linuxSecureBootOnVirtualization), severity: .warning)
                     .accessibilityIdentifier("creator.secureBootRefusal")
             }
         } footer: {
-            note
-                .foregroundStyle(.primary)
-                .accessibilityIdentifier("creator.secureBootNote")
+            // What Automatic does, which this Mac can't do without macOS 27.
+            if !creator.secureBootNeedsMacOS {
+                note
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("creator.secureBootNote")
+            }
         }
     }
 
