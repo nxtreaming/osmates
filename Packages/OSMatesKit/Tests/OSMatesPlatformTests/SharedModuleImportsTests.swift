@@ -28,6 +28,7 @@ import Testing
         "OSMatesSBOM": ["OSMatesDomain"],
         "OSMatesSecurityKey": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesSignatureProbe": ["OSMatesPlatform"],
+        "OSMatesStateProbe": ["OSMatesDomain"],
         "OSMatesTesting": ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"],
         "OSMatesThirdParty": ["OSMatesDomain"],
         "OSMatesVideo": ["OSMatesApplication", "OSMatesDomain"],
