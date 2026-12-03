@@ -419,7 +419,8 @@ public actor MachineLibrary {
             generatesLocale: template?.localeLanguages == nil,
             console: LinuxCreationPlan(engine: machine.engine).console,
             password: passwordHash.map(LinuxPassword.hash) ?? (machine.account.hasPassword == true ? .kept : nil),
-            adminGroup: template?.adminGroup
+            adminGroup: template?.adminGroup,
+            refusesSSHPasswords: template?.source == .diskImage
         )
     }
 

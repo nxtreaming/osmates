@@ -325,5 +325,5 @@ The qcow2, tar and xz fuzz targets follow
   boot, holding systemd's other requests, the agent's among them ([ADR-0162](0162-template-for-agents.md)). Without
   `cmp` a unit counts as changed.
 - Point 11 is amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: a disk image's account may take a
-  password through the seed. The script turns only a password locked with `!` into `*`, and leaves a password the
-  account has.
+  password through the seed, which then sets `ssh_pwauth: false`. The script turns only a password locked with `!`
+  into `*`, and leaves a password the account has.

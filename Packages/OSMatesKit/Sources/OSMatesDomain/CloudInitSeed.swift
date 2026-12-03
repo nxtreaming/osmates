@@ -27,6 +27,8 @@ public struct CloudInitSeed: Hashable, Sendable {
     public var password: LinuxPassword?
     // The group polkit and sudo take an administrator from, where the image's system is known.
     public var adminGroup: String?
+    // A disk image's sshd may take passwords: with a password, the seed sets cloud-init's ssh_pwauth off (ADR-0215).
+    public var refusesSSHPasswords: Bool
 
     public init(
         instanceID: String,
@@ -43,10 +45,12 @@ public struct CloudInitSeed: Hashable, Sendable {
         generatesLocale: Bool = true,
         console: LinuxConsole = .virtio,
         password: LinuxPassword? = nil,
-        adminGroup: String? = nil
+        adminGroup: String? = nil,
+        refusesSSHPasswords: Bool = false
     ) {
         self.password = password
         self.adminGroup = adminGroup
+        self.refusesSSHPasswords = refusesSSHPasswords
         self.locale = locale
         self.generatesLocale = generatesLocale
         self.console = console
@@ -183,7 +187,11 @@ public struct CloudInitSeed: Hashable, Sendable {
                         ])
                     } + localeToGenerate)
             ),
-        ] + (sealsTemplate ? Self.sealing : [])
+        ] + sshPasswords + (sealsTemplate ? Self.sealing : [])
+    }
+
+    private var sshPasswords: [(String, YAML)] {
+        refusesSSHPasswords && password != nil ? [("ssh_pwauth", .bool(false))] : []
     }
 
     // Debian's locale-gen ignores the locale Debian 13's cloud-init names and builds the ones /etc/locale.gen lists.
