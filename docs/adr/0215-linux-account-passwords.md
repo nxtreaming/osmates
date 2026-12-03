@@ -57,7 +57,8 @@ and keyboard-interactive asks PAM for the password where `UsePAM` is on. sshd ke
 each system below includes `/etc/ssh/sshd_config.d/*.conf` before its own settings.
 
 - cloud-init leaves `PasswordAuthentication` as the image has it unless `ssh_pwauth` is set ("Default: leave the value
-  unchanged", its schema).
+  unchanged", its schema). `ssh_pwauth: false` writes `PasswordAuthentication no` and nothing else
+  (`cc_set_passwords`): `KbdInteractiveAuthentication` stays as the image has it.
 - Debian 13's cloud image: its build turns `#PasswordAuthentication yes` into `PasswordAuthentication no` in
   `sshd_config` (debian-cloud-images, `config_space/13/scripts/DEBIAN/11-misc`, for every vendor), and Debian's
   `sshd_config` has `KbdInteractiveAuthentication no`.
@@ -140,8 +141,10 @@ each system below includes `/etc/ssh/sshd_config.d/*.conf` before its own settin
 7. **SSH.** Keys alone, with a password or without: the person's keys and the machine's key (ADR-0056), as the
    official cloud images and Ubuntu's installer keep it when keys are given. Each path adds only what its default
    needs to stay there:
-   - a cloud image or a disk image: nothing; the seed sets no `ssh_pwauth`, and each catalog image keeps its own
+   - a cloud image: nothing; the seed sets no `ssh_pwauth`, and each catalog image keeps its own
      `PasswordAuthentication no`;
+   - a disk image, whose sshd is unknown: with a password, the seed's `ssh_pwauth: false`. Without one the seed has no
+     `ssh_pwauth`. The person's user-data may set it otherwise, as any key of theirs (ADR-0090);
    - Ubuntu Server: `allow-pw: false`, as ADR-0173 has it;
    - Anaconda, Agama and Omarchy: with a password, the set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf` with
      `PasswordAuthentication no` and `KbdInteractiveAuthentication no`, relabeled where SELinux is on, since their sshd
@@ -178,9 +181,10 @@ each system below includes `/etc/ssh/sshd_config.d/*.conf` before its own settin
   agent then updates itself (ADR-0040), and the guest's DNS goes through it.
 - A revert to a snapshot taken before a server's first start sets the account up again without its password, since
   no seed carries the hash after that start; `passwd` sets one.
-- Each password check in the guest costs about 0.15 s. SSH refuses passwords on every machine from the catalog, so one
-  on a bridged network takes no guesses over it. A disk image's own sshd decides, as cloud-init leaves
-  `PasswordAuthentication` as the image has it.
+- Each password check in the guest costs about 0.15 s. SSH refuses passwords on every machine from the catalog, and
+  a disk image's seed turns `PasswordAuthentication` off, so a machine on a bridged network takes no guesses over it.
+  The one remainder is a disk image whose sshd takes keyboard-interactive through PAM, as openSUSE's does: cloud-init
+  documents no key for it, so the image keeps taking the password that way.
 - After an automatic sign-in, GNOME's login keyring stays locked until the password unlocks it.
 - Debian 13 Desktop's set-up downloads light-locker with Xfce.
 
@@ -201,3 +205,5 @@ each system below includes `/etc/ssh/sshd_config.d/*.conf` before its own settin
   a machine on a bridged network would take password guesses, which no official cloud image or Ubuntu's installer
   allows when keys are given, and the keys already reach every machine.
 - **A password for the template for agents**: jobs make it, and its clones are agents' throwaway machines.
+- **`KbdInteractiveAuthentication no` on a disk image too**, in a drop-in like the installers' set-ups write: a change
+  to the person's image beyond cloud-init's documented `ssh_pwauth`.

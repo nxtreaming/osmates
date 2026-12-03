@@ -190,6 +190,20 @@ import Testing
         #expect(await store.userData[clone.id] == nil)
     }
 
+    // The image's sshd is unknown, so with a password the seed keeps SSH to keys (ADR-0215).
+    @Test func aPasswordTurnsTheImagesSSHPasswordsOff() async throws {
+        var withPassword = request("pw")
+        withPassword.password = "s3cret"
+        let creation = try await library.beginCreation(withPassword, file: nil)
+        let machine = try await library.finishLinuxCreation(creation) { _ in }
+        #expect(await store.seeds[machine.id]?.refusesSSHPasswords == true)
+        #expect(await store.seeds[machine.id]?.files["user-data"]?.contains("\nssh_pwauth: false\n") == true)
+
+        let plainCreation = try await library.beginCreation(request(), file: nil)
+        let plain = try await library.finishLinuxCreation(plainCreation) { _ in }
+        #expect(await store.seeds[plain.id]?.files["user-data"]?.contains("ssh_pwauth") == false)
+    }
+
     @Test func refusesUserDataForMacOSAndWindows() async throws {
         var windows = MachineRequest(template: .windows, name: "win")
         windows.password = "secret"

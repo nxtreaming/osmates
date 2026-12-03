@@ -101,6 +101,24 @@ import Testing
         #expect(seed.userData == Self.seed.userData)
     }
 
+    // A disk image's sshd may take a password, so its seed turns cloud-init's ssh_pwauth off; a catalog image keeps its
+    // own setting, and a seed without a password has the key nowhere.
+    @Test func aDiskImagesSeedWithAPasswordTurnsSSHPasswordsOff() throws {
+        var seed = Self.given(.hash(Self.hash))
+        seed.refusesSSHPasswords = true
+        #expect(seed.userData.contains("\nssh_pwauth: false\n"))
+        seed.password = .kept
+        #expect(seed.userData.contains("\nssh_pwauth: false\n"))
+        seed.personsUserData = try GuestUserData(content: Data("#cloud-config\npackages: [htop]\n".utf8))
+        let osmates = try #require(Self.texts(["user-data": seed.userData]).first { $0.contains("merge_how") })
+        #expect(osmates.contains("\nssh_pwauth: false\n"))
+
+        var plain = Self.given(nil)
+        plain.refusesSSHPasswords = true
+        #expect(Self.texts(plain.files).allSatisfy { !$0.contains("ssh_pwauth") })
+        #expect(!Self.given(.hash(Self.hash), adminGroup: "sudo").userData.contains("ssh_pwauth"))
+    }
+
     @Test func anImageOfAnUnknownSystemGetsNoGroup() {
         let seed = Self.given(.hash(Self.hash))
         #expect(seed.userData.contains("    hashed_passwd: \"\(Self.hash)\"\n    uid: 501\n"))
@@ -195,8 +213,11 @@ import Testing
         var desktop = given(.hash(hash), adminGroup: "sudo")
         desktop.desktop = .xfce
         let seed = given(.hash(hash), adminGroup: "wheel")
+        var diskImage = given(.hash(hash))
+        diskImage.refusesSSHPasswords = true
         return [
             ("cloud image", given(.hash(hash), adminGroup: "sudo").files),
+            ("disk image", diskImage.files),
             ("cloud image with the person's user-data", withUserData.files),
             ("seed written again", given(.kept, adminGroup: "sudo").files),
             ("Debian desktop", desktop.files),
