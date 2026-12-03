@@ -125,10 +125,14 @@ struct SettingsSidebar: View {
         let results = search.results(for: navigation.query)
         List(selection: $navigation.selection) {
             if navigation.query.isEmpty {
-                ForEach(SettingsPane.allCases, id: \.self) { pane in
-                    Label(pane.title, systemImage: pane.symbolName)
-                        .tag(SettingsSidebarRow.pane(pane))
-                        .accessibilityIdentifier("settings.pane.\(pane.rawValue)")
+                // In a section of their own: a sidebar list whose rows turn into sections shows those sections
+                // collapsed, so the first results would show only their panes' names.
+                Section {
+                    ForEach(SettingsPane.allCases, id: \.self) { pane in
+                        Label(pane.title, systemImage: pane.symbolName)
+                            .tag(SettingsSidebarRow.pane(pane))
+                            .accessibilityIdentifier("settings.pane.\(pane.rawValue)")
+                    }
                 }
             } else {
                 ForEach(results, id: \.pane) { found in
