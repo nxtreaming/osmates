@@ -347,15 +347,18 @@ The chrome of Settings and Machine Settings is checked on the running app, since
 toolbar row with Back, Forward, the title and Machine Settings' subtitle, the search field under the traffic lights, the
 window buttons, and Settings… and View's Back, Forward and Show Sidebar in the menus
 ([ADR-0218](../adr/0218-settings-window-toolbar-and-history.md),
-[ADR-0219](../adr/0219-machine-settings-sidebar-search-and-history.md)). Open Settings with
-`open -a <app> osmates://account` and a machine's settings with
-`open -a <app> "osmates://machine/<id>/settings?pane=<raw value>"`, naming the build, since `open` alone hands the link
-to the copy Launch Services picks. Machine Settings shows its panes only when osmatesd is the same build as the app;
-another build's osmatesd answers that it is another build, and the window says OSMates isn't running. Find the window's
-id among the windows `CGWindowListCopyWindowInfo` lists for the app's process, capture it with
-`screencapture -o -l <id>`, and read frames, roles and menu items from the accessibility tree. A Debug app launched with
-`-TestAppearance dark` draws its windows in Dark without changing the Mac's appearance, which
-`-AppleInterfaceStyle Dark` no longer does on macOS 27.
+[ADR-0219](../adr/0219-machine-settings-sidebar-search-and-history.md)).
+
+- Open Settings with `open -a <app> osmates://account` and a machine's settings with
+  `open -a <app> "osmates://machine/<id>/settings?pane=<raw value>"`, naming the build, since `open` alone hands the
+  link to the copy Launch Services picks.
+- Machine Settings shows its panes only when osmatesd is the same build as the app; another build's osmatesd answers
+  that it is another build, and the window says OSMates isn't running. Register the build's osmatesd first, as
+  [Troubleshooting](troubleshooting.md#the-daemon-runs-another-copy) says, and the one it replaced again after.
+- Find the window's id among the windows `CGWindowListCopyWindowInfo` lists for the app's process, capture it with
+  `screencapture -o -l <id>`, and read frames, roles and menu items from the accessibility tree.
+- A Debug app launched with `-TestAppearance dark` draws its windows in Dark without changing the Mac's appearance,
+  which `-AppleInterfaceStyle Dark` no longer does on macOS 27.
 
 Use `OSMATES_PSEUDOLANGUAGE=double` to draw every string at twice its length. Use `accented` for an accented copy of
 the interface catalog made by `scripts/test/accented-strings.py`. Foundation's accented mode changes the letters in
