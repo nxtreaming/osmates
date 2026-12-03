@@ -555,8 +555,9 @@ version_later() {
 }
 
 # The floor in both plists: LaunchServices refuses the app on an earlier macOS and names the version, so no OSMates
-# code has to (ADR-0106). No program or library of the app's needs a later macOS, and the frameworks macOS 27 added
-# load weakly, so that a Mac on the floor launches each one and its code checks what it has (ADR-0221).
+# code has to (ADR-0106). No program or library of the app's needs a later macOS, none OSMates builds has an Intel
+# slice, as macOS 26 runs on Intel Macs too, and the frameworks macOS 27 added load weakly, so that a Mac on the floor
+# launches each one and its code checks what it has (ADR-0221). Sparkle ships its framework universal.
 check_minimum_macos() {
     local app="$1" target file minimum command path
     target="$(deployment_target)"
@@ -568,6 +569,8 @@ check_minimum_macos() {
                 die "${file#"$app"/} needs macOS $minimum, a later macOS than the floor, $target"
             fi
         done < <(minimums_of "$file")
+        [[ "$file" == */Sparkle.framework/* || " $(architectures_of "$file") " != *" x86_64 "* ]] ||
+            die "${file#"$app"/} has an x86_64 slice, and OSMates runs on Apple silicon alone"
         while read -r command path; do
             case "$path" in
             */AccessoryAccess.framework/* | */DiskImageKit.framework/*)

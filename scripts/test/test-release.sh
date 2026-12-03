@@ -298,16 +298,18 @@ refuses "dyld_info lists no class of Helpers/osmates" "" "" shared_of
 program cli arm64e @executable_path/../Frameworks
 takes "" "" shared_of
 
-# check_minimum_macos reads both plists against the deployment target, and each program's minimums and loads, here
-# from $WORK/minimum: <program>.minos and <program>.loads (ADR-0221).
+# check_minimum_macos reads both plists against the deployment target, and each program's minimums, slices and loads,
+# here from $WORK/minimum: <program>.minos, <program>.archs and <program>.loads (ADR-0221).
 floor="$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *//p' "$ROOT/Configs/Shared.xcconfig")"
 minimum="$WORK/Minimum.app"
 minimum_of() {
     host_programs_of() {
-        printf '%s\n' "$1/Contents/Helpers/osmatesd" "$1/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"
+        printf '%s\n' "$1/Contents/Helpers/osmatesd" "$1/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" \
+            "$1/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
     }
     minimums_of() { cat "$WORK/minimum/$(basename "$1").minos"; }
     loads_of() { cat "$WORK/minimum/$(basename "$1").loads"; }
+    architectures_of() { cat "$WORK/minimum/$(basename "$1").archs"; }
     check_minimum_macos "$minimum"
 }
 floor_in() {
@@ -323,12 +325,20 @@ mkdir -p "$WORK/minimum"
 floor_in "$floor"
 printf '%s\n' "$floor" "$floor" >"$WORK/minimum/osmatesd.minos"
 echo 12.0 >"$WORK/minimum/OSMatesWorker.minos"
+echo "arm64 arm64e" >"$WORK/minimum/osmatesd.archs"
+echo arm64 >"$WORK/minimum/OSMatesWorker.archs"
+echo 12.0 >"$WORK/minimum/Sparkle.minos"
+echo "x86_64 arm64" >"$WORK/minimum/Sparkle.archs"
+echo "LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib" >"$WORK/minimum/Sparkle.loads"
 echo "LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib" >"$WORK/minimum/osmatesd.loads"
 printf 'LC_LOAD_WEAK_DYLIB %s\nLC_LOAD_WEAK_DYLIB %s\n' "$weak" "$disk_images" >"$WORK/minimum/OSMatesWorker.loads"
 takes "" "" minimum_of
 printf '%s\n' "$floor" 27.0 >"$WORK/minimum/osmatesd.minos"
 refuses "Contents/Helpers/osmatesd needs macOS 27.0, a later macOS than the floor, $floor" "" "" minimum_of
 printf '%s\n' "$floor" "$floor" >"$WORK/minimum/osmatesd.minos"
+echo "x86_64 arm64" >"$WORK/minimum/OSMatesWorker.archs"
+refuses "OSMatesWorker has an x86_64 slice" "" "" minimum_of
+echo arm64 >"$WORK/minimum/OSMatesWorker.archs"
 printf 'LC_LOAD_DYLIB %s\n' "$weak" >"$WORK/minimum/OSMatesWorker.loads"
 refuses "OSMatesWorker loads $weak with LC_LOAD_DYLIB" "" "" minimum_of
 printf 'LC_LOAD_DYLIB %s\n' "$disk_images" >"$WORK/minimum/OSMatesWorker.loads"

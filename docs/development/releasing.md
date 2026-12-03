@@ -122,9 +122,10 @@ After building, it checks the five programs and the framework they share:
   Application identity, a secure timestamp and the hardened runtime, without `get-task-allow`.
 - The floor ([ADR-0221](../adr/0221-current-and-previous-macos.md)): the app's and the worker's
   `LSMinimumSystemVersion` are `MACOSX_DEPLOYMENT_TARGET` of `Configs/Shared.xcconfig`, no program or library in the
-  app but the macOS guest's tools needs a later macOS, as `vtool -show-build` reads each slice, and every Mach-O that
-  loads AccessoryAccess or DiskImageKit, which macOS 26 lacks, loads it weakly. `appcast.sh` checks that Sparkle wrote
-  the same floor as the item's `minimumSystemVersion`.
+  app but the macOS guest's tools needs a later macOS, as `vtool -show-build` reads each slice, none but Sparkle's
+  universal framework has an x86_64 slice, as macOS 26 also runs on Intel Macs, and every Mach-O that loads
+  AccessoryAccess or DiskImageKit, which macOS 26 lacks, loads it weakly. `appcast.sh` checks that Sparkle wrote the
+  same floor as the item's `minimumSystemVersion`.
 - Each slice of the app, `osmatesd`, the worker, `osmates` and `osmates-remoted` carries Enhanced Security's
   entitlements exactly as `ENHANCED_SECURITY` in `scripts/release/release.sh` lists them
   ([ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md)). Change that list and the targets' entitlements files

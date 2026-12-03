@@ -54,7 +54,9 @@ date: 2026-12-03
    both packages and the private package (`platforms: [.macOS("26.4")]`), the xcframeworks `build-virgl.sh` and
    `build-libtpms.sh` make, and `scripts/test/metal-probe`. `LSMinimumSystemVersion` comes from the target, so
    LaunchServices refuses the app on 26.0 to 26.3 with Apple's message. The macOS guest agent and its capture tool stay
-   at 27.0: they run in a guest. The Homebrew cask depends on `:tahoe`, as the cask DSL names no minor version.
+   at 27.0: they run in a guest. macOS 26 also runs on Intel Macs, so `EXCLUDED_ARCHS = x86_64` keeps every target on
+   Apple silicon; at a 27 target, Xcode's standard architectures had no Intel slice. The Homebrew cask depends on
+   `:tahoe`, as the cask DSL names no minor version, and keeps `arch: :arm64`.
 2. **The policy is the current macOS and the previous one.** When a new major ships, the floor stays where it is until
    OSMates' own numbers are reviewed each September; raising it is a new ADR, and Sparkle's `minimumSystemVersion`
    keeps an older Mac on its last build. Contributors develop on the current macOS, where every suite runs.
@@ -108,8 +110,9 @@ date: 2026-12-03
    as unknown, and leaves out the four ID registers; a saved state that holds a pending SError or a nonzero value in
    one of them is refused on a Mac without them, so the machine starts from its disk.
 6. **The release checks.** `make release` reads the floor from the xcconfig and checks both plists, that no Mach-O of
-   the app but the macOS guest's tools needs a later macOS (`vtool -show-build`), and that every Mach-O that loads
-   AccessoryAccess or DiskImageKit loads it weakly (`otool -l`). The appcast item's `minimumSystemVersion` is the
+   the app but the macOS guest's tools needs a later macOS (`vtool -show-build`), that none but Sparkle's universal
+   framework has an x86_64 slice (`lipo`), and that every Mach-O that loads AccessoryAccess or DiskImageKit loads it
+   weakly (`otool -l`). The appcast item's `minimumSystemVersion` is the
    floor. Each release passes the checklist "Check on the previous macOS" of `docs/development/releasing.md` on a
    real Mac on 26, with a soak record of each supported major
    ([ADR-0118](0118-windows-overnight-soak-before-release.md)).
