@@ -2,11 +2,11 @@ import Foundation
 import Observation
 import SwiftUI
 
-public enum SettingsSidebarRow: Hashable, Sendable {
-    case pane(SettingsPane)
-    case item(SettingsItem)
+public enum SettingsSidebarRow<Entry: SettingsIndexEntry>: Hashable, Sendable {
+    case pane(Entry.Pane)
+    case item(Entry)
 
-    var pane: SettingsPane {
+    var pane: Entry.Pane {
         switch self {
         case .pane(let pane): pane
         case .item(let item): item.pane
@@ -14,16 +14,13 @@ public enum SettingsSidebarRow: Hashable, Sendable {
     }
 }
 
-// The Settings window's pane, search, the setting it brings into view and its Back and Forward, which any window asks
-// for before it opens Settings (ADR-0217, ADR-0218). The pane is kept in the user's defaults, where
-// `-SettingsPane <raw value>` also sets it.
+// A settings window's pane, search, the setting it brings into view and its Back and Forward (ADR-0217, ADR-0218,
+// ADR-0219). The window's owner keeps the pane it shows through `remember`.
 @MainActor
 @Observable
-public final class SettingsNavigation {
-    public static let windowID = "settings"
-
-    public var pane: SettingsPane {
-        didSet { defaults.set(pane.rawValue, forKey: SettingsPane.storageKey) }
+public final class SettingsSidebarNavigation<Entry: SettingsIndexEntry> {
+    public var pane: Entry.Pane {
+        didSet { remember(pane) }
     }
     public var query = "" {
         didSet {
@@ -33,25 +30,24 @@ public final class SettingsNavigation {
         }
     }
     // The result chosen in the sidebar, which stays selected while the search shows.
-    public private(set) var chosen: SettingsItem?
+    public private(set) var chosen: Entry?
     // What the pane brings into view once its row is laid out, then gives the focus if `focusTarget` names it too.
-    public var target: SettingsItem?
-    public var focusTarget: SettingsItem?
+    public var target: Entry?
+    public var focusTarget: Entry?
     // A step is a change of pane; a result in the pane shown takes the current place instead.
-    private var place: SettingsSidebarRow
-    private var back: [SettingsSidebarRow] = []
-    private var forward: [SettingsSidebarRow] = []
-    private let defaults: UserDefaults
+    private var place: SettingsSidebarRow<Entry>
+    private var back: [SettingsSidebarRow<Entry>] = []
+    private var forward: [SettingsSidebarRow<Entry>] = []
+    private let remember: @MainActor (Entry.Pane) -> Void
 
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        let pane = SettingsPane(stored: defaults.string(forKey: SettingsPane.storageKey))
+    public init(pane: Entry.Pane, remember: @escaping @MainActor (Entry.Pane) -> Void) {
         self.pane = pane
         place = .pane(pane)
+        self.remember = remember
     }
 
     // The panes while the field is empty, else the chosen result.
-    public var selection: SettingsSidebarRow? {
+    public var selection: SettingsSidebarRow<Entry>? {
         get { query.isEmpty ? .pane(pane) : chosen.map(SettingsSidebarRow.item) }
         set {
             switch newValue {
@@ -65,30 +61,27 @@ public final class SettingsNavigation {
     public var canGoBack: Bool { !back.isEmpty }
     public var canGoForward: Bool { !forward.isEmpty }
 
-    public func select(_ pane: SettingsPane) {
+    public func select(_ pane: Entry.Pane) {
         visit(.pane(pane))
         open(.pane(pane))
     }
 
-    public func select(_ item: SettingsItem) {
+    public func select(_ item: Entry) {
         visit(.item(item))
         open(.item(item))
     }
 
     // A result: the search stays, so arrows keep moving through it. Return and a double-click also focus the setting.
-    public func choose(_ item: SettingsItem, focusing: Bool) {
+    public func choose(_ item: Entry, focusing: Bool) {
         visit(.item(item))
         reveal(item)
         focusTarget = focusing && item.kind == .row ? item : nil
     }
 
-    // `osmates://account` opens the pane at its top; `osmates://account/sign-in` brings the Account section into view.
-    public func selectAccount(signingIn: Bool) {
-        if signingIn {
-            select(.signIn)
-        } else {
-            select(.account)
-        }
+    // In place of a pane the window doesn't show, which leaves no step.
+    public func settle(on pane: Entry.Pane) {
+        place = .pane(pane)
+        open(.pane(pane))
     }
 
     public func goBack() {
@@ -107,6 +100,69 @@ public final class SettingsNavigation {
     public func clearHistory() {
         back.removeAll()
         forward.removeAll()
+    }
+
+    private func visit(_ next: SettingsSidebarRow<Entry>) {
+        if next.pane != place.pane {
+            back.append(place)
+            forward.removeAll()
+        }
+        place = next
+    }
+
+    // A pane comes back without the search. A setting comes back into view, still selected among the results while
+    // the search shows.
+    private func go(to next: SettingsSidebarRow<Entry>) {
+        place = next
+        if case .item(let item) = next, !query.isEmpty {
+            reveal(item)
+            focusTarget = nil
+        } else {
+            open(next)
+        }
+    }
+
+    private func reveal(_ item: Entry) {
+        chosen = item
+        pane = item.pane
+        target = item
+    }
+
+    private func open(_ next: SettingsSidebarRow<Entry>) {
+        query = ""
+        chosen = nil
+        focusTarget = nil
+        switch next {
+        case .pane(let pane):
+            target = nil
+            self.pane = pane
+        case .item(let item):
+            target = item
+            self.pane = item.pane
+        }
+    }
+}
+
+// The app's Settings window, which any window asks for before it opens it. The pane is kept in the user's defaults,
+// where `-SettingsPane <raw value>` also sets it.
+public typealias SettingsNavigation = SettingsSidebarNavigation<SettingsItem>
+
+extension SettingsSidebarNavigation where Entry == SettingsItem {
+    public static var windowID: String { "settings" }
+
+    public convenience init(defaults: UserDefaults = .standard) {
+        self.init(pane: SettingsPane(stored: defaults.string(forKey: SettingsPane.storageKey))) { pane in
+            defaults.set(pane.rawValue, forKey: SettingsPane.storageKey)
+        }
+    }
+
+    // `osmates://account` opens the pane at its top; `osmates://account/sign-in` brings the Account section into view.
+    public func selectAccount(signingIn: Bool) {
+        if signingIn {
+            select(.signIn)
+        } else {
+            select(.account)
+        }
     }
 
     public func show(_ pane: SettingsPane, with openWindow: OpenWindowAction) {
@@ -129,49 +185,9 @@ public final class SettingsNavigation {
         guard let navigation else { return openWindow(id: windowID) }
         navigation.show(pane, with: openWindow)
     }
-
-    private func visit(_ next: SettingsSidebarRow) {
-        if next.pane != place.pane {
-            back.append(place)
-            forward.removeAll()
-        }
-        place = next
-    }
-
-    // A pane comes back without the search. A setting comes back into view, still selected among the results while
-    // the search shows.
-    private func go(to next: SettingsSidebarRow) {
-        place = next
-        if case .item(let item) = next, !query.isEmpty {
-            reveal(item)
-            focusTarget = nil
-        } else {
-            open(next)
-        }
-    }
-
-    private func reveal(_ item: SettingsItem) {
-        chosen = item
-        pane = item.pane
-        target = item
-    }
-
-    private func open(_ next: SettingsSidebarRow) {
-        query = ""
-        chosen = nil
-        focusTarget = nil
-        switch next {
-        case .pane(let pane):
-            target = nil
-            self.pane = pane
-        case .item(let item):
-            target = item
-            self.pane = item.pane
-        }
-    }
 }
 
-// The View menu's Back and Forward while Settings is in front; each is nil when there's nowhere to go.
+// The View menu's Back and Forward while a settings window is in front; each is nil when there's nowhere to go.
 public struct SettingsHistory {
     public let back: (@MainActor () -> Void)?
     public let forward: (@MainActor () -> Void)?

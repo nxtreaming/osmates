@@ -1,7 +1,8 @@
 import Foundation
+import SwiftUI
 
-// What the sidebar's search finds: a setting, or a section of them, in its pane's order (ADR-0217).
-public enum SettingsItem: String, CaseIterable, Hashable, Sendable {
+// What the Settings window's search finds: a setting, or a section of them, in its pane's order (ADR-0217).
+public enum SettingsItem: String, SettingsIndexEntry {
     case menuBarExtra, quitChoice, backgroundService
     case edition, signIn, coverage, editionFeatures
     case agentApps
@@ -10,11 +11,6 @@ public enum SettingsItem: String, CaseIterable, Hashable, Sendable {
     case backUpMachines, downloadedImages
     case automaticChecks, automaticDownloads, betaVersions, newerRelease, checkNow
     case crashReports, usageStatistics, sentReports
-
-    // A row takes the focus a result asks for; a section only comes into view.
-    public enum Kind: Sendable {
-        case row, section
-    }
 
     public var pane: SettingsPane {
         switch self {
@@ -29,7 +25,7 @@ public enum SettingsItem: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    public var kind: Kind {
+    public var kind: SettingsEntryKind {
         switch self {
         case .menuBarExtra, .quitChoice, .commandLineLink, .commandLinePath, .sshByName, .backUpMachines,
             .automaticChecks, .automaticDownloads, .betaVersions, .crashReports, .usageStatistics:
@@ -276,5 +272,15 @@ public enum SettingsItem: String, CaseIterable, Hashable, Sendable {
 
     private static var bundle: LocalizedStringResource.BundleDescription {
         .atURL(Bundle.module.bundleURL)
+    }
+}
+
+extension View {
+    public func settingsItem(_ item: SettingsItem) -> some View {
+        settingsEntry(item)
+    }
+
+    public func settingsItem(member item: SettingsItem) -> some View {
+        settingsEntry(member: item)
     }
 }

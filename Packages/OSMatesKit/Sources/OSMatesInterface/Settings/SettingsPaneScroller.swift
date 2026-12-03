@@ -2,12 +2,12 @@ import SwiftUI
 
 // Brings the navigation's target into view once its row is laid out: a pane may first show a spinner, and a section
 // may come only with a later state. `scrollPosition(id:)` does nothing on a grouped form, `scrollTo` does.
-struct SettingsPaneScroller<Content: View>: View {
-    @Environment(SettingsNavigation.self) private var navigation
+struct SettingsPaneScroller<Entry: SettingsIndexEntry, Content: View>: View {
+    @Environment(SettingsSidebarNavigation<Entry>.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var focus: SettingsItem?
-    @AccessibilityFocusState private var accessibilityFocus: SettingsItem?
-    @State private var laidOut: Set<SettingsItem> = []
+    @FocusState private var focus: AnyHashable?
+    @AccessibilityFocusState private var accessibilityFocus: AnyHashable?
+    @State private var laidOut: Set<Entry> = []
     private let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -18,7 +18,7 @@ struct SettingsPaneScroller<Content: View>: View {
         ScrollViewReader { proxy in
             content
                 .environment(\.settingsFocus, SettingsFocus(keyboard: $focus, accessibility: $accessibilityFocus))
-                .onPreferenceChange(SettingsItemsKey.self) { items in
+                .onPreferenceChange(SettingsItemsKey<Entry>.self) { items in
                     MainActor.assumeIsolated { laidOut = items }
                 }
                 .onChange(of: navigation.target, initial: true) { reveal(with: proxy) }
