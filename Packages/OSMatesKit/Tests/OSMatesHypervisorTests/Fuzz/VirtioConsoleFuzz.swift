@@ -45,7 +45,8 @@ enum VirtioConsoleFuzz {
             case .transmit:
                 let line = input.bytes(upTo: 512)
                 guard !line.isEmpty else { continue }
-                if driving.post(on: VirtioConsole.Queue.transmit, readable: [line], writable: [], indirect: input.flag())
+                if driving.post(
+                    on: VirtioConsole.Queue.transmit, readable: [line], writable: [], indirect: input.flag())
                 {
                     sent += line.count
                 }

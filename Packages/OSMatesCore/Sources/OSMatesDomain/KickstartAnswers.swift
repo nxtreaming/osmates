@@ -12,7 +12,8 @@ public struct KickstartAnswers: Hashable, Sendable {
     public var console: LinuxConsole
 
     public init(
-        seed: CloudInitSeed, product: Product = .fedoraServer, disk: String = LinuxRootDisk(engine: .virtualization).name,
+        seed: CloudInitSeed, product: Product = .fedoraServer,
+        disk: String = LinuxRootDisk(engine: .virtualization).name,
         console: LinuxConsole = .virtio
     ) {
         self.seed = seed

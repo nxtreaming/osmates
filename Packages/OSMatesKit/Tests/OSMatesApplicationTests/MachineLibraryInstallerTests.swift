@@ -78,7 +78,8 @@ extension MachineLibraryTests {
         onTheEngine.memorySize = 8 << 30
         onTheEngine.diskSize = 64 << 30
         let (_, machine, install) = try await floor.stageLinuxInstall(
-            try await floor.beginCreation(onTheEngine, file: nil)) { _ in }
+            try await floor.beginCreation(onTheEngine, file: nil)
+        ) { _ in }
         #expect(machine.engine == .hypervisor)
         #expect(await store.stagedFirmware[machine.id] != nil, "EDK2 in the bundle")
         #expect(install.signIn != nil)

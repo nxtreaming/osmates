@@ -414,7 +414,8 @@ extension MachineRequest {
                     $0 != template.engine && host.offers(.acceleratedGraphics, engine: $0, system: template.system)
                 }
                 problems.append(
-                    MachineRequestProblem(.engine, otherEngineHasIt ? .needsMacOSOnThisEngine(feature) : .needsMacOS(feature)))
+                    MachineRequestProblem(
+                        .engine, otherEngineHasIt ? .needsMacOSOnThisEngine(feature) : .needsMacOS(feature)))
             }
         }
         if (try? MachineName.validate(name)) == nil {

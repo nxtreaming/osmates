@@ -368,7 +368,8 @@ extension FileMachineStoreTests {
                 hostname: "arch", user: "me", diskSize: machine.diskSize, rootPasswordHash: "$6$s$root",
                 userPasswordHash: "$6$s$user"))
 
-        let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed, firmware: nil)
+        let staging = try await store.stageLinuxInstall(
+            machine, media: baseImage, answers: answers, seed: seed, firmware: nil)
 
         #expect(try Data(contentsOf: staging.installationMedia) == Data(contentsOf: baseImage))
         let disc = try Data(contentsOf: staging.answerFile)
@@ -410,7 +411,8 @@ extension FileMachineStoreTests {
                     diskSize: 8 << 30)))
         let answers = InstallerAnswers.anaconda(KickstartAnswers(seed: seed))
 
-        let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed, firmware: nil)
+        let staging = try await store.stageLinuxInstall(
+            machine, media: baseImage, answers: answers, seed: seed, firmware: nil)
 
         let disc = try Data(contentsOf: staging.answerFile)
         #expect(disc.range(of: executable) != nil)

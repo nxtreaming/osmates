@@ -270,7 +270,9 @@ import Testing
 
     // In the catalog a desktop is on the OSMates engine, which has 3D on every macOS, with Apple Virtualization its other
     // choice (ADR-0223).
-    @Test(arguments: ["debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID, MachineTemplate.linuxISOID])
+    @Test(arguments: [
+        "debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID, MachineTemplate.linuxISOID,
+    ])
     func aDesktopRunsOnTheEngine(id: String) throws {
         let desktop = try #require(MachineTemplate.named(id))
         #expect(desktop.engine == .hypervisor && desktop.engines == [.hypervisor, .virtualization])
@@ -295,7 +297,9 @@ import Testing
         }
         #expect(MachineTemplate.linuxISO.onTheDesktopEngine(of: HostMacOS(MacOSVersion(27))).engine == .hypervisor)
         let catalog = MachineTemplate.catalog(on: HostMacOS(MacOSVersion(27)))
-        #expect(catalog.filter { $0.system == .linux && $0.engine == .hypervisor }.map(\.id) == [MachineTemplate.linuxISOID])
+        #expect(
+            catalog.filter { $0.system == .linux && $0.engine == .hypervisor }.map(\.id) == [MachineTemplate.linuxISOID]
+        )
         #expect(MachineTemplate.catalog(on: .floor) == MachineTemplate.catalog())
     }
 
@@ -371,7 +375,8 @@ import Testing
         if host.macOS.has(.linuxGraphicsOnVirtualization) {
             #expect(refused.isEmpty)
         } else {
-            #expect(refused == [MachineRequestProblem(.engine, .needsMacOSOnThisEngine(.linuxGraphicsOnVirtualization))])
+            #expect(
+                refused == [MachineRequestProblem(.engine, .needsMacOSOnThisEngine(.linuxGraphicsOnVirtualization))])
             #expect(
                 refused.first?.description
                     == "This Mac doesn't offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later. "
@@ -393,10 +398,12 @@ import Testing
             EngineFacts(template: template, host: host).distinguishing(for: template, host: host)
         }
         let differs: [MachineCapability] = [.battery, .fiveMouseButtons, .camera, .securityKey]
-        #expect(facts(desktop, floor).has == [.battery, .fiveMouseButtons, .acceleratedGraphics, .camera, .securityKey])
+        #expect(
+            facts(desktop, floor).has == [.battery, .fiveMouseButtons, .acceleratedGraphics, .camera, .securityKey])
         #expect(facts(desktop, floor).lacks == [.rosetta])
         #expect(facts(framework, floor).has == [.rosetta])
-        #expect(facts(framework, floor).lacks == [.battery, .fiveMouseButtons, .acceleratedGraphics, .camera, .securityKey])
+        #expect(
+            facts(framework, floor).lacks == [.battery, .fiveMouseButtons, .acceleratedGraphics, .camera, .securityKey])
         #expect(facts(desktop, current).has == differs)
         #expect(facts(desktop, current).lacks == [.rosetta, .secureBoot])
         #expect(facts(framework, current).has == [.rosetta, .secureBoot])

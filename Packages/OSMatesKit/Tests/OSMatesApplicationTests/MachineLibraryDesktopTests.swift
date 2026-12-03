@@ -23,7 +23,8 @@ extension MachineLibraryTests {
         var request = request("floor", image: "debian-13-desktop")
         request.display = DisplaySpec(width: 1280, height: 800)
         let (_, machine, install) = try await floor.stageLinuxSetUp(
-            try await floor.beginCreation(request, file: nil)) { _ in }
+            try await floor.beginCreation(request, file: nil)
+        ) { _ in }
         #expect(machine.engine == .hypervisor && install.boot.engine == .hypervisor)
         #expect(await store.stagedFirmware[machine.id] != nil)
         #expect(machine.sound != nil && machine.acceleratedGraphics == true)

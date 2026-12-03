@@ -493,7 +493,8 @@ public enum LinuxConsole: String, Codable, Hashable, Sendable, CaseIterable {
     // the kernel writes the PL011, and hvc0 has a getty of its own (ADR-0223).
     public var kernelArguments: String {
         let sized = self == .pl011 ? [self, .virtio] : [self]
-        return (["console=\(rawValue)", "console=tty0"]
+        return
+            (["console=\(rawValue)", "console=tty0"]
             + sized.map { "systemd.tty.rows.\($0.rawValue)=24 systemd.tty.columns.\($0.rawValue)=80" })
             .joined(separator: " ")
     }
