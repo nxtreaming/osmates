@@ -35,11 +35,13 @@ Prices, payment and refunds are in the terms of sale at osmates.com. You can get
 ## Updates
 
 - Pro comes with a year of updates.
-- Every release dated up to the end of that year keeps Pro, for good.
+- Pro bought before OSMates 1.0 comes out starts its year on the day 1.0 comes out. Every release before 1.0 keeps Pro
+  too. Pro bought later starts its year on the day you buy it.
+- Every release dated up to the end of your year keeps Pro, for good.
 - A release dated after it runs as Free on your Mac.
 - The official app doesn't install such a release by itself. You can choose to install it.
-- You can renew at any time. A renewal adds a year of updates from the end of your current year, or from the day you
-  pay if that year has ended.
+- You can renew at any time once your year has started. A renewal adds a year of updates from the end of your current
+  year, or from the day you pay if that year has ended.
 - If you renew after your year has ended, a release dated between the end of that year and the day you pay runs as
   Free.
 - Team has no year of updates. A seat covers every release while you hold it.
@@ -85,6 +87,14 @@ Each request carries the IP address any internet connection carries. The app sen
 runs in them or how you use it. A Mac that isn't signed in sends nothing to an account, and an activation file needs no
 network. The hardware UUID itself never leaves the Mac. A proof carries the public half of the key that signed it,
 never the private half.
+
+## Beta versions
+
+- Versions before OSMates 1.0, and versions from its beta channel, are beta versions.
+- A beta version can have bugs. It can change or remove features.
+- A beta version can change how machines are stored, and you may then have to make a machine again. Its release notes
+  say when.
+- Keep a copy of anything in a machine that you can't make again.
 
 ## No warranty
 

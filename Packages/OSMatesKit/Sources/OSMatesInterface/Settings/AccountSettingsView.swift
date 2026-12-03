@@ -84,7 +84,7 @@ public struct AccountSettingsView: View {
             if let status = account.status {
                 accountSection(status, entitlement)
             }
-            if entitlement.updatesThrough != nil || entitlement.validThrough != nil {
+            if entitlement.updatesThrough != nil || entitlement.updatesFrom != nil || entitlement.validThrough != nil {
                 coverage(entitlement)
             }
             Section {
@@ -313,6 +313,16 @@ public struct AccountSettingsView: View {
                         )
                         .foregroundStyle(.primary)
                     }
+                }
+            } else if let release = entitlement.updatesFromName {
+                LabeledContent {
+                    Text(verbatim: EditionWords.updatesFrom(release))
+                        .accessibilityIdentifier("settings.account.updatesFrom")
+                } label: {
+                    Text("Pro updates", bundle: .module)
+                    Text(verbatim: EditionWords.updatesFromDetail(release))
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("settings.account.updatesFromDetail")
                 }
             }
             if let valid = entitlement.validThrough {

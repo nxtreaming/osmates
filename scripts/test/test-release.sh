@@ -445,6 +445,58 @@ echo '<html>' >"$WORK/association.json"
 refuses "does not name D7HJ5TFYCU.com.osmates.OSMates for /approval/" "" "" associated
 rm "$WORK/association.json"
 
+# check_pricing <version> reads $WORK/pricing.json for the account service's prices, or gets no answer without it.
+priced() {
+    VERSION="$1"
+    PRIVATE_EDITION="$WORK/no-private-package"
+    pricing() { cat "$WORK/pricing.json"; }
+    check_pricing
+}
+edition_features="$ROOT/docs/reference/edition-features.json"
+pro_codes="$(jq -c '[.features[] | select(.edition == "pro") | .code]' "$edition_features")"
+every_code="$(jq -c '[.features[].code]' "$edition_features")"
+# license <plan> <cycle> <codes> [updates_from]: a license as /v2/pricing lists it.
+license() {
+    jq -nc --arg plan "$1" --arg cycle "$2" --argjson features "$3" --arg from "${4:-}" '{plan: $plan,
+        cycle: $cycle, kind: "license", currency: "USD", amount: 4900, features: $features}
+        + if $from == "" then {} else {updates_from: $from} end'
+}
+renewal='{"plan":"starter","cycle":"lifetime","kind":"renewal","currency":"USD","amount":4900,"features":[]}'
+prices() {
+    jq -nc '{country: "VN", on_sale: false, plans: $ARGS.positional}' --jsonargs "$@" >"$WORK/pricing.json"
+}
+early_access="$(license starter lifetime "$pro_codes" 1.0.0)"
+takes "$DOWNLOADS" beta priced 0.4.0
+refuses "https://api.osmates.com/v2/pricing doesn't answer" "" "" priced 0.4.0
+prices "$early_access"
+takes "" "" priced 0.4.0
+takes "" "" priced 1.0.0
+takes "$DOWNLOADS" beta priced 1.2.0
+prices "$early_access" "$(license team yearly "$every_code")"
+takes "" "" priced 0.4.0
+prices "$early_access" "$(license team yearly "$pro_codes")"
+refuses "Team's license in https://api.osmates.com/v2/pricing leaves out audit_export, managed_policy, shared_images" \
+    "" "" priced 0.4.0
+prices "$(license starter lifetime "$(jq -c '. - ["watchdog", "templates"]' <<<"$pro_codes")" 1.0.0)"
+refuses "Pro's license in https://api.osmates.com/v2/pricing leaves out templates, watchdog" "" "" priced 0.4.0
+refuses "Pro's license in https://api.osmates.com/v2/pricing leaves out templates, watchdog" "" "" priced 1.0.0
+prices "$renewal" "$(license team yearly "$every_code")"
+refuses "sells no Pro license" "" "" priced 0.4.0
+refuses "sells no Pro license" "" "" priced 1.0.0
+# Before 1.0.0, Pro is early access, whose year waits for a release from 1.0.0 on; from 1.0.0 it starts at purchase.
+prices "$(license starter lifetime "$pro_codes")" "$renewal"
+refuses "has updates_from '': before 1.0.0 Pro is early access" "" "" priced 0.4.0
+takes "" "" priced 1.0.0
+for from in 0.9.0 1.0 01.0.0 1.0.0-beta 1000000000.0.0; do
+    prices "$(license starter lifetime "$pro_codes" "$from")"
+    refuses "has updates_from '$from'" "" "" priced 0.4.0
+done
+prices "$(license starter lifetime "$pro_codes" 2.0.0)"
+takes "" "" priced 0.4.0
+echo '<html>' >"$WORK/pricing.json"
+refuses "sells no Pro license" "" "" priced 0.4.0
+rm "$WORK/pricing.json"
+
 # xcodebuild writes its arguments to <out>/xcodebuild.
 archived() {
     before_one

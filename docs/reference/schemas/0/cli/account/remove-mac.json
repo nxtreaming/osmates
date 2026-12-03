@@ -354,6 +354,9 @@
           },
           "type": "array"
         },
+        "updatesFrom": {
+          "type": "string"
+        },
         "validThrough": {
           "format": "date-time",
           "type": "string"

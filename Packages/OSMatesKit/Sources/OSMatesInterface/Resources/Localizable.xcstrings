@@ -709,6 +709,9 @@
     "A time counts from now." : {
 
     },
+    "A year from OSMates %@" : {
+
+    },
     "API keys" : {
 
     },
@@ -4692,6 +4695,9 @@
     "Pro stays, for good, on every release dated up to the end of your first year of updates and within each later one. A later release runs as Free unless you renew before it comes out." : {
 
     },
+    "Pro updates" : {
+
+    },
     "Pro updates through" : {
 
     },
@@ -7752,6 +7758,9 @@
 
     },
     "Your ssh configuration or this Mac already uses these machines’ names." : {
+
+    },
+    "Your year of updates starts on the day OSMates %@ comes out. Until then, every beta runs as Pro." : {
 
     },
     "^[%lld more client](inflect: true) waiting" : {

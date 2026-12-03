@@ -647,6 +647,21 @@ import Testing
         try Self.check(AccountOverview(account: FakeAccountService.signedIn, entitlement: free), "show")
     }
 
+    // Pro bought before 1.0 has no year yet: the line names the release that starts it, and the JSON carries it.
+    @Test func proWhoseYearWaitsNamesTheReleaseThatStartsIt() throws {
+        var pro = Self.pro
+        pro.updateWindows = nil
+        pro.updatesFrom = "1.0.0"
+        let overview = AccountOverview(account: FakeAccountService.signedIn, entitlement: pro)
+        let lines = AccountText.lines(overview, now: Self.now)
+        let year = try #require(lines.firstIndex(of: "Pro updates: a year from OSMates 1.0"))
+        #expect(lines[year + 1] == "Account confirmed through: 2027-12-01")
+        #expect(!lines.contains { $0.hasPrefix("Pro on releases through") })
+        let object = try JSONSerialization.jsonObject(with: CommandLineJSON.document(overview))
+        #expect(((object as? [String: Any])?["entitlement"] as? [String: Any])?["updatesFrom"] as? String == "1.0.0")
+        try Self.check(overview, "show")
+    }
+
     @Test func signedOutItShowsTheMachineIDAndBothWaysIn() {
         #expect(
             AccountText.lines(

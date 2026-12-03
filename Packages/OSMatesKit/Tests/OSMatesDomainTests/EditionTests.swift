@@ -270,6 +270,31 @@ import Testing
         #expect(renewed.updatesThrough == Self.now.addingTimeInterval(365 * Self.day))
     }
 
+    // Pro bought before 1.0 covers every release until 1.0's date starts its year, and says which release that is
+    // (ADR-0222); an entitlement written before the field reads as before.
+    @Test func proWhoseYearWaitsForAReleaseCoversEveryRelease() throws {
+        let waiting = Entitlement(
+            edition: .pro, basis: .account, features: Set(EditionFeature.allCases), updatesFrom: "1.0.0",
+            validThrough: Self.now.addingTimeInterval(14 * Self.day))
+        #expect(waiting.covers(released: .distantFuture) && waiting.updatesThrough == nil)
+        #expect(waiting.inForce(at: Self.now, released: Self.now) == waiting)
+        #expect(waiting.standing == "This Mac runs OSMates Pro.")
+        #expect(waiting.updatesFromName == "1.0")
+        let encoded = try JSONEncoder().encode(waiting)
+        #expect(try JSONDecoder().decode(Entitlement.self, from: encoded) == waiting)
+        let object = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(object["updatesFrom"] as? String == "1.0.0" && object["updateWindows"] == nil)
+        let pro = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Self.pro)) as? [String: Any]
+        #expect(pro?["updatesFrom"] == nil && Self.pro.updatesFromName == nil)
+        let before = #"{"edition":"pro","basis":"account","features":["watchdog"]}"#
+        #expect(try JSONDecoder().decode(Entitlement.self, from: Data(before.utf8)).updatesFrom == nil)
+        for (version, name) in [("2.0.0", "2.0"), ("1.2.3", "1.2.3"), ("1.0.10", "1.0.10"), ("1.0", "1.0")] {
+            var later = waiting
+            later.updatesFrom = version
+            #expect(later.updatesFromName == name, "\(version)")
+        }
+    }
+
     // The version alone tells whether a build is before 1.0.0: a beta of Sparkle's channel from 1.0.0 on is not.
     @Test func onlyTheVersionSaysABuildIsBeforeOnePointZero() {
         #expect(EditionBuild(version: "0.1.0", channel: nil, released: nil).isBeforeOnePointZero)

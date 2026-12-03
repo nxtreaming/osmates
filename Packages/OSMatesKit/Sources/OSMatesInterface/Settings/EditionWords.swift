@@ -113,6 +113,18 @@ enum EditionWords {
         entitlement.machineLimit.map { $0.formatted() } ?? String(localized: "Any number", bundle: .module)
     }
 
+    // Pro bought before the release that starts its year, which `Entitlement.updatesFromName` names (ADR-0222).
+    static func updatesFrom(_ release: String) -> String {
+        String(localized: "A year from OSMates \(release)", bundle: .module)
+    }
+
+    static func updatesFromDetail(_ release: String) -> String {
+        String(
+            localized:
+                "Your year of updates starts on the day OSMates \(release) comes out. Until then, every beta runs as Pro.",
+            bundle: .module)
+    }
+
     static func requires(_ feature: EditionFeature) -> String {
         feature.edition == .team
             ? String(localized: "Requires OSMates Team.", bundle: .module)

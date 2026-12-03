@@ -414,3 +414,12 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
   point 8: the official app also claims `applinks:osmates.com`, for agents' question links, under the same profile.
   `make release` checks that each slice claims exactly the three domains, and stops for the official app unless
   osmates.com's `apple-app-site-association` names it for `/approval/`.
+- Points 9 and 19 are amended by [ADR-0222](0222-pro-early-access-before-one-point-zero.md) on 2026-12-03: Pro is
+  sold as early access from the next beta, while the beta stays private, and Team from 1.0.
+  - Point 9's check 13 also refuses a license with `updates_from` beside `update_windows`, and one whose
+    `updates_from` isn't `X.Y.Z`. The mapping sets `updatesFrom` when the merged windows are none and every granting
+    license without windows waits on the same release.
+  - Point 19's first line reads: Pro is sold as early access while the beta is private, and Team from 1.0.
+  - Point 19's last line reads: before building the official app, `release.sh` checks that the service's prices list
+    a Pro license, every Pro code for each Pro license and every code for each Team license, and before 1.0.0 an
+    `updates_from` from 1.0.0 on for each Pro license.
