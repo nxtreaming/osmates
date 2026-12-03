@@ -8765,7 +8765,7 @@
             "type": "object"
           },
           "engine": {
-            "description": "A Linux cloud image: virtualization for Apple Virtualization, the default, or hypervisor for the OSMates engine, with battery and sound, without Rosetta.",
+            "description": "Linux: hypervisor for the OSMates engine or virtualization for Apple Virtualization. Default: hypervisor for a desktop or an ISO installed by hand, virtualization otherwise. The OSMates engine has 3D on every macOS, sound, a camera and a security key; Apple Virtualization has Rosetta.",
             "enum": [
               "virtualization",
               "hypervisor"
