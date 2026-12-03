@@ -25,11 +25,11 @@ public struct MacOSBaseManifest: Codable, Hashable, Sendable, IntegrationBaseMan
 
     // The code that decides what the set-up leaves on the disk: a change to one makes the base stale.
     public static let installCodePaths = [
-        "Packages/OSMatesKit/Sources/OSMatesApplication/UseCases/MacOSSetUp.swift",
-        "Packages/OSMatesKit/Sources/OSMatesApplication/UseCases/RunnerMacOSSetUp.swift",
-        "Packages/OSMatesKit/Sources/OSMatesDomain/MacGuestTools.swift",
-        "Packages/OSMatesKit/Sources/OSMatesDomain/MacScreenText.swift",
-        "Packages/OSMatesKit/Sources/OSMatesDomain/MacOSLocale.swift",
+        "Packages/OSMatesCore/Sources/OSMatesApplication/UseCases/MacOSSetUp.swift",
+        "Packages/OSMatesCore/Sources/OSMatesApplication/UseCases/RunnerMacOSSetUp.swift",
+        "Packages/OSMatesCore/Sources/OSMatesDomain/MacGuestTools.swift",
+        "Packages/OSMatesCore/Sources/OSMatesDomain/MacScreenText.swift",
+        "Packages/OSMatesCore/Sources/OSMatesDomain/MacOSLocale.swift",
         "osmates-agent/src/setup.rs",
         "osmates-agent/src/install.rs",
         "osmates-agent/src/locale.rs",

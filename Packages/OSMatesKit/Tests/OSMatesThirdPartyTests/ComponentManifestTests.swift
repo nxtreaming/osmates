@@ -63,7 +63,7 @@ import Testing
     @Test func carriesMuslsSHA512CryptUnchanged() throws {
         let musl = try Self.manifest("musl")
         let data = try Data(
-            contentsOf: Self.repository.appending(path: "Packages/OSMatesKit/Sources/CMuslCrypt/crypt_sha512.c"))
+            contentsOf: Self.repository.appending(path: "Packages/OSMatesCore/Sources/CMuslCrypt/crypt_sha512.c"))
 
         #expect(musl.usage.contains(.linkedIntoOSMates))
         #expect(

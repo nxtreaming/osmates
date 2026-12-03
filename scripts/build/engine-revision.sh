@@ -16,8 +16,8 @@ cd "$root"
 inputs="Packages/OSMatesKit/Sources/OSMatesHypervisor
 Packages/OSMatesKit/Sources/OSMatesTPM
 Packages/OSMatesKit/Sources/OSMatesFUSE
-Packages/OSMatesKit/Sources/OSMatesDomain/Display.swift
-Packages/OSMatesKit/Sources/OSMatesDomain/MachineGeneration.swift
+Packages/OSMatesCore/Sources/OSMatesDomain/Display.swift
+Packages/OSMatesCore/Sources/OSMatesDomain/MachineGeneration.swift
 scripts/build/build-libtpms.sh"
 
 # A file's path and its own SHA-256 on one line each, in an order that does not depend on the locale.

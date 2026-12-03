@@ -2,11 +2,14 @@ import Foundation
 import OSMatesTesting
 import Testing
 
-// ADR-0104 point 2: no string in the package's sources names an OSMates command, flag or tool outside the surfaces
+// ADR-0104 point 2: no string in the packages' sources names an OSMates command, flag or tool outside the surfaces
 // that run them, the test support and the errors only an agent's session gets. A lexical scan: a literal that holds
 // a command of the Mac or the guest is left to its allowlist, each of whose entries must still occur.
 @Suite(.timeLimit(.minutes(1))) struct ServiceWordsScanTests {
-    static let sources = ReferenceTests.repository.appending(path: "Packages/OSMatesKit/Sources")
+    // The shared modules' package and the others' (ADR-0220).
+    static let packages = ["Packages/OSMatesCore/Sources", "Packages/OSMatesKit/Sources"].map {
+        ReferenceTests.repository.appending(path: $0)
+    }
     static let skipped = ["OSMatesMCP", "OSMatesClients", "OSMatesTesting", "OSMatesUnpackerProbe"]
     // An agent's session's errors, and the words programs in a guest get, which no surface renders (ADR-0131); the
     // catalog that turns the trail's tool names into Activity's words, which shows only the words.
@@ -42,21 +45,23 @@ import Testing
 
     @Test func noLiteralNamesAnOSMatesCommandFlagOrTool() throws {
         let vocabulary = try ReferenceVocabulary(repository: ReferenceTests.repository)
-        let files = try #require(FileManager.default.enumerator(atPath: Self.sources.path)).compactMap { $0 as? String }
-            .filter { $0.hasSuffix(".swift") }
-            .filter { path in !Self.skipped.contains { path.hasPrefix($0 + "/") } }
-            .filter { path in !Self.skippedFiles.contains { path.hasSuffix($0) } }
-        #expect(files.count > 100)
         var hostCommands = Set<String>()
-        for path in files {
-            let text = try String(contentsOf: Self.sources.appending(path: path), encoding: .utf8)
-            for (line, literal) in Self.literals(of: text) {
-                hostCommands.formUnion(ReferenceVocabulary.hostCommands.filter { literal.contains($0) })
-                // A literal without a space is one argument of a program, not words a person reads.
-                let own = vocabulary.ownWords(in: literal).filter { word in
-                    word == "`" ? literal.contains("`osmates") : !word.hasPrefix("--") || literal.contains(" ")
+        for sources in Self.packages {
+            let files = try #require(FileManager.default.enumerator(atPath: sources.path)).compactMap { $0 as? String }
+                .filter { $0.hasSuffix(".swift") }
+                .filter { path in !Self.skipped.contains { path.hasPrefix($0 + "/") } }
+                .filter { path in !Self.skippedFiles.contains { path.hasSuffix($0) } }
+            #expect(files.count > 100, "\(sources.path)")
+            for path in files {
+                let text = try String(contentsOf: sources.appending(path: path), encoding: .utf8)
+                for (line, literal) in Self.literals(of: text) {
+                    hostCommands.formUnion(ReferenceVocabulary.hostCommands.filter { literal.contains($0) })
+                    // A literal without a space is one argument of a program, not words a person reads.
+                    let own = vocabulary.ownWords(in: literal).filter { word in
+                        word == "`" ? literal.contains("`osmates") : !word.hasPrefix("--") || literal.contains(" ")
+                    }
+                    #expect(own.isEmpty, "\(path):\(line): \(own) in \(literal)")
                 }
-                #expect(own.isEmpty, "\(path):\(line): \(own) in \(literal)")
             }
         }
         #expect(hostCommands == Set(ReferenceVocabulary.hostCommands), "an allowlist entry no source holds goes")

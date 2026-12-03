@@ -19,8 +19,9 @@ VULKAN        := $(PACKAGE)/Frameworks/libvulkan.xcframework $(PACKAGE)/Framewor
 VIRGL_INPUTS  := scripts/build/virgl-requirements.txt \
 	$(foreach id,angle libepoxy virglrenderer venus-protocol mesa vulkan-loader,ThirdParty/$(id)/component.json)
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
-	$(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests Packages/OSMatesEdition/Package.swift \
-	Packages/OSMatesEdition/Sources osmates-agent/macos/capture scripts/test/metal-probe
+	Packages/OSMatesCore/Package.swift Packages/OSMatesCore/Sources $(PACKAGE)/Package.swift $(PACKAGE)/Sources \
+	$(PACKAGE)/Tests Packages/OSMatesEdition/Package.swift Packages/OSMatesEdition/Sources osmates-agent/macos/capture \
+	scripts/test/metal-probe
 AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
 UPDATE_VARIANT := .build/xcode-update-variant
