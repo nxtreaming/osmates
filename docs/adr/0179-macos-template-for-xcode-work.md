@@ -120,3 +120,8 @@ date: 2026-11-11
   of whether the person agrees to copies in machines.
 - `osmates template create macos-xcode`: `vm create --image agent-linux` already makes OSMates' other template, with its
   progress, Resume and Delete.
+
+## Amendments
+
+- Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the set-up needs macOS 27 on the Mac too.
+  On a Mac before it, `macos-xcode` is refused with `needsMacOS(.macGuestProvisioning)` before any IPSW is read.

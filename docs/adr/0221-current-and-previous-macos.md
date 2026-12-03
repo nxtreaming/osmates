@@ -44,9 +44,10 @@ date: 2026-12-03
   [ADR-0181](0181-enhanced-security-for-mac-programs.md)'s context reads from XNU's and dyld's source that macOS 26
   runs one with pointer authentication. Apple DTS, "Resolving Trusted Execution Problems" (forum thread 706442, revised
   2025-08-06): "macOS 26 beta supports arm64e apps directly. Prior to that, third-party products (except kernel
-  extensions) were limited to arm64". Xcode 26's Enhanced Security capability builds an app for `arm64e` (141308470,
-  and "Enabling enhanced security for your app"), and Xcode 26.4 fixed such apps crashing "on OS versions prior to
-  26.0" (169263836). So macOS 26.4 runs them; it is measured on 27.0.1 only.
+  extensions) were limited to arm64". Xcode 26's Enhanced Security capability builds an app "with pointer
+  authentication enabled" (143278278, and "Enabling enhanced security for your app"), and Xcode 26.4's release notes
+  say such apps "no longer crash on OS versions prior to 26.0" (168185600). So macOS 26.4 runs them; it is measured on
+  27.0.1 only.
 
 ## Decision
 
@@ -83,21 +84,27 @@ date: 2026-12-03
    - Once the floor reaches a feature's version, deleting its case lists every gate to remove.
 4. **What a person sees.** A setting this Mac's macOS lacks follows nested virtualization's pattern
    ([ADR-0205](0205-nested-virtualization-at-el2.md)): "This Mac doesn't offer {feature}, which needs macOS 27 or
-   later." under the setting, with a warning symbol.
+   later." under the setting, with a warning symbol. New Machine and Machine Settings say it in the interface's own
+   words, the domain's sentence with its typographic apostrophe; `osmatesd`, the command line and MCP say the domain's.
    - USB: the machine window's USB menu and Machine Settings > USB show the sentence, and remembered devices stay.
      `vm usb list`, `vm usb attach`, `vm_usb_devices` and `vm_usb_attach` give the availability `needsMacOS` with its
-     `minimum`. No listener registers, so macOS shows no Virtual Machine Accessories menu.
+     `minimum`, for a running machine and a stopped one. No listener registers, so macOS shows no Virtual Machine
+     Accessories menu.
    - 3D on Apple Virtualization: New Machine keeps the switch off and disabled, with the sentence and, for an image
      that takes either engine, "The OSMates engine has it." A template with 3D on by default makes the machine without
-     it. A machine made with it on a Mac on 27 keeps the switch, so that it can go off, starts on the basic display,
-     and `vm info` and Machine Settings say so. `--3d` for Apple Virtualization is refused with the sentence.
-   - Secure Boot on Apple Virtualization: a new Linux machine gets none. A machine with it on keeps the switch, and its
-     start fails with the sentence and "Turn it off in the machine's settings to start it." Off, the store is left as
-     the firmware has it. `--secure-boot` is refused.
+     it. A machine made with it on a Mac on 27 keeps the switch, so that it can go off, and starts on the 2D display;
+     Machine Settings, `vm info` and `vm_info` say so. `--3d` for Apple Virtualization is refused with the sentence.
+   - Secure Boot on Apple Virtualization: a new Linux machine gets none, and New Machine leaves out what Automatic would
+     do. A machine with it on keeps the switch, and its start fails with the sentence and "Turn it off in the
+     machine's settings to start it." Off, nothing is written: the variable store keeps what it had, so the firmware of
+     a machine made with it on still checks signatures until the machine starts on a Mac on 27. `--secure-boot` is
+     refused.
    - Unattended macOS setup: New Machine for macOS asks for no password, the language and region section says Setup
      Assistant asks, and every creation takes the path an IPSW older than 27 takes. `macos-xcode` is refused.
    - macOS 27 guests on 26.4 and 26.5: `RestoreImageProblem.needsMacOS(26.6)` refuses the creation before the
-     download, with the software update suggestion, and the creator shows it under Apple's newest image.
+     download, a handed IPSW once Virtualization has read its version, with the software update suggestion; the
+     creator shows it under Apple's newest image. OSMates doesn't refuse the start of a macOS 27 machine made
+     elsewhere: Virtualization decides, and the release checklist records what it says.
    - Activity on the engine: Mac CPU and power as on 27, and Guest CPU reads "Needs macOS 27 or later";
      `MachineActivity.guestBusy` is absent.
    - Words that can't know the Mac (command-line help, MCP schemas, the agent's install hint) name both conditions:

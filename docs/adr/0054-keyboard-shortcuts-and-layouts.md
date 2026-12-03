@@ -239,3 +239,5 @@ the machine is paused (only the engine was seen).
 - Points 11 and 12 are amended by [ADR-0175](0175-accelerated-linux-input-through-the-agent.md) on 2026-11-11: a
   Linux machine with 3D acceleration has no framework keyboard. The guest agent's keyboard refuses no key, and Send
   Keys offers it the engine's entries, the Keys a Mac Keyboard Lacks submenu included.
+- Point 8 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): a Mac on macOS 26 lists the pane
+  as Accessibility, so the worker names the pane by the Mac's own macOS.
