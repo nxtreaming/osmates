@@ -431,13 +431,15 @@ import Testing
     }
 
     // systemd asks a console for its size, through a cursor position report nothing answers, only when none is set.
+    // On the engine hvc0 is no kernel console but has a getty (ADR-0223).
     @Test func aConsoleHasItsSizeOnTheCommandLine() {
         #expect(
             LinuxConsole.virtio.kernelArguments
                 == "console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80")
         #expect(
             LinuxConsole.pl011.kernelArguments
-                == "console=ttyAMA0 console=tty0 systemd.tty.rows.ttyAMA0=24 systemd.tty.columns.ttyAMA0=80")
+                == "console=ttyAMA0 console=tty0 systemd.tty.rows.ttyAMA0=24 systemd.tty.columns.ttyAMA0=80 "
+                + "systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80")
     }
 
     // ADR-0073: grubby puts the consoles in place of the image's; the grub.d settings take the image's out and add

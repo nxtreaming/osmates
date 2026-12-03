@@ -264,7 +264,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 console: console.map { console in
                     (
                         console.pipe.fileHandleForReading, console.log, consoleLogs,
-                        console.input.map { ConsoleTypist($0.words, writingTo: $0.pipe.fileHandleForWriting) }
+                        console.input.map { ConsolePrompts($0.words, writingTo: $0.pipe.fileHandleForWriting) }
                     )
                 },
                 room: (

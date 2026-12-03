@@ -47,6 +47,10 @@ extension IntegrationTests {
             let consoles = try environment.guestOutput(name, "cat", "/proc/consoles")
             #expect(consoles.contains("ttyAMA0"), "\(consoles)")
             #expect(!consoles.contains("hvc0"), "\(consoles)")
+            // The virtio console at hvc0, where systemd starts a getty as on Apple Virtualization (ADR-0223).
+            #expect(try environment.guestOutput(name, "systemctl", "is-active", "serial-getty@hvc0") == "active")
+            let log = try String(contentsOf: bundle.serialLog, encoding: .utf8)
+            #expect(log.components(separatedBy: "login:").count > 2, "both gettys' prompts reach serial.log")
 
             try await checkSuspendAndMemorySnapshot(of: name, environment)
             try await environment.stopsAndWaits(name)

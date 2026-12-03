@@ -32,7 +32,7 @@ public enum FuzzCorpus {
             "virtqueue", "xhci", "usb-hid", "usb-serial", "usb-storage", "usb-audio", "usb-video", "usb-passthrough",
             "nvme-prp", "nvme-commands", "tpm-crb", "tpm-fifo", "virtio-pci", "virtio-net", "virtio-gpu",
             "virtio-vsock",
-            "mmio", "fw-cfg", "virtio-gpu-3d", "usb-security-key",
+            "mmio", "fw-cfg", "virtio-gpu-3d", "usb-security-key", "virtio-console",
         ],
         "FUSEFuzzTests": ["virtio-fs"],
         "TPMFuzzTests": ["tpm-commands"],

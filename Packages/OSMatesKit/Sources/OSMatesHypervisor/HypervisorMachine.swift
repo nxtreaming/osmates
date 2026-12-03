@@ -24,9 +24,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // What the machine's saved state records and a restore needs to be the same (ADR-0093 point 12).
     private let engineRevision: String?
     private let boot: FirmwareBoot
-    // No device touches a file on a vCPU thread: the console appends to its log, which a thread of its own writes
-    // (ADR-0073).
-    private let consoleLog: (any ConsoleLog)?
+    // No device touches a file on a vCPU thread: the consoles append to their log, which a thread of its own writes
+    // (ADR-0073), line by line (ADR-0223).
+    private let console: ConsoleMerge?
     private let faults: ConsoleFaults
     private let running = Mutex(false)
     // Every vCPU reads it on every exit.
@@ -81,6 +81,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     let transport: GuestAgentTransport
     private let serialPort: USBSerialPort
     private var socket: VirtioSocket?
+    // A Linux guest's hvc0, and the installer's console input that answers its prompts (ADR-0223).
+    private var virtioConsole: VirtioConsole?
+    private var consolePrompts: ConsolePrompts?
     private let guestAgent: HypervisorEngine.GuestAgentEndpoint?
     // The Mac's battery, which the battery and the AC adapter follow, notified through the event selector (ADR-0050).
     private let powerSource: HypervisorEngine.PowerSource
@@ -157,7 +160,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.camera = MachineCamera(settings: spec.camera ?? .off, host: camera) { continuation.yield($0) }
         let faults = ConsoleFaults { continuation.yield(.guestKernelFault($0)) }
         self.faults = faults
-        consoleLog = try spec.serialConsoleLog.map { log in try consoleLogs.open(log, lines: faults.read) }
+        console = try spec.serialConsoleLog.map { log in
+            ConsoleMerge(log: try consoleLogs.open(log, lines: faults.read))
+        }
         (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: WindowInput.self)
         let guestRAM = try GuestRAM(base: MemoryMap.ram, size: spec.memorySize)
         self.guestRAM = guestRAM
@@ -284,8 +289,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         try code.mapForReading()
         try variables.mapForReading()
         variablesFlash = variables
-        let consoleLog = consoleLog
-        let uart = PL011(base: MemoryMap.uart) { byte in withUnsafeBytes(of: byte) { consoleLog?.append($0) } }
+        let console = console
+        let uart = PL011(base: MemoryMap.uart) { byte in
+            withUnsafeBytes(of: byte) { console?.append($0, from: .uart) }
+        }
         let realTimeClock = PL031(base: MemoryMap.rtc, file: boot.realTimeClock)
         self.realTimeClock = realTimeClock
         let caches = Self.processorCaches()
@@ -353,8 +360,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             }
         }
         let diskSpecs = spec.disks
-        guard let slots = PCISlots(diskCount: diskSpecs.count, socket: transport == .socket) else {
-            throw HypervisorError.unsupported("more than \(PCISlots.diskLimit - (transport == .socket ? 1 : 0)) disks")
+        let linuxDevices = transport == .socket
+        guard let slots = PCISlots(diskCount: diskSpecs.count, socket: linuxDevices, console: linuxDevices) else {
+            throw HypervisorError.unsupported(
+                "more than \(PCISlots.diskLimit - (linuxDevices ? 2 : 0)) disks")
         }
         var functions: [Int: any PCIFunction & StatefulDevice] = [
             PCISlots.usb:
@@ -421,6 +430,20 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 memory: ram, powerManaged: virtioPowerManaged, interruptLine: interruptLine(forSlot: slot),
                 sendMessage: sendMessage)
             socket = device
+            functions[slot] = device
+        }
+        if let slot = slots.console {
+            let prompts = spec.consoleInput.map { words in
+                ConsolePrompts(words, type: { [weak self] reply in self?.virtioConsole?.receive(reply) })
+            }
+            let device = VirtioConsole(
+                memory: ram, powerManaged: virtioPowerManaged,
+                output: { bytes in
+                    console?.append(bytes, from: .virtio)
+                    prompts?.read(bytes)
+                }, interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
+            consolePrompts = prompts
+            virtioConsole = device
             functions[slot] = device
         }
         let pci = PCIHost(devices: functions)
@@ -731,11 +754,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         networkDevice?.stop()
         fileSystem?.stop()
         socket?.stop()
+        virtioConsole?.stop()
         running.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
         // The daemon's commit, revert or next start reads the clock's last offset (ADR-0065), and the console's end.
         realTimeClock?.flush()
-        consoleLog?.close()
+        console?.close()
+        consolePrompts?.end()
         running.withLock { $0 = false }
         continuation.yield(isSuspended.load(ordering: .sequentiallyConsistent) ? .suspended : .stopped)
         // The guest agent's connection ends with the guest, and its pumps with it. After the stop, so that a request it
@@ -932,9 +957,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         gpu?.quiesce()
         fileSystem?.quiesce()
         socket?.quiesce()
+        virtioConsole?.quiesce()
     }
 
     private func resumeDevices() {
+        virtioConsole?.resume()
         socket?.resume()
         fileSystem?.resume()
         gpu?.resume()
