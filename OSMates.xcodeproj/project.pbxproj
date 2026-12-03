@@ -1143,6 +1143,7 @@
 		0E0000000000000000000013 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64e;
 				CODE_SIGN_ENTITLEMENTS = OSMatesDaemon/OSMatesDaemon.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				ENABLE_ENHANCED_SECURITY = YES;
@@ -1180,6 +1181,7 @@
 		0F0000000000000000000013 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64e;
 				CODE_SIGN_ENTITLEMENTS = OSMatesCLI/OSMatesCLI.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				ENABLE_ENHANCED_SECURITY = YES;
@@ -1271,6 +1273,7 @@
 		120000000000000000000013 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64e;
 				CODE_SIGN_ENTITLEMENTS = OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				ENABLE_ENHANCED_SECURITY = YES;
