@@ -433,12 +433,12 @@ user cannot already do.
     typed in a browser, or one the person chose to keep in the browser, opens the page there.
   - Point 7, after ADR-0155 point 11: when no app follows questions, osmatesd opens the copy it runs from without
     activating it, as a new instance when only a copy at another path runs. While OSMates is active, a new question's
-    Agent Question window opens and becomes key. While it is not, the question's link opens the window without activating OSMates
-    (`NSWorkspace.OpenConfiguration.activates` false), so it waits in front of OSMates' own windows behind the
-    person's app; the Dock icon bounces once (`informationalRequest`) and the notification posts. Each time OSMates
-    becomes active while a question waits, the window comes in front of OSMates' other windows, through the question's
-    link when it is closed, minimized or wholly covered. Nothing takes the focus from the person's app: no floating
-    panel, `orderFrontRegardless` or activation. The Dock icon gets no badge, which Apple's guidelines keep for unread
+    Agent Question window opens and becomes key. While it is not, the question's link opens the window without
+    activating OSMates (`NSWorkspace.OpenConfiguration.activates` false), behind the person's app; the Dock icon
+    bounces once (`informationalRequest`) and the notification posts. Each time OSMates becomes active while a
+    question waits, the window comes in front of OSMates' other windows, through the question's link when it is
+    closed, minimized or wholly covered. Nothing takes the focus from the person's app: no floating panel,
+    `orderFrontRegardless` or activation. The Dock icon gets no badge, which Apple's guidelines keep for unread
     notifications and the person's notification settings may hide.
   - Point 7's link: `osmates://approval/<id>` and `https://osmates.com/approval/<id>` bring that question forward and
     do nothing else: only `apr-` and 12 lowercase hexadecimal digits, with no user, port, query or anything after. A

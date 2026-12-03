@@ -8,10 +8,10 @@ import os
 
 // In front means OSMates is active with the Agent Question window on screen. A question that comes while OSMates is
 // active otherwise opens its link, which opens or restores the window. While OSMates is not active, the link opens the
-// window without activating OSMates, so it waits in front of OSMates' own windows behind the person's app; the Dock
-// icon bounces once and a notification whose only action is Don't Allow posts, and a click on it opens the question's
-// link in this copy. Whenever OSMates becomes active while a question waits, its window comes forward, so switching to
-// OSMates shows it with notifications off too. Only the window allows, and it shows why a Don't Allow from the
+// window without activating OSMates, so it waits behind the person's app, which keeps the focus; the Dock icon bounces
+// once and a notification whose only action is Don't Allow posts, and a click on it opens the question's link in this
+// copy. Whenever OSMates becomes active while a question waits, its window comes forward, so switching to OSMates
+// shows it with notifications off too. Only the window allows, and it shows why a Don't Allow from the
 // notification was not taken (ADR-0077 point 7, ADR-0111, ADR-0155 point 11). It goes to its machine's thread, or the
 // agents' (ADR-0110 point 10). A paired Mac's question does the same through that Mac's link (ADR-0151 point 7).
 @MainActor

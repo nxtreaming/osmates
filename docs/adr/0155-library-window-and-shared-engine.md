@@ -482,6 +482,6 @@ Note of 2026-11-08 (accessibility and keyboard):
   Back ⌘[ and Forward ⌘], for the Settings window, and its Show Sidebar ⌃⌘S is the library's own command, which no
   other window answers.
 - Point 11 is amended on 2026-12-03 with [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 7: while
-  OSMates is not active, a new question's Agent Question window opens without activating it, in front of OSMates' own
-  windows, beside the Dock's bounce and the notification; each time OSMates becomes active while a question waits, the
-  window comes in front of its other windows.
+  OSMates is not active, a new question's Agent Question window opens without activating it, behind the person's app,
+  beside the Dock's bounce and the notification; each time OSMates becomes active while a question waits, the window
+  comes in front of its other windows.
