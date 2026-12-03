@@ -1,5 +1,5 @@
 {
-  "deploymentTarget": "27.0",
+  "deploymentTarget": "26.4",
   "templates": [
     {
       "defaults": {

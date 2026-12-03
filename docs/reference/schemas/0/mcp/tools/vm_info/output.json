@@ -1728,7 +1728,6 @@
       },
       "required": [
         "elapsed",
-        "guestBusy",
         "guestCPUs",
         "macCPU"
       ],
