@@ -15,8 +15,8 @@ concurrency:
 jobs:
   check:
     name: Lint, unit tests and build
-    # The Xcode 27 image runs macOS 27, which the deployment target requires. It is a public preview as of
-    # 2026-10; see https://github.com/actions/runner-images/issues/14404.
+    # The Xcode 27 image runs macOS 27, the current macOS, on which every suite runs; the deployment target is 26.4.
+    # It is a public preview as of 2026-10; see https://github.com/actions/runner-images/issues/14404.
     runs-on: xcode-27
     # A run whose GPU renderer is not cached builds ANGLE first.
     timeout-minutes: 120

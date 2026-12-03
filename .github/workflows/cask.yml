@@ -32,7 +32,7 @@ concurrency:
 jobs:
   check:
     name: brew style, audit and livecheck
-    # The runner of ci.yml, macOS 27 with Homebrew: the cask depends on macOS 27.
+    # The runner of ci.yml, macOS 27 with Homebrew, which the cask's macOS 26 or later takes.
     runs-on: xcode-27
     timeout-minutes: 15
     env:

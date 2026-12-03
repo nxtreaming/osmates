@@ -13,7 +13,7 @@ BUCKET="$WORK/bucket"
 mkdir -p "$BUCKET"
 export PATH="$SCRIPTS/fakes:$PATH" FAKE_R2_BUCKET="$BUCKET"
 export R2_ACCOUNT_ID=account R2_ACCESS_KEY_ID=key R2_SECRET_ACCESS_KEY=secret R2_BUCKET=osmates-downloads
-unset OSMATES_DOWNLOADS SPARKLE_PRIVATE_KEY FAKE_SPARKLE_DROPS
+unset OSMATES_DOWNLOADS SPARKLE_PRIVATE_KEY FAKE_SPARKLE_DROPS FAKE_SPARKLE_MINIMUM
 DOWNLOADS=https://downloads.osmates.com/
 failures=0
 
@@ -257,6 +257,11 @@ stops "the appcast lost 0.2.0, the newest item of the other channel" 1.0.0 FAKE_
 published 0.2.0:beta 1.0.0
 stops "the appcast lost 1.0.0, the newest item of the other channel" 1.1.0 beta FAKE_SPARKLE_DROPS=1.0.0
 
+# Sparkle takes the item's minimum from the app's LSMinimumSystemVersion, which is the deployment target (ADR-0221).
+floor="$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *//p' "$SCRIPTS/../../Configs/Shared.xcconfig")"
+published 0.2.0:beta 1.0.0
+stops "1.1.0's minimum system version is 27.0, not $floor" 1.1.0 beta FAKE_SPARKLE_MINIMUM=27.0
+
 # 0.1.0's feed named its files on osmates.com; the feed at the bucket's root names none there.
 URL=https://osmates.com/beta/files/ published 0.1.0:beta
 stops "the appcast names https://osmates.com/beta/files/OSMates-0.1.0.dmg, which is not a DMG of $DOWNLOADS" 0.2.0 beta
@@ -264,4 +269,4 @@ stops "the appcast names https://osmates.com/beta/files/OSMates-0.1.0.dmg, which
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "appcast.sh fetch, earlier, and write's downloads, date and channels: all cases passed."
+echo "appcast.sh fetch, earlier, and write's downloads, date, channels and minimum: all cases passed."

@@ -16,7 +16,8 @@ cask "osmates" do
 
   auto_updates true
   depends_on arch: :arm64
-  depends_on macos: :golden_gate
+  # macOS 26 or later; the app's own floor, 26.4, LaunchServices enforces, as the DSL names no minor version.
+  depends_on macos: :tahoe
 
   app "OSMates.app"
   binary "#{appdir}/OSMates.app/Contents/Helpers/osmates"

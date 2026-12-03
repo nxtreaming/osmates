@@ -298,6 +298,55 @@ refuses "dyld_info lists no class of Helpers/osmates" "" "" shared_of
 program cli arm64e @executable_path/../Frameworks
 takes "" "" shared_of
 
+# check_minimum_macos reads both plists against the deployment target, and each program's minimums and loads, here
+# from $WORK/minimum: <program>.minos and <program>.loads (ADR-0221).
+floor="$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *//p' "$ROOT/Configs/Shared.xcconfig")"
+minimum="$WORK/Minimum.app"
+minimum_of() {
+    host_programs_of() {
+        printf '%s\n' "$1/Contents/Helpers/osmatesd" "$1/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"
+    }
+    minimums_of() { cat "$WORK/minimum/$(basename "$1").minos"; }
+    loads_of() { cat "$WORK/minimum/$(basename "$1").loads"; }
+    check_minimum_macos "$minimum"
+}
+floor_in() {
+    for plist in "$minimum/Contents/Info.plist" "$minimum/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist"; do
+        mkdir -p "$(dirname "$plist")"
+        plutil -create xml1 "$plist"
+        plutil -insert LSMinimumSystemVersion -string "$1" "$plist"
+    done
+}
+weak="/System/Library/Frameworks/AccessoryAccess.framework/Versions/A/AccessoryAccess"
+disk_images="/System/Library/Frameworks/DiskImageKit.framework/Versions/A/DiskImageKit"
+mkdir -p "$WORK/minimum"
+floor_in "$floor"
+printf '%s\n' "$floor" "$floor" >"$WORK/minimum/osmatesd.minos"
+echo 12.0 >"$WORK/minimum/OSMatesWorker.minos"
+echo "LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib" >"$WORK/minimum/osmatesd.loads"
+printf 'LC_LOAD_WEAK_DYLIB %s\nLC_LOAD_WEAK_DYLIB %s\n' "$weak" "$disk_images" >"$WORK/minimum/OSMatesWorker.loads"
+takes "" "" minimum_of
+printf '%s\n' "$floor" 27.0 >"$WORK/minimum/osmatesd.minos"
+refuses "Contents/Helpers/osmatesd needs macOS 27.0, a later macOS than the floor, $floor" "" "" minimum_of
+printf '%s\n' "$floor" "$floor" >"$WORK/minimum/osmatesd.minos"
+printf 'LC_LOAD_DYLIB %s\n' "$weak" >"$WORK/minimum/OSMatesWorker.loads"
+refuses "OSMatesWorker loads $weak with LC_LOAD_DYLIB" "" "" minimum_of
+printf 'LC_LOAD_DYLIB %s\n' "$disk_images" >"$WORK/minimum/OSMatesWorker.loads"
+refuses "OSMatesWorker loads $disk_images with LC_LOAD_DYLIB" "" "" minimum_of
+echo "LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib" >"$WORK/minimum/OSMatesWorker.loads"
+plutil -replace LSMinimumSystemVersion -string 27.0 "$minimum/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist"
+refuses "LSMinimumSystemVersion is '27.0', not '$floor'" "" "" minimum_of
+floor_in "$floor"
+takes "" "" minimum_of
+for later in "26.10 26.4" "27 26.4" "26.4.1 26.4"; do
+    # shellcheck disable=SC2086
+    takes "" "" version_later $later
+done
+for earlier in "26.4 26.4" "26.3.1 26.4" "26.4.0 26.4" "15.7 26.4"; do
+    # shellcheck disable=SC2086
+    refuses "" "" "" version_later $earlier
+done
+
 # Only the app's and the worker's configurations name a profile, by settings only a release's archive sets.
 worker_profile="$(sed -n 's/^WORKER_PROFILE="\(.*\)"$/\1/p' "$SCRIPTS/../release/release.sh")"
 [[ "$worker_profile" == "OSMates Worker Developer ID" ]] || fail "release.sh names the worker's profile $worker_profile"
@@ -739,6 +788,9 @@ echo '{"licenseDeclared": "MIT"}' >"$spdx"
 refuses "reads the TestAccount default" "$DOWNLOADS" beta reach_of 0.4.0 "$from_source"
 echo osmatesd >"$reach/Contents/Helpers/osmatesd"
 takes "$DOWNLOADS" beta reach_of 0.4.0 "$from_source"
+echo TestMacOSVersion >>"$reach/Contents/Helpers/osmatesd"
+refuses "reads the TestMacOSVersion default" "$DOWNLOADS" beta reach_of 0.4.0 "$from_source"
+echo osmatesd >"$reach/Contents/Helpers/osmatesd"
 
 # The notes link the SBOM, the source archive and the release before under OSMATES_DOWNLOADS.
 notes_in() {

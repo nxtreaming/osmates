@@ -368,12 +368,27 @@ record_field() {
     plutil -extract "$2" raw -o - "$ROOT/$1" 2>/dev/null
 }
 
-# A record's commit may differ from HEAD only outside the code inputs (ADR-0118).
+# This Mac's macOS, the current one a release is made on.
+this_macos() {
+    sw_vers -productVersion
+}
+
+# The majors a release runs on: the floor's and the current one (ADR-0221).
+soak_majors() {
+    local floor current
+    floor="$(deployment_target)"
+    current="$(this_macos)"
+    printf '%s\n' "${floor%%.*}" "${current%%.*}" | sort -nu
+}
+
+# A record's commit may differ from HEAD only outside the code inputs (ADR-0118); each supported major needs one
+# (ADR-0221).
 soak_passed() {
-    local file record commit changed reasons=()
+    local file record commit changed system major passed=" " missing=() reasons=()
     for file in "$ROOT/docs/soak/$VERSION"/*.json; do
         [[ -f "$file" ]] || continue
         record="docs/soak/$VERSION/$(basename "$file")"
+        system="$(record_field "$record" macOS)" || system=""
         if ! git -C "$ROOT" ls-files --error-unmatch -- "$record" >/dev/null 2>&1; then
             reasons+=("$record is not committed")
         elif [[ "$(record_field "$record" result)" != passed ]]; then
@@ -387,14 +402,24 @@ soak_passed() {
         elif ! commit="$(record_field "$record" commit)" ||
             ! git -C "$ROOT" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
             reasons+=("$record soaked ${commit:-no commit}, which is not in HEAD's history")
-        else
-            changed="$(git -C "$ROOT" diff --name-only "$commit" HEAD -- "${CODE_INPUTS[@]}")"
-            [[ -z "$changed" ]] && return 0
+        elif changed="$(git -C "$ROOT" diff --name-only "$commit" HEAD -- "${CODE_INPUTS[@]}")" && [[ -n "$changed" ]]
+        then
             reasons+=("$record soaked $commit, and $(head -1 <<<"$changed") changed since")
+        elif [[ ! "${system%%.*}" =~ ^[0-9]+$ ]]; then
+            reasons+=("$record names no macOS")
+        else
+            passed+="${system%%.*} "
         fi
     done
-    die "docs/soak/$VERSION has no committed passing soak of this commit's code: run scripts/release/release-soak.sh and" \
-        "commit its record (ADR-0118)${reasons[*]:+; $(IFS=';'; echo "${reasons[*]}")}"
+    for major in $(soak_majors); do
+        [[ "$passed" == *" $major "* ]] || missing+=("$major")
+    done
+    [[ ${#missing[@]} -gt 0 ]] || return 0
+    die "docs/soak/$VERSION has no committed passing soak of this commit's code on macOS ${missing[*]}: run" \
+        "scripts/release/release-soak.sh on a Mac on each and commit its record (ADR-0118, ADR-0221)${reasons[*]:+; $(
+            IFS=';'
+            echo "${reasons[*]}"
+        )}"
 }
 
 export_options() {
@@ -457,7 +482,8 @@ check_channel() {
     plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" OSMatesReleaseChannel "$CHANNEL"
 }
 
-# Xcode caches a manifest by its text, so check osmatesd's 10OSMatesPro symbols; only Debug reads TestEdition and TestAccount.
+# Xcode caches a manifest by its text, so check osmatesd's 10OSMatesPro symbols; only Debug reads TestEdition,
+# TestAccount and TestMacOSVersion.
 check_edition_reach() {
     local app="$1" daemon="$1/Contents/Helpers/osmatesd" file default carries=no declares=no
     local document="$1/Contents/Resources/Acknowledgments/OSMates.spdx.json"
@@ -479,20 +505,78 @@ check_edition_reach() {
             die "$file carries OSMatesPro: only osmatesd decides the edition (ADR-0164)"
         fi
     done
-    for default in TestEdition TestAccount; do
+    for default in TestEdition TestAccount TestMacOSVersion; do
         for file in "$daemon" "$app/$CORE"; do
             if grep -q "$default" "$file"; then
-                die "$file reads the $default default, which only a Debug osmatesd reads (ADR-0164)"
+                die "$file reads the $default default, which only a Debug osmatesd reads (ADR-0164, ADR-0221)"
             fi
         done
     done
 }
 
-# macOS 27 or later: LaunchServices refuses the app on an earlier macOS and names the version, so no OSMates code has
-# to (ADR-0106).
+# The floor every target, package and prebuilt library builds for, from the one setting (ADR-0221).
+deployment_target() {
+    local target
+    target="$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *//p' "$ROOT/Configs/Shared.xcconfig" | head -1)"
+    [[ "$target" =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "Configs/Shared.xcconfig gives no MACOSX_DEPLOYMENT_TARGET"
+    printf '%s\n' "$target"
+}
+
+# Each slice's minimum macOS, as its build version load command names it.
+minimums_of() {
+    vtool -show-build "$1" 2>/dev/null | awk '$1 == "minos" { print $2 }'
+}
+
+# The libraries a Mach-O loads, one "<load command> <path>" a line.
+loads_of() {
+    otool -l "$1" 2>/dev/null | awk '$1 == "cmd" { command = $2 } $1 == "name" && command ~ /DYLIB$/ { print command, $2 }'
+}
+
+# The app's own programs and libraries, which run on this Mac; the macOS guest's tools run in a machine.
+host_programs_of() {
+    local file
+    while IFS= read -r -d '' file; do
+        [[ "$(file -b "$file")" == *Mach-O* ]] && printf '%s\n' "$file"
+    done < <(find "$1" -type f ! -path "*/Contents/Resources/MacGuestTools/*" -print0)
+}
+
+# Whether version $1 is later than version $2, number by number.
+version_later() {
+    local index later earlier
+    IFS=. read -ra later <<<"$1"
+    IFS=. read -ra earlier <<<"$2"
+    for index in 0 1 2 3; do
+        if ((${later[index]:-0} != ${earlier[index]:-0})); then
+            ((${later[index]:-0} > ${earlier[index]:-0})) && return 0
+            return 1
+        fi
+    done
+    return 1
+}
+
+# The floor in both plists: LaunchServices refuses the app on an earlier macOS and names the version, so no OSMates
+# code has to (ADR-0106). No program or library of the app's needs a later macOS, and the frameworks macOS 27 added
+# load weakly, so that a Mac on the floor launches each one and its code checks what it has (ADR-0221).
 check_minimum_macos() {
-    plist_is "$1/Contents/Info.plist" LSMinimumSystemVersion 27.0
-    plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" LSMinimumSystemVersion 27.0
+    local app="$1" target file minimum command path
+    target="$(deployment_target)"
+    plist_is "$app/Contents/Info.plist" LSMinimumSystemVersion "$target"
+    plist_is "$app/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" LSMinimumSystemVersion "$target"
+    while IFS= read -r file; do
+        while IFS= read -r minimum; do
+            if version_later "$minimum" "$target"; then
+                die "${file#"$app"/} needs macOS $minimum, a later macOS than the floor, $target"
+            fi
+        done < <(minimums_of "$file")
+        while read -r command path; do
+            case "$path" in
+            */AccessoryAccess.framework/* | */DiskImageKit.framework/*)
+                [[ "$command" == LC_LOAD_WEAK_DYLIB ]] ||
+                    die "${file#"$app"/} loads $path with $command: macOS before 27 has no such framework"
+                ;;
+            esac
+        done < <(loads_of "$file")
+    done < <(host_programs_of "$app")
 }
 
 # App Shortcuts keep no preset parameter value, so four of them need four intent types (ADR-0180).
