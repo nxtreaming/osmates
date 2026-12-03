@@ -36,9 +36,9 @@ APP_DOMAINS='["webcredentials:account.tablepro.app","applinks:account.tablepro.a
 # The site's file that names the app for a question's https link, which the official app claims (ADR-0077 point 8).
 ASSOCIATION=https://osmates.com/.well-known/apple-app-site-association
 PROFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
-# Xcode builds every package for arm64e.x1 too, which no program of OSMates runs; the archive leaves it out of the
-# packages and so of the shared framework (ADR-0220). It replaces Configs/Shared.xcconfig's, so it keeps x86_64 out too
-# (ADR-0221).
+# Xcode builds every package for arm64e.x1 too, checked pointer arithmetic, which no program of OSMates takes; the
+# archive leaves it out of the packages and so of the shared framework (ADR-0220). It replaces
+# Configs/Shared.xcconfig's, so it keeps x86_64 out too (ADR-0221).
 EXCLUDED_ARCHS="x86_64 arm64e.x1"
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 # The bucket's R2_* values, which main takes out of the environment for appcast.sh alone.
@@ -67,8 +67,8 @@ PROGRAMS=(
     "Helpers/osmates-remoted|arm64e|@executable_path/../Frameworks"
     "Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker|arm64|@executable_path/../Frameworks @executable_path/../../../../Frameworks"
 )
-# The framework the app embeds once and every program loads, and its Swift modules, which no program may define a class
-# of: a module linked twice would run as two copies (ADR-0220).
+# The framework the app embeds once and every program loads, and its Swift modules, which no program may define: a module
+# linked twice would run as two copies (ADR-0220).
 CORE_FRAMEWORK=Contents/Frameworks/OSMatesCore.framework
 CORE=$CORE_FRAMEWORK/Versions/A/OSMatesCore
 CORE_INSTALL_NAME=@rpath/OSMatesCore.framework/Versions/A/OSMatesCore
@@ -623,6 +623,12 @@ classes_of() {
     dyld_info -objc "$1" | sed -n 's/^ *@interface \([^ ]*\).*/\1/p'
 }
 
+# Each Swift module an image defines is named by a string of its own, its context descriptor's, which an image that only
+# uses the module's types lacks; this covers the modules without a class too, such as OSMatesContracts.
+strings_of() {
+    strings -a "$1" | sort -u
+}
+
 # Every slice carries Enhanced Security's entitlements exactly as ENHANCED_SECURITY has them, so one added to the
 # family, such as no-guard-objects, changes this check too (ADR-0181).
 check_hardened_process() {
@@ -651,12 +657,12 @@ check_enhanced_security() {
     done
 }
 
-# One OSMatesCore.framework, in Contents/Frameworks, signed without entitlements; each program loads it by its install
-# name through its own rpaths, and nothing else outside the system but Sparkle in the app; no program defines a class of
-# the framework's modules (ADR-0220).
+# One OSMatesCore.framework, in Contents/Frameworks, signed without entitlements, that defines each of its modules; each
+# program loads it by its install name through its own rpaths, and nothing else outside the system but Sparkle in the
+# app; no program defines one of the framework's modules or a class of one (ADR-0220).
 check_shared_framework() {
     local app="$1" framework="$1/$CORE_FRAMEWORK" binary="$1/$CORE" copies found arch entry program slices rpaths
-    local libraries others classes module
+    local libraries others classes names module
     copies="$(find "$app" -name OSMatesCore.framework | sort)"
     [[ "$copies" == "$framework" ]] ||
         die "the app has OSMatesCore.framework at $(tr '\n' ' ' <<<"${copies:-no place}" | sed 's/ $//'), not once" \
@@ -673,6 +679,11 @@ check_shared_framework() {
         found="$(entitlements_of "$binary" "$arch")" || true
         [[ -z "$found" ]] || die "OSMatesCore.framework's $arch slice has entitlements, which only programs carry"
     done
+    names="$(strings_of "$binary")"
+    for module in "${CORE_MODULES[@]}"; do
+        grep -qxF "$module" <<<"$names" ||
+            die "OSMatesCore.framework does not name its module $module, so its absence elsewhere proves nothing"
+    done
     for entry in "${PROGRAMS[@]}"; do
         IFS='|' read -r program slices rpaths <<<"$entry"
         for arch in $slices; do
@@ -688,9 +699,13 @@ check_shared_framework() {
         done
         classes="$(classes_of "$app/Contents/$program")"
         [[ -n "$classes" ]] || die "dyld_info lists no class of $program"
+        names="$(strings_of "$app/Contents/$program")"
         for module in "${CORE_MODULES[@]}"; do
             if grep -Eq "^_TtC[A-Z]*${#module}$module" <<<"$classes"; then
                 die "$program defines classes of $module, which OSMatesCore.framework holds (ADR-0220)"
+            fi
+            if grep -qxF "$module" <<<"$names"; then
+                die "$program defines the module $module, which OSMatesCore.framework holds (ADR-0220)"
             fi
         done
     done

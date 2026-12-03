@@ -195,8 +195,8 @@ rm "$WORK/secure/remote.archs"
 refuses "osmates-remoted is not a program lipo reads" "" "" security_of
 
 # check_shared_framework reads a bundle in $WORK/Shared.app, whose framework is folders and links, each slice's load
-# commands from $WORK/shared/<role>.<arch>.<install|libraries|rpaths|json> and each program's classes from
-# $WORK/shared/<role>.classes.
+# commands from $WORK/shared/<role>.<arch>.<install|libraries|rpaths|json>, each program's classes from
+# $WORK/shared/<role>.classes and each image's strings from $WORK/shared/<role>.strings.
 shared_of() {
     role() {
         case "$1" in
@@ -213,6 +213,7 @@ shared_of() {
     libraries_of() { cat "$WORK/shared/$(role "$1").$2.libraries"; }
     rpaths_of() { cat "$WORK/shared/$(role "$1").$2.rpaths"; }
     classes_of() { cat "$WORK/shared/$(role "$1").classes"; }
+    strings_of() { cat "$WORK/shared/$(role "$1").strings"; }
     entitlements_of() { cat "$WORK/shared/$(role "$1").$2.json" 2>/dev/null; }
     check_shared_framework "$WORK/Shared.app"
 }
@@ -227,7 +228,16 @@ program() {
         printf '%s\n' "$@" >"$WORK/shared/$role.$arch.rpaths"
     done
     printf '_TtC%s%s7Program\n_TtCs12_SwiftObject\n' "${#role}" "$role" >"$WORK/shared/$role.classes"
+    printf '%s\n' "$role" "$role/main.swift" 13OSMatesDomain7MachineV >"$WORK/shared/$role.strings"
 }
+core_modules_of() {
+    printf '%s\n' "${CORE_MODULES[@]}"
+}
+# release.sh names the framework's Swift modules: OSMatesCore's targets but CMuslCrypt, which is C.
+manifest_modules="$(perl -0777 -ne 'print "$1\n" while /\.target\(\s*name: "(\w+)"/g' \
+    "$ROOT/Packages/OSMatesCore/Package.swift" | grep -vx CMuslCrypt | sort)"
+[[ "$(step "" "" core_modules_of | sort)" == "$manifest_modules" ]] ||
+    fail "release.sh's CORE_MODULES are not OSMatesCore's Swift targets: $(tr '\n' ' ' <<<"$manifest_modules")"
 core="$WORK/Shared.app/Contents/Frameworks/OSMatesCore.framework"
 mkdir -p "$WORK/shared" "$core/Versions/A/Resources" "$WORK/Shared.app/Contents/MacOS" \
     "$WORK/Shared.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS"
@@ -239,6 +249,7 @@ echo "arm64 arm64e" >"$WORK/shared/core.archs"
 for arch in arm64 arm64e; do
     echo @rpath/OSMatesCore.framework/Versions/A/OSMatesCore >"$WORK/shared/core.$arch.install"
 done
+printf '%s\n' "$manifest_modules" OSMatesDomain/Machine.swift >"$WORK/shared/core.strings"
 program app arm64 @executable_path/../Frameworks
 echo @rpath/Sparkle.framework/Versions/B/Sparkle >>"$WORK/shared/app.arm64.libraries"
 for role in daemon cli remote; do
@@ -296,6 +307,19 @@ program worker arm64 @executable_path/../Frameworks @executable_path/../../../..
 : >"$WORK/shared/cli.classes"
 refuses "dyld_info lists no class of Helpers/osmates" "" "" shared_of
 program cli arm64e @executable_path/../Frameworks
+takes "" "" shared_of
+# Each module the framework defines names itself in a string; a program that defines one too has its string.
+grep -vx OSMatesContracts "$WORK/shared/core.strings" >"$WORK/shared/core.edited"
+mv "$WORK/shared/core.strings" "$WORK/shared/core.kept"
+mv "$WORK/shared/core.edited" "$WORK/shared/core.strings"
+refuses "OSMatesCore.framework does not name its module OSMatesContracts" "" "" shared_of
+mv "$WORK/shared/core.kept" "$WORK/shared/core.strings"
+for module in OSMatesVision OSMatesContracts OSMatesDomain; do
+    program remote arm64e @executable_path/../Frameworks
+    echo "$module" >>"$WORK/shared/remote.strings"
+    refuses "Helpers/osmates-remoted defines the module $module" "" "" shared_of
+done
+program remote arm64e @executable_path/../Frameworks
 takes "" "" shared_of
 
 # check_minimum_macos reads both plists against the deployment target, and each program's minimums, slices and loads,
