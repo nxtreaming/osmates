@@ -78,7 +78,10 @@ answer costs a minute a point. The test runner runs without App Sandbox
 (`OSMatesUITests/OSMatesUITests.entitlements`), and `make uitest` stops if Xcode signs it with the sandbox: it
 starts `osmates`, `defaults` and `diskutil` as you would, and a sandboxed runner's children would inherit its sandbox.
 macOS asks you once to let the runner use your Downloads folder. Run no other `swift test` or `xcodebuild test`
-meanwhile: Xcode reports their crashes, such as the fuzz runner's deliberate ones, as the running UI test's.
+meanwhile: Xcode reports their crashes, such as the fuzz runner's deliberate ones, as the running UI test's. The UI
+tests' bundle carries its own signed `OSMatesCore.framework`: the runner has the hardened runtime, whose library
+validation refuses the linker-signed copy in `PackageFrameworks`
+([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
 
 `MenuBarUITests` need OSMates allowed in System Settings > Menu Bar. `UITEST_FILTER` runs some classes or tests, such
 as `make uitest UITEST_FILTER="OSMatesUITests/AcknowledgmentsUITests OSMatesUITests/UpdateSheetUITests"`. They use
