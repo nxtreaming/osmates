@@ -3,8 +3,8 @@ import OSMatesPresentation
 import SwiftUI
 
 // The question that comes first, titled with it, with why a Don't Allow from its notification was not taken; closing
-// the window answers nothing, and it closes itself once no question waits (ADR-0077 point 7, ADR-0111 point 5,
-// ADR-0155 point 11).
+// the window answers nothing, and it closes itself once no question waits. It comes forward whenever OSMates does while
+// a question waits (ADR-0077 point 7, ADR-0111 point 5, ADR-0155 point 11).
 struct AgentQuestionWindow: View {
     static let id = "agent-question"
     // Both this Mac's and a paired Mac's question links have it.
@@ -26,6 +26,12 @@ struct AgentQuestionWindow: View {
                 .navigationTitle(AgentQuestionView.title(of: current))
             } else {
                 ContentUnavailableView(AgentWords.noQuestionsWaiting, systemImage: "checkmark.circle")
+            }
+        }
+        // Switching to OSMates brings a waiting question in front of the app's other windows.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if questions.current != nil {
+                openWindow(id: Self.id)
             }
         }
         // A minimized window shows nothing, so a new question's link brings it back.

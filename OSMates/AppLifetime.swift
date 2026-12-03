@@ -16,12 +16,14 @@ final class AppLifetime {
     private let registration: ServiceRegistration
     private let commandLine: CommandLineModel
     private let askToFinishUpdate: @MainActor () -> Void
+    private let showWaitingQuestion: @MainActor () -> Void
     private var isStarted = false
     private var activations: (any NSObjectProtocol)?
 
     init(
         library: LibraryModel, approvals: ApprovalModel, update: UpdateModel, registration: ServiceRegistration,
-        commandLine: CommandLineModel, askToFinishUpdate: @escaping @MainActor () -> Void
+        commandLine: CommandLineModel, askToFinishUpdate: @escaping @MainActor () -> Void,
+        showWaitingQuestion: @escaping @MainActor () -> Void
     ) {
         self.library = library
         self.approvals = approvals
@@ -29,6 +31,7 @@ final class AppLifetime {
         self.registration = registration
         self.commandLine = commandLine
         self.askToFinishUpdate = askToFinishUpdate
+        self.showWaitingQuestion = showWaitingQuestion
     }
 
     // The app delegate starts it once a launch with windows finished, so a command's launch follows nothing
@@ -65,8 +68,9 @@ final class AppLifetime {
     }
 
     // Coming back from System Settings shows here too. A window the person's click brings forward does not wait for the
-    // update's check.
+    // update's check; a question that waits comes in front of it (ADR-0077 point 7).
     private func becameActive() {
+        showWaitingQuestion()
         registration.refresh()
         Task { await library.appBecameActive() }
         Task { await update.check() }
