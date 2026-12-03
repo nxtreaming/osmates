@@ -39,6 +39,8 @@ struct LibraryView: View {
     @State private var afterWelcome: AfterWelcome?
     // Only a welcome on screen calls welcomeDismissed; one about to show just yields.
     @State private var welcomeOnScreen = false
+    // A question's link that came before the library met osmatesd, for the copy that runs it.
+    @State private var unshownQuestion: URL?
 
     private enum AfterWelcome {
         case creator, diagnostics
@@ -166,6 +168,16 @@ struct LibraryView: View {
                 open: chooseFile)
         )
         .onOpenURL { open($0) }
+        .onChange(of: model.otherBuild) { _, daemon in
+            guard let link = unshownQuestion, let daemon else { return }
+            unshownQuestion = nil
+            handOn(link, to: daemon)
+        }
+        .onChange(of: model.isLoaded) { _, loaded in
+            if loaded {
+                unshownQuestion = nil
+            }
+        }
         // A deleted machine's Settings window forgets its last pane (ADR-0079).
         .onChange(of: model.items.map(\.id)) { _, ids in
             if model.isLoaded {
@@ -260,6 +272,12 @@ struct LibraryView: View {
         return LibraryUnavailable(explanation: explanation, waitingFile: requests.creationFile?.name)
     }
 
+    // Only the copy osmatesd runs from reads its questions (ADR-0093 point 3).
+    private func handOn(_ link: URL, to daemon: ServiceIdentity) {
+        guard !UpdateTransition.isSamePath(daemon.application, Bundle.main.bundleURL) else { return }
+        AppLinkOpener.open(link, in: URL(filePath: daemon.application))
+    }
+
     // Each osmates:// link, a question's https link or a dropped file opens its window or sheet; anything else is
     // dropped (ADR-0164, ADR-0077 point 8).
     private func open(_ url: URL) {
@@ -274,11 +292,10 @@ struct LibraryView: View {
         if let link = ApprovalID(url: url)?.url ?? RemoteApprovalLink(url: url)?.url {
             if questions.open(link) {
                 openWindow(id: AgentQuestionWindow.id)
-            } else if let daemon = model.otherBuild,
-                !UpdateTransition.isSamePath(daemon.application, Bundle.main.bundleURL)
-            {
-                // Only the copy osmatesd runs from reads its questions (ADR-0093 point 3).
-                AppLinkOpener.open(link, in: URL(filePath: daemon.application))
+            } else if let daemon = model.otherBuild {
+                handOn(link, to: daemon)
+            } else if !model.isLoaded {
+                unshownQuestion = link
             }
             return
         }
