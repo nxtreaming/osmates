@@ -24,8 +24,6 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // The display's size as the window asks for it, following the Mac's displays and the visible size a Debug worker's
     // TestScreenSize gives the window (ADR-0170).
     private let sizer: DisplayWindowSizer
-    // Each display window's screen, so that a screen that comes back gets its windows back (ADR-0226).
-    let screens: any HostScreenChanges
     // Paused, or stopped with the window kept: the state page in the display's place (ADR-0048).
     private var page: NSHostingView<MachineStatePage>?
     private var displayTakesFocusBack = false
@@ -71,7 +69,6 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil }
     ) {
         self.model = model
-        self.screens = screens
         self.pasteboard = pasteboard
         self.input = input
         self.systemShortcuts = systemShortcuts
