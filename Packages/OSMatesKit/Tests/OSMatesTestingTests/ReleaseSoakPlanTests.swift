@@ -592,6 +592,36 @@ struct ReleaseSoakPlanTests {
         }
     }
 
+    @Test func knowsUserDataAccessEndingAtASessionsEnd() {
+        func ended(_ service: String, _ error: String) -> Probe.EventGroup {
+            Self.group(
+                "Service Control Manager", 7023, level: 2,
+                message: "The \(service) service terminated with the following error: \r\nClass not registered",
+                properties: [service, error])
+        }
+        for kind in [Plan.Kind.restarts, .coldBoots] {
+            for code in ["%%2147746132", "%%-2147221164"] {
+                for service in ["User Data Access_7cbe8", "user data access_1A2B3C"] {
+                    let judged = Plan.judgeEvents([ended(service, code)], during: kind, endedASession: true)
+                    #expect(judged.findings.isEmpty && judged.known.count == 1, "\(service) \(code) \(judged)")
+                }
+            }
+        }
+        // At a boot that ended no signed-in session the finding says so.
+        let sessionless = Plan.judgeEvents([ended("User Data Access_7cbe8", "%%2147746132")], during: .coldBoots)
+        #expect(sessionless.findings.first?.detail.hasSuffix("the cycle ended no signed-in session") == true)
+        // Another per-user service, the name without a LUID or with another suffix, and another code or none.
+        for other in [
+            ended("Contact Data_7cbe8", "%%2147746132"), ended("User Data Access", "%%2147746132"),
+            ended("User Data Access_", "%%2147746132"), ended("User Data Access_7cbe8x", "%%2147746132"),
+            ended("User Data Access_7cbe8", "%%6"),
+            Self.group("Service Control Manager", 7023, level: 2, properties: ["User Data Access_7cbe8"]),
+        ] {
+            let judged = Plan.judgeEvents([other], during: .coldBoots, endedASession: true)
+            #expect(judged.findings.map(\.check) == [.events], "\(other)")
+        }
+    }
+
     @Test func readsAPackagedServersFamily() {
         #expect(
             Plan.packageFamily(ofServer: "Microsoft.LockApp_10.0.26100.9278_neutral__cw5n1h2txyewy!WindowsDefault.m")
@@ -617,7 +647,8 @@ struct ReleaseSoakPlanTests {
             // Any GUID is a subject only at a session's end.
             #expect(known.subjects?.contains(.guid) != true || known.atASessionsEnd, "\(known)")
         }
-        #expect(Set(Plan.knownErrors.map { "\($0.provider.lowercased()) \($0.id)" }).count == Plan.knownErrors.count)
+        let keys = Plan.knownErrors.map { "\($0.provider.lowercased()) \($0.id) \(String(describing: $0.subjects))" }
+        #expect(Set(keys).count == keys.count)
     }
 
     @Test func judgesOtherErrors() {
