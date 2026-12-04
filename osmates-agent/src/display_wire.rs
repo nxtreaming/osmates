@@ -426,29 +426,51 @@ pub fn kscreen_set_arguments(
 }
 
 // Where the outputs beside `connector` go once its rectangle takes `width` by `height` in the read's units, its top left
-// kept: one that started at or past its old right edge moves across by the change of width, one at or past its old
-// bottom edge down by the change of height, so that a row or a column of displays keeps touching. Only the outputs
+// kept, so that a row or a column of displays keeps touching. The outputs right of its left edge in its row are led
+// by the nearest, which moves to its new right edge, and every output at or past the leader moves across with it;
+// the same down its column. The nearest, not the change of size: KDE Plasma takes a connector's new preferred mode
+// by itself, so the read may show the output at its new size beside a gap or over its neighbour. Only the outputs
 // that move are listed, in the desktop's own coordinates; none when the output is not in the read.
 pub fn resized(read: &Read, connector: &str, width: u32, height: u32) -> Vec<(String, i64, i64)> {
     let Some(target) = read.outputs.iter().find(|raw| raw.connector == connector) else {
         return Vec::new();
     };
-    let (right, bottom) = (
-        target.x + i64::from(target.width),
-        target.y + i64::from(target.height),
-    );
-    let across = i64::from(width) - i64::from(target.width);
-    let down = i64::from(height) - i64::from(target.height);
-    read.outputs
+    let others: Vec<&Raw> = read
+        .outputs
         .iter()
         .filter(|raw| raw.connector != connector && is_name(&raw.connector))
+        .collect();
+    // In i128: a desktop's coordinates are its own.
+    let end = |start: i64, length: u32| i128::from(start) + i128::from(length);
+    let overlaps = |start: i64, length: u32, from: i64, to: i128| {
+        i128::from(start) < to && end(start, length) > i128::from(from)
+    };
+    let moved = |start: i64, origin: i64, length: u32, leader: i64| {
+        i64::try_from(i128::from(start) + end(origin, length) - i128::from(leader)).ok()
+    };
+    let row_end = end(target.y, target.height.max(height));
+    let column_end = end(target.x, target.width.max(width));
+    let leader_x = others
+        .iter()
+        .filter(|raw| raw.x > target.x && overlaps(raw.y, raw.height, target.y, row_end))
+        .map(|raw| raw.x)
+        .min();
+    let leader_y = others
+        .iter()
+        .filter(|raw| raw.y > target.y && overlaps(raw.x, raw.width, target.x, column_end))
+        .map(|raw| raw.y)
+        .min();
+    others
+        .into_iter()
         .filter_map(|raw| {
-            let x = if raw.x >= right {
-                raw.x + across
-            } else {
-                raw.x
+            let x = match leader_x.filter(|leader| raw.x >= *leader) {
+                Some(leader) => moved(raw.x, target.x, width, leader)?,
+                None => raw.x,
             };
-            let y = if raw.y >= bottom { raw.y + down } else { raw.y };
+            let y = match leader_y.filter(|leader| raw.y >= *leader) {
+                Some(leader) => moved(raw.y, target.y, height, leader)?,
+                None => raw.y,
+            };
             ((x, y) != (raw.x, raw.y) && COORDINATES.contains(&x) && COORDINATES.contains(&y))
                 .then(|| (raw.connector.clone(), x, y))
         })

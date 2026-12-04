@@ -98,6 +98,30 @@ extension VirtualMachineRunnerDisplayTests {
         await stop(run)
     }
 
+    // A display plugged in while the machine runs takes its window's size, and one unplugged takes none, also after it
+    // had one.
+    @Test func aDisplayPluggedInWhileRunningTakesItsOwnSize() async throws {
+        var spec = Self.spec(system: .linux)
+        spec.displayCount = 2
+        let (runner, coordinator, run) = try await running(spec)
+        try await settled(coordinator)
+        let machine = try self.machine
+
+        try await runner.apply(.displayCount(3))
+        let asked = await runner.windowAsksForDisplay(DisplaySpec(width: 1600, height: 900), display: 2)
+
+        #expect(asked?.outcome == .shown)
+        #expect(machine.resizedDisplays.last == 2 && machine.guest.displayIndices.last == 2)
+        #expect(try await runner.displayState(display: 2).width == 1600)
+
+        try await runner.apply(.displayCount(2))
+        await #expect(throws: ServiceError.self) {
+            _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800), on: 2)
+        }
+        #expect(machine.resizedDisplays.filter { $0 == 2 }.count == 1)
+        await stop(run)
+    }
+
     // A display after the first waits for the agent, which comes once its desktop starts, and its window keeps its
     // size meanwhile.
     @Test func aDisplayAfterTheFirstWaitsForTheAgent() async throws {

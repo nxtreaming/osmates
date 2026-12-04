@@ -85,15 +85,21 @@ date: 2026-12-04
    resize, and once a zoom, a full-screen change or a move to a screen of another scale settles. Its scale is its
    screen's backing scale with Retina on and 1 with it off, and the machine's where the agent's layout is in pixels, as
    X11 has one scale for the desktop. Display 1 keeps the machine's scale, which Machine Settings' Retina sets and the
-   machine records. `RunningMachine.resizeDisplay(_:to:)` reaches the display's scanout, the runner keeps a
-   `DisplayResizing` for each display, and only display 0's size is the machine's. `display/set` takes a `display`, whose
-   output takes the mode: on X11 through `xrandr`, on GNOME through `ApplyMonitorsConfig` with the temporary method,
-   on Plasma through `kscreen-doctor`, on Hyprland through `hyprctl`, with the display's scale but on X11. The outputs
-   at or past its old right or bottom edge move with its new size, so that a row or a column of displays keeps
-   touching. A window with a frame of its own asks for that size once when its display first shows. Each window
-   remembers its screen by UUID (`CGDisplayCreateUUIDFromDisplayID` of `NSScreen.cgDirectDisplayID`) beside its frame,
-   opens there when the screen is there, and goes back to it when the screen returns, unless the person moved it since.
-   A screen removed in window mode moves windows and asks the guest for nothing.
+   machine records. `RunningMachine.resizeDisplay(_:to:)` reaches the display's scanout while its port has a monitor,
+   also one plugged in after the start; the runner keeps a `DisplayResizing` for each connected display, and only
+   display 0's size is the machine's. `display/set` takes a `display`, whose output takes the mode: on X11 through
+   `xrandr`, on GNOME through `ApplyMonitorsConfig` with the temporary method, on KDE Plasma through `kscreen-doctor`,
+   on Hyprland through `hyprctl`, with the display's scale but on X11. The outputs right of its left edge in its row
+   move together until the nearest touches its new right edge, and likewise down its column, so that a row or a column
+   of displays keeps touching: Plasma takes a connector's new preferred mode by itself before the agent reads, so the
+   old size can't be read back. Plasma may also apply what it keeps for the connector's new EDID after the agent's
+   change, which the agent then makes once more. A window remembers the frame the person gives it, not one it takes
+   from a size the guest shows by itself, as the guest's console does while it starts or shuts down, and asks for
+   that frame's size once when its display first shows. It remembers its screen by UUID
+   (`CGDisplayCreateUUIDFromDisplayID` of `NSScreen.cgDirectDisplayID`) beside its frame, opens there when the screen
+   is there, and goes back to it when the screen returns, unless the person moved it since; a move AppKit makes while
+   the screens differ from those of the last settled change is not the person's. A screen removed in window mode
+   moves windows and asks the guest for nothing.
 10. **Full Screen on All Displays.** A View menu command, Enter Full Screen on All Displays, then Exit Full Screen on
     All Displays. It connects one display per screen, up to 4: Display 1 on the menu bar screen, the others left to
     right, then top to bottom. Each window is placed on its screen and calls `toggleFullScreen(_:)`. While on, a
@@ -102,7 +108,8 @@ date: 2026-12-04
     count. Dimmed for a machine of one display or a Mac of one screen; with separate Spaces off, choosing it explains
     and opens Desktop & Dock settings. ⌃⌘F stays per window. The next start opens in windows.
 11. **The cursor.** The Mac pointer wears the guest's cursor: `GuestCursorShapes` keeps the latest shape set on any
-    port while one shows, and none while none does. The 2D GPU makes the shape's image at `UPDATE_CURSOR`; the
+    port while one shows, and none while none does. The 2D GPU makes the shape's image at `UPDATE_CURSOR`, with a
+    format's padding byte as the alpha, since Linux fills a B8G8R8X8 cursor buffer with ARGB, as QEMU reads it; the
     accelerated GPU reads the cursor's resource once per `UPDATE_CURSOR` through `GPURenderer.read`, at its size and at
     most 64 x 64, and moves read nothing. Each display's view sets `NSCursor(image:hotSpot:)` from its
     `.cursorUpdate` tracking area in the active app, at the shape's pixels over the view's guest pixels a point, so the
@@ -121,9 +128,9 @@ date: 2026-12-04
     primary and the guest's cursor on it, and the layout's source. Remote views and session videos stay on display 0.
     No command for full screen.
 14. **Tests.** Unit tests through `HostScreens` (`TestScreens` and `TestSeparateSpaces` in a Debug worker), a fake
-    agent and the devices; a Debug worker's `TestCursorLog` writes each shape a view puts on the Mac's pointer. Guest checks run Xfce, GNOME, Plasma and Hyprland on the engine and two desktops on Apple
-    Virtualization at 2 and 4 displays, and full screen on two real screens. Fuzz targets `display-layout` and
-    `agent_display_layout`.
+    agent and the devices; a Debug worker's `TestCursorLog` writes each shape a view puts on the Mac's pointer. Guest
+    checks run Xfce, GNOME, Plasma and Hyprland on the engine and two desktops on Apple Virtualization at 2 and 4
+    displays, and full screen on two real screens. Fuzz targets `display-layout` and `agent_display_layout`.
 
 ## Consequences
 
@@ -134,7 +141,10 @@ date: 2026-12-04
 - Xfce keeps one scale, so a display on a screen of another scale shows scaled. Display 1 keeps the machine's scale on
   a screen of another, as before this decision.
 - A display window after the first with a frame of its own asks the guest for that size at each start, since the
-  machine keeps no size but display 0's.
+  machine keeps no size but display 0's. A size the guest's settings or `vm resize` give such a display lasts for the
+  run.
+- GNOME and KDE Plasma take the machine's scale from the agent at each change of a display, with or without 3D
+  acceleration; before this decision GNOME without it and Plasma kept scales of their own.
 - The guest's cursor moves with the Mac pointer at once; a guest that warps its cursor doesn't move the Mac pointer
   unless Capture Pointer holds it.
 - The GPU's saved state, `DisplayPoint`, `ElementBox` and the agent's display methods change format, which nothing

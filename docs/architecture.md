@@ -471,10 +471,11 @@ libraries only for a machine with 3D acceleration ([ADR-0157](adr/0157-accelerat
 VirglBridge is the C between virglrenderer and Virgl. It opens EGL on ANGLE's Metal back end, with robust access and
 robust resource initialization where ANGLE offers them, so a guest's shaders read nothing past its buffers and its
 textures show nothing the Mac's memory held. It answers virglrenderer's context, fence, log and render-server
-callbacks, draws a scanout into a Metal texture for the window, with its cursor unless the Mac's pointer wears it,
-signalled on a shared event, and reads it, and a cursor's shape, into pixels for streams and the pointer. It depends only on the `CVirgl` binary target, which supplies virglrenderer and libepoxy,
-and only Virgl imports it ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
-[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
+callbacks. It draws a scanout into a Metal texture for the window, signalled on a shared event, with the guest's cursor
+unless the Mac's pointer wears it, and reads a scanout into pixels for streams and a cursor's resource for the pointer's
+shape. It depends only on the `CVirgl` binary target, which supplies virglrenderer and libepoxy, and only Virgl
+imports it ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
+[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md), [ADR-0226](adr/0226-displays-extend-one-desktop.md)).
 
 ### `OSMatesPlatform`
 

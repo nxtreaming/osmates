@@ -1279,8 +1279,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // How long the GPU's driver gets to read a new size: viogpudo asks for it on its configuration interrupt.
     static let acknowledgementTimeout = Duration.seconds(1)
 
-    // Each display is a scanout of the GPU, whose window asks for its own size; only display 0's is the machine's
-    // (ADR-0226).
+    // Each display is a scanout of the GPU, whose window asks for its own size; only display 0's is the machine's. A
+    // port takes a size while it has a monitor, also one plugged in after the start (ADR-0226).
     public func resizeDisplay(_ index: Int, to requested: DisplaySpec) async throws -> DisplayDeviceResult {
         guard let gpu, display != nil else {
             throw HypervisorError.unsupported(
@@ -1288,7 +1288,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                     ? "resizing the basic display, which keeps the firmware's size"
                     : "resizing a machine without a display")
         }
-        try spec.checkDisplay(index)
+        let connected = connectedDisplays
+        guard displays.indices.contains(index), connected.contains(index) else {
+            throw DisplayError.noSuchDisplay(index: index, count: connected.count)
+        }
         do {
             try requested.validate(engine: .hypervisor, system: spec.guestSystem)
         } catch {

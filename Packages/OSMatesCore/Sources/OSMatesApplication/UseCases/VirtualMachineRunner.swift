@@ -1625,21 +1625,22 @@ public actor VirtualMachineRunner {
         }
     }
 
-    // Display 0's, or that of a display after the first that has a monitor, made at its first request from what it
-    // shows at the machine's scale. Throws for a display the machine has no monitor on.
+    // Display 0's, or that of a display after the first while it has a monitor, made at its first request from what it
+    // shows at the machine's scale. Throws for a display the machine has no monitor on, also one unplugged since.
     func resizing(of index: Int) async throws -> DisplayResizing {
         guard index != 0 else {
             guard let resizing else { throw ServiceError.displayUnavailable(id) }
             return resizing
         }
-        if let further = furtherResizing[index] { return further }
         guard let resizing, let machine, let spec = assignment?.spec, spec.hasDisplayPorts,
             let displays = await machine.machineDisplays(), displays.connected.contains(index)
         else {
             let count = (try? await machineDisplays())?.connected.count ?? 1
             throw ServiceError.invalidInput(String(describing: DisplayError.noSuchDisplay(index: index, count: count)))
         }
+        if let further = furtherResizing[index] { return further }
         let base = await resizing.target
+        if let further = furtherResizing[index] { return further }
         let entry = displays.displays.first { $0.display == index }
         let shown = DisplaySpec(
             width: entry?.width ?? base.width, height: entry?.height ?? base.height,
@@ -1648,10 +1649,10 @@ public actor VirtualMachineRunner {
             machine: machine, index: index, display: shown, engine: spec.boot.engine, system: spec.guestSystem,
             timing: DisplayResizing.Timing(guestStep: timing.displayGuestStep, shownWithin: timing.displayShownWithin),
             agent: { [weak self] in await self?.readyAgent() }, placePointer: { _ in }, log: log)
+        furtherResizing[index] = further
         if readyAgent() != nil {
             await further.agentConnected()
         }
-        furtherResizing[index] = further
         return further
     }
 

@@ -18,12 +18,18 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     let source: DisplayWindowSource
     private weak var machine: MachineWindowController?
     private let sizer: DisplayWindowSizer
+    // The frame and the screen the person gave the window, which a size the guest shows by itself, as its console
+    // does while it starts or shuts down, changes for the run alone.
+    private let frameName: String
     private let screenMemory: ScreenMemory
+    private var isFullScreen = false
     // Whether the window had a frame of its own, which asks the guest once for that size when the display first shows.
     private var hasSavedFrame = false
     private var hasShown = false
-    // While the Mac's displays change, AppKit's moves are not the person's.
+    // While the Mac's displays change, AppKit's moves are not the person's; nor are the ones it makes before the change's
+    // notice comes, while the screens differ from those of the last settled change.
     private var screensChanging = false
+    private var settledScreens = ScreenMemory.screens
     // The person closed the window.
     var closed: (Int) -> Void = { _ in }
 
@@ -41,6 +47,7 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
             displaying: source.view, focusing: source.view, width: size.width, height: size.height,
             machineName: spec.name)
         let frameName = "OSMates machine \(spec.id) display \(source.index)"
+        self.frameName = frameName
         screenMemory = ScreenMemory(key: "\(frameName) screen")
         let model = machine.model
         let index = source.index
@@ -64,7 +71,6 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         hasSavedFrame = window.setFrameUsingName(frameName)
         screenMemory.restore(window)
         sizer.open(fittingFirst: !hasSavedFrame)
-        window.setFrameAutosaveName(frameName)
         sizer.screensBegan = { [weak self] in self?.screensChanging = true }
         sizer.screensSettled = { [weak self] in self?.screensSettled() }
     }
@@ -169,14 +175,23 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         machine?.displayWindowKeyChanged(false)
     }
 
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        isFullScreen = true
+    }
+
     func windowDidEnterFullScreen(_ notification: Notification) {
         machine?.displayWindowFullScreenChanged()
         machine?.displayWindowMoved(self)
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
+        isFullScreen = false
         machine?.displayWindowFullScreenChanged()
         machine?.displayWindowMoved(self)
+    }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        isFullScreen = false
     }
 
     func window(
@@ -193,11 +208,12 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidEndLiveResize(_ notification: Notification) {
         sizer.liveResizeEnded()
-        rememberScreen()
+        rememberFrame()
     }
 
     func windowDidResize(_ notification: Notification) {
         sizer.contentChanged()
+        rememberFrame()
         machine?.displayWindowMoved(self)
     }
 
@@ -206,12 +222,12 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidMove(_ notification: Notification) {
-        rememberScreen()
+        rememberFrame()
         machine?.displayWindowMoved(self)
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
-        rememberScreen()
+        rememberFrame()
     }
 
     func windowDidMiniaturize(_ notification: Notification) {
@@ -222,15 +238,20 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         machine?.displayWindowMoved(self)
     }
 
-    // The person's moves only: what AppKit does while the Mac's displays change keeps the screen the window left.
-    private func rememberScreen() {
-        guard !screensChanging, let window, window.isVisible, !window.styleMask.contains(.fullScreen) else { return }
-        screenMemory.save(window)
+    // The person's changes only: not the window following a size the guest shows, nor what AppKit does while the Mac's
+    // displays change or in full screen.
+    private func rememberFrame() {
+        guard !sizer.isResizing, !screensChanging, ScreenMemory.screens == settledScreens, !isFullScreen,
+            displayWindow.isVisible, !displayWindow.styleMask.contains(.fullScreen)
+        else { return }
+        displayWindow.saveFrame(usingName: frameName)
+        screenMemory.save(displayWindow)
     }
 
     // A screen that came back takes its window back, unless the person moved it since.
     private func screensSettled() {
         screensChanging = false
+        settledScreens = ScreenMemory.screens
         if let window, !window.styleMask.contains(.fullScreen) {
             screenMemory.restore(window)
         }

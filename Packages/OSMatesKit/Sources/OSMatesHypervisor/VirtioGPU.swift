@@ -647,15 +647,15 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
     }
 
-    // A cursor's fourth byte is its alpha whatever its resource's format says: Linux's virtio_gpu makes every dumb
-    // buffer B8G8R8X8, a cursor's too, and QEMU takes a cursor's bytes as ARGB (ADR-0226).
+    // A cursor's padding byte is its alpha: Linux's virtio_gpu makes every dumb buffer B8G8R8X8, a cursor's too, and
+    // fills a cursor with ARGB, as QEMU reads it (ADR-0226).
     private static func cursorImage(_ shape: Resource) -> CGImage? {
         var shape = shape
         shape.format = alphaFormats[shape.format] ?? shape.format
         return image(of: shape, in: Rectangle(x: 0, y: 0, width: shape.width, height: shape.height), alpha: true)
     }
 
-    // Each format without alpha, and the one with alpha in the same place.
+    // Each format with a padding byte, and the one with alpha in its place.
     private static let alphaFormats: [UInt32: UInt32] = [2: 1, 4: 3, 68: 121, 134: 67]
 
     // MARK: - Saved state (ADR-0064)

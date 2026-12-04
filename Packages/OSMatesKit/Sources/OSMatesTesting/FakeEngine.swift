@@ -257,6 +257,8 @@ public final class FakeMachine: RunningMachine {
         var resizes: [DisplaySpec] = []
         // The display each resize named.
         var resizedDisplays: [Int] = []
+        // The ports with a monitor once a run plugged one in or out; nil for the spec's count.
+        var connected: Set<Int>?
         var guestStepMarks: [GuestStepMark] = []
         var deviceResults: [DisplayDeviceResult] = []
         var resizeHold = Hold()
@@ -965,7 +967,7 @@ public final class FakeMachine: RunningMachine {
 
     // Every display shows what the first does.
     public func screenshot(display index: Int, maxPixelSize: Int?) async throws -> Screenshot {
-        try spec.checkDisplay(index)
+        try checkPort(index)
         state.withLock { $0.screenshotSizes.append(maxPixelSize) }
         let display = try currentDisplay()
         let size: (width: Int, height: Int) =
@@ -980,18 +982,39 @@ public final class FakeMachine: RunningMachine {
     public func machineDisplays() async -> MachineDisplays? {
         guard spec.hasDisplayPorts, let display = spec.display else { return nil }
         let shown = guest.shownDisplays
+        let connected = connectedPorts
         let entries = (0..<spec.scanouts).map { index in
             let size = index == 0 ? nil : shown[index]
             return MachineDisplays.Entry(
-                display: index, connected: index < max(spec.displays, 1), width: size?.width ?? display.width,
+                display: index, connected: connected.contains(index), width: size?.width ?? display.width,
                 height: size?.height ?? display.height, scale: display.scale, takesPointer: index == 0)
         }
         return MachineDisplays(displays: entries, source: .device)
     }
 
+    // Monitors plug in and out of a machine with ports, port 0 always among them.
+    public func setConnectedDisplays(_ connected: Set<Int>) async throws {
+        guard spec.hasDisplayPorts else {
+            throw DisplayError.noSuchDisplay(index: connected.max() ?? 0, count: 1)
+        }
+        state.withLock { $0.connected = connected.filter { (0..<spec.scanouts).contains($0) }.union([0]) }
+    }
+
+    private var connectedPorts: Set<Int> {
+        state.withLock { $0.connected } ?? Set(0..<max(spec.displays, 1))
+    }
+
+    // As the engine's: a machine with ports has each of them from the start, connected or not.
+    private func checkPort(_ index: Int) throws {
+        guard spec.hasDisplayPorts else { return try spec.checkDisplay(index) }
+        guard (0..<spec.scanouts).contains(index) else {
+            throw DisplayError.noSuchDisplay(index: index, count: spec.scanouts)
+        }
+    }
+
     // A display after the first shows what the guest set it to, else what the first does.
     public func displayState(display index: Int) async throws -> DisplayState {
-        try spec.checkDisplay(index)
+        try checkPort(index)
         var shown = try currentDisplay()
         if index > 0, let further = guest.shownDisplays[index] {
             (shown.width, shown.height) = further
@@ -1114,7 +1137,10 @@ public final class FakeMachine: RunningMachine {
 
     public func resizeDisplay(_ index: Int, to display: DisplaySpec) async throws -> DisplayDeviceResult {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
-        try spec.checkDisplay(index)
+        let connected = connectedPorts
+        guard connected.contains(index) else {
+            throw DisplayError.noSuchDisplay(index: index, count: connected.count)
+        }
         state.withLock { state in
             state.resizes.append(display)
             state.resizedDisplays.append(index)
@@ -1140,7 +1166,7 @@ public final class FakeMachine: RunningMachine {
     public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display index: Int) async throws
         -> DisplayWait
     {
-        try spec.checkDisplay(index)
+        try checkPort(index)
         let current = try currentDisplay()
         switch condition {
         case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame.changed(since: frame))

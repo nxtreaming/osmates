@@ -13,6 +13,10 @@ struct ScreenMemory {
         return CFUUIDCreateString(nil, uuid) as String
     }
 
+    static var screens: Set<String> {
+        Set(NSScreen.screens.compactMap(uuid(of:)))
+    }
+
     // The top left corner's place from the screen's visible top left.
     func save(_ window: NSWindow) {
         guard let screen = window.screen, let uuid = Self.uuid(of: screen) else { return }
