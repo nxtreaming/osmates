@@ -185,6 +185,8 @@ and give a temporary profile.
   8184 pixels a side and 16,777,216 pixels, the 64 MiB BAR 0 still holds, so a 5K screen's 5120 x 2880 fits; past a
   detailed timing the base block prefers the half of the size; and a Windows EDID gives its physical size at 109 points
   an inch, which Microsoft's published default scale formula takes to the machine's scale.
-- Point 5 is amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): the agent also answers
-  `display/layout`, `display/watch` and `display/arrange`, which read and place a Linux desktop's outputs; point 8's
-  sizing reaches Display N windows with the size and scale part of that decision.
+- Points 5 and 8 are amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): the agent also
+  answers `display/layout`, `display/watch` and `display/arrange`, which read and place a Linux desktop's outputs, and
+  `display/set` takes a display, whose output takes the mode, and the scale where the desktop scales each output, with
+  the outputs beside it moved along; each window after the machine's sizes its own display as point 8 has it, at its
+  screen's scale.

@@ -179,6 +179,13 @@ memory row so that no earlier notice holds the new one back, and reads the notic
 `IntegrationTests.Notices` does. A display plugged in, a lid closed and a real hot or short Mac are hand checks
 ([ADR-0170](../adr/0170-host-memory-heat-and-displays.md)).
 
+The guest's cursor on the Mac's pointer is a hand check on a real window too: a Debug worker takes `TestCursorLog`,
+keyed by machine, the path of a file it writes a line to for each cursor shape a display's view puts on the pointer,
+with the display, the size and hot spot in points, the SHA-256 of the shape's pixels, and the app's current cursor 100
+ms later. With the machine's window in front under the pointer, a text field the guest opens under its cursor logs the
+I-beam after the arrow, and `screencapture -C` shows it on the Mac's pointer while the window's own capture leaves it
+out ([ADR-0226](../adr/0226-displays-extend-one-desktop.md)).
+
 ### Saved processor state
 
 `make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with
