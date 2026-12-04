@@ -24,6 +24,30 @@ extension VirtualMachineRunnerDisplayTests {
         await run.value
     }
 
+    // An agent's point after display 0 waits for the agent's layout on a machine with ports, and a machine without
+    // them says why it takes none there (ADR-0226).
+    @Test func refusesAnAgentsPointAfterDisplay0BeforeTheLayout() async throws {
+        let words: [GuestOperatingSystem: String] = [
+            .linux: "Display 1 takes the pointer once the guest agent reports the desktop's layout.",
+            .windows: "Only display 0 takes the pointer. Windows' display driver draws one display.",
+        ]
+        for (system, expected) in words {
+            var spec = Self.spec(system: system)
+            spec.displayCount = 2
+            let (runner, _, run) = try await running(spec)
+            let click = InputAction.click(
+                at: DisplayPoint(x: 10, y: 10, display: 1), button: .left, count: 1, modifiers: [])
+            do {
+                try await runner.perform([click], by: .agent, origin: .agent, frame: nil)
+                Issue.record("\(system): the point was not refused")
+            } catch ServiceError.invalidInput(let reason) {
+                #expect(reason == expected)
+            }
+            engine.machines.last?.finish(with: .stopped)
+            await run.value
+        }
+    }
+
     @Test func refusesADisplayTheMachineLacks() async throws {
         let (runner, _, run) = try await running()
 
