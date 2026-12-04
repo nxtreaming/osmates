@@ -605,7 +605,7 @@ extension InputError: CustomStringConvertible {
         case .displayNotShown(let display):
             "Display \(display) isn't shown now: it isn't connected, or the guest hasn't set it up yet."
         case .displayLayoutUnknown(let display):
-            "Display \(display + 1) takes the pointer once the guest agent reports the desktop's layout."
+            "Display \(display) takes the pointer once the guest agent reports the desktop's layout."
         case .frameOfAnotherDisplay(let frame, let frameDisplay, let point):
             "Frame \(frame) is of display \(frameDisplay), and \(point) is on another; send that point without the "
                 + "frame, or with one of its own display."

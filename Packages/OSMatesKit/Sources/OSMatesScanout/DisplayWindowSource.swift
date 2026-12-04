@@ -11,6 +11,9 @@ public struct DisplayWindowSource {
     public let hooks: DisplayWindowHooks
     // While an agent drives, the Mac's arrow shows over the display (ADR-0085).
     public let showsMacPointer: @MainActor (Bool) -> Void
+    // Whether the guest takes the pointer through the display now; a drag from another window goes on only into one
+    // that does.
+    public let takesPointer: @MainActor () -> Bool
     // `shown` runs on the main actor with each size the guest draws the display at, the first when it sets the display
     // up, and at once with the size it has.
     public let follow: (_ shown: @escaping @MainActor (_ width: Int, _ height: Int) -> Void) -> Void
@@ -19,6 +22,7 @@ public struct DisplayWindowSource {
 
     public init(
         index: Int, view: NSView, hooks: DisplayWindowHooks, showsMacPointer: @escaping @MainActor (Bool) -> Void,
+        takesPointer: @escaping @MainActor () -> Bool,
         follow: @escaping (_ shown: @escaping @MainActor (_ width: Int, _ height: Int) -> Void) -> Void,
         followConnection: @escaping (_ changed: @escaping @MainActor (_ isConnected: Bool) -> Void) -> Void
     ) {
@@ -26,6 +30,7 @@ public struct DisplayWindowSource {
         self.view = view
         self.hooks = hooks
         self.showsMacPointer = showsMacPointer
+        self.takesPointer = takesPointer
         self.follow = follow
         self.followConnection = followConnection
     }
@@ -43,6 +48,8 @@ public final class DisplayWindowHooks {
     public var takesFirstClick: (() -> Bool)?
     // The person's pointer moved over the display while the guest takes none through it.
     public var pointerRefused: ((DisplayPointerAccess) -> Void)?
+    // Whether the guest takes the pointer through the display changed.
+    public var pointerAccessChanged: ((DisplayPointerAccess) -> Void)?
 
     public init() {}
 }

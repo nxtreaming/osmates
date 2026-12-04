@@ -82,13 +82,15 @@ extension VirtualMachineRunner {
         return mapped
     }
 
-    // An agent's point after display 0 needs the agent's layout; the person's view drops them itself.
+    // An agent's point after display 0 needs the agent's layout, and a machine without ports takes none there; the
+    // person's view drops them itself.
     func refuseUnmappedDisplays(in actions: [InputAction]) throws {
-        guard !displayLayout.source.takesEveryDisplay else { return }
-        for action in actions {
-            if let point = action.points.first(where: { $0.display != 0 }) {
-                throw ServiceError.invalidInput(InputError.displayLayoutUnknown(point.display).description)
-            }
+        guard !displayLayout.source.takesEveryDisplay,
+            let point = actions.lazy.flatMap(\.points).first(where: { $0.display != 0 })
+        else { return }
+        if let spec = assignment?.spec, !spec.hasDisplayPorts {
+            throw ServiceError.invalidInput("Only display 0 takes the pointer. \(spec.oneDisplayReason)")
         }
+        throw ServiceError.invalidInput(InputError.displayLayoutUnknown(point.display).description)
     }
 }

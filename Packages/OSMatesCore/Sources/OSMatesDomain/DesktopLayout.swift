@@ -215,8 +215,8 @@ public struct DesktopLayout: Codable, Hashable, Sendable {
         return nil
     }
 
-    // A report is used only when it names each of the connected ports once, display 0 among them, with sizes and
-    // places a desktop can have. The guest is untrusted.
+    // A report is used only when it names connected ports alone, each once and display 0 among them, with sizes and
+    // places a desktop can have; a connected port the desktop doesn't show is left out. The guest is untrusted.
     public func checked(connected: Set<Int>) throws -> DesktopLayout {
         func refuse(_ reason: String) -> DesktopLayoutError { DesktopLayoutError.invalid(reason) }
         guard (1...Self.longestName).contains(desktop.unicodeScalars.count) else {

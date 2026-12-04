@@ -36,6 +36,9 @@ public actor DisplayLayoutWatch {
     public private(set) var source = DesktopLayoutSource.device
     private var loggedBadReport = false
     private var loggedFailure = false
+    // A new connection's first answer reaches the machine even when it equals the last: a guest restart dropped the
+    // machine to its guess, and an agent that starts again at a greeter leaves the session's layout behind.
+    private var appliesNext = false
 
     public init(
         apply: @escaping Apply, connected: @escaping Connected, log: @escaping @Sendable (String) -> Void,
@@ -47,12 +50,10 @@ public actor DisplayLayoutWatch {
         self.timing = timing
     }
 
-    // A new connection's agent: the watch before it ends, and the layout stays until the new one reports, whose first
-    // report the machine takes whatever came before, as a guest restart drops the machine to its guess.
+    // A new connection's agent: the watch before it ends, and the layout stays until the new one answers.
     public func follow(_ agent: any GuestAgent) {
         task?.cancel()
-        layout = nil
-        source = .device
+        appliesNext = true
         task = Task { await self.watch(agent) }
     }
 
@@ -122,7 +123,8 @@ public actor DisplayLayoutWatch {
     }
 
     private func use(_ layout: DesktopLayout?, _ source: DesktopLayoutSource) async {
-        guard layout != self.layout || source != self.source else { return }
+        guard appliesNext || layout != self.layout || source != self.source else { return }
+        appliesNext = false
         self.layout = layout
         self.source = source
         await apply(layout, source)

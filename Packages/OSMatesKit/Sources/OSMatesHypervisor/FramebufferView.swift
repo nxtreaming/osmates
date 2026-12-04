@@ -110,6 +110,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         guard access != self.access else { return }
         self.access = access
         window?.invalidateCursorRects(for: self)
+        hooks.pointerAccessChanged?(access)
     }
 
     var takesPointer: Bool {

@@ -90,23 +90,20 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         machine?.displayWindowMoved(self)
     }
 
-    // The picture's frame on the screens, which a drag that leaves another of the machine's windows lands in.
+    // The picture's frame on the screens, which a drag that leaves another of the machine's windows lands in while
+    // the guest takes the pointer through this display; elsewhere the drag stays at the edge of its own, so that its
+    // release reaches the guest.
     var hitTarget: DisplayHitTest.Target? {
-        guard let window, window.isVisible, !window.isMiniaturized else { return nil }
+        guard let window, window.isVisible, !window.isMiniaturized, source.takesPointer() else { return nil }
         let frame = window.convertToScreen(container.convert(container.displayView.frame, to: nil))
         return DisplayHitTest.Target(
             display: index, frame: frame, width: container.displaySize.width, height: container.displaySize.height)
     }
 
     // The first move over the display while the guest takes no pointer through it says why, once a run, in the
-    // subtitle and to VoiceOver; the subtitle goes once the guest takes it.
+    // subtitle and to VoiceOver.
     func pointerRefused(_ access: DisplayPointerAccess, announces: Bool) {
-        let notice =
-            switch access {
-            case .takes: ""
-            case .waitsForAgent: MachineWindowWords.pointerWaitsForAgent
-            case .desktopUnreadable: MachineWindowWords.pointerOnFirstDisplayOnly
-            }
+        let notice = Self.notice(access)
         displayWindow.subtitle = notice
         guard announces, !notice.isEmpty else { return }
         NSAccessibility.post(
@@ -114,8 +111,18 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
             userInfo: [.announcement: notice, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
-    func pointerTaken() {
-        displayWindow.subtitle = ""
+    // A subtitle shown says the new reason, and goes once the guest takes the pointer.
+    func pointerAccessChanged(_ access: DisplayPointerAccess) {
+        guard !displayWindow.subtitle.isEmpty else { return }
+        displayWindow.subtitle = Self.notice(access)
+    }
+
+    private static func notice(_ access: DisplayPointerAccess) -> String {
+        switch access {
+        case .takes: ""
+        case .waitsForAgent: MachineWindowWords.pointerWaitsForAgent
+        case .desktopUnreadable: MachineWindowWords.pointerOnFirstDisplayOnly
+        }
     }
 
     // The menus' actions that this window lacks reach the machine's window, as its toolbar's do.

@@ -198,7 +198,8 @@ import Testing
         #expect(drag.displays == [0, 1])
         #expect(
             InputError.displayLayoutUnknown(1).description
-                == "Display 2 takes the pointer once the guest agent reports the desktop's layout.")
+                == "Display 1 takes the pointer once the guest agent reports the desktop's layout.",
+            "counted from 0, as --display and display are")
     }
 
     // A frame is of its call's first point's display; a drag may end elsewhere.

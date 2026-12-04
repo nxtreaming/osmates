@@ -560,11 +560,13 @@ extension VirtualMachineToolbox {
             + "\(displayCount - 1)."
     }
 
-    // A running machine's displays, one line each, and where the layout the pointer maps by comes from (ADR-0226).
+    // A running machine's connected displays, one line each, and where the layout the pointer maps by comes from;
+    // nothing while display 0 is the only one, as before ports, and `--json` lists every port (ADR-0226).
     public static func describe(_ displays: MachineDisplays) -> [String] {
         let units = displays.units == .logical ? "logical pixels" : "pixels"
-        var lines = displays.displays.map { entry -> String in
-            guard entry.connected else { return "Display \(entry.display): not connected." }
+        let connected = displays.displays.filter(\.connected)
+        guard connected.count > 1 else { return [] }
+        var lines = connected.map { entry -> String in
             var parts: [String] = []
             if let width = entry.width, let height = entry.height {
                 parts.append("\(width) x \(height) at scale \(entry.scale)")
