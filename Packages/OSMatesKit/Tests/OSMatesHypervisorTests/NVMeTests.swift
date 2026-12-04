@@ -2095,6 +2095,23 @@ import Testing
         #expect(count == [0, 0, 0, 1])
     }
 
+    // As QEMU's `-boot menu=on,splash-time=0`, which ArmVirtQemu turns into a front page timeout of 0.
+    @Test func theBootManagerWaitsNoTime() {
+        let device = FirmwareConfiguration(
+            base: 0x0902_0000, memory: memory, items: BootManagerWait.items,
+            files: [.init(name: "etc/ramfb", data: Data(count: 28))] + BootManagerWait.files)
+        select(device, BootManagerWait.menuItem)
+        #expect(device.read(at: 0, width: 2) == 1)
+        select(device, 0x0019)
+        let directory = (0..<(4 + 2 * 64)).map { _ in UInt8(device.read(at: 0, width: 1)) }
+        let entry = directory[(4 + 64)...]
+        #expect(Array(entry.prefix(4)) == [0, 0, 0, 2], "two bytes")
+        #expect(Array(entry.dropFirst(4).prefix(2)) == [0x00, 0x21])
+        #expect(String(decoding: entry.dropFirst(8).prefix { $0 != 0 }, as: UTF8.self) == "etc/boot-menu-wait")
+        select(device, 0x0021)
+        #expect(device.read(at: 0, width: 2) == 0)
+    }
+
     @Test func writesAFileByDMAAndConfiguresTheDisplay() {
         let ramfb = Ramfb(memory: memory)
         let device = FirmwareConfiguration(base: 0x0902_0000, memory: memory, files: [ramfb.file])

@@ -27,7 +27,7 @@ final class FirmwareConfiguration: MMIODevice, Resettable {
 
     private static let firstFile: UInt16 = 0x20
 
-    init(base: UInt64, memory: GuestMemory, files: [File]) {
+    init(base: UInt64, memory: GuestMemory, items: [UInt16: Data] = [:], files: [File]) {
         self.base = base
         self.memory = memory
         var directory = Data()
@@ -43,13 +43,13 @@ final class FirmwareConfiguration: MMIODevice, Resettable {
             name += [UInt8](repeating: 0, count: 56 - name.count)
             directory.append(contentsOf: name)
         }
-        let items: [UInt16: Data] = [
+        let fixed: [UInt16: Data] = [
             0x0000: Data("QEMU".utf8),
             // The traditional interface and DMA.
             0x0001: Data([0x03, 0, 0, 0]),
             0x0019: directory,
         ]
-        initial = State(items: items, files: numbered)
+        initial = State(items: items.merging(fixed) { _, fixed in fixed }, files: numbered)
         state = Mutex(initial)
     }
 

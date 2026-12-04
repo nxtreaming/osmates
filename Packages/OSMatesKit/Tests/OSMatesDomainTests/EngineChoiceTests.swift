@@ -268,8 +268,7 @@ import Testing
         #expect(try #require(MachineTemplate.named(MachineTemplate.ubuntuServerISOID)).engines == [.virtualization])
     }
 
-    // In the catalog a desktop is on the OSMates engine, which has 3D on every macOS, with Apple Virtualization its other
-    // choice (ADR-0223).
+    // Desktops run on the OSMates engine on every macOS, with Apple Virtualization their other choice (ADR-0223).
     @Test(arguments: [
         "debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID, MachineTemplate.linuxISOID,
     ])
@@ -283,24 +282,6 @@ import Testing
         // virtio-snd for a desktop whose kernel loads it; Linux from an ISO is any system (ADR-0144 point 10).
         #expect(framework.sound == desktop.isDesktop)
         #expect(framework.engines == [.virtualization, .hypervisor])
-    }
-
-    // Where macOS 27 gives 3D on Apple Virtualization, a desktop runs there, as it starts to its agent in under half the
-    // engine's time; Linux from an ISO keeps the engine for its installer's keys (ADR-0223).
-    @Test func aDesktopsEngineFollowsTheMac() throws {
-        for id in ["debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID] {
-            let desktop = try #require(MachineTemplate.named(id))
-            #expect(desktop.onTheDesktopEngine(of: .floor).engine == .hypervisor, "\(id)")
-            let current = desktop.onTheDesktopEngine(of: HostMacOS(MacOSVersion(27)))
-            #expect(current.engine == .virtualization && current.engines == [.virtualization, .hypervisor], "\(id)")
-            #expect(current.sound && current.acceleratedGraphics == desktop.acceleratedGraphics, "\(id)")
-        }
-        #expect(MachineTemplate.linuxISO.onTheDesktopEngine(of: HostMacOS(MacOSVersion(27))).engine == .hypervisor)
-        let catalog = MachineTemplate.catalog(on: HostMacOS(MacOSVersion(27)))
-        #expect(
-            catalog.filter { $0.system == .linux && $0.engine == .hypervisor }.map(\.id) == [MachineTemplate.linuxISOID]
-        )
-        #expect(MachineTemplate.catalog(on: .floor) == MachineTemplate.catalog())
     }
 
     @Test func debianDesktopOnAppleVirtualizationTakesSecureBootAgain() throws {

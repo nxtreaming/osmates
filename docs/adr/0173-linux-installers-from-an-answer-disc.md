@@ -266,5 +266,5 @@ date: 2026-11-10
   --password=<hash>` in place of `--lock`, and Fedora's set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf`, which
   keeps SSH to keys.
 - Points 1, 4 and 5 are amended by [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: Fedora Workstation
-  installs on the machine's engine, the OSMates engine below macOS 27; the answers take the root disk's name and the
+  installs on the machine's engine, the OSMates engine by default; the answers take the root disk's name and the
   kernel's console from that engine, and console input runs on either engine. Server ISOs keep Apple Virtualization.
