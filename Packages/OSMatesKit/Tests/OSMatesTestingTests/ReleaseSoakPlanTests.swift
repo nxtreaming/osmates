@@ -592,33 +592,65 @@ struct ReleaseSoakPlanTests {
         }
     }
 
-    @Test func knowsUserDataAccessEndingAtASessionsEnd() {
+    @Test func knowsPerUserServicesFailingAtASessionsEnd() {
         func ended(_ service: String, _ error: String) -> Probe.EventGroup {
             Self.group(
                 "Service Control Manager", 7023, level: 2,
                 message: "The \(service) service terminated with the following error: \r\nClass not registered",
                 properties: [service, error])
         }
+        func late(_ wait: String, _ service: String) -> Probe.EventGroup {
+            Self.group(
+                "Service Control Manager", 7009, level: 2,
+                message: "A timeout was reached (\(wait) milliseconds) while waiting for the \(service) service to "
+                    + "connect.",
+                properties: [wait, service])
+        }
+        let services = ["User Data Access_7cbe8", "User Data Storage_69905", "contact data_1A2B3C"]
         for kind in [Plan.Kind.restarts, .coldBoots] {
-            for code in ["%%2147746132", "%%-2147221164"] {
-                for service in ["User Data Access_7cbe8", "user data access_1A2B3C"] {
-                    let judged = Plan.judgeEvents([ended(service, code)], during: kind, endedASession: true)
-                    #expect(judged.findings.isEmpty && judged.known.count == 1, "\(service) \(code) \(judged)")
-                }
+            for service in services {
+                let groups = [ended(service, "%%2147746132"), ended(service, "%%-2147221164"), late("30000", service)]
+                let judged = Plan.judgeEvents(groups, during: kind, endedASession: true)
+                #expect(judged.findings.isEmpty && judged.known.count == 3, "\(service) \(judged)")
             }
         }
         // At a boot that ended no signed-in session the finding says so.
-        let sessionless = Plan.judgeEvents([ended("User Data Access_7cbe8", "%%2147746132")], during: .coldBoots)
-        #expect(sessionless.findings.first?.detail.hasSuffix("the cycle ended no signed-in session") == true)
-        // Another per-user service, the name without a LUID or with another suffix, and another code or none.
+        for group in [ended("User Data Access_7cbe8", "%%2147746132"), late("30000", "User Data Storage_69905")] {
+            let sessionless = Plan.judgeEvents([group], during: .coldBoots)
+            #expect(sessionless.findings.first?.detail.hasSuffix("the cycle ended no signed-in session") == true)
+        }
+        // A name without a LUID or with another suffix, another code or none, another wait, and a service of the
+        // machine's.
         for other in [
-            ended("Contact Data_7cbe8", "%%2147746132"), ended("User Data Access", "%%2147746132"),
-            ended("User Data Access_", "%%2147746132"), ended("User Data Access_7cbe8x", "%%2147746132"),
+            ended("User Data Access", "%%2147746132"), ended("User Data Access_", "%%2147746132"),
+            ended("User Data Access_7cbe8x", "%%2147746132"), ended("_7cbe8", "%%2147746132"),
             ended("User Data Access_7cbe8", "%%6"),
             Self.group("Service Control Manager", 7023, level: 2, properties: ["User Data Access_7cbe8"]),
+            late("60000", "User Data Storage_69905"), late("30000", "OSMates Agent"), late("30000", "VirtioFsSvc"),
+            Self.group("Service Control Manager", 7009, level: 2, properties: ["30000"]),
         ] {
             let judged = Plan.judgeEvents([other], during: .coldBoots, endedASession: true)
             #expect(judged.findings.map(\.check) == [.events], "\(other)")
+        }
+    }
+
+    @Test func knowsPrinterNotificationsMarkedInteractive() {
+        func interactive(_ service: String) -> Probe.EventGroup {
+            Self.group(
+                "Service Control Manager", 7030, level: 2,
+                message: "The \(service) service is marked as an interactive service.  However, the system is "
+                    + "configured to not allow interactive services.  This service may not function properly.",
+                properties: [service])
+        }
+        for kind in [Plan.Kind.restarts, .coldBoots] {
+            for session in [true, false] {
+                let judged = Plan.judgeEvents(
+                    [interactive("Printer Extensions and Notifications")], during: kind, endedASession: session)
+                #expect(judged.findings.isEmpty && judged.known.count == 1, "\(judged)")
+            }
+        }
+        for service in ["OSMates Agent", "Print Spooler"] {
+            #expect(Plan.judgeEvents([interactive(service)], during: .restarts).findings.map(\.check) == [.events])
         }
     }
 
@@ -644,8 +676,9 @@ struct ReleaseSoakPlanTests {
         for known in Plan.knownErrors {
             #expect(known.subjects?.isEmpty == false || known.witness != nil, "\(known)")
             #expect(!known.reason.isEmpty)
-            // Any GUID is a subject only at a session's end.
-            #expect(known.subjects?.contains(.guid) != true || known.atASessionsEnd, "\(known)")
+            // Any GUID or per-user service is a subject only at a session's end.
+            let any = (known.subjects ?? []) + (known.seconds ?? [])
+            #expect((!any.contains(.guid) && !any.contains(.perUser)) || known.atASessionsEnd, "\(known)")
         }
         let keys = Plan.knownErrors.map { "\($0.provider.lowercased()) \($0.id) \(String(describing: $0.subjects))" }
         #expect(Set(keys).count == keys.count)
