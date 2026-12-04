@@ -423,7 +423,9 @@ pub fn set(params: super::Params, deadline: Instant) -> Result<super::Shown, Rpc
 
 #[cfg(target_os = "linux")]
 // Once the output lists a mode of the size, which it does a moment after the device's change, it takes that mode and
-// the scale; the answer is what it shows once it is the size or the deadline is near.
+// the scale; the answer is what it shows once it has held the size for a moment, or when the deadline is near. Plasma
+// may then apply what it keeps for the connector's new EDID over it, so the change is made once more when Plasma
+// shows something else a second after it, or after it had shown it.
 fn plasma_set(
     context: &Context,
     connector: &str,
@@ -450,14 +452,35 @@ fn plasma_set(
     let arguments = display_wire::kscreen_set_arguments(connector, &mode, params.scale, beside);
     let mut argv = vec!["kscreen-doctor"];
     argv.extend(arguments.iter().map(String::as_str));
+    const SETTLE: Duration = Duration::from_millis(600);
+    const AGAIN_AFTER: Duration = Duration::from_secs(1);
     context.run(&argv, deadline)?;
+    let mut applied_at = Instant::now();
+    let mut applied_again = false;
+    let mut shown_since: Option<Instant> = None;
     loop {
         let current = shown()?;
+        let now = Instant::now();
         let done = current.is_some_and(|(width, height, scale)| {
             (width, height) == (params.width, params.height)
                 && (scale - f64::from(params.scale)).abs() < 0.001
         });
-        if done || Instant::now() + super::POLL >= deadline {
+        if done {
+            let since = *shown_since.get_or_insert(now);
+            if now.duration_since(since) >= SETTLE {
+                return whole(current, "kscreen-doctor");
+            }
+        } else if !applied_again
+            && (shown_since.is_some() || now.duration_since(applied_at) >= AGAIN_AFTER)
+        {
+            context.run(&argv, deadline)?;
+            applied_at = Instant::now();
+            applied_again = true;
+            shown_since = None;
+        } else {
+            shown_since = None;
+        }
+        if Instant::now() + super::POLL >= deadline {
             return whole(current, "kscreen-doctor");
         }
         std::thread::sleep(super::POLL);

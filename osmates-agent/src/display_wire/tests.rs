@@ -500,6 +500,67 @@ fn a_resized_display_moves_the_outputs_beside_it() {
         "below moves down, beside moves across, an output on no port too"
     );
     assert!(resized(&column, "Virtual-4", 1440, 900).is_empty());
+    // KDE Plasma took Virtual-1's new mode by itself, so the read shows it beside a gap or over its neighbour.
+    let gap = Read {
+        units: Units::Logical,
+        outputs: vec![
+            raw("Virtual-1", 0, 0, 800, 450),
+            raw("Virtual-2", 1600, 0, 960, 540),
+            raw("Virtual-3", 2560, 0, 960, 540),
+        ],
+    };
+    assert!(
+        resized(&gap, "Virtual-1", 1600, 900).is_empty(),
+        "the row already touches the new edge"
+    );
+    assert_eq!(
+        resized(&gap, "Virtual-1", 1280, 720),
+        vec![
+            ("Virtual-2".to_string(), 1280, 0),
+            ("Virtual-3".to_string(), 2240, 0)
+        ],
+        "the nearest output leads the row to the new edge"
+    );
+    let over = Read {
+        units: Units::Logical,
+        outputs: vec![
+            raw("Virtual-1", 0, 0, 1600, 900),
+            raw("Virtual-2", 1280, 0, 960, 540),
+        ],
+    };
+    assert_eq!(
+        resized(&over, "Virtual-1", 1600, 900),
+        vec![("Virtual-2".to_string(), 1600, 0)]
+    );
+    // A grid keeps its shape: the outputs past each leader move with it.
+    let grid = Read {
+        units: Units::Logical,
+        outputs: vec![
+            raw("Virtual-1", 0, 0, 1280, 800),
+            raw("Virtual-2", 1280, 0, 1280, 800),
+            raw("Virtual-3", 0, 800, 1280, 800),
+            raw("Virtual-4", 1280, 800, 1280, 800),
+        ],
+    };
+    assert_eq!(
+        resized(&grid, "Virtual-1", 1440, 900),
+        vec![
+            ("Virtual-2".to_string(), 1440, 0),
+            ("Virtual-3".to_string(), 0, 900),
+            ("Virtual-4".to_string(), 1440, 900)
+        ]
+    );
+    let far = Read {
+        units: Units::Pixels,
+        outputs: vec![
+            raw("Virtual-1", i64::MAX - 10, 0, 1280, 800),
+            raw("Virtual-2", i64::MAX - 5, 0, 1280, 800),
+        ],
+    };
+    assert!(
+        resized(&far, "Virtual-1", 1920, 1080).is_empty(),
+        "coordinates past the desktop's range move nothing"
+    );
 }
 
 const KSCREEN_MODES: &str = r#"{"outputs":[
