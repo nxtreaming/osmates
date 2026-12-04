@@ -479,6 +479,9 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var fixedAddress: IPv4Address?
     // True while a library machine has more displays than its guest's display driver draws (ADR-0188).
     public var guestDrawsOneDisplay: Bool?
+    // Why a library machine shows one display on this Mac, which `vm info` says; nil where it shows more or has no
+    // display (ADR-0226).
+    public var oneDisplay: OneDisplayReason?
     // True while a library machine has HDR its guest's display driver does not draw (ADR-0206).
     public var guestDrawsNoHighDynamicRange: Bool?
     // What the machine has on its engine and lacks against the other; a spec file's from its spec (ADR-0187).
@@ -501,6 +504,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.status = status
         self.configuration = configuration.map(MachineDetails.init)
         guestDrawsOneDisplay = configuration?.guestDrawsOneDisplay == true ? true : nil
+        oneDisplay = configuration.flatMap { Self.oneDisplay(of: $0, on: .everyFeature) }
         guestDrawsNoHighDynamicRange = configuration?.guestDrawsNoHighDynamicRange == true ? true : nil
         self.display = display
         self.agent = agent
@@ -528,6 +532,10 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.
     public var sessionSnapshot: SnapshotRecord? {
         snapshots.last { $0.session != nil }
+    }
+
+    public static func oneDisplay(of machine: some ConfiguredMachine, on macOS: HostMacOS) -> OneDisplayReason? {
+        machine.displayCountAvailability(on: macOS).reason.flatMap { $0 == .noDisplay ? nil : $0 }
     }
 }
 

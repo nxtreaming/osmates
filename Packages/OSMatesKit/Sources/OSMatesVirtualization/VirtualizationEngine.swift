@@ -2,6 +2,7 @@ import AppKit
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesGPU
+import OSMatesScanout
 import Virtualization
 import os
 
@@ -37,6 +38,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
 
     // Supplied by the composition root, because windows belong to the app; with the person's way to the guest.
     public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, VirtualizationDisplayInput) -> Void
+    // An accelerated Linux run's displays after the first, each for a window of its own, right after the first's
+    // (ADR-0226).
+    public typealias FurtherDisplayPresenter = @MainActor ([DisplayWindowSource]) -> Void
 
     // Supplied by the composition root, because the agent's protocol belongs to another adapter: `input/open` on a
     // connection to the agent's port, for an accelerated run's keyboard and tablet (ADR-0175).
@@ -104,6 +108,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
 
     private let bindNetwork: NetworkBinder
     private let presentDisplay: DisplayPresenter
+    private let presentFurtherDisplays: FurtherDisplayPresenter?
     private let guestAgent: GuestAgentEndpoint
     private let macGuestTools: URL?
     private let diskImages: any DiskImageCopier
@@ -138,9 +143,11 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // - openGuestDNS: without it, a Linux guest's DNS keeps the servers its network gives.
     // - fileDrags: without them, no display takes files dropped on it or dragged off it (ADR-0043).
     // - usbDevices: without them, no run takes a USB device of the Mac's.
+    // - presentFurtherDisplays: without it, an accelerated run's displays after the first have no window.
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
+        presentFurtherDisplays: FurtherDisplayPresenter? = nil,
         guestAgent: GuestAgentEndpoint,
         macGuestTools: URL? = nil,
         diskImages: any DiskImageCopier,
@@ -171,6 +178,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         self.checkShareFolder = checkShareFolder
         self.bindNetwork = bindNetwork
         self.presentDisplay = presentDisplay
+        self.presentFurtherDisplays = presentFurtherDisplays
         self.guestAgent = guestAgent
         self.macGuestTools = macGuestTools
         self.diskImages = diskImages
@@ -272,7 +280,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                     { reserve(id) }
                 ), makeVideo: makeVideo, makeViewSource: makeViewSource,
                 sound: runSound.map { (state: $0, access: sound?.microphoneAccess) },
-                drives: drives, accelerated: accelerated, openGuestInput: openGuestInput,
+                drives: drives, accelerated: accelerated, connectedDisplays: spec.displays,
+                openGuestInput: openGuestInput,
                 openGuestDNS: spec.system == .linux ? openGuestDNS : nil,
                 fileDrags: spec.system == .macOS ? fileDrags : nil)
         } catch {
@@ -283,6 +292,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         machine.takeUSB(from: macOS.has(.usbPassthrough) ? usbDevices : nil)
         if let view = machine.displayView, let input = machine.displayInput {
             presentDisplay(view, spec, input)
+            let further = machine.furtherDisplays
+            if let presentFurtherDisplays, !further.isEmpty {
+                presentFurtherDisplays(further)
+            }
         }
         return machine
     }
@@ -309,7 +322,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         }
         do {
             return try AcceleratedGPU(
-                display: display, highDynamicRange: spec.highDynamicRange == true, renderer: makeGPURenderer)
+                display: display, scanouts: spec.scanouts, connected: spec.displays,
+                highDynamicRange: spec.highDynamicRange == true, renderer: makeGPURenderer)
         } catch {
             Self.logger.error(
                 "\(spec.name, privacy: .public) runs on the framework's display: \(String(describing: error), privacy: .public)"

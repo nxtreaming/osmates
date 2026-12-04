@@ -1486,6 +1486,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var info = MachineInfo(status: status, configuration: configuration)
         if let configuration {
             info.engine = configuration.engineFacts(on: library.host.macOS)
+            info.oneDisplay = MachineInfo.oneDisplay(of: configuration, on: library.host.macOS)
         } else if let spec = record?.spec {
             info.engine = spec.engineFacts
         }
@@ -1525,7 +1526,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if record.spec.display != nil {
                 info.display = try? await displayState(of: id, with: control)
             }
-            if record.spec.hasDisplayPorts {
+            if record.spec.hasDisplayPorts(on: library.host.macOS) {
                 info.displays = try? await answered(by: id, call: "the displays", within: quick) {
                     try await control.machineDisplays()
                 }

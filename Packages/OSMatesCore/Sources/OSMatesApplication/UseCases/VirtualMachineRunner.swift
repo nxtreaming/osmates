@@ -1632,7 +1632,7 @@ public actor VirtualMachineRunner {
             guard let resizing else { throw ServiceError.displayUnavailable(id) }
             return resizing
         }
-        guard let resizing, let machine, let spec = assignment?.spec, spec.hasDisplayPorts,
+        guard let resizing, let machine, let spec = assignment?.spec, hasDisplayPorts,
             let displays = await machine.machineDisplays(), displays.connected.contains(index)
         else {
             let count = (try? await machineDisplays())?.connected.count ?? 1
@@ -2597,7 +2597,7 @@ extension VirtualMachineRunner: MachineControl {
             try await applyDisc(change)
             return
         // A machine with ports takes a monitor plugged in or out (ADR-0226).
-        case .displayCount(let count) where current.spec.hasDisplayPorts:
+        case .displayCount(let count) where hasDisplayPorts:
             try await connectDisplays(count: count)
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
             .rosetta, .acceleratedGraphics, .displayCount, .highDynamicRange, .secureBoot, .securityKey,

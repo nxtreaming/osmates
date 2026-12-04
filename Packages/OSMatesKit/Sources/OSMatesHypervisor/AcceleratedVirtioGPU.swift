@@ -316,11 +316,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     }
 
     func pointer(onScanout index: Int) -> (x: Int, y: Int)? {
-        guard let shown = gpu.shown(onScanout: index), let cursor = gpu.cursor(onScanout: index) else { return nil }
-        let (width, height) = (Int(shown.rectangle.width), Int(shown.rectangle.height))
-        let x = Int(cursor.x) + Int(cursor.hotX)
-        let y = Int(cursor.y) + Int(cursor.hotY)
-        return (min(max(x, 0), width - 1), min(max(y, 0), height - 1))
+        gpu.pointer(onScanout: index)
     }
 
     // One display event for the whole change, none while one the driver has not cleared is set; the renderer has the
@@ -357,13 +353,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     }
 
     var placements: [ScanoutPlacement] {
-        (0..<scanoutCount).compactMap { index in
-            gpu.shown(onScanout: index).map {
-                ScanoutPlacement(
-                    display: index, resource: $0.resource, x: Int($0.rectangle.x), y: Int($0.rectangle.y),
-                    width: Int($0.rectangle.width), height: Int($0.rectangle.height))
-            }
-        }
+        gpu.placements
     }
 
     // MARK: - Queues

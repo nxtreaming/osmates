@@ -87,9 +87,12 @@ struct FrameOption: ParsableArguments {
     }
 }
 
-// Displays count from 0; a Linux machine on the OSMates engine can have up to 4 (ADR-0188, ADR-0226).
+// Displays count from 0; a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration (ADR-0188,
+// ADR-0226).
 struct DisplayOption: ParsableArguments {
-    @Option(help: "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.")
+    @Option(
+        help:
+            "The display, from 0 to 3: a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.")
     var display = 0
 
     func validate() throws {

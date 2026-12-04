@@ -11,7 +11,7 @@ struct RunnerDisplayLayout {
 
 extension VirtualMachineRunner {
     var hasDisplayPorts: Bool {
-        assignment?.spec.hasDisplayPorts == true
+        assignment.map { $0.spec.hasDisplayPorts(on: $0.macOS) } == true
     }
 
     // At each agent connection of a machine with ports, the watch before it ends and a new one follows the agent.
@@ -91,8 +91,9 @@ extension VirtualMachineRunner {
         guard !displayLayout.source.takesEveryDisplay,
             let point = actions.lazy.flatMap(\.points).first(where: { $0.display != 0 })
         else { return }
-        if let spec = assignment?.spec, !spec.hasDisplayPorts {
-            throw ServiceError.invalidInput("Only display 0 takes the pointer. \(spec.oneDisplayReason)")
+        if let assignment, !hasDisplayPorts {
+            throw ServiceError.invalidInput(
+                "Only display 0 takes the pointer. \(assignment.spec.oneDisplayReason(on: assignment.macOS))")
         }
         throw ServiceError.invalidInput(InputError.displayLayoutUnknown(point.display).description)
     }

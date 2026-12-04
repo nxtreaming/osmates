@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import OSMatesDomain
 import Synchronization
 
 // The device on a thread of its own; replies come on it, a fenced one once the renderer finished its work.
@@ -219,6 +220,27 @@ public final class VirglGPU: @unchecked Sendable {
     // The guest's cursor on a scanout, as the device last had it; each scanout has its own (ADR-0226).
     public func cursor(onScanout index: Int) -> GPUCursor? {
         shown.withLock { $0.cursors.indices.contains(index) ? $0.cursors[index] : nil }
+    }
+
+    // Where the guest's cursor points on a scanout, its hot spot kept inside the scanout's rectangle; nil while the
+    // scanout shows no cursor (ADR-0113, ADR-0226).
+    public func pointer(onScanout index: Int) -> (x: Int, y: Int)? {
+        guard let shown = shown(onScanout: index), let cursor = cursor(onScanout: index) else { return nil }
+        let (width, height) = (Int(shown.rectangle.width), Int(shown.rectangle.height))
+        let x = Int(cursor.x) + Int(cursor.hotX)
+        let y = Int(cursor.y) + Int(cursor.hotY)
+        return (min(max(x, 0), width - 1), min(max(y, 0), height - 1))
+    }
+
+    // The resource and rectangle each set-up scanout shows, which the device's guess of the layout reads (ADR-0226).
+    public var placements: [ScanoutPlacement] {
+        (0..<scanoutCount).compactMap { index in
+            shown(onScanout: index).map {
+                ScanoutPlacement(
+                    display: index, resource: $0.resource, x: Int($0.rectangle.x), y: Int($0.rectangle.y),
+                    width: Int($0.rectangle.width), height: Int($0.rectangle.height))
+            }
+        }
     }
 
     // On the renderer's thread, where the device is.

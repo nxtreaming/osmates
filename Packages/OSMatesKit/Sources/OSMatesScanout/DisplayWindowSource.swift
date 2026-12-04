@@ -8,6 +8,9 @@ import OSMatesDomain
 public struct DisplayWindowSource {
     public let index: Int
     public let view: NSView
+    // The view in it that takes the focus and the person's pointer: the view itself on the engine, and the view under
+    // the scanout on Apple Virtualization.
+    public let focusView: NSView
     public let hooks: DisplayWindowHooks
     // While an agent drives, the Mac's arrow shows over the display (ADR-0085).
     public let showsMacPointer: @MainActor (Bool) -> Void
@@ -21,13 +24,15 @@ public struct DisplayWindowSource {
     public let followConnection: (_ changed: @escaping @MainActor (_ isConnected: Bool) -> Void) -> Void
 
     public init(
-        index: Int, view: NSView, hooks: DisplayWindowHooks, showsMacPointer: @escaping @MainActor (Bool) -> Void,
+        index: Int, view: NSView, focusView: NSView? = nil, hooks: DisplayWindowHooks,
+        showsMacPointer: @escaping @MainActor (Bool) -> Void,
         takesPointer: @escaping @MainActor () -> Bool,
         follow: @escaping (_ shown: @escaping @MainActor (DisplaySpec) -> Void) -> Void,
         followConnection: @escaping (_ changed: @escaping @MainActor (_ isConnected: Bool) -> Void) -> Void
     ) {
         self.index = index
         self.view = view
+        self.focusView = focusView ?? view
         self.hooks = hooks
         self.showsMacPointer = showsMacPointer
         self.takesPointer = takesPointer

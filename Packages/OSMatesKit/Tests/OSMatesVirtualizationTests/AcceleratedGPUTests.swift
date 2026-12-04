@@ -252,9 +252,11 @@ import Virtualization
     }
 
     @available(macOS 27.0, *)
-    func display(_ seen: Seen, driver: Bool) throws -> AcceleratedGPU {
+    func display(_ seen: Seen, driver: Bool, scanouts: Int = 1, connected: Int = 1) throws -> AcceleratedGPU {
         transport.gpu.stop()
-        let gpu = try AcceleratedGPU(display: DisplaySpec(width: 1280, height: 800)) { FakeGPURenderer() }
+        let gpu = try AcceleratedGPU(
+            display: DisplaySpec(width: 1280, height: 800), scanouts: scanouts, connected: connected
+        ) { FakeGPURenderer() }
         gpu.transport.queue.sync {
             gpu.writesConfiguration = { seen.write($0) }
             if driver {
@@ -278,9 +280,12 @@ import Virtualization
         let seen = Seen()
         let gpu = try display(seen, driver: true)
         defer { gpu.stop() }
-        #expect(gpu.resize(to: DisplaySpec(width: 1920, height: 1200)) { seen.wasRead() })
+        #expect(gpu.resize(display: 0, to: DisplaySpec(width: 1920, height: 1200)) { seen.wasRead() })
         #expect(seen.waitForWrites(1))
-        #expect(seen.configurations.withLock { $0 } == [AcceleratedGPU.configurationSpace(events: 1, capsets: 2)])
+        #expect(
+            seen.configurations.withLock { $0 } == [
+                AcceleratedGPU.configurationSpace(events: 1, scanouts: 1, capsets: 2)
+            ])
         #expect(seen.configurations.withLock { $0.first?.prefix(4) } == Data(Self.words(1)), "events_read")
         let edid = ask(gpu, Self.header(0x010A) + Self.words(0, 0))
         #expect(Self.type(of: edid) == 0x1104)
@@ -292,8 +297,8 @@ import Virtualization
         #expect(
             seen.configurations.withLock { $0 }
                 == [
-                    AcceleratedGPU.configurationSpace(events: 1, capsets: 2),
-                    AcceleratedGPU.configurationSpace(capsets: 2),
+                    AcceleratedGPU.configurationSpace(events: 1, scanouts: 1, capsets: 2),
+                    AcceleratedGPU.configurationSpace(scanouts: 1, capsets: 2),
                 ])
         _ = ask(gpu, Self.header(0x0100))
         gpu.transport.queue.sync {}
@@ -308,7 +313,7 @@ import Virtualization
         let gpu = try display(seen, driver: false)
         defer { gpu.stop() }
         let retina = DisplaySpec(width: 2880, height: 1800, scale: 2)
-        #expect(gpu.resize(to: retina) { seen.wasRead() })
+        #expect(gpu.resize(display: 0, to: retina) { seen.wasRead() })
         #expect(seen.waitForRead())
         #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 2880, 1800, 1, 0))
         let edid = [UInt8](ask(gpu, Self.header(0x010A) + Self.words(0, 0))[32..<160])
@@ -324,7 +329,7 @@ import Virtualization
         let seen = Seen()
         let gpu = try display(seen, driver: false)
         defer { gpu.stop() }
-        #expect(gpu.resize(to: DisplaySpec(width: 2560, height: 1600)) { seen.wasRead() })
+        #expect(gpu.resize(display: 0, to: DisplaySpec(width: 2560, height: 1600)) { seen.wasRead() })
         #expect(seen.waitForRead())
         #expect(seen.configurations.withLock { $0 }.isEmpty)
         #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 2560, 1600, 1, 0))
@@ -340,7 +345,7 @@ import Virtualization
             DisplaySpec(width: 100, height: 100), DisplaySpec(width: 1921, height: 1200),
             DisplaySpec(width: 2880, height: 1801, scale: 2),
         ] {
-            #expect(!gpu.resize(to: display) { seen.wasRead() }, "\(display)")
+            #expect(!gpu.resize(display: 0, to: display) { seen.wasRead() }, "\(display)")
         }
         #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 1280, 800, 1, 0))
         #expect(seen.reads.withLock { $0 } == 0 && seen.configurations.withLock { $0 }.isEmpty)
@@ -351,18 +356,93 @@ import Virtualization
     @Test func aDriverThatEndsAnswersWhoWaits() throws {
         let seen = Seen()
         let gpu = try display(seen, driver: true)
-        #expect(gpu.resize(to: DisplaySpec(width: 1920, height: 1200)) { seen.wasRead() })
+        #expect(gpu.resize(display: 0, to: DisplaySpec(width: 1920, height: 1200)) { seen.wasRead() })
         #expect(seen.waitForWrites(1))
         gpu.transport.queue.sync { gpu.driverEnded() }
         #expect(seen.waitForRead())
-        #expect(seen.configurations.withLock { $0.last } == AcceleratedGPU.configurationSpace(capsets: 2))
+        #expect(seen.configurations.withLock { $0.last } == AcceleratedGPU.configurationSpace(scanouts: 1, capsets: 2))
         gpu.transport.queue.sync { gpu.driverStarted(features: .offered) }
-        #expect(gpu.resize(to: DisplaySpec(width: 1600, height: 1000)) { seen.wasRead() })
+        #expect(gpu.resize(display: 0, to: DisplaySpec(width: 1600, height: 1000)) { seen.wasRead() })
         #expect(seen.waitForWrites(3))
         gpu.stop()
         #expect(seen.waitForRead())
-        #expect(gpu.resize(to: DisplaySpec(width: 1280, height: 800)) { seen.wasRead() })
+        #expect(gpu.resize(display: 0, to: DisplaySpec(width: 1280, height: 800)) { seen.wasRead() })
         #expect(seen.waitForRead(), "a stopped GPU has no driver to wait for")
         #expect(seen.reads.withLock { $0 } == 3 && seen.configurations.withLock { $0.count } == 3)
+    }
+    // MARK: - Ports (ADR-0226)
+
+    // GET_DISPLAY_INFO's scanout: x, y, width, height, enabled and flags.
+    static func mode(_ info: Data, _ scanout: Int) -> [UInt8] {
+        Array(info[(24 + 24 * scanout)..<(48 + 24 * scanout)])
+    }
+
+    // A Linux machine's GPU has 4 ports for the run, in a configuration space whose size never changes; each port's
+    // EDID names it by its serial number, which the guest agent matches outputs by.
+    @available(macOS 27.0, *)
+    @Test func aGPUOfPortsHasFourScanoutsEachWithItsSerial() throws {
+        let seen = Seen()
+        let gpu = try display(seen, driver: false, scanouts: 4, connected: 2)
+        defer { gpu.stop() }
+        #expect(
+            gpu.configuration().deviceSpecificConfiguration?.configurationData == Data(Self.words(0, 0, 4, 2, 16384)))
+        #expect(
+            AcceleratedGPU.configurationSpace(events: 1, scanouts: 4, capsets: 2).count
+                == AcceleratedGPU.configurationSpace(scanouts: 1, capsets: 2).count)
+        let info = ask(gpu, Self.header(0x0100))
+        #expect(Self.mode(info, 0) == Self.words(0, 0, 1280, 800, 1, 0))
+        #expect(Self.mode(info, 1) == Self.words(1280, 0, 1280, 800, 1, 0), "side by side")
+        #expect(Self.mode(info, 2) == Self.words(0, 0, 1280, 800, 0, 0) && Self.mode(info, 3)[16..<20] == [0, 0, 0, 0])
+        for port in 0..<4 {
+            let edid = [UInt8](ask(gpu, Self.header(0x010A) + Self.words(UInt32(port), 0))[32..<160])
+            #expect(Array(edid[12..<16]) == Self.words(UInt32(port + 1)), "serial number of port \(port)")
+        }
+        #expect(!gpu.resize(display: 4, to: DisplaySpec(width: 1920, height: 1200)) { seen.wasRead() })
+    }
+
+    // Connecting and disconnecting monitors is one display event until the driver reads the display info, through the
+    // configuration update a resize uses; port 0 stays connected.
+    @available(macOS 27.0, *)
+    @Test func connectingPortsIsOneDisplayEvent() throws {
+        let seen = Seen()
+        let gpu = try display(seen, driver: true, scanouts: 4, connected: 1)
+        defer { gpu.stop() }
+        gpu.setConnections([1, 2, 3]) { seen.wasRead() }
+        #expect(seen.waitForWrites(1))
+        gpu.transport.queue.sync {}
+        #expect(
+            seen.configurations.withLock { $0 } == [
+                AcceleratedGPU.configurationSpace(events: 1, scanouts: 4, capsets: 2)
+            ])
+        let info = ask(gpu, Self.header(0x0100))
+        #expect((0..<4).allSatisfy { Self.mode(info, $0)[16] == 1 }, "every port connected")
+        #expect(seen.waitForRead())
+        #expect(seen.configurations.withLock { $0.last } == AcceleratedGPU.configurationSpace(scanouts: 4, capsets: 2))
+
+        gpu.setConnections([0, 1]) { seen.wasRead() }
+        #expect(seen.waitForWrites(3))
+        let fewer = ask(gpu, Self.header(0x0100))
+        #expect(
+            [0, 1].allSatisfy { Self.mode(fewer, $0)[16] == 1 } && [2, 3].allSatisfy { Self.mode(fewer, $0)[16] == 0 })
+        #expect(seen.waitForRead())
+        gpu.setConnections([1]) { seen.wasRead() }
+        #expect(seen.waitForRead(), "nothing changed, nothing to announce")
+        #expect(seen.configurations.withLock { $0.count } == 4 && seen.reads.withLock { $0 } == 3)
+    }
+
+    // A later port takes its own size, which its EDID describes.
+    @available(macOS 27.0, *)
+    @Test func aLaterPortTakesItsOwnSize() throws {
+        let seen = Seen()
+        let gpu = try display(seen, driver: false, scanouts: 4, connected: 2)
+        defer { gpu.stop() }
+        let retina = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        #expect(gpu.resize(display: 1, to: retina) { seen.wasRead() })
+        #expect(seen.waitForRead())
+        let info = ask(gpu, Self.header(0x0100))
+        #expect(Self.mode(info, 0) == Self.words(0, 0, 1280, 800, 1, 0))
+        #expect(Self.mode(info, 1) == Self.words(1280, 0, 2880, 1800, 1, 0))
+        let edid = [UInt8](ask(gpu, Self.header(0x010A) + Self.words(1, 0))[32..<160])
+        #expect(edid == AcceleratedGPU.edid(of: retina, serial: 2)?.bytes)
     }
 }

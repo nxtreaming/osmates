@@ -28,7 +28,7 @@ import Testing
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: [.titled], backing: .buffered,
             defer: false)
         let machineView = AcceleratedInputView(shown: DisplaySpec(width: 1280, height: 800)) { _ in }
-        let view = AcceleratedDisplayView(machineView, gpu: gpu)
+        let view = AcceleratedDisplayView(machineView, source: gpu)
         defer { view.stop() }
         #expect(view.subviews == [machineView, view.scanout], "siblings, the display on top")
         view.frame = NSRect(x: 0, y: 0, width: 640, height: 400)

@@ -44,7 +44,7 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
             defer: false)
         displayWindow = window
         container = DisplayContainerView(
-            displaying: source.view, focusing: source.view, width: size.width, height: size.height,
+            displaying: source.view, focusing: source.focusView, width: size.width, height: size.height,
             machineName: spec.name)
         let frameName = "OSMates machine \(spec.id) display \(source.index)"
         self.frameName = frameName
@@ -67,7 +67,7 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         window.toolbarStyle = .unified
         window.toolbar = machine.makeToolbar()
         window.contentView = container
-        window.initialFirstResponder = source.view
+        window.initialFirstResponder = source.focusView
         hasSavedFrame = window.setFrameUsingName(frameName)
         screenMemory.restore(window)
         sizer.open(fittingFirst: !hasSavedFrame)

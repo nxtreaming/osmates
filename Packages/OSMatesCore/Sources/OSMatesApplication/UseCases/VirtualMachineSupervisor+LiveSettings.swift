@@ -313,7 +313,7 @@ extension VirtualMachineSupervisor {
         }
         // Hardware and the network only while the machine is stopped, so that memory snapshots stay consistent with
         // the hardware they record; the policy is only recorded (ADR-0079).
-        let changeTiming = change.timing(for: current)
+        let changeTiming = change.timing(for: current, on: library.host.macOS)
         switch changeTiming {
         case .live: break
         case .whileStopped, .anyTime:

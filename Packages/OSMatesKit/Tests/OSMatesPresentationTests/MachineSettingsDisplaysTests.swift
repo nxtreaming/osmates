@@ -57,15 +57,34 @@ extension MachineSettingsModelTests {
         #expect(two.configuration?.displayCount == 2 && two.guestDrawsOneDisplay == nil)
     }
 
-    @Test func refusesDisplaysOnLinuxOnVirtualization() async throws {
+    // Without 3D acceleration Apple Virtualization shows one display; with it, up to 4, and the pane says why it has
+    // one otherwise (ADR-0226).
+    @Test func refusesDisplaysOnLinuxOnVirtualizationWithout3D() async throws {
         var linux = try await machine()
         linux.display = DisplaySpec(width: 1280, height: 800)
         try await store.update(linux)
         await #expect(
-            throws: ServiceError.settingOutOfRange(DisplayError.countUnavailable(.linuxOnVirtualization).description)
+            throws: ServiceError.settingOutOfRange(DisplayError.countUnavailable(.linuxWithout3D).description)
         ) {
             _ = try await service.change(.displayCount(2), of: linux.name)
         }
         #expect(try await library.machine(named: linux.name).displayCount == nil)
+        let model = try await model(linux)
+        #expect(!model.offersDisplayCount && model.oneDisplayReason == .linuxWithout3D)
+    }
+
+    @Test func offersDisplaysOnLinuxOnVirtualizationWith3D() async throws {
+        var linux = try await machine()
+        linux.display = DisplaySpec(width: 1280, height: 800)
+        linux.acceleratedGraphics = true
+        try await store.update(linux)
+        let model = try await model(linux)
+        #expect(model.offersDisplayCount && model.oneDisplayReason == nil)
+        await model.setDisplayCount(3)
+        #expect(model.error(of: .displayCount) == nil && model.displayCount == 3)
+        #expect(try await library.machine(named: linux.name).displayCount == 3)
+
+        let off = try await service.change(.acceleratedGraphics(false), of: linux.name)
+        #expect(off.configuration?.displayCount == 3 && off.oneDisplay == .linuxWithout3D, "the count stays")
     }
 }

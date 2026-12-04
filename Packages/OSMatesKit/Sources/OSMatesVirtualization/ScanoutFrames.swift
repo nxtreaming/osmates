@@ -22,8 +22,8 @@ extension FrameCounter {
 }
 
 extension DisplayStream.Sources {
-    // The GPU's display at the size each configuration asks for, whether macOS draws the window or not.
-    static func scanout(_ gpu: VirglGPU, timing: ScanoutStream.Timing = ScanoutStream.Timing()) -> Self {
+    // A scanout of the GPU at the size each configuration asks for, whether macOS draws the window or not.
+    static func scanout(_ gpu: any ScanoutSource, timing: ScanoutStream.Timing = ScanoutStream.Timing()) -> Self {
         DisplayStream.Sources(
             startStream: { _, configuration, frames in
                 ScanoutStream(
@@ -47,7 +47,7 @@ extension DisplayStream.Sources {
     }
 
     // One read for a capture or a thumbnail.
-    private static func read(_ gpu: VirglGPU, width: Int, height: Int) async throws -> GPUPixels {
+    private static func read(_ gpu: any ScanoutSource, width: Int, height: Int) async throws -> GPUPixels {
         guard let pixels = await gpu.read(width: width, height: height) else {
             throw VirtualizationError.captureFailed("the GPU did not read its display")
         }

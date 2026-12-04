@@ -95,7 +95,10 @@ struct AgentHolding: ParsableArguments {
 
 // Displays count from 0 (ADR-0188).
 struct AgentDisplay: ParsableArguments {
-    @Option(help: "The display, counted from 0. Default: 0. A Linux machine on the OSMates engine can have up to 4.")
+    @Option(
+        help: ArgumentHelp(
+            "The display, counted from 0. Default: 0. A Linux machine can have up to 4, on Apple Virtualization with "
+                + "3D acceleration."))
     var display: Int?
 }
 
