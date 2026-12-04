@@ -106,7 +106,7 @@ What reads the IDs:
 | `0x1AF4` | NVMe Identify SSVID | Red Hat | the subsystem's vendor | NVMe 1.4, Identify Controller | `NVMeController`, from the header |
 | `00-00-00` | NVMe Identify IEEE OUI | none | none: recorded deviation, IEEE lists it as Xerox's | NVMe 1.4, Identify Controller | `DeviceIdentifiers.nvmeIEEE` |
 | `nqn.2014-08.org.nvmexpress:uuid:…` | NVMe subsystem NQN | NVM Express | needs no registration | NVMe 1.4, 7.9 | `NVMeController`, `MachineIdentity` |
-| `1af4:1041`, `1050`, `105a`, `1053` | virtio net, GPU, file system and socket ([ADR-0187](0187-linux-on-the-engine.md)) | VIRTIO | needs no registration | VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction`, `VirtioSocket` |
+| `1af4:1041`, `1044`, `1050`, `105a`, `1053` | virtio net, entropy, GPU, file system and socket ([ADR-0187](0187-linux-on-the-engine.md), [ADR-0227](0227-engine-starts-without-waiting.md)) | VIRTIO | needs no registration | VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction`, `VirtioSocket`, `VirtioEntropy` |
 | `01`, `02` | PCI revision of every virtio function, and `02` of the accelerated GPU alone ([ADR-0193](0193-accelerated-gpu-on-the-engine.md)), Windows' `REV_01` and `REV_02` | OSMates | the vendor's choice, no registry | PCI Local Bus 3.0, 6.2.1; VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction`, `DeviceIdentifiers.acceleratedGPURevision` |
 | `1209:0001`, `0002`, `0003`, `0004`, `0005`, `0006`, `0007`, `0008` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-uses-usb-audio.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port, relative mouse ([ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md)), camera ([ADR-0198](0198-usb-camera-on-the-engine.md)), security key ([ADR-0199](0199-fido-security-key-on-the-engine.md)) | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort`, `.mouse`, `.camera`, `.securityKey` |
 | `OSMates Serial Port` | the serial port's iProduct, which the agent matches | OSMates | needs no registration; part of the bootstrap | USB 2.0, 9.6.1 and 9.6.7 | `DeviceIdentifiers.serialPortProduct`, `protocol::SERIAL_PORT_PRODUCT` |
@@ -210,6 +210,9 @@ What reads the IDs:
   Subsystem ID capability, as point 2 asks of every function.
 - The virtio row's `1053` and class `078000` are added by [ADR-0187](0187-linux-on-the-engine.md): the virtio socket
   device every guest on the engine but Windows gets, VIRTIO's own ID, with the subsystem `1af4:1101` as every function.
+- The virtio row's `1044` and class `ff0000` are added by [ADR-0227](0227-engine-starts-without-waiting.md) on
+  2026-12-04: the entropy device of a Linux guest on the engine, VIRTIO's own ID in QEMU's `virtio-rng-pci` class,
+  with the subsystem `1af4:1101` as every function.
 - The USB row's `0007` is added by [ADR-0198](0198-usb-camera-on-the-engine.md): OSMates Camera, a pid.codes test ID,
   unregistered as the others.
 - The USB row's `0008` is added by [ADR-0199](0199-fido-security-key-on-the-engine.md): OSMates Security Key, a

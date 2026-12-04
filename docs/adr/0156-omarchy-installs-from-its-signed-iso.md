@@ -184,6 +184,6 @@ read-only USB mass storage and a 64 GiB virtio disk:
   sleeping by itself. The set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf`, which keeps SSH to keys, as Arch's
   sshd would take the password.
 - Points 2, 4 and 5 are amended by [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: the installation boot
-  runs on the machine's engine, the OSMates engine below macOS 27, with EDK2 staged in the bundle there and the ISO and
-  answer disc on USB; the answers name the root disk as that engine does, `/dev/nvme0n1` there; and the console sign-in
-  types into the engine's virtio console through the same prompt watcher.
+  runs on the machine's engine, the OSMates engine by default, with EDK2 staged in the bundle and the ISO and answer
+  disc on USB; the answers name the root disk as that engine does, `/dev/nvme0n1` there; and the console sign-in types
+  into the engine's virtio console through the same prompt watcher.

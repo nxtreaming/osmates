@@ -232,5 +232,6 @@ and 0137 to 0140 were never used.
 | 0220 | [The modules the helpers share with another program are one framework the app embeds, and the helpers ship arm64e alone](0220-shared-framework-and-arm64e-helpers.md) | accepted |
 | 0221 | [Support the current and the previous macOS from 26.4, with macOS 27 features behind availability gates](0221-current-and-previous-macos.md) | accepted |
 | 0222 | [Pro is sold before 1.0 as early access, whose year of updates starts on 1.0's release day](0222-pro-early-access-before-one-point-zero.md) | accepted |
-| 0223 | [Linux desktops run on the OSMates engine below macOS 27 and on Apple Virtualization from it, with the other engine a choice](0223-linux-desktops-on-the-engine.md) | accepted |
+| 0223 | [Linux desktops run on the OSMates engine on every macOS, with Apple Virtualization a choice](0223-linux-desktops-on-the-engine.md) | accepted |
 | 0226 | [A Linux machine's displays extend one desktop across their windows and the Mac's screens, with the pointer on each through the layout its agent reports](0226-displays-extend-one-desktop.md) | proposed |
+| 0227 | [The engine starts the first boot option at once and gives Linux an entropy device](0227-engine-starts-without-waiting.md) | accepted |

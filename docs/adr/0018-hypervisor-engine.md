@@ -126,3 +126,5 @@ Redistributor placement:
 - Point 3 is amended by [ADR-0205](0205-nested-virtualization-at-el2.md) for a machine with nested virtualization: its
   VM has EL2, its vCPUs start and power on at EL2, PSCI comes through SMC, and its warm reset gives back the EL2
   registers and the GIC's hypervisor interface too.
+- Decision 2 is amended by [ADR-0227](0227-engine-starts-without-waiting.md) on 2026-12-04: fw_cfg serves QEMU's boot
+  menu item and `etc/boot-menu-wait` at 0 ms, so the firmware starts its first boot option without waiting for a key.
