@@ -24,11 +24,13 @@ public struct HostDiscImages: DiscImages {
         do throws(DiscRefusal) {
             let folder = file.deletingLastPathComponent().path(percentEncoded: false)
             guard !name.isEmpty, name != "/" else { throw .notRegular }
-            guard let real = realpath(folder, nil) else { throw refusal(errno, file) }
+            guard let real = realpath(folder, nil) else { throw refusal(errno, file, byWorker: false) }
             defer { free(real) }
             let path = URL(filePath: String(cString: real), directoryHint: .isDirectory).appending(path: name)
             var status = stat()
-            guard lstat(path.path(percentEncoded: false), &status) == 0 else { throw refusal(errno, file) }
+            guard lstat(path.path(percentEncoded: false), &status) == 0 else {
+                throw refusal(errno, file, byWorker: false)
+            }
             if status.st_mode & S_IFMT == S_IFLNK { throw .link }
             guard status.st_mode & S_IFMT == S_IFREG else { throw .notRegular }
             if (try? path.resourceValues(forKeys: [.isAliasFileKey]))?.isAliasFile == true { throw .link }
@@ -78,13 +80,13 @@ public struct HostDiscImages: DiscImages {
         return folder.appending(path: name)
     }
 
-    // A folder macOS keeps from the worker until the person allows it reads as one it may not read, by that folder.
-    private static func refusal(_ error: Int32, _ disc: URL) -> DiscRefusal {
+    // The worker's EPERM is macOS's privacy setting for the folder, such as a removable or network volume the person
+    // did not allow; EACCES is the file's own permissions.
+    static func refusal(_ error: Int32, _ disc: URL, byWorker: Bool = true) -> DiscRefusal {
         switch error {
         case ELOOP: .link
         case ENOENT, ENOTDIR: .missing
-        case EPERM, EACCES:
-            .unreadable("OSMates may not read \(disc.deletingLastPathComponent().lastPathComponent)")
+        case EPERM where byWorker: .notAllowed(folder: disc.deletingLastPathComponent().lastPathComponent)
         default: .unreadable(String(cString: strerror(error)))
         }
     }

@@ -50,6 +50,21 @@ import Testing
 
     // MARK: - The person's choice
 
+    // macOS answers the worker EPERM for a folder its privacy settings keep from it, such as a drive the person did not
+    // allow, and the refusal says where to allow it; a file's own permissions are EACCES.
+    @Test func namesTheSettingThatKeepsTheWorkerFromAFolder() {
+        let disc = URL(filePath: "/Volumes/Samsung T7/ubuntu.iso")
+        #expect(HostDiscImages.refusal(EPERM, disc) == .notAllowed(folder: "Samsung T7"))
+        #expect(
+            DiscRefusal.notAllowed(folder: "Samsung T7").sentence(name: "ubuntu.iso")
+                == "macOS keeps OSMates from reading Samsung T7: allow OSMates in System Settings > Privacy & "
+                + "Security > Files & Folders, then try again.")
+        #expect(HostDiscImages.refusal(EACCES, disc) == .unreadable("Permission denied"))
+        #expect(
+            HostDiscImages.refusal(EPERM, disc, byWorker: false) == .unreadable("Operation not permitted"),
+            "the client's own refusal is not the worker's setting")
+    }
+
     @Test func refusesALinkAsTheChosenFile() throws {
         let file = try image("x.iso")
         let link = folder.appending(path: "link.iso")

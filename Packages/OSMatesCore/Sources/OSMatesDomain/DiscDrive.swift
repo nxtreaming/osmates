@@ -127,6 +127,8 @@ public enum DiscRefusal: Error, Codable, Hashable, Sendable {
     case missing
     case unreadable(String)
     case askingPermission(folder: String)
+    // The person turned the worker's access to the folder off, or never answered macOS's question about it.
+    case notAllowed(folder: String)
 
     public var isTemporary: Bool {
         if case .askingPermission = self { true } else { false }
@@ -147,6 +149,9 @@ public enum DiscRefusal: Error, Codable, Hashable, Sendable {
         case .unreadable(let reason): "\(name) cannot be read: \(reason)."
         case .askingPermission(let folder):
             "macOS is asking whether OSMates may read \(folder): answer it, then insert the disc again."
+        case .notAllowed(let folder):
+            "macOS keeps OSMates from reading \(folder): allow OSMates in System Settings > Privacy & Security > "
+                + "Files & Folders, then try again."
         }
     }
 }
@@ -164,6 +169,7 @@ extension DiscRefusal: CustomStringConvertible {
         case .missing: "it is not there"
         case .unreadable(let reason): "it cannot be read: \(reason)"
         case .askingPermission(let folder): "macOS is asking whether OSMates may read \(folder)"
+        case .notAllowed(let folder): "macOS keeps OSMates from reading \(folder)"
         }
     }
 }
@@ -217,7 +223,7 @@ public enum DiscNotNow: String, Codable, Hashable, Sendable, CaseIterable {
 extension DiscRefusal: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case link, notRegular, tooSmall, notSectorMultiple, protected, otherVolume, missing, unreadable
-        case askingPermission
+        case askingPermission, notAllowed
     }
 
     public var encodedCase: EncodedCase {
@@ -231,6 +237,7 @@ extension DiscRefusal: EncodedCases {
         case .missing: .missing
         case .unreadable: .unreadable
         case .askingPermission: .askingPermission
+        case .notAllowed: .notAllowed
         }
     }
 }

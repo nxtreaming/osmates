@@ -1088,8 +1088,9 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "A machine sees your Mac’s camera only when you turn its camera on.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A machine records from your Mac’s microphone only when you turn its microphone on.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
+				INFOPLIST_KEY_NSNetworkVolumesUsageDescription = "OSMates reads the disc images and shared folders you keep on this network volume.";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines and downloaded images you keep on this drive.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates runs the machines and reads the disc images and shared folders you keep on this drive.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -1119,8 +1120,9 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "A machine sees your Mac’s camera only when you turn its camera on.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A machine records from your Mac’s microphone only when you turn its microphone on.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
+				INFOPLIST_KEY_NSNetworkVolumesUsageDescription = "OSMates reads the disc images and shared folders you keep on this network volume.";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines and downloaded images you keep on this drive.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates runs the machines and reads the disc images and shared folders you keep on this drive.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
