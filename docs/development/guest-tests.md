@@ -236,13 +236,14 @@ adds `ExportCrossCheckTests`, which export a 4,100 MiB disk as qcow2 and RAW and
 
 `IntegrationTests.LinuxDesktop` makes desktop machines one at a time and deletes each at its end: `debian-13-desktop`
 from the catalog, with Xfce on X11, in about 25 minutes, and GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both on
-Wayland, from the plain images with the user-data fixtures in `Packages/OSMatesKit/Tests/OSMatesIntegrationTests/Fixtures`, about 45 minutes
-each, about 115 in all. The Xfce and Omarchy rows make their desktops on the OSMates engine, the default below
-macOS 27; `OSMATES_LINUX_DESKTOP_ENGINE=virtualization` makes them on Apple Virtualization, the default from it
-([ADR-0223](../adr/0223-linux-desktops-on-the-engine.md)). Each creation downloads its packages from Debian's, Ubuntu's or Fedora's mirror. Its MCP rows
-read the screen with text recognition and click and type in the guest only, never on the Mac
-([ADR-0136](../adr/0136-debian-desktop-creation-with-xfce.md)). Its tree rows read and
-act on the desktops' controls over AT-SPI, about 10 minutes more on Xfce and 5 on each Wayland desktop
+Wayland, from the plain images with the user-data fixtures in
+`Packages/OSMatesKit/Tests/OSMatesIntegrationTests/Fixtures`, about 45 minutes each, about 115 in all. The Xfce and
+Omarchy rows make their desktops on the OSMates engine, the default below macOS 27, on any Mac;
+`OSMATES_LINUX_DESKTOP_ENGINE=virtualization` makes them on Apple Virtualization, the default from macOS 27
+([ADR-0223](../adr/0223-linux-desktops-on-the-engine.md)). Each creation downloads its packages from Debian's, Ubuntu's
+or Fedora's mirror. Its MCP rows read the screen with text recognition and click and type in the guest only, never on
+the Mac ([ADR-0136](../adr/0136-debian-desktop-creation-with-xfce.md)). Its tree rows read and act on the desktops'
+controls over AT-SPI, about 10 minutes more on Xfce and 5 on each Wayland desktop
 ([ADR-0146](../adr/0146-linux-accessibility-through-user-session-helper.md)).
 `OSMATES_LINUX_DESKTOP_ROWS=gnome` or `kde` runs one Wayland row, and `OSMATES_LINUX_DESKTOP_KEEP=1` keeps each row's
 machine, stopped, instead of deleting it, for runs that read it afterwards and then delete it.
@@ -252,8 +253,8 @@ machine, stopped, instead of deleting it, for runs that read it afterwards and t
 `IntegrationTests.LinuxOnTheEngine` makes Debian 13, Ubuntu 26.04 and Fedora 44 machines on the engine one at a time,
 with `vm create --engine hypervisor` and then with `vm_create`'s `engine`, and deletes each at its end. The command
 line's rows check the guest's vsock driver, the kernel on the PL011 from the second boot, a getty on the virtio console
-at hvc0, the Mac's battery, OSMates Audio, the mouse's back and forward buttons, a suspend and a memory snapshot. The MCP rows check that the agent answers
-and that `vm_info` names the engine.
+at hvc0, the Mac's battery, OSMates Audio, the mouse's back and forward buttons, a suspend and a memory snapshot. The
+MCP rows check that the agent answers and that `vm_info` names the engine.
 `OSMATES_LINUX_ENGINE=hypervisor` makes `IntegrationTests.AgentCore` and `IntegrationTests.GuestAgent` create their
 Linux machines on the engine, so that the same agent checks run on both engines
 ([ADR-0187](../adr/0187-linux-on-the-engine.md)).

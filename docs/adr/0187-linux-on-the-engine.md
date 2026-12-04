@@ -137,7 +137,7 @@ buffers posted.
   virtualization, for Windows and Linux on the engine and Linux on Virtualization.framework, and
   `takesNestedVirtualization` reads it. Whether this Mac offers it is each engine's `EngineLimits`, outside the table.
 - Points 2 and 5 and the alternative "Desktops, installers and disk images on the engine too" are amended by
-  [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: Debian 13 Desktop, Omarchy and Fedora Workstation run on the engine below macOS 27 and on
-  Apple Virtualization from it, Linux from an ISO on the engine on both, each with the other engine as a choice, and a
-  Linux guest on the engine gets a virtio console at hvc0 in the slot after the socket device, so it attaches 25 disks
-  at most.
+  [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: Debian 13 Desktop, Omarchy and Fedora Workstation run
+  on the engine below macOS 27 and on Apple Virtualization from it, Linux from an ISO on the engine on both, each with
+  the other engine as a choice, and a Linux guest on the engine gets a virtio console at hvc0 in the slot after the
+  socket device, so it attaches 25 disks at most.
