@@ -45,7 +45,7 @@ import Testing
         #expect(!info(linux).contains("Windows' display driver"))
     }
 
-    // A running machine's ports, each with its connection, size, place and the guest's cursor (ADR-0226).
+    // A running machine's connected ports, each with its size, place and the guest's cursor (ADR-0226).
     @Test func aRunningMachineListsEachDisplay() {
         let displays = MachineDisplays(
             displays: [
@@ -65,9 +65,13 @@ import Testing
                 "Display 0: 2560 x 1600 at scale 2; at (0, 0), 1280 x 800 logical pixels on the guest's desktop, "
                     + "primary; the guest's cursor at (10, 20).",
                 "Display 1: connected, not set up by the guest yet; no pointer.",
-                "Display 2: not connected.",
                 "Display layout: from the guest agent.",
             ])
+        let alone = MachineDisplays(
+            displays: [MachineDisplays.Entry(display: 0, connected: true, takesPointer: true)]
+                + (1...3).map { MachineDisplays.Entry(display: $0, connected: false) },
+            source: .device)
+        #expect(VirtualMachineToolbox.describe(alone).isEmpty, "one display reads as before ports")
         var linux = windows(displays: nil)
         linux.operatingSystem = .linux
         #expect(info(linux).contains("Displays: 1. Apple Virtualization shows one display for a Linux machine."))
