@@ -3,8 +3,9 @@ import OSMatesPresentation
 import SwiftUI
 
 // A size the running guest did not show says why (ADR-0044); 3D acceleration changes only when shut down (ADR-0157),
-// and so do the number of displays (ADR-0188) and HDR (ADR-0206). Custom… takes any size the machine's engine and
-// system take, as `osmates vm resize` does. Only a machine with a display has the pane (ADR-0219).
+// and so does HDR (ADR-0206). The number of displays changes at once while the machine runs, and a machine of one
+// display says why it has one (ADR-0226). Custom… takes any size the machine's engine and system take, as `osmates vm
+// resize` does. Only a machine with a display has the pane (ADR-0219).
 struct DisplayPane: View {
     let model: MachineSettingsModel
     let screen: MachineSettingsHost.Screen?
@@ -79,6 +80,8 @@ struct DisplayPane: View {
                 .disabled(model.applying.contains(.display) || model.isSuspended)
                 if model.offersDisplayCount {
                     displaysSection
+                } else if let reason = model.oneDisplayReason {
+                    oneDisplaySection(reason)
                 }
                 if model.offersHighDynamicRange(screenShowsExtendedRange: screen?.showsExtendedRange == true) {
                     highDynamicRangeSection
@@ -109,17 +112,33 @@ struct DisplayPane: View {
             } label: {
                 Text(MachineSettingsItem.displayCount.title)
             }
-            .disabled(!model.isHardwareEditable || model.applying.contains(.displayCount))
+            .disabled(!model.isDisplayCountEditable || model.applying.contains(.displayCount))
             .accessibilityIdentifier("settings.displayCount")
             .settingsItem(.displayCount)
             SettingProblem(model.error(of: .displayCount))
         } footer: {
             Text(
-                "Each display opens in a window of its own once the guest shows something on it. Shut the machine down to change this.",
+                "Each display opens in its own window. A change applies at once while the machine runs.",
                 bundle: .module
             )
             .foregroundStyle(.primary)
             .accessibilityIdentifier("settings.displayCountFooter")
+        }
+    }
+
+    private func oneDisplaySection(_ reason: OneDisplayReason) -> some View {
+        Section {
+            LabeledContent {
+                Text(verbatim: 1.formatted())
+            } label: {
+                Text(MachineSettingsItem.displayCount.title)
+            }
+            .accessibilityIdentifier("settings.displayCount")
+            .settingsItem(.displayCount)
+        } footer: {
+            Text(verbatim: MachineSettingsWords.oneDisplay(reason))
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("settings.displayCountFooter")
         }
     }
 

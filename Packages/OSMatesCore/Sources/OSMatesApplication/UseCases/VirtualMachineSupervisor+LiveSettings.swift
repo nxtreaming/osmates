@@ -313,7 +313,8 @@ extension VirtualMachineSupervisor {
         }
         // Hardware and the network only while the machine is stopped, so that memory snapshots stay consistent with
         // the hardware they record; the policy is only recorded (ADR-0079).
-        switch change.timing {
+        let changeTiming = change.timing(for: current)
+        switch changeTiming {
         case .live: break
         case .whileStopped, .anyTime:
             guard let configuration else {
@@ -331,7 +332,7 @@ extension VirtualMachineSupervisor {
             defer {
                 if changesNetwork { endTurn(.networkRecords) }
             }
-            if change.timing == .whileStopped {
+            if changeTiming == .whileStopped {
                 if isActive(configuration.id) {
                     throw ServiceError.settingNeedsStoppedMachine(configuration.name)
                 }

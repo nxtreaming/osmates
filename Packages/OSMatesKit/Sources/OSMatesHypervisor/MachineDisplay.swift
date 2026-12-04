@@ -48,6 +48,10 @@ final class MachineDisplay: Sendable {
     private let woken = Atomic(false)
     private let wake = Mutex<Callback?>(nil)
     private let sizeWatcher = Mutex<SizeWatcher?>(nil)
+    // Whether a monitor is connected to the port, and whether the pointer reaches the guest through it: display 0's
+    // always, another's once the guest agent reported the desktop's layout; and what its window follows of them
+    // (ADR-0226).
+    private let port: Mutex<Port>
     #if DEBUG
         // The count keeps the GPU's thread off the lock while there are no companions (ADR-0202).
         private let companions = Mutex(Companions())
@@ -68,6 +72,13 @@ final class MachineDisplay: Sendable {
     // Held in a struct for the reason `Callback` is (ADR-0048).
     private struct SizeWatcher: Sendable {
         let run: @Sendable (_ width: Int, _ height: Int) -> Void
+    }
+
+    private struct Port: Sendable {
+        var isConnected = true
+        var access: DisplayPointerAccess
+        var accessWatcher: (@Sendable (DisplayPointerAccess) -> Void)?
+        var connectionWatcher: (@Sendable (Bool) -> Void)?
     }
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
@@ -151,6 +162,7 @@ final class MachineDisplay: Sendable {
         self.ramfb = ramfb
         self.now = now
         state = Mutex(State(scale: scale, epoch: epoch))
+        port = Mutex(Port(access: ramfb != nil ? .takes : .waitsForAgent))
         ramfb?.onConfigure { [weak self] in
             guard let self else { return }
             let mode = self.ramfb?.mode
@@ -188,6 +200,61 @@ final class MachineDisplay: Sendable {
             DisplaySpec.engineLargest.contains(width: size.width, height: size.height)
         else { return }
         handler(size.width, size.height)
+    }
+
+    var pointerAccess: DisplayPointerAccess {
+        port.withLock { $0.access }
+    }
+
+    var takesPointer: Bool {
+        pointerAccess == .takes
+    }
+
+    func setPointerAccess(_ access: DisplayPointerAccess) {
+        let watcher = port.withLock { port -> (@Sendable (DisplayPointerAccess) -> Void)? in
+            guard port.access != access else { return nil }
+            port.access = access
+            return port.accessWatcher
+        }
+        watcher?(access)
+    }
+
+    // `handler` gets each change, on the caller's thread, and at once what it is now.
+    func watchPointerAccess(_ handler: (@Sendable (DisplayPointerAccess) -> Void)?) {
+        let access = port.withLock { port in
+            port.accessWatcher = handler
+            return port.access
+        }
+        handler?(access)
+    }
+
+    var isConnected: Bool {
+        port.withLock { $0.isConnected }
+    }
+
+    // A port forgets the sizes the guest showed it at when its monitor comes or goes, so that its window opens when
+    // the guest sets it up after the connection, as at the first, whether or not it draws on it yet. X.Org may set a
+    // leaving output up once more on a resized root before it turns it off.
+    func setConnected(_ connected: Bool) {
+        let (changed, watcher) = port.withLock { port -> (Bool, (@Sendable (Bool) -> Void)?) in
+            guard port.isConnected != connected else { return (false, nil) }
+            port.isConnected = connected
+            return (true, port.connectionWatcher)
+        }
+        guard changed else { return }
+        state.withLock { state in
+            state.reportedSize = nil
+            state.lastSize = nil
+        }
+        watcher?(connected)
+    }
+
+    func watchConnection(_ handler: (@Sendable (Bool) -> Void)?) {
+        let connected = port.withLock { port in
+            port.connectionWatcher = handler
+            return port.isConnected
+        }
+        handler?(connected)
     }
 
     // MARK: - Saved state (ADR-0064)

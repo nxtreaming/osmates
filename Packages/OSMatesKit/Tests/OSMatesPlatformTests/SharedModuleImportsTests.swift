@@ -27,6 +27,7 @@ import Testing
         "OSMatesRemote": ["OSMatesApplication", "OSMatesDomain", "OSMatesProcess"],
         "OSMatesReports": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesSBOM": ["OSMatesDomain"],
+        "OSMatesScanout": ["OSMatesDomain"],
         "OSMatesSecurityKey": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesSignatureProbe": ["OSMatesPlatform"],
         "OSMatesStateProbe": ["OSMatesDomain"],

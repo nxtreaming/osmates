@@ -90,6 +90,19 @@ final class RoutedDisplayInput: DisplayInput {
         recentre = { view.recentrePointer() }
     }
 
+    // A display after the first: the machine's keys, and its own pointer, which Capture Pointer does not hold
+    // (ADR-0226).
+    init(
+        displayView view: NSView, keys: @escaping @Sendable (KeyTransition) -> Void,
+        showsMacPointer: @escaping @MainActor (Bool) -> Void
+    ) {
+        self.view = view
+        self.keys = keys
+        self.showsMacPointer = showsMacPointer
+        hold = { _ in false }
+        recentre = {}
+    }
+
     // Capture Pointer has no relative mouse to go to there.
     init(view: AcceleratedInputView, keys: @escaping @Sendable (KeyTransition) -> Void) {
         self.view = view

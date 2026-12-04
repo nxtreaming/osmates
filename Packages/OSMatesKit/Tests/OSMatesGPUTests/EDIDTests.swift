@@ -138,4 +138,18 @@ import Testing
             }
         }
     }
+
+    // A port's monitor has its serial number in the ID serial and a display product serial descriptor, so that the
+    // guest agent matches outputs to ports; without one both stay as before (ADR-0226).
+    @Test func aPortsSerialNamesIt() throws {
+        let edid = try #require(EDID(width: 1920, height: 1200, limits: Self.engine, serial: 3)).bytes
+        #expect(edid[12...15] == [3, 0, 0, 0])
+        #expect(edid[72...76] == [0, 0, 0, 0xFC, 0], "the name stays")
+        #expect(edid[90...94] == [0, 0, 0, 0xFF, 0])
+        #expect(Array(edid[95...96]) == Array("3".utf8) + [0x0A])
+        #expect(edid[108...111] == [0, 0, 0, 0x10], "the other dummy descriptor stays")
+        #expect(edid[..<128].reduce(0, &+) == 0, "the checksum")
+        let plain = try #require(EDID(width: 1920, height: 1200, limits: Self.engine)).bytes
+        #expect(plain[12...15] == [0, 0, 0, 0] && plain[90...94] == [0, 0, 0, 0x10, 0])
+    }
 }

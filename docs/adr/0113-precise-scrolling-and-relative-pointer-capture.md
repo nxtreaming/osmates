@@ -251,3 +251,6 @@ read-only 14,547; `input_actions` was largest at 5,632 bytes, 150 more than befo
   pointer and keyboard".
 - Point 10 is amended by [ADR-0192](0192-usb-devices-of-the-mac-on-the-engine.md) on 2026-11-12: OSMates' own devices
   keep ports 1 to 10 of 26; the Mac's devices take 11 to 26.
+- Amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): Capture Pointer stays the machine
+  window's, and its relative mouse needs no layout; the window is to draw the guest's cursor into its frames while it
+  holds the pointer.

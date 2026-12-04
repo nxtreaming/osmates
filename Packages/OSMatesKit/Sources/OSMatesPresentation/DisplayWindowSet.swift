@@ -1,17 +1,20 @@
 import Foundation
 
 // Which of a machine's displays after the first have a window (ADR-0188). Display 0 is the machine's window itself. A
-// display's window opens the first time the guest sets the display up in a run, and stays while the machine runs: a
-// mode change or a restart turns the scanout off for a moment, and the window shows it dark meanwhile. The person's
-// close hides it until the Dock icon brings every window back; a stop closes them all, and the next run opens each
-// again when the guest sets it up.
+// display's window opens the first time the guest sets the display up while its port is connected, and stays while
+// the machine runs and the port stays connected: a mode change or a restart turns the scanout off for a moment, and the
+// window shows it dark meanwhile. A port that loses its monitor hides its window, and the guest's setting it up after
+// the next connection opens it again (ADR-0226). The person's close hides it until the Dock icon brings every window
+// back; a stop closes them all, and the next run opens each again when the guest sets it up.
 public struct DisplayWindowSet: Equatable, Sendable {
     public enum Window: Equatable, Sendable {
-        // The guest has not set the display up in this run.
+        // The guest has not set the display up since its port was connected in this run.
         case waiting
         case shown
         // The person closed it.
         case closed
+        // Its port has no monitor.
+        case disconnected
     }
 
     public enum Change: Equatable, Sendable {
@@ -24,6 +27,18 @@ public struct DisplayWindowSet: Equatable, Sendable {
 
     public init(count: Int) {
         windows = [.shown] + Array(repeating: .waiting, count: max(count, 1) - 1)
+    }
+
+    public mutating func displayConnected(_ index: Int) -> [Change] {
+        guard index > 0, windows.indices.contains(index), windows[index] == .disconnected else { return [] }
+        windows[index] = .waiting
+        return []
+    }
+
+    public mutating func displayDisconnected(_ index: Int) -> [Change] {
+        guard index > 0, windows.indices.contains(index), windows[index] != .disconnected else { return [] }
+        defer { windows[index] = .disconnected }
+        return windows[index] == .shown ? [.hide(index)] : []
     }
 
     // The guest drew the display at a size, the first time when it set it up.
@@ -49,7 +64,11 @@ public struct DisplayWindowSet: Equatable, Sendable {
 
     public mutating func machineStopped() -> [Change] {
         windows.indices.dropFirst().compactMap { index in
-            defer { windows[index] = .waiting }
+            defer {
+                if windows[index] != .disconnected {
+                    windows[index] = .waiting
+                }
+            }
             return windows[index] == .shown ? .hide(index) : nil
         }
     }

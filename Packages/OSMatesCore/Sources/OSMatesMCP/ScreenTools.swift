@@ -19,11 +19,13 @@ extension VirtualMachineToolbox {
         return Self.coordinateSpace(kind, shown: try await service.displayState(of: machine.id, display: index))
     }
 
-    // Displays count from 0; a Windows machine on the OSMates engine can have up to 4 (ADR-0188).
-    static func displayIndex(_ arguments: [String: JSONValue]) throws -> Int {
-        guard let value = arguments["display"] else { return 0 }
-        guard let index = value.intValue, DisplaySpec.counts.contains(index + 1) else {
-            throw ToolError("display must be a whole number from 0 to \(DisplaySpec.counts.upperBound - 1).")
+    // Displays count from 0; a Linux machine on the OSMates engine can have up to 4 (ADR-0188, ADR-0226).
+    static func displayIndex(_ arguments: [String: JSONValue], key: String = "display", default index: Int = 0) throws
+        -> Int
+    {
+        guard let value = arguments[key] else { return index }
+        guard let index = value.intValue, DisplaySpec.indices.contains(index) else {
+            throw ToolError("\(key) must be a whole number from 0 to \(DisplaySpec.indices.upperBound - 1).")
         }
         return index
     }
@@ -208,9 +210,34 @@ extension VirtualMachineToolbox {
         let frame = try Self.frameID(arguments, "frame_id", "a frame_id from a screenshot")
         let kind = try CoordinateSpace.Kind(arguments)
         let options = try ScreenshotOptions(arguments)
+        // The call's display, which its frame, screenshot_after and an action without its own are of (ADR-0226).
+        let display = try Self.displayIndex(arguments)
+        let displays: [(display: Int, end: Int)]
+        do {
+            displays = try actions.map { action in
+                let start = try Self.displayIndex(action.objectValue ?? [:], default: display)
+                return (start, try Self.displayIndex(action.objectValue ?? [:], key: "to_display", default: start))
+            }
+        } catch {
+            return Self.notPerformed(index: 0, of: actions.count, error)
+        }
+        // A frame is of one display: a call that names one keeps its actions there, a drag's end aside.
+        if frame != nil, let other = displays.firstIndex(where: { $0.display != display }) {
+            return Self.notPerformed(
+                index: other, of: actions.count,
+                ToolError(
+                    "frame_id is of display \(display), and this action is on display \(displays[other].display); send "
+                        + "it in a call of its own, or without frame_id."))
+        }
         let machine = try await signposted("lookup") { try await self.machine(named: arguments) }
-        _ = try display(of: machine)
-        let shown = try await signposted("display") { try await service.displayState(of: machine.id) }
+        _ = try self.display(of: machine)
+        var states: [Int: DisplayState] = [:]
+        for index in Set([display] + displays.flatMap { [$0.display, $0.end] }).sorted() {
+            states[index] = try await signposted("display") {
+                try await service.displayState(of: machine.id, display: index)
+            }
+        }
+        guard let shown = states[display] else { throw ToolError("display \(display) has no state.") }
         let pinned = frame ?? shown.frame
         let names = actions.map { $0["action"]?.stringValue ?? "" }
         if let index = names.firstIndex(where: InputVocabulary.displayActions.contains) {
@@ -225,13 +252,17 @@ extension VirtualMachineToolbox {
             }
         }
         let space = Self.coordinateSpace(kind, shown: shown)
+        let spaces = states.mapValues { Self.coordinateSpace(kind, shown: $0) }
         let isMac =
             actions.contains { $0["action"]?.stringValue == "type_text_at" }
             ? (try? await service.info(of: machine.name).configuration?.operatingSystem) == .macOS : false
         var steps: [[InputStep]] = []
         for (index, action) in actions.enumerated() {
             do {
-                steps.append(try InputVocabulary.steps(for: action, in: space, isMac: isMac))
+                let (start, end) = displays[index]
+                let actionSteps = try InputVocabulary.steps(
+                    for: action, in: spaces[start] ?? space, endSpace: spaces[end], isMac: isMac)
+                steps.append(actionSteps.map { $0.on(start, end: end) })
             } catch {
                 return Self.notPerformed(index: index, of: actions.count, error)
             }
@@ -245,10 +276,14 @@ extension VirtualMachineToolbox {
         var inputs = 0
         for (index, actionSteps) in steps.enumerated() {
             do {
+                let start = displays[index].display
                 for step in actionSteps {
                     try Task.checkCancellation()
                     if step.isInput { inputs += 1 }
-                    output.add(try await run(step, on: machine, space: space, options: options, frame: pinned))
+                    output.add(
+                        try await run(
+                            step, on: machine, space: spaces[start] ?? space, display: start, options: options,
+                            frame: start == display ? pinned : nil))
                 }
             } catch {
                 let lead = "Action \(index + 1) of \(actions.count) failed:"
@@ -265,7 +300,7 @@ extension VirtualMachineToolbox {
         var text = "Performed \(actions.count) action(s) on \(machine.name)."
         var fields: [String: JSONValue] = ["performed": .number(Double(actions.count))]
         if inputs > 0 {
-            let verification = await verifyChange(of: machine, since: shown.frame)
+            let verification = await verifyChange(of: machine, since: shown.frame, display: display)
             text += " \(verification)"
             fields["verification"] = try JSONValue(encoding: verification)
         }
@@ -273,7 +308,8 @@ extension VirtualMachineToolbox {
             output.add(
                 StepOutput(
                     try screenshotResult(
-                        try await service.screenshot(of: machine.id), of: machine, options: options, region: nil)))
+                        try await service.screenshot(of: machine.id, display: display), of: machine,
+                        options: options, region: nil)))
         }
         if let cursor = output.cursor {
             fields["cursor"] = ["x": .number(Double(cursor.x)), "y": .number(Double(cursor.y))]
@@ -303,9 +339,10 @@ extension VirtualMachineToolbox {
             explanation(of: error), lead: "Action \(index + 1) of \(count) failed:", trail: "Nothing was performed.")
     }
 
+    // `frame` is the call's display's, nil for an action on another display, which its own state checks (ADR-0226).
     private func run(
-        _ step: InputStep, on machine: VirtualMachineStatus, space: CoordinateSpace, options: ScreenshotOptions,
-        frame: FrameID
+        _ step: InputStep, on machine: VirtualMachineStatus, space: CoordinateSpace, display: Int,
+        options: ScreenshotOptions, frame: FrameID?
     ) async throws -> StepOutput {
         var interval: OSSignpostIntervalState?
         if step.isInput {
@@ -340,20 +377,20 @@ extension VirtualMachineToolbox {
         case .wait(let duration):
             try await Task.sleep(for: duration)
         case .atPointer(let action):
-            guard let pointer = try await service.displayState(of: machine.id).pointer else {
+            guard let pointer = try await service.displayState(of: machine.id, display: display).pointer else {
                 throw ToolError("The pointer has not been placed yet; give the action a coordinate.")
             }
             try await service.perform([action.action(at: pointer)], on: machine.id, frame: frame)
         case .cursorPosition:
-            guard let pointer = try await service.displayState(of: machine.id).pointer else {
+            guard let pointer = try await service.displayState(of: machine.id, display: display).pointer else {
                 return StepOutput(content: [.text("The pointer has not been placed yet.")])
             }
             let position = space.coordinates(of: pointer)
             return StepOutput(content: [.text("X=\(position.x), Y=\(position.y)")], cursor: position)
         case .screenshot(let region):
-            let shot = try await service.screenshot(of: machine.id)
-            // A zoom's region was read against the call's display.
-            if region != nil, shot.frame?.epoch != frame.epoch {
+            let shot = try await service.screenshot(of: machine.id, display: display)
+            // A zoom's region was read against its display.
+            if region != nil, let frame, shot.frame?.epoch != frame.epoch {
                 throw ServiceError.frameOutdated(
                     machine: machine.name, frame: frame, width: shot.width, height: shot.height, isResizing: false)
             }
@@ -363,9 +400,10 @@ extension VirtualMachineToolbox {
     }
 
     // A display macOS draws nothing of cannot show a change, which says so (ADR-0071).
-    func verifyChange(of machine: VirtualMachineStatus, since frame: FrameID) async -> Verification {
+    func verifyChange(of machine: VirtualMachineStatus, since frame: FrameID, display: Int = 0) async -> Verification {
         let wait = await signposted("verify") {
-            try? await service.waitForDisplay(of: machine.id, until: .changed(since: frame), timeout: Self.inputSettle)
+            try? await service.waitForDisplay(
+                of: machine.id, display: display, until: .changed(since: frame), timeout: Self.inputSettle)
         }
         if let wait, wait.isSatisfied {
             return Verification(.verified, "The screen changed: frame_id \(frame) to \(wait.state.frame).")

@@ -1,0 +1,151 @@
+---
+status: proposed
+date: 2026-12-04
+---
+
+# ADR-0226: A Linux machine's displays extend one desktop across their windows and the Mac's screens, with the pointer on each through the layout its agent reports
+
+## Context
+
+- The engine's GPUs have up to 4 scanouts, each with a window of its own
+  ([ADR-0188](0188-several-displays-on-the-engine.md), [ADR-0193](0193-accelerated-gpu-on-the-engine.md)). Windows
+  after the first took no input: their view passed nothing, input named no display, the tablet spanned display 0's
+  size, and the keyboard was the machine window's alone.
+- The one absolute tablet means the area the guest maps it to. X.Org, mutter, KWin and Hyprland spread an unmapped
+  absolute pointer over the bounding box of every output (X.Org `dix/getevents.c`, mutter `meta-seat-impl.c`,
+  Hyprland `PointerManager.cpp`). Where each output sits is the desktop's choice: Linux's `virtio_gpu` reads no
+  position from `GET_DISPLAY_INFO`. So display 0's pointer already landed wrong on an extended desktop.
+- Linux's `virtio_gpu` makes a connector per scanout, connected while `pmodes[i].enabled` is set, re-reads display
+  information on `VIRTIO_GPU_EVENT_DISPLAY`, and has a cursor plane per output whose updates name their scanout. QEMU
+  keeps a cursor per scanout. The device kept one cursor that moved between scanouts, so a guest that set one output's
+  cursor plane and then turned another's off hid the only cursor.
+- Virtualization.framework: a virtio GPU has one scanout, a view shows only the first device, a Mac GPU has one
+  display, and `validate()` refuses a second. Linux with 3D runs on OSMates' own `VZCustomVirtioDevice` GPU
+  ([ADR-0157](0157-accelerated-linux-graphics.md)), whose input is the agent's uinput tablet
+  ([ADR-0175](0175-accelerated-linux-input-through-the-agent.md)) and whose scanout count is OSMates' choice.
+- AppKit: full screen is per window, each in a Space of its own on its own screen while "Displays have separate
+  Spaces" is on (`NSScreen.screensHaveSeparateSpaces`); a window goes full screen on the screen that holds it, through
+  `toggleFullScreen(_:)`. The Human Interface Guidelines ask apps to let people choose full screen and to avoid a menu
+  of window modes. `NSTrackingArea` delivers moves and cursor updates in the active app's windows that aren't key with
+  `activeInActiveApp`.
+
+## Decision
+
+1. **Which machines.** Linux on the OSMates engine, 2D and 3D, and Linux with 3D on Apple Virtualization (macOS 27)
+   have up to 4 displays that extend one desktop. A macOS machine has one: Apple Virtualization allows one. Linux on
+   Apple Virtualization without 3D, or on macOS 26, has one: the framework's GPU has one scanout. Windows and FreeBSD
+   keep one: their display drivers draw one. `MachineDetails.displayCountAvailability` says which and why, and Machine
+   Settings, `vm info`, `vm_info`, the refusal of `vm set --displays` and the guide take its words.
+2. **Ports.** Where the guest draws every scanout, the GPU has 4 scanouts for the run, on the engine's 2D and
+   accelerated GPUs and on Apple Virtualization's accelerated one. A port is connected while its `pmodes[i].enabled`
+   is set; a change raises `VIRTIO_GPU_EVENT_DISPLAY` once for the burst, none while an earlier one waits to be
+   cleared. Port 0 is always connected and keeps the ramfb and the machine's recorded size. In window mode ports 0 to
+   `displayCount - 1` are connected, and a new count applies at once to a running machine
+   (`RunningMachine.setConnectedDisplays`, `MachineSettingChange.timing(for:)`). `pmodes` carry the place the host
+   wants, which no guest reads yet. The 2D GPU's pixels may take 64 MiB a port and 64 MiB more, 320 MiB. Its saved
+   state keeps each port's connection, place, size and cursor; a restore refuses another port count, and the run's
+   own connections apply once the guest runs again.
+3. **Identity.** Each port's EDID has serial number `port + 1` and a display product serial descriptor of the same
+   number in place of a dummy descriptor.
+4. **A cursor per port.** Each port keeps its cursor's shape, position and hot spot; resource 0 hides that port's
+   alone, and a move changes that port's alone.
+5. **The guest's layout.** The agent answers `display/layout`, `display/watch` (`after`, `waitMs` up to 10 seconds)
+   and `display/arrange`. A layout lists each output matched to a port, by the EDID serial the agent reads from
+   `/sys/class/drm` and the connector name, with its rectangle in the space the desktop spreads the pointer over
+   (`logical` on Wayland, `pixels` on X11), its scale, its transform and whether it is primary. It lists the
+   rectangles of the desktop's other outputs too, up to 8, as that space takes them in: Hyprland lists the firmware's
+   framebuffer as one. All are moved so that their top left is the origin. X.Org through RandR and GNOME through `org.gnome.Mutter.DisplayConfig` in `session display` as
+   the desktop's user, which wait for their own change notices; Plasma through `kscreen-doctor`, Hyprland through
+   `hyprctl` and its event socket. A greeter or a desktop still starting is -32008; another desktop, and Windows and
+   macOS guests, answer -32007 with the four it reads. The runner's `DisplayLayoutWatch` keeps one watch per agent
+   connection, checks each report against the connected ports, keeps the last good one, falls back to the engine's
+   guess at a greeter, and stops at -32007 with its words, which `vm info` shows.
+6. **Who arranges.** In window mode, the guest: the host only reads, except that a display it connected in this run
+   whose first rectangle overlaps another is placed once to the right of the rightmost (`FirstSightPlacement`). In
+   full screen on all displays, the Mac: the host pushes its arrangement on entry and at each change, and pushes again
+   once when a report differs. Input always maps by the report.
+7. **The pointer.** A point names its display (`DisplayPoint.display`, 0 to 3, absent for 0). `DesktopLayout` maps it
+   onto the layout's bounding box, 0 to 32,767, for the engine's USB tablet and the agent's uinput tablet alike, and
+   maps a desktop point back. Before a report, display 0 alone takes the pointer on the engine, through the device's
+   guess: the rectangles of one shared resource, else the set-up ports side by side; displays 1 to 3 show the Mac's
+   arrow, pass nothing, and say once a run "The pointer works on Display 1 until the guest agent runs.", or on a
+   desktop the agent can't read that the pointer works on Display 1 only. Agents' points on them are refused until
+   then. With a frame, a call's points are on the frame's display, the first point's, a drag's end aside. Apple
+   Virtualization with 3D takes no input before the agent, as before. On X11, AT-SPI's root frames go to the display
+   under each element's centre, which `vm elements` and `screen_elements` name.
+8. **The windows.** Every display window takes the person's pointer: moves while the app is active, the first click
+   when another of the machine's windows was key, and a drag that leaves its window continues in the sibling under
+   it (`DisplayHitTest`), or clamps to its own edge. The keyboard follows whichever of the machine's windows is key,
+   with one router and one release chord; capture ends when none is. The menu bar and the Dock hide while captured in
+   any of them in full screen. The agent's pointer shows over the display the action names.
+9. **Size and scale.** Each display window asks for its own size as the machine window does; its scale is its
+   screen's backing scale with Retina on, 1 with it off, and the machine's on X11, which has one. The agent sets each
+   output's mode, and its scale where the desktop scales per output. Each window remembers its screen by UUID beside
+   its frame. A screen removed in window mode moves windows and asks the guest for nothing.
+10. **Full Screen on All Displays.** A View menu command, Enter Full Screen on All Displays, then Exit Full Screen on
+    All Displays. It connects one display per screen, up to 4: Display 1 on the menu bar screen, the others left to
+    right, then top to bottom. Each window is placed on its screen and calls `toggleFullScreen(_:)`. While on, a
+    screen added connects the next port and a screen removed disconnects its display. A window that leaves full
+    screen leaves alone; the last one out, or the command, ends the mode, and the ports return to the window-mode
+    count. Dimmed for a machine of one display or a Mac of one screen; with separate Spaces off, choosing it explains
+    and opens Desktop & Dock settings. ⌃⌘F stays per window. The next start opens in windows.
+11. **The cursor.** The Mac pointer wears the guest's cursor: the latest shape set on any port while one shows,
+    hidden while none does. The window leaves the cursor out of the frames it presents while the Mac pointer wears
+    it, and draws it in while Capture Pointer holds the pointer or an agent drives. The accelerated GPU reads a new
+    shape once per `UPDATE_CURSOR`. Screenshots, waits, remote views and videos keep the cursor drawn in.
+12. **Apple Virtualization.** The accelerated GPU offers the 4 ports and hot-plugs through its configuration update;
+    displays 2 to 4 show in windows of their own; screenshots, waits and resizes take any display. A machine whose run
+    has no 3D keeps its count for when it has.
+13. **Surfaces.** `vm move`, `click`, `drag` and `scroll` and their `osmates agent` forms take `--display`, a drag
+    `--to-display`; MCP `input_actions` takes `display` for the call and on each action, and `to_display` on a drag;
+    `vm resize` and `vm_resize` a display; `vm info` and `vm_info` list each display's connection, size, scale, place,
+    primary and the guest's cursor on it, and the layout's source. Remote views and session videos stay on display 0.
+    No command for full screen.
+14. **Tests.** Unit tests through `HostScreens` (`TestScreens` and `TestSeparateSpaces` in a Debug worker), a fake
+    agent and the devices. Guest checks run Xfce, GNOME, Plasma and Hyprland on the engine and two desktops on Apple
+    Virtualization at 2 and 4 displays, and full screen on two real screens. Fuzz targets `display-layout` and
+    `agent_display_layout`.
+
+## Consequences
+
+- A person types and points in every display of a Linux machine and drags windows between them; display 1's pointer
+  lands right on an extended desktop.
+- Before the agent, at a greeter the agent can't read, or on another desktop, only display 1 takes the pointer.
+- A layout change made in the guest during full screen on all displays is pushed back once.
+- Xfce keeps one scale, so a display on a screen of another scale shows scaled.
+- The guest's cursor moves with the Mac pointer at once; a guest that warps its cursor doesn't move the Mac pointer
+  unless Capture Pointer holds it.
+- The GPU's saved state, `DisplayPoint`, `ElementBox` and the agent's display methods change format, which nothing
+  released reads.
+- A Linux guest on either engine lists 4 connectors, of which the unconnected show as disconnected.
+- Hyprland on the engine keeps the firmware's framebuffer as an output no window shows; the pointer maps past it.
+- Mirroring one display on two screens, syncing Spaces, a subset of screens in full screen, and remote views of
+  displays after the first are not done.
+
+## Alternatives
+
+- **One window of all displays side by side:** rejected in ADR-0188; macOS gives each window its own screen, Space and
+  full screen.
+- **Full screen on several screens only, with one window in window mode:** loses the window per display that machines
+  already have.
+- **A mode picker for full screen:** the guidelines ask for the system's full screen and no menu of modes.
+- **A tablet per display, bound to its output:** only Hyprland binds a plain absolute pointer to an output.
+- **The suggested-offset properties in Linux's `virtio_gpu`:** mutter alone reads them, and distributions would need
+  a new kernel.
+- **The guest drawing its cursor, the Mac pointer hidden:** the pointer lags the person's hand by a round trip through
+  the guest.
+- **A second Virtualization.framework GPU for Linux without 3D:** the guest gets a monitor no view can show; choosing
+  the view's display needs private interfaces ([ADR-0002](0002-public-apis-only.md)).
+- **-32000 for a desktop the agent can't read:** a failed read is -32000 too, and the watch would end for the run on
+  one; -32007 is the agent's word for what a system doesn't have, as `display/set` uses it.
+
+## Amendments to earlier ADRs
+
+- ADR-0188 points 1, 2, 3 and 5 and the consequence that a person types and points only in the machine's window.
+- ADR-0044 point 5 (`display/set` takes a display) and point 8 (Display N windows size themselves).
+- ADR-0048 points 5, 8 and 12 (capture across the machine's windows, the first click between them, presentation in
+  any display window).
+- ADR-0175 point 4 (the Mac pointer wears the guest's cursor) and ADR-0157's one scanout.
+- ADR-0193 point 2's scanouts become ports.
+- ADR-0085 point 8 (the agent's pointer on the named display), ADR-0113 (the window draws the cursor while held),
+  ADR-0170 point 5 (Display N windows follow screen changes).

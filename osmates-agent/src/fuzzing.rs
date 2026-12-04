@@ -7,6 +7,7 @@ pub mod atspi;
 
 use crate::clipboard_formats::{self, DibLayout};
 use crate::clipboard_limits::{MAX_PIXELS, MAX_STAGE};
+use crate::display_wire;
 use crate::dns_wire::{self, Refusal, Transport};
 use crate::gitignore::{self, Matcher, Rules};
 use crate::helper_wire::{Answer, Calls, Inbox, Reply};
@@ -19,7 +20,7 @@ use crate::protocol::{self, MAX_MESSAGE};
 
 pub type Target = fn(&[u8]);
 
-pub const TARGETS: [(&str, Target); 8] = [
+pub const TARGETS: [(&str, Target); 9] = [
     ("agent_frame", frame),
     ("agent_helper_wire", helper_wire),
     ("agent_gitignore", gitignore),
@@ -28,7 +29,95 @@ pub const TARGETS: [(&str, Target); 8] = [
     ("agent_atspi_replies", atspi::replies),
     ("agent_input", input),
     ("agent_dns", dns),
+    ("agent_display_layout", display_layout),
 ];
+
+// What each desktop's tool says of its outputs, and an EDID, as the agent reads them: the first byte picks the reader.
+// A layout lists each port once, from the origin, within the bounds; params past their bounds are refused (ADR-0226).
+pub fn display_layout(data: &[u8]) {
+    let Some((&kind, rest)) = data.split_first() else {
+        return;
+    };
+    if kind % 6 == 4 {
+        if let Some(port) = display_wire::edid_port(rest) {
+            assert!(port < display_wire::PORTS, "an EDID's port is one of the 4");
+        }
+        return;
+    }
+    let text = String::from_utf8_lossy(rest);
+    if kind % 6 == 5 {
+        if let Ok(params) = serde_json::from_str::<display_wire::ArrangeParams>(&text)
+            && let Ok(params) = params.checked()
+        {
+            assert!(
+                params.displays.len() <= display_wire::PORTS as usize,
+                "at most 4 places"
+            );
+        }
+        if let Ok(params) = serde_json::from_str::<display_wire::WatchParams>(&text)
+            && let Ok(params) = params.checked()
+        {
+            assert!(
+                params.wait_ms <= display_wire::MAX_WAIT_MS,
+                "a watch within its wait"
+            );
+        }
+        return;
+    }
+    let read = match kind % 6 {
+        0 => display_wire::hyprland(&text),
+        1 => display_wire::plasma(&text),
+        2 => display_wire::x11(&text),
+        _ => display_wire::gnome(&text),
+    };
+    let Ok(read) = read else {
+        return;
+    };
+    let ports = (0..display_wire::PORTS)
+        .map(|port| (format!("Virtual-{}", port + 1), port))
+        .collect();
+    let layout = display_wire::layout("fuzz", &read, &ports, 1);
+    let mut seen = std::collections::BTreeSet::new();
+    for output in &layout.displays {
+        assert!(seen.insert(output.display), "each port once");
+        assert!(output.display < display_wire::PORTS, "a port of the 4");
+        assert!(output.width > 0 && output.height > 0, "a size");
+        assert!(output.x >= 0 && output.y >= 0, "from the origin");
+        assert!(
+            display_wire::COORDINATES.contains(&(output.x + i64::from(output.width)))
+                && display_wire::COORDINATES.contains(&(output.y + i64::from(output.height))),
+            "within the bounds"
+        );
+    }
+    assert!(
+        layout.others.len() <= display_wire::MOST_OTHERS,
+        "a few others"
+    );
+    for area in &layout.others {
+        assert!(area.width > 0 && area.height > 0, "a size");
+        assert!(area.x >= 0 && area.y >= 0, "from the origin");
+        assert!(
+            display_wire::COORDINATES.contains(&(area.x + i64::from(area.width)))
+                && display_wire::COORDINATES.contains(&(area.y + i64::from(area.height))),
+            "within the bounds"
+        );
+    }
+    if layout.displays.is_empty() {
+        assert!(layout.others.is_empty(), "no others without a display");
+    } else {
+        let corners = || {
+            layout
+                .displays
+                .iter()
+                .map(|output| (output.x, output.y))
+                .chain(layout.others.iter().map(|area| (area.x, area.y)))
+        };
+        assert!(
+            corners().any(|corner| corner.0 == 0) && corners().any(|corner| corner.1 == 0),
+            "the layout's top left is the origin"
+        );
+    }
+}
 
 // The host's frames as the agent reads them, whole and within a caller's limits.
 pub fn frame(data: &[u8]) {
@@ -586,6 +675,61 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
     let mut seed = |target: &'static str, label: &str, bytes: Vec<u8>| {
         seeds.push((target, label.to_string(), bytes));
     };
+
+    let layout = |kind: u8, text: &str| [vec![kind], text.as_bytes().to_vec()].concat();
+    seed(
+        "agent_display_layout",
+        "hyprland",
+        layout(
+            0,
+            r#"[{"name":"Virtual-1","width":2560,"height":1600,"x":0,"y":0,"scale":2.0,"transform":0},{"name":"Virtual-2","width":1920,"height":1080,"x":1280,"y":0,"scale":1.0,"transform":1}]"#,
+        ),
+    );
+    seed(
+        "agent_display_layout",
+        "hyprland-firmware",
+        layout(
+            0,
+            r#"[{"name":"Virtual-1","width":2880,"height":1800,"x":0,"y":0,"scale":2.0},{"name":"Unknown-1","width":800,"height":600,"x":1440,"y":0,"scale":1.0}]"#,
+        ),
+    );
+    seed(
+        "agent_display_layout",
+        "plasma",
+        layout(
+            1,
+            r#"{"outputs":[{"name":"Virtual-1","enabled":true,"connected":true,"priority":1,"pos":{"x":0,"y":0},"size":{"width":1920,"height":1080},"scale":1,"rotation":1}]}"#,
+        ),
+    );
+    seed(
+        "agent_display_layout",
+        "x11",
+        layout(
+            2,
+            r#"{"units":"pixels","outputs":[{"connector":"Virtual-1","x":0,"y":0,"width":1280,"height":800,"scale":1.0,"transform":0,"primary":true},{"connector":"Virtual-2","x":0,"y":0,"width":1280,"height":800,"scale":1.0,"transform":0,"primary":false}]}"#,
+        ),
+    );
+    seed(
+        "agent_display_layout",
+        "gnome",
+        layout(
+            3,
+            r#"{"serial":3,"monitors":[{"connector":"Virtual-1","mode":{"id":"1920x1200@60","width":1920,"height":1200}}],"logical":[{"x":0,"y":0,"scale":1.0,"transform":0,"primary":true,"connectors":["Virtual-1"]}],"layout_mode":1}"#,
+        ),
+    );
+    let mut edid = vec![
+        0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x3E, 0x6D, 0x01, 0x00, 0x02, 0, 0, 0,
+    ];
+    edid.resize(128, 0);
+    seed("agent_display_layout", "edid", [vec![4], edid].concat());
+    seed(
+        "agent_display_layout",
+        "arrange",
+        layout(
+            5,
+            r#"{"units":"pixels","displays":[{"display":1,"x":1920,"y":0}],"primary":0}"#,
+        ),
+    );
 
     let hello = br#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"version":2}}"#;
     let write =

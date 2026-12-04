@@ -999,10 +999,23 @@ public final class MachineSettingsModel {
         configuration?.isLinuxDesktop == true
     }
 
-    // MARK: - Displays (ADR-0188)
+    // MARK: - Displays (ADR-0188, ADR-0226)
 
     public var offersDisplayCount: Bool {
         configuration?.offersDisplayCount == true
+    }
+
+    // Why the machine has one display, which the pane says in place of the picker.
+    public var oneDisplayReason: OneDisplayReason? {
+        guard case .oneDisplay(let reason) = configuration?.displayCountAvailability, reason != .noDisplay else {
+            return nil
+        }
+        return reason
+    }
+
+    // A machine with display ports connects them while it runs, as monitors plug in.
+    public var isDisplayCountEditable: Bool {
+        configuration != nil && !isSuspended && offersDisplayCount
     }
 
     public var displayCount: Int {

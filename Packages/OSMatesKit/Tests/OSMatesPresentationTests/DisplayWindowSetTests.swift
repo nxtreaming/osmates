@@ -1,7 +1,8 @@
 import OSMatesPresentation
 import Testing
 
-// A Windows machine's displays after the first each get a window once the guest sets them up (ADR-0188).
+// A machine's displays after the first each get a window once the guest sets them up (ADR-0188), while their ports
+// are connected (ADR-0226).
 @Suite struct DisplayWindowSetTests {
     @Test func opensADisplaysWindowOnceTheGuestSetsItUp() {
         var set = DisplayWindowSet(count: 3)
@@ -45,5 +46,26 @@ import Testing
         #expect(set.windows == [.shown, .waiting, .waiting])
         #expect(set.personReopened().isEmpty)
         #expect(set.displayShown(2) == [.show(2)])
+    }
+
+    // A port that loses its monitor hides its window; its next connection opens it once the guest sets it up again.
+    @Test func aDisconnectedPortHidesItsWindow() {
+        var set = DisplayWindowSet(count: 4)
+        _ = set.displayShown(1)
+        _ = set.displayShown(2)
+        _ = set.personClosed(2)
+
+        #expect(set.displayDisconnected(1) == [.hide(1)])
+        #expect(set.displayDisconnected(2).isEmpty, "the closed one is hidden already")
+        #expect(set.displayDisconnected(1).isEmpty)
+        #expect(set.displayShown(1).isEmpty, "a port without a monitor opens nothing")
+        #expect(set.personReopened().isEmpty, "the Dock icon brings back no disconnected display")
+        #expect(set.windows == [.shown, .disconnected, .disconnected, .waiting])
+
+        #expect(set.displayConnected(1).isEmpty, "it opens once the guest sets it up")
+        #expect(set.displayShown(1) == [.show(1)])
+        #expect(set.machineStopped() == [.hide(1)])
+        #expect(set.windows == [.shown, .waiting, .disconnected, .waiting])
+        #expect(set.displayDisconnected(0).isEmpty, "display 0 is the machine's window")
     }
 }

@@ -630,6 +630,12 @@
                   ],
                   "type": "string"
                 },
+                "display": {
+                  "description": "This action's display; default the call's.",
+                  "maximum": 3,
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "duration": {
                   "description": "Seconds, at most 300.",
                   "type": "number"
@@ -741,6 +747,12 @@
                   "description": "Text to type, keys to press (ctrl+c), or modifiers held during a click or scroll.",
                   "type": "string"
                 },
+                "to_display": {
+                  "description": "A drag's end display, which its points after the first are on; default its display.",
+                  "maximum": 3,
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "x": {
                   "type": "number"
                 },
@@ -764,6 +776,12 @@
               "normalized_1000"
             ],
             "type": "string"
+          },
+          "display": {
+            "description": "The display the coordinates, frame_id and screenshot_after are of, from 0 (default). Displays after 0 take the pointer once the guest agent reports the desktop's layout.",
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
           },
           "format": {
             "description": "Default jpeg.",
@@ -6067,7 +6085,7 @@
             "type": "string"
           },
           "display": {
-            "description": "Which display, from 0 (default). A machine on the OSMates engine can have up to 4; input goes to display 0.",
+            "description": "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"
@@ -6703,7 +6721,7 @@
             "type": "string"
           },
           "display": {
-            "description": "Which display, from 0 (default). A machine on the OSMates engine can have up to 4; input goes to display 0.",
+            "description": "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"
@@ -6822,7 +6840,7 @@
         "additionalProperties": false,
         "properties": {
           "display": {
-            "description": "Which display, from 0 (default). A machine on the OSMates engine can have up to 4; input goes to display 0.",
+            "description": "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"
@@ -16755,6 +16773,48 @@
             ],
             "type": "object"
           },
+          "DesktopLayout.Units": {
+            "enum": [
+              "logical",
+              "pixels"
+            ],
+            "type": "string"
+          },
+          "DesktopLayoutSource": {
+            "oneOf": [
+              {
+                "enum": [
+                  "agent"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "device"
+                ],
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "unreadable": {
+                    "properties": {
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "unreadable"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "DiscDrive": {
             "properties": {
               "disc": {
@@ -16824,6 +16884,9 @@
           },
           "DisplayPoint": {
             "properties": {
+              "display": {
+                "type": "integer"
+              },
               "x": {
                 "type": "integer"
               },
@@ -17971,6 +18034,100 @@
               "nestedVirtualization"
             ],
             "type": "string"
+          },
+          "MachineDisplays": {
+            "properties": {
+              "desktop": {
+                "type": "string"
+              },
+              "displays": {
+                "items": {
+                  "$ref": "#/$defs/MachineDisplays.Entry"
+                },
+                "type": "array"
+              },
+              "source": {
+                "$ref": "#/$defs/DesktopLayoutSource"
+              },
+              "units": {
+                "$ref": "#/$defs/DesktopLayout.Units"
+              }
+            },
+            "required": [
+              "displays",
+              "source"
+            ],
+            "type": "object"
+          },
+          "MachineDisplays.Entry": {
+            "properties": {
+              "connected": {
+                "type": "boolean"
+              },
+              "display": {
+                "type": "integer"
+              },
+              "guestCursor": {
+                "$ref": "#/$defs/DisplayPoint"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "place": {
+                "$ref": "#/$defs/MachineDisplays.Place"
+              },
+              "scale": {
+                "type": "integer"
+              },
+              "takesPointer": {
+                "type": "boolean"
+              },
+              "width": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "connected",
+              "display",
+              "scale",
+              "takesPointer"
+            ],
+            "type": "object"
+          },
+          "MachineDisplays.Place": {
+            "properties": {
+              "connector": {
+                "type": "string"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "primary": {
+                "type": "boolean"
+              },
+              "scale": {
+                "type": "number"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "connector",
+              "height",
+              "primary",
+              "scale",
+              "width",
+              "x",
+              "y"
+            ],
+            "type": "object"
           },
           "MachineHardware": {
             "properties": {
@@ -20432,6 +20589,9 @@
           },
           "display": {
             "$ref": "#/$defs/DisplayState"
+          },
+          "displays": {
+            "$ref": "#/$defs/MachineDisplays"
           },
           "egress": {
             "properties": {

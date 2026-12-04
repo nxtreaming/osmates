@@ -82,6 +82,14 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         }
     }
 
+    // A machine with display ports connects and disconnects displays while it runs, as monitors plug in (ADR-0226).
+    public func timing(for spec: VirtualMachineSpec) -> Timing {
+        if case .displayCount = self, spec.hasDisplayPorts {
+            return .live
+        }
+        return timing
+    }
+
     // The credential a grant change is of; nil for every other change.
     public var credential: CredentialID? {
         switch self {
@@ -144,7 +152,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             // Turning it off needs no check, as on a Mac the bundle moved to.
             if on, limits?.lacks(.acceleratedGraphics, on: spec) == true { throw AcceleratedGraphicsError.needsMacOS }
         case .displayCount(let count):
-            guard spec.takesDisplayCount else { throw DisplayError.countUnavailable }
+            guard spec.takesDisplayCount else { throw DisplayError.countUnavailable(spec.oneDisplayReason) }
             guard DisplaySpec.counts.contains(count) else { throw DisplayError.unsupportedCount(count) }
         case .highDynamicRange(let on):
             guard !on || spec.takesHighDynamicRange else { throw DisplayError.highDynamicRangeUnavailable }
@@ -246,9 +254,11 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             if let index = change.index(among: spec.discDrives ?? []) {
                 spec.discDrives?[index].disc = change.disc
             }
+        // A running machine with display ports takes it at once (ADR-0226).
+        case .displayCount(let count): spec.displayCount = count == 1 ? nil : count
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .displayCount, .highDynamicRange, .secureBoot, .securityKey,
-            .nestedVirtualization, .grantCredential, .revokeCredential, .endCredential:
+            .rosetta, .acceleratedGraphics, .highDynamicRange, .secureBoot, .securityKey, .nestedVirtualization,
+            .grantCredential, .revokeCredential, .endCredential:
             break
         }
     }

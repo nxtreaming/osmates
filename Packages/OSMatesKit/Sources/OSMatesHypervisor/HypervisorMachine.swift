@@ -57,10 +57,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // end (ADR-0152).
     let drives: [USBMassStorage]
     // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS. The GPU's other
-    // scanouts are displays of their own, without a ramfb (ADR-0188).
+    // scanouts are displays of their own, without a ramfb (ADR-0188), each a port a monitor connects to where the guest
+    // draws every scanout (ADR-0226).
     let ramfb: Ramfb?
     let displays: [MachineDisplay]
     var display: MachineDisplay? { displays.first }
+    // Which ports have a monitor, and the desktop's layout the pointer maps by (ADR-0226).
+    private let desktop: Mutex<DesktopState>
     private var gpu: (any MachineGPU)?
     private(set) var hostVisible: HostVisibleRegion?
     // Starts the renderer of the accelerated GPU, which the worker hands the engine (ADR-0193).
@@ -114,6 +117,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let nestedVirtualization: (any NestedVirtualizationSupport)?
     // How this Mac's GPU aligns a Windows guest's surfaces; nil keeps a Windows machine on the 2D GPU (ADR-0193).
     private let linearTextures: (any LinearTextureSupport)?
+
+    private struct DesktopState {
+        var connected: Set<Int>
+        // The guest agent's report, which every display takes the pointer by; nil until one came.
+        var reported: DesktopLayout?
+        var source: DesktopLayoutSource = .device
+    }
 
     // The link the machine's network device is on, and how to get another for a join.
     struct Network {
@@ -174,8 +184,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         displays =
             ramfb.map { ramfb in
                 [MachineDisplay(ramfb: ramfb, scale: scale)]
-                    + (1..<max(spec.displays, 1)).map { _ in MachineDisplay(ramfb: nil, scale: scale) }
+                    + (1..<max(spec.scanouts, 1)).map { _ in MachineDisplay(ramfb: nil, scale: scale) }
             } ?? []
+        let connected = Set(0..<max(spec.displays, 1))
+        desktop = Mutex(DesktopState(connected: connected))
+        for (index, display) in displays.enumerated() {
+            display.setConnected(connected.contains(index))
+        }
         let queue = DispatchQueue(label: "com.osmates.hypervisor.machine", qos: .userInitiated)
         self.queue = queue
         meter = ActivityMeter(queue: queue, readsGuestTime: VirtualCPU.waitTimeReader(on: macOS) != nil)
@@ -253,8 +268,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             "Hypervisor.framework on this Mac: \(limits.maximumCPUCount) vCPUs, guest addresses of \(limits.defaultAddressBits) to \(limits.maximumAddressBits) bits, a \(limits.redistributorRegionSize >> 20) MiB redistributor region"
         )
         let graphics = Self.acceleratedGraphics(
-            for: spec, accelerated: spec.hasAcceleratedGraphics, displays: displays.count, restoring: restoring,
-            limits: limits, linearTextures: linearTextures, makeRenderer: makeGPURenderer)
+            for: spec, accelerated: spec.hasAcceleratedGraphics, displays: displays.count,
+            connected: connectedDisplays.count, restoring: restoring, limits: limits,
+            linearTextures: linearTextures, makeRenderer: makeGPURenderer)
         // A build that does not finish lets the renderer go, as virglrenderer keeps one renderer a process.
         var isBuilt = false
         defer {
@@ -383,7 +399,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         if let graphics, let size = spec.display, let slot = slots.gpu(of: spec) {
             let gpu = AcceleratedVirtioGPU(
                 memory: ram, ram: guestRAM, gpu: graphics.gpu, display: size, system: spec.guestSystem,
-                highDynamicRange: spec.highDynamicRange == true,
+                connected: connectedDisplays.count, highDynamicRange: spec.highDynamicRange == true,
                 hostVisible: graphics.highWindow.map { HostVisibleRegion(window: $0) },
                 powerManaged: virtioPowerManaged, interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
             // Only the first display's size is the machine's (ADR-0044, ADR-0188).
@@ -398,6 +414,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             let gpu = VirtioGPU(
                 memory: ram, width: size.width, height: size.height, scale: size.scale, system: spec.guestSystem,
                 highDynamicRange: spec.highDynamicRange == true, scanouts: displays.count,
+                ports: spec.hasDisplayPorts, connected: connectedDisplays.count,
                 presented: { [weak self] scanout, width, height, isDrawn in
                     self?.displays[scanout].gpuPresented(width: width, height: height, isDrawn: isDrawn)
                 },
@@ -642,6 +659,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         for display in displays {
             display.guestRestarted()
         }
+        // The firmware and the boot draw on display 0 alone, which is the whole tablet until the agent reports again.
+        desktop.withLock { state in
+            state.reported = nil
+            state.source = .device
+        }
+        followPointerAccess()
         do {
             try tpm?.restartTPM()
         } catch {
@@ -825,6 +848,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             try onceRead()
             for disk in disks {
                 disk.resume()
+            }
+            // The ports take this run's connections, which a change while the machine was saved may have moved; a
+            // difference is a hot-plug the guest hears of as it runs again (ADR-0226).
+            if spec.hasDisplayPorts {
+                gpu?.setConnections(connectedDisplays, places: [:])
             }
             resumeDevices()
             gate.releaseSnapshot()
@@ -1035,7 +1063,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         return Screenshot(png: image.png, width: image.width, height: image.height, frame: image.frame, display: index)
     }
 
-    // The pointer is the first display's (ADR-0188).
+    // The pointer is where input last put it, on its own display (ADR-0226).
     public func displayState(display index: Int) async throws -> DisplayState {
         let display = try display(index, for: "a machine without a display")
         return state(of: display.current(fallback: specSize), display: index)
@@ -1054,8 +1082,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     private func state(of shown: MachineDisplay.Shown, display index: Int = 0) -> DisplayState {
-        DisplayState(
-            frame: shown.frame, width: shown.width, height: shown.height, pointer: index == 0 ? input.pointer : nil,
+        let pointer = input.pointer.flatMap { $0.display == index ? $0 : nil }
+        return DisplayState(
+            frame: shown.frame, width: shown.width, height: shown.height, pointer: pointer,
             isResizing: shown.isResizing, source: shown.isGPU ? .gpu : .firmware)
     }
 
@@ -1064,25 +1093,120 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         (spec.display?.width ?? 0, spec.display?.height ?? 0)
     }
 
-    // The frame is compared in the read whose size scales the points.
+    // The frame is compared in the read whose size scales the points: the frame's display's, the first point's.
     public func perform(_ actions: [InputAction], shown frame: FrameID?) async throws {
-        let shown = display.map { state(of: $0.current(fallback: specSize)) }
-        if let shown {
-            try InputAction.check(actions, against: frame, shown: shown)
-        }
-        let size = shown.map { (width: $0.width, height: $0.height) } ?? specSize
-        try await input.perform(actions, width: size.width, height: size.height)
+        let map = try checkFrame(of: actions, frame)
+        try await input.perform(actions, map: map)
     }
 
     // In the read whose size scales the points, as the window's; each press, move and scroll's report inside the gate.
     public func performViewInput(_ actions: [InputAction], shown frame: FrameID?, deadline: InputDeadline) async throws
     {
-        let shown = display.map { state(of: $0.current(fallback: specSize)) }
-        if let shown {
-            try InputAction.check(actions, against: frame, shown: shown)
+        let map = try checkFrame(of: actions, frame)
+        try await input.perform(actions, map: map, deadline: deadline)
+    }
+
+    private func checkFrame(of actions: [InputAction], _ frame: FrameID?) throws -> TabletMap {
+        let index = InputAction.frameDisplay(of: actions) ?? 0
+        if frame != nil, displays.indices.contains(index) {
+            try InputAction.check(
+                actions, against: frame, shown: state(of: displays[index].current(fallback: specSize)))
         }
-        let size = shown.map { (width: $0.width, height: $0.height) } ?? specSize
-        try await input.perform(actions, width: size.width, height: size.height, deadline: deadline)
+        return tabletMap()
+    }
+
+    // Each display the machine shows now, at its current size, on the layout the pointer maps by: the agent's report,
+    // else the engine's guess, which display 0 alone goes by (ADR-0226).
+    private func tabletMap() -> TabletMap {
+        let state = desktop.withLock { $0 }
+        var sizes: [Int: (width: Int, height: Int)] = [:]
+        for (index, display) in displays.enumerated() {
+            if index == 0 {
+                let shown = display.current(fallback: specSize)
+                sizes[0] = (shown.width, shown.height)
+            } else if state.connected.contains(index), let shown = display.shownFramebuffer {
+                sizes[index] = (shown.width, shown.height)
+            }
+        }
+        if displays.isEmpty {
+            sizes[0] = specSize
+        }
+        if let reported = state.reported, state.source.takesEveryDisplay {
+            return TabletMap(sizes: sizes, layout: reported, takesEveryDisplay: true)
+        }
+        return TabletMap(sizes: sizes, layout: guessedLayout(sizes: sizes), takesEveryDisplay: false)
+    }
+
+    // The GPU's set-up scanouts while display 0 shows the GPU's; nil while the firmware's ramfb shows, whose display is
+    // the whole tablet.
+    private func guessedLayout(sizes: [Int: (width: Int, height: Int)]) -> DesktopLayout? {
+        guard let gpu, display?.shownFramebuffer?.isGPU == true else { return nil }
+        let placements = gpu.placements.filter { sizes[$0.display] != nil }
+        guard placements.count > 1 else { return nil }
+        return DesktopLayout.guessed(from: placements)
+    }
+
+    // MARK: - Displays as ports (ADR-0226)
+
+    // A port connects or disconnects as a monitor plugs in; port 0 stays. Throws for a machine without ports.
+    public func setConnectedDisplays(_ connected: Set<Int>) async throws {
+        guard spec.hasDisplayPorts, let gpu else {
+            throw HypervisorError.unsupported("connecting a display to a machine whose guest draws one")
+        }
+        let wanted = connected.filter { displays.indices.contains($0) }.union([0])
+        desktop.withLock { $0.connected = wanted }
+        // Before the guest hears of it, so that its set-up of a port finds the port connected.
+        for (index, display) in displays.enumerated() {
+            display.setConnected(wanted.contains(index))
+        }
+        gpu.setConnections(wanted, places: [:])
+        followPointerAccess()
+    }
+
+    // The layout the guest agent reported, or why it can't read one; nil goes back to the engine's guess.
+    public func setDesktopLayout(_ layout: DesktopLayout?, source: DesktopLayoutSource) async {
+        desktop.withLock { state in
+            state.reported = layout
+            state.source = layout == nil && source == .agent ? .device : source
+        }
+        followPointerAccess()
+    }
+
+    // Each display's view shows the Mac's pointer where the guest takes none through it.
+    private func followPointerAccess() {
+        let state = desktop.withLock { $0 }
+        for (index, display) in displays.enumerated() where index > 0 {
+            let access: DisplayPointerAccess =
+                switch state.source {
+                case .agent where state.connected.contains(index) && state.reported?.display(index) != nil: .takes
+                case .agent, .device: .waitsForAgent
+                case .unreadable: .desktopUnreadable
+                }
+            display.setPointerAccess(access)
+        }
+    }
+
+    public var connectedDisplays: Set<Int> {
+        desktop.withLock { $0.connected }
+    }
+
+    public func machineDisplays() async -> MachineDisplays? {
+        guard !displays.isEmpty else { return nil }
+        let state = desktop.withLock { $0 }
+        let layout: DesktopLayout? =
+            state.source.takesEveryDisplay
+            ? state.reported : guessedLayout(sizes: tabletMap().sizes)
+        let entries = displays.enumerated().map { index, display in
+            let shown = display.shownFramebuffer
+            let cursor = gpu?.pointer(onScanout: index).map { DisplayPoint(x: $0.x, y: $0.y, display: index) }
+            return MachineDisplays.Entry(
+                display: index, connected: state.connected.contains(index), width: shown?.width,
+                height: shown?.height, scale: display.scale,
+                place: layout?.display(index).map(MachineDisplays.Place.init),
+                guestCursor: shown?.isGPU == true ? cursor : nil,
+                takesPointer: index == 0 || display.takesPointer)
+        }
+        return MachineDisplays(displays: entries, source: state.source, units: layout?.units, desktop: layout?.desktop)
     }
 
     // The framebuffer the window and screenshots show, on its frame ids: the engine draws it with the Mac locked or
@@ -1117,8 +1241,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         case .mouse(let report):
             try await input.perform(report)
         case .zoom(let point, let notches, let ends):
-            let size = display.map { $0.current(fallback: specSize) }.map { ($0.width, $0.height) } ?? specSize
-            try await input.zoom(at: point, notches: notches, ends: ends, width: size.0, height: size.1)
+            try await input.zoom(at: point, notches: notches, ends: ends, map: tabletMap())
         }
     }
 
@@ -1175,10 +1298,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         input.wheelResolution(ofMouse: ofMouse)
     }
 
-    // Where the guest's cursor points while its GPU's scanout shows it (ADR-0113).
-    func guestCursor() -> DisplayPoint? {
-        guard display?.shownFramebuffer?.isGPU == true, let pointer = gpu?.pointer else { return nil }
-        return DisplayPoint(x: pointer.x, y: pointer.y)
+    // Where the guest's cursor points on a display while its GPU's scanout shows it (ADR-0113).
+    func guestCursor(display index: Int = 0) -> DisplayPoint? {
+        guard displays.indices.contains(index), displays[index].shownFramebuffer?.isGPU == true,
+            let pointer = gpu?.pointer(onScanout: index)
+        else { return nil }
+        return DisplayPoint(x: pointer.x, y: pointer.y, display: index)
     }
 
     // The GPU's scanout took a size of the engine's rule; Windows put its pointer somewhere of its own choosing.

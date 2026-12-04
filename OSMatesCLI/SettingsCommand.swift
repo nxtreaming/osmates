@@ -575,9 +575,11 @@ extension VirtualMachineCommand {
             }
             if displays != nil {
                 let count = info.configuration.map { $0.displayCount ?? 1 } ?? displays ?? 1
+                // A running machine with display ports connects them at once (ADR-0226).
+                let isLive = info.displays != nil
                 lines.append(
                     VirtualMachineToolbox.describe(
-                        displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true, fromNextStart: true))
+                        displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true, fromNextStart: !isLive))
             }
             if nestedVirtualization != nil {
                 let on = info.configuration.map { $0.nestedVirtualization == true } ?? (nestedVirtualization == true)

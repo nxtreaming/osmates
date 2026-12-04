@@ -1125,7 +1125,13 @@
     "Apple Virtualization" : {
 
     },
+    "Apple Virtualization gives a macOS machine one display." : {
+
+    },
     "Apple Virtualization holds the machine’s memory in a process of its own, which Activity Monitor lists by the machine’s name." : {
+
+    },
+    "Apple Virtualization shows one display for a Linux machine. The OSMates engine shows up to 4." : {
 
     },
     "Apple did not answer" : {
@@ -2250,7 +2256,7 @@
     "EDR" : {
 
     },
-    "Each display opens in a window of its own once the guest shows something on it. Shut the machine down to change this." : {
+    "Each display opens in its own window. A change applies at once while the machine runs." : {
 
     },
     "Earlier Conversations" : {
@@ -2504,6 +2510,9 @@
 
     },
     "FreeBSD machines run without OSMates' guest agent: reach them with ssh, their screen and their keyboard." : {
+
+    },
+    "FreeBSD’s display driver draws one display." : {
 
     },
     "From" : {
@@ -6328,6 +6337,9 @@
     "The guest sees this name from the machine’s next start." : {
 
     },
+    "The guest’s display driver draws one display." : {
+
+    },
     "The gzip file cannot be read: %@." : {
 
     },
@@ -6395,6 +6407,9 @@
 
     },
     "The machine has no camera" : {
+
+    },
+    "The machine has no display." : {
 
     },
     "The machine hasn’t mounted it: %@" : {
@@ -6510,6 +6525,12 @@
 
     },
     "The permission was not revoked" : {
+
+    },
+    "The pointer works on Display 1 only. OSMates reads the display layout of X11, GNOME, Plasma and Hyprland desktops." : {
+
+    },
+    "The pointer works on Display 1 until the guest agent runs." : {
 
     },
     "The program in the machine names the user, and sends the placeholder as its password." : {
@@ -6945,9 +6966,6 @@
 
     },
     "To pair, choose Pair a Mac… here. On the other Mac, choose Connect to a Mac… in Settings > Remote and pick this Mac, then type here the code it shows. Pair a Mac… needs This Network on." : {
-
-    },
-    "To type in “%@” or use its pointer, use the machine’s first window." : {
 
     },
     "To “%@”" : {
@@ -7640,6 +7658,9 @@
 
     },
     "Windows, Linux and macOS machines share the clipboard with this Mac." : {
+
+    },
+    "Windows’ display driver draws one display." : {
 
     },
     "With %@." : {

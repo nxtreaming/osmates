@@ -585,6 +585,7 @@ public enum WorkerRequest: Codable, Sendable {
     case detachUSB(USBDeviceSelector)
     case activity
     case memory
+    case displays
     case remountShares
     case pause
     case resume
@@ -631,6 +632,7 @@ public enum WorkerReply: Codable, Sendable {
     case usbDeviceChange(USBDeviceChange)
     case activity(MachineActivity?)
     case memory(MachineMemory?)
+    case displays(MachineDisplays?)
     case shareMount(ShareMount)
     case log(String)
     case snapshot(SnapshotTaken)

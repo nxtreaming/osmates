@@ -49,6 +49,15 @@ public protocol GuestAgent: Sendable {
     // Has the guest show the display at this size, alone, and its user's session take the scale (ADR-0044). A Linux
     // desktop may answer with the mode it keeps, `mayShowAnotherSize`, at the scale it draws at (ADR-0136, ADR-0157).
     func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState
+    // The desktop's layout: each output matched to a port by its EDID serial, at its place in the space the desktop
+    // spreads the pointer over. A greeter or a desktop still starting is `ServiceError.guestNotSignedIn`, a desktop the
+    // agent can't read `guestFeatureUnavailable` (ADR-0226).
+    func displayLayout() async throws -> DesktopLayout
+    // Answers once the layout's generation is other than `after`, or `wait` has passed, with the layout then.
+    func watchDisplayLayout(after generation: UInt64?, waiting wait: Duration) async throws -> DesktopLayout
+    // Places displays on the desktop, and the primary, in the layout's units; answers with what the desktop applied.
+    func arrangeDisplays(_ places: [DesktopPlace], primary: Int?, units: DesktopLayout.Units) async throws
+        -> DesktopLayout
     // Drops files, by the guest's paths, at a point of the display, as the user's own drag would (ADR-0043).
     func dropFiles(_ paths: [String], at point: DisplayPoint) async throws -> DropEffect
     // The files of the drag the user carried off the window, where the pointer stays at the display's edge, ended

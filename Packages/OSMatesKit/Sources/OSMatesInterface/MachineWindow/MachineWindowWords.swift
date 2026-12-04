@@ -85,10 +85,17 @@ public enum MachineWindowWords {
         String(localized: "\(machine) (Display \(index + 1))", bundle: .module)
     }
 
-    // A display's own window shows it only: typing and the pointer stay in the machine's window.
-    public static func displayHelp(machine: String) -> String {
+    // A display after the first, before the guest agent reports the desktop's layout (ADR-0226).
+    public static var pointerWaitsForAgent: String {
+        String(localized: "The pointer works on Display 1 until the guest agent runs.", bundle: .module)
+    }
+
+    // A display after the first, on a desktop whose layout the agent can't read (ADR-0226).
+    public static var pointerOnFirstDisplayOnly: String {
         String(
-            localized: "To type in “\(machine)” or use its pointer, use the machine’s first window.", bundle: .module)
+            localized:
+                "The pointer works on Display 1 only. OSMates reads the display layout of X11, GNOME, Plasma and Hyprland desktops.",
+            bundle: .module)
     }
 
     // The display's help, which names the menu while VoiceOver keeps Control-Option for itself.

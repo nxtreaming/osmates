@@ -62,8 +62,11 @@ extension VirtualMachineToolbox {
             + "screenshot_width wide. normalized_1000: 0 to 999 across each side.", CoordinateSpace.Kind.names)
     private static let screenshotWidth = integer("The width of the screenshot the coordinates are in.", 1...8192)
     private static let display = integer(
-        "Which display, from 0 (default). A machine on the OSMates engine can have up to 4; input goes to display 0.",
+        "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
         0...(DisplaySpec.counts.upperBound - 1))
+    private static let inputDisplay = integer(
+        "The display the coordinates, frame_id and screenshot_after are of, from 0 (default). Displays after 0 take "
+            + "the pointer once the guest agent reports the desktop's layout.", 0...(DisplaySpec.counts.upperBound - 1))
     private static let maxLongEdge = integer("Longest side of the image in pixels; default 1280.", 256...2576)
     private static let format = string("Default jpeg.", ["jpeg", "png"])
     private static let region: JSONValue = [
@@ -796,7 +799,7 @@ extension VirtualMachineToolbox {
                             + "again, since that frame."),
                     "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
                     "screenshot_after": boolean("Return a screenshot taken after the actions."),
-                    "max_long_edge": maxLongEdge, "format": format,
+                    "max_long_edge": maxLongEdge, "format": format, "display": inputDisplay,
                 ], required: ["vm", "actions"]),
             annotations: annotations(readOnly: false, destructive: true, openWorld: true)),
         MCPTool(
@@ -965,5 +968,9 @@ extension VirtualMachineToolbox {
             "press_enter": boolean("Press Return after typing."),
             "clear_before_typing": boolean("Select and delete first."),
             "region": region,
+            "display": integer("This action's display; default the call's.", 0...(DisplaySpec.counts.upperBound - 1)),
+            "to_display": integer(
+                "A drag's end display, which its points after the first are on; default its display.",
+                0...(DisplaySpec.counts.upperBound - 1)),
         ], required: ["action"])
 }

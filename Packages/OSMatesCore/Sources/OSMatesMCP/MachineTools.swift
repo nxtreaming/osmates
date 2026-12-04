@@ -319,6 +319,11 @@ extension VirtualMachineToolbox {
             if let count = machine.displayCount, count > 1 {
                 lines.append(
                     HostText(host: describe(displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true)))
+            } else if case .oneDisplay(let reason) = machine.displayCountAvailability, reason != .noDisplay {
+                lines.append(HostText(host: "Displays: 1. \(reason)"))
+            }
+            if let displays = info.displays {
+                lines += describe(displays).map { HostText(host: $0) }
             }
             if machine.highDynamicRange == true, machine.takesHighDynamicRange {
                 lines.append(
@@ -540,8 +545,8 @@ extension VirtualMachineToolbox {
             : "Secure Boot: off."
     }
 
-    // `vm info` and `vm_info` say it only for more than one; `vm set` says any, which applies from the next start.
-    // Only Windows' driver draws one display on the engine (ADR-0188).
+    // `vm info` and `vm_info` say it only for more than one; `vm set` says any, which applies from the next start, or
+    // at once to a running machine with display ports (ADR-0188, ADR-0226).
     public static func describe(displayCount: Int, guestDrawsOne: Bool, fromNextStart: Bool = false) -> String {
         let start = fromNextStart ? " from the machine's next start" : ""
         if displayCount == 1 {
@@ -553,6 +558,34 @@ extension VirtualMachineToolbox {
         }
         return "Displays: \(displayCount)\(start), each in a window of its own; screenshots name them 0 to "
             + "\(displayCount - 1)."
+    }
+
+    // A running machine's displays, one line each, and where the layout the pointer maps by comes from (ADR-0226).
+    public static func describe(_ displays: MachineDisplays) -> [String] {
+        let units = displays.units == .logical ? "logical pixels" : "pixels"
+        var lines = displays.displays.map { entry -> String in
+            guard entry.connected else { return "Display \(entry.display): not connected." }
+            var parts: [String] = []
+            if let width = entry.width, let height = entry.height {
+                parts.append("\(width) x \(height) at scale \(entry.scale)")
+            } else {
+                parts.append("connected, not set up by the guest yet")
+            }
+            if let place = entry.place {
+                parts.append(
+                    "at (\(place.x), \(place.y)), \(place.width) x \(place.height) \(units) on the guest's desktop"
+                        + (place.primary ? ", primary" : ""))
+            }
+            if let cursor = entry.guestCursor {
+                parts.append("the guest's cursor at (\(cursor.x), \(cursor.y))")
+            }
+            if !entry.takesPointer {
+                parts.append("no pointer")
+            }
+            return "Display \(entry.display): " + parts.joined(separator: "; ") + "."
+        }
+        lines.append("Display layout: from \(displays.source).")
+        return lines
     }
 
     // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0206).

@@ -164,6 +164,38 @@ fn desktop_screen(
 #[cfg(target_os = "linux")]
 mod hyprland;
 
+// The desktop's layout (ADR-0226).
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod layout;
+#[cfg(target_os = "linux")]
+pub mod session;
+#[cfg(target_os = "linux")]
+pub use layout::{arrange, layout, watch};
+
+#[cfg(not(target_os = "linux"))]
+pub fn layout() -> Result<osmates_agent::display_wire::Layout, RpcError> {
+    Err(RpcError::unavailable(LAYOUTS))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn watch(
+    params: osmates_agent::display_wire::WatchParams,
+) -> Result<osmates_agent::display_wire::Layout, RpcError> {
+    params.checked().map_err(RpcError::invalid_params)?;
+    Err(RpcError::unavailable(LAYOUTS))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn arrange(
+    params: osmates_agent::display_wire::ArrangeParams,
+) -> Result<osmates_agent::display_wire::Layout, RpcError> {
+    params.checked().map_err(RpcError::invalid_params)?;
+    Err(RpcError::unavailable(LAYOUTS))
+}
+
+#[cfg(not(target_os = "linux"))]
+const LAYOUTS: &str = "the agent reads display layouts in Linux guests only";
+
 #[cfg(target_os = "linux")]
 pub fn set(params: Params) -> Result<Shown, RpcError> {
     let params = params.checked_for_linux()?;

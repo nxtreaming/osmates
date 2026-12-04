@@ -125,7 +125,8 @@ import Testing
         #expect(changes.taken().isEmpty)
     }
 
-    @Test func showsTheCursorOnTheScanoutItNames() {
+    // Each scanout keeps its own cursor, as QEMU does: a command changes the one of the scanout it names (ADR-0226).
+    @Test func eachScanoutHasItsOwnCursor() {
         let device = makeDevice()
         send(device, R.create2D(1, width: 64, height: 32))
         send(device, R.create2D(2, format: 1, width: 64, height: 64))
@@ -137,12 +138,33 @@ import Testing
         #expect(device.frame(of: 1).cursor?.resource == 2 && device.frame(of: 0).cursor == nil)
         #expect(changes.taken().map(\.scanout) == [1])
         #expect(type(device, R.request(R.header(0x0301) + R.words(0, 7, 8, 0, 0, 0, 0, 0)), on: .cursor) == 0x1100)
-        #expect(device.frame(of: 0).cursor?.x == 7 && device.frame(of: 1).cursor == nil)
-        #expect(device.cursor?.hotX == 3 && device.cursor?.hotY == 4, "a move keeps the hot spot")
-        let moved = changes.taken()
-        #expect(moved.map(\.scanout) == [1, 0] && moved.allSatisfy { $0.change == .cursor })
+        #expect(device.frame(of: 0).cursor == nil, "scanout 0 has no cursor to move")
+        #expect(type(device, R.request(R.header(0x0301) + R.words(1, 7, 8, 0, 0, 0, 0, 0)), on: .cursor) == 0x1100)
+        #expect(device.frame(of: 1).cursor?.x == 7)
+        let moved = device.cursor(onScanout: 1)
+        #expect(moved?.hotX == 3 && moved?.hotY == 4, "a move keeps the hot spot")
+        #expect(changes.taken().map(\.scanout) == [1])
+        let shown = R.request(R.header(0x0300) + R.words(0, 1, 1, 0, 2, 0, 0, 0))
+        #expect(type(device, shown, on: .cursor) == 0x1100)
+        let hidden = R.request(R.header(0x0300) + R.words(1, 0, 0, 0, 0, 0, 0, 0))
+        #expect(type(device, hidden, on: .cursor) == 0x1100)
+        #expect(device.frame(of: 0).cursor?.resource == 2, "hiding scanout 1's keeps scanout 0's")
+        _ = changes.taken()
         let past = R.request(R.header(0x0300) + R.words(2, 5, 6, 0, 2, 0, 0, 0))
         #expect(type(device, past, on: .cursor) == 0x1202 && changes.taken().isEmpty)
+    }
+
+    // A scanout without a monitor is not enabled; the others go side by side, or where the host places them.
+    @Test func displayInfoEnablesTheConnectedPorts() {
+        let edid = [UInt8](repeating: 0, count: 128)
+        let modes = VirglDevice.modes(of: [
+            GPUDisplay(width: 1920, height: 1200, edid: edid),
+            GPUDisplay(width: 1280, height: 800, edid: edid, isConnected: false),
+            GPUDisplay(width: 1280, height: 800, edid: edid),
+            GPUDisplay(width: 1024, height: 768, edid: edid, place: (x: 0, y: 1200)),
+        ])
+        #expect(modes.map(\.enabled) == [true, false, true, true])
+        #expect(modes.map(\.x) == [0, 0, 1920, 0] && modes[3].y == 1200)
     }
 
     @Test func aResetTurnsEveryScanoutOff() {
@@ -224,7 +246,7 @@ import Testing
         settle(gpu)
         #expect(gpu.shown(onScanout: 1)?.resource == 1 && gpu.shown(onScanout: 0) == nil)
         #expect(gpu.generation(ofScanout: 1) == 2 && gpu.generation(ofScanout: 0) == 0)
-        #expect(gpu.cursor?.scanout == 1 && gpu.cursor?.x == 9)
+        #expect(gpu.cursor(onScanout: 1)?.x == 9 && gpu.cursor(onScanout: 0) == nil)
         #expect(told.withLock { $0 } == [1, 1])
         #expect(gpu.scanout(1).generation == 2 && gpu.scanoutCount == 2)
     }

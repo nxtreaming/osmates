@@ -111,3 +111,9 @@ What OSMates did:
 - `memory_pressure -S` or a heat load in the suite: system-wide, on the developer's Mac.
 - Growing a fitted window back on a larger screen: macOS moves windows back on its own terms, and the window would
   change size twice for one cable.
+
+## Amendments
+
+- Point 5 is amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): Display N windows are to
+  follow the Mac's screen changes as the machine window does, and a screen removed in window mode asks the guest for
+  nothing.

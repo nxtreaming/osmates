@@ -10,6 +10,7 @@ import OSMatesHypervisor
 import OSMatesInterface
 import OSMatesPlatform
 import OSMatesPresentation
+import OSMatesScanout
 import OSMatesStorage
 import OSMatesVideo
 import OSMatesVirgl
@@ -27,9 +28,13 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // False for `vm start --no-window`: the window is built, and the Dock icon or Show Window opens it (ADR-0071).
     private var opensWindow = true
     private var windowController: MachineWindowController?
-    // A Windows machine's displays after the first, each in a window of its own (ADR-0188).
+    // A machine's displays after the first, each in a window of its own (ADR-0188), which the machine's keys reach
+    // (ADR-0226).
     private var displayWindows = DisplayWindowSet(count: 1)
     private var displayControllers: [Int: DisplayWindowController] = [:]
+    private var machineKeys: (@Sendable (KeyTransition) -> Void)?
+    // A display's window said once in this run why the guest takes no pointer through it.
+    private var toldPointerAccess = false
     private let pasteboard = SystemPasteboard()
     // The worker's build, read from the app three folders above its bundle, which every message carries (ADR-0093).
     private let own = AppSignature.ownBuild(
@@ -221,7 +226,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
                 presentDisplay: { [weak self] view, spec, keys in
+                    self?.machineKeys = keys
                     self?.present(view, input: RoutedDisplayInput(view: view, keys: keys))
+                    self?.hook(view.hooks, display: 0, window: { [weak self] in self?.windowController?.window })
                     #if DEBUG
                         self?.startSpike(spec, view: view, keys: keys, agent: spikeAgent)
                     #endif
@@ -382,6 +389,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         await runner?.show(agentPointer: nil)
         apply(displayWindows.machineStopped())
         displayControllers = [:]
+        toldPointerAccess = false
         windowController.showStopped()
         await model.releaseMachine()
         runner = nil
@@ -530,7 +538,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let window = controller.window, let runner {
             let pointer = AgentPointerOverlay(parent: window)
             controller.agentPointer = pointer
-            Task { await runner.show(agentPointer: pointer) }
+            agentPointers.set(pointer, for: 0)
+            Task { await runner.show(agentPointer: agentPointers) }
         }
         windowController = controller
         controller.showsForLease = opensWindow
@@ -550,22 +559,53 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     #endif
 
-    // Each opens once the guest sets it up (ADR-0188).
-    private func present(_ displays: [FurtherDisplay]) {
-        guard let windowController else { return }
+    // Each opens once the guest sets it up while its port is connected (ADR-0188, ADR-0226).
+    private func present(_ displays: [DisplayWindowSource]) {
+        guard let windowController, let machineKeys else { return }
         displayWindows = DisplayWindowSet(count: (displays.map(\.index).max() ?? 0) + 1)
         for display in displays {
-            let controller = DisplayWindowController(display: display, machine: windowController)
+            let controller = DisplayWindowController(source: display, machine: windowController)
             controller.closed = { [weak self] index in
                 guard let self else { return }
                 apply(displayWindows.personClosed(index))
             }
             displayControllers[display.index] = controller
+            let input = RoutedDisplayInput(
+                displayView: display.view, keys: machineKeys, showsMacPointer: display.showsMacPointer)
+            agentPointers.set(windowController.adopt(controller, input: input), for: display.index)
+            hook(display.hooks, display: display.index, window: { [weak controller] in controller?.window })
+            display.hooks.pointerRefused = { [weak self, weak controller] access in
+                guard let self, let controller else { return }
+                controller.pointerRefused(access, announces: !toldPointerAccess)
+                toldPointerAccess = true
+            }
+            display.followConnection { [weak self] isConnected in
+                guard let self else { return }
+                apply(
+                    isConnected
+                        ? displayWindows.displayConnected(display.index)
+                        : displayWindows.displayDisconnected(display.index))
+            }
             display.follow { [weak self, weak controller] width, height in
                 guard let self, let controller else { return }
                 controller.shows(width: width, height: height)
                 apply(displayWindows.displayShown(controller.index))
             }
+        }
+    }
+
+    // A display's view continues a drag over the machine's other display windows, and takes the click that moves
+    // between them (ADR-0226).
+    private func hook(_ hooks: DisplayWindowHooks, display: Int, window: @escaping () -> NSWindow?) {
+        hooks.siblingPoint = { [weak self] location in
+            guard let targets = self?.windowController?.hitTargets,
+                let origin = targets.first(where: { $0.display == display })
+            else { return nil }
+            let point = DisplayHitTest.point(at: location, leaving: origin, among: targets)
+            return point.display == display ? nil : point
+        }
+        hooks.takesFirstClick = { [weak self] in
+            self?.windowController?.anotherWindowIsKey(than: window()) ?? false
         }
     }
 
@@ -577,6 +617,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
     }
+
+    // The agent's pointer over the display each action names (ADR-0085, ADR-0226).
+    private let agentPointers = AgentPointerOverlays()
 
     // The OSMates.app the worker sits in: links open there, never in another copy that registered the same scheme
     // (ADR-0079), and its defaults hold what a Quit does (ADR-0091).

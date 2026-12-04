@@ -85,7 +85,7 @@ let package = Package(
         // The virtio GPU's protocol, and the virgl device over a renderer.
         .target(name: "OSMatesGPU", dependencies: [core]),
         // An accelerated GPU's scanout on a Metal layer and its reads, which both engines show (ADR-0157).
-        .target(name: "OSMatesScanout", dependencies: ["OSMatesGPU"]),
+        .target(name: "OSMatesScanout", dependencies: [core, "OSMatesGPU"]),
         // EGL on ANGLE's Metal back end and virglrenderer's callbacks, in C, which fails on an API later than the
         // deployment target, as Swift does (ADR-0221).
         .target(

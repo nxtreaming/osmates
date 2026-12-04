@@ -346,3 +346,6 @@ date: 2026-11-12
     the one it moved from, first logs the region's state on one line: the place, whether the BAR decodes there and
     since when, the page's state (a blob's, a scratch page or a hole), and why the fault got no page (stale accesses
     withdrawn and by what, or Hypervisor.framework's refusal).
+- Point 2 is amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): for a Linux guest the
+  scanouts are 4 ports, each connected or not through `pmodes[i].enabled` with one display event for a change, each with
+  its EDID serial and its own cursor.

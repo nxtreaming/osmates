@@ -361,6 +361,9 @@
     },
     "ElementBox": {
       "properties": {
+        "display": {
+          "type": "integer"
+        },
         "height": {
           "type": "integer"
         },

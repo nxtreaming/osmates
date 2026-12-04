@@ -347,6 +347,7 @@ public actor VirtualMachineRunner {
     var isSnapshotShown = false
     private(set) var machine: (any RunningMachine)?
     var resizing: DisplayResizing?
+    var displayLayout = RunnerDisplayLayout()
     // The display the machine last took as shown, from the one it starts with.
     private var recordedDisplay: DisplaySpec?
     var agent = AgentState.unavailable(problem: nil)
@@ -787,6 +788,9 @@ public actor VirtualMachineRunner {
                     // The guest read the real-time clock's whole seconds as it started again.
                     clockFellBehind()
                     forgetReadiness()
+                    // The machine maps the pointer by its own guess until the next agent reports (ADR-0226).
+                    displayLayout.source = .device
+                    displayLayout.layout = nil
                     // The first session after it says loginScreen or signedIn, which osmatesd waits for.
                     observation.session = nil
                     restartedAt = .now
@@ -830,6 +834,7 @@ public actor VirtualMachineRunner {
             shutDownRequest?.cancel()
             unansweredNotice?.cancel()
             stopGuestCalls()
+            await stopDisplayLayout()
             await stopShareEvents()
             await finishRestartReads()
         } catch {
@@ -2096,6 +2101,7 @@ public actor VirtualMachineRunner {
         startPartitionGrowth()
         startUSBControllersCheck()
         await resizing?.agentConnected()
+        await followDisplayLayout(with: agent)
         await keepClock(with: agent, timeout: timing.heartbeatTimeout)
         return true
     }
@@ -2545,6 +2551,9 @@ extension VirtualMachineRunner: MachineControl {
             // applyDisc records what each drive holds, which a guest's eject can change before it returns.
             try await applyDisc(change)
             return
+        // A machine with ports takes a monitor plugged in or out (ADR-0226).
+        case .displayCount(let count) where current.spec.hasDisplayPorts:
+            try await connectDisplays(count: count)
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
             .rosetta, .acceleratedGraphics, .displayCount, .highDynamicRange, .secureBoot, .securityKey,
             .nestedVirtualization, .grantCredential, .revokeCredential, .endCredential:
@@ -2609,8 +2618,16 @@ extension VirtualMachineRunner: MachineControl {
     // ends before the request; once the request is with the guest agent it completes there (ADR-0085).
     func approachElement(_ ref: String) async throws {
         guard control.map({ !$0.isPaused }) == true, pointerPresenter != nil || !views.isEmpty,
-            let listed = elementBoxes, let box = listed.boxes[ref],
-            let cue = AgentPointerCue(element: box, width: listed.width, height: listed.height, epoch: listed.epoch)
+            let listed = elementBoxes, let box = listed.boxes[ref]
+        else { return }
+        // A box on another display is of that display's size (ADR-0226).
+        let other =
+            box.display == 0 ? nil : try? await withRunningMachine { try await $0.displayState(display: box.display) }
+        let size = other.map { ($0.width, $0.height) } ?? (listed.width, listed.height)
+        guard box.display == 0 || other != nil,
+            let cue = AgentPointerCue(
+                element: box, width: size.0, height: size.1, epoch: box.display == 0 ? listed.epoch : other?.frame.epoch
+            )
         else { return }
         try await runAgentInput {
             await self.approach(cue)
@@ -2642,8 +2659,9 @@ extension VirtualMachineRunner: MachineControl {
         let hasDisplay = assignment?.spec.display != nil
         for attempt in 1...2 {
             let before = hasDisplay ? try await withRunningMachine { try await $0.displayState() } : nil
-            let tree = try await agent.accessibilityTree(
-                request, epoch: accessibilityEpoch, display: before.map { ($0.width, $0.height) })
+            let tree = await onDisplays(
+                try await agent.accessibilityTree(
+                    request, epoch: accessibilityEpoch, display: before.map { ($0.width, $0.height) }))
             let shown = hasDisplay ? try await withRunningMachine { try await $0.displayState() } : nil
             let took = ContinuousClock.now - started
             log(

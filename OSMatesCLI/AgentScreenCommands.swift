@@ -66,9 +66,17 @@ struct AgentInput: ParsableArguments {
 
     @OptionGroup var image: AgentImage
 
+    @Option(
+        help: """
+            The display the points, --frame-id and --screenshot-after are of, counted from 0. Default: 0. Displays \
+            after 0 take the pointer once the guest agent reports the desktop's layout.
+            """)
+    var display: Int?
+
     var value: AgentCommandLine.Input {
         AgentCommandLine.Input(
-            frameID: frameID, coordinates: coordinates.value, screenshotAfter: screenshotAfter, image: image.value)
+            frameID: frameID, coordinates: coordinates.value, screenshotAfter: screenshotAfter, image: image.value,
+            display: display)
     }
 }
 
@@ -87,7 +95,7 @@ struct AgentHolding: ParsableArguments {
 
 // Displays count from 0 (ADR-0188).
 struct AgentDisplay: ParsableArguments {
-    @Option(help: "The display, counted from 0. Default: 0. A Windows machine on the OSMates engine can have up to 4.")
+    @Option(help: "The display, counted from 0. Default: 0. A Linux machine on the OSMates engine can have up to 4.")
     var display: Int?
 }
 
@@ -326,6 +334,9 @@ struct AgentDrag: AgentToolCommand {
     @Argument(help: "Points to drag through: x1 y1 x2 y2 and so on, in the coordinate space.")
     var points: [Int]
 
+    @Option(help: "The display the points after the first are on, counted from 0. Default: --display.")
+    var toDisplay: Int?
+
     @OptionGroup var holding: AgentHolding
     @OptionGroup var input: AgentInput
     @OptionGroup var output: AgentOutput
@@ -333,7 +344,8 @@ struct AgentDrag: AgentToolCommand {
     func toolCall() throws -> (tool: String, arguments: [String: JSONValue]) {
         (
             "input_actions",
-            try AgentCommandLine.drag(target.machine, points: points, holding: holding.holding, input: input.value)
+            try AgentCommandLine.drag(
+                target.machine, points: points, holding: holding.holding, toDisplay: toDisplay, input: input.value)
         )
     }
 }

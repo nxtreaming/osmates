@@ -19,8 +19,9 @@ extension HypervisorMachine {
     // `linearTextures` is asked for a Windows guest alone: its driver lays out surfaces in rows of 16 bytes, which any
     // other alignment skews.
     static func acceleratedGraphics(
-        for spec: VirtualMachineSpec, accelerated: Bool, displays: Int, restoring: Bool, limits: HypervisorLimits,
-        linearTextures: (any LinearTextureSupport)?, makeRenderer: HypervisorEngine.GPURendererMaker?
+        for spec: VirtualMachineSpec, accelerated: Bool, displays: Int, connected: Int? = nil, restoring: Bool,
+        limits: HypervisorLimits, linearTextures: (any LinearTextureSupport)?,
+        makeRenderer: HypervisorEngine.GPURendererMaker?
     ) -> EngineGraphics? {
         guard accelerated, spec.hasVirtioGPU, let display = spec.display, displays > 0 else { return nil }
         let name = spec.name
@@ -46,7 +47,8 @@ extension HypervisorMachine {
         }
         guard
             let initial = AcceleratedVirtioGPU.displays(
-                display, count: displays, system: spec.guestSystem, highDynamicRange: spec.highDynamicRange == true)
+                display, count: displays, connected: connected, system: spec.guestSystem,
+                highDynamicRange: spec.highDynamicRange == true)
         else {
             graphicsLogger.error(
                 "\(name, privacy: .public) runs on the 2D GPU: no EDID describes \(display.width) x \(display.height)")

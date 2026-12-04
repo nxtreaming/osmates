@@ -27,7 +27,7 @@ public final class VirglGPU: @unchecked Sendable {
     private struct Shown {
         var frames: [UInt64]
         var scanouts: [GPUScanout?]
-        var cursor: GPUCursor?
+        var cursors: [GPUCursor?]
     }
 
     private struct Handlers {
@@ -58,7 +58,8 @@ public final class VirglGPU: @unchecked Sendable {
         shown = Mutex(
             Shown(
                 frames: Array(repeating: 0, count: displays.count),
-                scanouts: Array(repeating: nil, count: displays.count)))
+                scanouts: Array(repeating: nil, count: displays.count),
+                cursors: Array(repeating: nil, count: displays.count)))
         thread = RendererThread(name: "com.osmates.gpu.renderer")
     }
 
@@ -211,21 +212,21 @@ public final class VirglGPU: @unchecked Sendable {
         shown.withLock { $0.scanouts.indices.contains(index) ? $0.scanouts[index] : nil }
     }
 
-    // The guest's cursor and the scanout it is on, as the device last had it.
-    public var cursor: GPUCursor? {
-        shown.withLock { $0.cursor }
+    // The guest's cursor on a scanout, as the device last had it; each scanout has its own (ADR-0226).
+    public func cursor(onScanout index: Int) -> GPUCursor? {
+        shown.withLock { $0.cursors.indices.contains(index) ? $0.cursors[index] : nil }
     }
 
     // On the renderer's thread, where the device is.
     private func noteChange(_ index: Int, _ change: GPUDisplayChange) {
         guard let device else { return }
-        let (scanouts, cursor) = (device.scanouts, device.cursor)
+        let (scanouts, cursors) = (device.scanouts, device.cursors)
         shown.withLock { shown in
             if shown.frames.indices.contains(index) {
                 shown.frames[index] &+= 1
             }
             shown.scanouts = scanouts
-            shown.cursor = cursor
+            shown.cursors = cursors
         }
         handlers.withLock { $0.displayChange }?(index, change)
     }

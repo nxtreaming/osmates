@@ -1,7 +1,7 @@
 import OSMatesDomain
 
 // Where an agent's next pointer action goes, which the machine's window shows before the action (ADR-0085). Points are
-// guest pixels of a display of `width` by `height`.
+// guest pixels of the display they name, of `width` by `height`, over whose window the pointer shows (ADR-0226).
 public struct AgentPointerCue: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
         case move
@@ -60,7 +60,7 @@ public struct AgentPointerCue: Hashable, Sendable {
         let right = min(width, box.x + box.width)
         let bottom = min(height, box.y + box.height)
         guard right > left, bottom > top else { return nil }
-        let clamped = ElementBox(x: left, y: top, width: right - left, height: bottom - top)
+        let clamped = ElementBox(x: left, y: top, width: right - left, height: bottom - top, display: box.display)
         self.init(
             point: clamped.center, kind: .element(clamped), width: width, height: height, animated: animated,
             epoch: epoch)

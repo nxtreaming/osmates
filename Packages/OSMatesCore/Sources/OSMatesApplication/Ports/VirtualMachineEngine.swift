@@ -109,8 +109,8 @@ public protocol RunningMachine: Sendable {
     func detachNetwork() async
     // A new attachment of the run's kind on a detached device, on its current network.
     func attachNetwork() async
-    // Displays count from 0, the one every machine with a display has; a Windows machine on the engine may have more,
-    // and an index past them throws `DisplayError.noSuchDisplay` (ADR-0188).
+    // Displays count from 0, the one every machine with a display has; a machine on the engine may have more, and an
+    // index past them throws `DisplayError.noSuchDisplay` (ADR-0188).
     func screenshot(display: Int, maxPixelSize: Int?) async throws -> Screenshot
     func displayState(display: Int) async throws -> DisplayState
     // Display 0's, read without a capture; nil while nothing counts frames, as on Virtualization.framework (ADR-0009).
@@ -134,6 +134,14 @@ public protocol RunningMachine: Sendable {
     func releaseHeldInput() async
     // A new size and scale for the display of the running machine, of the display rule (ADR-0044).
     func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult
+    // Which of the GPU's ports have a monitor, port 0 always among them, as monitors plug in and out while the guest
+    // runs; throws on a machine without ports (ADR-0226).
+    func setConnectedDisplays(_ connected: Set<Int>) async throws
+    // The desktop's layout the guest agent reported, which every display's pointer maps by, or why the agent can't read
+    // it; nil goes back to the engine's guess, which display 0 alone takes the pointer by (ADR-0226).
+    func setDesktopLayout(_ layout: DesktopLayout?, source: DesktopLayoutSource) async
+    // Each display's connection, size, place and the guest's cursor on it; nil for an engine of one display.
+    func machineDisplays() async -> MachineDisplays?
     // From the agent's request for the mode to its answer, for at most `limit`, the display is between two sizes. An
     // answer starts a new epoch even at the same size; a refusal or a timeout does not (ADR-0108, ADR-0136).
     func guestStepBegan(within limit: Duration) async
@@ -219,6 +227,19 @@ extension RunningMachine {
     // An engine whose display follows only its own device has no guest step.
     public func guestStepBegan(within limit: Duration) async {}
     public func guestStepEnded(answered: Bool) async {}
+
+    // An engine of one display has no ports and maps no layout.
+    public func setConnectedDisplays(_ connected: Set<Int>) async throws {
+        guard connected.isSubset(of: [0]) else {
+            throw DisplayError.noSuchDisplay(index: connected.max() ?? 0, count: 1)
+        }
+    }
+
+    public func setDesktopLayout(_ layout: DesktopLayout?, source: DesktopLayoutSource) async {}
+
+    public func machineDisplays() async -> MachineDisplays? {
+        nil
+    }
 
     // An engine without passthrough takes no device.
     public var usbRefusal: USBRefusal? {

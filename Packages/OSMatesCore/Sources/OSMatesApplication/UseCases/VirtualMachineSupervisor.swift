@@ -1525,6 +1525,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if record.spec.display != nil {
                 info.display = try? await displayState(of: id, with: control)
             }
+            if record.spec.hasDisplayPorts {
+                info.displays = try? await answered(by: id, call: "the displays", within: quick) {
+                    try await control.machineDisplays()
+                }
+            }
             if record.spec.basicDisplay == true {
                 info.basicDisplay = .startedWithoutGPU
             } else if record.displayFellBack {

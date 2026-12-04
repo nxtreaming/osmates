@@ -101,3 +101,9 @@ date: 2026-11-11
   interfaces are refused ([ADR-0002](0002-public-apis-only.md)).
 - **3D acceleration off by default until the API allows virtio-input.** The desktops would lose the GPU to keep the
   boot menu's keys.
+
+## Amendments
+
+- Point 4 is amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): the Mac pointer is to
+  wear the guest's cursor, and the accelerated GPU on Apple Virtualization is to offer 4 ports where ADR-0157 gave it
+  one scanout.

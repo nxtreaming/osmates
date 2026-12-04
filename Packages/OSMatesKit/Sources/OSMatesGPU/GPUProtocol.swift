@@ -112,18 +112,21 @@ public enum GPUResponse {
     public static let invalidParameter: UInt32 = 0x1205
 }
 
-// A scanout's rectangle in GET_DISPLAY_INFO's reply: where the device places it beside the others, and its size.
+// A scanout's rectangle in GET_DISPLAY_INFO's reply: where the device places it beside the others, its size, and
+// whether a monitor is connected to it, which VIRTIO calls `enabled` (ADR-0226).
 public struct GPUScanoutMode: Equatable, Sendable {
     public var x: Int
     public var y: Int
     public var width: Int
     public var height: Int
+    public var enabled: Bool
 
-    public init(x: Int, y: Int, width: Int, height: Int) {
+    public init(x: Int, y: Int, width: Int, height: Int, enabled: Bool = true) {
         self.x = x
         self.y = y
         self.width = width
         self.height = height
+        self.enabled = enabled
     }
 }
 
@@ -145,7 +148,8 @@ public enum GPUReply {
         var reply = header(GPUResponse.displayInfo, for: request)
         let shown = scanouts.prefix(GPUProtocol.scanoutSlots)
         for mode in shown {
-            let values = [mode.x, mode.y, mode.width, mode.height].map { UInt32(clamping: $0) } + [1, 0]
+            let values =
+                [mode.x, mode.y, mode.width, mode.height].map { UInt32(clamping: $0) } + [mode.enabled ? 1 : 0, 0]
             for value in values {
                 reply.append(littleEndian: value)
             }

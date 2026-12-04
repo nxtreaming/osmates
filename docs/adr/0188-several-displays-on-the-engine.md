@@ -129,3 +129,9 @@ layout, and `display/set` of the guest agent makes one GPU path the only active 
   accelerated GPU in place of `VirtioGPU`, with the same rules for its scanouts: each sized on its own and placed side
   by side, `GET_EDID`, `SET_SCANOUT` and the cursor of a scanout past the count refused, and a flush reaching each
   scanout whose rectangle it meets. It saves no state, so its run saves no memory.
+- Points 1, 2, 3 and 5 and the consequence that a person types and points only in the machine's window are amended by
+  [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): where the guest draws every scanout the GPU
+  has 4 ports, connected as the count says and changed while the machine runs; each port's EDID has its serial and each
+  port its own cursor; every display's window takes the person's pointer once the guest agent reports the desktop's
+  layout, and the keyboard follows whichever of the machine's windows is key; `FurtherDisplay` became
+  `DisplayWindowSource` in `OSMatesScanout`.

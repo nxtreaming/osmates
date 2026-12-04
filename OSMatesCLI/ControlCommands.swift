@@ -11,7 +11,7 @@ struct MachineArgument: ParsableArguments {
     var machine: String
 }
 
-// A point on the display, in guest pixels from the top-left corner.
+// A point on a display, in that display's guest pixels from its top-left corner (ADR-0226).
 struct PointArguments: ParsableArguments {
     @Argument(help: "Horizontal position in guest pixels from the left edge.")
     var x: Int
@@ -19,8 +19,10 @@ struct PointArguments: ParsableArguments {
     @Argument(help: "Vertical position in guest pixels from the top edge.")
     var y: Int
 
+    @OptionGroup var display: DisplayOption
+
     var point: DisplayPoint {
-        DisplayPoint(x: x, y: y)
+        DisplayPoint(x: x, y: y, display: display.display)
     }
 }
 
@@ -85,10 +87,16 @@ struct FrameOption: ParsableArguments {
     }
 }
 
-// Displays count from 0; a Windows machine on the OSMates engine can have up to 4 (ADR-0188).
+// Displays count from 0; a Linux machine on the OSMates engine can have up to 4 (ADR-0188, ADR-0226).
 struct DisplayOption: ParsableArguments {
-    @Option(help: "The display, from 0: a Windows machine on the OSMates engine can have up to 4.")
+    @Option(help: "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.")
     var display = 0
+
+    func validate() throws {
+        guard DisplaySpec.indices.contains(display) else {
+            throw ValidationError("--display is 0 to \(DisplaySpec.indices.upperBound - 1).")
+        }
+    }
 }
 
 // Performs `actions` on the machine named by `machine`, and says when the screen cannot be seen to check them
@@ -397,15 +405,25 @@ extension VirtualMachineCommand {
         @Option(help: "left, right, middle, back or forward.")
         var button = ButtonArgument(.left)
 
+        @OptionGroup var display: DisplayOption
+
+        @Option(help: "The display the points after the first are on, from 0 to 3. Default: --display.")
+        var toDisplay: Int?
+
         func validate() throws {
             guard coordinates.count >= 4, coordinates.count.isMultiple(of: 2) else {
                 throw ValidationError("Give at least two points: x1 y1 x2 y2.")
+            }
+            if let toDisplay, !DisplaySpec.indices.contains(toDisplay) {
+                throw ValidationError("--to-display is 0 to \(DisplaySpec.indices.upperBound - 1).")
             }
         }
 
         func run() async throws {
             let path = stride(from: 0, to: coordinates.count, by: 2).map {
-                DisplayPoint(x: coordinates[$0], y: coordinates[$0 + 1])
+                DisplayPoint(
+                    x: coordinates[$0], y: coordinates[$0 + 1],
+                    display: $0 == 0 ? display.display : toDisplay ?? display.display)
             }
             try await perform(
                 [.drag(path: path, button: button.button, modifiers: try modifiers.modifiers())], on: target,

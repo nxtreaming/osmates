@@ -328,7 +328,8 @@ typealias V = VirglRequests
         #expect(harness.type(V.header(0x010A) + V.words(2, 0)) == 0x1202)
     }
 
-    // Where Capture Pointer's end puts the Mac's pointer: the cursor's spot on scanout 0, kept inside it.
+    // Where Capture Pointer's end puts the Mac's pointer: the cursor's spot on its scanout, kept inside it. Each
+    // scanout has its own cursor (ADR-0226).
     @Test func pointsWhereTheGuestsCursorIs() throws {
         let harness = try AcceleratedGPUHarness(displays: 2)
         defer { harness.device.stop() }
@@ -336,13 +337,14 @@ typealias V = VirglRequests
         #expect(harness.type(V.header(0x0101) + V.words(1, 2, 640, 400)) == 0x1100)
         #expect(harness.type(V.header(0x0101) + V.words(2, 1, 64, 64)) == 0x1100)
         #expect(harness.type(V.header(0x0103) + V.words(0, 0, 640, 400, 0, 1)) == 0x1100)
-        #expect(harness.device.pointer == nil)
+        #expect(harness.device.pointer(onScanout: 0) == nil)
         #expect(harness.type(V.header(0x0300) + V.words(0, 10, 20, 0, 2, 4, 6, 0), on: 1) == 0x1100)
-        #expect(harness.device.pointer.map { [$0.x, $0.y] } == [14, 26])
+        #expect(harness.device.pointer(onScanout: 0).map { [$0.x, $0.y] } == [14, 26])
         #expect(harness.type(V.header(0x0301) + V.words(0, 700, 500, 0, 0, 0, 0, 0), on: 1) == 0x1100)
-        #expect(harness.device.pointer.map { [$0.x, $0.y] } == [639, 399])
+        #expect(harness.device.pointer(onScanout: 0).map { [$0.x, $0.y] } == [639, 399])
         #expect(harness.type(V.header(0x0301) + V.words(1, 5, 5, 0, 0, 0, 0, 0), on: 1) == 0x1100)
-        #expect(harness.device.pointer == nil, "on the other display")
+        #expect(harness.device.pointer(onScanout: 0).map { [$0.x, $0.y] } == [639, 399], "scanout 1 has its own")
+        #expect(harness.device.pointer(onScanout: 1) == nil)
     }
 
     // virglrenderer keeps the GPU's state, which nothing saves (ADR-0157 point 6).

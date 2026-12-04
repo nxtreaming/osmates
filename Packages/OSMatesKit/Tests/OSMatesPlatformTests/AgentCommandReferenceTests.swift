@@ -5,8 +5,9 @@ import Testing
 // The `osmates agent` group as the committed reference gives it: a command for every computer-use tool, --json on each,
 // flags that are their tool's arguments, and no flag for a host path (ADR-0143).
 @Suite(.timeLimit(.minutes(1))) struct AgentCommandReferenceTests {
-    // The words of the actions the one-action commands build, which no tool property names.
-    static let actionWords: Set<String> = ["button", "count", "holding", "dx", "dy", "repeating"]
+    // The words of the actions the one-action commands build, which no tool property names; a drag's end display is
+    // no path of the Mac.
+    static let actionWords: Set<String> = ["button", "count", "holding", "dx", "dy", "repeating", "to-display"]
 
     // Each command of the group by its path below `osmates agent`, as cli.json gives it.
     static func commands() throws -> [(path: String, info: [String: Any])] {
@@ -97,7 +98,7 @@ import Testing
         for (path, info) in try Self.commands() {
             for argument in Self.arguments(of: info) {
                 let names = Self.longNames(of: argument) + [argument["valueName"] as? String ?? ""]
-                for name in names {
+                for name in names where !Self.actionWords.contains(name) {
                     let parts = name.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
                     #expect(Set(parts).isDisjoint(with: words), "osmates agent \(path) takes \(name)")
                 }
