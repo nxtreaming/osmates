@@ -105,14 +105,18 @@ date: 2026-12-04
 
 ## Consequences
 
-- On macOS 26.4 and later, every desktop OSMates sets up has 3D and sound.
+- On macOS 26.4 and later, every desktop OSMates sets up has 3D and sound: Debian 13 Desktop and Omarchy start with 3D
+  on, and Fedora Workstation takes it in its settings once made.
 - On macOS 26, a Linux machine has Rosetta or 3D, not both. On 27, a desktop on Apple Virtualization has both.
 - The same template makes a machine on the engine on 26 and on Apple Virtualization on 27, and the guest checks run
   a desktop on each. A desktop made on 26 keeps the engine and its 3D on 27.
 - Debian 13 Desktop on the engine has no Secure Boot until the engine's firmware gives Linux one.
-- Fedora Workstation keeps 3D off by default ([ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) point 2):
-  GNOME drew with virgl and at scale 2 on the engine at a simulated 26.4, and is not yet checked with 3D on Apple
-  Virtualization, its default on 27.
+- Fedora Workstation keeps 3D off by default ([ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) point 2). With
+  3D on at its creation, the creation doesn't finish on either engine: on Apple Virtualization on macOS 27 the
+  installer stopped soon after the switch to its root and wrote nothing to the disk in 30 minutes, and on the engine at
+  a simulated 26.4 the installed system powered off as GDM started, before the creation's end. Made with 3D off and
+  turned on after, GNOME on the engine drew with virgl and at scale 2. 3D on by default waits for a creation that
+  takes it.
 - A desktop made on Apple Virtualization on a Mac on 27 draws in software on 26, until a new desktop replaces it.
 - A Linux guest on the engine has one disk fewer.
 - More machines move between Macs on 26 and 27 on the engine, where a saved state with a macOS 27 register starts from
