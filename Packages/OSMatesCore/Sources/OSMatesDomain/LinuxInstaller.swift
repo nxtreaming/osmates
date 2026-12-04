@@ -102,6 +102,20 @@ public enum InstallerAnswers: Hashable, Sendable {
     // The set-up's failure line names its step; any other failure of the installer gets the error command's.
     static let failureMark = "/run/osmates-setup-failed"
 
+    // An installed system's first boot ends as systemd starts the serial gettys, which hang up hvc0 so that a write in
+    // flight there fails with EIO: each line is written again until hvc0 takes it.
+    static let consoleLine = #"""
+        say() {
+            tries=1
+            until { printf '\n\#(LinuxDesktop.consolePrefix)%s\n' "$1" > /dev/hvc0; } 2> /dev/null; do
+                [ "$tries" -lt 10 ] || return 1
+                tries=$((tries + 1))
+                sleep 1
+            done
+        }
+
+        """#
+
     static let errorCommand =
         "[ -e \(failureMark) ] || printf '\\n%s\\n' "
         + "'\(LinuxDesktop.consolePrefix)failed the installer stopped with an error' > /dev/hvc0"

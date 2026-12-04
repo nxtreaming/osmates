@@ -250,15 +250,46 @@ import Testing
     }
 
     // What the scripts print reads as the desktop's set-up lines (ADR-0136): `installed` comes from the agent's run
-    // alone, once the first boot has ended.
+    // alone, once the first boot has ended, each line written until hvc0 takes it.
     @Test func theirLinesReadAsTheSetUpsReport() {
         let finish = KickstartAnswers.finishScript
-        #expect(finish.hasPrefix("state=$(systemctl is-system-running --wait 2> /dev/null)\ncase $state in\n"))
+        #expect(finish.hasPrefix(InstallerAnswers.consoleLine))
+        #expect(finish.contains("\nstate=$(systemctl is-system-running --wait 2> /dev/null)\ncase $state in\n"))
         #expect(finish.contains("running | degraded) ;;"))
-        #expect(finish.contains(#"printf '\nOSMATES-DESKTOP failed boot: %s\n' "${state:-unknown}" > /dev/hvc0"#))
-        #expect(finish.contains(#"printf '\nOSMATES-DESKTOP progress 100\n\nOSMATES-DESKTOP installed\n' > /dev/hvc0"#))
-        #expect(finish.hasSuffix("systemctl --no-block poweroff\n"))
+        #expect(finish.contains(#"    say "failed boot: ${state:-unknown}"\#n    exit 1"#))
+        #expect(finish.hasSuffix("say \"progress 100\"\nsay installed\nsystemctl --no-block poweroff\n"))
         #expect(DesktopSetUpReport.read("\nOSMATES-DESKTOP failed boot: stopping\n").failure == "boot: stopping")
+    }
+
+    // A getty that starts on hvc0 as the boot ends hangs it up, and the write in flight fails: the line goes again a
+    // second later, ten times at most. A folder in hvc0's place refuses the write as the hung-up tty does.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func aLineHvc0RefusesIsWrittenAgain(takesItLater: Bool) throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-console-\(UUID().uuidString)")
+        let console = folder.appending(path: "hvc0")
+        try FileManager.default.createDirectory(at: console, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let wait = takesItLater ? #"sleep() { n=$((n + 1)); rmdir "$console"; }"# : #"sleep() { n=$((n + 1)); }"#
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = [
+            "-c",
+            "console=$1; n=0; \(wait)\n"
+                + InstallerAnswers.consoleLine.replacingOccurrences(of: "/dev/hvc0", with: #""$console""#)
+                + #"say installed; echo "$? $n""#,
+            "sh", console.path,
+        ]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        let result = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        shell.waitUntilExit()
+        if takesItLater {
+            #expect(result == "0 1\n")
+            #expect(try String(contentsOf: console, encoding: .utf8) == "\nOSMATES-DESKTOP installed\n")
+        } else {
+            #expect(result == "1 9\n", "nine waits between ten writes")
+        }
     }
 
     @Test func theInstallerTakesTheLocaleAndEndsThroughItsAgent() {
