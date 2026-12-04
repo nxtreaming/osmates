@@ -268,3 +268,8 @@ date: 2026-11-10
 - Points 1, 4 and 5 are amended by [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: Fedora Workstation
   installs on the machine's engine, the OSMates engine by default; the answers take the root disk's name and the
   kernel's console from that engine, and console input runs on either engine. Server ISOs keep Apple Virtualization.
+- The finish scripts of Kickstart, Agama and Autoinstall are amended on 2026-12-04: each console line goes again, a
+  second apart and ten times at most, until hvc0 takes it. A first boot that ends as systemd starts the serial gettys,
+  as Fedora Workstation's does with 3D once GNOME's session takes the screen, could write `installed` just as a getty
+  hung hvc0 up; a write on a descriptor opened before the hangup fails with EIO, so the creation lost the line and
+  failed as "stopped before its installation finished".
