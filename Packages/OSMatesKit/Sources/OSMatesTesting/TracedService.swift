@@ -170,10 +170,11 @@ public final class TracedService: VirtualMachineService {
         try await current("perform").perform(actions, on: id, frame: frame)
     }
     public func showWindow(of id: VirtualMachineID) async throws { try await current("showWindow").showWindow(of: id) }
-    public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+    public func resizeDisplay(of machine: String, display: Int, width: Int, height: Int, scale: Int?) async throws
         -> DisplayResizeResult
     {
-        try await current("resizeDisplay").resizeDisplay(of: machine, width: width, height: height, scale: scale)
+        try await current("resizeDisplay").resizeDisplay(
+            of: machine, display: display, width: width, height: height, scale: scale)
     }
     public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
         try await current("guest").guest(request, in: id)

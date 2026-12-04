@@ -23567,10 +23567,16 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Changes the size of a machine's display in pixels, and a Windows or Linux machine's scale, 1 for 100% or 2 for 200%. A running Windows machine shows the size within a second at a user's desktop or its lock screen; at the login screen or a User Account Control prompt it waits for the desktop, and it draws at a new scale from the next sign-in. A Linux X11 desktop changes its mode and keeps its scale; Hyprland takes both; a Linux console keeps its own, with bars around it; a macOS machine keeps the scale its window gave it. A stopped machine starts with the display. The result says whether the display shows it, or what it waits for. Coordinates are of the new size: take a new screenshot.",
+      "description": "Changes the size of a machine's display in pixels, and a Windows or Linux machine's scale, 1 for 100% or 2 for 200%. A running Windows machine shows the size within a second at a user's desktop or its lock screen; at the login screen or a User Account Control prompt it waits for the desktop, and it draws at a new scale from the next sign-in. A Linux X11 desktop changes its mode and keeps one scale; GNOME, Plasma and Hyprland take both, for each display; a Linux console keeps its own, with bars around it; a macOS machine keeps the scale its window gave it. A stopped machine starts with the new display 0; one after it takes its window's size again at the next start. The result says whether the display shows it, or what it waits for. Coordinates are of the new size: take a new screenshot.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "display": {
+            "description": "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
+          },
           "height": {
             "description": "Pixels; for Linux and on the OSMates engine at most 4095, even for Linux at scale 2; for Windows 8184; on the OSMates engine at least 480, and for Windows at least 720 times the scale.",
             "maximum": 8192,

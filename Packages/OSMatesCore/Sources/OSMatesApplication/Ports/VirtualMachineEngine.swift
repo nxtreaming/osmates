@@ -132,8 +132,9 @@ public protocol RunningMachine: Sendable {
     // Every key, modifier and button the machine's keyboard and pointer hold goes up in the guest, without waiting
     // behind input that has yet to reach it.
     func releaseHeldInput() async
-    // A new size and scale for the display of the running machine, of the display rule (ADR-0044).
-    func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult
+    // A new size and scale for a display of the running machine, from 0, of the display rule (ADR-0044); an index past
+    // the machine's displays throws `DisplayError.noSuchDisplay` (ADR-0226).
+    func resizeDisplay(_ index: Int, to display: DisplaySpec) async throws -> DisplayDeviceResult
     // Which of the GPU's ports have a monitor, port 0 always among them, as monitors plug in and out while the guest
     // runs; throws on a machine without ports (ADR-0226).
     func setConnectedDisplays(_ connected: Set<Int>) async throws

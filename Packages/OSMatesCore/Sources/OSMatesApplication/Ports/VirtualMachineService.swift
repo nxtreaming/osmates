@@ -38,9 +38,10 @@ public protocol VirtualMachineService: Sendable {
     func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws
     // The person asked for the machine's window; the worker answers once the window has their attention (ADR-0074).
     func showWindow(of id: VirtualMachineID) async throws
-    // Changes the display of a running machine, or the configuration of a stopped one; without a scale, it keeps the
-    // machine's.
-    func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws -> DisplayResizeResult
+    // Changes a display of a running machine, or display 0 in the configuration of a stopped one; without a scale, it
+    // keeps the machine's. Displays count from 0, and only display 0's size is the machine's (ADR-0226).
+    func resizeDisplay(of machine: String, display: Int, width: Int, height: Int, scale: Int?) async throws
+        -> DisplayResizeResult
     // Waits while the machine starts and its guest boots (ADR-0016).
     func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply
     // The agent once it answers, waiting at most `wait` and 30 s, also while the machine starts; otherwise what the
@@ -149,6 +150,12 @@ public protocol JobService: Sendable {
 }
 
 extension VirtualMachineService {
+    public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+        -> DisplayResizeResult
+    {
+        try await resizeDisplay(of: machine, display: 0, width: width, height: height, scale: scale)
+    }
+
     public func info(of machine: String) async throws -> MachineInfo {
         try await info(of: machine, includingSpace: false)
     }

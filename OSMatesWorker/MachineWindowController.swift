@@ -21,11 +21,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // Once the machine stopped: whether the person came to the window, and its keys until they do.
     private var stoppedKeys: StoppedWindowKeys?
     private let systemShortcuts: SystemShortcuts
-    private var sizing: DisplayWindowSizing
-    private var settleTimer: Timer?
-    // The Mac's displays changing, and the visible size a Debug worker's TestScreenSize gives its window (ADR-0170).
-    private var screenChanges: ScreenChangeFollower?
-    private let feignedScreen: () -> DisplayWindowSizing.Size?
+    // The display's size as the window asks for it, following the Mac's displays and the visible size a Debug worker's
+    // TestScreenSize gives the window (ADR-0170).
+    private let sizer: DisplayWindowSizer
+    // Each display window's screen, so that a screen that comes back gets its windows back (ADR-0226).
+    let screens: any HostScreenChanges
     // Paused, or stopped with the window kept: the state page in the display's place (ADR-0048).
     private var page: NSHostingView<MachineStatePage>?
     private var displayTakesFocusBack = false
@@ -71,7 +71,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil }
     ) {
         self.model = model
-        self.feignedScreen = feignedScreen
+        self.screens = screens
         self.pasteboard = pasteboard
         self.input = input
         self.systemShortcuts = systemShortcuts
@@ -81,9 +81,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
             defer: false)
         machineWindow = window
-        sizing = DisplayWindowSizing(
-            display: display, engine: spec.boot.engine, system: spec.guestSystem,
-            screenScale: Int((window.screen ?? NSScreen.main)?.backingScaleFactor ?? 1))
+        sizer = DisplayWindowSizer(
+            window: window,
+            sizing: DisplayWindowSizing(
+                display: display, engine: spec.boot.engine, system: spec.guestSystem,
+                screenScale: Int((window.screen ?? NSScreen.main)?.backingScaleFactor ?? 1)),
+            screens: screens, feignedScreen: feignedScreen, ask: { [model] in await model.windowAsks(for: $0) })
         let traits = model.traits
         toolbarDelegate = MachineToolbar(
             trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
@@ -113,19 +116,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         self.container = container
         window.contentView = container
         let frameName = "OSMates machine \(spec.id)"
-        if !window.setFrameUsingName(frameName) {
-            let screen = (window.screen ?? NSScreen.main).map { window.contentRect(forFrameRect: $0.visibleFrame).size }
-            let size = sizing.openingContentSize(
-                screen: screen.map { DisplayWindowSizing.Size(width: $0.width, height: $0.height) })
-            window.setContentSize(NSSize(width: size.width, height: size.height))
-            window.center()
-        }
+        let fits = !window.setFrameUsingName(frameName)
+        sizer.open(fittingFirst: fits)
         window.setFrameAutosaveName(frameName)
-        constrain()
-        sizing.opened()
-        screenChanges = ScreenChangeFollower(
-            changes: screens, began: { [weak self] in self?.screensChanging() },
-            settled: { [weak self] in self?.screensSettled() })
+        sizer.showsDisplay = { [weak self] in self?.container != nil }
+        sizer.screensSettled = { [weak self] in self?.followAgentPointer() }
 
         let capture = InputCapture(
             window: window, container: container, input: input, style: model.shortcuts,
@@ -211,6 +206,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             _ = model.sound
             _ = model.camera
             _ = model.startWait
+            _ = model.report
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.observeModel()
@@ -243,8 +239,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             shownDisplay = display
             container?.displaySize = (display.width, display.height)
             if container != nil {
-                perform(sizing.shows(display, content: contentSize, screen: screenSize))
+                sizer.shows(display)
             }
+        }
+        let machineScale = report.display?.scale ?? model.spec.display?.scale ?? 1
+        for entry in displayWindows.values {
+            entry.controller.value?.machineChanged(report, machineScale: machineScale)
         }
         toolbarDelegate.update(commands: model.commands)
         for further in furtherToolbars {
@@ -527,13 +527,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return
         }
         let before = content.frame.height
-        let shown = contentSize
+        let shown = sizer.contentSize
         change()
         machineWindow.layoutIfNeeded()
         let kept = WindowFrames.keepingContent(
             of: machineWindow.frame, from: before, to: content.frame.height, within: machineWindow.screen?.visibleFrame)
         // The frame below gives the content its size from before, which asks the display for nothing.
-        sizing.keepsContent(shown)
+        sizer.keepsContent(shown)
         machineWindow.setFrame(kept, display: true)
     }
 
@@ -794,89 +794,17 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: - Size (ADR-0044, ADR-0048)
 
-    private var contentSize: DisplayWindowSizing.Size {
-        let size = machineWindow.contentRect(forFrameRect: machineWindow.frame).size
-        return DisplayWindowSizing.Size(width: size.width, height: size.height)
-    }
-
-    private var screenSize: DisplayWindowSizing.Size? {
-        let feigned = feignedScreen().map { NSRect(x: 0, y: 0, width: $0.width, height: $0.height) }
-        guard let visible = feigned ?? (machineWindow.screen ?? NSScreen.main)?.visibleFrame else { return nil }
-        let size = machineWindow.contentRect(forFrameRect: visible).size
-        return DisplayWindowSizing.Size(width: size.width, height: size.height)
-    }
-
-    // A display came or went, or the lid closed with another attached: AppKit moves the window, and outside full
-    // screen the window then fits its screen without asking the guest for a size (ADR-0170).
-    private func screensChanging() {
-        guard container != nil else { return }
-        settleTimer?.invalidate()
-        settleTimer = nil
-        sizing.screensChanging(isFullScreen: machineWindow.styleMask.contains(.fullScreen))
-    }
-
-    private func screensSettled() {
-        guard container != nil else { return }
-        perform(sizing.screensSettled(content: contentSize, screen: screenSize))
-        followAgentPointer()
-    }
-
-    private func perform(_ actions: [DisplayWindowSizing.Action]) {
-        for action in actions {
-            switch action {
-            case .request(let display):
-                Task {
-                    guard case .failed? = await model.windowAsks(for: display)?.outcome, container != nil else {
-                        return
-                    }
-                    perform(sizing.requestFailed(content: contentSize, screen: screenSize))
-                }
-            case .resizeWindow(let size):
-                resize(to: NSSize(width: size.width, height: size.height))
-            }
-        }
-        constrain()
-    }
-
-    // Full screen keeps its size: the display letterboxes there. The top left corner stays.
-    private func resize(to content: NSSize) {
-        guard !machineWindow.styleMask.contains(.fullScreen) else { return }
-        var frame = machineWindow.frameRect(forContentRect: NSRect(origin: .zero, size: content))
-        frame.origin = NSPoint(x: machineWindow.frame.minX, y: machineWindow.frame.maxY - frame.height)
-        if let visible = machineWindow.screen?.visibleFrame {
-            frame.origin.x = min(max(frame.origin.x, visible.minX), max(visible.minX, visible.maxX - frame.width))
-            frame.origin.y = min(max(frame.origin.y, visible.minY), max(visible.minY, visible.maxY - frame.height))
-        }
-        machineWindow.setFrame(frame, display: true)
-    }
-
-    private func constrain() {
-        let minimum = sizing.minimumContentSize
-        let increments = sizing.resizeIncrements
-        machineWindow.contentMinSize = NSSize(width: minimum.width, height: minimum.height)
-        machineWindow.contentResizeIncrements = NSSize(width: increments.width, height: increments.height)
-    }
-
     func windowWillStartLiveResize(_ notification: Notification) {
-        sizing.liveResizeStarted()
+        sizer.liveResizeStarted()
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
-        guard container != nil else { return }
-        perform(sizing.liveResizeEnded(content: contentSize))
+        sizer.liveResizeEnded()
     }
 
     func windowDidResize(_ notification: Notification) {
         followAgentPointer()
-        guard container != nil, let deadline = sizing.contentChanged(to: contentSize, at: .now) else { return }
-        settleTimer?.invalidate()
-        settleTimer = Timer.scheduledTimer(withTimeInterval: Self.seconds(deadline - .now), repeats: false) {
-            [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.container != nil else { return }
-                self.perform(self.sizing.settle(at: max(deadline, .now)))
-            }
-        }
+        sizer.contentChanged()
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -892,8 +820,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     func windowDidChangeBackingProperties(_ notification: Notification) {
-        guard container != nil else { return }
-        perform(sizing.screenScaleChanged(to: Int(machineWindow.backingScaleFactor), content: contentSize))
+        sizer.backingChanged()
     }
 
     // MARK: - Full screen
@@ -1528,11 +1455,6 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         } else {
             respond(alert.runModal())
         }
-    }
-
-    private static func seconds(_ duration: Duration) -> TimeInterval {
-        let (seconds, attoseconds) = duration.components
-        return max(0, Double(seconds) + Double(attoseconds) / 1e18)
     }
 }
 

@@ -89,10 +89,10 @@
             try await service.showWindow(of: id)
         }
 
-        func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+        func resizeDisplay(of machine: String, display: Int, width: Int, height: Int, scale: Int?) async throws
             -> DisplayResizeResult
         {
-            try await service.resizeDisplay(of: machine, width: width, height: height, scale: scale)
+            try await service.resizeDisplay(of: machine, display: display, width: width, height: height, scale: scale)
         }
 
         func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {

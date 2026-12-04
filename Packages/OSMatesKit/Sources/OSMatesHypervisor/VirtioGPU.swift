@@ -83,6 +83,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     private var changes = 0
     private let presented: @Sendable (_ scanout: Int, _ width: Int, _ height: Int, _ isDrawn: Bool) -> Void
     private let changed: @Sendable (_ scanout: Int) -> Void
+    private let cursorChanged: @Sendable (_ scanout: Int, _ shape: CursorShape?) -> Void
     private let work = DispatchQueue(label: "com.osmates.hypervisor.virtio-gpu")
     private let isScheduled = Mutex(false)
     private var resources: [UInt32: Resource] = [:]
@@ -159,6 +160,14 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
     }
 
+    // A scanout's cursor image and hot spot, for the Mac's pointer to wear (ADR-0226).
+    struct CursorShape: @unchecked Sendable {
+        // A CGImage is immutable.
+        let image: CGImage
+        let hotX: Int
+        let hotY: Int
+    }
+
     // The shape is the resource as it was when the guest set the cursor, which a save keeps.
     private struct Cursor {
         var image: CGImage?
@@ -173,15 +182,17 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
 
     // `width`, `height` and `scale` are each scanout's preferred size, which the guest learns from GET_DISPLAY_INFO and
     // the EDID; with `ports`, the first `connected` of them have a monitor. `presented` gets a scanout's size, and
-    // whether the guest drew on it, when the driver sets it up or flushes to it, and `changed` each new frame of a
-    // scanout, its cursor's too, both with `deviceLock` held.
+    // whether the guest drew on it, when the driver sets it up or flushes to it, `changed` each new frame of a
+    // scanout, its cursor's too, and `cursorChanged` a scanout's new cursor shape or none, all with `deviceLock` held.
     init(
         memory: GuestMemory, width: Int, height: Int, scale: Int = 1, system: GuestOperatingSystem? = nil,
         highDynamicRange: Bool = false, scanouts: Int = 1, ports: Bool = false, connected: Int? = nil,
         presented: @escaping @Sendable (_ scanout: Int, _ width: Int, _ height: Int, _ isDrawn: Bool) -> Void = {
             _, _, _, _ in
         },
-        changed: @escaping @Sendable (_ scanout: Int) -> Void = { _ in }, powerManaged: Bool = false,
+        changed: @escaping @Sendable (_ scanout: Int) -> Void = { _ in },
+        cursorChanged: @escaping @Sendable (_ scanout: Int, _ shape: CursorShape?) -> Void = { _, _ in },
+        powerManaged: Bool = false,
         interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         precondition(Self.scanoutCounts.contains(scanouts), "a GPU of \(scanouts) scanouts")
@@ -195,6 +206,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         self.scanouts = (0..<scanouts).map { Scanout(preferred: preferred, isConnected: $0 < max(connected, 1)) }
         self.presented = presented
         self.changed = changed
+        self.cursorChanged = cursorChanged
         super.init(
             memory: memory, deviceType: 16, classCode: 0x03_8000, features: Self.edidFeature, queueSizes: [256, 256],
             barSize: Self.barSize, powerManaged: powerManaged, interruptLine: interruptLine, sendMessage: sendMessage)
@@ -244,6 +256,9 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         events = 0
         for index in scanouts.indices {
             scanouts[index].shown = nil
+            if scanouts[index].cursor != nil {
+                cursorChanged(index, nil)
+            }
             scanouts[index].cursor = nil
             scanouts[index].served = nil
             if scanouts[index].change?.state == .announced {
@@ -594,6 +609,11 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         scanouts[index].cursor = shape.flatMap(Self.cursorImage).map {
             Cursor(image: $0, shape: shape, x: x, y: y, hotX: Int(update.hotX), hotY: Int(update.hotY))
         }
+        cursorChanged(index, scanouts[index].cursor.flatMap(Self.shape(of:)))
+    }
+
+    private static func shape(of cursor: Cursor) -> CursorShape? {
+        cursor.image.map { CursorShape(image: $0, hotX: cursor.hotX, hotY: cursor.hotY) }
     }
 
     // Where the guest's cursor points on scanout 0, its position plus the hot spot, kept on the scanout; nil while
@@ -627,9 +647,16 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
     }
 
+    // A cursor's fourth byte is its alpha whatever its resource's format says: Linux's virtio_gpu makes every dumb
+    // buffer B8G8R8X8, a cursor's too, and QEMU takes a cursor's bytes as ARGB (ADR-0226).
     private static func cursorImage(_ shape: Resource) -> CGImage? {
-        image(of: shape, in: Rectangle(x: 0, y: 0, width: shape.width, height: shape.height), alpha: true)
+        var shape = shape
+        shape.format = alphaFormats[shape.format] ?? shape.format
+        return image(of: shape, in: Rectangle(x: 0, y: 0, width: shape.width, height: shape.height), alpha: true)
     }
+
+    // Each format without alpha, and the one with alpha in the same place.
+    private static let alphaFormats: [UInt32: UInt32] = [2: 1, 4: 3, 68: 121, 134: 67]
 
     // MARK: - Saved state (ADR-0064)
 
@@ -821,6 +848,9 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             events = saved.events
             resources = restored
             scanouts = restoredScanouts
+            for index in scanouts.indices {
+                cursorChanged(index, scanouts[index].cursor.flatMap(Self.shape(of:)))
+            }
         }
     }
 
@@ -836,12 +866,16 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         image(of: 0)
     }
 
-    // What a scanout shows, with its cursor drawn on it when it has one; nil until the guest's driver sets the scanout
-    // up.
-    func image(of index: Int) -> CGImage? {
+    func image(cursor: Bool) -> CGImage? {
+        image(of: 0, cursor: cursor)
+    }
+
+    // What a scanout shows, with its cursor drawn on it when it has one and `cursor` asks for it: the window leaves it
+    // out while the Mac's pointer wears it (ADR-0226). Nil until the guest's driver sets the scanout up.
+    func image(of index: Int, cursor: Bool = true) -> CGImage? {
         let (frame, pointer) = deviceLock.withLock { () -> (CGImage?, Cursor?) in
             guard let shown = scanouts[index].shown, let resource = resources[shown.resource] else { return (nil, nil) }
-            return (Self.image(of: resource, in: shown.rectangle, alpha: false), scanouts[index].cursor)
+            return (Self.image(of: resource, in: shown.rectangle, alpha: false), cursor ? scanouts[index].cursor : nil)
         }
         guard let frame else { return nil }
         guard let pointer, let shape = pointer.image,
@@ -957,6 +991,7 @@ final class VirtioGPUScanout: PresentedDisplay {
     }
 
     func image() -> CGImage? { gpu.image(of: index) }
+    func image(cursor: Bool) -> CGImage? { gpu.image(of: index, cursor: cursor) }
     var size: (width: Int, height: Int)? { gpu.size(of: index) }
     var isDrawn: Bool { gpu.isDrawn(of: index) }
     var drawnSize: (width: Int, height: Int)? { gpu.drawnSize(of: index) }

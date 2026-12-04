@@ -157,12 +157,16 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var keepsItsLayout = false
         var layoutWatches = 0
         var shownDisplay: (width: Int, height: Int)?
+        // What display/set had each display after the first show.
+        var shownDisplays: [Int: (width: Int, height: Int)] = [:]
         var hasDisplaySet = true
         var displaySetHangs = false
         var displaySetRefusal: ServiceError?
         var displayKeepsItsSize = false
         var keptLinuxMode: (width: Int, height: Int)?
         var displaysMayShowAnotherSize: [Bool] = []
+        // The display each display/set named.
+        var displayIndices: [Int] = []
         var desktopRefusals = 0
         var displayScale = 1
         var sessionScale = 1
@@ -566,6 +570,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.shownDisplay = newValue } }
     }
 
+    public var shownDisplays: [Int: (width: Int, height: Int)] {
+        state.withLock { $0.shownDisplays }
+    }
+
     // False for a system without display/set, as Linux and macOS are.
     public var hasDisplaySet: Bool {
         get { state.withLock { $0.hasDisplaySet } }
@@ -598,6 +606,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public var displaysMayShowAnotherSize: [Bool] {
         state.withLock { $0.displaysMayShowAnotherSize }
+    }
+
+    public var displayIndices: [Int] {
+        state.withLock { $0.displayIndices }
     }
 
     // display/set answers that a secure desktop shows this many times more, as Windows' welcome screen makes it do for
@@ -1866,9 +1878,14 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     // Needs a user's desktop at the screen: nobody signed in, the login screen or the elevation prompt refuse it. A
     // Linux desktop answers with the mode it shows at scale 1, as X11 does.
-    public func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState {
+    public func setDisplay(_ display: DisplaySpec, on index: Int, mayShowAnotherSize: Bool) async throws
+        -> GuestDisplayState
+    {
         try checkConnected()
-        state.withLock { $0.displaysMayShowAnotherSize.append(mayShowAnotherSize) }
+        state.withLock { state in
+            state.displaysMayShowAnotherSize.append(mayShowAnotherSize)
+            state.displayIndices.append(index)
+        }
         if displaySetHangs {
             try await Task.sleep(for: .seconds(3600))
         }
@@ -1889,7 +1906,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             state.displays.append(display)
             if mayShowAnotherSize {
                 let mode = state.keptLinuxMode ?? (display.width, display.height)
-                state.shownDisplay = mode
+                if index == 0 {
+                    state.shownDisplay = mode
+                } else {
+                    state.shownDisplays[index] = mode
+                }
                 return GuestDisplayState(width: mode.width, height: mode.height, dpi: 96, scale: 1)
             }
             if !state.displayKeepsItsSize {

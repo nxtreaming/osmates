@@ -13,6 +13,18 @@ public struct DisplayWindowSizing: Sendable {
         }
     }
 
+    // Where the window's requests take their scale (ADR-0226).
+    public enum Scaling: Hashable, Sendable {
+        // The display's own: the first display of a machine but a Mac's, whose scale is the machine's Retina setting.
+        case display
+        // The window's screen's, at most `limit`: a Mac display, which macOS draws in HiDPI on a Retina screen
+        // (ADR-0048), and a Linux display after the first on a desktop that scales each display, at most 1 with
+        // Retina off.
+        case screen(limit: Int)
+        // One for every display, as an X11 desktop has.
+        case fixed(Int)
+    }
+
     public enum Action: Hashable, Sendable {
         // Ask for a display of this many guest pixels at this scale.
         case request(DisplaySpec)
@@ -26,6 +38,7 @@ public struct DisplayWindowSizing: Sendable {
 
     private let engine: VirtualMachineEngineKind
     private let system: GuestOperatingSystem?
+    public private(set) var scaling: Scaling
     public private(set) var isOpen = false
     // What the display shows: its pixels and the scale the window shows them at.
     public private(set) var shown: DisplaySpec
@@ -42,18 +55,32 @@ public struct DisplayWindowSizing: Sendable {
     private var screensMoving = false
     private var screensResized = false
 
+    // Without `scaling`, a Mac display's window takes its screen's scale, and any other display its own.
     public init(
-        display: DisplaySpec, engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, screenScale: Int = 1
+        display: DisplaySpec, engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, screenScale: Int = 1,
+        scaling: Scaling? = nil
     ) {
         self.engine = engine
         self.system = system
         shown = display
-        self.screenScale = min(max(screenScale, 1), DisplaySpec.scales.upperBound)
+        self.screenScale = Self.clamped(screenScale)
+        self.scaling =
+            scaling
+            ?? (engine == .virtualization && system == .macOS
+                ? .screen(limit: DisplaySpec.scales.upperBound) : .display)
     }
 
-    // Pixels per point of what the window asks for: a Mac display's screen's, and any other display's own (ADR-0157).
+    // Pixels per point of what the window asks for (ADR-0157, ADR-0226).
     public var requestScale: Int {
-        engine == .virtualization && system == .macOS ? screenScale : shown.scale
+        switch scaling {
+        case .display: shown.scale
+        case .screen(let limit): min(screenScale, Self.clamped(limit))
+        case .fixed(let scale): Self.clamped(scale)
+        }
+    }
+
+    private static func clamped(_ scale: Int) -> Int {
+        min(max(scale, DisplaySpec.scales.lowerBound), DisplaySpec.scales.upperBound)
     }
 
     private var limits: DisplaySpec.Limits {
@@ -149,6 +176,19 @@ public struct DisplayWindowSizing: Sendable {
         return follow(content: content, screen: screen)
     }
 
+    // What a display after the first shows when the guest first sets it up, which the window takes as it is: it then
+    // asks for its own frame's size, or opens at the display's (ADR-0226).
+    public mutating func takes(_ display: DisplaySpec) {
+        shown = display
+        requests = []
+    }
+
+    // The content's size, as a display after the first asks when its window, which keeps its frame, first shows it.
+    public mutating func ask(for content: Size) -> [Action] {
+        guard isOpen, !isLiveResizing else { return [] }
+        return request(display(for: content))
+    }
+
     // A request that did not show leaves the display as it was, and the window goes back to it.
     public mutating func requestFailed(content: Size, screen: Size?) -> [Action] {
         requests = []
@@ -178,12 +218,22 @@ public struct DisplayWindowSizing: Sendable {
         return follow(content: content, screen: screen)
     }
 
-    // The window moved to a screen of another scale: a Mac display asks to be drawn at it.
+    // The window moved to a screen of another scale: a display that takes its screen's asks to be drawn at it.
     public mutating func screenScaleChanged(to scale: Int, content: Size) -> [Action] {
-        let scale = min(max(scale, 1), DisplaySpec.scales.upperBound)
+        let scale = Self.clamped(scale)
         guard scale != screenScale else { return [] }
+        let before = requestScale
         screenScale = scale
-        guard isOpen, engine == .virtualization, system == .macOS else { return [] }
+        guard isOpen, requestScale != before else { return [] }
+        return request(display(for: content))
+    }
+
+    // The machine's Retina setting or the desktop's way of scaling changed: a new scale asks again.
+    public mutating func scalingChanged(to scaling: Scaling, content: Size) -> [Action] {
+        guard scaling != self.scaling else { return [] }
+        let before = requestScale
+        self.scaling = scaling
+        guard isOpen, requestScale != before else { return [] }
         return request(display(for: content))
     }
 

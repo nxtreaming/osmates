@@ -67,7 +67,12 @@ struct DisplayPane: View {
                         if model.isSuspended {
                             Text("“\(model.name)” is suspended. Resume it to change its display.", bundle: .module)
                         }
-                        if model.offersRetina, model.configuration?.operatingSystem == .linux {
+                        if model.offersRetina, model.configuration?.operatingSystem == .linux, model.offersDisplayCount
+                        {
+                            Text(
+                                "With Retina, Hyprland draws at twice the size, and GNOME does with 3D acceleration on. Xfce keeps its size, so it looks small. Each display after the first draws at its screen’s scale, except on Xfce, which keeps one scale for every display.",
+                                bundle: .module)
+                        } else if model.offersRetina, model.configuration?.operatingSystem == .linux {
                             Text(
                                 "With Retina, Hyprland draws at twice the size, and GNOME does with 3D acceleration on. Xfce keeps its size, so it looks small.",
                                 bundle: .module)

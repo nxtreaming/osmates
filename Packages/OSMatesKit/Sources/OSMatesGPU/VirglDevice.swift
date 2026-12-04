@@ -212,6 +212,9 @@ final class VirglDevice {
     var frameChanged: (() -> Void)?
     // What changed on each scanout, after `frameChanged`.
     var displayChanged: ((_ scanout: Int, GPUDisplayChange) -> Void)?
+    // Each scanout's new cursor shape as the renderer read it, once for each UPDATE_CURSOR that names one; nil once the
+    // scanout shows none, or one the renderer could not read (ADR-0226).
+    var cursorShaped: ((_ scanout: Int, GPUCursorShape?) -> Void)?
     // What the driver took; without VIRGL only the 2D commands are the guest's, without RESOURCE_BLOB no blob ones.
     var features = GPUFeatures.unnegotiated
     // The host-visible region; MAP_BLOB has nothing to map into without one.
@@ -315,10 +318,16 @@ final class VirglDevice {
         return GPUFrame(scanout: scanout, cursor: shape, copy: scanout.isCopy ? index : nil)
     }
 
+    // Without the cursor while the Mac's pointer wears it over the window (ADR-0226).
     func present(
-        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64, scanout index: Int = 0
+        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64, scanout index: Int = 0,
+        cursor: Bool = true
     ) -> Bool {
-        guard renderer.present(frame(of: index), into: texture, signal: event, value: value) else {
+        var frame = frame(of: index)
+        if !cursor {
+            frame.cursor = nil
+        }
+        guard renderer.present(frame, into: texture, signal: event, value: value) else {
             rendererFailed("a present of the display", context: nil)
             return false
         }
@@ -573,8 +582,12 @@ final class VirglDevice {
         resources.removeAll()
         contexts.removeAll()
         scanouts = Array(repeating: nil, count: displays.count)
+        let shapes = cursors.indices.filter { cursors[$0] != nil }
         cursors = Array(repeating: nil, count: displays.count)
         changed(displays.indices.map { ($0, .scanout(nil)) })
+        for index in shapes {
+            cursorShaped?(index, nil)
+        }
         counters.pendingFences = 0
         counters.resources = 0
         counters.resourceBytes = 0
@@ -895,6 +908,7 @@ final class VirglDevice {
         for index in cursors.indices where cursors[index]?.resource == id {
             cursors[index] = nil
             gone.append((index, .cursor))
+            cursorShaped?(index, nil)
         }
         changed(gone)
     }
@@ -985,13 +999,35 @@ final class VirglDevice {
         guard cursor.resource != 0 else {
             cursors[index] = nil
             changed([(index, .cursor)])
+            cursorShaped?(index, nil)
             return GPUResponse.noData
         }
         guard let resource = resources[cursor.resource] else { return GPUResponse.invalidResource }
         guard Self.isShown(resource.description) else { return GPUResponse.invalidParameter }
         cursors[index] = cursor
         changed([(index, .cursor)])
+        cursorShaped?(index, readShape(of: cursor, resource.description))
         return GPUResponse.noData
+    }
+
+    // VIRTIO's cursor is 64 x 64; a larger one, or a read that failed, gives no shape, and the frames keep it drawn in.
+    static let largestCursor: UInt32 = 64
+
+    // The cursor's resource as a frame of its own size, without a cursor, read once for the Mac's pointer.
+    private func readShape(of cursor: GPUCursor, _ description: GPUResourceDescription) -> GPUCursorShape? {
+        let (width, height) = (description.width, description.height)
+        guard (1...Self.largestCursor).contains(width), (1...Self.largestCursor).contains(height) else { return nil }
+        let rectangle = GPURectangle(x: 0, y: 0, width: width, height: height)
+        let frame = GPUFrame(
+            scanout: GPUScanout(resource: cursor.resource, rectangle: rectangle, format: description.format))
+        var bytes = Data(count: Int(width * height) * 4)
+        let read = bytes.withUnsafeMutableBytes {
+            renderer.read(frame, width: Int(width), height: Int(height), into: $0)
+        }
+        guard read else { return nil }
+        return GPUCursorShape(
+            pixels: GPUPixels(bytes: bytes, width: Int(width), height: Int(height)), hotX: Int(cursor.hotX),
+            hotY: Int(cursor.hotY))
     }
 
     // The newest cursor a scanout shows, for the machine's pointer.

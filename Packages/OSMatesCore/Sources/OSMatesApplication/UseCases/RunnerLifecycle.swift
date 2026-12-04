@@ -38,7 +38,7 @@ extension VirtualMachineRunner {
             let networkPath = includingMemory ? savedNetworkPath : nil
             let disc = includingMemory ? assignment?.spec.discDrives?.first?.disc : nil
             if wasRunning {
-                await resizing?.guestPaused()
+                await forEachResizing { await $0.guestPaused() }
             }
             let outcome = await Result {
                 try await withRunningMachine {
@@ -53,7 +53,7 @@ extension VirtualMachineRunner {
                 clockFellBehind()
                 startClockStep()
                 if pauseReason == nil, !isShuttingDown {
-                    await resizing?.guestResumed()
+                    await forEachResizing { await $0.guestResumed() }
                     await takeUpHeldDisplay()
                     if heldCheck {
                         resumeReadinessCheck()

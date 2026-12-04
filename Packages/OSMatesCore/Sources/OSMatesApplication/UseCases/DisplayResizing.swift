@@ -7,7 +7,9 @@ import OSMatesDomain
 // the driver or Windows cannot take yet waits: for the driver's next start, for the agent, or for a user's desktop. A
 // Virtualization.framework display has no driver to wait for (ADR-0048). A Linux X11 desktop does not follow the
 // device's new size by itself: the agent applies it and answers with the mode the guest shows, which is the outcome; a
-// guest that has had no agent in this run, a Wayland desktop and a console keep their own (ADR-0136).
+// guest that has had no agent in this run, a Wayland desktop and a console keep their own (ADR-0136). Each display of a
+// machine with ports has its own, whose window asks for its size; the agent finds that display's output by its port
+// (ADR-0226).
 actor DisplayResizing {
     struct Timing: Sendable {
         // How long Windows gets to set the mode and scale, and the display to show it after.
@@ -49,6 +51,8 @@ actor DisplayResizing {
     }
 
     private let machine: any RunningMachine
+    // The display, from 0, that it changes.
+    let index: Int
     private let engine: VirtualMachineEngineKind
     private let system: GuestOperatingSystem?
     private let agent: @Sendable () async -> (any GuestAgent)?
@@ -78,13 +82,14 @@ actor DisplayResizing {
     private var pauses = 0
 
     init(
-        machine: any RunningMachine, display: DisplaySpec, engine: VirtualMachineEngineKind,
+        machine: any RunningMachine, index: Int = 0, display: DisplaySpec, engine: VirtualMachineEngineKind,
         system: GuestOperatingSystem?, timing: Timing = Timing(),
         agent: @escaping @Sendable () async -> (any GuestAgent)?,
         placePointer: @escaping @Sendable (DisplaySpec) async -> Void,
         log: @escaping @Sendable (String) -> Void
     ) {
         self.machine = machine
+        self.index = index
         target = display
         self.engine = engine
         self.system = system
@@ -188,7 +193,7 @@ actor DisplayResizing {
 
     private func unchanged(_ display: DisplaySpec) async -> DisplayResizeResult? {
         guard !isWorking, queued == nil, display == target, lastOutcome == .shown, guestWaits == nil,
-            let state = try? await machine.displayState(), state.width == display.width,
+            let state = try? await machine.displayState(display: index), state.width == display.width,
             state.height == display.height
         else { return nil }
         return DisplayResizeResult(display: display, outcome: .shown, guest: guestDisplay)
@@ -249,10 +254,10 @@ actor DisplayResizing {
         }
         let started = ContinuousClock.now
         let pauses = self.pauses
-        let before = try? await machine.displayState()
+        let before = try? await machine.displayState(display: index)
         let device: DisplayDeviceResult
         do {
-            device = try await machine.resizeDisplay(to: display)
+            device = try await machine.resizeDisplay(index, to: display)
         } catch {
             devicePending = nil
             return finish(display, .failed(reason: String(describing: error)), steps: ["the device failed"])
@@ -280,7 +285,7 @@ actor DisplayResizing {
 
     private func guestStepAgain() async -> DisplayResizeResult {
         let display = target
-        let before = try? await machine.displayState()
+        let before = try? await machine.displayState(display: index)
         if let reason = devicePending {
             return DisplayResizeResult(
                 display: display, outcome: .pending(reason: .noDriver(reason: reason)), guest: guestDisplay)
@@ -320,7 +325,7 @@ actor DisplayResizing {
         guard let shown = other else {
             steps.append("shown in \(Self.elapsed(since: shownStarted))")
             // Windows moves its pointer when its mode changes, after the GPU shows the size.
-            if before.map({ ($0.width, $0.height) != (display.width, display.height) }) ?? true {
+            if index == 0, before.map({ ($0.width, $0.height) != (display.width, display.height) }) ?? true {
                 await placePointer(display)
             }
             return finish(display, .shown, steps: steps)
@@ -363,8 +368,9 @@ actor DisplayResizing {
             return .notNeeded
         }
         let linux = system == .linux
+        // A display after the first is a desktop's, whose agent comes: its change waits for it (ADR-0226).
         guard !isPaused, let agent = await agent() else {
-            if linux, !isPaused, !agentHasConnected {
+            if linux, !isPaused, !agentHasConnected, index == 0 {
                 guestWaits = nil
                 return .notNeeded
             }
@@ -375,7 +381,7 @@ actor DisplayResizing {
         do {
             let state = try await marking(linux) {
                 try await VirtualMachineRunner.withTimeout(timing.guestStep) {
-                    try await agent.setDisplay(display, mayShowAnotherSize: linux)
+                    try await agent.setDisplay(display, on: self.index, mayShowAnotherSize: linux)
                 }
             }
             guestWaits = nil
@@ -407,11 +413,12 @@ actor DisplayResizing {
         }
     }
 
-    // A Linux step counts the display as between two sizes until the agent answers (ADR-0136).
+    // A Linux step counts display 0 as between two sizes until the agent answers (ADR-0136); an engine of several
+    // displays counts none.
     private func marking(_ linux: Bool, _ call: () async throws -> GuestDisplayState) async throws
         -> GuestDisplayState
     {
-        guard linux else { return try await call() }
+        guard linux, index == 0 else { return try await call() }
         await machine.guestStepBegan(within: timing.guestStep)
         do {
             let state = try await call()
@@ -452,7 +459,7 @@ actor DisplayResizing {
         let deadline = ContinuousClock.now + timing.shownWithin
         var last: DisplayState?
         while true {
-            if let state = try? await machine.displayState() {
+            if let state = try? await machine.displayState(display: index) {
                 if state.width == display.width, state.height == display.height { return nil }
                 last = state
             }
@@ -465,8 +472,9 @@ actor DisplayResizing {
         -> DisplayResizeResult
     {
         let result = DisplayResizeResult(display: display, outcome: outcome, guest: guestDisplay)
+        let name = index == 0 ? "Display" : "Display \(index)"
         log(
-            "Display \(display.width) x \(display.height) at scale \(display.scale): \(steps.joined(separator: "; ")). "
+            "\(name) \(display.width) x \(display.height) at scale \(display.scale): \(steps.joined(separator: "; ")). "
                 + result.verification.description)
         return result
     }

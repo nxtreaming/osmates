@@ -109,7 +109,8 @@ extension DaemonRequest {
             AuditMachine(id: id)
         case .rejoin(let assignment, _, _): AuditMachine(id: assignment.spec.id, name: assignment.spec.name)
         case .suspendMachine(let name), .info(let name, _), .changeSetting(_, let name), .remountShares(let name),
-            .usbDevices(let name), .attachUSB(_, let name), .detachUSB(_, let name), .resizeDisplay(let name, _, _, _),
+            .usbDevices(let name), .attachUSB(_, let name), .detachUSB(_, let name),
+            .resizeDisplay(let name, _, _, _, _),
             .signIn(let name, _), .setPassword(_, let name),
             .sshEndpoint(let name, _, _), .openGuestStream(let name, _), .changeForwards(let name, _, _),
             .startMachine(let name, _), .restartMachine(let name), .deleteMachine(let name),
@@ -165,9 +166,11 @@ extension DaemonRequest {
             ]
         case .changeSetting(let change, _): AuditDetail.settingChange(change)
         case .perform(let actions, _, let frame): AuditDetail.input(actions, frame: frame)
-        case .resizeDisplay(_, let width, let height, let scale):
+        case .resizeDisplay(_, let display, let width, let height, let scale):
             ["width": AuditValue(width), "height": AuditValue(height)].merging(
-                scale.map { ["scale": AuditValue($0)] } ?? [:]
+                (scale.map { ["scale": AuditValue($0)] } ?? [:]).merging(
+                    display == 0 ? [:] : ["display": AuditValue(display)]
+                ) { _, new in new }
             ) { _, new in new }
         case .guest(let request, _): AuditDetail.guest(request)
         case .signIn(_, let assumingLocked): ["assumingLocked": AuditValue(assumingLocked)]

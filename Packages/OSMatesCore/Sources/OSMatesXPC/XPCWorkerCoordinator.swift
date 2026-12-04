@@ -175,8 +175,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         case .showControl(let state):
             try await control.showControl(state)
             return .done
-        case .resizeDisplay(let display):
-            return .displayResize(try await control.resizeDisplay(display))
+        case .resizeDisplay(let display, let index):
+            return .displayResize(try await control.resizeDisplay(display, on: index))
         case .snapshot(let directory, let includingMemory):
             return .snapshot(try await control.snapshot(into: directory, includingMemory: includingMemory))
         case .guest(let request):

@@ -121,10 +121,11 @@ extension VirtualMachineCommand {
                 at the login screen or a User Account Control prompt it waits for that desktop. Windows takes a new \
                 scale on the user's desktop and draws at it from the next sign-in, so a scale set at the login screen \
                 or on a stopped machine shows from the second. A Linux X11 desktop changes its mode, and the result \
-                says when it keeps its own; at scale 2 Hyprland draws at twice the size, GNOME does with 3D \
-                acceleration on, and Xfce keeps its own scale; a Linux console keeps its own mode inside the new \
-                size, with bars around it; a macOS machine keeps the scale and density its window gave it. A stopped \
-                machine starts with the new display.
+                says when it keeps its own; GNOME, Plasma and Hyprland take the mode and the scale of the display, \
+                and Xfce keeps one scale for every display; the displays beside it move with its new size. A Linux \
+                console keeps its own mode inside the new size, with bars around it; a macOS machine keeps the scale \
+                and density its window gave it. A stopped machine starts with the new display 0; a display after the \
+                first takes the size of its window again at the next start.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
@@ -140,11 +141,13 @@ extension VirtualMachineCommand {
         @Option(help: "Windows and Linux: 1 or 2 pixels a point, 2 for 200%. Default: the machine's.")
         var scale: Int?
 
+        @OptionGroup var display: DisplayOption
+
         @OptionGroup var output: OutputOptions<DisplayResizeResult>
 
         func run() async throws {
             let result = try await makeService().resizeDisplay(
-                of: machine, width: size.spec.width, height: size.spec.height, scale: scale)
+                of: machine, display: display.display, width: size.spec.width, height: size.spec.height, scale: scale)
             if output.json {
                 try output.printJSON(result)
             } else {

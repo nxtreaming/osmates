@@ -127,6 +127,7 @@ fn ports() -> BTreeMap<String, u32> {
 #[cfg(target_os = "linux")]
 struct Context {
     desktop: Desktop,
+    screen: Screen,
     account: Account,
     environment: BTreeMap<String, String>,
 }
@@ -144,6 +145,7 @@ fn context(deadline: Instant) -> Result<Context, RpcError> {
     }
     Ok(Context {
         desktop,
+        screen,
         account,
         environment,
     })
@@ -311,6 +313,177 @@ pub fn arrange(params: ArrangeParams) -> Result<Layout, RpcError> {
         }
         std::thread::sleep(super::POLL);
     }
+}
+
+#[cfg(target_os = "linux")]
+// display/set: the output of the display the host names takes the mode, and its scale where the desktop scales each
+// output, and the outputs beside it move with its new size. Display 0 of a GPU without ports is the desktop's primary
+// output, or its first.
+pub fn set(params: super::Params, deadline: Instant) -> Result<super::Shown, RpcError> {
+    let context = context(deadline).map_err(|error| {
+        if error.code == RpcError::UNAVAILABLE && error.message == READS {
+            RpcError::unavailable(super::SETS)
+        } else {
+            error
+        }
+    })?;
+    let read = context.read(Duration::ZERO)?;
+    let ported = ports()
+        .into_iter()
+        .find(|(_, port)| *port == params.display)
+        .map(|(connector, _)| connector)
+        .filter(|connector| read.outputs.iter().any(|raw| &raw.connector == connector));
+    if ported.is_none() && params.display != 0 {
+        return Err(RpcError::failed(format!(
+            "no output of the desktop shows display {}",
+            params.display
+        )));
+    }
+    if context.desktop == Desktop::X11 {
+        let beside = ported.as_deref().map_or(Vec::new(), |connector| {
+            display_wire::resized(&read, connector, params.width, params.height)
+        });
+        let mut xrandr = super::SessionXrandr {
+            account: &context.account,
+            environment: &context.environment,
+        };
+        return super::apply_mode(&mut xrandr, params, ported.as_deref(), &beside, deadline);
+    }
+    let raw = match &ported {
+        Some(connector) => read.outputs.iter().find(|raw| &raw.connector == connector),
+        None if context.desktop == Desktop::Hyprland => None,
+        None => read
+            .outputs
+            .iter()
+            .find(|raw| raw.primary)
+            .or(read.outputs.first()),
+    };
+    let (width, height) = display_wire::sides(
+        params.width,
+        params.height,
+        f64::from(params.scale),
+        raw.map_or(0, |raw| raw.transform),
+    );
+    let beside = raw.map_or(Vec::new(), |raw| {
+        display_wire::resized(&read, &raw.connector, width, height)
+    });
+    match context.desktop {
+        Desktop::Hyprland => {
+            let shown = super::hyprland::set_on(
+                &context.screen,
+                &context.account,
+                &context.environment,
+                params,
+                raw.map(|raw| raw.connector.as_str()),
+                raw.map(|raw| (raw.x, raw.y)),
+                deadline,
+            )?;
+            hyprland_arrange(&context, &beside, deadline)?;
+            Ok(shown)
+        }
+        Desktop::Gnome => {
+            let raw = raw.ok_or_else(|| RpcError::failed("mutter shows no monitor"))?;
+            let request = display_wire::GnomeSet {
+                connector: raw.connector.clone(),
+                width: params.width,
+                height: params.height,
+                scale: params.scale,
+            };
+            let text =
+                context.session(&["gnome-set", &serde_json::to_string(&request)?], deadline)?;
+            let state: display_wire::GnomeState = serde_json::from_str(&text)
+                .map_err(|_| RpcError::failed("mutter's display state was unreadable"))?;
+            let shown = state
+                .monitors
+                .iter()
+                .find(|monitor| monitor.connector == raw.connector)
+                .and_then(|monitor| monitor.mode.as_ref())
+                .zip(
+                    state
+                        .logical
+                        .iter()
+                        .find(|logical| logical.connectors.contains(&raw.connector)),
+                )
+                .and_then(|(mode, logical)| {
+                    Some((
+                        u32::try_from(mode.width).ok()?,
+                        u32::try_from(mode.height).ok()?,
+                        logical.scale,
+                    ))
+                });
+            whole(shown, "mutter")
+        }
+        Desktop::Plasma => {
+            let raw = raw.ok_or_else(|| RpcError::failed("kscreen-doctor shows no output"))?;
+            plasma_set(&context, &raw.connector, params, &beside, deadline)
+        }
+        Desktop::X11 => unreachable!("X11 returned above"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+// Once the output lists a mode of the size, which it does a moment after the device's change, it takes that mode and
+// the scale; the answer is what it shows once it is the size or the deadline is near.
+fn plasma_set(
+    context: &Context,
+    connector: &str,
+    params: super::Params,
+    beside: &[(String, i64, i64)],
+    deadline: Instant,
+) -> Result<super::Shown, RpcError> {
+    let read = || context.run(&["kscreen-doctor", "-j"], deadline);
+    let preferred_by = (Instant::now() + super::PREFERRED_WAIT).min(deadline);
+    let mode = loop {
+        let mode = display_wire::plasma_mode(&read()?, connector, params.width, params.height)
+            .map_err(RpcError::failed)?;
+        if mode.is_some() || Instant::now() + super::POLL > preferred_by {
+            break mode;
+        }
+        std::thread::sleep(super::POLL);
+    };
+    let shown = || -> Result<Option<(u32, u32, f64)>, RpcError> {
+        display_wire::plasma_shown(&read()?, connector).map_err(RpcError::failed)
+    };
+    let Some(mode) = mode else {
+        return whole(shown()?, "kscreen-doctor");
+    };
+    let arguments = display_wire::kscreen_set_arguments(connector, &mode, params.scale, beside);
+    let mut argv = vec!["kscreen-doctor"];
+    argv.extend(arguments.iter().map(String::as_str));
+    context.run(&argv, deadline)?;
+    loop {
+        let current = shown()?;
+        let done = current.is_some_and(|(width, height, scale)| {
+            (width, height) == (params.width, params.height)
+                && (scale - f64::from(params.scale)).abs() < 0.001
+        });
+        if done || Instant::now() + super::POLL >= deadline {
+            return whole(current, "kscreen-doctor");
+        }
+        std::thread::sleep(super::POLL);
+    }
+}
+
+#[cfg(target_os = "linux")]
+// A mode the desktop shows at a whole scale, which the host takes.
+fn whole(shown: Option<(u32, u32, f64)>, tool: &str) -> Result<super::Shown, RpcError> {
+    let (width, height, scale) =
+        shown.ok_or_else(|| RpcError::failed(format!("{tool} shows no mode for the display")))?;
+    let scale = super::LINUX_SCALES
+        .clone()
+        .find(|whole| (scale - f64::from(*whole)).abs() < 0.001)
+        .filter(|_| super::LINUX_SIDES.contains(&width) && super::LINUX_SIDES.contains(&height))
+        .ok_or_else(|| {
+            RpcError::failed(format!(
+                "{tool} did not report a supported mode at scale 1 or 2"
+            ))
+        })?;
+    Ok(super::Shown {
+        width,
+        height,
+        dpi: 96 * scale,
+        scale,
+    })
 }
 
 #[cfg(target_os = "linux")]

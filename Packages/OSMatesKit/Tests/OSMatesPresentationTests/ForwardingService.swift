@@ -274,10 +274,11 @@ final class ForwardingService: VirtualMachineService {
         }
         try await service.showWindow(of: id)
     }
-    func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+    func resizeDisplay(of machine: String, display: Int, width: Int, height: Int, scale: Int?) async throws
         -> DisplayResizeResult
     {
-        try await current("resizeDisplay").resizeDisplay(of: machine, width: width, height: height, scale: scale)
+        try await current("resizeDisplay").resizeDisplay(
+            of: machine, display: display, width: width, height: height, scale: scale)
     }
     func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
         try await current("guest").guest(request, in: id)

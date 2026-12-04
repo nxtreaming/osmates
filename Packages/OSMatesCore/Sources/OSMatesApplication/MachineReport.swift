@@ -54,6 +54,9 @@ public struct MachineReport: Hashable, Sendable {
     // The devices macOS gives OSMates as the run sees them, which the window's USB menu lists; nil outside a run
     // (ADR-0191).
     public var usb: USBDeviceListing?
+    // The units of the desktop's layout its agent reported, nil before one: logical where the desktop scales each
+    // display, pixels on X11, which has one scale, so that each display's window asks at its own (ADR-0226).
+    public var desktopUnits: DesktopLayout.Units?
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,

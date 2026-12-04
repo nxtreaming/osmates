@@ -1,0 +1,178 @@
+import AppKit
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+
+// A window that sizes the display it shows, the machine's or one after the first: its requests at the end of a live
+// resize and once any other change of its content settles, the frames it gives itself, and what the Mac's displays
+// changing does to it (ADR-0044, ADR-0048, ADR-0170, ADR-0226).
+@MainActor
+final class DisplayWindowSizer {
+    private(set) var sizing: DisplayWindowSizing
+    private unowned let window: NSWindow
+    // The runner's answer to a request; nil when a later one replaced it or nothing changed.
+    private let ask: (DisplaySpec) async -> DisplayResizeResult?
+    // The visible size a Debug worker's TestScreenSize gives the window (ADR-0170).
+    private let feignedScreen: () -> DisplayWindowSizing.Size?
+    private var settleTimer: Timer?
+    private var screenChanges: ScreenChangeFollower?
+    // Whether the window shows the display now, which a stopped machine's page does not.
+    var showsDisplay: () -> Bool = { true }
+    // The Mac's displays began to change, and settled with the window at its frame for them.
+    var screensBegan: () -> Void = {}
+    var screensSettled: () -> Void = {}
+
+    init(
+        window: NSWindow, sizing: DisplayWindowSizing, screens: any HostScreenChanges,
+        feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil },
+        ask: @escaping (DisplaySpec) async -> DisplayResizeResult?
+    ) {
+        self.window = window
+        self.sizing = sizing
+        self.feignedScreen = feignedScreen
+        self.ask = ask
+        screenChanges = ScreenChangeFollower(
+            changes: screens, began: { [weak self] in self?.screensChanging() },
+            settled: { [weak self] in self?.settleScreens() })
+    }
+
+    var contentSize: DisplayWindowSizing.Size {
+        let size = window.contentRect(forFrameRect: window.frame).size
+        return DisplayWindowSizing.Size(width: size.width, height: size.height)
+    }
+
+    var screenSize: DisplayWindowSizing.Size? {
+        let feigned = feignedScreen().map { NSRect(x: 0, y: 0, width: $0.width, height: $0.height) }
+        guard let visible = feigned ?? (window.screen ?? NSScreen.main)?.visibleFrame else { return nil }
+        let size = window.contentRect(forFrameRect: visible).size
+        return DisplayWindowSizing.Size(width: size.width, height: size.height)
+    }
+
+    // A window without a saved frame takes its opening size, centred.
+    func open(fittingFirst fits: Bool) {
+        if fits {
+            let size = sizing.openingContentSize(screen: screenSize)
+            window.setContentSize(NSSize(width: size.width, height: size.height))
+            window.center()
+        }
+        constrain()
+        sizing.opened()
+    }
+
+    func shows(_ display: DisplaySpec) {
+        perform(sizing.shows(display, content: contentSize, screen: screenSize))
+    }
+
+    // The display's first size, which a window without a frame of its own opens at and one with a frame asks to
+    // change to its own.
+    func takesFirst(_ display: DisplaySpec, keepingFrame: Bool) {
+        sizing.takes(display)
+        guard keepingFrame else {
+            let size = sizing.openingContentSize(screen: screenSize)
+            sizing.keepsContent(size)
+            window.setContentSize(NSSize(width: size.width, height: size.height))
+            window.center()
+            return
+        }
+        guard showsDisplay() else { return }
+        perform(sizing.ask(for: contentSize))
+    }
+
+    // The frame that follows gives the content the size it had, which asks the display for nothing.
+    func keepsContent(_ content: DisplayWindowSizing.Size) {
+        sizing.keepsContent(content)
+    }
+
+    func scalingChanged(to scaling: DisplayWindowSizing.Scaling) {
+        perform(sizing.scalingChanged(to: scaling, content: contentSize))
+    }
+
+    func liveResizeStarted() {
+        sizing.liveResizeStarted()
+    }
+
+    func liveResizeEnded() {
+        guard showsDisplay() else { return }
+        perform(sizing.liveResizeEnded(content: contentSize))
+    }
+
+    func contentChanged() {
+        guard showsDisplay(), let deadline = sizing.contentChanged(to: contentSize, at: .now) else { return }
+        settleTimer?.invalidate()
+        settleTimer = Timer.scheduledTimer(withTimeInterval: Self.seconds(deadline - .now), repeats: false) {
+            [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.showsDisplay() else { return }
+                self.perform(self.sizing.settle(at: max(deadline, .now)))
+            }
+        }
+    }
+
+    func backingChanged() {
+        guard showsDisplay() else { return }
+        perform(sizing.screenScaleChanged(to: Int(window.backingScaleFactor), content: contentSize))
+    }
+
+    // A display came or went, or the lid closed with another attached: AppKit moves the window, and outside full
+    // screen the window then fits its screen without asking the guest for a size (ADR-0170).
+    private func screensChanging() {
+        screensBegan()
+        guard showsDisplay() else { return }
+        settleTimer?.invalidate()
+        settleTimer = nil
+        sizing.screensChanging(isFullScreen: window.styleMask.contains(.fullScreen))
+    }
+
+    private func settleScreens() {
+        if showsDisplay() {
+            perform(sizing.screensSettled(content: contentSize, screen: screenSize))
+        }
+        screensSettled()
+    }
+
+    func perform(_ actions: [DisplayWindowSizing.Action]) {
+        for action in actions {
+            switch action {
+            case .request(let display):
+                Task {
+                    guard case .failed? = await ask(display)?.outcome, showsDisplay() else { return }
+                    perform(sizing.requestFailed(content: contentSize, screen: screenSize))
+                }
+            case .resizeWindow(let size):
+                resize(to: NSSize(width: size.width, height: size.height))
+            }
+        }
+        constrain()
+    }
+
+    // Full screen keeps its size. The top left corner stays.
+    private func resize(to content: NSSize) {
+        guard !window.styleMask.contains(.fullScreen) else { return }
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: content))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        if let visible = window.screen?.visibleFrame {
+            frame.origin.x = min(max(frame.origin.x, visible.minX), max(visible.minX, visible.maxX - frame.width))
+            frame.origin.y = min(max(frame.origin.y, visible.minY), max(visible.minY, visible.maxY - frame.height))
+        }
+        window.setFrame(frame, display: true)
+    }
+
+    private func constrain() {
+        let minimum = sizing.minimumContentSize
+        let increments = sizing.resizeIncrements
+        window.contentMinSize = NSSize(width: minimum.width, height: minimum.height)
+        window.contentResizeIncrements = NSSize(width: increments.width, height: increments.height)
+    }
+
+    func stop() {
+        settleTimer?.invalidate()
+        settleTimer = nil
+        screenChanges?.stop()
+        screenChanges = nil
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return max(0, Double(seconds) + Double(attoseconds) / 1e18)
+    }
+}

@@ -95,7 +95,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
     // A frame keeps pointer actions to its epoch (ADR-0108).
     case perform([InputAction], machine: VirtualMachineID, frame: FrameID?)
     case showWindow(machine: VirtualMachineID)
-    case resizeDisplay(machine: String, width: Int, height: Int, scale: Int?)
+    case resizeDisplay(machine: String, display: Int, width: Int, height: Int, scale: Int?)
     case guest(GuestRequest, machine: VirtualMachineID)
     case waitForGuestAgent(VirtualMachineID, wait: Duration)
     case signIn(machine: String, assumingLocked: Bool)
@@ -561,7 +561,7 @@ public enum WorkerRequest: Codable, Sendable {
     // An agent's lease, which the window shows (ADR-0077 point 12).
     case beginControl(ControlState)
     case showControl(ControlState?)
-    case resizeDisplay(DisplaySpec)
+    case resizeDisplay(DisplaySpec, display: Int)
     case snapshot(into: URL, includingMemory: Bool)
     case guest(GuestRequest)
     case waitForAgent(Duration)

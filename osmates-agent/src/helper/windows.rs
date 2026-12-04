@@ -2096,6 +2096,7 @@ mod tests {
             width: 2880,
             height: 1800,
             scale: 2,
+            display: 0,
         };
         let json = serde_json::to_value(Request::Display(params)).unwrap();
         assert_eq!(
@@ -2140,6 +2141,7 @@ mod tests {
             width: 1920,
             height: 1200,
             scale: 1,
+            display: 0,
         });
         assert!(
             serde_json::from_value::<Request>(serde_json::to_value(focus).unwrap()).is_err(),

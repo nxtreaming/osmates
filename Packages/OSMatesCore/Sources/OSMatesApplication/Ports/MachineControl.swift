@@ -20,7 +20,8 @@ public protocol MachineControl: Sendable {
     func beginControl(_ state: ControlState) async throws -> Bool
     // What the window shows of the lease; nil once nobody drives the machine.
     func showControl(_ state: ControlState?) async throws
-    func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult
+    // A display from 0; only display 0's size is the machine's (ADR-0226).
+    func resizeDisplay(_ display: DisplaySpec, on index: Int) async throws -> DisplayResizeResult
     // Not whole when the snapshot has no memory and the guest's cached data was not written to its disks first; with
     // memory, the path it was saved on.
     func snapshot(into directory: URL, includingMemory: Bool) async throws -> SnapshotTaken
@@ -124,6 +125,10 @@ extension MachineControl {
 extension MachineControl {
     public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
         try await screenshot(display: 0, maxPixelSize: maxPixelSize)
+    }
+
+    public func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult {
+        try await resizeDisplay(display, on: 0)
     }
 
     public func displayState() async throws -> DisplayState {

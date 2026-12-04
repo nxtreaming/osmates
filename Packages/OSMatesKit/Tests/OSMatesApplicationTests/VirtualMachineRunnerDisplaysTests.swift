@@ -73,3 +73,39 @@ extension VirtualMachineRunnerDisplayTests {
         await run.value
     }
 }
+
+// Each display of a Linux machine with ports takes its own size, through the agent on that display's output, and only
+// display 0's is the machine's (ADR-0226).
+extension VirtualMachineRunnerDisplayTests {
+    @Test func aDisplayAfterTheFirstTakesItsOwnSize() async throws {
+        var spec = Self.spec(system: .linux)
+        spec.displayCount = 2
+        let (runner, coordinator, run) = try await running(spec)
+        try await settled(coordinator)
+        let machine = try self.machine
+
+        let result = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 900), on: 1)
+
+        #expect(result.outcome == .shown)
+        #expect(machine.resizedDisplays.last == 1 && machine.guest.displayIndices.last == 1)
+        #expect(try await runner.displayState(display: 1).width == 1600)
+        #expect(try await runner.displayState(display: 0).width == 1920, "display 0 keeps the machine's size")
+        let asked = await runner.windowAsksForDisplay(DisplaySpec(width: 1280, height: 800), display: 1)
+        #expect(asked?.outcome == .shown && machine.resizedDisplays.last == 1)
+        await #expect(throws: ServiceError.self) {
+            _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 900), on: 2)
+        }
+        await stop(run)
+    }
+
+    // A display after the first waits for the agent, which comes once its desktop starts, and its window keeps its
+    // size meanwhile.
+    @Test func aDisplayAfterTheFirstWaitsForTheAgent() async throws {
+        var spec = Self.spec(system: .linux)
+        spec.displayCount = 2
+        let (runner, _, run) = try await running(spec, prepare: { $0.isReachable = false })
+        let asked = await runner.windowAsksForDisplay(DisplaySpec(width: 1600, height: 900), display: 1)
+        #expect(asked?.outcome == .pending(reason: .noAgent))
+        await stop(run)
+    }
+}

@@ -6,11 +6,12 @@
 // program on the input desktop, not from a service, so the session helper makes it, or the Winlogon helper where that
 // desktop has the input (ADR-0190).
 //
-// In Linux the kernel gives the connector the new size as its preferred mode, which an X11 desktop such as Xfce does
-// not take by itself: `display/set` applies it with xrandr as the session's user and answers with the mode the
-// desktop shows, within 6 seconds; the desktop keeps its own scale. Hyprland takes the mode and the machine's scale.
-// It opens no DRM device, whose first opener would become its master while the display server has none (ADR-0136,
-// ADR-0157).
+// In Linux the kernel gives the connector the new size as its preferred mode, which a desktop does not take by itself:
+// `display/set` applies it to the output of the display it names, matched by its port's EDID, and answers with the mode
+// the desktop shows, within 6 seconds. X11 desktops take the mode through xrandr and keep their one scale; GNOME,
+// Plasma and Hyprland take the mode and the display's scale. The outputs beside it move with its new size, so that a
+// row or a column of displays keeps touching. It opens no DRM device, whose first opener would become its master while
+// the display server has none (ADR-0136, ADR-0157, ADR-0226).
 
 use std::ops::RangeInclusive;
 #[cfg(any(target_os = "linux", all(test, unix)))]
@@ -29,17 +30,30 @@ pub const LINUX_SIDES: RangeInclusive<u32> = 320..=8192;
 #[cfg(any(target_os = "linux", all(test, unix)))]
 pub const LINUX_SCALES: RangeInclusive<u32> = 1..=2;
 
+// `display` counts from 0, as the host's ports do; Windows and macOS have display 0 alone.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Params {
     pub width: u32,
     pub height: u32,
     pub scale: u32,
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub display: u32,
+}
+
+fn is_first(display: &u32) -> bool {
+    *display == 0
 }
 
 impl Params {
     #[cfg(any(not(target_os = "linux"), test))]
     pub fn checked(self) -> Result<Self, RpcError> {
+        if self.display != 0 {
+            return Err(RpcError::invalid_params(format!(
+                "the guest draws one display, display 0, not display {}",
+                self.display
+            )));
+        }
         if WIDTHS.contains(&self.width)
             && HEIGHTS.contains(&self.height)
             && SCALES.contains(&self.scale)
@@ -108,6 +122,13 @@ pub fn plan(
 #[cfg(any(target_os = "linux", all(test, unix)))]
 impl Params {
     pub fn checked_for_linux(self) -> Result<Self, RpcError> {
+        if self.display >= osmates_agent::display_wire::PORTS {
+            return Err(RpcError::invalid_params(format!(
+                "the machine's displays are 0 to {}, not {}",
+                osmates_agent::display_wire::PORTS - 1,
+                self.display
+            )));
+        }
         if !LINUX_SCALES.contains(&self.scale) {
             return Err(RpcError::invalid_params("Linux draws at scale 1 or 2"));
         }
@@ -142,7 +163,7 @@ const PREFERRED_WAIT: Duration = Duration::from_secs(4);
 const POLL: Duration = Duration::from_millis(200);
 
 #[cfg(target_os = "linux")]
-const WAYLAND: &str = "the agent sets Wayland display modes only on Hyprland";
+const SETS: &str = "the agent sets display modes on X11, GNOME, Plasma and Hyprland";
 #[cfg(any(target_os = "linux", all(test, unix)))]
 const CONSOLE: &str = "a Linux console keeps the mode it chose at its start";
 
@@ -198,25 +219,7 @@ const LAYOUTS: &str = "the agent reads display layouts in Linux guests only";
 
 #[cfg(target_os = "linux")]
 pub fn set(params: Params) -> Result<Shown, RpcError> {
-    let params = params.checked_for_linux()?;
-    let deadline = Instant::now() + LINUX_DEADLINE;
-    let screen = desktop_screen(
-        crate::desktop::screen(deadline)?,
-        crate::desktop::display_manager_enabled(deadline),
-    )?;
-    let (account, environment) =
-        crate::desktop::session(&screen, &std::collections::BTreeMap::new(), deadline)?;
-    if screen.session_type == crate::desktop::SessionType::Wayland {
-        return hyprland::set(&screen, &account, &environment, params, deadline);
-    }
-    apply_mode(
-        &mut SessionXrandr {
-            account,
-            environment,
-        },
-        params,
-        deadline,
-    )
+    layout::set(params.checked_for_linux()?, Instant::now() + LINUX_DEADLINE)
 }
 
 // xrandr in the session, and the clock its waits run on, which tests replace.
@@ -228,17 +231,17 @@ trait Xrandr {
 }
 
 #[cfg(target_os = "linux")]
-struct SessionXrandr {
-    account: crate::users::Account,
-    environment: std::collections::BTreeMap<String, String>,
+struct SessionXrandr<'a> {
+    account: &'a crate::users::Account,
+    environment: &'a std::collections::BTreeMap<String, String>,
 }
 
 #[cfg(target_os = "linux")]
-impl Xrandr for SessionXrandr {
+impl Xrandr for SessionXrandr<'_> {
     fn run(&mut self, arguments: &[&str], deadline: Instant) -> Result<String, RpcError> {
         let mut argv = vec!["xrandr"];
         argv.extend_from_slice(arguments);
-        crate::desktop::run_as(&self.account, &self.environment, &argv, deadline)
+        crate::desktop::run_as(self.account, self.environment, &argv, deadline)
     }
 
     fn now(&self) -> Instant {
@@ -250,22 +253,26 @@ impl Xrandr for SessionXrandr {
     }
 }
 
-// Waits for a connected output to prefer the size, which the query also has the X server probe for, applies it, and
-// answers with the mode the output shows once it is the size or the deadline is near. Without such an output in time
-// the answer is the mode shown, which the host reports as kept.
+// Waits for the output of the display, or without one any connected output, to prefer the size, which the query also
+// has the X server probe for, applies it with the outputs beside it at their new places in one call, and answers with
+// the mode the output shows once it is the size or the deadline is near. Without such an output in time the answer is
+// the mode shown, which the host reports as kept.
 #[cfg(any(target_os = "linux", all(test, unix)))]
 fn apply_mode(
     xrandr: &mut impl Xrandr,
     params: Params,
+    target: Option<&str>,
+    beside: &[(String, i64, i64)],
     deadline: Instant,
 ) -> Result<Shown, RpcError> {
     let wanted = (params.width, params.height);
+    let named = |output: &XrandrOutput| target.is_none_or(|target| output.name == target);
     let preferred_by = (xrandr.now() + PREFERRED_WAIT).min(deadline);
     let output = loop {
         let outputs = xrandr_outputs(&xrandr.run(&["--query"], deadline)?);
         if let Some(output) = outputs
             .into_iter()
-            .find(|output| output.connected && output.preferred == Some(wanted))
+            .find(|output| named(output) && output.connected && output.preferred == Some(wanted))
         {
             break Some(output.name);
         }
@@ -278,10 +285,20 @@ fn apply_mode(
         let outputs = xrandr_outputs(&xrandr.run(&["--current"], deadline)?);
         let shown = outputs
             .iter()
-            .find(|output| output.connected && output.current.is_some());
+            .find(|output| named(output) && output.connected && output.current.is_some());
         return shown_mode(shown.and_then(|output| output.current));
     };
-    xrandr.run(&["--output", &output, "--auto"], deadline)?;
+    let mut arguments = vec!["--output".to_string(), output.clone(), "--auto".to_string()];
+    for (name, x, y) in beside {
+        arguments.extend([
+            "--output".to_string(),
+            name.clone(),
+            "--pos".to_string(),
+            format!("{x}x{y}"),
+        ]);
+    }
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    xrandr.run(&arguments, deadline)?;
     loop {
         let outputs = xrandr_outputs(&xrandr.run(&["--current"], deadline)?);
         let mode = outputs
@@ -882,6 +899,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
             width: 1600,
             height: 900,
             scale: 1,
+            display: 0,
         }
     }
 
@@ -898,6 +916,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
                 width: good.0,
                 height: good.1,
                 scale: good.2,
+                display: 0,
             };
             assert_eq!(params.checked_for_linux().unwrap(), params);
         }
@@ -911,6 +930,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
                 width: bad.0,
                 height: bad.1,
                 scale: bad.2,
+                display: 0,
             }
             .checked_for_linux()
             .unwrap_err();
@@ -989,7 +1009,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
             })
         });
         let deadline = xrandr.deadline();
-        let shown = apply_mode(&mut xrandr, wanted(), deadline).unwrap();
+        let shown = apply_mode(&mut xrandr, wanted(), None, &[], deadline).unwrap();
         assert_eq!(
             shown,
             Shown {
@@ -1006,6 +1026,57 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
     }
 
     #[test]
+    fn applies_the_mode_on_the_displays_output_and_moves_the_ones_beside_it() {
+        const TWO: &str = "Screen 0: minimum 320 x 200, current 2560 x 800, maximum 16384 x 16384
+Virtual-1 connected primary 1280x800+0+0 (normal) 0mm x 0mm
+   1280x800      59.91*+
+Virtual-2 connected 1280x800+1280+0 (normal) 0mm x 0mm
+   1600x900      59.98 +
+   1280x800      59.91*
+";
+        const AFTER: &str = "Screen 0: minimum 320 x 200, current 2880 x 900, maximum 16384 x 16384
+Virtual-1 connected primary 1280x800+0+0 (normal) 0mm x 0mm
+   1280x800      59.91*+
+Virtual-2 connected 1600x900+1280+0 (normal) 0mm x 0mm
+   1600x900      59.98*+
+";
+        let mut applied = false;
+        let mut xrandr = FakeXrandr::new(move |arguments, _| {
+            Ok(match arguments {
+                "--output Virtual-2 --auto --output Virtual-3 --pos 2880x0" => {
+                    applied = true;
+                    String::new()
+                }
+                "--current" if applied => AFTER.to_string(),
+                _ => TWO.to_string(),
+            })
+        });
+        let deadline = xrandr.deadline();
+        let beside = [("Virtual-3".to_string(), 2880, 0)];
+        let shown =
+            apply_mode(&mut xrandr, wanted(), Some("Virtual-2"), &beside, deadline).unwrap();
+        assert_eq!((shown.width, shown.height), (1600, 900));
+        assert_eq!(
+            xrandr.arguments(),
+            [
+                "--query",
+                "--output Virtual-2 --auto --output Virtual-3 --pos 2880x0",
+                "--current"
+            ]
+        );
+
+        let mut other = FakeXrandr::new(|_, _| Ok(TWO.to_string()));
+        let deadline = other.deadline();
+        let kept = apply_mode(&mut other, wanted(), Some("Virtual-1"), &[], deadline).unwrap();
+        assert_eq!(
+            (kept.width, kept.height),
+            (1280, 800),
+            "another output's preferred mode is not the display's"
+        );
+        assert!(!other.arguments().iter().any(|call| call.contains("--auto")));
+    }
+
+    #[test]
     fn waits_up_to_4_s_for_the_preferred_mode() {
         let mut xrandr = FakeXrandr::new(|arguments, elapsed| {
             Ok(match arguments {
@@ -1016,7 +1087,9 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
         });
         let deadline = xrandr.deadline();
         assert_eq!(
-            apply_mode(&mut xrandr, wanted(), deadline).unwrap().width,
+            apply_mode(&mut xrandr, wanted(), None, &[], deadline)
+                .unwrap()
+                .width,
             1600
         );
         let queries = xrandr
@@ -1028,7 +1101,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
 
         let mut never = FakeXrandr::new(|_, _| Ok(BEFORE.to_string()));
         let deadline = never.deadline();
-        let kept = apply_mode(&mut never, wanted(), deadline).unwrap();
+        let kept = apply_mode(&mut never, wanted(), None, &[], deadline).unwrap();
         assert_eq!(
             (kept.width, kept.height),
             (1280, 800),
@@ -1055,7 +1128,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
             })
         });
         let deadline = xrandr.deadline();
-        let kept = apply_mode(&mut xrandr, wanted(), deadline).unwrap();
+        let kept = apply_mode(&mut xrandr, wanted(), None, &[], deadline).unwrap();
         assert_eq!((kept.width, kept.height), (1280, 800));
         assert!(xrandr.calls.iter().all(|call| call.2 == deadline));
         let last = xrandr.calls.last().unwrap().1;
@@ -1065,7 +1138,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
             FakeXrandr::new(|_, _| Err(RpcError::failed("xrandr did not answer in time")));
         let deadline = failing.deadline();
         assert_eq!(
-            apply_mode(&mut failing, wanted(), deadline)
+            apply_mode(&mut failing, wanted(), None, &[], deadline)
                 .unwrap_err()
                 .code,
             RpcError::SYSTEM_ERROR
@@ -1114,6 +1187,7 @@ mod tests {
             width: 2880,
             height: 1800,
             scale: 2,
+            display: 0,
         };
         assert_eq!(good.checked().unwrap(), good);
         for bad in [
@@ -1127,6 +1201,7 @@ mod tests {
                 width: bad.0,
                 height: bad.1,
                 scale: bad.2,
+                display: 0,
             };
             assert_eq!(
                 params.checked().unwrap_err().code,
@@ -1147,6 +1222,7 @@ mod tests {
             width: 2880,
             height: 1800,
             scale: 2,
+            display: 0,
         };
         let nothing = Plan {
             sets_mode: false,
@@ -1173,6 +1249,7 @@ mod tests {
             width: 1600,
             height: 1000,
             scale: 2,
+            display: 0,
         };
         let shown = Shown {
             width: 1600,

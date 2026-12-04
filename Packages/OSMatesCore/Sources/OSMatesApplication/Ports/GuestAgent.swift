@@ -48,7 +48,8 @@ public protocol GuestAgent: Sendable {
     func setClipboard(_ content: ClipboardContent, origin: ClipboardOrigin, concealed: Bool) async throws -> UInt64
     // Has the guest show the display at this size, alone, and its user's session take the scale (ADR-0044). A Linux
     // desktop may answer with the mode it keeps, `mayShowAnotherSize`, at the scale it draws at (ADR-0136, ADR-0157).
-    func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState
+    // `index` is the machine's display, from 0, whose output a Linux desktop finds by its port (ADR-0226).
+    func setDisplay(_ display: DisplaySpec, on index: Int, mayShowAnotherSize: Bool) async throws -> GuestDisplayState
     // The desktop's layout: each output matched to a port by its EDID serial, at its place in the space the desktop
     // spreads the pointer over. A greeter or a desktop still starting is `ServiceError.guestNotSignedIn`, a desktop the
     // agent can't read `guestFeatureUnavailable` (ADR-0226).
@@ -158,4 +159,10 @@ public protocol GuestAgentUpdater: Sendable {
     // Has the agent check what `send` wrote and put it in its own place, after which it ends the connection.
     func apply(_ package: GuestAgentPackage) async throws
     func close()
+}
+
+extension GuestAgent {
+    public func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState {
+        try await setDisplay(display, on: 0, mayShowAnotherSize: mayShowAnotherSize)
+    }
 }
