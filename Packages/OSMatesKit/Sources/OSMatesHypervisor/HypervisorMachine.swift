@@ -478,9 +478,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         try await startThreads()
         // Nothing below throws: the vCPUs wait for vCPU 0 to power on.
         let configuration = FirmwareConfiguration(
-            base: MemoryMap.firmwareConfiguration, memory: ram,
+            base: MemoryMap.firmwareConfiguration, memory: ram, items: BootManagerWait.items,
             files: [ramfb?.file].compactMap(\.self) + tables.files() + (generationCounter?.files ?? [])
-                + SMBIOSTables(spec: spec, processor: processor, caches: caches).files())
+                + SMBIOSTables(spec: spec, processor: processor, caches: caches).files() + BootManagerWait.files)
         let trustedPlatform: [any MMIODevice] = tpm.map { [$0, PhysicalPresence()] } ?? []
         let highWindow: [any MMIODevice] =
             graphics?.highWindow.map { [PCIMemoryWindow(host: pci, base: $0.lowerBound, size: UInt64($0.count))] } ?? []
