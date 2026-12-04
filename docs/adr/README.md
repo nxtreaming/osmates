@@ -235,3 +235,4 @@ and 0137 to 0140 were never used.
 | 0223 | [Linux desktops run on the OSMates engine on every macOS, with Apple Virtualization a choice](0223-linux-desktops-on-the-engine.md) | accepted |
 | 0226 | [A Linux machine's displays extend one desktop across their windows and the Mac's screens, with the pointer on each through the layout its agent reports](0226-displays-extend-one-desktop.md) | proposed |
 | 0227 | [The engine starts the first boot option at once and gives Linux an entropy device](0227-engine-starts-without-waiting.md) | accepted |
+| 0228 | [An ISO on another volume installs: the boot check reads El Torito, Apple Virtualization gets a copy, and macOS's refusal says where to allow it](0228-isos-on-other-volumes.md) | accepted |

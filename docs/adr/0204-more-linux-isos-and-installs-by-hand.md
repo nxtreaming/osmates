@@ -237,3 +237,8 @@ date: 2026-11-13
   on, it installed and signed in to GNOME on virgl on the engine at a simulated 26.4 and on Apple Virtualization on
   macOS 27. The installer's stop on Apple Virtualization soon after the switch to its root, seen once before, did not
   come back.
+- Point 7 and its amendment of 2026-12-02 are amended by [ADR-0228](0228-isos-on-other-volumes.md) on 2026-12-04: on
+  Apple Virtualization, an ISO on another volume than the machine is copied into the bundle at the creation, through
+  the descriptor its client hands, and drive 1 holds the copy until its disc changes or is ejected; the engine reads
+  the ISO where it is. The boot check reads the ISO's El Torito catalog before its MBR, so Debian's, Fedora's and
+  Kali's ISOs are taken.

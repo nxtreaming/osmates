@@ -277,3 +277,7 @@ Checks of where macOS asks about a disc's folder, on that clone with nothing res
 - Point 1 is amended by [ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) (2026-11-13): Linux from an ISO's
   creation puts the person's ISO in drive 1 by its path. The app and the CLI resolve that path with the check they
   run before inserting a disc, and osmatesd checks it as `vm disc insert` checks a shut-down machine's.
+- Points 1 and 3 are amended by [ADR-0228](0228-isos-on-other-volumes.md) on 2026-12-04: Linux from an ISO's creation
+  on Virtualization.framework copies an ISO from another volume into the bundle, and drive 1, a person's drive, opens
+  that copy inside the library by the path osmatesd names as `copiedDisc`. The worker's EPERM is `notAllowed`, which
+  names macOS's Files & Folders setting, and an insert's refusal of another volume names Apple Virtualization.

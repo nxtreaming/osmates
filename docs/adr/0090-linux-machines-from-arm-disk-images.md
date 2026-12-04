@@ -327,3 +327,6 @@ The qcow2, tar and xz fuzz targets follow
 - Point 11 is amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: a disk image's account may take a
   password through the seed, which then sets `ssh_pwauth: false`. The script turns only a password locked with `!`
   into `*`, and leaves a password the account has.
+- Point 8 is amended by [ADR-0228](0228-isos-on-other-volumes.md) on 2026-12-04: partitions are read in EDK2's
+  order, a GPT under its protective record, then an El Torito catalog as `ElTorito.c` reads it on 512-byte blocks,
+  then the MBR's records, then a FAT volume without a table.
