@@ -14,16 +14,16 @@ public struct DisplayWindowSource {
     // Whether the guest takes the pointer through the display now; a drag from another window goes on only into one
     // that does.
     public let takesPointer: @MainActor () -> Bool
-    // `shown` runs on the main actor with each size the guest draws the display at, the first when it sets the display
-    // up, and at once with the size it has.
-    public let follow: (_ shown: @escaping @MainActor (_ width: Int, _ height: Int) -> Void) -> Void
+    // `shown` runs on the main actor with each size the guest draws the display at, and the scale the host gave it, the
+    // first when it sets the display up, and at once with the size it has.
+    public let follow: (_ shown: @escaping @MainActor (DisplaySpec) -> Void) -> Void
     // `changed` runs on the main actor with each change of the port's connection, and at once with what it is.
     public let followConnection: (_ changed: @escaping @MainActor (_ isConnected: Bool) -> Void) -> Void
 
     public init(
         index: Int, view: NSView, hooks: DisplayWindowHooks, showsMacPointer: @escaping @MainActor (Bool) -> Void,
         takesPointer: @escaping @MainActor () -> Bool,
-        follow: @escaping (_ shown: @escaping @MainActor (_ width: Int, _ height: Int) -> Void) -> Void,
+        follow: @escaping (_ shown: @escaping @MainActor (DisplaySpec) -> Void) -> Void,
         followConnection: @escaping (_ changed: @escaping @MainActor (_ isConnected: Bool) -> Void) -> Void
     ) {
         self.index = index
@@ -36,8 +36,8 @@ public struct DisplayWindowSource {
     }
 }
 
-// What the worker tells a display's view of the machine's other windows, so that the guest is one desktop across them
-// (ADR-0226).
+// What the worker tells a display's view of the machine's other windows, so that the guest is one desktop across them,
+// and what it hears of the view's cursor (ADR-0226).
 @MainActor
 public final class DisplayWindowHooks {
     // The display and pixel under a point of the screens among the machine's other display windows, where a drag that
@@ -50,6 +50,8 @@ public final class DisplayWindowHooks {
     public var pointerRefused: ((DisplayPointerAccess) -> Void)?
     // Whether the guest takes the pointer through the display changed.
     public var pointerAccessChanged: ((DisplayPointerAccess) -> Void)?
+    // The view put the guest's cursor shape on the Mac's pointer, for a Debug worker's TestCursorLog (ADR-0226).
+    public var cursorSet: ((NSCursor, GuestCursorShape) -> Void)?
 
     public init() {}
 }

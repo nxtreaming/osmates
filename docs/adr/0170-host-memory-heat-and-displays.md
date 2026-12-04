@@ -114,6 +114,6 @@ What OSMates did:
 
 ## Amendments
 
-- Point 5 is amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): Display N windows are to
-  follow the Mac's screen changes as the machine window does, and a screen removed in window mode asks the guest for
-  nothing.
+- Point 5 is amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): Display N windows
+  follow the Mac's screen changes as the machine window does, a screen removed in window mode asks the guest for
+  nothing, and a window goes back to the screen it was on when that screen returns, unless the person moved it since.

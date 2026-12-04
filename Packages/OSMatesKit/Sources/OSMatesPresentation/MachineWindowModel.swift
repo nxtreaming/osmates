@@ -177,8 +177,8 @@ public final class MachineWindowModel {
     }
 
     // A size the window asks for: nil when nothing changes or a later request replaced it.
-    public func windowAsks(for display: DisplaySpec) async -> DisplayResizeResult? {
-        await runner.windowAsksForDisplay(display)
+    public func windowAsks(for display: DisplaySpec, on index: Int = 0) async -> DisplayResizeResult? {
+        await runner.windowAsksForDisplay(display, display: index)
     }
 
     // The clipboard carries the guest's changes to the Mac while the window is key (ADR-0045).

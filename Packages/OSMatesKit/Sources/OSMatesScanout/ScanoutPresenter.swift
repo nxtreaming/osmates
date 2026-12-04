@@ -9,6 +9,8 @@ struct PresentPacer {
         var generation: UInt64
         var width: Int
         var height: Int
+        // Whether the frame draws the guest's cursor in.
+        var cursor = true
     }
 
     static let staleAfter = Duration.seconds(1)
@@ -65,6 +67,8 @@ public final class ScanoutPresenter: NSObject {
     public private(set) var presentation = ScanoutPresentation.standard
     // A window that is not on screen draws nothing; its layer keeps the last frame until it is again.
     public var isVisible: @MainActor () -> Bool = { true }
+    // Whether frames draw the guest's cursor in: not while the Mac's pointer wears it over the window (ADR-0226).
+    public var drawsCursor = true
     public private(set) var presented = 0
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "gpu")
@@ -96,7 +100,8 @@ public final class ScanoutPresenter: NSObject {
             return
         }
         let held = HeldDrawable(drawable: drawable, event: event, listener: listener)
-        source.present(into: drawable.texture, signal: event, value: number) { [weak self] drew in
+        source.present(into: drawable.texture, signal: event, value: number, cursor: wanted.cursor) {
+            [weak self] drew in
             guard drew else {
                 Task { @MainActor in self?.pacer.finished(number) }
                 return
@@ -117,7 +122,8 @@ public final class ScanoutPresenter: NSObject {
     private var wanted: PresentPacer.Shown? {
         let size = layer.drawableSize
         guard event != nil, size.width >= 1, size.height >= 1, isVisible() else { return nil }
-        return PresentPacer.Shown(generation: source.generation, width: Int(size.width), height: Int(size.height))
+        return PresentPacer.Shown(
+            generation: source.generation, width: Int(size.width), height: Int(size.height), cursor: drawsCursor)
     }
 
     private func finishedPresent(_ number: UInt64) {

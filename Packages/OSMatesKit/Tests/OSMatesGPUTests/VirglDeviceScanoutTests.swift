@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -152,6 +153,49 @@ import Testing
         _ = changes.taken()
         let past = R.request(R.header(0x0300) + R.words(2, 5, 6, 0, 2, 0, 0, 0))
         #expect(type(device, past, on: .cursor) == 0x1202 && changes.taken().isEmpty)
+    }
+
+    // The renderer reads a new shape once, at its own size and without a cursor, for the Mac's pointer to wear; a
+    // move reads nothing, and a scanout that shows no cursor has no shape (ADR-0226).
+    @Test func eachUpdateReadsItsShapeOnce() {
+        let device = makeDevice()
+        let shapes = Mutex<[(scanout: Int, hot: [Int]?, size: [Int]?)]>([])
+        device.cursorShaped = { scanout, shape in
+            shapes.withLock {
+                $0.append(
+                    (scanout, shape.map { [$0.hotX, $0.hotY] }, shape.map { [$0.pixels.width, $0.pixels.height] }))
+            }
+        }
+        send(device, R.create2D(1, width: 64, height: 32))
+        send(device, R.create2D(2, format: 1, width: 64, height: 64))
+        send(device, Self.setScanout(1, resource: 1, width: 64, height: 32))
+        let reads = renderer.current.reads.count
+        #expect(type(device, R.request(R.header(0x0300) + R.words(1, 5, 6, 0, 2, 3, 4, 0)), on: .cursor) == 0x1100)
+        #expect(type(device, R.request(R.header(0x0301) + R.words(1, 7, 8, 0, 0, 0, 0, 0)), on: .cursor) == 0x1100)
+        let read = renderer.current.reads.dropFirst(reads)
+        #expect(read.count == 1, "a move reads nothing")
+        #expect(read.first?.frame.scanout?.resource == 2 && read.first?.frame.cursor == nil)
+        #expect(read.first.map { [$0.width, $0.height] } == [64, 64])
+        #expect(type(device, R.request(R.header(0x0300) + R.words(1, 0, 0, 0, 0, 0, 0, 0)), on: .cursor) == 0x1100)
+        let taken = shapes.withLock { $0 }
+        #expect(taken.map(\.scanout) == [1, 1])
+        #expect(taken.map(\.hot) == [[3, 4], nil] && taken.first?.size == [64, 64])
+    }
+
+    @Test func aPresentWithoutTheCursorLeavesItOut() throws {
+        let device = makeDevice()
+        send(device, R.create2D(1, width: 64, height: 32))
+        send(device, R.create2D(2, format: 1, width: 64, height: 64))
+        send(device, Self.setScanout(0, resource: 1, width: 64, height: 32))
+        #expect(type(device, R.request(R.header(0x0300) + R.words(0, 5, 6, 0, 2, 3, 4, 0)), on: .cursor) == 0x1100)
+        let metal = try #require(MTLCreateSystemDefaultDevice())
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: 64, height: 32, mipmapped: false)
+        let texture = try #require(metal.makeTexture(descriptor: descriptor))
+        let event = try #require(metal.makeSharedEvent())
+        #expect(device.present(into: texture, signal: event, value: 1, cursor: false))
+        #expect(device.present(into: texture, signal: event, value: 2))
+        #expect(renderer.current.presents.map { $0.frame.cursor?.resource } == [nil, 2])
     }
 
     // A scanout without a monitor is not enabled; the others go side by side, or where the host places them.

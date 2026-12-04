@@ -46,6 +46,20 @@ extension GPURectangle {
     }
 }
 
+// A cursor's shape as the guest set it on a scanout, its pixels premultiplied by their alpha, and its hot spot, in the
+// guest's pixels (ADR-0226).
+public struct GPUCursorShape: Sendable {
+    public var pixels: GPUPixels
+    public var hotX: Int
+    public var hotY: Int
+
+    public init(pixels: GPUPixels, hotX: Int, hotY: Int) {
+        self.pixels = pixels
+        self.hotX = hotX
+        self.hotY = hotY
+    }
+}
+
 // The display as the stream and screenshots read it: B8G8R8A8 rows from the top, of which the alpha byte means nothing.
 public struct GPUPixels: Sendable {
     public var bytes: Data

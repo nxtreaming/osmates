@@ -747,8 +747,9 @@ struct Router: Sendable {
             case .showWindow(let id):
                 try await service.showWindow(of: id)
                 return (.done, nil)
-            case .resizeDisplay(let machine, let width, let height, let scale):
-                let result = try await service.resizeDisplay(of: machine, width: width, height: height, scale: scale)
+            case .resizeDisplay(let machine, let display, let width, let height, let scale):
+                let result = try await service.resizeDisplay(
+                    of: machine, display: display, width: width, height: height, scale: scale)
                 return (.displayResize(result), nil)
             case .guest(let request, let id):
                 return (.guest(try await service.guest(request, in: id)), nil)

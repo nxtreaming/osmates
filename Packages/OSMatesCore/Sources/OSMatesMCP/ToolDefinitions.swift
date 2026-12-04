@@ -442,9 +442,10 @@ extension VirtualMachineToolbox {
                 Changes the size of a machine's display in pixels, and a Windows or Linux machine's scale, 1 for \
                 100% or 2 for 200%. A running Windows machine shows the size within a second at a user's desktop or \
                 its lock screen; at the login screen or a User Account Control prompt it waits for the desktop, and it \
-                draws at a new scale from the next sign-in. A Linux X11 desktop changes its mode and keeps its scale; \
-                Hyprland takes both; a Linux console keeps its own, with bars around it; a macOS machine keeps the \
-                scale its window gave it. A stopped machine starts with the display. The result says whether the \
+                draws at a new scale from the next sign-in. A Linux X11 desktop changes its mode and keeps one scale; \
+                GNOME, Plasma and Hyprland take both, for each display; a Linux console keeps its own, with bars \
+                around it; a macOS machine keeps the scale its window gave it. A stopped machine starts with the new \
+                display 0; one after it takes its window's size again at the next start. The result says whether the \
                 display shows it, or what it waits for. Coordinates are of the new size: take a new screenshot.
                 """,
             inputSchema: object(
@@ -462,6 +463,7 @@ extension VirtualMachineToolbox {
                         Windows 8184; on the OSMates engine at least 480, and for Windows at least 720 times the scale.
                         """, 320...8192),
                     "scale": integer("Windows and Linux: 1 for 100%, 2 for 200%; default the machine's.", 1...2),
+                    "display": display,
                 ], required: ["vm", "width", "height"]),
             annotations: annotations(readOnly: false)),
         MCPTool(

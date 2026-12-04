@@ -445,12 +445,16 @@ hands each engine the renderer through a closure ([ADR-0157](adr/0157-accelerate
 
 ### `OSMatesScanout`
 
-Scanout shows an accelerated GPU's scanout on either engine: `ScanoutPresenter` has the renderer draw into a
-`CAMetalLayer`'s drawable and presents it on a shared event, `ScanoutView` holds that layer at the window's pixels, and
-`ScanoutStream` reads the scanout at a size for streams and captures. It depends on GPU alone, through `ScanoutSource`,
-which `VirglGPU` and its scanouts are. Virtualization's window refreshes its view at the screen's rate; Hypervisor's
-window ticks the presenter from its own paced link and shows the ramfb as an image until the guest's driver takes over
-([ADR-0157](adr/0157-accelerated-linux-graphics.md), [ADR-0189](adr/0189-120-hz-on-the-engine.md)).
+Scanout shows a machine's displays on either engine. `ScanoutPresenter` has an accelerated GPU's renderer draw a
+scanout into a `CAMetalLayer`'s drawable and presents it on a shared event, `ScanoutView` holds that layer at the
+window's pixels, and `ScanoutStream` reads the scanout at a size for streams and captures; it depends on GPU alone,
+through `ScanoutSource`, which `VirglGPU` and its scanouts are. Virtualization's window refreshes its view at the
+screen's rate; Hypervisor's window ticks the presenter from its own paced link and shows the ramfb as an image until the
+guest's driver takes over. `DisplayWindowSource` is a display after the first as its own window shows it, with the hooks
+that make the machine's windows one desktop. `GuestCursorShapes` keeps the guest's cursor shape that every display's
+view puts on the Mac's pointer, and `GuestCursor` says how a view shows it and when the frames draw it in
+([ADR-0157](adr/0157-accelerated-linux-graphics.md), [ADR-0189](adr/0189-120-hz-on-the-engine.md),
+[ADR-0226](adr/0226-displays-extend-one-desktop.md)).
 
 ### `OSMatesVirgl`
 
@@ -467,8 +471,8 @@ libraries only for a machine with 3D acceleration ([ADR-0157](adr/0157-accelerat
 VirglBridge is the C between virglrenderer and Virgl. It opens EGL on ANGLE's Metal back end, with robust access and
 robust resource initialization where ANGLE offers them, so a guest's shaders read nothing past its buffers and its
 textures show nothing the Mac's memory held. It answers virglrenderer's context, fence, log and render-server
-callbacks, draws a scanout and its cursor into a Metal texture for the window, signalled on a shared event, and reads
-it into pixels for streams. It depends only on the `CVirgl` binary target, which supplies virglrenderer and libepoxy,
+callbacks, draws a scanout into a Metal texture for the window, with its cursor unless the Mac's pointer wears it,
+signalled on a shared event, and reads it, and a cursor's shape, into pixels for streams and the pointer. It depends only on the `CVirgl` binary target, which supplies virglrenderer and libepoxy,
 and only Virgl imports it ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
 [ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
 

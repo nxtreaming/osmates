@@ -8,7 +8,8 @@ import os
 
 // Draws only when something new waits, at the screen's rate while the guest draws (ADR-0189), and not at all while
 // nobody sees it (ADR-0048). An accelerated GPU's scanout shows on a Metal layer over the frame, which its presenter
-// draws at the same pace; the ramfb and the 2D GPU's scanout are images (ADR-0157).
+// draws at the same pace; the ramfb and the 2D GPU's scanout are images (ADR-0157). The Mac's pointer wears the guest's
+// cursor over the picture, which then leaves the cursor out (ADR-0226).
 @MainActor
 final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate, HypervisorDisplayView {
     private let display: MachineDisplay
@@ -18,6 +19,14 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     // The tablet's wheel resolution, or with true the mouse's.
     private let wheelResolution: @Sendable (_ ofMouse: Bool) -> USBInput.WheelResolution
     private let guestCursor: @Sendable () -> DisplayPoint?
+    // The guest's cursor shape the machine's displays share, what the view shows of it, and the Mac's cursor made from
+    // it at the view's scale (ADR-0226).
+    private let cursorShapes: GuestCursorShapes?
+    private var cursorWatch: Int?
+    private var shape: GuestCursorShape?
+    private var pointerPlace = PointerPlace.elsewhere
+    private var look = GuestCursor.Look(pointer: .hidden, drawsCursorIn: true)
+    private var madeCursor: (serial: UInt64, pixelsPerPoint: Double, cursor: NSCursor)?
     private let macPointer: MacPointer
     private let dropFiles: FileDropHandler?
     nonisolated private let dragOut: FileDragOut?
@@ -75,17 +84,23 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         case inside, asking, declined, dragging
     }
 
+    // Where the Mac's pointer is, in the active app: over the picture, over the bars beside it, or elsewhere.
+    private enum PointerPlace {
+        case picture, bars, elsewhere
+    }
+
     init(
         display: MachineDisplay, index: Int = 0, input: @escaping @Sendable (WindowInput) -> Void,
         wheelResolution: @escaping @Sendable (_ ofMouse: Bool) -> USBInput.WheelResolution = { _ in .whole },
-        guestCursor: @escaping @Sendable () -> DisplayPoint? = { nil }, macPointer: MacPointer = .system,
-        dropFiles: FileDropHandler? = nil, dragOut: FileDragOut? = nil
+        guestCursor: @escaping @Sendable () -> DisplayPoint? = { nil }, cursorShapes: GuestCursorShapes? = nil,
+        macPointer: MacPointer = .system, dropFiles: FileDropHandler? = nil, dragOut: FileDragOut? = nil
     ) {
         self.display = display
         self.index = index
         self.input = input
         self.wheelResolution = wheelResolution
         self.guestCursor = guestCursor
+        self.cursorShapes = cursorShapes
         self.macPointer = macPointer
         self.dropFiles = dropFiles
         self.dragOut = dragOut
@@ -96,9 +111,13 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         if dropFiles != nil {
             registerForDraggedTypes([.fileURL])
         }
-        // Moves reach a display window that isn't key, as the guest is one desktop across the machine's windows.
+        // Moves and cursor updates reach a display window that isn't key, as the guest is one desktop across the
+        // machine's windows.
         addTrackingArea(
-            NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect],
+                owner: self))
         if index > 0 {
             display.watchPointerAccess { [weak self] access in
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.follow(access) } }
@@ -109,7 +128,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private func follow(_ access: DisplayPointerAccess) {
         guard access != self.access else { return }
         self.access = access
-        window?.invalidateCursorRects(for: self)
+        followLook()
         hooks.pointerAccessChanged?(access)
     }
 
@@ -138,12 +157,19 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             endPinch()
             _ = holdPointer(false)
             stopWaking()
+            cursorWatch.map { cursorShapes?.stopWatching($0) }
+            cursorWatch = nil
             link?.invalidate()
             link = nil
             schedule.isVisible = false
             pacing.forget()
             apply()
             return
+        }
+        if cursorWatch == nil {
+            cursorWatch = cursorShapes?.watch { [weak self] shape in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.follow(shape) } }
+            }
         }
         let link = displayLink(target: self, selector: #selector(step(_:)))
         link.isPaused = true
@@ -170,6 +196,13 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
                 MainActor.assumeIsolated { self?.endPinch() }
             }
         ]
+        // Another app's pointer is the arrow: the frames draw the guest's cursor in meanwhile.
+        for name in [NSApplication.didResignActiveNotification, NSApplication.didBecomeActiveNotification] {
+            windowObservers.append(
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.followPointerPlace() }
+                })
+        }
         let moves: [(Notification.Name, AnyObject?)] = [
             (NSWindow.didMoveNotification, window), (NSWindow.didResizeNotification, window),
             (NSWindow.didChangeScreenNotification, window), (NSWindow.didChangeBackingPropertiesNotification, window),
@@ -230,6 +263,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     private func followVisibility() {
+        followPointerPlace()
         schedule.isVisible = window?.occlusionState.contains(.visible) == true
         if schedule.isVisible {
             refresh()
@@ -275,7 +309,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private func show(_ frame: FrameID) {
         #if DEBUG
             let started = ContinuousClock.now
-            let image = display.image(of: frame)
+            let image = display.image(of: frame, cursor: look.drawsCursorIn || isCompanion)
             let made = ContinuousClock.now
             var keying: Duration?
             if cut == .keyed, let image {
@@ -293,7 +327,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
                     image: image, shownAt: .now + target, imageTime: started.duration(to: made),
                     keyingTime: keying, isVisible: window?.occlusionState.contains(.visible) == true))
         #else
-            layer?.contents = display.image()
+            layer?.contents = display.image(cursor: look.drawsCursorIn)
             shownFrame = frame
         #endif
     }
@@ -328,6 +362,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         }
         scanout?.view.removeFromSuperview()
         let view = ScanoutView(source: source, refreshesItself: false)
+        view.presenter.drawsCursor = look.drawsCursorIn
         addSubview(view)
         scanout = (view, ObjectIdentifier(source))
         placeScanout()
@@ -388,7 +423,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             applyCut()
         #endif
         placeScanout()
-        window?.invalidateCursorRects(for: self)
+        followPointerPlace()
         recentrePointer()
     }
 
@@ -396,7 +431,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         super.setFrameSize(newSize)
         placeScanout()
         wakeScanout()
-        window?.invalidateCursorRects(for: self)
+        followPointerPlace()
         recentrePointer()
     }
 
@@ -441,7 +476,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             layer.contentsRect =
                 mapping?.contentsRect(width: size.width, height: size.height)
                 ?? CGRect(x: 0, y: 0, width: 1, height: 1)
-            window?.invalidateCursorRects(for: self)
+            followPointerPlace()
         }
 
         func companion(_ cut: DisplayCut) -> any DisplayCompanionView {
@@ -481,15 +516,98 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     var showsMacPointer = false {
         didSet {
             guard showsMacPointer != oldValue else { return }
-            window?.invalidateCursorRects(for: self)
+            followLook()
         }
     }
 
-    // The Mac's pointer hides over the frame, where the guest draws its own, unless an agent drives the guest's or the
-    // guest takes no pointer through this display yet.
-    override func resetCursorRects() {
-        guard let frame = mapping?.frame(in: bounds) else { return }
-        addCursorRect(frame, cursor: showsMacPointer || !takesPointer ? .arrow : Self.hidden)
+    // MARK: - The guest's cursor on the Mac's pointer (ADR-0226)
+
+    private func follow(_ shape: GuestCursorShape?) {
+        guard shape != self.shape else { return }
+        self.shape = shape
+        followPointerPlace()
+    }
+
+    // Where the Mac's pointer is from an event's location, or else from the screens: a window AppKit moved to
+    // another Space or covered sends no exit.
+    private func followPointerPlace(at location: NSPoint? = nil) {
+        let place = pointerPlace(at: location)
+        let moved = place != pointerPlace
+        pointerPlace = place
+        followLook(settingCursor: moved || location == nil)
+    }
+
+    private func pointerPlace(at location: NSPoint?) -> PointerPlace {
+        guard NSApp.isActive, let window, window.isVisible, window.occlusionState.contains(.visible) else {
+            return .elsewhere
+        }
+        let point: NSPoint
+        if let location {
+            point = location
+        } else {
+            let screen = NSEvent.mouseLocation
+            guard NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == window.windowNumber else {
+                return .elsewhere
+            }
+            point = convert(window.convertPoint(fromScreen: screen), from: nil)
+        }
+        guard visibleRect.contains(point) else { return .elsewhere }
+        return mapping?.frame(in: bounds)?.contains(point) == true ? .picture : .bars
+    }
+
+    private func followLook(settingCursor: Bool = false) {
+        let look = GuestCursor.look(
+            shape: shape, takesPointer: takesPointer, agentDrives: showsMacPointer, holdsPointer: holdsPointer,
+            pointerInside: pointerPlace == .picture)
+        let changed = look != self.look
+        let redraws = look.drawsCursorIn != self.look.drawsCursorIn
+        self.look = look
+        if settingCursor || changed {
+            setCursor()
+        }
+        guard redraws else { return }
+        scanout?.view.presenter.drawsCursor = look.drawsCursorIn
+        wakeScanout()
+        if scanout.map({ $0.view.isHidden }) ?? true, layer?.contents != nil {
+            show(display.frame)
+        }
+    }
+
+    // The Mac's cursor over the picture, and the arrow over the bars beside it; elsewhere another view's.
+    private func setCursor() {
+        switch (pointerPlace, look.pointer) {
+        case (.elsewhere, _):
+            return
+        case (.bars, _), (.picture, .arrow):
+            NSCursor.arrow.set()
+        case (.picture, .hidden):
+            Self.hidden.set()
+        case (.picture, .guest(let shape)):
+            let ratio = pixelsPerPoint
+            let cursor: NSCursor
+            if let made = madeCursor, made.serial == shape.serial, made.pixelsPerPoint == ratio {
+                cursor = made.cursor
+            } else {
+                cursor = GuestCursor.cursor(of: shape, pixelsPerPoint: ratio)
+                madeCursor = (shape.serial, ratio, cursor)
+            }
+            cursor.set()
+            hooks.cursorSet?(cursor, shape)
+        }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        pointerPlace = pointerPlace(at: convert(event.locationInWindow, from: nil))
+        followLook(settingCursor: true)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        followPointerPlace(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        pointerPlace = .elsewhere
+        followLook()
     }
 
     private static let hidden = NSCursor(
@@ -497,6 +615,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
     override func mouseMoved(with event: NSEvent) {
         guard !holdsPointer else { return heldMove(event) }
+        followPointerPlace(at: convert(event.locationInWindow, from: nil))
         guard let point = pixel(of: event) else { return }
         guard takesPointer else { return refused() }
         input(.action(.move(to: point)))
@@ -690,6 +809,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         heldMotion = (0, 0)
         (warpedTo, warpedBy) = (heldFrom, (0, 0))
         holdsPointer = true
+        followLook()
         warp(to: centre)
         macPointer.associate(false)
         macPointer.hide()
@@ -710,6 +830,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         macPointer.associate(true)
         macPointer.unhide()
         (heldFrom, warpedTo, warpedBy) = (nil, nil, (0, 0))
+        followPointerPlace()
     }
 
     func recentrePointer() {

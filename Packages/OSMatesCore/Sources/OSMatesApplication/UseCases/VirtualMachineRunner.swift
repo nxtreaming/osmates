@@ -347,6 +347,9 @@ public actor VirtualMachineRunner {
     var isSnapshotShown = false
     private(set) var machine: (any RunningMachine)?
     var resizing: DisplayResizing?
+    // The displays after the first of a machine with ports, each from its window's or a caller's first request
+    // (ADR-0226).
+    var furtherResizing: [Int: DisplayResizing] = [:]
     var displayLayout = RunnerDisplayLayout()
     // The display the machine last took as shown, from the one it starts with.
     private var recordedDisplay: DisplaySpec?
@@ -389,8 +392,8 @@ public actor VirtualMachineRunner {
     private var elementBoxes: (width: Int, height: Int, epoch: DisplayEpoch?, boxes: [String: ElementBox])?
     // The machine's last element reads, for reads of what changed since one (ADR-0142).
     private var elementReads = AccessibilityReads()
-    // The window's last request for a display, and the last display shown, while paused: both wait for the guest.
-    private var heldWindowRequest: DisplaySpec?
+    // Each window's last request for its display, and the last display shown, while paused: both wait for the guest.
+    private var heldWindowRequests: [Int: DisplaySpec] = [:]
     private var heldShownDisplay: DisplaySpec?
     // A restore's first display is the saved state's, until the agent answers (ADR-0064).
     private var takesRestoredDisplay = false
@@ -659,6 +662,7 @@ public actor VirtualMachineRunner {
             defer { windowInputReader.cancel() }
             await startShares(assignment.spec.shares ?? [], outside: assignment.protectedFolders, on: machine)
             // Windows' basic display keeps the firmware's size (ADR-0114).
+            furtherResizing = [:]
             if let display = assignment.spec.display, assignment.spec.basicDisplay != true {
                 recordedDisplay = display
                 resizing = DisplayResizing(
@@ -875,6 +879,7 @@ public actor VirtualMachineRunner {
     public func releaseMachine() async {
         guard let machine, await !machine.isRunning else { return }
         resizing = nil
+        furtherResizing = [:]
         self.machine = nil
     }
 
@@ -899,7 +904,7 @@ public actor VirtualMachineRunner {
         await clipboard.sync?.observePause(reason.description)
         if wasRunning {
             letGoOfCallersInputAfterTheTurn()
-            await resizing?.guestPaused()
+            await forEachResizing { await $0.guestPaused() }
         }
         await report(.paused, detail: reason.description)
         pauseAnswered(change)
@@ -911,7 +916,7 @@ public actor VirtualMachineRunner {
         quiet.hold(isTakingSnapshot ? Self.takingSnapshot : nil, at: guestNow)
         await clipboard.sync?.observePause(nil)
         guard !isShuttingDown else { return }
-        await resizing?.guestResumed()
+        await forEachResizing { await $0.guestResumed() }
         clockFellBehind()
         await report(.running, detail: shutDownRequest == nil ? nil : Self.shutDownRequested)
         startClockStep()
@@ -1601,15 +1606,53 @@ public actor VirtualMachineRunner {
         }
     }
 
-    // A size the window asks for: nil when a later request replaced it or nothing changes. While the guest is held it
-    // waits for the guest.
-    public func windowAsksForDisplay(_ request: DisplaySpec) async -> DisplayResizeResult? {
-        guard let resizing else { return nil }
+    // A size a display's window asks for: nil when a later request replaced it or nothing changes. While the guest is
+    // held it waits for the guest.
+    public func windowAsksForDisplay(_ request: DisplaySpec, display index: Int = 0) async -> DisplayResizeResult? {
+        guard let resizing = try? await resizing(of: index) else { return nil }
         guard !isGuestHeld else {
-            heldWindowRequest = request
+            heldWindowRequests[index] = request
             return nil
         }
         return await resizing.windowAsks(request)
+    }
+
+    func forEachResizing(_ body: (DisplayResizing) async -> Void) async {
+        for resizing in [resizing].compactMap(\.self)
+            + furtherResizing.keys.sorted().compactMap({ furtherResizing[$0] })
+        {
+            await body(resizing)
+        }
+    }
+
+    // Display 0's, or that of a display after the first that has a monitor, made at its first request from what it
+    // shows at the machine's scale. Throws for a display the machine has no monitor on.
+    func resizing(of index: Int) async throws -> DisplayResizing {
+        guard index != 0 else {
+            guard let resizing else { throw ServiceError.displayUnavailable(id) }
+            return resizing
+        }
+        if let further = furtherResizing[index] { return further }
+        guard let resizing, let machine, let spec = assignment?.spec, spec.hasDisplayPorts,
+            let displays = await machine.machineDisplays(), displays.connected.contains(index)
+        else {
+            let count = (try? await machineDisplays())?.connected.count ?? 1
+            throw ServiceError.invalidInput(String(describing: DisplayError.noSuchDisplay(index: index, count: count)))
+        }
+        let base = await resizing.target
+        let entry = displays.displays.first { $0.display == index }
+        let shown = DisplaySpec(
+            width: entry?.width ?? base.width, height: entry?.height ?? base.height,
+            scale: entry?.scale ?? base.scale)
+        let further = DisplayResizing(
+            machine: machine, index: index, display: shown, engine: spec.boot.engine, system: spec.guestSystem,
+            timing: DisplayResizing.Timing(guestStep: timing.displayGuestStep, shownWithin: timing.displayShownWithin),
+            agent: { [weak self] in await self?.readyAgent() }, placePointer: { _ in }, log: log)
+        if readyAgent() != nil {
+            await further.agentConnected()
+        }
+        furtherResizing[index] = further
+        return further
     }
 
     // The detail is OSMates' words: the kernel's are the guest's, which the event and the console log keep (ADR-0102).
@@ -1738,9 +1781,10 @@ public actor VirtualMachineRunner {
             heldShownDisplay = nil
             await displayShows(shown)
         }
-        if let asked = heldWindowRequest {
-            heldWindowRequest = nil
-            _ = await resizing?.windowAsks(asked)
+        let asked = heldWindowRequests
+        heldWindowRequests = [:]
+        for (index, request) in asked.sorted(by: { $0.key < $1.key }) {
+            _ = await (try? resizing(of: index))?.windowAsks(request)
         }
     }
 
@@ -1812,7 +1856,7 @@ public actor VirtualMachineRunner {
 
     private func follow(_ event: VirtualMachineEvent.Kind) async {
         if case .signedIn = event {
-            await resizing?.userSignedIn()
+            await forEachResizing { await $0.userSignedIn() }
             startPartitionGrowth()
         }
         switch event {
@@ -2100,7 +2144,7 @@ public actor VirtualMachineRunner {
         startShareMount()
         startPartitionGrowth()
         startUSBControllersCheck()
-        await resizing?.agentConnected()
+        await forEachResizing { await $0.agentConnected() }
         await followDisplayLayout(with: agent)
         await keepClock(with: agent, timeout: timing.heartbeatTimeout)
         return true
@@ -2369,7 +2413,7 @@ public actor VirtualMachineRunner {
             await follow(event)
         }
         if session.user != nil, !session.showsLoginScreen, session.dialogs.isEmpty {
-            await resizing?.desktopReturned()
+            await forEachResizing { await $0.desktopReturned() }
         }
         await noteGuestMemory(session, connection: connections)
         await noteClipboard(session)
@@ -2582,7 +2626,8 @@ extension VirtualMachineRunner: MachineControl {
         assignment?.spec.discDrives?[index].disc = disc
     }
 
-    public func resizeDisplay(_ requested: DisplaySpec) async throws -> DisplayResizeResult {
+    // Only display 0's size is the machine's (ADR-0226).
+    public func resizeDisplay(_ requested: DisplaySpec, on index: Int) async throws -> DisplayResizeResult {
         guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
         try refuseWhilePaused()
         if assignment?.spec.basicDisplay == true {
@@ -2590,7 +2635,7 @@ extension VirtualMachineRunner: MachineControl {
                 "\(machineName) runs on its basic display, which keeps the firmware's size; start it again without the "
                     + "basic display to change the size.")
         }
-        guard let resizing else { throw ServiceError.displayUnavailable(id) }
+        let resizing = try await resizing(of: index)
         do {
             try await resizing.validate(requested)
         } catch {
@@ -2601,7 +2646,9 @@ extension VirtualMachineRunner: MachineControl {
         if case .failed = result.outcome {
             return result
         }
-        assignment?.spec.display = requested
+        if index == 0 {
+            assignment?.spec.display = requested
+        }
         return result
     }
 

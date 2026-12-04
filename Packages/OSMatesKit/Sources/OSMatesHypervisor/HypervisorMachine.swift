@@ -62,6 +62,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     let ramfb: Ramfb?
     let displays: [MachineDisplay]
     var display: MachineDisplay? { displays.first }
+    // The guest's cursor shape, which every display's view puts on the Mac's pointer (ADR-0226).
+    let cursorShapes = GuestCursorShapes()
     // Which ports have a monitor, and the desktop's layout the pointer maps by (ADR-0226).
     private let desktop: Mutex<DesktopState>
     private var gpu: (any MachineGPU)?
@@ -410,6 +412,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 displays: displays, sources: gpu.scanouts,
                 sizeChanged: { [weak self] width, height in self?.displayShows(width: width, height: height) })
             graphics.gpu.onDisplayChange { scanout, change in shown.take(change, on: scanout) }
+            graphics.gpu.onCursorShape { [cursorShapes] scanout, shape in
+                guard let shape, let image = GuestCursorShape.image(of: shape.pixels) else {
+                    return cursorShapes.hide(on: scanout)
+                }
+                cursorShapes.set(image, hotX: shape.hotX, hotY: shape.hotY, on: scanout)
+            }
             self.gpu = gpu
             hostVisible = gpu.hostVisible
             functions[slot] = gpu
@@ -421,8 +429,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 presented: { [weak self] scanout, width, height, isDrawn in
                     self?.displays[scanout].gpuPresented(width: width, height: height, isDrawn: isDrawn)
                 },
-                changed: { [weak self] scanout in self?.displays[scanout].changed() }, powerManaged: virtioPowerManaged,
-                interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
+                changed: { [weak self] scanout in self?.displays[scanout].changed() },
+                cursorChanged: { [cursorShapes] scanout, shape in
+                    guard let shape else { return cursorShapes.hide(on: scanout) }
+                    cursorShapes.set(shape.image, hotX: shape.hotX, hotY: shape.hotY, on: scanout)
+                }, powerManaged: virtioPowerManaged, interruptLine: interruptLine(forSlot: slot),
+                sendMessage: sendMessage)
             // Only the first display's size is the machine's (ADR-0044, ADR-0188).
             display.attach(gpu) { [weak self] width, height in self?.displayShows(width: width, height: height) }
             for (index, other) in displays.enumerated().dropFirst() {
@@ -1267,19 +1279,22 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // How long the GPU's driver gets to read a new size: viogpudo asks for it on its configuration interrupt.
     static let acknowledgementTimeout = Duration.seconds(1)
 
-    public func resizeDisplay(to requested: DisplaySpec) async throws -> DisplayDeviceResult {
-        guard let gpu, let display else {
+    // Each display is a scanout of the GPU, whose window asks for its own size; only display 0's is the machine's
+    // (ADR-0226).
+    public func resizeDisplay(_ index: Int, to requested: DisplaySpec) async throws -> DisplayDeviceResult {
+        guard let gpu, display != nil else {
             throw HypervisorError.unsupported(
                 spec.basicDisplay == true
                     ? "resizing the basic display, which keeps the firmware's size"
                     : "resizing a machine without a display")
         }
+        try spec.checkDisplay(index)
         do {
             try requested.validate(engine: .hypervisor, system: spec.guestSystem)
         } catch {
             return .failed(String(describing: error))
         }
-        let change = gpu.setPreferredSize(requested, scanout: 0)
+        let change = gpu.setPreferredSize(requested, scanout: index)
         var state = change.state
         let deadline = ContinuousClock.now + Self.acknowledgementTimeout
         while state == .announced, ContinuousClock.now < deadline {
@@ -1299,7 +1314,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         if case .failed = result {
             return result
         }
-        display.scale = requested.scale
+        displays[index].scale = requested.scale
         return result
     }
 

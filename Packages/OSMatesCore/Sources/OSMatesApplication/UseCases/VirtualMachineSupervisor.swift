@@ -2194,7 +2194,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // MARK: - Display (ADR-0044)
 
-    public func resizeDisplay(of name: String, width: Int, height: Int, scale: Int?) async throws
+    // A display after the first takes a size while the machine runs, and the machine keeps none of it: its window asks
+    // for its own at the next start (ADR-0226).
+    public func resizeDisplay(of name: String, display index: Int, width: Int, height: Int, scale: Int?) async throws
         -> DisplayResizeResult
     {
         reapExitedWorkers()
@@ -2209,6 +2211,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.noSuchMachine(name)
         }
         guard let current = spec.display else { throw ServiceError.displayUnavailable(spec.id) }
+        do {
+            try spec.checkDisplay(index)
+        } catch {
+            throw ServiceError.invalidInput(String(describing: error))
+        }
         // A Mac display keeps the scale and density its window gave it (ADR-0048).
         if spec.system == .macOS, let scale, scale != current.scale {
             throw ServiceError.invalidInput(
@@ -2224,6 +2231,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         guard let active else {
             guard let configuration else { throw ServiceError.noSuchMachine(name) }
+            guard index == 0 else {
+                throw ServiceError.invalidInput(
+                    "\(configuration.name) is stopped. Display \(index) takes the size of its window when the machine "
+                        + "runs; only display 0's size is kept.")
+            }
             if let job = growing[configuration.id] {
                 throw ServiceError.diskBeingGrown(configuration.name, job: job)
             }
@@ -2240,7 +2252,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         let id = active.spec.id
         let control = try await startedMachine(id)
-        let result = try await control.resizeDisplay(display)
+        let result = try await control.resizeDisplay(display, on: index)
+        guard index == 0 else { return result }
         // The machine keeps a display it shows or waits to show; its status keeps the size shown until the guest shows
         // another.
         switch result.outcome {

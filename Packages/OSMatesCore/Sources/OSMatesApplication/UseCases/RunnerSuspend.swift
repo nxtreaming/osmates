@@ -165,7 +165,7 @@ extension VirtualMachineRunner {
             let heldCheck = holdReadinessCheck()
             let wasPaused = pauseReason
             await report(.stopping, detail: Self.savingToSuspend)
-            await resizing?.guestPaused()
+            await forEachResizing { await $0.guestPaused() }
             do {
                 try suspensions.stage(place)
                 let hostBuild = hostBuild
@@ -194,7 +194,7 @@ extension VirtualMachineRunner {
                     log("The machine was turned off during its suspend: \(error)")
                 } else if wasPaused == nil {
                     log("The machine runs on: its suspend failed: \(error)")
-                    await resizing?.guestResumed()
+                    await forEachResizing { await $0.guestResumed() }
                     clockFellBehind()
                     startClockStep()
                     if heldCheck {

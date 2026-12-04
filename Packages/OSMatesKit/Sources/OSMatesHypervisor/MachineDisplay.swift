@@ -11,6 +11,9 @@ import os
 protocol PresentedDisplay: AnyObject, Sendable {
     // Nil while nothing is set up to be shown.
     func image() -> CGImage?
+    // The same, without the guest's cursor unless `cursor`, for the window while the Mac's pointer wears it
+    // (ADR-0226).
+    func image(cursor: Bool) -> CGImage?
     var size: (width: Int, height: Int)? { get }
     // Whether the guest drew on the scanout since its driver set it up.
     var isDrawn: Bool { get }
@@ -25,6 +28,7 @@ protocol PresentedDisplay: AnyObject, Sendable {
 }
 
 extension PresentedDisplay {
+    func image(cursor: Bool) -> CGImage? { image() }
     func read() async -> CGImage? { image() }
     var scanoutSource: (any ScanoutSource)? { nil }
 }
@@ -359,9 +363,10 @@ final class MachineDisplay: Sendable {
             }
         }
 
-        // The image of `frame`, made once for the window's view and its companions while there are any.
-        func image(of frame: FrameID) -> CGImage? {
-            guard companionCount.load(ordering: .acquiring) > 0 else { return image() }
+        // The image of `frame`, made once for the window's view and its companions while there are any, which keep
+        // the guest's cursor drawn in.
+        func image(of frame: FrameID, cursor: Bool = true) -> CGImage? {
+            guard companionCount.load(ordering: .acquiring) > 0 else { return image(cursor: cursor) }
             if let shared = sharedImage.withLock({ $0 }), shared.frame == frame {
                 return shared.image
             }
@@ -516,20 +521,20 @@ final class MachineDisplay: Sendable {
         return time - since < Self.quietInterval
     }
 
-    private func image(of source: Source) -> CGImage? {
+    private func image(of source: Source, cursor: Bool = true) -> CGImage? {
         switch source {
         case .ramfb:
             return ramfb?.image()
         case .drawnScanout:
             let gpu = state.withLock { $0.gpu }
-            guard let image = gpu?.image() else { return nil }
+            guard let image = gpu?.image(cursor: cursor) else { return nil }
             state.withLock { state in
                 state.lastImage = image
                 state.lostScanout = nil
             }
             return image
         case .scanout:
-            return state.withLock { $0.gpu }?.image()
+            return state.withLock { $0.gpu }?.image(cursor: cursor)
         case .lastFrame:
             return state.withLock { $0.lastImage }
         case .nothing:
@@ -556,12 +561,13 @@ final class MachineDisplay: Sendable {
         }
     }
 
-    // What the window draws: the decided source's image, or else, for drawing only, the GPU's or the ramfb's.
-    func image() -> CGImage? {
-        if let decision = decide(), let image = image(of: decision.source) {
+    // What the window draws: the decided source's image, or else, for drawing only, the GPU's or the ramfb's; with
+    // the guest's cursor unless the Mac's pointer wears it (ADR-0226).
+    func image(cursor: Bool = true) -> CGImage? {
+        if let decision = decide(), let image = image(of: decision.source, cursor: cursor) {
             return image
         }
-        return state.withLock { $0.gpu }?.image() ?? ramfb?.image()
+        return state.withLock { $0.gpu }?.image(cursor: cursor) ?? ramfb?.image()
     }
 
     // The same, with an accelerated GPU's scanout read from its renderer: for thumbnails, videos and views.

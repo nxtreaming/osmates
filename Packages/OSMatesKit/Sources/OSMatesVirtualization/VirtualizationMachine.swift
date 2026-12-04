@@ -1048,8 +1048,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
-    // A Mac display without a density is made for its window's screen, so that macOS can draw it sharp (ADR-0048).
-    func resizeDisplay(to requested: DisplaySpec) async throws -> DisplayDeviceResult {
+    // A Mac display without a density is made for its window's screen, so that macOS can draw it sharp (ADR-0048). The
+    // machine has display 0 alone (ADR-0226).
+    func resizeDisplay(_ index: Int, to requested: DisplaySpec) async throws -> DisplayDeviceResult {
+        guard index == 0 else { throw DisplayError.noSuchDisplay(index: index, count: 1) }
         if let accelerated {
             return await resizeAccelerated(accelerated, to: requested)
         }

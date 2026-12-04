@@ -41,7 +41,7 @@ import Testing
         #expect(await basic.memorySaving == .unsupported("it runs on its basic display, without its virtio GPU"))
         #expect(try await machine().memorySaving == .supported)
         do {
-            _ = try await basic.resizeDisplay(to: DisplaySpec(width: 1024, height: 768))
+            _ = try await basic.resizeDisplay(0, to: DisplaySpec(width: 1024, height: 768))
             Issue.record("resized")
         } catch {
             #expect(String(describing: error).contains("the basic display, which keeps the firmware's size"))

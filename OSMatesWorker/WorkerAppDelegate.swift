@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import OSMatesAccessories
 import OSMatesApplication
 import OSMatesContracts
@@ -589,9 +590,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         ? displayWindows.displayConnected(display.index)
                         : displayWindows.displayDisconnected(display.index))
             }
-            display.follow { [weak self, weak controller] width, height in
+            display.follow { [weak self, weak controller] shown in
                 guard let self, let controller else { return }
-                controller.shows(width: width, height: height)
+                controller.shows(shown)
                 apply(displayWindows.displayShown(controller.index))
             }
         }
@@ -610,6 +611,12 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hooks.takesFirstClick = { [weak self] in
             self?.windowController?.anotherWindowIsKey(than: window()) ?? false
         }
+        #if DEBUG
+            if let machine = model?.spec.id {
+                let log = TestCursorLog(machine: machine)
+                hooks.cursorSet = { cursor, shape in log.note(cursor, shape: shape, display: display) }
+            }
+        #endif
     }
 
     private func apply(_ changes: [DisplayWindowSet.Change]) {
@@ -976,6 +983,49 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     reader.cancel()
                 }
             }
+        }
+    }
+
+    // Each guest cursor shape a display's view puts on the Mac's pointer, which a suite asks for with `defaults write
+    // com.osmates.OSMates.Worker TestCursorLog -dict-add <machine id> <file>`: a line each with the display, the
+    // cursor's size and hot spot in points, the SHA-256 of the shape's pixels, and 100 ms later the size and hot spot of
+    // the app's current cursor (ADR-0226).
+    @MainActor
+    private struct TestCursorLog {
+        let machine: VirtualMachineID
+
+        func note(_ cursor: NSCursor, shape: GuestCursorShape, display: Int) {
+            guard let path = UserDefaults.standard.dictionary(forKey: "TestCursorLog")?[machine.description] as? String
+            else { return }
+            let pixels = (shape.image.dataProvider?.data as Data?) ?? Data()
+            let digest = SHA256.hash(data: pixels).map { String(format: "%02x", $0) }.joined()
+            let set =
+                "display=\(display) size=\(Self.size(cursor.image.size)) hot=\(Self.point(cursor.hotSpot)) "
+                + "pixels=\(shape.image.width)x\(shape.image.height) sha256=\(digest)"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                let current = NSCursor.current
+                let line = set + " current=\(Self.size(current.image.size)) currentHot=\(Self.point(current.hotSpot))\n"
+                guard let data = line.data(using: .utf8) else { return }
+                if let file = FileHandle(forWritingAtPath: path) {
+                    file.seekToEndOfFile()
+                    file.write(data)
+                    try? file.close()
+                } else {
+                    FileManager.default.createFile(atPath: path, contents: data)
+                }
+            }
+        }
+
+        private static func size(_ size: NSSize) -> String {
+            "\(Self.number(size.width))x\(Self.number(size.height))"
+        }
+
+        private static func point(_ point: NSPoint) -> String {
+            "\(Self.number(point.x)),\(Self.number(point.y))"
+        }
+
+        private static func number(_ value: CGFloat) -> String {
+            String(format: "%g", Double(value))
         }
     }
 

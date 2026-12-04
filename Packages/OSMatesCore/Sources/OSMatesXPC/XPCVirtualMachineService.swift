@@ -129,10 +129,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         try await perform(.showWindow(machine: id), "showWindow")
     }
 
-    public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+    public func resizeDisplay(of machine: String, display: Int, width: Int, height: Int, scale: Int?) async throws
         -> DisplayResizeResult
     {
-        try await send(.resizeDisplay(machine: machine, width: width, height: height, scale: scale), "resizeDisplay") {
+        let request = DaemonRequest.resizeDisplay(
+            machine: machine, display: display, width: width, height: height, scale: scale)
+        return try await send(request, "resizeDisplay") {
             if case .displayResize(let result) = $0 { result } else { nil }
         }
     }

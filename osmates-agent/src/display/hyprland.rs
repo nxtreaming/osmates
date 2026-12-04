@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use serde::Deserialize;
 
-use super::{LINUX_SCALES, LINUX_SIDES, POLL, Params, Shown, WAYLAND};
+use super::{LINUX_SCALES, LINUX_SIDES, POLL, Params, SETS, Shown};
 use crate::desktop::{Screen, command, is_hyprland, require_wayland};
 use crate::protocol::RpcError;
 use crate::users::Account;
@@ -54,6 +54,8 @@ fn shown(monitor: &Monitor) -> Result<Shown, RpcError> {
     })
 }
 
+// The focused monitor, or the first, where the host names no output.
+#[cfg(test)]
 pub(super) fn set(
     screen: &Screen,
     account: &Account,
@@ -61,17 +63,34 @@ pub(super) fn set(
     params: Params,
     deadline: Instant,
 ) -> Result<Shown, RpcError> {
+    set_on(screen, account, environment, params, None, None, deadline)
+}
+
+// The monitor named `target` takes the mode and the scale, at `place` in the layout's logical pixels or else where
+// Hyprland puts it.
+pub(super) fn set_on(
+    screen: &Screen,
+    account: &Account,
+    environment: &BTreeMap<String, String>,
+    params: Params,
+    target: Option<&str>,
+    place: Option<(i64, i64)>,
+    deadline: Instant,
+) -> Result<Shown, RpcError> {
     if !is_hyprland(screen, environment) {
-        return Err(RpcError::unavailable(WAYLAND));
+        return Err(RpcError::unavailable(SETS));
     }
     require_wayland(environment)?;
     let run = |args: &[&str]| command::text(account, environment, args, deadline);
     let initial = monitors(&run(&["hyprctl", "-j", "monitors"])?)?;
-    let monitor = initial
-        .iter()
-        .find(|monitor| monitor.focused)
-        .or(initial.first())
-        .ok_or_else(|| RpcError::failed("hyprctl shows no active monitor"))?;
+    let monitor = match target {
+        Some(target) => initial.iter().find(|monitor| monitor.name == target),
+        None => initial
+            .iter()
+            .find(|monitor| monitor.focused)
+            .or(initial.first()),
+    }
+    .ok_or_else(|| RpcError::failed("hyprctl shows no active monitor for the display"))?;
     if monitor.name.is_empty()
         || monitor.name.chars().any(|c| c == ',' || c.is_control())
         || !monitor.refresh_rate.is_finite()
@@ -83,8 +102,9 @@ pub(super) fn set(
     }
     // JSON string quoting is also valid Lua here because control characters were rejected above.
     let output = serde_json::to_string(&monitor.name)?;
+    let position = place.map_or("auto".to_string(), |(x, y)| format!("{x}x{y}"));
     let rule = format!(
-        "hl.monitor({{output={output},mode=\"{}x{}@{}\",position=\"auto\",scale={}}})",
+        "hl.monitor({{output={output},mode=\"{}x{}@{}\",position=\"{position}\",scale={}}})",
         params.width, params.height, monitor.refresh_rate, params.scale
     );
     let answer = run(&["hyprctl", "eval", &rule])?;

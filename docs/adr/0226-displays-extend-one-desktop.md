@@ -80,10 +80,20 @@ date: 2026-12-04
    it (`DisplayHitTest`), or clamps to its own edge. The keyboard follows whichever of the machine's windows is key,
    with one router and one release chord; capture ends when none is. The menu bar and the Dock hide while captured in
    any of them in full screen. The agent's pointer shows over the display the action names.
-9. **Size and scale.** Each display window asks for its own size as the machine window does; its scale is its
-   screen's backing scale with Retina on, 1 with it off, and the machine's on X11, which has one. The agent sets each
-   output's mode, and its scale where the desktop scales per output. Each window remembers its screen by UUID beside
-   its frame. A screen removed in window mode moves windows and asks the guest for nothing.
+9. **Size and scale.** Each display window after the machine's asks for its own size as the machine window does
+   (`DisplayWindowSizing` and `ScreenChangeFollower` through the worker's `DisplayWindowSizer`): at the end of a live
+   resize, and once a zoom, a full-screen change or a move to a screen of another scale settles. Its scale is its
+   screen's backing scale with Retina on and 1 with it off, and the machine's where the agent's layout is in pixels, as
+   X11 has one scale for the desktop. Display 1 keeps the machine's scale, which Machine Settings' Retina sets and the
+   machine records. `RunningMachine.resizeDisplay(_:to:)` reaches the display's scanout, the runner keeps a
+   `DisplayResizing` for each display, and only display 0's size is the machine's. `display/set` takes a `display`, whose
+   output takes the mode: on X11 through `xrandr`, on GNOME through `ApplyMonitorsConfig` with the temporary method,
+   on Plasma through `kscreen-doctor`, on Hyprland through `hyprctl`, with the display's scale but on X11. The outputs
+   at or past its old right or bottom edge move with its new size, so that a row or a column of displays keeps
+   touching. A window with a frame of its own asks for that size once when its display first shows. Each window
+   remembers its screen by UUID (`CGDisplayCreateUUIDFromDisplayID` of `NSScreen.cgDirectDisplayID`) beside its frame,
+   opens there when the screen is there, and goes back to it when the screen returns, unless the person moved it since.
+   A screen removed in window mode moves windows and asks the guest for nothing.
 10. **Full Screen on All Displays.** A View menu command, Enter Full Screen on All Displays, then Exit Full Screen on
     All Displays. It connects one display per screen, up to 4: Display 1 on the menu bar screen, the others left to
     right, then top to bottom. Each window is placed on its screen and calls `toggleFullScreen(_:)`. While on, a
@@ -91,10 +101,17 @@ date: 2026-12-04
     screen leaves alone; the last one out, or the command, ends the mode, and the ports return to the window-mode
     count. Dimmed for a machine of one display or a Mac of one screen; with separate Spaces off, choosing it explains
     and opens Desktop & Dock settings. ⌃⌘F stays per window. The next start opens in windows.
-11. **The cursor.** The Mac pointer wears the guest's cursor: the latest shape set on any port while one shows,
-    hidden while none does. The window leaves the cursor out of the frames it presents while the Mac pointer wears
-    it, and draws it in while Capture Pointer holds the pointer or an agent drives. The accelerated GPU reads a new
-    shape once per `UPDATE_CURSOR`. Screenshots, waits, remote views and videos keep the cursor drawn in.
+11. **The cursor.** The Mac pointer wears the guest's cursor: `GuestCursorShapes` keeps the latest shape set on any
+    port while one shows, and none while none does. The 2D GPU makes the shape's image at `UPDATE_CURSOR`; the
+    accelerated GPU reads the cursor's resource once per `UPDATE_CURSOR` through `GPURenderer.read`, at its size and at
+    most 64 x 64, and moves read nothing. Each display's view sets `NSCursor(image:hotSpot:)` from its
+    `.cursorUpdate` tracking area in the active app, at the shape's pixels over the view's guest pixels a point, so the
+    pointer is the size of the guest's cursor in the picture. The window leaves the cursor out of the frames it
+    presents while the Mac pointer wears it over the picture (`VirtioGPU.image(of:cursor:)`, and the `cursor` flag of
+    `ScanoutSource.present`, which leaves `draw_cursor` out); it draws it in while Capture Pointer holds the pointer,
+    while an agent drives and the arrow shows, where the guest takes no pointer through the display, and while the
+    Mac's pointer is elsewhere. Without a shape, as when the guest draws its own cursor, the Mac's pointer hides over
+    the picture. Screenshots, waits, frame counts, remote views and videos keep the cursor drawn in.
 12. **Apple Virtualization.** The accelerated GPU offers the 4 ports and hot-plugs through its configuration update;
     displays 2 to 4 show in windows of their own; screenshots, waits and resizes take any display. A machine whose run
     has no 3D keeps its count for when it has.
@@ -104,7 +121,7 @@ date: 2026-12-04
     primary and the guest's cursor on it, and the layout's source. Remote views and session videos stay on display 0.
     No command for full screen.
 14. **Tests.** Unit tests through `HostScreens` (`TestScreens` and `TestSeparateSpaces` in a Debug worker), a fake
-    agent and the devices. Guest checks run Xfce, GNOME, Plasma and Hyprland on the engine and two desktops on Apple
+    agent and the devices; a Debug worker's `TestCursorLog` writes each shape a view puts on the Mac's pointer. Guest checks run Xfce, GNOME, Plasma and Hyprland on the engine and two desktops on Apple
     Virtualization at 2 and 4 displays, and full screen on two real screens. Fuzz targets `display-layout` and
     `agent_display_layout`.
 
@@ -114,7 +131,10 @@ date: 2026-12-04
   lands right on an extended desktop.
 - Before the agent, at a greeter the agent can't read, or on another desktop, only display 1 takes the pointer.
 - A layout change made in the guest during full screen on all displays is pushed back once.
-- Xfce keeps one scale, so a display on a screen of another scale shows scaled.
+- Xfce keeps one scale, so a display on a screen of another scale shows scaled. Display 1 keeps the machine's scale on
+  a screen of another, as before this decision.
+- A display window after the first with a frame of its own asks the guest for that size at each start, since the
+  machine keeps no size but display 0's.
 - The guest's cursor moves with the Mac pointer at once; a guest that warps its cursor doesn't move the Mac pointer
   unless Capture Pointer holds it.
 - The GPU's saved state, `DisplayPoint`, `ElementBox` and the agent's display methods change format, which nothing

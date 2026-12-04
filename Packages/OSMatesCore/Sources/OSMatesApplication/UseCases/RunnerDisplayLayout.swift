@@ -30,6 +30,9 @@ extension VirtualMachineRunner {
     private func useDesktopLayout(_ layout: DesktopLayout?, source: DesktopLayoutSource) async {
         displayLayout.source = source
         displayLayout.layout = layout
+        if let units = layout?.units {
+            publish { $0.desktopUnits = units }
+        }
         try? await withRunningMachine { await $0.setDesktopLayout(layout, source: source) }
     }
 

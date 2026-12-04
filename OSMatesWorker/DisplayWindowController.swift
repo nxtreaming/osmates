@@ -1,22 +1,29 @@
 import AppKit
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesInterface
+import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesScanout
 
 // A machine's display after the first, in a window of its own with the machine window's toolbar, whose items and the
-// menus act on the machine through that window's controller (ADR-0188). It shows the display at the guest's size,
-// letterboxed. The guest is one desktop across the machine's windows: the view takes the person's pointer once the
-// guest agent reported the layout, and the keyboard follows the machine's capture (ADR-0226).
+// menus act on the machine through that window's controller (ADR-0188). The guest is one desktop across the machine's
+// windows: the view takes the person's pointer once the guest agent reported the layout, and the keyboard follows the
+// machine's capture. The window asks the guest for its own size, at its screen's scale where the desktop scales each
+// display, and opens on the screen it was last on (ADR-0226).
 final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     let index: Int
     let displayWindow: MachineWindow
     let container: DisplayContainerView
     let source: DisplayWindowSource
     private weak var machine: MachineWindowController?
-    private let scale: Int
-    // A window without a saved frame takes the size the guest first draws at.
-    private var fitsFirstSize = false
+    private let sizer: DisplayWindowSizer
+    private let screenMemory: ScreenMemory
+    // Whether the window had a frame of its own, which asks the guest once for that size when the display first shows.
+    private var hasSavedFrame = false
+    private var hasShown = false
+    // While the Mac's displays change, AppKit's moves are not the person's.
+    private var screensChanging = false
     // The person closed the window.
     var closed: (Int) -> Void = { _ in }
 
@@ -25,8 +32,7 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         self.source = source
         self.machine = machine
         let spec = machine.model.spec
-        scale = spec.display?.scale ?? 1
-        let size = spec.display ?? DisplaySpec(width: 1024, height: 768)
+        let size = machine.model.report.display ?? spec.display ?? DisplaySpec(width: 1024, height: 768)
         let window = MachineWindow(
             contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
             defer: false)
@@ -34,6 +40,17 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         container = DisplayContainerView(
             displaying: source.view, focusing: source.view, width: size.width, height: size.height,
             machineName: spec.name)
+        let frameName = "OSMates machine \(spec.id) display \(source.index)"
+        screenMemory = ScreenMemory(key: "\(frameName) screen")
+        let model = machine.model
+        let index = source.index
+        sizer = DisplayWindowSizer(
+            window: window,
+            sizing: DisplayWindowSizing(
+                display: size, engine: spec.boot.engine, system: spec.guestSystem,
+                screenScale: Int((window.screen ?? NSScreen.main)?.backingScaleFactor ?? 1),
+                scaling: Self.scaling(machine: size.scale, units: model.report.desktopUnits)),
+            screens: ScreenParameterChanges(), ask: { await model.windowAsks(for: $0, on: index) })
         super.init(window: window)
         window.title = MachineWindowWords.displayTitle(machine: spec.name, display: index)
         window.isReleasedWhenClosed = false
@@ -44,14 +61,12 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         window.toolbar = machine.makeToolbar()
         window.contentView = container
         window.initialFirstResponder = source.view
-        window.contentMinSize = NSSize(width: 320, height: 240)
-        let frameName = "OSMates machine \(spec.id) display \(index)"
-        fitsFirstSize = !window.setFrameUsingName(frameName)
-        if fitsFirstSize {
-            fit(width: size.width, height: size.height)
-            window.center()
-        }
+        hasSavedFrame = window.setFrameUsingName(frameName)
+        screenMemory.restore(window)
+        sizer.open(fittingFirst: !hasSavedFrame)
         window.setFrameAutosaveName(frameName)
+        sizer.screensBegan = { [weak self] in self?.screensChanging = true }
+        sizer.screensSettled = { [weak self] in self?.screensSettled() }
     }
 
     @available(*, unavailable)
@@ -59,25 +74,29 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         nil
     }
 
-    // Each size the guest draws the display at; the first sizes a window with no saved frame.
-    func shows(width: Int, height: Int) {
-        container.displaySize = (width, height)
-        if fitsFirstSize {
-            fit(width: width, height: height)
-            window?.center()
-            fitsFirstSize = false
-        }
-        machine?.displayWindowMoved(self)
+    // With Retina, a display draws at its screen's scale where the desktop scales each display, and at the machine's
+    // on X11, which has one scale; without, at 1 (ADR-0226). Before the agent reports, the desktop is taken to scale
+    // each.
+    static func scaling(machine scale: Int, units: DesktopLayout.Units?) -> DisplayWindowSizing.Scaling {
+        units == .pixels ? .fixed(scale) : .screen(limit: scale)
     }
 
-    // The display's points at the machine's scale, fitted into 80% of the screen, as the machine's window opens.
-    private func fit(width: Int, height: Int) {
-        guard let window else { return }
-        let points = NSSize(width: Double(width) / Double(scale), height: Double(height) / Double(scale))
-        let visible = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? points
-        let shrink = min(1, visible.width * 0.8 / points.width, visible.height * 0.8 / points.height)
-        window.setContentSize(
-            NSSize(width: (points.width * shrink).rounded(), height: (points.height * shrink).rounded()))
+    // The machine's report: the desktop's units, which say how the display scales.
+    func machineChanged(_ report: MachineReport, machineScale: Int) {
+        sizer.scalingChanged(to: Self.scaling(machine: machineScale, units: report.desktopUnits))
+    }
+
+    // Each size the guest draws the display at, and its scale. The first asks the guest for the window's own size when
+    // the window has one, and otherwise sizes the window to the display.
+    func shows(_ display: DisplaySpec) {
+        container.displaySize = (display.width, display.height)
+        if hasShown {
+            sizer.shows(display)
+        } else {
+            hasShown = true
+            sizer.takesFirst(display, keepingFrame: hasSavedFrame)
+        }
+        machine?.displayWindowMoved(self)
     }
 
     func show() {
@@ -166,12 +185,33 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         machine?.fullScreenOptions ?? proposedOptions
     }
 
-    func windowDidMove(_ notification: Notification) {
-        machine?.displayWindowMoved(self)
+    // MARK: - Size and screen (ADR-0044, ADR-0170, ADR-0226)
+
+    func windowWillStartLiveResize(_ notification: Notification) {
+        sizer.liveResizeStarted()
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        sizer.liveResizeEnded()
+        rememberScreen()
     }
 
     func windowDidResize(_ notification: Notification) {
+        sizer.contentChanged()
         machine?.displayWindowMoved(self)
+    }
+
+    func windowDidChangeBackingProperties(_ notification: Notification) {
+        sizer.backingChanged()
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        rememberScreen()
+        machine?.displayWindowMoved(self)
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        rememberScreen()
     }
 
     func windowDidMiniaturize(_ notification: Notification) {
@@ -179,6 +219,21 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidDeminiaturize(_ notification: Notification) {
+        machine?.displayWindowMoved(self)
+    }
+
+    // The person's moves only: what AppKit does while the Mac's displays change keeps the screen the window left.
+    private func rememberScreen() {
+        guard !screensChanging, let window, window.isVisible, !window.styleMask.contains(.fullScreen) else { return }
+        screenMemory.save(window)
+    }
+
+    // A screen that came back takes its window back, unless the person moved it since.
+    private func screensSettled() {
+        screensChanging = false
+        if let window, !window.styleMask.contains(.fullScreen) {
+            screenMemory.restore(window)
+        }
         machine?.displayWindowMoved(self)
     }
 }

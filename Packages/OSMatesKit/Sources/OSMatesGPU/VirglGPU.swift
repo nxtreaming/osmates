@@ -33,6 +33,7 @@ public final class VirglGPU: @unchecked Sendable {
     private struct Handlers {
         var displayRead: (@Sendable () -> Void)?
         var displayChange: (@Sendable (_ scanout: Int, GPUDisplayChange) -> Void)?
+        var cursorShape: (@Sendable (_ scanout: Int, GPUCursorShape?) -> Void)?
     }
 
     // The scanout's preferred size, which GET_DISPLAY_INFO tells, and its EDID, if any.
@@ -89,6 +90,9 @@ public final class VirglGPU: @unchecked Sendable {
                 device.frameChanged = { [weak self] in self?.frames.add(1, ordering: .releasing) }
                 device.displayChanged = { [weak self] scanout, change in self?.noteChange(scanout, change) }
                 device.displayRead = { [weak self] in self?.handlers.withLock { $0.displayRead }?() }
+                device.cursorShaped = { [weak self] scanout, shape in
+                    self?.handlers.withLock { $0.cursorShape }?(scanout, shape)
+                }
                 device.schedule = { [thread] job in thread.async(job) }
                 self.device = device
                 metalDevice = renderer.metalDevice
@@ -236,6 +240,12 @@ public final class VirglGPU: @unchecked Sendable {
         handlers.withLock { $0.displayChange = handler }
     }
 
+    // Called on the renderer's thread with each scanout's new cursor shape, read once, and nil once it shows none
+    // (ADR-0226).
+    public func onCursorShape(_ handler: (@Sendable (_ scanout: Int, GPUCursorShape?) -> Void)?) {
+        handlers.withLock { $0.cursorShape = handler }
+    }
+
     // Called on the renderer's thread when the guest's driver read a display that `setDisplay` changed.
     public func onDisplayRead(_ handler: (@Sendable () -> Void)?) {
         handlers.withLock { $0.displayRead = handler }
@@ -256,22 +266,25 @@ public final class VirglGPU: @unchecked Sendable {
     }
 
     // After the requests before; the GPU signals `event` with `value` once it drew, when `done` says it presented.
+    // Without `cursor` the frame leaves the guest's cursor out, as while the Mac's pointer wears it (ADR-0226).
     public func present(
-        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,
+        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64, cursor: Bool = true,
         done: @escaping @Sendable (Bool) -> Void
     ) {
-        present(scanout: 0, into: texture, signal: event, value: value, done: done)
+        present(scanout: 0, into: texture, signal: event, value: value, cursor: cursor, done: done)
     }
 
     public func present(
         scanout index: Int, into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,
-        done: @escaping @Sendable (Bool) -> Void
+        cursor: Bool = true, done: @escaping @Sendable (Bool) -> Void
     ) {
         guard isRunning.withLock({ $0 }) else { return done(false) }
         let target = PresentTarget(texture: texture, event: event)
         thread.async { [self] in
             guard let device else { return done(false) }
-            done(device.present(into: target.texture, signal: target.event, value: value, scanout: index))
+            done(
+                device.present(
+                    into: target.texture, signal: target.event, value: value, scanout: index, cursor: cursor))
         }
     }
 
@@ -324,10 +337,10 @@ public final class VirglScanout: Sendable {
     public var highDynamicRange: Bool { gpu.highDynamicRange }
 
     public func present(
-        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,
+        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64, cursor: Bool = true,
         done: @escaping @Sendable (Bool) -> Void
     ) {
-        gpu.present(scanout: index, into: texture, signal: event, value: value, done: done)
+        gpu.present(scanout: index, into: texture, signal: event, value: value, cursor: cursor, done: done)
     }
 
     public func read(width: Int, height: Int, done: @escaping @Sendable (GPUPixels?) -> Void) {

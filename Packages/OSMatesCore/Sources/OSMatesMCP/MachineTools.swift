@@ -1551,10 +1551,11 @@ extension VirtualMachineToolbox {
         guard let width = arguments["width"]?.intValue, let height = arguments["height"]?.intValue else {
             throw ToolError("vm_resize needs width and height.")
         }
+        let display = try Self.displayIndex(arguments)
         let result = try await service.resizeDisplay(
-            of: name, width: width, height: height, scale: arguments["scale"]?.intValue)
+            of: name, display: display, width: width, height: height, scale: arguments["scale"]?.intValue)
         let verification = result.verification
-        var text = "Display of \(name). \(verification)"
+        var text = "Display \(display == 0 ? "" : "\(display) ")of \(name). \(verification)"
         if case .shown = result.outcome {
             text +=
                 " The guest lays its screen out again for a moment: screen_wait until stable, then take a new "

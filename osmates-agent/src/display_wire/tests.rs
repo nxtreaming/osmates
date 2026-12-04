@@ -455,3 +455,113 @@ fn an_arrangement_keeps_the_others_and_starts_at_the_origin() {
         ]
     );
 }
+
+#[test]
+fn a_resized_display_moves_the_outputs_beside_it() {
+    let row = Read {
+        units: Units::Pixels,
+        outputs: vec![
+            raw("Virtual-1", 0, 0, 1280, 800),
+            raw("Virtual-2", 1280, 0, 1280, 800),
+            raw("Virtual-3", 2560, 0, 1600, 900),
+        ],
+    };
+    assert_eq!(
+        resized(&row, "Virtual-1", 1920, 1080),
+        vec![
+            ("Virtual-2".to_string(), 1920, 0),
+            ("Virtual-3".to_string(), 3200, 0)
+        ],
+        "a row keeps touching"
+    );
+    assert_eq!(
+        resized(&row, "Virtual-2", 1024, 768),
+        vec![("Virtual-3".to_string(), 2304, 0)],
+        "a smaller display draws the ones after it in"
+    );
+    assert!(
+        resized(&row, "Virtual-3", 1920, 1080).is_empty(),
+        "the last of a row moves nothing"
+    );
+    let column = Read {
+        units: Units::Logical,
+        outputs: vec![
+            raw("Virtual-1", 0, 0, 1280, 800),
+            raw("Virtual-2", 0, 800, 1280, 800),
+            raw("Unknown-1", 1280, 0, 800, 600),
+        ],
+    };
+    assert_eq!(
+        resized(&column, "Virtual-1", 1440, 900),
+        vec![
+            ("Virtual-2".to_string(), 0, 900),
+            ("Unknown-1".to_string(), 1440, 0)
+        ],
+        "below moves down, beside moves across, an output on no port too"
+    );
+    assert!(resized(&column, "Virtual-4", 1440, 900).is_empty());
+}
+
+const KSCREEN_MODES: &str = r#"{"outputs":[
+    {"name":"Virtual-1","enabled":true,"connected":true,"pos":{"x":0,"y":0},"size":{"width":1600,"height":900},
+     "scale":1,"rotation":1,"priority":1,"currentModeId":"13","preferredModes":["12"],
+     "modes":[{"id":"12","name":"1600x900@60","refreshRate":59.978,"size":{"width":1600,"height":900}},
+              {"id":"13","name":"1600x900@120","refreshRate":119.986,"size":{"width":1600,"height":900}},
+              {"id":"15","name":"1920x1080@120","refreshRate":119.9,"size":{"width":1920,"height":1080}},
+              {"id":"16","name":"1920x1080@60","refreshRate":60.0,"size":{"width":1920,"height":1080}}]},
+    {"name":"Virtual-2","enabled":false,"connected":true,"modes":[]}]}"#;
+
+#[test]
+fn plasma_sets_a_mode_by_its_id() {
+    assert_eq!(
+        plasma_mode(KSCREEN_MODES, "Virtual-1", 1600, 900).unwrap(),
+        Some("12".to_string()),
+        "the preferred mode of the size"
+    );
+    assert_eq!(
+        plasma_mode(KSCREEN_MODES, "Virtual-1", 1920, 1080).unwrap(),
+        Some("16".to_string()),
+        "else the one nearest 60 Hz"
+    );
+    assert_eq!(
+        plasma_mode(KSCREEN_MODES, "Virtual-1", 2560, 1440).unwrap(),
+        None
+    );
+    assert_eq!(
+        plasma_mode(KSCREEN_MODES, "Virtual-9", 1600, 900).unwrap(),
+        None
+    );
+    assert!(plasma_mode("not json", "Virtual-1", 1600, 900).is_err());
+    assert_eq!(
+        plasma_shown(KSCREEN_MODES, "Virtual-1").unwrap(),
+        Some((1600, 900, 1.0))
+    );
+    assert_eq!(
+        plasma_shown(KSCREEN_MODES, "Virtual-2").unwrap(),
+        None,
+        "an output turned off shows nothing"
+    );
+    assert_eq!(
+        kscreen_set_arguments("Virtual-1", "16", 2, &[("Virtual-2".to_string(), 960, 0)]),
+        [
+            "output.Virtual-1.mode.16",
+            "output.Virtual-1.scale.2",
+            "output.Virtual-2.position.960,0"
+        ]
+    );
+}
+
+#[test]
+fn a_gnome_request_refuses_unknown_fields() {
+    let request = GnomeSet {
+        connector: "Virtual-2".into(),
+        width: 1920,
+        height: 1080,
+        scale: 1,
+    };
+    let text = serde_json::to_string(&request).unwrap();
+    assert_eq!(serde_json::from_str::<GnomeSet>(&text).unwrap(), request);
+    let mut extra: serde_json::Value = serde_json::from_str(&text).unwrap();
+    extra["x"] = 1.into();
+    assert!(serde_json::from_value::<GnomeSet>(extra).is_err());
+}

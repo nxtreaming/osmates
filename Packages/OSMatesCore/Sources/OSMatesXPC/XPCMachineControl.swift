@@ -53,8 +53,10 @@ struct XPCMachineControl: MachineControl {
         try await send(.showControl(state)) { if case .done = $0 { () } else { nil } }
     }
 
-    func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult {
-        try await send(.resizeDisplay(display)) { if case .displayResize(let result) = $0 { result } else { nil } }
+    func resizeDisplay(_ display: DisplaySpec, on index: Int) async throws -> DisplayResizeResult {
+        try await send(.resizeDisplay(display, display: index)) {
+            if case .displayResize(let result) = $0 { result } else { nil }
+        }
     }
 
     func snapshot(into directory: URL, includingMemory: Bool) async throws -> SnapshotTaken {

@@ -214,7 +214,7 @@ fn logical(pixels: u32, scale: f64) -> u32 {
 }
 
 // The output's logical size, its sides swapped by a quarter turn.
-fn sides(width: u32, height: u32, scale: f64, transform: u32) -> (u32, u32) {
+pub fn sides(width: u32, height: u32, scale: f64, transform: u32) -> (u32, u32) {
     let (width, height) = (logical(width, scale), logical(height, scale));
     if transform % 2 == 1 {
         (height, width)
@@ -288,8 +288,20 @@ struct PlasmaSize {
 }
 
 #[derive(Deserialize)]
+struct PlasmaMode {
+    id: String,
+    size: PlasmaSize,
+    #[serde(default, rename = "refreshRate")]
+    refresh_rate: f64,
+}
+
+#[derive(Deserialize)]
 struct PlasmaOutput {
     name: String,
+    #[serde(default)]
+    modes: Vec<PlasmaMode>,
+    #[serde(default, rename = "preferredModes")]
+    preferred_modes: Vec<String>,
     #[serde(default)]
     enabled: bool,
     #[serde(default)]
@@ -348,6 +360,109 @@ pub fn plasma(text: &str) -> Result<Read, String> {
         units: Units::Logical,
         outputs,
     })
+}
+
+// The id of a mode of `connector` of `width` by `height` pixels, which kscreen-doctor sets a mode by: a preferred one,
+// else the one nearest 60 Hz; nil while the output lists none of that size.
+pub fn plasma_mode(
+    text: &str,
+    connector: &str,
+    width: u32,
+    height: u32,
+) -> Result<Option<String>, String> {
+    let read: PlasmaOutputs = serde_json::from_str(text)
+        .map_err(|_| "kscreen-doctor returned invalid outputs".to_string())?;
+    let Some(output) = read.outputs.iter().find(|output| output.name == connector) else {
+        return Ok(None);
+    };
+    let sized: Vec<&PlasmaMode> = output
+        .modes
+        .iter()
+        .filter(|mode| (mode.size.width, mode.size.height) == (width, height))
+        .filter(|mode| is_name(&mode.id) && mode.refresh_rate.is_finite())
+        .collect();
+    let preferred = sized
+        .iter()
+        .find(|mode| output.preferred_modes.contains(&mode.id));
+    let nearest = sized.iter().min_by(|a, b| {
+        (a.refresh_rate - 60.0)
+            .abs()
+            .total_cmp(&(b.refresh_rate - 60.0).abs())
+    });
+    Ok(preferred.or(nearest).map(|mode| mode.id.clone()))
+}
+
+// The current mode of `connector` in pixels and its scale, as kscreen-doctor reports them.
+pub fn plasma_shown(text: &str, connector: &str) -> Result<Option<(u32, u32, f64)>, String> {
+    let read: PlasmaOutputs = serde_json::from_str(text)
+        .map_err(|_| "kscreen-doctor returned invalid outputs".to_string())?;
+    Ok(read
+        .outputs
+        .iter()
+        .find(|output| output.name == connector && output.enabled)
+        .and_then(|output| {
+            let size = output.size.as_ref()?;
+            Some((size.width, size.height, output.scale))
+        }))
+}
+
+// One `kscreen-doctor` call: the output's mode and scale, and the places of the outputs that move beside it.
+pub fn kscreen_set_arguments(
+    connector: &str,
+    mode: &str,
+    scale: u32,
+    beside: &[(String, i64, i64)],
+) -> Vec<String> {
+    let mut arguments = vec![
+        format!("output.{connector}.mode.{mode}"),
+        format!("output.{connector}.scale.{scale}"),
+    ];
+    arguments.extend(
+        beside
+            .iter()
+            .map(|(name, x, y)| format!("output.{name}.position.{x},{y}")),
+    );
+    arguments
+}
+
+// Where the outputs beside `connector` go once its rectangle takes `width` by `height` in the read's units, its top left
+// kept: one that started at or past its old right edge moves across by the change of width, one at or past its old
+// bottom edge down by the change of height, so that a row or a column of displays keeps touching. Only the outputs
+// that move are listed, in the desktop's own coordinates; none when the output is not in the read.
+pub fn resized(read: &Read, connector: &str, width: u32, height: u32) -> Vec<(String, i64, i64)> {
+    let Some(target) = read.outputs.iter().find(|raw| raw.connector == connector) else {
+        return Vec::new();
+    };
+    let (right, bottom) = (
+        target.x + i64::from(target.width),
+        target.y + i64::from(target.height),
+    );
+    let across = i64::from(width) - i64::from(target.width);
+    let down = i64::from(height) - i64::from(target.height);
+    read.outputs
+        .iter()
+        .filter(|raw| raw.connector != connector && is_name(&raw.connector))
+        .filter_map(|raw| {
+            let x = if raw.x >= right {
+                raw.x + across
+            } else {
+                raw.x
+            };
+            let y = if raw.y >= bottom { raw.y + down } else { raw.y };
+            ((x, y) != (raw.x, raw.y) && COORDINATES.contains(&x) && COORDINATES.contains(&y))
+                .then(|| (raw.connector.clone(), x, y))
+        })
+        .collect()
+}
+
+// What `session display gnome-set` takes: the monitor of `connector` at a mode of `width` by `height` and `scale`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GnomeSet {
+    pub connector: String,
+    pub width: u32,
+    pub height: u32,
+    pub scale: u32,
 }
 
 // RandR's rotation and reflection bits as a Wayland transform: a reflection in X is Wayland's flip, one in Y a flip

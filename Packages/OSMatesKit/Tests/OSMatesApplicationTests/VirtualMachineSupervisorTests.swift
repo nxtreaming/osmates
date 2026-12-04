@@ -1680,6 +1680,24 @@ extension VirtualMachineSupervisorTests {
         #expect(control.displayResizes == [DisplaySpec(width: 2560, height: 1600, scale: 2)])
     }
 
+    // Displays count from 0; one the machine lacks is refused before the worker hears of it (ADR-0226).
+    @Test func refusesADisplayTheMachineLacks() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        for running in [false, true] {
+            if running {
+                try await run(machine, in: supervisor, worker: 11)
+            }
+            do {
+                _ = try await supervisor.resizeDisplay(of: "win", display: 1, width: 2560, height: 1600, scale: nil)
+                Issue.record("display 1 was not refused")
+            } catch ServiceError.invalidInput(let reason) {
+                #expect(reason == "The machine has one display, display 0; there is no display 1.")
+            }
+        }
+        #expect(control.displayResizes.isEmpty)
+    }
+
     @Test func keepsTheMachinesScaleWithoutOne() async throws {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)

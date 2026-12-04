@@ -12,8 +12,9 @@ public protocol ScanoutSource: AnyObject, Sendable {
     // The machine's EDID says HDR.
     var highDynamicRange: Bool { get }
     // After the requests before; the GPU signals `event` with `value` once it drew, when `done` says it presented.
+    // Without `cursor` the frame leaves the guest's cursor out, as while the Mac's pointer wears it (ADR-0226).
     func present(
-        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,
+        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64, cursor: Bool,
         done: @escaping @Sendable (Bool) -> Void)
     // After the requests before, the scanout scaled to `width` by `height`; nil when the renderer failed or stopped.
     func read(width: Int, height: Int, done: @escaping @Sendable (GPUPixels?) -> Void)

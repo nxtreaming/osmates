@@ -194,12 +194,13 @@ extension AgentGate: VirtualMachineService {
         throw Self.personOnly("Showing a machine's window")
     }
 
-    public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+    public func resizeDisplay(of machine: String, display: Int, width: Int, height: Int, scale: Int?) async throws
         -> DisplayResizeResult
     {
         let facts = try await lookUp(machine)
         try await authorize(.input(facts), facts)
-        return try await supervisor.resizeDisplay(of: machine, width: width, height: height, scale: scale)
+        return try await supervisor.resizeDisplay(
+            of: machine, display: display, width: width, height: height, scale: scale)
     }
 
     public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {

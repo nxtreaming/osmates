@@ -755,8 +755,11 @@ public final class GuestAgentClient: GuestAgent {
         return layout
     }
 
-    public func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState {
-        let params = DisplayParams(width: display.width, height: display.height, scale: display.scale)
+    public func setDisplay(_ display: DisplaySpec, on index: Int, mayShowAnotherSize: Bool) async throws
+        -> GuestDisplayState
+    {
+        let params = DisplayParams(
+            width: display.width, height: display.height, scale: display.scale, display: index == 0 ? nil : index)
         let shown: DisplayReply = try await channel.call("display/set", params, timeout: .seconds(20))
         let state = GuestDisplayState(width: shown.width, height: shown.height, dpi: shown.dpi, scale: shown.scale)
         guard mayShowAnotherSize ? state.isLinuxMode : state.answers(display) else {
@@ -1447,10 +1450,12 @@ private struct ArrangeDisplaysParams: Encodable {
     let primary: Int?
 }
 
+// Display 0 goes without its index, as Windows' and macOS' agents have no other.
 private struct DisplayParams: Encodable {
     let width: Int
     let height: Int
     let scale: Int
+    let display: Int?
 }
 
 private struct DropParams: Encodable {

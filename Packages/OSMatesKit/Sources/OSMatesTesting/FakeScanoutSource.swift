@@ -12,6 +12,8 @@ public final class FakeScanoutSource: ScanoutSource, @unchecked Sendable {
         public var generation: UInt64 = 0
         // Each present's texture size, and each read's size.
         public var presents: [(width: Int, height: Int)] = []
+        // Whether each present drew the guest's cursor in.
+        public var presentedCursors: [Bool] = []
         public var reads: [(width: Int, height: Int)] = []
         public var failsPresents = false
         public var failsReads = false
@@ -50,12 +52,13 @@ public final class FakeScanoutSource: ScanoutSource, @unchecked Sendable {
     public var highDynamicRange: Bool { state.withLock { $0.highDynamicRange } }
 
     public func present(
-        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,
+        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64, cursor: Bool,
         done: @escaping @Sendable (Bool) -> Void
     ) {
         let (fails, holds) = state.withLock { state in
             if !state.failsPresents {
                 state.presents.append((texture.width, texture.height))
+                state.presentedCursors.append(cursor)
             }
             return (state.failsPresents, state.holdsEvents)
         }

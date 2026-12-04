@@ -369,7 +369,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
                 let view = FramebufferView(
                     display: display, input: { [weak machine] in machine?.windowInput($0) },
                     wheelResolution: { [weak machine] in machine?.wheelResolution(ofMouse: $0) ?? .whole },
-                    guestCursor: { [weak machine] in machine?.guestCursor() }, dropFiles: dropFiles, dragOut: dragOut)
+                    guestCursor: { [weak machine] in machine?.guestCursor() }, cursorShapes: machine.cursorShapes,
+                    dropFiles: dropFiles, dragOut: dragOut)
                 presentDisplay(view, spec) { [weak machine] in machine?.windowInput(.action($0.action)) }
             }
         }
@@ -398,13 +399,15 @@ extension HypervisorEngine {
         let view = FramebufferView(
             display: display, index: index, input: { [weak machine] in machine?.windowInput($0) },
             wheelResolution: { [weak machine] in machine?.wheelResolution(ofMouse: $0) ?? .whole },
-            guestCursor: { [weak machine] in machine?.guestCursor(display: index) })
+            guestCursor: { [weak machine] in machine?.guestCursor(display: index) },
+            cursorShapes: machine.cursorShapes)
         return DisplayWindowSource(
             index: index, view: view, hooks: view.hooks, showsMacPointer: { view.showsMacPointer = $0 },
             takesPointer: { view.takesPointer },
             follow: { shown in
                 display.watchSize { width, height in
-                    DispatchQueue.main.async { MainActor.assumeIsolated { shown(width, height) } }
+                    let shownDisplay = DisplaySpec(width: width, height: height, scale: display.scale)
+                    DispatchQueue.main.async { MainActor.assumeIsolated { shown(shownDisplay) } }
                 }
             },
             followConnection: { changed in

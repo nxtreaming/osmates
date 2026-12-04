@@ -1,7 +1,8 @@
 // `session display x11|gnome <wait ms>`, as the user at the screen, whose X server and session bus admit only that user:
 // waits up to the wait for a change of the desktop's displays, a RandR notice or mutter's MonitorsChanged, then prints
-// what the desktop shows as JSON. `session display gnome-arrange <places>` applies places with mutter's temporary
-// method, which keeps no configuration, and prints the state after it (ADR-0226).
+// what the desktop shows as JSON. `session display gnome-arrange <places>` applies places, and `gnome-set <request>` a
+// monitor's mode and scale with the monitors beside it moved, both with mutter's temporary method, which keeps no
+// configuration, and print the state after it (ADR-0226).
 
 use std::collections::HashMap;
 use std::os::fd::AsRawFd;
@@ -29,8 +30,12 @@ pub fn serve(arguments: &[&str]) -> u8 {
             .map_err(|_| "the places were unreadable".to_string())
             .and_then(gnome_arrange)
             .and_then(json),
+        ["gnome-set", request] => serde_json::from_str::<display_wire::GnomeSet>(request)
+            .map_err(|_| "the request was unreadable".to_string())
+            .and_then(gnome_set)
+            .and_then(json),
         _ => Err(
-            "usage: osmates-agent session display <x11 | gnome> <wait ms> | gnome-arrange <places>"
+            "usage: osmates-agent session display <x11 | gnome> <wait ms> | gnome-arrange <places> | gnome-set <request>"
                 .to_string(),
         ),
     };
@@ -345,4 +350,141 @@ fn gnome_arrange(places: GnomePlaces) -> Result<GnomeState, String> {
         .map_err(|error| format!("mutter refused the layout: {error}"))?;
         current_state(&bus).await
     }))
+}
+
+// The monitor's mode of the size, the preferred one first, once mutter lists it, which it does a moment after the
+// device's change; the scale where that mode supports it, else 1; and the logical monitors beside it moved with its
+// new size at that scale, since mutter refuses monitors that overlap. Without such a mode within 4 seconds mutter
+// keeps what it shows.
+fn gnome_set(request: display_wire::GnomeSet) -> Result<GnomeState, String> {
+    const MODE_WAIT: Duration = Duration::from_secs(4);
+    const POLL: Duration = Duration::from_millis(200);
+    async_io::block_on(async {
+        let bus = bounded(bus()).await?;
+        let listed_by = Instant::now() + MODE_WAIT;
+        let (serial, monitors, logical) = loop {
+            let (serial, monitors, logical, _) = bounded(raw_state(&bus)).await?;
+            let listed = monitors.iter().any(|(spec, modes, _)| {
+                spec.0 == request.connector && modes.iter().any(|mode| sized(mode, &request))
+            });
+            if listed || Instant::now() + POLL > listed_by {
+                break (serial, monitors, logical);
+            }
+            async_io::Timer::after(POLL).await;
+        };
+        let modes = monitors
+            .iter()
+            .find(|(spec, _, _)| spec.0 == request.connector)
+            .map(|(_, modes, _)| modes.as_slice())
+            .unwrap_or_default();
+        let flag = |mode: &Mode, name: &str| {
+            mode.6
+                .get(name)
+                .and_then(|value| bool::try_from(value).ok())
+                .unwrap_or(false)
+        };
+        let chosen = modes
+            .iter()
+            .filter(|mode| sized(mode, &request))
+            .max_by_key(|mode| flag(mode, "is-preferred"));
+        let Some(chosen) = chosen else {
+            return bounded(current_state(&bus)).await;
+        };
+        let wanted = f64::from(request.scale);
+        let scale = if chosen
+            .5
+            .iter()
+            .any(|supported| (supported - wanted).abs() < 0.001)
+        {
+            wanted
+        } else {
+            1.0
+        };
+        let before = bounded(current_state(&bus)).await?;
+        let read = display_wire::gnome_read(&before);
+        let transform = read
+            .outputs
+            .iter()
+            .find(|raw| raw.connector == request.connector)
+            .map_or(0, |raw| raw.transform);
+        let layout_scale = if before.layout_mode == 2 { 1.0 } else { scale };
+        let (width, height) =
+            display_wire::sides(request.width, request.height, layout_scale, transform);
+        let beside = display_wire::resized(&read, &request.connector, width, height);
+        let configs: Vec<LogicalConfig> = logical
+            .iter()
+            .map(|(x, y, current, transform, primary, specs, _)| {
+                let is_target = specs.iter().any(|spec| spec.0 == request.connector);
+                let place = specs
+                    .iter()
+                    .find_map(|spec| beside.iter().find(|place| place.0 == spec.0));
+                let (x, y) = place.map_or((*x, *y), |place| {
+                    (
+                        i32::try_from(place.1).unwrap_or(*x),
+                        i32::try_from(place.2).unwrap_or(*y),
+                    )
+                });
+                let monitors = specs
+                    .iter()
+                    .filter_map(|spec| {
+                        let mode = if spec.0 == request.connector {
+                            chosen.0.clone()
+                        } else {
+                            let (_, modes, _) =
+                                monitors.iter().find(|(other, _, _)| other.0 == spec.0)?;
+                            modes
+                                .iter()
+                                .find(|mode| flag(mode, "is-current"))?
+                                .0
+                                .clone()
+                        };
+                        Some((spec.0.clone(), mode, HashMap::new()))
+                    })
+                    .collect();
+                (
+                    x,
+                    y,
+                    if is_target { scale } else { *current },
+                    *transform,
+                    *primary,
+                    monitors,
+                )
+            })
+            .collect();
+        let properties: HashMap<String, zbus::zvariant::Value<'static>> = HashMap::new();
+        bounded(async {
+            bus.call_method(
+                Some(MUTTER),
+                MUTTER_PATH,
+                Some(MUTTER),
+                "ApplyMonitorsConfig",
+                &(serial, 1u32, configs, properties),
+            )
+            .await
+            .map_err(|error| format!("mutter refused the mode: {error}"))
+        })
+        .await?;
+        bounded(current_state(&bus)).await
+    })
+}
+
+fn sized(mode: &Mode, request: &display_wire::GnomeSet) -> bool {
+    (i64::from(mode.1), i64::from(mode.2)) == (i64::from(request.width), i64::from(request.height))
+}
+
+async fn raw_state(bus: &Bus) -> Result<CurrentState, String> {
+    let reply = bus
+        .call_method(
+            Some(MUTTER),
+            MUTTER_PATH,
+            Some(MUTTER),
+            "GetCurrentState",
+            &(),
+        )
+        .await
+        .map_err(|error| format!("mutter's GetCurrentState failed: {error}"))?;
+    reply
+        .body()
+        .deserialize()
+        .map_err(|error| format!("mutter's display state was unreadable: {error}"))
 }

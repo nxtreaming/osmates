@@ -13,6 +13,7 @@ fn params() -> Params {
         width: 1600,
         height: 900,
         scale: 1,
+        display: 0,
     }
 }
 
@@ -220,6 +221,7 @@ fn applies_the_machines_scale_and_answers_with_it() {
             width: 2880,
             height: 1800,
             scale: 2,
+            display: 0,
         },
         Instant::now() + Duration::from_secs(1),
     )

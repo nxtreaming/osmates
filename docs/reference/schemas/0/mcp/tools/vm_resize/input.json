@@ -3,6 +3,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "display": {
+      "description": "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
+      "maximum": 3,
+      "minimum": 0,
+      "type": "integer"
+    },
     "height": {
       "description": "Pixels; for Linux and on the OSMates engine at most 4095, even for Linux at scale 2; for Windows 8184; on the OSMates engine at least 480, and for Windows at least 720 times the scale.",
       "maximum": 8192,

@@ -19,6 +19,8 @@ import Testing
         let drawn = Mutex<[Bool]>([])
         let next = Mutex<UInt16>(0)
         let changes = Mutex(0)
+        // Each scanout's cursor shape as the device gave it, with its hot spot, or none.
+        let cursors = Mutex<[(scanout: Int, hot: [Int]?)]>([])
     }
     static let base: UInt64 = 0x4000_0000
     static let descriptors = base + 0x1000
@@ -41,6 +43,9 @@ import Testing
                 signals.drawn.withLock { $0.append(isDrawn) }
             },
             changed: { _ in signals.changes.withLock { $0 += 1 } },
+            cursorChanged: { scanout, shape in
+                signals.cursors.withLock { $0.append((scanout, shape.map { [$0.hotX, $0.hotY] })) }
+            },
             interruptLine: { level in signals.line.withLock { $0 = level } },
             sendMessage: { address, data in signals.messages.withLock { $0.append((address, data)) } })
         gpu.writeConfiguration(0b110, at: 0x04, width: 2)

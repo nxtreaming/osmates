@@ -255,6 +255,8 @@ public final class FakeMachine: RunningMachine {
         // With the size shown then: the engine forgets the pointer when the display takes another size (ADR-0044).
         var pointer: (point: DisplayPoint, width: Int, height: Int)?
         var resizes: [DisplaySpec] = []
+        // The display each resize named.
+        var resizedDisplays: [Int] = []
         var guestStepMarks: [GuestStepMark] = []
         var deviceResults: [DisplayDeviceResult] = []
         var resizeHold = Hold()
@@ -974,9 +976,26 @@ public final class FakeMachine: RunningMachine {
             display: index)
     }
 
+    // A machine with ports lists its displays, each connected one at the size it shows (ADR-0226).
+    public func machineDisplays() async -> MachineDisplays? {
+        guard spec.hasDisplayPorts, let display = spec.display else { return nil }
+        let shown = guest.shownDisplays
+        let entries = (0..<spec.scanouts).map { index in
+            let size = index == 0 ? nil : shown[index]
+            return MachineDisplays.Entry(
+                display: index, connected: index < max(spec.displays, 1), width: size?.width ?? display.width,
+                height: size?.height ?? display.height, scale: display.scale, takesPointer: index == 0)
+        }
+        return MachineDisplays(displays: entries, source: .device)
+    }
+
+    // A display after the first shows what the guest set it to, else what the first does.
     public func displayState(display index: Int) async throws -> DisplayState {
         try spec.checkDisplay(index)
-        let shown = try currentDisplay()
+        var shown = try currentDisplay()
+        if index > 0, let further = guest.shownDisplays[index] {
+            (shown.width, shown.height) = further
+        }
         await pass(\.displayStateHold)
         return shown
     }
@@ -1062,6 +1081,10 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.resizes }
     }
 
+    public var resizedDisplays: [Int] {
+        state.withLock { $0.resizedDisplays }
+    }
+
     // Resizes wait, as for a driver's acknowledgement, until released.
     public func holdDisplayResizes() {
         state.withLock { $0.resizeHold.isOn = true }
@@ -1089,9 +1112,13 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.guestStepMarks.append(.ended(answered: answered)) }
     }
 
-    public func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult {
+    public func resizeDisplay(_ index: Int, to display: DisplaySpec) async throws -> DisplayDeviceResult {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
-        state.withLock { $0.resizes.append(display) }
+        try spec.checkDisplay(index)
+        state.withLock { state in
+            state.resizes.append(display)
+            state.resizedDisplays.append(index)
+        }
         await pass(\.resizeHold)
         let result = state.withLock { state in
             state.deviceResults.isEmpty ? DisplayDeviceResult.acknowledged : state.deviceResults.removeFirst()

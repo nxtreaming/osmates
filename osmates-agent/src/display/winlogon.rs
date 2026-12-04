@@ -266,6 +266,7 @@ mod tests {
         width: 2880,
         height: 1800,
         scale: 2,
+        display: 0,
     };
     const MODE: Mode = Mode {
         width: 2880,

@@ -39,7 +39,7 @@ import Testing
             id, display: 0, until: .changed(since: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 1)),
             timeout: .seconds(1)),
         .perform([.type("x")], machine: id, frame: nil), .showWindow(machine: id),
-        .resizeDisplay(machine: "dev", width: 800, height: 600, scale: nil),
+        .resizeDisplay(machine: "dev", display: 0, width: 800, height: 600, scale: nil),
         .waitForGuestAgent(id, wait: .seconds(1)), .signIn(machine: "dev", assumingLocked: false),
         .setPassword("pw-7f3a", machine: "dev"), .sshEndpoint(machine: "dev", user: nil, renewHostKey: false),
         .openGuestStream(machine: "dev", port: 22), .changeForwards(machine: "dev", add: [], remove: []),

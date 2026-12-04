@@ -19,8 +19,11 @@ public final class FakeMachineControl: MachineControl {
     private let checked = Mutex<GuestReadiness?>(
         GuestReadiness(network: .connected, clock: .synced(offset: .milliseconds(0))))
     private let resizes = Mutex<
-        (requests: [DisplaySpec], outcomes: [DisplayResizeResult.Outcome], guest: GuestDisplayState?)
-    >(([], [], nil))
+        (
+            requests: [DisplaySpec], displays: [Int], outcomes: [DisplayResizeResult.Outcome],
+            guest: GuestDisplayState?
+        )
+    >(([], [], [], nil))
     private let settings = Mutex<
         (
             applied: [MachineSettingChange], refusal: ServiceError?, stage: ClipboardStage?,
@@ -493,6 +496,11 @@ public final class FakeMachineControl: MachineControl {
         resizes.withLock { $0.requests }
     }
 
+    // The display each resize named.
+    public var resizedDisplays: [Int] {
+        resizes.withLock { $0.displays }
+    }
+
     // What the next resizes come to, one each, and what Windows says of its display; then they show.
     public var displayOutcomes: [DisplayResizeResult.Outcome] {
         get { resizes.withLock { $0.outcomes } }
@@ -504,12 +512,13 @@ public final class FakeMachineControl: MachineControl {
         set { resizes.withLock { $0.guest = newValue } }
     }
 
-    public func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult {
+    public func resizeDisplay(_ display: DisplaySpec, on index: Int) async throws -> DisplayResizeResult {
         let (outcome, guest) = resizes.withLock { resizes in
             resizes.requests.append(display)
+            resizes.displays.append(index)
             return (resizes.outcomes.isEmpty ? .shown : resizes.outcomes.removeFirst(), resizes.guest)
         }
-        if outcome == .shown {
+        if outcome == .shown, index == 0 {
             let size = self.display.withLock { $0 }
             if size.width != display.width || size.height != display.height {
                 showSize(width: display.width, height: display.height)
