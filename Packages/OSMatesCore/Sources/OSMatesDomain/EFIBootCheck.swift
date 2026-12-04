@@ -181,9 +181,9 @@ public enum EFIBootCheck {
         }
     }
 
-    // EFI system partitions first, then the others in their table's order, then the whole disk. As EDK2's Gpt.c, a
-    // GPT is read only under a record of type 0xEE that starts at LBA 1, hybrid MBRs too, and the MBR's own records
-    // only when that GPT is not valid.
+    // EFI system partitions first, then the others in their table's order, then the whole disk. As EDK2's PartitionDxe,
+    // a GPT is read only under a record of type 0xEE that starts at LBA 1, hybrid MBRs too, then an El Torito boot
+    // catalog, and the MBR's own records only when neither is there.
     static func candidates(_ reader: DiskReader) throws -> [Volume] {
         let head = try reader.read(0, Int(min(UInt64(GUIDPartitionTable.headLength), reader.size)))
         let bytes = [UInt8](head)
@@ -204,6 +204,8 @@ public enum EFIBootCheck {
                 damaged = error.reason
             }
         }
+        let images = try ElTorito.bootImages(reader)
+        guard images.isEmpty else { return images }
         let volumes = try mbr(reader, sector: bytes)
         guard volumes.isEmpty else { return volumes.filter(\.isEFISystem) + volumes.filter { !$0.isEFISystem } }
         if !signed(at: 512), signed(at: 4096) { throw DiskImageProblem.gptFor4096ByteSectors }
@@ -352,6 +354,77 @@ public enum EFIBootCheck {
             ebr = extended.lowerBound + offset
         }
         return volumes
+    }
+}
+
+// The boot images of an ISO's El Torito catalog, as EDK2's ElTorito.c makes them partitions of a disc copied onto a disk
+// of 512-byte blocks, such as Virtualization.framework's USB disk: the entries of the catalog's first 512 bytes that are
+// bootable, each from its LBA for its count taken as 2048-byte sectors, or to the volume's end for a count under 2.
+enum ElTorito {
+    static let sector: UInt64 = 2048
+    static let firstDescriptor: UInt64 = 16
+    static let entry = 32
+    static let entries = 512 / entry
+
+    static func bootImages(_ reader: DiskReader) throws -> [EFIBootCheck.Volume] {
+        var volumeSpace: UInt64?
+        for index in 0..<UInt64(EFIBootCheck.maximumLinks) {
+            let offset = (firstDescriptor + index) * sector
+            guard offset + sector <= reader.size else { return [] }
+            let descriptor = [UInt8](try reader.read(offset, Int(sector)))
+            guard descriptor[0] != 0xFF, Array(descriptor[1..<6]) == Array("CD001".utf8) else { return [] }
+            if descriptor[0] == 1 {
+                volumeSpace = UInt64(GUIDPartitionTable.read32(descriptor, 80))
+            }
+            guard descriptor[0] == 0, Array(descriptor[7..<30]) == Array("EL TORITO SPECIFICATION".utf8) else {
+                continue
+            }
+            return try images(reader, catalog: UInt64(GUIDPartitionTable.read32(descriptor, 0x47)), volumeSpace)
+        }
+        return []
+    }
+
+    // A catalog whose validation entry does not sum to 0 holds nothing the firmware starts.
+    private static func images(_ reader: DiskReader, catalog: UInt64, _ volumeSpace: UInt64?) throws
+        -> [EFIBootCheck.Volume]
+    {
+        guard catalog > 0, (catalog + 1) * sector <= reader.size else { return [] }
+        let bytes = [UInt8](try reader.read(catalog * sector, entries * entry))
+        guard bytes[0] == 1, bytes[30] == 0x55, bytes[31] == 0xAA else { return [] }
+        let sum = stride(from: 0, to: entry, by: 2).reduce(UInt16(0)) { sum, at in
+            sum &+ (UInt16(bytes[at]) | UInt16(bytes[at + 1]) << 8)
+        }
+        guard sum == 0 else { return [] }
+        var end = reader.size
+        if let volumeSpace, volumeSpace > 0, volumeSpace * sector < end {
+            end = volumeSpace * sector
+        }
+        var images: [EFIBootCheck.Volume] = []
+        for index in 1..<entries {
+            let at = index * entry
+            let lba = UInt64(GUIDPartitionTable.read32(bytes, at + 8))
+            let start = lba * sector
+            guard bytes[at] == 0x88, lba > 0, start < reader.size else { continue }
+            let count = sectors(media: bytes[at + 1], count: UInt64(bytes[at + 6]) | UInt64(bytes[at + 7]) << 8)
+            let length =
+                count >= 2 ? min(count * sector, reader.size - start) : (end > start ? end : reader.size) - start
+            images.append(
+                EFIBootCheck.Volume(
+                    start: start, length: length, name: "El Torito boot entry \(index)",
+                    isEFISystem: true))
+        }
+        return images
+    }
+
+    // A diskette emulation's fixed size, and none for a media type ElTorito.c does not know.
+    private static func sectors(media: UInt8, count: UInt64) -> UInt64 {
+        switch media {
+        case 0, 4: count
+        case 1: 0x50 * 0x02 * 0x0F
+        case 2: 0x50 * 0x02 * 0x12
+        case 3: 0x50 * 0x02 * 0x24
+        default: 0
+        }
     }
 }
 

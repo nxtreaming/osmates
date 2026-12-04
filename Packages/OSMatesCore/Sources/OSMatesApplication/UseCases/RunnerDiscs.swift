@@ -36,8 +36,8 @@ extension VirtualMachineRunner {
     }
 
     // A disc that does not open leaves its drive empty and its record goes, as a share that does not open is left out;
-    // a required one, or any of a machine that starts from its discs, fails the start. Only a required drive's own disc
-    // may be inside the library.
+    // a required one, or any of a machine that starts from its discs, fails the start. Only a required drive's own disc,
+    // and drive 1's copy of an ISO in the machine's bundle, may be inside the library.
     private func startDiscs(of spec: inout VirtualMachineSpec, assignment: MachineAssignment) async throws
         -> [OpenedDisc?]
     {
@@ -47,7 +47,10 @@ extension VirtualMachineRunner {
                 opened.append(nil)
                 continue
             }
-            let isOwn = drive.required && assignment.ownDiscs.contains { Self.samePath($0, disc) }
+            let isOwn =
+                drive.required
+                ? assignment.ownDiscs.contains { Self.samePath($0, disc) }
+                : index == 0 && assignment.copiedDisc.map { Self.samePath($0, disc) } == true
             do {
                 let image = try await open(disc, outside: isOwn ? [] : assignment.protectedFolders, within: nil)
                 opened.append(image)

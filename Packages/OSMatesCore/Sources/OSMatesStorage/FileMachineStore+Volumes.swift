@@ -54,7 +54,7 @@ extension FileMachineStore {
     ) async throws {
         let source = bundle(for: id)
         guard FileManager.default.fileExists(atPath: source.url.path) else { throw StorageError.noBundle(id) }
-        let configuration: MachineConfiguration
+        var configuration: MachineConfiguration
         do {
             configuration = try MachineConfiguration.decode(Data(contentsOf: source.configuration))
         } catch {
@@ -86,6 +86,11 @@ extension FileMachineStore {
                 cancellation.store(true, ordering: .relaxed)
             }
             try Task.checkCancellation()
+            // Drive 1's copy of an ISO moves with the bundle (ADR-0204).
+            if let disc = configuration.disc, source.holdsCopiedDisc(disc) {
+                configuration.disc = destination.copiedDisc(named: disc.lastPathComponent)
+                try configuration.encoded().write(to: MachineBundle(url: moving).configuration, options: .atomic)
+            }
             try Self.setExcludedFromBackup(!backsUpMachines(), moving)
         } catch {
             discardCopy(moving)

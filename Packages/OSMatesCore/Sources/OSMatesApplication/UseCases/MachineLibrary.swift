@@ -581,8 +581,13 @@ public actor MachineLibrary {
     // Virtualization.framework reads a clone of the disc in the machine's bundle, which another volume cannot hold, so
     // the next start would leave the drive empty (ADR-0152).
     func checkDiscVolume(_ disc: URL, engine: VirtualMachineEngineKind, machineOn volume: String?) async throws {
-        guard engine == .virtualization, await !store.isOnLibraryVolume(disc, on: volume) else { return }
+        guard await copiesDisc(disc, engine: engine, machineOn: volume) else { return }
         throw ServiceError.discUnavailable(disc: DiscFile.name(of: disc), reason: .otherVolume)
+    }
+
+    func copiesDisc(_ disc: URL, engine: VirtualMachineEngineKind, machineOn volume: String?) async -> Bool {
+        guard engine == .virtualization else { return false }
+        return await !store.isOnLibraryVolume(disc, on: volume)
     }
 
     public func checkDiscVolume(_ disc: URL, for machine: MachineConfiguration) async throws {
@@ -608,6 +613,15 @@ public actor MachineLibrary {
     public nonisolated func ownDiscs(of id: VirtualMachineID) -> [URL] {
         let staging = store.stagingBundle(for: id)
         return [staging.answerFile, staging.installationMedia, staging.agentDisc, store.bundle(for: id).agentDisc]
+    }
+
+    // The machine's copy of an ISO in drive 1, the one disc of the person's that a drive opens inside the library
+    // (ADR-0204).
+    public nonisolated func copiedDisc(in spec: VirtualMachineSpec) -> URL? {
+        guard let disc = spec.discDrives?.first?.disc, store.bundle(for: spec.id).holdsCopiedDisc(disc) else {
+            return nil
+        }
+        return disc
     }
 
     public nonisolated func bundle(of machine: MachineConfiguration) -> MachineBundle {
@@ -658,6 +672,8 @@ public actor MachineLibrary {
         if case .watchdog(true) = change, current.isEphemeral {
             throw ServiceError.invalidInput(Watchdog.temporaryRefusal)
         }
+        let bundle = store.bundle(for: current.id)
+        let copied = current.disc.flatMap { bundle.holdsCopiedDisc($0) ? $0 : nil }
         change.apply(to: &current)
         do {
             try current.validate()
@@ -669,6 +685,10 @@ public actor MachineLibrary {
             try await storing { [id = current.id] in try await store.removeSecurityKey(of: id) }
         }
         try await storing { [current] in try await store.update(current) }
+        // The copy is OSMates' own, so the disc that takes its place, or an eject, frees its room (ADR-0204).
+        if let copied, current.disc != copied {
+            await store.discardCopiedDisc(copied)
+        }
         return current
     }
 
@@ -819,7 +839,8 @@ public actor MachineLibrary {
                 clone.disc = snapshot.disc
             }
         }
-        if !keepsDisc || creator != nil {
+        // The source's copy of an ISO stays in its bundle, where the clone's drive may not open it (ADR-0204).
+        if !keepsDisc || creator != nil || clone.disc.map(store.bundle(for: source.id).holdsCopiedDisc) == true {
             clone.disc = nil
         }
         // A clone of a snapshot holds the state the snapshot keeps, as after a revert (ADR-0094).

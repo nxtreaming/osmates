@@ -382,6 +382,17 @@ public actor FakeMachineStore: MachineStore {
         let bundle = stagingBundle(for: id)
         received[bundle.installationMedia] = nil
         received[bundle.restoreImage] = nil
+        for (file, data) in received where bundle.holdsCopiedDisc(file) {
+            received[file] = nil
+            received[self.bundle(for: id).copiedDisc(named: file.lastPathComponent)] = data
+        }
+    }
+
+    public private(set) var discardedCopies: [URL] = []
+
+    public func discardCopiedDisc(_ disc: URL) async {
+        discardedCopies.append(disc)
+        received[disc] = nil
     }
 
     // Discards wait until `releaseDiscards()`, as while the trash takes a bundle.

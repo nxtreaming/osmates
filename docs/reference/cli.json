@@ -391,7 +391,7 @@
               },
               {
                 "abstract": "Windows: Microsoft's Windows 11 ISO for Arm. linux-iso: the arm64 ISO to install from.",
-                "discussion": "OSMates checks a Windows ISO before it copies anything, and says why when it can't install from it. linux-iso puts the ISO in the DVD drive without copying it, and you install in the machine's window.",
+                "discussion": "OSMates checks a Windows ISO before it copies anything, and says why when it can't install from it. linux-iso puts the ISO in the DVD drive, and you install in the machine's window. It copies the ISO only for Apple Virtualization, when the ISO is on another volume than the machine: the copy takes the ISO's size until you eject it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",

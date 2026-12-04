@@ -649,6 +649,14 @@ public struct MachineBundle: Hashable, Sendable {
     // Virtualization.framework's clones of the discs in a running machine's drives, which no share reaches and no copy of
     // the bundle takes; the worker deletes them at an eject and at its end (ADR-0152).
     public var discs: URL { url.appending(path: "discs", directoryHint: .isDirectory) }
+    // Linux from an ISO's copy of an ISO from another volume for Virtualization.framework, until it leaves drive 1.
+    public var copiedDiscs: URL { url.appending(path: "copied-disc", directoryHint: .isDirectory) }
+    public func copiedDisc(named name: String) -> URL { copiedDiscs.appending(path: name) }
+
+    public func holdsCopiedDisc(_ disc: URL) -> Bool {
+        disc.deletingLastPathComponent().standardizedFileURL.pathComponents
+            == copiedDiscs.standardizedFileURL.pathComponents
+    }
     // In the bundle only while Windows installs.
     public var installationMedia: URL { url.appending(path: "install.iso") }
     public var answerFile: URL { url.appending(path: "unattend.iso") }

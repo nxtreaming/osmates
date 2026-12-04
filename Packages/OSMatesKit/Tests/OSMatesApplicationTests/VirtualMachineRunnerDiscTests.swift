@@ -13,7 +13,7 @@ extension VirtualMachineRunnerTests {
 
     func discMachine(
         drives: [DiscDrive] = [DiscDrive()], images: FakeDiscImages = FakeDiscImages(),
-        guest: FakeDiscGuest = .letsGo, takes: Bool = true, ownDiscs: [URL] = [],
+        guest: FakeDiscGuest = .letsGo, takes: Bool = true, ownDiscs: [URL] = [], copiedDisc: URL? = nil,
         timing: VirtualMachineRunner.Timing = VirtualMachineRunner.Timing(
             heartbeatInterval: .milliseconds(20), discOpen: .milliseconds(300), discGuestWait: .milliseconds(300))
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
@@ -26,7 +26,7 @@ extension VirtualMachineRunnerTests {
         spec.discDrives = drives
         let assignment = MachineAssignment(
             spec: spec, lock: URL(filePath: "/fake/Machines/x.osmate/worker.lock"),
-            protectedFolders: Self.protected, ownDiscs: ownDiscs,
+            protectedFolders: Self.protected, ownDiscs: ownDiscs, copiedDisc: copiedDisc,
             discClones: URL(filePath: "/fake/Machines/x.osmate/discs", directoryHint: .isDirectory))
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         engine.discGuest = guest
@@ -348,6 +348,19 @@ extension VirtualMachineRunnerTests {
         let (_, machine, run, _) = try await discMachine(
             drives: [DiscDrive(disc: inside)], images: images, ownDiscs: [inside])
         #expect(images.opened.map(\.protected) == [Self.protected])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // Linux from an ISO's copy of an ISO from another volume is in the machine's bundle, and only drive 1 opens it there
+    // (ADR-0204).
+    @Test(.timeLimit(.minutes(1))) func opensTheMachinesCopyOfAnISOInDriveOne() async throws {
+        let copy = URL(filePath: "/fake/Machines/x.osmate/copied-disc/ubuntu.iso")
+        let images = FakeDiscImages()
+        let (_, machine, run, _) = try await discMachine(
+            drives: [DiscDrive(disc: copy), DiscDrive(disc: copy)], images: images, copiedDisc: copy)
+        #expect(images.opened.map(\.disc) == [copy, copy])
+        #expect(images.opened.map(\.protected) == [[], Self.protected])
         machine.finish(with: .stopped)
         await run.value
     }

@@ -103,6 +103,8 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     public var protectedFolders: [URL]
     // OSMates' own discs in the library, by their exact paths, which a required drive may hold (ADR-0152).
     public var ownDiscs: [URL]
+    // The machine's copy of an ISO in its bundle, which drive 1, the person's, may hold inside the library (ADR-0204).
+    public var copiedDisc: URL?
     // Where Virtualization.framework's clones of the run's discs go, inside OSMates' own folders, which no share
     // reaches: the bundle's `discs`, or a spec file's machine's folder in OSMates' caches. Nil clones none (ADR-0152).
     public var discClones: URL?
@@ -129,14 +131,15 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
         spec: VirtualMachineSpec, lock: URL? = nil, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
         installation: Installation? = nil, opensWindow: Bool = true, control: MachineLease? = nil,
         canUndo: Bool = false, keptForThePerson: Bool = false, networkProblem: HostNetworkProblem? = nil,
-        guestNotice: GuestNotice? = nil, ownDiscs: [URL] = [], discClones: URL? = nil, startsFromDisc: Bool = false,
-        macOS: HostMacOS = .everyFeature
+        guestNotice: GuestNotice? = nil, ownDiscs: [URL] = [], copiedDisc: URL? = nil, discClones: URL? = nil,
+        startsFromDisc: Bool = false, macOS: HostMacOS = .everyFeature
     ) {
         self.spec = spec
         self.lock = lock
         self.sharedNetwork = sharedNetwork
         self.protectedFolders = protectedFolders
         self.ownDiscs = ownDiscs
+        self.copiedDisc = copiedDisc
         self.discClones = discClones
         self.startsFromDisc = startsFromDisc
         self.installation = installation

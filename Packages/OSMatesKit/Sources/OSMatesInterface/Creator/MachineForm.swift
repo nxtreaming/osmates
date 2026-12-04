@@ -376,7 +376,9 @@ private struct InstallationFileSection: View {
         guard let info = creator.fileInfo else { return nil }
         if let media = info.windows?.media { return CreatorWords.windowsMedia(media, size: info.size) }
         if info.windows != nil { return nil }
-        if creator.template?.needsDisc == true { return CreatorWords.readInPlace(info.size) }
+        if creator.template?.needsDisc == true {
+            return creator.copiesDisc ? CreatorWords.copiedIn(info.size) : CreatorWords.readInPlace(info.size)
+        }
         return CreatorWords.copiedFirst(info.size, restoreImage: kind == .ipsw)
     }
 }

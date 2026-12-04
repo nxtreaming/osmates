@@ -124,8 +124,9 @@ extension VirtualMachineCommand {
                 "Windows: Microsoft's Windows 11 ISO for Arm. linux-iso: the arm64 ISO to install from.",
                 discussion: """
                     OSMates checks a Windows ISO before it copies anything, and says why when it can't install from \
-                    it. linux-iso puts the ISO in the DVD drive without copying it, and you install in the machine's \
-                    window.
+                    it. linux-iso puts the ISO in the DVD drive, and you install in the machine's window. It copies \
+                    the ISO only for Apple Virtualization, when the ISO is on another volume than the machine: the \
+                    copy takes the ISO's size until you eject it.
                     """))
         var iso: String?
 
@@ -281,20 +282,18 @@ extension VirtualMachineCommand {
             if !resume {
                 requested = try await machineRequest(from: service, reference: reference, media: media)
             }
-            // Linux from an ISO copies nothing: osmatesd reads the ISO through its descriptor, and the drive opens it
-            // by its path at each start (ADR-0204).
+            // Linux from an ISO puts the ISO in the drive by its path; osmatesd reads it through its descriptor, and
+            // copies it in only where Apple Virtualization cannot clone it from its volume (ADR-0204).
             if let iso, var linux = requested, linux.image == MachineTemplate.linuxISOID, let media {
                 linux.disc = try HostDiscImages.chosen(
                     URL(filePath: (iso as NSString).expandingTildeInPath, relativeTo: .currentDirectory())
                         .absoluteURL.standardizedFileURL)
                 linux.installationFileName = nil
                 _ = try await service.inspectInstallationFile(media, for: MachineTemplate.linuxISOID)
-                try? media.handle.close()
                 requested = linux
             }
             let request: JobRequest = requested.map(JobRequest.createMachine) ?? .resumeCreation(name)
-            let handed = requested?.disc == nil ? media : nil
-            let job = try await service.startJob(request, media: handed.map(HandedSource.init))
+            let job = try await service.startJob(request, media: media.map(HandedSource.init))
             // osmatesd holds its own descriptor now; this one would keep the file's volume from ejecting.
             try? media?.handle.close()
             guard case .machine(let machine) = try result(of: try await follow(job, in: service, quiet: output.json))

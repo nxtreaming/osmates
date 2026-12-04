@@ -247,6 +247,7 @@ public enum ServiceErrorSamples {
                 .discUnavailable(disc: "osmdisc1.iso", reason: .link),
                 .discUnavailable(disc: "osmdisc1.iso", reason: .otherVolume),
                 .discUnavailable(disc: "osmdisc1.iso", reason: .askingPermission(folder: "Downloads")),
+                .discUnavailable(disc: "osmdisc1.iso", reason: .notAllowed(folder: "Samsung T7")),
             ]
         case .discNotNow: DiscNotNow.allCases.map { .discNotNow(machine: machine, $0) }
         case .nothingToStartFrom: [.nothingToStartFrom(machine: machine)]

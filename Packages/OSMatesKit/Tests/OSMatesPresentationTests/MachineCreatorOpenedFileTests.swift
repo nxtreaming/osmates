@@ -92,7 +92,7 @@ import Testing
     }
 
     // An ISO without Windows that the firmware boots on an arm64 loader opens Linux from an ISO with its reading, read
-    // once for each system; Create sends its path and no descriptor, as nothing is copied (ADR-0122 point 11,
+    // once for each system; the request names its path, and nothing is copied on the engine (ADR-0122 point 11,
     // ADR-0204).
     @Test(arguments: [WindowsMediaProblem.notUDF, .noWindowsImage])
     func opensAnArm64LinuxISOOnLinuxFromAnISO(_ problem: WindowsMediaProblem) async throws {
