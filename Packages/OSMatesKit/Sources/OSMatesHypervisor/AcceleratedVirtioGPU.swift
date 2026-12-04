@@ -133,7 +133,8 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         let displays = (0..<count).map { index in
             edid(of: display, system: system, highDynamicRange: highDynamicRange, scanout: index).map {
                 GPUDisplay(
-                    width: display.width, height: display.height, edid: $0.bytes, isConnected: index < max(connected, 1))
+                    width: display.width, height: display.height, edid: $0.bytes,
+                    isConnected: index < max(connected, 1))
             }
         }
         guard displays.allSatisfy({ $0 != nil }) else { return nil }
@@ -330,8 +331,9 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             for index in displays.indices {
                 let isConnected = index == 0 || connected.contains(index)
                 let place = places[index]
-                guard displays[index].isConnected != isConnected || displays[index].place?.x != place?.x
-                    || displays[index].place?.y != place?.y
+                guard
+                    displays[index].isConnected != isConnected || displays[index].place?.x != place?.x
+                        || displays[index].place?.y != place?.y
                 else { continue }
                 displays[index].isConnected = isConnected
                 displays[index].place = place

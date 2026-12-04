@@ -12,7 +12,9 @@ public actor DisplayLayoutWatch {
         public var notSignedIn: Duration
         public var failure: Duration
 
-        public init(watch: Duration = .seconds(10), notSignedIn: Duration = .seconds(2), failure: Duration = .seconds(5)) {
+        public init(
+            watch: Duration = .seconds(10), notSignedIn: Duration = .seconds(2), failure: Duration = .seconds(5)
+        ) {
             self.watch = watch
             self.notSignedIn = notSignedIn
             self.failure = failure
@@ -144,7 +146,9 @@ public struct FirstSightPlacement: Sendable {
     public mutating func places(for layout: DesktopLayout) -> [DesktopPlace]? {
         let new = layout.displays.filter { !seen.contains($0.display) }
         seen.formUnion(new.map(\.display))
-        var placed = layout.displays.filter { $0.display == 0 || !new.contains($0) || !Self.overlapsAnother($0, in: layout) }
+        var placed = layout.displays.filter {
+            $0.display == 0 || !new.contains($0) || !Self.overlapsAnother($0, in: layout)
+        }
         var places: [DesktopPlace] = []
         for display in new.sorted(by: { $0.display < $1.display })
         where display.display != 0 && Self.overlapsAnother(display, in: layout) {

@@ -148,7 +148,8 @@ public enum GPUReply {
         var reply = header(GPUResponse.displayInfo, for: request)
         let shown = scanouts.prefix(GPUProtocol.scanoutSlots)
         for mode in shown {
-            let values = [mode.x, mode.y, mode.width, mode.height].map { UInt32(clamping: $0) } + [mode.enabled ? 1 : 0, 0]
+            let values =
+                [mode.x, mode.y, mode.width, mode.height].map { UInt32(clamping: $0) } + [mode.enabled ? 1 : 0, 0]
             for value in values {
                 reply.append(littleEndian: value)
             }

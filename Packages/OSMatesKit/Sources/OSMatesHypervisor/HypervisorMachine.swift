@@ -1109,7 +1109,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private func checkFrame(of actions: [InputAction], _ frame: FrameID?) throws -> TabletMap {
         let index = InputAction.frameDisplay(of: actions) ?? 0
         if frame != nil, displays.indices.contains(index) {
-            try InputAction.check(actions, against: frame, shown: state(of: displays[index].current(fallback: specSize)))
+            try InputAction.check(
+                actions, against: frame, shown: state(of: displays[index].current(fallback: specSize)))
         }
         return tabletMap()
     }
@@ -1200,7 +1201,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             let cursor = gpu?.pointer(onScanout: index).map { DisplayPoint(x: $0.x, y: $0.y, display: index) }
             return MachineDisplays.Entry(
                 display: index, connected: state.connected.contains(index), width: shown?.width,
-                height: shown?.height, scale: display.scale, place: layout?.display(index).map(MachineDisplays.Place.init),
+                height: shown?.height, scale: display.scale,
+                place: layout?.display(index).map(MachineDisplays.Place.init),
                 guestCursor: shown?.isGPU == true ? cursor : nil,
                 takesPointer: index == 0 || display.takesPointer)
         }

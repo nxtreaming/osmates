@@ -230,7 +230,9 @@ extension RunningMachine {
 
     // An engine of one display has no ports and maps no layout.
     public func setConnectedDisplays(_ connected: Set<Int>) async throws {
-        guard connected.isSubset(of: [0]) else { throw DisplayError.noSuchDisplay(index: connected.max() ?? 0, count: 1) }
+        guard connected.isSubset(of: [0]) else {
+            throw DisplayError.noSuchDisplay(index: connected.max() ?? 0, count: 1)
+        }
     }
 
     public func setDesktopLayout(_ layout: DesktopLayout?, source: DesktopLayoutSource) async {}

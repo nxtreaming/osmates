@@ -75,8 +75,9 @@ final class InputCapture {
         surfaces.append(Surface(window: window, container: container, input: input))
         window.firstResponderChanged = { [weak self] _ in self?.focusChanged() }
         tracking.append(
-            NotificationCenter.default.addObserver(forName: NSWindow.willMoveNotification, object: window, queue: .main) {
-                [weak self] _ in
+            NotificationCenter.default.addObserver(
+                forName: NSWindow.willMoveNotification, object: window, queue: .main
+            ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.trackingBegan() }
             })
         container.isCaptured = state.isCaptured
@@ -300,7 +301,9 @@ final class InputCapture {
             }
             // AppKit hands key events to the key window's first responder whatever window they name.
             guard
-                surfaces.contains(where: { $0.window != nil && (event.window === $0.window || $0.window?.isKeyWindow == true) })
+                surfaces.contains(where: {
+                    $0.window != nil && (event.window === $0.window || $0.window?.isKeyWindow == true)
+                })
             else { return event }
             guard state.isCaptured else {
                 // A display that keeps the focus while its machine starts, pauses or stops takes no keys.
