@@ -259,16 +259,21 @@ build delta updates.
 
 OSMates supports the current macOS and the previous one, from 26.4
 ([ADR-0221](../adr/0221-current-and-previous-macos.md)). No Mac on macOS 26 is kept for releases, and neither
-Virtualization nor Hypervisor runs inside a macOS machine. macOS 26's paths are checked on the release Mac, on
+Virtualization nor Hypervisor runs inside a macOS machine, so macOS 26's paths are checked on the release Mac, on
 macOS 27, three ways:
 
 - `make release` checks the floor in the built app: both plists, `vtool`, `lipo`, and the weak loads of
   AccessoryAccess and DiskImageKit ([Release checks](#release-checks)).
-- Unit tests take an injected `HostMacOS` of 26.4 for every gate and swap.
-- This checklist runs a Debug build that takes the Mac for one on macOS 26.4.
+- Unit tests inject a `HostMacOS` of 26.4 into every gate and swap.
+- This checklist runs a Debug `osmatesd` that takes the Mac for one on macOS 26.4. It hands that version to the app,
+  the command line, MCP and each worker, so their gates, the engine's processor registers and the worker's sound calls
+  take macOS 26's paths.
 
-The release soak runs on macOS 27 alone ([Release soak](guest-tests.md#release-soak)). What only macOS 26 itself can
-show is listed below, and testers on macOS 26 report it.
+A swap that a process picks by its own macOS keeps macOS 27's call in this checklist: hang reports, the setup
+assistant's session, a remote view's decoder, a clipboard image's reader and Shortcuts' execution targets. Only unit
+tests take their older calls. The release soak runs on the release Mac's macOS alone, with no soak on macOS 26
+([Release soak](guest-tests.md#release-soak)). What only macOS 26 itself can show is listed below, and testers on
+macOS 26 report it.
 
 ### Run the checklist
 
@@ -287,23 +292,21 @@ restart `osmatesd` at the end. Write down what fails, and fix it or name it in t
    `macos-xcode` and a USB attach each say it needs macOS 27 or later. Usage's Guest CPU reads "Needs macOS 27 or
    later".
 2. **Linux desktops.** Create Debian 13 Desktop and Omarchy from New Machine. Each runs on the OSMates engine with 3D
-   on: `eglinfo -B` names `virgl`, the window draws at its size, sound plays, and suspend is refused. With Apple
-   Virtualization chosen, the 3D switch is off with the reason and "The OSMates engine has it."
+   on: `eglinfo -B` names `virgl`, the window draws at its size, sound plays and the microphone records, and suspend
+   is refused. With Apple Virtualization chosen, the 3D switch is off with the reason and "The OSMates engine has it."
 3. **Linux on Apple Virtualization.** Create Debian 13. Check the network, shares, saving and restoring memory with
    shares, suspend and resume, a snapshot with memory, a clone, Rosetta for Linux, and nested virtualization on an M3
    or later.
 4. **Windows on the engine.** On a clone of the Windows base: the network, the network access policies, a named
    host-only and a shared network, Windows 3D with DXVK and vkd3d-proton reporting tiled resources tier 1, the TPM,
-   and suspend and resume.
+   sound in and out, and suspend and resume.
 5. **Machines from macOS 27.** Suspend a Windows clone with the default unset, then set it and restart `osmatesd`: the
    clone starts from its disk when its saved memory holds a macOS 27 register or a pending SError. A Linux machine on
    Apple Virtualization with 3D on starts on the 2D display and says why; one with Secure Boot on is refused until it's
    off.
 6. **macOS restore images.** At 26.4 and 26.5, New Machine refuses Apple's newest macOS 27 image with the 26.6 note
    before its download, and an IPSW of macOS 27 once read. At 26.6 it offers it, through Setup Assistant.
-7. **Swaps.** With crash reports on, a hang reaches the report through `MXMetricManager`. The setup assistant drafts.
-   Shortcuts runs Start Machine. A remote view decodes. Sound plays and records. A clipboard image arrives.
-8. **Interface.** New Machine and Machine Settings for a desktop and a server, in light and dark.
+7. **Interface.** New Machine and Machine Settings for a desktop and a server, in light and dark.
 
 ### What stays unverified on macOS 26
 
@@ -317,7 +320,9 @@ None of the above runs macOS 26's own frameworks. Until testers' reports cover t
 - macOS 26's Virtualization, Hypervisor, vmnet and Metal: their devices, the network's start and stop, loopback
   isolation, the network sharing service, disk punch and flock, Rosetta for Linux's install state, and KosmicKrisp's
   sparse placement on 26.4's Metal.
-- The older APIs the swaps take, as macOS 26 implements them.
+- The swaps' older calls as macOS 26 implements them. Hang reports through `MXMetricManager`, the setup assistant's
+  older session call, a remote view's decoder on the renderer's own queue and a clipboard image's reader by its PNG
+  signature don't run in this checklist at all.
 - A macOS 27 machine on 26.6, which Virtualization decides.
 - macOS 26's own look of the windows.
 - Sparkle offering an update to a Mac on 26.4, and from 1.0 the Homebrew cask on 26.
@@ -325,8 +330,8 @@ None of the above runs macOS 26's own frameworks. Until testers' reports cover t
 ### Reports from macOS 26
 
 - A beta's release notes say macOS 26 is checked on macOS 27 and ask testers on 26 to report what fails.
-- Testers post in `#osmates-feedback` with the macOS 26 tag and the version About This Mac shows, as
-  [Report a problem](https://osmates.com/docs/report-a-problem) explains.
+- Testers on macOS 26 post in `#osmates-feedback`, as [Report a problem](https://osmates.com/docs/report-a-problem)
+  explains, with the version About This Mac shows.
 - Crash reports, when a tester turns them on, carry the macOS version
   ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
 - A problem seen on 26 only is fixed, or named in the next release's known issues. A report that an item above works
