@@ -478,3 +478,47 @@ fn watch_polls_for_changes_and_finishes_an_unchanged_wait() {
     assert_eq!(unchanged, changed);
     assert!(start.elapsed() < Duration::from_secs(1));
 }
+
+fn keeping(tools: &Tools) -> Option<Kept> {
+    SESSION.with(|current| *current.borrow_mut() = Some(session(tools)));
+    let kept = Kept::take();
+    SESSION.with(|current| *current.borrow_mut() = None);
+    kept
+}
+
+#[test]
+fn a_copy_that_goes_with_its_owner_comes_back_on_both_desktops() {
+    for kind in [SessionType::Wayland, SessionType::X11] {
+        let tools = fake(kind);
+        fs::write(tools.root.join("text"), b"copied by xclip").unwrap();
+        let kept = keeping(&tools).expect("the copy is taken");
+        fs::remove_file(tools.root.join("text")).unwrap();
+        kept.restore();
+        assert_eq!(
+            fs::read(tools.root.join("text")).unwrap(),
+            b"copied by xclip"
+        );
+    }
+}
+
+#[test]
+fn a_copy_another_program_holds_stays_as_it_is() {
+    let tools = fake(SessionType::X11);
+    fs::write(tools.root.join("text"), b"before").unwrap();
+    let kept = keeping(&tools).expect("the copy is taken");
+    fs::write(tools.root.join("text"), b"another program's").unwrap();
+    kept.restore();
+    assert_eq!(
+        fs::read(tools.root.join("text")).unwrap(),
+        b"another program's"
+    );
+}
+
+#[test]
+fn a_concealed_or_empty_clipboard_is_not_kept() {
+    let tools = fake(SessionType::X11);
+    assert!(keeping(&tools).is_none());
+    fs::write(tools.root.join("text"), b"hunter2").unwrap();
+    fs::write(tools.root.join("types"), b"x-kde-passwordManagerHint\n").unwrap();
+    assert!(keeping(&tools).is_none());
+}

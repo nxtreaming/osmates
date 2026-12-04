@@ -7,6 +7,8 @@ use serde::Deserialize;
 
 use super::spawn::{Exit, Group, Process, Spawned};
 use super::{Signal, Status, Table, no_such_process};
+#[cfg(target_os = "linux")]
+use crate::clipboard::linux::Kept;
 use crate::protocol::RpcError;
 use crate::stream::{Held, Queue};
 
@@ -15,6 +17,9 @@ pub const MAX_QUEUED: usize = 1 << 20;
 const CHUNK: usize = 64 * 1024;
 // Longer than the host follows a silent agent (ADR-0071).
 pub const IDLE: Duration = Duration::from_secs(70 * 60);
+// How long a killed group that held the clipboard may take to end.
+#[cfg(target_os = "linux")]
+const GROUP_END: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -27,6 +32,9 @@ pub struct Record {
     pub id: String,
     pub pid: u32,
     group: Group,
+    // A Linux desktop program, whose group may hold the clipboard.
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+    keeps_clipboard: bool,
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -66,6 +74,7 @@ impl Record {
         id: String,
         spawned: Spawned,
         deadline: Option<Instant>,
+        desktop: bool,
     ) -> Arc<Record> {
         let Spawned {
             process,
@@ -79,6 +88,7 @@ impl Record {
             id,
             pid,
             group,
+            keeps_clipboard: cfg!(target_os = "linux") && desktop,
             state: Mutex::new(State {
                 stdout: Held::default(),
                 stderr: Held::default(),
@@ -283,6 +293,14 @@ impl Record {
 
     // Kills before setting `released`, which lets the watching thread reap the leader and free the group's id.
     pub fn release(&self) {
+        if self.lock().released {
+            return;
+        }
+        let kept = self.clipboard_to_keep();
+        if kept.is_some() {
+            self.group.kill();
+            self.wait_for_group();
+        }
         let mut state = self.lock();
         if state.released {
             return;
@@ -295,6 +313,8 @@ impl Record {
             queue.clear();
         }
         self.changed.notify_all();
+        drop(state);
+        Self::put_back(kept);
     }
 
     // Holds what the pipe gives while there is room, so a process that writes faster than the host reads blocks.
@@ -369,13 +389,61 @@ impl Record {
     fn limit(&self, deadline: Instant) {
         let state = self.lock();
         let timeout = deadline.saturating_duration_since(Instant::now());
-        let mut state = self.wait_for(state, timeout, |state| !state.released && !state.finished());
+        let state = self.wait_for(state, timeout, |state| !state.released && !state.finished());
+        if state.released || state.finished() {
+            return;
+        }
+        drop(state);
+        let kept = self.clipboard_to_keep();
+        let mut state = self.lock();
         if !state.released && !state.finished() {
             self.group.kill();
             state.timed_out = true;
             self.changed.notify_all();
         }
+        drop(state);
+        if kept.is_some() {
+            self.wait_for_group();
+        }
+        Self::put_back(kept);
     }
+
+    // The text a group that still runs may take with it when it ends (ADR-0045).
+    #[cfg(target_os = "linux")]
+    fn clipboard_to_keep(&self) -> Option<Kept> {
+        if self.keeps_clipboard && self.group.runs() {
+            Kept::take()
+        } else {
+            None
+        }
+    }
+
+    // While the record is not released its leader stays unreaped, so the group's id names no other group.
+    #[cfg(target_os = "linux")]
+    fn wait_for_group(&self) {
+        let deadline = Instant::now() + GROUP_END;
+        while self.group.runs() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn put_back(kept: Option<Kept>) {
+        if let Some(kept) = kept {
+            kept.restore();
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn clipboard_to_keep(&self) -> Option<()> {
+        None
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn wait_for_group(&self) {}
+
+    #[cfg(not(target_os = "linux"))]
+    fn put_back(_: Option<()>) {}
 
     // Reaps the process once the record is released, by the host or after it has been idle for long enough.
     fn watch(self: Arc<Self>, table: &Table, mut process: Process) {

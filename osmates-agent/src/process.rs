@@ -205,9 +205,13 @@ impl Table {
         let spawned = spawn::spawn(&params)?;
         let pid = spawned.pid;
         let mut slots = self.lock();
-        slots
-            .records
-            .push(Record::spawn(self, params.id.clone(), spawned, deadline));
+        slots.records.push(Record::spawn(
+            self,
+            params.id.clone(),
+            spawned,
+            deadline,
+            params.desktop,
+        ));
         reservation.taken(&mut slots);
         Ok(Started {
             process: params.id,
@@ -245,6 +249,7 @@ impl Table {
                 "process id {id} is in use"
             )));
         }
+        let mut evicted = None;
         if slots.records.len() + slots.starting.len() >= MAX_RECORDS {
             let Some(index) = slots
                 .records
@@ -259,9 +264,14 @@ impl Table {
                     format!("{MAX_RECORDS} processes are already running or starting"),
                 ));
             };
-            slots.records.remove(index).release();
+            evicted = Some(slots.records.remove(index));
         }
         slots.starting.push(id.to_string());
+        drop(slots);
+        // Without the table's lock, as a release may wait for the clipboard.
+        if let Some(record) = evicted {
+            record.release();
+        }
         Ok(Reservation {
             table: self,
             id: id.to_string(),
@@ -321,7 +331,9 @@ impl Table {
             .iter()
             .position(|record| record.id == params.process)
             .ok_or_else(|| no_such_process(&params.process))?;
-        slots.records.remove(index).release();
+        let record = slots.records.remove(index);
+        drop(slots);
+        record.release();
         Ok(())
     }
 
@@ -329,6 +341,7 @@ impl Table {
         let mut slots = self.lock();
         if record.idle() {
             slots.records.retain(|other| !Arc::ptr_eq(other, record));
+            drop(slots);
             record.release();
         }
     }
@@ -991,7 +1004,7 @@ mod tests {
             let mut slots = TABLE.lock();
             slots
                 .records
-                .push(Record::spawn(&TABLE, id.clone(), spawned, None));
+                .push(Record::spawn(&TABLE, id.clone(), spawned, None, false));
             reservation.taken(&mut slots);
         }
         let answer = repeated.join().unwrap().unwrap();
