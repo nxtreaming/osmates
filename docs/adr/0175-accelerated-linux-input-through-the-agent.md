@@ -104,6 +104,8 @@ date: 2026-11-11
 
 ## Amendments
 
-- Point 4 is amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): the Mac pointer is to
-  wear the guest's cursor, and the accelerated GPU on Apple Virtualization is to offer 4 ports where ADR-0157 gave it
-  one scanout.
+- Points 1 and 4 are amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): the tablet
+  takes each display's points through the desktop's layout, which every desktop spreads it over, display 0's alone
+  until the agent reports it. Each display of the accelerated GPU's 4 ports has a view of its own under its scanout.
+  The Mac pointer wears the guest's cursor once the agent opened the tablet, and shows the arrow before, while the
+  frames draw the guest's cursor in.
