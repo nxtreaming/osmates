@@ -91,6 +91,12 @@
             ],
             "type": "string"
           },
+          "display": {
+            "description": "This action's display; default the call's.",
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
+          },
           "duration": {
             "description": "Seconds, at most 300.",
             "type": "number"
@@ -202,6 +208,12 @@
             "description": "Text to type, keys to press (ctrl+c), or modifiers held during a click or scroll.",
             "type": "string"
           },
+          "to_display": {
+            "description": "A drag's end display, which its points after the first are on; default its display.",
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
+          },
           "x": {
             "type": "number"
           },
@@ -225,6 +237,12 @@
         "normalized_1000"
       ],
       "type": "string"
+    },
+    "display": {
+      "description": "The display the coordinates, frame_id and screenshot_after are of, from 0 (default). Displays after 0 take the pointer once the guest agent reports the desktop's layout.",
+      "maximum": 3,
+      "minimum": 0,
+      "type": "integer"
     },
     "format": {
       "description": "Default jpeg.",

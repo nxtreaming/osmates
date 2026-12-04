@@ -3792,7 +3792,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The display, from 0: a Windows machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -3855,7 +3855,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The display, from 0: a Windows machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4230,7 +4230,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The display, from 0: a Windows machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4495,6 +4495,26 @@
                 "valueName": "y"
               },
               {
+                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "defaultValue": "0",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
+              },
+              {
                 "abstract": "The frame the coordinates come from, as vm screenshot prints it. The input is refused when the display has shown another size, or the machine started again, since.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4550,6 +4570,26 @@
                 "parsingStrategy": "default",
                 "shouldDisplay": true,
                 "valueName": "y"
+              },
+              {
+                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "defaultValue": "0",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
               },
               {
                 "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
@@ -4729,6 +4769,45 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "button"
+              },
+              {
+                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "defaultValue": "0",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
+              },
+              {
+                "abstract": "The display the points after the first are on, from 0 to 3. Default: --display.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "to-display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "to-display"
+                },
+                "shouldDisplay": true,
+                "valueName": "to-display"
               }
             ],
             "commandName": "drag",
@@ -4767,6 +4846,26 @@
                 "parsingStrategy": "default",
                 "shouldDisplay": true,
                 "valueName": "y"
+              },
+              {
+                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "defaultValue": "0",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
               },
               {
                 "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
@@ -7906,7 +8005,7 @@
                 "valueName": "region"
               },
               {
-                "abstract": "The display, counted from 0. Default: 0. A Windows machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, counted from 0. Default: 0. A Linux machine on the OSMates engine can have up to 4.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8135,7 +8234,7 @@
                 "valueName": "screenshot"
               },
               {
-                "abstract": "The display, counted from 0. Default: 0. A Windows machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, counted from 0. Default: 0. A Linux machine on the OSMates engine can have up to 4.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8307,7 +8406,7 @@
                 "valueName": "min-confidence"
               },
               {
-                "abstract": "The display, counted from 0. Default: 0. A Windows machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, counted from 0. Default: 0. A Linux machine on the OSMates engine can have up to 4.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8917,6 +9016,25 @@
                 "valueName": "format"
               },
               {
+                "abstract": "The display the points, --frame-id and --screenshot-after are of, counted from 0. Default: 0. Displays after 0 take the pointer once the guest agent reports the desktop's layout.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
+              },
+              {
                 "abstract": "Print the tool's structured content as one line of JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -9107,6 +9225,25 @@
                 "valueName": "format"
               },
               {
+                "abstract": "The display the points, --frame-id and --screenshot-after are of, counted from 0. Default: 0. Displays after 0 take the pointer once the guest agent reports the desktop's layout.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
+              },
+              {
                 "abstract": "Print the tool's structured content as one line of JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -9153,6 +9290,25 @@
                 "parsingStrategy": "default",
                 "shouldDisplay": true,
                 "valueName": "points"
+              },
+              {
+                "abstract": "The display the points after the first are on, counted from 0. Default: --display.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "to-display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "to-display"
+                },
+                "shouldDisplay": true,
+                "valueName": "to-display"
               },
               {
                 "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
@@ -9286,6 +9442,25 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "format"
+              },
+              {
+                "abstract": "The display the points, --frame-id and --screenshot-after are of, counted from 0. Default: 0. Displays after 0 take the pointer once the guest agent reports the desktop's layout.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
               },
               {
                 "abstract": "Print the tool's structured content as one line of JSON.",
@@ -9518,6 +9693,25 @@
                 "valueName": "format"
               },
               {
+                "abstract": "The display the points, --frame-id and --screenshot-after are of, counted from 0. Default: 0. Displays after 0 take the pointer once the guest agent reports the desktop's layout.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
+              },
+              {
                 "abstract": "Print the tool's structured content as one line of JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -9700,6 +9894,25 @@
                 "valueName": "format"
               },
               {
+                "abstract": "The display the points, --frame-id and --screenshot-after are of, counted from 0. Default: 0. Displays after 0 take the pointer once the guest agent reports the desktop's layout.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
+              },
+              {
                 "abstract": "Print the tool's structured content as one line of JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -9860,6 +10073,25 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "format"
+              },
+              {
+                "abstract": "The display the points, --frame-id and --screenshot-after are of, counted from 0. Default: 0. Displays after 0 take the pointer once the guest agent reports the desktop's layout.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
               },
               {
                 "abstract": "Print the tool's structured content as one line of JSON.",

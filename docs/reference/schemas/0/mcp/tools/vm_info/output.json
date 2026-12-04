@@ -531,6 +531,48 @@
       ],
       "type": "object"
     },
+    "DesktopLayout.Units": {
+      "enum": [
+        "logical",
+        "pixels"
+      ],
+      "type": "string"
+    },
+    "DesktopLayoutSource": {
+      "oneOf": [
+        {
+          "enum": [
+            "agent"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "device"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "unreadable": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unreadable"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "DiscDrive": {
       "properties": {
         "disc": {
@@ -600,6 +642,9 @@
     },
     "DisplayPoint": {
       "properties": {
+        "display": {
+          "type": "integer"
+        },
         "x": {
           "type": "integer"
         },
@@ -1747,6 +1792,100 @@
         "nestedVirtualization"
       ],
       "type": "string"
+    },
+    "MachineDisplays": {
+      "properties": {
+        "desktop": {
+          "type": "string"
+        },
+        "displays": {
+          "items": {
+            "$ref": "#/$defs/MachineDisplays.Entry"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/DesktopLayoutSource"
+        },
+        "units": {
+          "$ref": "#/$defs/DesktopLayout.Units"
+        }
+      },
+      "required": [
+        "displays",
+        "source"
+      ],
+      "type": "object"
+    },
+    "MachineDisplays.Entry": {
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "display": {
+          "type": "integer"
+        },
+        "guestCursor": {
+          "$ref": "#/$defs/DisplayPoint"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "place": {
+          "$ref": "#/$defs/MachineDisplays.Place"
+        },
+        "scale": {
+          "type": "integer"
+        },
+        "takesPointer": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connected",
+        "display",
+        "scale",
+        "takesPointer"
+      ],
+      "type": "object"
+    },
+    "MachineDisplays.Place": {
+      "properties": {
+        "connector": {
+          "type": "string"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "primary": {
+          "type": "boolean"
+        },
+        "scale": {
+          "type": "number"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connector",
+        "height",
+        "primary",
+        "scale",
+        "width",
+        "x",
+        "y"
+      ],
+      "type": "object"
     },
     "MachineHardware": {
       "properties": {
@@ -4210,6 +4349,9 @@
     },
     "display": {
       "$ref": "#/$defs/DisplayState"
+    },
+    "displays": {
+      "$ref": "#/$defs/MachineDisplays"
     },
     "egress": {
       "properties": {
