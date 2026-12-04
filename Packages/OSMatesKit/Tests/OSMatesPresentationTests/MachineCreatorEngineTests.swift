@@ -13,9 +13,8 @@ extension MachineCreatorModelTests {
         for (id, own, other) in [
             ("debian-13", VirtualMachineEngineKind.virtualization, VirtualMachineEngineKind.hypervisor),
             ("ubuntu-26.04", .virtualization, .hypervisor), ("fedora-44", .virtualization, .hypervisor),
-            // On macOS 27 a desktop starts on Apple Virtualization (ADR-0223).
-            ("debian-13-desktop", .virtualization, .hypervisor), ("omarchy", .virtualization, .hypervisor),
-            ("fedora-44-workstation-iso", .virtualization, .hypervisor), ("linux-iso", .hypervisor, .virtualization),
+            ("debian-13-desktop", .hypervisor, .virtualization), ("omarchy", .hypervisor, .virtualization),
+            ("fedora-44-workstation-iso", .hypervisor, .virtualization), ("linux-iso", .hypervisor, .virtualization),
         ] {
             try choose(id, in: model)
             model.password = "a password"

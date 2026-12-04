@@ -96,8 +96,7 @@ extension VirtualMachineCommand {
         @Option(
             help: ArgumentHelp(
                 "A Linux machine's engine: hypervisor for the OSMates engine, or virtualization for Apple "
-                    + "Virtualization. Default: virtualization, but hypervisor for an ISO you install, and for a desktop "
-                    + "on a Mac before macOS 27.",
+                    + "Virtualization. Default: hypervisor for a desktop or an ISO you install, virtualization otherwise.",
                 discussion: """
                     The OSMates engine has 3D acceleration on every macOS OSMates runs on, sound, a camera, a \
                     security key, up to 4 displays and the Mac's battery. Apple Virtualization has Rosetta, and 3D \

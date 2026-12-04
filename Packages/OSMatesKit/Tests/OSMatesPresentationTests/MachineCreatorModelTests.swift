@@ -33,11 +33,8 @@ import Testing
         taken: Set<String> = [], discChoice: @escaping @Sendable (URL) throws -> URL = { $0 },
         host: HostCapacity = .fake
     ) async throws -> MachineCreatorModel {
-        // The templates osmatesd serves on a Mac of this macOS, whose desktops' engine follows it (ADR-0223).
-        let onThisMac = MachineTemplate.catalog(on: host.macOS)
-        let templates = try await supervisor.templates().map { MachineTemplate.named($0.id, in: onThisMac) ?? $0 }
-        return MachineCreatorModel(
-            service: service, jobs: jobs, templates: templates, host: host,
+        MachineCreatorModel(
+            service: service, jobs: jobs, templates: try await supervisor.templates(), host: host,
             takenNames: taken, defaultUser: "me", availableKeys: ["ssh-ed25519 AAAA me@mac"],
             timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)), discChoice: discChoice)
     }

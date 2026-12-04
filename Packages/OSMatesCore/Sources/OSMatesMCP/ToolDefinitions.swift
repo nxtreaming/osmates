@@ -225,9 +225,9 @@ extension VirtualMachineToolbox {
                     "resume": boolean("Run the interrupted creation of this name again; default false."),
                     "engine": string(
                         "Linux: hypervisor for the OSMates engine or virtualization for Apple Virtualization. Default: "
-                            + "virtualization, but hypervisor for an ISO installed by hand, and for a desktop on a Mac "
-                            + "before macOS 27. The OSMates engine has 3D on every macOS, sound, a camera and a security "
-                            + "key; Apple Virtualization has Rosetta.",
+                            + "hypervisor for a desktop or an ISO installed by hand, virtualization otherwise. The "
+                            + "OSMates engine has 3D on every macOS, sound, a camera and a security key; Apple "
+                            + "Virtualization has Rosetta.",
                         VirtualMachineEngineKind.allCases.map(\.rawValue)),
                     "remote_login": boolean("macos: turn on Remote Login (SSH)."),
                     "cpus": integer("The image's default: 4.", 1...32),
