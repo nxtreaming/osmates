@@ -177,11 +177,10 @@ import Testing
         #expect(!AutoinstallAnswers.setUpScript.contains("installed"), "the live system never says it")
 
         let finish = AutoinstallAnswers.finishScript
-        #expect(finish.hasPrefix("cloud-init status --wait > /dev/null 2>&1\ncode=$?\n"))
+        #expect(finish.hasPrefix(InstallerAnswers.consoleLine + "cloud-init status --wait > /dev/null 2>&1\ncode=$?\n"))
         #expect(finish.contains(#"if [ "$code" != 0 ] && [ "$code" != 2 ]; then"#))
-        #expect(finish.contains(#"printf '\nOSMATES-DESKTOP failed cloud-init: exit %s\n' "$code" > /dev/hvc0"#))
-        #expect(finish.contains(#"printf '\nOSMATES-DESKTOP progress 100\n\nOSMATES-DESKTOP installed\n' > /dev/hvc0"#))
-        #expect(finish.hasSuffix("systemctl --no-block poweroff\n"))
+        #expect(finish.contains(#"    say "failed cloud-init: exit $code""#))
+        #expect(finish.hasSuffix("say \"progress 100\"\nsay installed\nsystemctl --no-block poweroff\n"))
         let ended = DesktopSetUpReport.read("\nOSMATES-DESKTOP progress 100\n\nOSMATES-DESKTOP installed\n")
         #expect(ended.installed && ended.progress == 100 && ended.failure == nil)
     }

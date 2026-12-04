@@ -275,17 +275,19 @@ public struct KickstartAnswers: Hashable, Sendable {
         """#
 
     // Anaconda set the system up, so a unit that failed at this boot leaves it degraded, which the person can fix.
-    public static let finishScript = #"""
-        state=$(systemctl is-system-running --wait 2> /dev/null)
-        case $state in
-        running | degraded) ;;
-        *)
-            printf '\n\#(LinuxDesktop.consolePrefix)failed boot: %s\n' "${state:-unknown}" > /dev/hvc0
-            exit 1
-            ;;
-        esac
-        printf '\n\#(LinuxDesktop.consolePrefix)progress 100\n\n\#(LinuxDesktop.consolePrefix)installed\n' > /dev/hvc0
-        systemctl --no-block poweroff
+    public static let finishScript =
+        InstallerAnswers.consoleLine + #"""
+            state=$(systemctl is-system-running --wait 2> /dev/null)
+            case $state in
+            running | degraded) ;;
+            *)
+                say "failed boot: ${state:-unknown}"
+                exit 1
+                ;;
+            esac
+            say "progress 100"
+            say installed
+            systemctl --no-block poweroff
 
-        """#
+            """#
 }

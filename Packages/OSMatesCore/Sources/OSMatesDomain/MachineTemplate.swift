@@ -324,7 +324,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                         cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 20 << 30),
                     display: DisplaySpec(width: 1280, height: 800), downloadSize: fedoraWorkstationISOSize,
                     unpackedSize: fedoraWorkstationISOSize, installedSize: 8 << 30, image: workstation.id,
-                    installer: .fedoraWorkstation, sound: true))
+                    installer: .fedoraWorkstation, acceleratedGraphics: true, sound: true))
         }
         if let centOS = images.first(where: { $0.id == centOSStreamISOID }) {
             templates.append(

@@ -99,7 +99,10 @@ struct MachineTemplateTests {
         #expect(desktop.installedSize == 3 << 30)
         #expect(debian.image == "debian-13" && debian.desktop == nil)
         #expect(desktop.acceleratedGraphics, "a desktop has 3D acceleration (ADR-0157)")
-        #expect(MachineTemplate.catalog().filter(\.acceleratedGraphics).map(\.id) == ["debian-13-desktop", "omarchy"])
+        #expect(
+            MachineTemplate.catalog().filter(\.acceleratedGraphics).map(\.id) == [
+                "debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID,
+            ])
         #expect(!GuestImage.catalog.contains { $0.id == desktop.id })
         #expect(GuestImage.defaultID == "debian-13")
         #expect(MachineTemplate.catalog(images: []).allSatisfy { !$0.isDesktop }, "no desktop without its image")
@@ -196,7 +199,7 @@ struct MachineTemplateTests {
         #expect(workstation.display == DisplaySpec(width: 1280, height: 800), "Debian 13 Desktop's")
         #expect(workstation.system == .linux && workstation.engine == .hypervisor)
         #expect(workstation.takesLocale && !workstation.takesUserData && !workstation.takesSecureBoot)
-        #expect(workstation.sound && !workstation.acceleratedGraphics && workstation.localeLanguages == nil)
+        #expect(workstation.sound && workstation.acceleratedGraphics && workstation.localeLanguages == nil)
         #expect(workstation.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
         #expect(workstation.minimums == MachineResources(cpuCount: 1, memorySize: 4 << 30, diskSize: 20 << 30))
         #expect(workstation.downloadSize == 1_247_682_560 && workstation.unpackedSize == workstation.downloadSize)

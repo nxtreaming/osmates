@@ -117,15 +117,17 @@ public struct AutoinstallAnswers: Hashable, Sendable {
         """#
 
     // cloud-init's status exits 2 for a recoverable error, which leaves the machine set up.
-    public static let finishScript = #"""
-        cloud-init status --wait > /dev/null 2>&1
-        code=$?
-        if [ "$code" != 0 ] && [ "$code" != 2 ]; then
-            printf '\n\#(LinuxDesktop.consolePrefix)failed cloud-init: exit %s\n' "$code" > /dev/hvc0
-            exit "$code"
-        fi
-        printf '\n\#(LinuxDesktop.consolePrefix)progress 100\n\n\#(LinuxDesktop.consolePrefix)installed\n' > /dev/hvc0
-        systemctl --no-block poweroff
+    public static let finishScript =
+        InstallerAnswers.consoleLine + #"""
+            cloud-init status --wait > /dev/null 2>&1
+            code=$?
+            if [ "$code" != 0 ] && [ "$code" != 2 ]; then
+                say "failed cloud-init: exit $code"
+                exit "$code"
+            fi
+            say "progress 100"
+            say installed
+            systemctl --no-block poweroff
 
-        """#
+            """#
 }

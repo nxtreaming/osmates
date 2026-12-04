@@ -104,18 +104,17 @@ date: 2026-12-04
 
 ## Consequences
 
-- On macOS 26.4 and later, every desktop OSMates sets up has 3D and sound: Debian 13 Desktop and Omarchy start with 3D
-  on, and Fedora Workstation takes it in its settings once made.
+- On macOS 26.4 and later, every desktop OSMates sets up has 3D and sound: Debian 13 Desktop, Omarchy and Fedora
+  Workstation start with 3D on.
 - On macOS 26, a Linux machine has Rosetta or 3D, not both. On 27, a desktop on Apple Virtualization has both.
 - The same template makes the same machine on 26 and 27, and a desktop keeps its engine and its 3D when it moves
   between them.
 - Debian 13 Desktop on the engine has no Secure Boot until the engine's firmware gives Linux one.
-- Fedora Workstation keeps 3D off by default ([ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) point 2). With
-  3D on at its creation, the creation doesn't finish on either engine: on Apple Virtualization on macOS 27 the
-  installer stopped soon after the switch to its root and wrote nothing to the disk in 30 minutes, and on the engine at
-  a simulated 26.4 the installed system powered off as GDM started, before the creation's end. Made with 3D off and
-  turned on after, GNOME on the engine drew with virgl and at scale 2. 3D on by default waits for a creation that
-  takes it.
+- Fedora Workstation starts with 3D on ([ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) point 2, amended).
+  Its first boot with 3D ends when GNOME's session takes the screen, which is when systemd starts the serial gettys,
+  whose hangup of hvc0 could refuse the creation's last console lines; each line is now written again until hvc0 takes
+  it. Made with 3D on, it finished on the engine at a simulated 26.4 and on Apple Virtualization on macOS 27, and GNOME
+  drew with virgl on both.
 - A desktop made on Apple Virtualization on a Mac on 27 draws in software on 26, until a new desktop replaces it.
 - A Linux guest on the engine has one disk fewer, and one more fewer with ADR-0227's entropy device.
 - More machines move between Macs on 26 and 27 on the engine, where a saved state with a macOS 27 register starts from
