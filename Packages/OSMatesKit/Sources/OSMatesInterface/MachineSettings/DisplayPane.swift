@@ -70,7 +70,7 @@ struct DisplayPane: View {
                         if model.offersRetina, model.configuration?.operatingSystem == .linux, model.offersDisplayCount
                         {
                             Text(
-                                "With Retina, Hyprland draws at twice the size, and GNOME does with 3D acceleration on. Xfce keeps its size, so it looks small. Each display after the first draws at its screen’s scale, except on Xfce, which keeps one scale for every display.",
+                                "With Retina, GNOME, KDE Plasma, and Hyprland draw at twice the size. Xfce keeps its size, so it looks small. Each display after the first draws at its screen’s scale, except on Xfce, which keeps one scale for every display.",
                                 bundle: .module)
                         } else if model.offersRetina, model.configuration?.operatingSystem == .linux {
                             Text(

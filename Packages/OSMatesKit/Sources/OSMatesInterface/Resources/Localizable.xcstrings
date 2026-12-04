@@ -7672,10 +7672,10 @@
     "With Allowed Destinations Only, every packet of “%@” goes through OSMates, which is slower." : {
 
     },
-    "With Retina, Hyprland draws at twice the size, and GNOME does with 3D acceleration on. Xfce keeps its size, so it looks small." : {
+    "With Retina, GNOME, KDE Plasma, and Hyprland draw at twice the size. Xfce keeps its size, so it looks small. Each display after the first draws at its screen’s scale, except on Xfce, which keeps one scale for every display." : {
 
     },
-    "With Retina, Hyprland draws at twice the size, and GNOME does with 3D acceleration on. Xfce keeps its size, so it looks small. Each display after the first draws at its screen’s scale, except on Xfce, which keeps one scale for every display." : {
+    "With Retina, Hyprland draws at twice the size, and GNOME does with 3D acceleration on. Xfce keeps its size, so it looks small." : {
 
     },
     "Without %@." : {
