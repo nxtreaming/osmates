@@ -1154,10 +1154,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         let wanted = connected.filter { displays.indices.contains($0) }.union([0])
         desktop.withLock { $0.connected = wanted }
-        gpu.setConnections(wanted, places: [:])
+        // Before the guest hears of it, so that its set-up of a port finds the port connected.
         for (index, display) in displays.enumerated() {
             display.setConnected(wanted.contains(index))
         }
+        gpu.setConnections(wanted, places: [:])
         followPointerAccess()
     }
 

@@ -56,6 +56,19 @@ import Testing
         #expect(watched.sizes.withLock { $0 } == ["1280x800", "1600x1000"])
     }
 
+    // X.Org scans a port out of the one root pixmap and flushes only damage, so a port connected again may be set up
+    // long before anything is drawn on it; its window opens at the set-up, as at the first connection. A set-up
+    // between the disconnection and the guest turning the output off is no first one (ADR-0226).
+    @Test func aPortConnectedAgainOpensAtItsSetUp() {
+        watch()
+        present(width: 1280, height: 800)
+        display.setConnected(false)
+        present(width: 1280, height: 800, isDrawn: false)
+        display.setConnected(true)
+        present(width: 1280, height: 800, isDrawn: false)
+        #expect(watched.sizes.withLock { $0 } == ["1280x800", "1280x800", "1280x800"])
+    }
+
     // A window made after the guest set the display up opens at the size it has.
     @Test func aLateWatcherHearsTheSizeAtOnce() {
         present(width: 1600, height: 1000)

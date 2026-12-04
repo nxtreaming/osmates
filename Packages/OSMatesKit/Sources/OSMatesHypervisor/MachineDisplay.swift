@@ -232,19 +232,21 @@ final class MachineDisplay: Sendable {
         port.withLock { $0.isConnected }
     }
 
-    // A port that loses its monitor forgets the size the guest drew it at, so that its window opens again when the
-    // guest sets the port up after the next connection.
+    // A port forgets the sizes the guest showed it at when its monitor comes or goes, so that its window opens when
+    // the guest sets it up after the connection, as at the first, whether or not it draws on it yet. X.Org may set a
+    // leaving output up once more on a resized root before it turns it off.
     func setConnected(_ connected: Bool) {
-        let watcher = port.withLock { port -> (@Sendable (Bool) -> Void)? in
-            guard port.isConnected != connected else { return nil }
+        let (changed, watcher) = port.withLock { port -> (Bool, (@Sendable (Bool) -> Void)?) in
+            guard port.isConnected != connected else { return (false, nil) }
             port.isConnected = connected
-            return port.connectionWatcher
+            return (true, port.connectionWatcher)
         }
-        guard let watcher else { return }
-        if !connected {
-            state.withLock { $0.reportedSize = nil }
+        guard changed else { return }
+        state.withLock { state in
+            state.reportedSize = nil
+            state.lastSize = nil
         }
-        watcher(connected)
+        watcher?(connected)
     }
 
     func watchConnection(_ handler: (@Sendable (Bool) -> Void)?) {
