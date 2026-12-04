@@ -48,12 +48,15 @@ final class DisplayWindowSizer {
         return DisplayWindowSizing.Size(width: size.width, height: size.height)
     }
 
-    // A window without a saved frame takes its opening size, centred.
+    // A window without a saved frame takes its opening size, centred; a saved one may be on a screen of another scale.
     func open(fittingFirst fits: Bool) {
         if fits {
             let size = sizing.openingContentSize(screen: screenSize)
             window.setContentSize(NSSize(width: size.width, height: size.height))
             window.center()
+        }
+        if let scale = window.screen?.backingScaleFactor {
+            _ = sizing.screenScaleChanged(to: Int(scale), content: contentSize)
         }
         constrain()
         sizing.opened()

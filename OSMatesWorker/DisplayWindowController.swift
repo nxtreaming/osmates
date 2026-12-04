@@ -22,8 +22,10 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     // Whether the window had a frame of its own, which asks the guest once for that size when the display first shows.
     private var hasSavedFrame = false
     private var hasShown = false
-    // While the Mac's displays change, AppKit's moves are not the person's.
+    // While the Mac's displays change, AppKit's moves are not the person's; nor are the ones it makes before the change's
+    // notice comes, while the screens differ from those of the last settled change.
     private var screensChanging = false
+    private var settledScreens = ScreenMemory.screens
     // The person closed the window.
     var closed: (Int) -> Void = { _ in }
 
@@ -224,13 +226,16 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
 
     // The person's moves only: what AppKit does while the Mac's displays change keeps the screen the window left.
     private func rememberScreen() {
-        guard !screensChanging, let window, window.isVisible, !window.styleMask.contains(.fullScreen) else { return }
+        guard !screensChanging, ScreenMemory.screens == settledScreens, let window, window.isVisible,
+            !window.styleMask.contains(.fullScreen)
+        else { return }
         screenMemory.save(window)
     }
 
     // A screen that came back takes its window back, unless the person moved it since.
     private func screensSettled() {
         screensChanging = false
+        settledScreens = ScreenMemory.screens
         if let window, !window.styleMask.contains(.fullScreen) {
             screenMemory.restore(window)
         }
