@@ -86,6 +86,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var socket: VirtioSocket?
     // A Linux guest's hvc0, and the installer's console input that answers its prompts (ADR-0223).
     private var virtioConsole: VirtioConsole?
+    private var entropy: VirtioEntropy?
     private var consolePrompts: ConsolePrompts?
     private let guestAgent: HypervisorEngine.GuestAgentEndpoint?
     // The Mac's battery, which the battery and the AC adapter follow, notified through the event selector (ADR-0050).
@@ -377,9 +378,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         let diskSpecs = spec.disks
         let linuxDevices = transport == .socket
-        guard let slots = PCISlots(diskCount: diskSpecs.count, socket: linuxDevices, console: linuxDevices) else {
-            throw HypervisorError.unsupported(
-                "more than \(PCISlots.diskLimit - (linuxDevices ? 2 : 0)) disks")
+        guard
+            let slots = PCISlots(
+                diskCount: diskSpecs.count, socket: linuxDevices, console: linuxDevices, entropy: linuxDevices)
+        else {
+            throw HypervisorError.unsupported("more than \(PCISlots.diskLimit - (linuxDevices ? 3 : 0)) disks")
         }
         var functions: [Int: any PCIFunction & StatefulDevice] = [
             PCISlots.usb:
@@ -461,6 +464,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 }, interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
             consolePrompts = prompts
             virtioConsole = device
+            functions[slot] = device
+        }
+        if let slot = slots.entropy {
+            let device = VirtioEntropy(
+                memory: ram, powerManaged: virtioPowerManaged, interruptLine: interruptLine(forSlot: slot),
+                sendMessage: sendMessage)
+            entropy = device
             functions[slot] = device
         }
         let pci = PCIHost(devices: functions)
@@ -778,6 +788,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         fileSystem?.stop()
         socket?.stop()
         virtioConsole?.stop()
+        entropy?.stop()
         running.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
         // The daemon's commit, revert or next start reads the clock's last offset (ADR-0065), and the console's end.
@@ -986,9 +997,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         fileSystem?.quiesce()
         socket?.quiesce()
         virtioConsole?.quiesce()
+        entropy?.quiesce()
     }
 
     private func resumeDevices() {
+        entropy?.resume()
         virtioConsole?.resume()
         socket?.resume()
         fileSystem?.resume()
