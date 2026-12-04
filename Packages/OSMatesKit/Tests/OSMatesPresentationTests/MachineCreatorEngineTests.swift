@@ -18,12 +18,16 @@ extension MachineCreatorModelTests {
             ("fedora-44-workstation-iso", .virtualization, .hypervisor), ("linux-iso", .hypervisor, .virtualization),
         ] {
             try choose(id, in: model)
+            model.password = "a password"
+            model.passwordConfirmation = "a password"
             #expect(model.template?.takesEngineChoice == true, "\(id)")
             #expect(model.template?.engines == [own, other], "\(id)")
             #expect(model.engine == nil && model.request?.engine == nil, "\(id)")
             #expect(model.engineFacts?.engine == own, "\(id)")
             model.engine = other
-            #expect(model.request.map { $0.engine == other } != false, "\(id)")
+            #expect(model.engineFacts?.engine == other, "\(id)")
+            // Linux from an ISO makes no request until its file is chosen.
+            #expect(id == MachineTemplate.linuxISOID || model.request?.engine == other, "\(id)")
             #expect(model.problems(for: .engine).isEmpty, "\(id)")
         }
         for id in [
