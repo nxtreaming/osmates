@@ -136,7 +136,14 @@ final class USBInput: Sendable {
 
     private func sendReports(of action: InputAction, map: TabletMap, typing: Typing) async throws {
         for point in action.points {
-            try map.check(point)
+            do {
+                try map.check(point)
+            } catch {
+                // A button goes up even on a display the pointer can't reach now, one that left or lost the agent's
+                // layout during the drag: in place, so that the guest holds no button the person let go (ADR-0226).
+                guard case .buttonUp(let button, _) = action else { throw error }
+                return try await letGo(button)
+            }
         }
         switch action {
         case .press(let keystroke):
@@ -451,6 +458,19 @@ final class USBInput: Sendable {
             return Self.keyboardReport(modifiers: held.modifiers, keys: held.keys)
         }
         keyboard.send(report)
+    }
+
+    private func letGo(_ button: MouseButton) async throws {
+        try await tabletTurn()
+        let buttons = held.withLock { held in
+            held.buttons &= ~Self.bit(button)
+            return held.buttons
+        }
+        if let report = Self.withNothingDown(tablet.currentReport) {
+            var report = report
+            report[report.startIndex + PointerReport.buttons] = buttons
+            tablet.send(report)
+        }
     }
 
     // `tablet` is a place between two points of a drag, `point` the one the pointer counts as at.

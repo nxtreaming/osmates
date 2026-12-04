@@ -579,6 +579,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 controller.pointerRefused(access, announces: !toldPointerAccess)
                 toldPointerAccess = true
             }
+            display.hooks.pointerAccessChanged = { [weak controller] access in
+                controller?.pointerAccessChanged(access)
+            }
             display.followConnection { [weak self] isConnected in
                 guard let self else { return }
                 apply(

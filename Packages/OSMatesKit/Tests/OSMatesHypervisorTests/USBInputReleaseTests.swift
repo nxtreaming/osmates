@@ -39,6 +39,22 @@ extension USBInputTests {
         #expect(last == USBInput.tabletReport(DisplayPoint(x: 400, y: 300), width: 800, height: 600, buttons: 0))
     }
 
+    // A drag that ends over a display the pointer can't reach lets the button go where the pointer is (ADR-0226).
+    @Test(.timeLimit(.minutes(1))) func aButtonGoesUpOnADisplayThatTakesNoPointer() async throws {
+        let input = USBInput()
+        Self.configure(input, armed: false)
+        let map = TabletMap(sizes: [0: (800, 600), 1: (800, 600)], layout: nil, takesEveryDisplay: false)
+        try await input.perform([.buttonDown(.left, at: DisplayPoint(x: 400, y: 300))], map: map)
+        try await input.perform([.buttonUp(.left, at: DisplayPoint(x: 10, y: 10, display: 1))], map: map)
+        await #expect(throws: InputError.displayLayoutUnknown(1)) {
+            try await input.perform([.move(to: DisplayPoint(x: 10, y: 10, display: 1))], map: map)
+        }
+
+        let reports = Self.drain(input.tablet)
+        #expect(
+            reports.last == USBInput.tabletReport(DisplayPoint(x: 400, y: 300), width: 800, height: 600, buttons: 0))
+    }
+
     // The report keeps its ID first, and the button, wheel and pan bytes after it are 0; X and Y stay (ADR-0113).
     @Test(.timeLimit(.minutes(1))) func releaseAllLetsTheTabletsButtonsGoWithItsReportID() {
         let input = USBInput()

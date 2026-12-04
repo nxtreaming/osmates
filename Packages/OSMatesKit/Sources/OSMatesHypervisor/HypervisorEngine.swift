@@ -401,6 +401,7 @@ extension HypervisorEngine {
             guestCursor: { [weak machine] in machine?.guestCursor(display: index) })
         return DisplayWindowSource(
             index: index, view: view, hooks: view.hooks, showsMacPointer: { view.showsMacPointer = $0 },
+            takesPointer: { view.takesPointer },
             follow: { shown in
                 display.watchSize { width, height in
                     DispatchQueue.main.async { MainActor.assumeIsolated { shown(width, height) } }
