@@ -196,7 +196,7 @@ struct MachineTemplateTests {
         #expect(workstation.display == DisplaySpec(width: 1280, height: 800), "Debian 13 Desktop's")
         #expect(workstation.system == .linux && workstation.engine == .hypervisor)
         #expect(workstation.takesLocale && !workstation.takesUserData && !workstation.takesSecureBoot)
-        #expect(workstation.sound && !workstation.acceleratedGraphics && workstation.localeLanguages == nil)
+        #expect(workstation.sound && workstation.acceleratedGraphics && workstation.localeLanguages == nil)
         #expect(workstation.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
         #expect(workstation.minimums == MachineResources(cpuCount: 1, memorySize: 4 << 30, diskSize: 20 << 30))
         #expect(workstation.downloadSize == 1_247_682_560 && workstation.unpackedSize == workstation.downloadSize)
