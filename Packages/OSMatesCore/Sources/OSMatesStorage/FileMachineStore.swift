@@ -413,14 +413,7 @@ public struct FileMachineStore: MachineStore {
         do {
             discard(written, of: staging)
             try DiskImageFile.clone(baseImage, to: staging.rootDisk, size: configuration.diskSize)
-            // The machine keeps the firmware it was made with, whose digest its saved states record (ADR-0064).
-            if let firmware {
-                try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
-                try DiskImageFile.copy(firmware.variables, to: staging.variableStore)
-                // The cache keeps its template read-only; the firmware writes the machine's own.
-                try FileManager.default.setAttributes(
-                    [.posixPermissions: 0o644], ofItemAtPath: staging.variableStore.path)
-            }
+            try Self.write(firmware, into: staging)
             try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
         } catch {
@@ -431,12 +424,24 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
-    public func stageInstalledByHand(_ configuration: MachineConfiguration) async throws {
+    // The machine keeps the firmware it was made with, whose digest its saved states record (ADR-0064).
+    private static func write(_ firmware: UEFIFirmware?, into staging: MachineBundle) throws {
+        guard let firmware else { return }
+        try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
+        try DiskImageFile.copy(firmware.variables, to: staging.variableStore)
+        // The cache keeps its template read-only; the firmware writes the machine's own.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: staging.variableStore.path)
+    }
+
+    public func stageInstalledByHand(_ configuration: MachineConfiguration, firmware: UEFIFirmware?) async throws {
         let staging = try prepareStaging(for: configuration)
-        let written = [staging.rootDisk, staging.agentDisc, staging.configuration]
+        let written = [
+            staging.rootDisk, staging.agentDisc, staging.configuration, staging.firmwareCode, staging.variableStore,
+        ]
         do {
             discard(written, of: staging)
             try DiskImageFile.create(staging.rootDisk, size: configuration.diskSize)
+            try Self.write(firmware, into: staging)
             try await writeAgentDisc(to: staging.agentDisc)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
         } catch {
@@ -588,12 +593,17 @@ public struct FileMachineStore: MachineStore {
     }
 
     public func stageLinuxInstall(
-        _ configuration: MachineConfiguration, media: URL, answers: InstallerAnswers, seed: CloudInitSeed
+        _ configuration: MachineConfiguration, media: URL, answers: InstallerAnswers, seed: CloudInitSeed,
+        firmware: UEFIFirmware?
     ) async throws -> MachineBundle {
         let staging = try await stage(configuration)
-        let written = [staging.rootDisk, staging.configuration, staging.answerFile, staging.seed]
+        let written = [
+            staging.rootDisk, staging.configuration, staging.answerFile, staging.seed, staging.firmwareCode,
+            staging.variableStore,
+        ]
         do {
-            discard([staging.answerFile, staging.seed], of: staging)
+            discard([staging.answerFile, staging.seed, staging.firmwareCode, staging.variableStore], of: staging)
+            try Self.write(firmware, into: staging)
             // A copy cut by a full volume never stands as the media.
             if !exists(staging.installationMedia) {
                 let incoming = staging.url.appending(path: ".\(staging.installationMedia.lastPathComponent).incoming")

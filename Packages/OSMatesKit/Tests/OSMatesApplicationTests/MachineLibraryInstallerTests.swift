@@ -70,6 +70,57 @@ extension MachineLibraryTests {
         #expect(await store.seeds[machine.id]?.desktop == nil, "Omarchy has no cloud-init desktop")
     }
 
+    // On the engine, its default, the installation boot has EDK2, the root disk is the first NVMe namespace, and the
+    // sign-in types into the engine's virtio console (ADR-0223); on Apple Virtualization, /dev/vda and no firmware.
+    @Test func omarchyStagesForItsEngine() async throws {
+        let floor = MachineLibrary.fake(store: store, images: images, host: .fakeOnTheFloor)
+        var onTheEngine = request("arch", image: "omarchy")
+        onTheEngine.memorySize = 8 << 30
+        onTheEngine.diskSize = 64 << 30
+        let (_, machine, install) = try await floor.stageLinuxInstall(
+            try await floor.beginCreation(onTheEngine, file: nil)
+        ) { _ in }
+        #expect(machine.engine == .hypervisor)
+        #expect(await store.stagedFirmware[machine.id] != nil, "EDK2 in the bundle")
+        #expect(install.signIn != nil)
+        guard case .omarchy(let answers) = try #require(await store.installerAnswers[machine.id]) else {
+            Issue.record("Omarchy's answers")
+            return
+        }
+        #expect(answers.disk == "/dev/nvme0n1")
+
+        var request = request("framework", image: "omarchy")
+        request.memorySize = 8 << 30
+        request.diskSize = 64 << 30
+        request.engine = .virtualization
+        let creation = try await library.beginCreation(request, file: nil)
+        let (_, other, _) = try await library.stageLinuxInstall(creation) { _ in }
+        #expect(other.engine == .virtualization && other.sound != nil && other.chosenEngine == nil)
+        #expect(await store.stagedFirmware[other.id] == nil)
+        guard case .omarchy(let framework) = try #require(await store.installerAnswers[other.id]) else {
+            Issue.record("Omarchy's answers")
+            return
+        }
+        #expect(framework.disk == "/dev/vda")
+    }
+
+    @Test func fedoraWorkstationStagesForItsEngine() async throws {
+        let floor = MachineLibrary.fake(store: store, images: images, host: .fakeOnTheFloor)
+        let creation = try await floor.beginCreation(
+            request("ws", image: MachineTemplate.fedoraWorkstationISOID), file: nil)
+        let (_, machine, install) = try await floor.stageLinuxInstall(creation) { _ in }
+        #expect(machine.engine == .hypervisor && install.consoleInput == nil)
+        #expect(await store.stagedFirmware[machine.id] != nil)
+        guard case .anaconda(let answers) = try #require(await store.installerAnswers[machine.id]) else {
+            Issue.record("Fedora's answers")
+            return
+        }
+        #expect(answers.disk == "nvme0n1" && answers.console == .pl011)
+        let kickstart = try #require(answers.files[KickstartAnswers.kickstartName])
+        #expect(kickstart.contains("ignoredisk --only-use='nvme0n1'"))
+        #expect(kickstart.contains("bootloader --append='console=ttyAMA0 "))
+    }
+
     @Test func eachStagingSignsInWithANewPassword() async throws {
         let (_, _, first) = try await stageOmarchy(name: "one")
         let (_, _, second) = try await stageOmarchy(name: "two")

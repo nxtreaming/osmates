@@ -249,16 +249,63 @@ import Testing
 
     // MARK: - Creation
 
-    @Test func onlyALinuxServerFromACloudImageTakesTheChoice() throws {
+    // Linux servers from cloud images, the desktops and Linux from an ISO; server ISOs, the template for agents, disk
+    // images and imports keep their own (ADR-0223).
+    @Test func serversAndDesktopsTakeTheChoice() throws {
         let catalog = MachineTemplate.catalog()
         let choosing = Set(catalog.filter(\.takesEngineChoice).map(\.id))
-        #expect(choosing == ["debian-13", "ubuntu-26.04", "fedora-44"])
+        #expect(
+            choosing == [
+                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy",
+                MachineTemplate.fedoraWorkstationISOID, MachineTemplate.linuxISOID,
+            ])
         let debian = try #require(MachineTemplate.named("debian-13"))
         #expect(debian.engines == [.virtualization, .hypervisor])
         #expect(MachineTemplate.windows.engines == [.hypervisor])
-        #expect(try #require(MachineTemplate.named("debian-13-desktop")).engines == [.virtualization])
         #expect(try #require(MachineTemplate.named(MachineTemplate.agentLinuxID)).engines == [.virtualization])
         #expect(MachineTemplate.linuxImage.engines == [.virtualization])
+        #expect(MachineTemplate.linuxImport.engines == [.virtualization])
+        #expect(try #require(MachineTemplate.named(MachineTemplate.ubuntuServerISOID)).engines == [.virtualization])
+    }
+
+    // In the catalog a desktop is on the OSMates engine, which has 3D on every macOS, with Apple Virtualization its other
+    // choice (ADR-0223).
+    @Test(arguments: [
+        "debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID, MachineTemplate.linuxISOID,
+    ])
+    func aDesktopRunsOnTheEngine(id: String) throws {
+        let desktop = try #require(MachineTemplate.named(id))
+        #expect(desktop.engine == .hypervisor && desktop.engines == [.hypervisor, .virtualization])
+        #expect(desktop.sound && !desktop.takesSecureBoot)
+        let framework = try #require(desktop.on(.virtualization))
+        #expect(framework.engine == .virtualization)
+        #expect(framework.acceleratedGraphics == desktop.acceleratedGraphics)
+        // virtio-snd for a desktop whose kernel loads it; Linux from an ISO is any system (ADR-0144 point 10).
+        #expect(framework.sound == desktop.isDesktop)
+        #expect(framework.engines == [.virtualization, .hypervisor])
+    }
+
+    // Where macOS 27 gives 3D on Apple Virtualization, a desktop runs there, as it starts to its agent in under half the
+    // engine's time; Linux from an ISO keeps the engine for its installer's keys (ADR-0223).
+    @Test func aDesktopsEngineFollowsTheMac() throws {
+        for id in ["debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID] {
+            let desktop = try #require(MachineTemplate.named(id))
+            #expect(desktop.onTheDesktopEngine(of: .floor).engine == .hypervisor, "\(id)")
+            let current = desktop.onTheDesktopEngine(of: HostMacOS(MacOSVersion(27)))
+            #expect(current.engine == .virtualization && current.engines == [.virtualization, .hypervisor], "\(id)")
+            #expect(current.sound && current.acceleratedGraphics == desktop.acceleratedGraphics, "\(id)")
+        }
+        #expect(MachineTemplate.linuxISO.onTheDesktopEngine(of: HostMacOS(MacOSVersion(27))).engine == .hypervisor)
+        let catalog = MachineTemplate.catalog(on: HostMacOS(MacOSVersion(27)))
+        #expect(
+            catalog.filter { $0.system == .linux && $0.engine == .hypervisor }.map(\.id) == [MachineTemplate.linuxISOID]
+        )
+        #expect(MachineTemplate.catalog(on: .floor) == MachineTemplate.catalog())
+    }
+
+    @Test func debianDesktopOnAppleVirtualizationTakesSecureBootAgain() throws {
+        let desktop = try #require(MachineTemplate.named("debian-13-desktop"))
+        #expect(try #require(desktop.on(.virtualization)).takesSecureBoot)
     }
 
     @Test func aTemplateOnTheEngineHasItsSoundAndNoSecureBoot() throws {
@@ -289,11 +336,17 @@ import Testing
 
         let desktop = try #require(MachineTemplate.named("debian-13-desktop"))
         var onDesktop = MachineRequest(template: desktop, name: "desk")
-        onDesktop.engine = .hypervisor
-        #expect(
-            onDesktop.problems(template: desktop, host: host)
-                .contains(MachineRequestProblem(.engine, .engineNotForTemplate(.hypervisor))))
+        #expect(onDesktop.template(from: desktop).engine == .hypervisor)
+        onDesktop.engine = .virtualization
+        #expect(!onDesktop.problems(template: desktop, host: host).contains { $0.field == .engine })
         #expect(onDesktop.template(from: desktop).engine == .virtualization)
+
+        let server = try #require(MachineTemplate.named(MachineTemplate.ubuntuServerISOID))
+        var onServer = MachineRequest(template: server, name: "srv")
+        onServer.engine = .hypervisor
+        #expect(
+            onServer.problems(template: server, host: host)
+                .contains(MachineRequestProblem(.engine, .engineNotForTemplate(.hypervisor))))
 
         // A template on one engine takes its own and refuses the other, on every surface alike.
         var onWindows = MachineRequest(template: .windows, name: "win")
@@ -303,6 +356,65 @@ import Testing
         #expect(
             onWindows.problems(template: .windows, host: host)
                 .contains(MachineRequestProblem(.engine, .engineNotForTemplate(.virtualization))))
+    }
+
+    // On macOS 26.4 a desktop keeps 3D on the engine; on Apple Virtualization 3D is refused with where it is, which
+    // macOS 27 gives there too (ADR-0221, ADR-0223).
+    @Test(arguments: [MacOSVersion(26, 4), MacOSVersion(27)])
+    func aDesktopsThreeDOnEachMac(version: MacOSVersion) throws {
+        var host = HostCapacity(
+            processorCount: 12, memorySize: 24 << 30,
+            virtualization: EngineLimits(cpuCounts: 1...12, memorySizes: (128 << 20)...(20 << 30)))
+        host.macOS = HostMacOS(version)
+        let desktop = try #require(MachineTemplate.named("debian-13-desktop"))
+        var request = MachineRequest(template: desktop, name: "desk")
+        request.acceleratedGraphics = true
+        #expect(request.problems(template: desktop, host: host).filter { $0.field == .engine }.isEmpty)
+        request.engine = .virtualization
+        let refused = request.problems(template: desktop, host: host).filter { $0.field == .engine }
+        if host.macOS.has(.linuxGraphicsOnVirtualization) {
+            #expect(refused.isEmpty)
+        } else {
+            #expect(
+                refused == [MachineRequestProblem(.engine, .needsMacOSOnThisEngine(.linuxGraphicsOnVirtualization))])
+            #expect(
+                refused.first?.description
+                    == "This Mac doesn't offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later. "
+                    + "The OSMates engine has it.")
+        }
+    }
+
+    // What each engine gives a desktop on this Mac, which the creator's and Machine Settings' notes say (ADR-0223).
+    @Test func aDesktopsFactsFollowTheMac() throws {
+        let desktop = try #require(MachineTemplate.named("debian-13-desktop"))
+        let framework = try #require(desktop.on(.virtualization))
+        var floor = HostCapacity(
+            processorCount: 12, memorySize: 24 << 30,
+            virtualization: EngineLimits(cpuCounts: 1...12, memorySizes: (128 << 20)...(20 << 30)))
+        floor.macOS = .floor
+        var current = floor
+        current.macOS = HostMacOS(MacOSVersion(27))
+        func facts(_ template: MachineTemplate, _ host: HostCapacity) -> EngineFacts {
+            EngineFacts(template: template, host: host).distinguishing(for: template, host: host)
+        }
+        let differs: [MachineCapability] = [.battery, .fiveMouseButtons, .camera, .securityKey]
+        #expect(
+            facts(desktop, floor).has == [.battery, .fiveMouseButtons, .acceleratedGraphics, .camera, .securityKey])
+        #expect(facts(desktop, floor).lacks == [.rosetta])
+        #expect(facts(framework, floor).has == [.rosetta])
+        #expect(
+            facts(framework, floor).lacks == [.battery, .fiveMouseButtons, .acceleratedGraphics, .camera, .securityKey])
+        #expect(facts(desktop, current).has == differs)
+        #expect(facts(desktop, current).lacks == [.rosetta, .secureBoot])
+        #expect(facts(framework, current).has == [.rosetta, .secureBoot])
+        #expect(facts(framework, current).lacks == differs)
+    }
+
+    // The installation boot has the root disk alone (ADR-0223).
+    @Test func theRootDiskIsNamedAsItsEngineNamesIt() {
+        #expect(LinuxRootDisk(engine: .virtualization).path == "/dev/vda")
+        #expect(LinuxRootDisk(engine: .hypervisor).path == "/dev/nvme0n1")
+        #expect(LinuxRootDisk(engine: .hypervisor).name == "nvme0n1")
     }
 
     @Test(arguments: [VirtualMachineEngineKind.virtualization, .hypervisor])
@@ -325,7 +437,7 @@ import Testing
             instanceID: "i", hostname: "dev", user: "me", macAddress: mac, console: .pl011)
         let script = try #require(seed.files["user-data"])
         #expect(script.contains("console=ttyAMA0 console=tty0 systemd.tty.rows.ttyAMA0=24"))
-        #expect(!script.contains("hvc0"))
+        #expect(!script.contains("console=hvc0"))
         let framework = CloudInitSeed(instanceID: "i", hostname: "dev", user: "me", macAddress: mac)
         #expect(try #require(framework.files["user-data"]).contains("console=hvc0 console=tty0"))
     }

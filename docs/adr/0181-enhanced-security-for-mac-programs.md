@@ -167,3 +167,6 @@ date: 2026-11-11
   "every macOS OSMates runs on" is 26.4 and later. The context's row for macOS 26 and Apple DTS (forum thread 706442)
   say macOS 26 runs a third-party `arm64e` program, so the helpers keep `arm64e` alone; the release checklist runs them
   on a Mac on 26.4. The string forms of point 1's entitlements are 26.4's.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md)'s amendment of 2026-12-04: no Mac on 26 is kept, so the
+  helpers' launch as `arm64e` and the entitlements as 26.4 applies them stay on the release's unverified list until
+  testers on 26.4 report them.

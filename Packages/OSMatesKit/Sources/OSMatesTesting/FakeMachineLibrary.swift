@@ -227,10 +227,11 @@ public actor FakeMachineStore: MachineStore {
     // The machines staged with an OSMATES disc and no seed, to install by hand (ADR-0204).
     public private(set) var stagedByHand: Set<VirtualMachineID> = []
 
-    public func stageInstalledByHand(_ configuration: MachineConfiguration) async throws {
+    public func stageInstalledByHand(_ configuration: MachineConfiguration, firmware: UEFIFirmware?) async throws {
         if let failure { throw failure }
         staged[configuration.id] = configuration
         stagedByHand.insert(configuration.id)
+        stagedFirmware[configuration.id] = firmware
     }
 
     public func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration {
@@ -280,12 +281,14 @@ public actor FakeMachineStore: MachineStore {
     public private(set) var installerMedia: [VirtualMachineID: URL] = [:]
 
     public func stageLinuxInstall(
-        _ configuration: MachineConfiguration, media: URL, answers: InstallerAnswers, seed: CloudInitSeed
+        _ configuration: MachineConfiguration, media: URL, answers: InstallerAnswers, seed: CloudInitSeed,
+        firmware: UEFIFirmware?
     ) async throws -> MachineBundle {
         if let failure { throw failure }
         installerAnswers[configuration.id] = answers
         installerMedia[configuration.id] = media
         seeds[configuration.id] = seed
+        stagedFirmware[configuration.id] = firmware
         return try await stage(configuration)
     }
 

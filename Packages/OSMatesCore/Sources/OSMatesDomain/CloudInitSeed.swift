@@ -489,9 +489,14 @@ public enum LinuxConsole: String, Codable, Hashable, Sendable, CaseIterable {
         self = engine == .hypervisor ? .pl011 : .virtio
     }
 
-    // With a size given, systemd does not ask this console for one, which nothing would answer (ADR-0073).
+    // With a size given, systemd does not ask a console for one, which nothing would answer (ADR-0073). On the engine
+    // the kernel writes the PL011, and hvc0 has a getty of its own (ADR-0223).
     public var kernelArguments: String {
-        "console=\(rawValue) console=tty0 systemd.tty.rows.\(rawValue)=24 systemd.tty.columns.\(rawValue)=80"
+        let sized = self == .pl011 ? [self, .virtio] : [self]
+        return
+            (["console=\(rawValue)", "console=tty0"]
+            + sized.map { "systemd.tty.rows.\($0.rawValue)=24 systemd.tty.columns.\($0.rawValue)=80" })
+            .joined(separator: " ")
     }
 }
 

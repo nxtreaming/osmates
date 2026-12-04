@@ -119,7 +119,7 @@ public actor MachineLibrary {
         self.exporter = exporter
         self.hostXcode = hostXcode
         self.catalog = catalog
-        templates = MachineTemplate.catalog(images: catalog)
+        templates = MachineTemplate.catalog(images: catalog, on: host.macOS)
         self.host = host
         self.defaultUser = defaultUser
     }

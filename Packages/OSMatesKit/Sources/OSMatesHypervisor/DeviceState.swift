@@ -30,6 +30,7 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
     case network(VirtioNet.SavedState)
     case fileSystem(VirtioFileSystem.SavedState)
     case socket(VirtioSocket.SavedState)
+    case console(VirtioConsole.SavedState)
     case hid(USBHIDDevice.SavedState)
     case serialPort(USBSerialPort.SavedState)
     case massStorage(USBMassStorage.SavedState)
@@ -58,6 +59,7 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
         case .network: "the virtio network device"
         case .fileSystem: "the virtio file system"
         case .socket: "the virtio socket device"
+        case .console: "the virtio console"
         case .hid: "a USB HID device"
         case .serialPort: "the USB serial port"
         case .massStorage: "a USB DVD-ROM drive"

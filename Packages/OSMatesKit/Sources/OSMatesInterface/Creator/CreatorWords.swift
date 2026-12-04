@@ -303,10 +303,14 @@ public enum CreatorWords {
                 localized: "Secure Boot is set for Linux machines made from a disk image on Apple Virtualization.",
                 bundle: .module)
         case .engineNotForTemplate:
-            String(localized: "This image runs on Apple Virtualization only.", bundle: .module)
+            String(localized: "This image runs on its own engine only.", bundle: .module)
         case .engineLacks:
             String(localized: "The OSMates engine lacks this for Linux.", bundle: .module)
         case .needsMacOS(let feature):
+            CreatorWords.needsMacOS(feature)
+        case .needsMacOSOnThisEngine(.linuxGraphicsOnVirtualization):
+            CreatorWords.acceleratedGraphicsNeedsMacOS(otherEngineHasIt: true)
+        case .needsMacOSOnThisEngine(let feature):
             CreatorWords.needsMacOS(feature)
         case .shareRefused(let reason):
             reason

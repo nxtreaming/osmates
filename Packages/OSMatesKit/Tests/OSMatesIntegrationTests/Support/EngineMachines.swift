@@ -109,9 +109,19 @@ extension IntegrationEnvironment {
     }
 }
 
-// The same agent checks run on both engines (ADR-0187).
+// The same agent checks run on both engines (ADR-0187). Desktops run on the OSMates engine unless
+// OSMATES_LINUX_DESKTOP_ENGINE=virtualization puts their rows on Apple Virtualization (ADR-0223).
 extension IntegrationEnvironment {
     static var linuxEngineArguments: [String] {
         ProcessInfo.processInfo.environment["OSMATES_LINUX_ENGINE"].map { ["--engine", $0] } ?? []
+    }
+
+    static var linuxDesktopEngine: VirtualMachineEngineKind {
+        ProcessInfo.processInfo.environment["OSMATES_LINUX_DESKTOP_ENGINE"].flatMap(VirtualMachineEngineKind.init)
+            ?? .hypervisor
+    }
+
+    static var linuxDesktopEngineArguments: [String] {
+        ["--engine", linuxDesktopEngine.rawValue]
     }
 }

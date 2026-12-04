@@ -308,12 +308,12 @@
                 "valueName": "no-secure-boot"
               },
               {
-                "abstract": "A Linux cloud image's engine: virtualization for Apple Virtualization, or hypervisor for the OSMates engine. Default: virtualization.",
+                "abstract": "A Linux machine's engine: hypervisor for the OSMates engine, or virtualization for Apple Virtualization. Default: virtualization, but hypervisor for an ISO you install, and for a desktop on a Mac before macOS 27.",
                 "allValues": [
                   "virtualization",
                   "hypervisor"
                 ],
-                "discussion": "The OSMates engine adds the Mac's battery, the back and forward mouse buttons, and sound. It has no Rosetta or Secure Boot. `osmates vm info` shows a machine's engine.",
+                "discussion": "The OSMates engine has 3D acceleration on every macOS OSMates runs on, sound, a camera, a security key, up to 4 displays and the Mac's battery. Apple Virtualization has Rosetta, and 3D acceleration and Secure Boot from macOS 27. `osmates vm images` names each image's engines; `osmates vm info` names a machine's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",

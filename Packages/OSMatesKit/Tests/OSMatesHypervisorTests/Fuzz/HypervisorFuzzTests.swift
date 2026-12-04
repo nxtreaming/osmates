@@ -10,7 +10,7 @@ enum HypervisorFuzzTargets {
         TPMFuzz.commandResponseBuffer, TPMFuzz.fifo, VirtioFuzz.pci, VirtioFuzz.network, VirtioFuzz.graphics,
         VirtioSocketFuzz.target,
         PlatformDeviceFuzz.mmio, PlatformDeviceFuzz.firmwareConfiguration, AcceleratedGPUFuzz.target,
-        USBDeviceFuzz.securityKey,
+        USBDeviceFuzz.securityKey, VirtioConsoleFuzz.target,
     ]
     static let names = all.map(\.name)
 

@@ -866,15 +866,18 @@ private struct DisplaySection: View {
     }
 }
 
-// The only place to choose an engine: a machine never changes it (ADR-0187).
+// The only place to choose an engine: a machine never changes it (ADR-0187). The template's own comes first and
+// stands for no choice (ADR-0223).
 private struct EngineSection: View {
     @Bindable var creator: MachineCreatorModel
 
     var body: some View {
         Section {
             Picker(selection: $creator.engine) {
-                Text(verbatim: LibraryWords.engine(.virtualization)).tag(VirtualMachineEngineKind?.none)
-                Text(verbatim: LibraryWords.engine(.hypervisor)).tag(VirtualMachineEngineKind?.some(.hypervisor))
+                ForEach(creator.template?.engines ?? [], id: \.self) { engine in
+                    Text(verbatim: LibraryWords.engine(engine))
+                        .tag(engine == creator.template?.engine ? VirtualMachineEngineKind?.none : engine)
+                }
             } label: {
                 Text("Engine", bundle: .module)
             }

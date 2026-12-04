@@ -314,9 +314,8 @@ import Testing
                 """)
         }
 
-        // A release runs on the floor's macOS, 26, and the current one, 27 (ADR-0221).
+        // A release soaks on the macOS the release Mac runs, 27 here; no Mac on 26 is kept (ADR-0221).
         func records(of commit: String) throws {
-            try record(of: commit, macOS: "26.7.3 (25H123)")
             try record(of: commit)
         }
 
@@ -405,16 +404,17 @@ import Testing
         }
     }
 
-    @Test func refusesAReleaseWithoutASoakOnEachMacOS() throws {
+    // A record from macOS 26 is neither needed nor enough on a Mac on 27 (ADR-0221).
+    @Test func refusesAReleaseWithoutASoakOnThisMacsMacOS() throws {
         let repository = try Repository()
         defer { repository.remove() }
-        try repository.record(of: try repository.git("rev-parse", "HEAD"))
-        try repository.commit("A record on macOS 27 alone")
+        try repository.record(of: try repository.git("rev-parse", "HEAD"), macOS: "26.7.3 (25H123)")
+        try repository.commit("A record on macOS 26 alone")
 
         let outcome = try repository.soakPassed()
 
         #expect(outcome.status == 1, "\(outcome.error)")
-        #expect(outcome.error.contains("\(Self.noSoak) on macOS 26:"), "\(outcome.error)")
+        #expect(outcome.error.contains("\(Self.noSoak) on macOS 27:"), "\(outcome.error)")
         #expect(outcome.error.contains("ADR-0221"), "\(outcome.error)")
     }
 

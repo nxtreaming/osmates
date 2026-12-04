@@ -12,10 +12,12 @@ public struct OmarchyAnswers: Hashable, Sendable {
     // (ADR-0215).
     public var rootPasswordHash: String
     public var userPasswordHash: String
+    // The root disk's path, as the engine names it (ADR-0223).
+    public var disk: String
 
     public init(
         hostname: String, user: String, uid: UInt32? = nil, authorizedKeys: [String] = [], diskSize: UInt64,
-        rootPasswordHash: String, userPasswordHash: String
+        rootPasswordHash: String, userPasswordHash: String, disk: String = LinuxRootDisk(engine: .virtualization).path
     ) {
         self.hostname = hostname
         self.user = user
@@ -24,6 +26,7 @@ public struct OmarchyAnswers: Hashable, Sendable {
         self.diskSize = diskSize
         self.rootPasswordHash = rootPasswordHash
         self.userPasswordHash = userPasswordHash
+        self.disk = disk
     }
 
     public static let configurationName = "user_configuration.json"
@@ -106,7 +109,7 @@ public struct OmarchyAnswers: Hashable, Sendable {
             "disk_config": .object([
                 "config_type": .string("default_layout"),
                 "device_modifications": .list([
-                    .object(["device": .string("/dev/vda"), "partitions": .list(partitions), "wipe": .bool(true)])
+                    .object(["device": .string(disk), "partitions": .list(partitions), "wipe": .bool(true)])
                 ]),
             ]),
             "hostname": .string(hostname),

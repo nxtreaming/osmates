@@ -122,7 +122,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         keyboard: FrameworkKeyboard,
         pointer: FrameworkPointer,
         checkShareFolder: @escaping VirtualizationEngine.ShareFolderCheck,
-        console: (pipe: FileHandle, log: URL, logs: any ConsoleLogs, typist: ConsoleTypist?)? = nil,
+        console: (pipe: FileHandle, log: URL, logs: any ConsoleLogs, prompts: ConsolePrompts?)? = nil,
         room: (files: [URL], base: @Sendable () -> UInt64)? = nil,
         makeVideo: VirtualizationEngine.VideoMaker? = nil,
         makeViewSource: VirtualizationEngine.ViewSourceMaker? = nil,
@@ -148,7 +148,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             do {
                 self.console = ConsoleDrain(
                     reading: console.pipe, into: try console.logs.open(console.log, lines: faults.read),
-                    typist: console.typist)
+                    prompts: console.prompts)
             } catch {
                 throw VirtualizationError.consoleLogUnavailable(console.log.path, String(describing: error))
             }

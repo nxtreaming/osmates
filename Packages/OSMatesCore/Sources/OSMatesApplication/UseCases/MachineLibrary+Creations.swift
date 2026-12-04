@@ -228,11 +228,7 @@ extension MachineLibrary {
         var machine = made.machine
         // The guest's first boot takes the password from this seed, which no start writes again until then (ADR-0215).
         machine.seedHoldsPassword = seed.password?.cryptHash == nil ? nil : true
-        let plan = LinuxCreationPlan(engine: machine.engine, host: host)
-        var firmware: UEFIFirmware?
-        if let package = plan.firmware {
-            firmware = try await fetching { try await images.firmware(package) }
-        }
+        let firmware = try await linuxFirmware(for: machine)
         // The seed carries the guest agent of the bundle.
         try await gate.allowLaunch()
         try await storing {
@@ -290,9 +286,10 @@ extension MachineLibrary {
             template, diskSize: machine.diskSize, file: nil, fileIsStaged: false, volume: creation.request.volume)
         machine.disc = disc
         machine.source = ImageSource(image: template.id, location: DiscFile.name(of: disc))
+        let firmware = try await linuxFirmware(for: machine)
         // The OSMATES disc carries the bundle's guest agent.
         try await gate.allowLaunch()
-        try await storing { try await store.stageInstalledByHand(machine) }
+        try await storing { try await store.stageInstalledByHand(machine, firmware: firmware) }
         try await storing { try await store.commitStaged(machine.id) }
         await joinedLibrary(machine)
         return machine
@@ -304,28 +301,29 @@ extension MachineLibrary {
     public func stageLinuxSetUp(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
         -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
     {
-        let template = try template(named: creation.request.image)
+        let template = try template(for: creation.request)
         let (base, source) = try await cloudImage(of: creation, template: template, progress: progress)
         let (machine, seed) = try await linuxMachine(for: creation, template: template, base: base, source: source)
+        let firmware = try await linuxFirmware(for: machine)
         var creation = creation
         creation.phase = .install
         try await update(creation)
         try await gate.allowLaunch()
-        // A set-up boot's template runs on Virtualization.framework alone (ADR-0187).
         try await storing {
-            try await store.stage(machine, rootDiskFrom: base.url, seed: .cloudInit(seed), firmware: nil)
+            try await store.stage(machine, rootDiskFrom: base.url, seed: .cloudInit(seed), firmware: firmware)
         }
         var install = machine.spec(in: store.stagingBundle(for: machine.id))
         install.suspension = nil
         return (creation, machine, install)
     }
 
-    // The root disk alone in the installation boot, since the installer writes /dev/vda; the answers come from the
-    // machine's seed, and the worker types what the installer asks on the console, when it asks (ADR-0156, ADR-0173).
+    // The root disk alone in the installation boot, which the answers name as the machine's engine does; the answers
+    // come from the machine's seed, and the worker types what the installer asks on the console, when it asks
+    // (ADR-0156, ADR-0173, ADR-0223).
     public func stageLinuxInstall(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
         -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
     {
-        let template = try template(named: creation.request.image)
+        let template = try template(for: creation.request)
         guard let installer = template.installer else {
             throw ServiceError.invalidSpecification("\(template.title) is not installed from an ISO.")
         }
@@ -345,6 +343,8 @@ extension MachineLibrary {
         }
         var answering = seed
         answering.password = passwordHash.map(LinuxPassword.hash) ?? seed.password
+        let disk = LinuxRootDisk(engine: machine.engine)
+        let console = LinuxConsole(engine: machine.engine)
         let answers: InstallerAnswers
         let input: ConsoleInput?
         switch installer {
@@ -357,31 +357,37 @@ extension MachineLibrary {
                 OmarchyAnswers(
                     hostname: machine.name, user: machine.account.user, uid: hostUserID,
                     authorizedKeys: machine.account.authorizedKeys, diskSize: machine.diskSize,
-                    rootPasswordHash: SHA512Crypt.hash(rootPassword), userPasswordHash: passwordHash))
+                    rootPasswordHash: SHA512Crypt.hash(rootPassword), userPasswordHash: passwordHash,
+                    disk: disk.path))
             input = .signIn(OmarchyAnswers.signIn(hostname: machine.name, rootPassword: rootPassword))
         case .ubuntuServer:
-            answers = .subiquity(AutoinstallAnswers(seed: answering))
+            answers = .subiquity(AutoinstallAnswers(seed: answering, disk: disk.path))
             input = .answer(AutoinstallAnswers.confirmation)
         case .fedoraServer:
-            answers = .anaconda(KickstartAnswers(seed: answering, product: .fedoraServer))
+            answers = .anaconda(
+                KickstartAnswers(seed: answering, product: .fedoraServer, disk: disk.name, console: console))
             input = nil
         case .fedoraWorkstation:
-            answers = .anaconda(KickstartAnswers(seed: answering, product: .fedoraWorkstation))
+            answers = .anaconda(
+                KickstartAnswers(seed: answering, product: .fedoraWorkstation, disk: disk.name, console: console))
             input = nil
         case .centOSStream:
-            answers = .anaconda(KickstartAnswers(seed: answering, product: .centOSStream))
+            answers = .anaconda(
+                KickstartAnswers(seed: answering, product: .centOSStream, disk: disk.name, console: console))
             input = nil
         case .openSUSELeap:
-            answers = .agama(AgamaAnswers(seed: answering))
+            answers = .agama(AgamaAnswers(seed: answering, disk: disk.path))
             input = nil
         }
+        let firmware = try await linuxFirmware(for: machine)
         var creation = creation
         creation.phase = .install
         try await update(creation)
         // The answer disc and the seed carry the guest agent of the bundle.
         try await gate.allowLaunch()
         let bundle = try await storing {
-            try await store.stageLinuxInstall(machine, media: base.url, answers: answers, seed: seed)
+            try await store.stageLinuxInstall(
+                machine, media: base.url, answers: answers, seed: seed, firmware: firmware)
         }
         // A resumed installation reuses the staged ISO, so its space check leaves the copy out.
         if !creation.mediaStaged {
@@ -397,6 +403,13 @@ extension MachineLibrary {
         ]
         install.consoleInput = input
         return (creation, machine, install)
+    }
+
+    // EDK2 for a Linux machine on the engine, which its bundle keeps; Apple Virtualization's store is made at its first
+    // start (ADR-0187).
+    private func linuxFirmware(for machine: MachineConfiguration) async throws -> UEFIFirmware? {
+        guard let package = LinuxCreationPlan(engine: machine.engine, host: host).firmware else { return nil }
+        return try await fetching { try await images.firmware(package) }
     }
 
     // The template's catalog image from the cache, downloaded first when it is not there.

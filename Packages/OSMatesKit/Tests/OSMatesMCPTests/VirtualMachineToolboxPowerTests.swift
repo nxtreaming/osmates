@@ -90,6 +90,13 @@ import Testing
         let newer = try await text(on: .fake)
         #expect(newer.contains("3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU"), "\(newer)")
         #expect(!newer.contains("2D display"))
+        #expect(!older.contains("Desktops made on the OSMates engine"), "a server")
+
+        // A desktop someone put on Apple Virtualization hears where desktops have 3D (ADR-0223).
+        machine.source = ImageSource(image: "debian-13-desktop")
+        try await store.update(machine)
+        let desktop = try await text(on: .fakeOnTheFloor)
+        #expect(desktop.contains(line + " Desktops made on the OSMates engine have it."), "\(desktop)")
     }
 
     // What a Release build says of a Windows clone a Debug build gave 3D, through a machine no build takes it on.

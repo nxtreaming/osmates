@@ -6,23 +6,33 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// Only a Linux server from a cloud image offers the Engine (ADR-0187).
+// A Linux server from a cloud image, a desktop and Linux from an ISO offer the Engine (ADR-0187, ADR-0223).
 extension MachineCreatorModelTests {
-    @Test func onlyALinuxServerOffersTheEngine() async throws {
+    @Test func serversAndDesktopsOfferTheEngine() async throws {
         let model = try await makeModel()
-        for id in ["debian-13", "ubuntu-26.04", "fedora-44"] {
+        for (id, own, other) in [
+            ("debian-13", VirtualMachineEngineKind.virtualization, VirtualMachineEngineKind.hypervisor),
+            ("ubuntu-26.04", .virtualization, .hypervisor), ("fedora-44", .virtualization, .hypervisor),
+            // On macOS 27 a desktop starts on Apple Virtualization (ADR-0223).
+            ("debian-13-desktop", .virtualization, .hypervisor), ("omarchy", .virtualization, .hypervisor),
+            ("fedora-44-workstation-iso", .virtualization, .hypervisor), ("linux-iso", .hypervisor, .virtualization),
+        ] {
             try choose(id, in: model)
+            model.password = "a password"
+            model.passwordConfirmation = "a password"
             #expect(model.template?.takesEngineChoice == true, "\(id)")
+            #expect(model.template?.engines == [own, other], "\(id)")
             #expect(model.engine == nil && model.request?.engine == nil, "\(id)")
-            #expect(model.engineFacts?.engine == .virtualization, "\(id)")
-            model.engine = .hypervisor
-            #expect(model.request?.engine == .hypervisor, "\(id)")
+            #expect(model.engineFacts?.engine == own, "\(id)")
+            model.engine = other
+            #expect(model.engineFacts?.engine == other, "\(id)")
+            // Linux from an ISO makes no request until its file is chosen.
+            #expect(id == MachineTemplate.linuxISOID || model.request?.engine == other, "\(id)")
             #expect(model.problems(for: .engine).isEmpty, "\(id)")
         }
         for id in [
-            "debian-13-desktop", "omarchy", "ubuntu-26.04-server-iso", "fedora-44-server-iso",
-            "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso", "linux", "linux-iso",
-            "macos", "windows",
+            "ubuntu-26.04-server-iso", "fedora-44-server-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso",
+            "linux", "macos", "windows",
         ] {
             try choose(id, in: model)
             #expect(model.template?.takesEngineChoice == false, "\(id)")

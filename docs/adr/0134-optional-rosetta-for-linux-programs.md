@@ -181,3 +181,5 @@ date: 2026-10-31
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): OSMates needs macOS 26.4, where Rosetta for
   Linux may not be installed; the start without it says so as before, and the release checklist checks it on a Mac on
   26.
+- Amended by [ADR-0221](0221-current-and-previous-macos.md)'s amendment of 2026-12-04: no Mac on 26 is kept, so
+  Rosetta for Linux's install state on 26 is on the release's unverified list until testers on 26 report it.

@@ -95,11 +95,14 @@ extension VirtualMachineCommand {
 
         @Option(
             help: ArgumentHelp(
-                "A Linux cloud image's engine: virtualization for Apple Virtualization, or hypervisor for the OSMates "
-                    + "engine. Default: virtualization.",
+                "A Linux machine's engine: hypervisor for the OSMates engine, or virtualization for Apple "
+                    + "Virtualization. Default: virtualization, but hypervisor for an ISO you install, and for a desktop "
+                    + "on a Mac before macOS 27.",
                 discussion: """
-                    The OSMates engine adds the Mac's battery, the back and forward mouse buttons, and sound. It has \
-                    no Rosetta or Secure Boot. `osmates vm info` shows a machine's engine.
+                    The OSMates engine has 3D acceleration on every macOS OSMates runs on, sound, a camera, a \
+                    security key, up to 4 displays and the Mac's battery. Apple Virtualization has Rosetta, and 3D \
+                    acceleration and Secure Boot from macOS 27. `osmates vm images` names each image's engines; \
+                    `osmates vm info` names a machine's.
                     """,
                 valueName: "engine"))
         var engine: EngineArgument?
@@ -322,6 +325,24 @@ extension VirtualMachineCommand {
             if let locale = machine.source?.linuxLocale {
                 print(locale.summary)
             }
+            if let note = await Self.madeWithout3D(machine, requested: requested, service: service) {
+                print(note)
+            }
+        }
+
+        // An image whose 3D is on by default, put on Apple Virtualization on a Mac before macOS 27 (ADR-0221,
+        // ADR-0223).
+        static func madeWithout3D(
+            _ machine: MachineDetails, requested: MachineRequest?, service: XPCVirtualMachineService
+        ) async -> String? {
+            guard let requested, requested.acceleratedGraphics == nil, machine.engine == .virtualization,
+                machine.acceleratedGraphics != true,
+                let template = try? await service.templates().first(where: { $0.id == requested.image }),
+                template.acceleratedGraphics,
+                let limits = try? await service.resourceLimits(of: machine.name),
+                !limits.macOS.has(.linuxGraphicsOnVirtualization)
+            else { return nil }
+            return "\(HostMacOS.unavailable(.linuxGraphicsOnVirtualization)) The machine is made without it."
         }
 
         static func reference(_ image: String) throws -> ImageReference {
@@ -916,9 +937,17 @@ extension VirtualMachineCommand {
                 print(
                     "\(template.id.padding(toLength: column, withPad: " ", startingAt: 0))  \(title). "
                         + "\(defaults.cpuCount) CPUs, \(ByteCount(defaults.memorySize)) memory, "
-                        + "\(ByteCount(defaults.diskSize)) disk\(display).")
+                        + "\(ByteCount(defaults.diskSize)) disk\(display).\(Self.engines(of: template))")
             }
         }
+    }
+}
+
+extension VirtualMachineCommand.Images {
+    // A template that takes both engines names its own and the flag for the other (ADR-0223).
+    static func engines(of template: MachineTemplate) -> String {
+        guard let other = template.engines.dropFirst().first else { return "" }
+        return " On \(template.engine.spoken); --engine \(other.rawValue) for \(other.spoken)."
     }
 }
 

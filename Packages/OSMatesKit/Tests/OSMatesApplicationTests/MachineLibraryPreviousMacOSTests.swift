@@ -27,14 +27,16 @@ import Testing
     }
 
     // A desktop stages for its set-up boot; a server is made at once.
-    func linux(_ image: String, in library: MachineLibrary, graphics: Bool? = nil) async throws
-        -> MachineConfiguration
-    {
+    func linux(
+        _ image: String, in library: MachineLibrary, graphics: Bool? = nil, engine: VirtualMachineEngineKind? = nil,
+        name: String? = nil
+    ) async throws -> MachineConfiguration {
         let desktop = image == "debian-13-desktop"
-        var request = MachineRequest(template: try #require(MachineTemplate.named(image)), name: image)
+        var request = MachineRequest(template: try #require(MachineTemplate.named(image)), name: name ?? image)
         request.password = desktop ? "a password" : nil
         request.display = DisplaySpec(width: 1280, height: 800)
         request.acceleratedGraphics = graphics
+        request.engine = engine
         let creation = try await library.beginCreation(request, file: nil)
         if desktop {
             return try await library.stageLinuxSetUp(creation) { _ in }.1
@@ -94,11 +96,16 @@ import Testing
         #expect(try await library.setUpSpec(for: staged, machine: machine)?.provisioning != nil)
     }
 
-    // A template's 3D and Debian's Secure Boot, which Apple Virtualization gives from macOS 27 on.
+    // A template's 3D and Debian's Secure Boot, which Apple Virtualization gives from macOS 27 on; a desktop on the
+    // OSMates engine keeps its 3D (ADR-0223).
     @Test func aLinuxMachineOnTheFloorGetsNeither3DNorSecureBoot() async throws {
         await images.setCatalogLoaderSigners(["Microsoft Corporation UEFI CA 2011"])
         let older = library(on: .floor)
-        #expect(try await linux("debian-13-desktop", in: older).acceleratedGraphics == nil)
+        let desktop = try await linux("debian-13-desktop", in: older)
+        #expect(desktop.engine == .hypervisor && desktop.acceleratedGraphics == true)
+        let framework = try await linux("debian-13-desktop", in: older, engine: .virtualization, name: "framework")
+        #expect(framework.engine == .virtualization && framework.acceleratedGraphics == nil)
+        #expect(framework.sound != nil, "virtio-snd for a desktop on Apple Virtualization")
         #expect(try await linux("debian-13", in: older).secureBoot == nil)
 
         await #expect {
@@ -112,6 +119,8 @@ import Testing
         await images.setCatalogLoaderSigners(["Microsoft Corporation UEFI CA 2011"])
         let newer = library(on: HostMacOS(MacOSVersion(27)))
         #expect(try await linux("debian-13-desktop", in: newer).acceleratedGraphics == true)
+        let framework = try await linux("debian-13-desktop", in: newer, engine: .virtualization, name: "framework")
+        #expect(framework.acceleratedGraphics == true && framework.secureBoot == true)
         #expect(try await linux("debian-13", in: newer).secureBoot == true)
     }
 }

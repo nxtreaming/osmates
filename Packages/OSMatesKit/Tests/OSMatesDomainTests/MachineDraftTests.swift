@@ -73,10 +73,16 @@ struct MachineDraftTests {
     }
 
     @Test func anEngineTheImageLacksKeepsItsOwn() throws {
+        var server = draft(.linux, MachineTemplate.ubuntuServerISOID)
+        server.engine = .hypervisor
+        let fitted = try server.fitted(to: catalog, host: host)
+        #expect(fitted.draft.engine == nil && fitted.adjustments == [.engine(.hypervisor)])
+
         var desktop = draft(.linux, "debian-13-desktop")
         desktop.engine = .hypervisor
-        let fitted = try desktop.fitted(to: catalog, host: host)
-        #expect(fitted.draft.engine == nil && fitted.adjustments == [.engine(.hypervisor)])
+        #expect(try desktop.fitted(to: catalog, host: host).draft.engine == nil, "a desktop's own engine")
+        desktop.engine = .virtualization
+        #expect(try desktop.fitted(to: catalog, host: host).draft.engine == .virtualization)
 
         var windows = draft(.windows, "windows", memory: 8 << 30, disk: 64 << 30)
         windows.engine = .hypervisor
@@ -97,6 +103,19 @@ struct MachineDraftTests {
         var windows = draft(.windows, "windows", memory: 8 << 30, disk: 64 << 30)
         windows.acceleratedGraphics = true
         #expect(try windows.fitted(to: catalog, host: host).adjustments == [.noAcceleratedGraphics])
+    }
+
+    // "A Linux desktop with 3D" on macOS 26.4 drafts the desktop on its engine, which has 3D there (ADR-0223).
+    @Test func aDesktopWithThreeDOnTheFloor() throws {
+        var floor = host
+        floor.macOS = .floor
+        var desktop = draft(.linux, "debian-13-desktop")
+        desktop.acceleratedGraphics = true
+        let fitted = try desktop.fitted(to: catalog, host: floor)
+        #expect(fitted.draft.engine == nil && fitted.draft.acceleratedGraphics == true && fitted.adjustments.isEmpty)
+        desktop.engine = .virtualization
+        let framework = try desktop.fitted(to: catalog, host: floor)
+        #expect(framework.draft.acceleratedGraphics == nil && framework.adjustments == [.noAcceleratedGraphics])
     }
 
     @Test func presetsGoWithAnAllowlistOnly() throws {

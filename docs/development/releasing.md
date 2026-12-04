@@ -258,75 +258,84 @@ build delta updates.
 ## Check on the previous macOS
 
 OSMates supports the current macOS and the previous one, from 26.4
-([ADR-0221](../adr/0221-current-and-previous-macos.md)). Neither Virtualization nor Hypervisor runs inside a macOS
-machine, so the paths of macOS 26 run on hardware only here: unit tests and `TestMacOSVersion` reach them on a Mac on
-27, which is not the same. Before each release, check on a Mac on the newest 26.x, as 26.6 and 26.7 are most of 26, and
-check the launch and the 26.6 rule on a Mac on 26.4 or 26.5. A second Mac kept on 26, macOS 26 on an external disk or a
-second APFS volume, or an EC2 Mac, taken for at least 24 hours, will do. Take the release's notarized disk image, write
-down what fails, and fix it or name it in the release's known issues.
+([ADR-0221](../adr/0221-current-and-previous-macos.md)). No Mac on macOS 26 is kept for releases, and neither
+Virtualization nor Hypervisor runs inside a macOS machine, so macOS 26's paths are checked on the release Mac, on
+macOS 27, three ways:
 
-1. **Install.** The disk image opens, the app drags to Applications, and its first launch passes Gatekeeper. On 26.3,
-   LaunchServices refuses it with Apple's message naming 26.4.
-2. **Launch and the daemon.** `osmatesd` registers through `SMAppService` and macOS's background item prompt
-   ([ADR-0106](../adr/0106-first-launch-setup-and-machine-creation.md)). The worker, `osmates` and `osmates-remoted`
-   start, and a peer of another signature is refused (`XPCPeerRequirement`). The official app signs in to its account
-   and shows its edition.
-3. **Libraries.** All five programs load `OSMatesCore.framework`, and none stops for AccessoryAccess or DiskImageKit,
-   which load weakly. ANGLE, the Vulkan loader, KosmicKrisp and the render server, built at 26.4, load in a machine
-   with 3D on the OSMates engine.
-4. **arm64e.** `osmatesd`, `osmates` and `osmates-remoted`, which ship `arm64e` alone
-   ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)), launch on 26.4, and `vmmap <pid>` shows them and
-   `OSMatesCore.framework` mapped as `arm64e`, with Hypervisor and Virtualization working in those processes.
-5. **Hardened process.** The five programs launch with the entitlements of
-   [ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md) point 1, and the system reports them for the running
-   process. Note whether guard objects are on: version `2` of `enhanced-security-version-string` turns them on, and
-   `no-guard-objects` is macOS 27's. Over the whole check, Console's Crash Reports has no report of an OSMates program,
-   `EXC_GUARD` or a missing symbol included.
-6. **The worker's entitlement.** The worker launches with `com.apple.developer.accessory-access.usb` and its Developer
-   ID profile.
-7. **Linux on Apple Virtualization.** Create Debian 13 from the library. Check the network, shares, saving and
-   restoring memory with shares ([ADR-0082](../adr/0082-workspaces-and-shares-on-virtualization.md)), suspend and
-   resume, snapshots with memory, a clone, Rosetta for Linux, which a Mac on 26 may need installed, and nested
-   virtualization on an M3 or later. Debian 13 Desktop and Omarchy are made with 3D off and run on the 2D display.
-8. **Linux on the OSMates engine.** 3D through Venus on KosmicKrisp, sound, a camera, a security key, suspend and
-   resume. The library's Usage shows Mac CPU and Power, and Guest CPU reads "Needs macOS 27 or later".
-9. **Windows on the engine.** Install from the ISO, which `diskutil image` mounts. Check the network, the network
-   access policies (allowed destinations, blocked, the sandbox), a named host-only and a shared network
-   ([ADR-0148](../adr/0148-named-host-only-and-shared-networks.md)), Windows 3D with DXVK and vkd3d-proton reporting
-   tiled resources tier 1, which takes sparse placement from 26.4, the TPM, and suspend and resume.
-10. **The release soak.** `scripts/release/release-soak.sh` passes on the Mac on 26, and its record is committed beside
-    the one from a Mac on 27 ([Release soak](guest-tests.md#release-soak)).
-11. **Guest suites.** The guest suites pass on 26, but those that need macOS 27, which skip themselves.
-12. **Network and disk.** What the ADRs measured on 27 only: vmnet's start and stop
-    ([ADR-0078](../adr/0078-network-start-and-readiness.md)), loopback isolation
-    ([ADR-0153](../adr/0153-guest-isolation-from-host-loopback.md)), port forwards through the agent
-    ([ADR-0084](../adr/0084-port-forwards-through-the-guest-agent.md)), the network sharing service with the firewall's
-    stealth mode, and disk punch and flock ([ADR-0075](../adr/0075-disks-give-freed-blocks-back.md),
-    [ADR-0124](../adr/0124-machine-listing-storage-accounting-and-backups.md)).
-13. **macOS machines.** On 26.6 or later, a macOS 27 machine and a macOS 26 machine install through Setup Assistant,
-    and the agent installs by hand from My Shared Files. On 26.4 or 26.5, a macOS 27 creation is refused with the 26.6
-    note before its download, from Apple's newest image and from an IPSW. Start a macOS 27 machine made on a Mac on
-    26.6 or later there too, and write down what Virtualization says, as OSMates refuses only the creation. The black
-    screen after a guest update stays, as the known issue says.
-14. **Gated features say why.** The machine window's USB menu and Machine Settings > USB, New Machine's 3D and Secure
-    Boot rows, Machine Settings' 3D and Secure Boot notes, New Machine for macOS, and the command line's and MCP's
-    refusals of `--3d`, `--secure-boot`, `macos-xcode` and a USB attach each say it needs macOS 27 or later.
-15. **Moving between Macs.** Bring machines made on a Mac on 27:
-    - a machine suspended there starts from its disk when its saved state holds one of the four macOS 27 ID registers
-      or a pending SError;
-    - a Linux machine with 3D on starts on the 2D display, and Machine Settings and `vm info` say why;
-    - a Linux machine with Secure Boot on is refused until it's turned off, then starts, its firmware still checking
-      signatures;
-    - a Windows machine stays activated.
-16. **Swaps.** Hang reports arrive with crash reports on (`MXMetricManager`). The setup assistant drafts with Apple
-    Intelligence on. Shortcuts lists the actions and runs Start Machine in OSMates. A remote view works from this Mac
-    of a machine on a Mac on 27, and the other way. A recording's video, clipboard images, recordings' screens, and
-    sound in and out work.
-17. **Accessibility.** The worker's alert names System Settings > Privacy & Security > Accessibility, and VoiceOver
-    names the menu bar item OSMates.
-18. **Updates.** Sparkle offers the release to a Mac on 26.4, and the Homebrew cask installs on 26.
-19. **Interface.** The library, the creator, Settings and a machine window, in light and dark: no screenshot or review
-    has seen macOS 26.
+- `make release` checks the floor in the built app: both plists, `vtool`, `lipo`, and the weak loads of
+  AccessoryAccess and DiskImageKit ([Release checks](#release-checks)).
+- Unit tests inject a `HostMacOS` of 26.4 into every gate and swap.
+- This checklist runs a Debug `osmatesd` that takes the Mac for one on macOS 26.4. It hands that version to the app,
+  the command line, MCP and each worker, so their gates, the engine's processor registers and the worker's sound calls
+  take macOS 26's paths.
+
+A swap that a process picks by its own macOS keeps macOS 27's call in this checklist: hang reports, the setup
+assistant's session, a remote view's decoder, a clipboard image's reader and Shortcuts' execution targets. Only unit
+tests take their older calls. The release soak runs on the release Mac's macOS alone, with no soak on macOS 26
+([Release soak](guest-tests.md#release-soak)). What only macOS 26 itself can show is listed below, and testers on
+macOS 26 report it.
+
+### Run the checklist
+
+Build Debug from the release commit, register its `osmatesd`, then set the version and restart `osmatesd`:
+
+```sh
+defaults write com.osmates.OSMates.Daemon TestMacOSVersion 26.4
+```
+
+Use throwaway machines and clones, one at a time. Step 6 sets `26.5` and `26.6` the same way. Delete the default and
+restart `osmatesd` at the end. Write down what fails, and fix it or name it in the release's known issues.
+
+1. **Gated features say why.** The machine window's USB menu and Machine Settings > USB, New Machine's 3D row for a
+   server on Apple Virtualization and its Secure Boot row, Machine Settings' 3D and Secure Boot notes, New Machine for
+   macOS, and the command line's and MCP's refusals of `--3d` on Apple Virtualization, `--secure-boot` there,
+   `macos-xcode` and a USB attach each say it needs macOS 27 or later. Usage's Guest CPU reads "Needs macOS 27 or
+   later".
+2. **Linux desktops.** Create Debian 13 Desktop and Omarchy from New Machine. Each runs on the OSMates engine with 3D
+   on: `eglinfo -B` names `virgl`, the window draws at its size, sound plays and the microphone records, and suspend
+   is refused. With Apple Virtualization chosen, the 3D switch is off with the reason and "The OSMates engine has it."
+3. **Linux on Apple Virtualization.** Create Debian 13. Check the network, shares, saving and restoring memory with
+   shares, suspend and resume, a snapshot with memory, a clone, Rosetta for Linux, and nested virtualization on an M3
+   or later.
+4. **Windows on the engine.** On a clone of the Windows base: the network, the network access policies, a named
+   host-only and a shared network, Windows 3D with DXVK and vkd3d-proton reporting tiled resources tier 1, the TPM,
+   sound in and out, and suspend and resume.
+5. **Machines from macOS 27.** Suspend a Windows clone with the default unset, then set it and restart `osmatesd`: the
+   clone starts from its disk when its saved memory holds a macOS 27 register or a pending SError. A Linux machine on
+   Apple Virtualization with 3D on starts on the 2D display and says why; one with Secure Boot on is refused until it's
+   off.
+6. **macOS restore images.** At 26.4 and 26.5, New Machine refuses Apple's newest macOS 27 image with the 26.6 note
+   before its download, and an IPSW of macOS 27 once read. At 26.6 it offers it, through Setup Assistant.
+7. **Interface.** New Machine and Machine Settings for a desktop and a server, in light and dark.
+
+### What stays unverified on macOS 26
+
+None of the above runs macOS 26's own frameworks. Until testers' reports cover them, these are unverified:
+
+- Install and launch: LaunchServices' refusal on 26.3, Gatekeeper, `SMAppService` and the background item prompt.
+- `osmatesd`, `osmates` and `osmates-remoted` as `arm64e` alone on 26.4
+  ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)), and the hardened-process entitlements as 26.4
+  applies them ([ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md)).
+- A launch on a system without AccessoryAccess and DiskImageKit, which the release only shows load weakly.
+- macOS 26's Virtualization, Hypervisor, vmnet and Metal: their devices, the network's start and stop, loopback
+  isolation, the network sharing service, disk punch and flock, Rosetta for Linux's install state, and KosmicKrisp's
+  sparse placement on 26.4's Metal.
+- The swaps' older calls as macOS 26 implements them. Hang reports through `MXMetricManager`, the setup assistant's
+  older session call, a remote view's decoder on the renderer's own queue and a clipboard image's reader by its PNG
+  signature don't run in this checklist at all.
+- A macOS 27 machine on 26.6, which Virtualization decides.
+- macOS 26's own look of the windows.
+- Sparkle offering an update to a Mac on 26.4, and from 1.0 the Homebrew cask on 26.
+
+### Reports from macOS 26
+
+- A beta's release notes say macOS 26 is checked on macOS 27 and ask testers on 26 to report what fails.
+- Testers on macOS 26 post in `#osmates-feedback`, as [Report a problem](https://osmates.com/docs/report-a-problem)
+  explains, with the version About This Mac shows.
+- Crash reports, when a tester turns them on, carry the macOS version
+  ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
+- A problem seen on 26 only is fixed, or named in the next release's known issues. A report that an item above works
+  on 26 takes it off the list, with the tester's version.
 
 ## Release soak and publication
 

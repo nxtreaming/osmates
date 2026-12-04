@@ -239,3 +239,6 @@ What the platform gives:
   password its creation needs and is in `sudo`. The pin keeps out the lockers after light-locker, which locks through
   LightDM's greeter on Lock Screen alone, as the session script keeps the X screensaver off. The greeter and the lock
   screen take the password. `vm sign-in` refuses Linux, as OSMates keeps no Linux password.
+- Point 5 is amended by [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: the set-up boot runs on the
+  machine's engine, the OSMates engine below macOS 27, with EDK2 staged in the bundle there, and writes its lines to
+  hvc0 on either engine.

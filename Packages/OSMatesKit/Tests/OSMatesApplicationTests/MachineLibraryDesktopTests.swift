@@ -16,6 +16,25 @@ extension MachineLibraryTests {
         return try await library.stageLinuxSetUp(creation) { _ in }
     }
 
+    // Before macOS 27 the set-up boot runs on the OSMates engine with EDK2 in the bundle; on 27 on Apple
+    // Virtualization, which starts it faster (ADR-0223).
+    @Test func aDesktopsSetUpRunsOnItsEngineOnThisMac() async throws {
+        let floor = MachineLibrary.fake(store: store, images: images, host: .fakeOnTheFloor)
+        var request = request("floor", image: "debian-13-desktop")
+        request.display = DisplaySpec(width: 1280, height: 800)
+        let (_, machine, install) = try await floor.stageLinuxSetUp(
+            try await floor.beginCreation(request, file: nil)
+        ) { _ in }
+        #expect(machine.engine == .hypervisor && install.boot.engine == .hypervisor)
+        #expect(await store.stagedFirmware[machine.id] != nil)
+        #expect(machine.sound != nil && machine.acceleratedGraphics == true)
+
+        let (_, current, _) = try await stageDesktop()
+        #expect(current.engine == .virtualization && current.chosenEngine == nil)
+        #expect(await store.stagedFirmware[current.id] == nil)
+        #expect(current.sound != nil && current.acceleratedGraphics == true)
+    }
+
     @Test func aDesktopRecordsItsTemplateAsItsImage() async throws {
         let (creation, machine, install) = try await stageDesktop()
 

@@ -155,3 +155,20 @@ date: 2026-12-03
 - **14.** The engine's in-kernel GIC is 15: Windows would need a GICv3 in user space.
 - **A reduced second build, as ADR-0003 suggested.** Two releases to ship and test; Apple's way is one binary with
   availability checks.
+
+## Amendments
+
+- 2026-12-04: Point 6's last sentence and the consequences "Each release needs a Mac on 26" and "on hardware only in
+  the release checklist". No Mac on macOS 26 is kept for releases, and none will be added:
+  - The checklist "Check on the previous macOS" runs on the release Mac, on macOS 27, through a Debug build that reads
+    `TestMacOSVersion`, beside the unit tests' injected `HostMacOS` and `make release`'s checks of the built app. The
+    default reaches what osmatesd hands on; a swap that a process picks by its own version takes macOS 27's call
+    there, and only unit tests take its older one.
+  - The release soak runs on the macOS the release Mac runs alone: `make release` needs one record, of that major
+    ([ADR-0118](0118-windows-overnight-soak-before-release.md)).
+  - What only macOS 26's own frameworks can show is listed in the checklist as unverified, and beta testers on 26.x
+    report it in the feedback forum with their macOS version. A report that an item works on 26 takes it off the list.
+- Point 4's bullet on 3D and the consequence "Linux desktops and Omarchy on 26 have no 3D" are amended by
+  [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: desktops run on the OSMates engine below macOS 27,
+  which has 3D on 26.4. A desktop someone puts on Apple Virtualization is made without 3D on 26, and one made there on
+  27 starts on the 2D display on 26 with "Desktops made on the OSMates engine have it." after the sentence.

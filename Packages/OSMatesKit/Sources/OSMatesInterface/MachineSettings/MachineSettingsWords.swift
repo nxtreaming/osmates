@@ -56,17 +56,28 @@ enum MachineSettingsWords {
         }
     }
 
-    static func acceleratedGraphics(_ note: MachineSettingsModel.MacOSNote) -> String {
-        switch note {
-        case .off:
+    // A desktop someone put on Apple Virtualization hears where 3D is (ADR-0223).
+    static func acceleratedGraphics(_ note: MachineSettingsModel.MacOSNote, desktop: Bool = false) -> String {
+        switch (note, desktop) {
+        case (.off, false):
             String(
                 localized:
                     "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later.",
                 bundle: .module)
-        case .on:
+        case (.off, true):
+            String(
+                localized:
+                    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later. Desktops made on the OSMates engine have it.",
+                bundle: .module)
+        case (.on, false):
             String(
                 localized:
                     "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later, so the machine starts on the 2D display.",
+                bundle: .module)
+        case (.on, true):
+            String(
+                localized:
+                    "This Mac doesn’t offer 3D acceleration on Apple Virtualization, which needs macOS 27 or later, so the machine starts on the 2D display. Desktops made on the OSMates engine have it.",
                 bundle: .module)
         }
     }

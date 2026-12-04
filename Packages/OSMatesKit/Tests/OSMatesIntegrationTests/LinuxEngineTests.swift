@@ -33,7 +33,9 @@ extension IntegrationTests {
             #expect(try environment.guestOutput(name, "systemctl", "is-active", "osmates-agent") == "active")
             let facts = try #require(try environment.info(of: name).engine)
             #expect(facts.engine == .hypervisor)
-            #expect(facts.has.contains(.battery) && facts.lacks == [.rosetta, .secureBoot])
+            // Apple Virtualization's Secure Boot needs macOS 27 on the Mac (ADR-0221).
+            #expect(facts.has.contains(.battery) && facts.lacks.first == .rosetta)
+            #expect(Set(facts.lacks).isSubset(of: [.rosetta, .secureBoot]), "\(facts.lacks)")
             #expect(
                 try await environment.eventually(timeout: .seconds(30)) {
                     try environment.info(of: name).activity != nil
@@ -47,6 +49,13 @@ extension IntegrationTests {
             let consoles = try environment.guestOutput(name, "cat", "/proc/consoles")
             #expect(consoles.contains("ttyAMA0"), "\(consoles)")
             #expect(!consoles.contains("hvc0"), "\(consoles)")
+            // The virtio console at hvc0, where systemd starts a getty as on Apple Virtualization (ADR-0223).
+            #expect(try environment.guestOutput(name, "systemctl", "is-active", "serial-getty@hvc0") == "active")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    let log = try String(contentsOf: bundle.serialLog, encoding: .utf8)
+                    return log.components(separatedBy: "login:").count > 2
+                }, "both gettys' prompts reach serial.log")
 
             try await checkSuspendAndMemorySnapshot(of: name, environment)
             try await environment.stopsAndWaits(name)

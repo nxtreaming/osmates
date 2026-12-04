@@ -54,8 +54,9 @@ public protocol MachineStore: Sendable {
     ) async throws
     // An empty disk and the configuration, for a system that installs into it.
     func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle
-    // An empty disk, the OSMATES disc and the configuration, for Linux the person installs by hand (ADR-0204).
-    func stageInstalledByHand(_ configuration: MachineConfiguration) async throws
+    // An empty disk, the OSMATES disc and the configuration, for Linux the person installs by hand (ADR-0204), with
+    // the engine's firmware where it runs there (ADR-0223).
+    func stageInstalledByHand(_ configuration: MachineConfiguration, firmware: UEFIFirmware?) async throws
     // The configuration a staging bundle holds, as a resumed macOS set-up boots it (ADR-0080).
     func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration
     // Replaces it, as when the set-up says what the guest did not take (ADR-0125).
@@ -68,9 +69,11 @@ public protocol MachineStore: Sendable {
         _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile,
         clock: RealTimeClockOffset
     ) async throws -> MachineBundle
-    // The cached ISO is cloned as the installation media where the volume allows, else copied (ADR-0156).
+    // The cached ISO is cloned as the installation media where the volume allows, else copied (ADR-0156), with the
+    // engine's firmware where the machine runs there (ADR-0223).
     func stageLinuxInstall(
-        _ configuration: MachineConfiguration, media: URL, answers: InstallerAnswers, seed: CloudInitSeed
+        _ configuration: MachineConfiguration, media: URL, answers: InstallerAnswers, seed: CloudInitSeed,
+        firmware: UEFIFirmware?
     ) async throws -> MachineBundle
     // An imported machine's disk and configuration; for Windows the firmware, its variables with Windows Boot Manager
     // first, an empty TPM folder and its clock; for Windows and Linux the OSMATES disc, which the machine keeps

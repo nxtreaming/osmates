@@ -66,12 +66,12 @@ struct MachineTemplateTests {
     // Among Linux templates only the desktops whose kernel loads virtio_snd have sound: Debian 13's server, Ubuntu
     // 26.04's and the agents' template have the driver but no use for it, Fedora 44's image leaves kernel-modules out,
     // Fedora Workstation installs them with PipeWire, and a disk image's or an import's kernel is unknown (ADR-0144
-    // point 10, ADR-0204).
+    // point 10, ADR-0204). Linux from an ISO has OSMates Audio on the engine, its own (ADR-0223).
     @Test func onlyTheLinuxDesktopsHaveSound() {
         let catalog = MachineTemplate.catalog()
         #expect(
             Set(catalog.filter { $0.system == .linux && $0.sound }.map(\.id))
-                == ["debian-13-desktop", "omarchy", "fedora-44-workstation-iso"])
+                == ["debian-13-desktop", "omarchy", "fedora-44-workstation-iso", MachineTemplate.linuxISOID])
         for template in catalog where template.system != .linux {
             #expect(template.sound, "\(template.id)")
         }
@@ -90,7 +90,7 @@ struct MachineTemplateTests {
         let desktop = try #require(MachineTemplate.named("debian-13-desktop"))
         #expect(desktop.title == "Debian 13 Desktop")
         #expect(desktop.image == "debian-13" && desktop.desktop == .xfce && desktop.isDesktop)
-        #expect(desktop.source == .cloudImage && desktop.engine == .virtualization && desktop.takesUserData)
+        #expect(desktop.source == .cloudImage && desktop.engine == .hypervisor && desktop.takesUserData)
         #expect(desktop.display == DisplaySpec(width: 1280, height: 800, scale: 1))
         #expect(desktop.defaults == MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30))
         #expect(desktop.minimums.memorySize == 2 << 30 && desktop.minimums.diskSize == 16 << 30)
@@ -111,7 +111,7 @@ struct MachineTemplateTests {
         let omarchy = try #require(MachineTemplate.named("omarchy"))
         #expect(omarchy.title == "Omarchy" && omarchy.image == "omarchy" && omarchy.installer == .omarchy)
         #expect(omarchy.isDesktop && omarchy.desktop == nil && omarchy.desktopTitle == "Hyprland")
-        #expect(omarchy.system == .linux && omarchy.engine == .virtualization && omarchy.source == .cloudImage)
+        #expect(omarchy.system == .linux && omarchy.engine == .hypervisor && omarchy.source == .cloudImage)
         #expect(!omarchy.takesUserData && omarchy.needsPassword && !omarchy.needsInstallationFile)
         #expect(omarchy.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
         #expect(omarchy.minimums == MachineResources(cpuCount: 1, memorySize: 4 << 30, diskSize: 32 << 30))
@@ -194,7 +194,7 @@ struct MachineTemplateTests {
         #expect(workstation.title == "Fedora Workstation 44 (ISO)" && workstation.installer == .fedoraWorkstation)
         #expect(workstation.isDesktop && workstation.desktop == nil && workstation.desktopTitle == "GNOME")
         #expect(workstation.display == DisplaySpec(width: 1280, height: 800), "Debian 13 Desktop's")
-        #expect(workstation.system == .linux && workstation.engine == .virtualization)
+        #expect(workstation.system == .linux && workstation.engine == .hypervisor)
         #expect(workstation.takesLocale && !workstation.takesUserData && !workstation.takesSecureBoot)
         #expect(workstation.sound && !workstation.acceleratedGraphics && workstation.localeLanguages == nil)
         #expect(workstation.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
@@ -315,8 +315,9 @@ struct MachineTemplateTests {
         #expect(linux == MachineTemplate.linuxISO && linux.id == MachineTemplate.linuxISOID)
         #expect(linux.title == "Linux from an ISO" && linux.system == .linux && linux.source == .installerDisc)
         #expect(linux.needsDisc && !linux.needsInstallationFile && linux.installer == nil && !linux.isDesktop)
-        #expect(!linux.takesUserData && !linux.takesLocale && !linux.takesSecureBoot && !linux.takesEngineChoice)
-        #expect(!linux.takesPassword && !linux.acceleratedGraphics && !linux.sound)
+        #expect(!linux.takesUserData && !linux.takesLocale && !linux.takesSecureBoot && linux.takesEngineChoice)
+        #expect(!linux.takesPassword && !linux.acceleratedGraphics && linux.sound && linux.engine == .hypervisor)
+        #expect(linux.on(.virtualization)?.sound == false, "an unknown system's kernel on Apple Virtualization")
         #expect(!linux.takesAuthorizedKeys && MachineTemplate.linuxImage.takesAuthorizedKeys, "its installer's account")
         #expect(linux.display == DisplaySpec(width: 1280, height: 800), "a window to install in")
         #expect(linux.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
@@ -367,11 +368,18 @@ struct MachineTemplateTests {
         #expect(MachineTemplate.named("plan9") == nil)
     }
 
+    // Windows, FreeBSD and the Linux desktops run on the engine (ADR-0223).
     @Test func eachTemplateNamesItsEngine() {
         #expect(MachineTemplate.windows.engine == .hypervisor)
         #expect(MachineTemplate.named(GuestImage.freeBSDID)?.engine == .hypervisor)
         let onTheEngine: Set<GuestOperatingSystem> = [.windows, .freeBSD]
-        #expect(catalog.filter { !onTheEngine.contains($0.system) }.allSatisfy { $0.engine == .virtualization })
+        let desktops: Set<String> = [
+            "debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID, MachineTemplate.linuxISOID,
+        ]
+        #expect(Set(catalog.filter { $0.system == .linux && $0.engine == .hypervisor }.map(\.id)) == desktops)
+        #expect(
+            catalog.filter { !onTheEngine.contains($0.system) && !desktops.contains($0.id) }
+                .allSatisfy { $0.engine == .virtualization })
     }
 
     // Apple's Content-Length for 27.0.1 (26A434) and 27.2 (26B123) on 2026-10-31.

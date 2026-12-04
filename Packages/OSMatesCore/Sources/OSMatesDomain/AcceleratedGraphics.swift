@@ -5,6 +5,8 @@ public enum AcceleratedGraphics {
     // Why a run with the GPU saves no memory, for a suspend's and a snapshot's refusal.
     public static let memoryNotSaved =
         "3D acceleration is on, and the GPU's state is not saved; turn 3D acceleration off to save its memory"
+    // After the refusal on a Mac older than macOS 27, for a desktop someone put on Apple Virtualization (ADR-0223).
+    public static let desktopsOnTheEngine = "Desktops made on the OSMates engine have it."
 }
 
 public enum AcceleratedGraphicsError: Error, Equatable, Sendable, CustomStringConvertible {

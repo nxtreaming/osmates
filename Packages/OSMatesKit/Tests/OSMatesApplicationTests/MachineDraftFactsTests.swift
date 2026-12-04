@@ -39,9 +39,10 @@ struct MachineDraftFactsTests {
                 + " 4 GiB for itself. Disk 4 GiB to 2048 GiB. 3D: no.")
         #expect(facts.limits(image: "debian-13", engine: .hypervisor).hasPrefix("debian-13 on hypervisor:"))
         #expect(facts.limits(image: "debian-13-desktop", engine: nil).hasSuffix("3D: yes."))
+        #expect(facts.limits(image: "debian-13-desktop", engine: nil).hasPrefix("debian-13-desktop on hypervisor:"))
         #expect(
-            facts.limits(image: "debian-13-desktop", engine: .hypervisor).hasPrefix(
-                "debian-13-desktop runs on virtualization only. debian-13-desktop on virtualization:"))
+            facts.limits(image: MachineTemplate.ubuntuServerISOID, engine: .hypervisor).hasPrefix(
+                "\(MachineTemplate.ubuntuServerISOID) runs on virtualization only."))
         #expect(facts.limits(image: "windows", engine: nil).contains("CPUs 2 to 10. Memory 4 GiB to 32 GiB;"))
         #expect(facts.limits(image: "kali", engine: nil) == "No image kali. Call images for the ids.")
         #expect(facts.limits(image: MachineTemplate.agentLinuxID, engine: nil).hasPrefix("No image"))
