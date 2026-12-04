@@ -233,7 +233,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         do {
             try display?.validate(engine: boot.engine, system: guestSystem)
             if let displayCount {
-                guard takesDisplayCount else { throw DisplayError.countUnavailable }
+                guard takesDisplayCount else { throw DisplayError.countUnavailable(oneDisplayReason) }
                 guard DisplaySpec.counts.contains(displayCount) else {
                     throw DisplayError.unsupportedCount(displayCount)
                 }
@@ -366,6 +366,14 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         boot.engine == .hypervisor && display != nil
     }
 
+    // Why the machine keeps one display, which `vm set --displays` says when it refuses more (ADR-0226).
+    public var oneDisplayReason: OneDisplayReason {
+        switch DisplayCountAvailability.of(engine: boot.engine, system: guestSystem, hasDisplay: display != nil) {
+        case .oneDisplay(let reason): reason
+        case .offered: .noDisplay
+        }
+    }
+
     // A display whose GPU gives an EDID: the engine's, or Virtualization.framework's accelerated one (ADR-0206).
     public var takesHighDynamicRange: Bool {
         display != nil && (boot.engine == .hypervisor || hasAcceleratedGraphics)
@@ -375,6 +383,17 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var displays: Int {
         guard display != nil else { return 0 }
         return hasVirtioGPU && takesDisplayCount ? displayCount ?? 1 : 1
+    }
+
+    // The GPU has 4 scanouts for the whole run, each a port a display connects to, where the guest draws every scanout;
+    // `displays` of them are connected (ADR-0226).
+    public var hasDisplayPorts: Bool {
+        boot.engine == .hypervisor && hasVirtioGPU && guestSystem?.displayDriverDrawsEveryScanout == true
+    }
+
+    // The GPU's scanouts.
+    public var scanouts: Int {
+        hasDisplayPorts ? DisplaySpec.counts.upperBound : displays
     }
 
     // Displays are counted from 0.

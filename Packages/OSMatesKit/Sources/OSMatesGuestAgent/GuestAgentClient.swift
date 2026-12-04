@@ -727,6 +727,34 @@ public final class GuestAgentClient: GuestAgent {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    // MARK: - The desktop's layout (ADR-0226)
+
+    public func displayLayout() async throws -> DesktopLayout {
+        try checked(try await channel.call("display/layout", Empty(), timeout: .seconds(20)))
+    }
+
+    // The agent holds a watch up to `wait`, then reads the layout once more.
+    public func watchDisplayLayout(after generation: UInt64?, waiting wait: Duration) async throws -> DesktopLayout {
+        let params = WatchDisplayLayoutParams(after: generation, waitMs: Self.milliseconds(wait))
+        return try checked(
+            try await channel.call("display/watch", params, timeout: wait + GuestRequest.waitMargin * 2))
+    }
+
+    public func arrangeDisplays(_ places: [DesktopPlace], primary: Int?, units: DesktopLayout.Units) async throws
+        -> DesktopLayout
+    {
+        let params = ArrangeDisplaysParams(units: units, displays: places, primary: primary)
+        return try checked(try await channel.call("display/arrange", params, timeout: .seconds(20)))
+    }
+
+    // The guest is untrusted: the runner checks each report against the ports before using it; here only its shape.
+    private func checked(_ layout: DesktopLayout) throws -> DesktopLayout {
+        guard layout.displays.count <= DisplaySpec.counts.upperBound,
+            layout.displays.allSatisfy({ DisplaySpec.indices.contains($0.display) })
+        else { throw channel.violation("The agent reported a layout of displays the machine can't have.") }
+        return layout
+    }
+
     public func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState {
         let params = DisplayParams(width: display.width, height: display.height, scale: display.scale)
         let shown: DisplayReply = try await channel.call("display/set", params, timeout: .seconds(20))
@@ -1406,6 +1434,17 @@ private actor Turns {
             waiting.removeFirst().resume()
         }
     }
+}
+
+private struct WatchDisplayLayoutParams: Encodable {
+    let after: UInt64?
+    let waitMs: Int64
+}
+
+private struct ArrangeDisplaysParams: Encodable {
+    let units: DesktopLayout.Units
+    let displays: [DesktopPlace]
+    let primary: Int?
 }
 
 private struct DisplayParams: Encodable {

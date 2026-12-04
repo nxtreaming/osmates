@@ -5,12 +5,22 @@ import OSMatesPresentation
 import os
 
 // A local monitor, so that captured keys reach the display view's input past the menus (ADR-0048), and only through
-// the router, which lets go of everything the guest holds of the person's when capture ends (ADR-0054).
+// the router, which lets go of everything the guest holds of the person's when capture ends (ADR-0054). The guest is
+// one desktop across the machine's windows, one for each display: capture follows whichever of them is key, with one
+// router and one release chord, and ends when none is (ADR-0226).
 @MainActor
 final class InputCapture {
-    private weak var window: MachineWindow?
-    private let container: DisplayContainerView
-    private let input: any DisplayInput
+    // The machine's window first, then each of its other displays' windows.
+    private struct Surface {
+        weak var window: MachineWindow?
+        let container: DisplayContainerView
+        let input: any DisplayInput
+    }
+
+    private var surfaces: [Surface]
+    private var window: MachineWindow? { surfaces[0].window }
+    private var container: DisplayContainerView { surfaces[0].container }
+    private var input: any DisplayInput { surfaces[0].input }
     private var router: KeyRouter<NSEvent>
     private var shared = SharedControl()
     private(set) var state: CaptureState
@@ -38,9 +48,7 @@ final class InputCapture {
         window: MachineWindow, container: DisplayContainerView, input: any DisplayInput, style: ShortcutProfile?,
         system: GuestOperatingSystem?, attended: Bool
     ) {
-        self.window = window
-        self.container = container
-        self.input = input
+        surfaces = [Surface(window: window, container: container, input: input)]
         state = CaptureState(attended: attended)
         router = KeyRouter(
             style: style, system: system, watchesReleaseChord: !NSWorkspace.shared.isVoiceOverEnabled)
@@ -60,6 +68,38 @@ final class InputCapture {
                 MainActor.assumeIsolated { self?.trackingBegan() }
             },
         ]
+    }
+
+    // Another display's window of the machine, whose keys and pointer the same capture takes.
+    func add(window: MachineWindow, container: DisplayContainerView, input: any DisplayInput) {
+        surfaces.append(Surface(window: window, container: container, input: input))
+        window.firstResponderChanged = { [weak self] _ in self?.focusChanged() }
+        tracking.append(
+            NotificationCenter.default.addObserver(forName: NSWindow.willMoveNotification, object: window, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.trackingBegan() }
+            })
+        container.isCaptured = state.isCaptured
+        if shared.isWatching {
+            input.watch(true, in: container)
+        }
+    }
+
+    private func surface(of window: NSWindow?) -> Surface? {
+        surfaces.first { $0.window != nil && $0.window === window }
+    }
+
+    private var keySurface: Surface? {
+        surfaces.first { $0.window?.isKeyWindow == true }
+    }
+
+    // A click into one of the machine's windows while another is key reaches the guest too: it is one desktop.
+    func anotherWindowIsKey(than window: NSWindow?) -> Bool {
+        surfaces.contains { $0.window !== window && $0.window?.isKeyWindow == true }
+    }
+
+    var windows: [NSWindow] {
+        surfaces.compactMap(\.window)
     }
 
     func end() {
@@ -88,7 +128,9 @@ final class InputCapture {
         var lifted = router.watch()
         lifted.buttons += shared.watchingBegan().filter { !lifted.buttons.contains($0) }
         input.release(lifted)
-        input.watch(true, in: container)
+        for surface in surfaces {
+            surface.input.watch(true, in: surface.container)
+        }
     }
 
     // The modifiers the person holds go down in the guest, so their next key has them; a hold the person asked for
@@ -98,7 +140,9 @@ final class InputCapture {
         let held = router.takeOver(stillDown: MacKeyEvent.modifierKeys(of: NSEvent.modifierFlags))
         shared.watchingEnded()
         let change = state.watchingEnded()
-        input.watch(false, in: container)
+        for surface in surfaces {
+            surface.input.watch(false, in: surface.container)
+        }
         if state.isCaptured, !held.isEmpty {
             _ = input.deliver(held.map { .key(.down($0), nil) }, pointer: nil)
         }
@@ -125,23 +169,46 @@ final class InputCapture {
     }
 
     func firstResponderChanged(_ responder: NSResponder?) {
-        apply(state.focusChanged(displayHasFocus: responder === container.focusView))
+        focusChanged()
     }
 
+    // The key window's display has the focus, or the machine window's while none is key.
+    private func focusChanged() {
+        let surface = keySurface ?? surfaces[0]
+        apply(state.focusChanged(displayHasFocus: surface.window?.firstResponder === surface.container.focusView))
+    }
+
+    // One of the machine's windows became key or resigned. A key that moves between them resigns one before the other
+    // becomes key, so a resign is judged once both happened; the display that captured keeps the focus in its sibling.
     func windowKeyChanged(_ isKey: Bool) {
-        apply(state.keyChanged(windowIsKey: isKey))
+        guard isKey else {
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.followKey() } }
+            return
+        }
+        followKey()
+    }
+
+    private func followKey() {
+        if let key = keySurface, state.displayHasFocus, let window = key.window,
+            window.firstResponder !== key.container.focusView
+        {
+            _ = window.makeFirstResponder(key.container.focusView)
+        }
+        apply(state.keyChanged(windowIsKey: keySurface != nil))
+        focusChanged()
     }
 
     func machineChanged(takesInput: Bool) {
         apply(state.machineChanged(takesInput: takesInput))
     }
 
-    // I/O > Capture Keyboard.
+    // I/O > Capture Keyboard, in whichever of the machine's windows is key.
     func capture() {
-        guard let window else { return }
+        let surface = keySurface ?? surfaces[0]
+        guard let window = surface.window else { return }
         state.personCame()
         window.makeKeyAndOrderFront(nil)
-        _ = window.makeFirstResponder(container.focusView)
+        _ = window.makeFirstResponder(surface.container.focusView)
     }
 
     // A click on the Dock icon.
@@ -162,7 +229,8 @@ final class InputCapture {
     // I/O > Release Keyboard, and the chord.
     func release() {
         let change = state.personReleases()
-        _ = window?.makeFirstResponder(container)
+        let surface = keySurface ?? surfaces[0]
+        _ = surface.window?.makeFirstResponder(surface.container)
         apply(change)
     }
 
@@ -185,7 +253,9 @@ final class InputCapture {
         if !followPointer(), case .pointerHeld = change {
             change = .captured(announces: false)
         }
-        container.isCaptured = state.isCaptured
+        for surface in surfaces {
+            surface.container.isCaptured = state.isCaptured
+        }
         switch change {
         case .captured, .pointerHeld:
             startWatchingModifiers()
@@ -221,18 +291,21 @@ final class InputCapture {
     // MARK: - Events
 
     private func handle(_ event: NSEvent) -> NSEvent? {
-        guard let window else { return event }
+        guard window != nil else { return event }
         switch event.type {
         case .keyDown, .keyUp, .flagsChanged:
             guard !input.isRedelivered(event) else { return event }
-            if state.drops(event, for: window) {
+            if surfaces.contains(where: { $0.window.map { state.drops(event, for: $0) } ?? false }) {
                 return nil
             }
             // AppKit hands key events to the key window's first responder whatever window they name.
-            guard event.window === window || window.isKeyWindow else { return event }
+            guard
+                surfaces.contains(where: { $0.window != nil && (event.window === $0.window || $0.window?.isKeyWindow == true) })
+            else { return event }
             guard state.isCaptured else {
                 // A display that keeps the focus while its machine starts, pauses or stops takes no keys.
-                guard window.firstResponder === container.focusView else { return event }
+                let surface = keySurface ?? surfaces[0]
+                guard surface.window?.firstResponder === surface.container.focusView else { return event }
                 if event.type == .keyDown {
                     _ = NSApp.mainMenu?.performKeyEquivalent(with: event)
                 }
@@ -250,11 +323,15 @@ final class InputCapture {
             return nil
         default:
             if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
-                state.follow(event, in: window)
+                for surface in surfaces {
+                    if let window = surface.window {
+                        state.follow(event, in: window)
+                    }
+                }
             }
-            guard event.window === window else { return event }
-            let redelivered = input.isRedelivered(event)
-            if pointerHeld, Self.mouseEvents.contains(event.type) {
+            guard let surface = surface(of: event.window), let window = surface.window else { return event }
+            let redelivered = surface.input.isRedelivered(event)
+            if pointerHeld, window === self.window, Self.mouseEvents.contains(event.type) {
                 guard container.showsDisplay(at: event.locationInWindow) else {
                     input.recentrePointer()
                     return nil
@@ -263,9 +340,9 @@ final class InputCapture {
                     _ = input.deliver(router.route(.motion, event).steps, pointer: nil)
                 }
             }
-            let secondaryClick = redelivered ? nil : secondary(event, in: window)
+            let secondaryClick = redelivered ? nil : secondary(event, in: window, surface.container)
             let event = secondaryClick?.event ?? event
-            guard let routed = pointerEvent(event, in: window) else { return event }
+            guard let routed = pointerEvent(event, in: window, surface.container) else { return event }
             switch shared.route(routed, redelivered: redelivered) {
             case .drop:
                 return nil
@@ -278,14 +355,15 @@ final class InputCapture {
                 if activates {
                     window.makeKeyAndOrderFront(nil)
                 } else if case .press = routed, state.clickCaptures {
-                    _ = window.makeFirstResponder(container.focusView)
+                    _ = window.makeFirstResponder(surface.container.focusView)
                 }
                 return nil
             case .pass(let counts):
                 if counts {
                     personUsed?()
                 }
-                return redelivered ? event : passed(event, routed, secondaryClick: secondaryClick?.pressModifiers)
+                return redelivered
+                    ? event : passed(event, routed, secondaryClick: secondaryClick?.pressModifiers, on: surface)
             }
         }
     }
@@ -298,39 +376,46 @@ final class InputCapture {
     }
 
     // The routing from before agents drove (ADR-0048). `secondaryClick`, a Control-click's own modifier keys.
-    private func passed(_ event: NSEvent, _ routed: SharedControl.Event, secondaryClick: Set<Key>?) -> NSEvent? {
+    private func passed(
+        _ event: NSEvent, _ routed: SharedControl.Event, secondaryClick: Set<Key>?, on surface: Surface
+    ) -> NSEvent? {
         switch routed {
         case .press(_, overDisplay: false, _), .scroll(overDisplay: false, _, _, _, _):
             return event
         case .press:
             if state.clickCaptures {
-                _ = window?.makeFirstResponder(container.focusView)
+                _ = surface.window?.makeFirstResponder(surface.container.focusView)
             }
             if let modifiers = secondaryClick {
-                return pointer(event, .secondaryClick, macModifiers: modifiers)
+                return pointer(event, .secondaryClick, macModifiers: modifiers, on: surface)
             }
-            return pointer(event, .pointer(MacButtonEvent.button(of: event)))
+            return pointer(event, .pointer(MacButtonEvent.button(of: event)), on: surface)
         case .scroll:
-            return pointer(event, .pointer(nil))
+            return pointer(event, .pointer(nil), on: surface)
         case .release(let button):
             if let button {
                 router.buttonUp(button)
             }
-            return input.passes(event)
+            return surface.input.passes(event)
         case .drag:
-            return input.passes(event)
+            return surface.input.passes(event)
         case .move, .gesture, .other:
             return event
         }
     }
 
-    private func pointerEvent(_ event: NSEvent, in window: NSWindow) -> SharedControl.Event? {
+    // A press in one of the machine's windows while another is key counts as in the key window: the guest is one
+    // desktop, so the click that moves between them clicks (ADR-0226).
+    private func pointerEvent(_ event: NSEvent, in window: NSWindow, _ container: DisplayContainerView)
+        -> SharedControl.Event?
+    {
         let overDisplay = container.showsDisplay(at: event.locationInWindow)
         switch event.type {
         case .mouseMoved:
             return .move(overDisplay: overDisplay)
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            return .press(MacButtonEvent.button(of: event), overDisplay: overDisplay, windowIsKey: window.isKeyWindow)
+            let isKey = window.isKeyWindow || anotherWindowIsKey(than: window)
+            return .press(MacButtonEvent.button(of: event), overDisplay: overDisplay, windowIsKey: isKey)
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             return .drag(MacButtonEvent.button(of: event))
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
@@ -357,22 +442,24 @@ final class InputCapture {
     }
 
     private func pointer(
-        _ event: NSEvent, _ routed: KeyRouter<NSEvent>.Event, macModifiers: Set<Key>? = nil
+        _ event: NSEvent, _ routed: KeyRouter<NSEvent>.Event, macModifiers: Set<Key>? = nil, on surface: Surface
     ) -> NSEvent? {
-        guard state.isCaptured else { return input.passes(event) }
+        guard state.isCaptured else { return surface.input.passes(event) }
         let outcome = router.route(routed, event, macModifiers: macModifiers ?? MacKeyEvent(event).modifierKeys)
-        return input.deliver(outcome.steps, pointer: event)
+        return surface.input.deliver(outcome.steps, pointer: event)
     }
 
     // In Mac Style a Control-click over the display of the key window, captured or capturing, is the right button's:
     // its press, drags and release go to AppKit as the right button's, without Control, and the press carries its own
     // modifier keys, Control among them (ADR-0113).
-    private func secondary(_ event: NSEvent, in window: NSWindow) -> (event: NSEvent, pressModifiers: Set<Key>?)? {
+    private func secondary(_ event: NSEvent, in window: NSWindow, _ container: DisplayContainerView)
+        -> (event: NSEvent, pressModifiers: Set<Key>?)?
+    {
         switch event.type {
         case .leftMouseDown:
             secondaryPress = false
             let modifiers = MacKeyEvent(event).modifierKeys
-            guard window.isKeyWindow, state.isCaptured || state.clickCaptures,
+            guard window.isKeyWindow || anotherWindowIsKey(than: window), state.isCaptured || state.clickCaptures,
                 container.showsDisplay(at: event.locationInWindow), router.isSecondaryClick(eventModifiers: modifiers),
                 let right = MacButtonEvent.secondary(of: event)
             else { return nil }

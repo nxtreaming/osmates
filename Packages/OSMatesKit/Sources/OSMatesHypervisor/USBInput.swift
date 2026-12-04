@@ -88,9 +88,14 @@ final class USBInput: Sendable {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "input")
     private static let paceTolerance = Duration.microseconds(500)
 
-    // One request, whose keys keep the pace within its budget. `width` and `height` are the display's current size,
-    // which points are in.
+    // One request of display 0 alone, whose current size is `width` by `height`.
     func perform(_ actions: [InputAction], width: Int, height: Int, deadline: InputDeadline? = nil) async throws {
+        try await perform(actions, map: TabletMap(width: width, height: height), deadline: deadline)
+    }
+
+    // One request, whose keys keep the pace within its budget. `map` has each display's current size, which its points
+    // are in, and their places on the tablet (ADR-0226).
+    func perform(_ actions: [InputAction], map: TabletMap, deadline: InputDeadline? = nil) async throws {
         let interval = inputPathSignposter.beginInterval(
             "synthesize", id: inputPathSignposter.makeSignpostID(), "\(actions.caseNames, privacy: .public)")
         let (before, afterHold) = (tablet.backlog, sinceHold())
@@ -107,7 +112,7 @@ final class USBInput: Sendable {
         let typing = Typing(actions)
         typing.deadline = deadline
         for action in actions {
-            try await sendReports(of: action, width: width, height: height, typing: typing)
+            try await sendReports(of: action, map: map, typing: typing)
             try await wait(for: keyboard, toHoldAtMost: 0)
             let waiting = elapsed()
             // Waking needs reports waiting, so it is read once they are queued.
@@ -129,11 +134,9 @@ final class USBInput: Sendable {
             + (sinceHold.map { "\(milliseconds($0)) after a hold" } ?? "no hold yet")
     }
 
-    private func sendReports(of action: InputAction, width: Int, height: Int, typing: Typing) async throws {
+    private func sendReports(of action: InputAction, map: TabletMap, typing: Typing) async throws {
         for point in action.points {
-            guard point.x >= 0, point.y >= 0, point.x < width, point.y < height else {
-                throw InputError.pointOutsideDisplay(point, width: width, height: height)
-            }
+            try map.check(point)
         }
         switch action {
         case .press(let keystroke):
@@ -152,41 +155,44 @@ final class USBInput: Sendable {
         case .paste:
             throw HypervisorError.unsupported("pasting without the guest agent")
         case .move(let point):
-            try await report(at: point, width: width, height: height, deadline: typing.deadline)
+            try await report(at: point, map: map, deadline: typing.deadline)
         case .click(let point, let button, let count, let modifiers):
             try await holding(Self.keys(modifiers), typing) {
-                try await report(at: point, width: width, height: height)
+                try await report(at: point, map: map)
                 for _ in 0..<count {
-                    try await self.button(button, isDown: true, at: point, width: width, height: height)
-                    try await self.button(button, isDown: false, at: point, width: width, height: height)
+                    try await self.button(button, isDown: true, at: point, map: map)
+                    try await self.button(button, isDown: false, at: point, map: map)
                 }
             }
         case .buttonDown(let button, let point):
             try await self.button(
-                button, isDown: true, at: point, width: width, height: height, deadline: typing.deadline)
+                button, isDown: true, at: point, map: map, deadline: typing.deadline)
         case .buttonUp(let button, let point):
-            try await self.button(button, isDown: false, at: point, width: width, height: height)
+            try await self.button(button, isDown: false, at: point, map: map)
         case .drag(let path, let button, let modifiers):
             try await holding(Self.keys(modifiers), typing) {
-                try await report(at: path[0], width: width, height: height)
-                try await self.button(button, isDown: true, at: path[0], width: width, height: height)
+                try await report(at: path[0], map: map)
+                try await self.button(button, isDown: true, at: path[0], map: map)
+                // On the tablet, so that a drag from one display to another crosses the desktop between them.
                 for (start, end) in zip(path, path.dropFirst()) {
+                    let (from, to) = (map.tablet(start), map.tablet(end))
                     for step in 1...Self.dragSteps {
                         let fraction = Double(step) / Double(Self.dragSteps)
-                        let point = DisplayPoint(
-                            x: start.x + Int((Double(end.x - start.x) * fraction).rounded()),
-                            y: start.y + Int((Double(end.y - start.y) * fraction).rounded()))
-                        try await report(at: point, width: width, height: height)
+                        let place = (
+                            x: UInt16(Double(from.x) + (Double(to.x) - Double(from.x)) * fraction),
+                            y: UInt16(Double(from.y) + (Double(to.y) - Double(from.y)) * fraction)
+                        )
+                        try await report(at: step == Self.dragSteps ? end : start, map: map, tablet: place)
                     }
                 }
-                try await self.button(button, isDown: false, at: path[path.count - 1], width: width, height: height)
+                try await self.button(button, isDown: false, at: path[path.count - 1], map: map)
             }
         case .scroll(let point, let deltaX, let deltaY, let modifiers):
             try await holding(Self.keys(modifiers), typing) {
-                try await report(at: point, width: width, height: height, deadline: typing.deadline)
+                try await report(at: point, map: map, deadline: typing.deadline)
                 for wheel in Self.wheels(deltaX: deltaX, deltaY: deltaY, wheelResolution(ofMouse: false)) {
                     try await report(
-                        at: point, width: width, height: height, wheel: wheel.0, pan: wheel.1, deadline: typing.deadline
+                        at: point, map: map, wheel: wheel.0, pan: wheel.1, deadline: typing.deadline
                     )
                 }
             }
@@ -319,10 +325,11 @@ final class USBInput: Sendable {
     }
 
     // One Control press a pinch; a point the display left behind turns no wheel, and its end still lets Control up.
-    func zoom(at point: DisplayPoint, notches: Double, ends: Bool, width: Int, height: Int) async throws {
+    func zoom(at point: DisplayPoint, notches: Double, ends: Bool, map: TabletMap) async throws {
         let typing = Typing([])
         let wheels = Self.wheels(deltaX: 0, deltaY: notches, wheelResolution(ofMouse: false))
-        let fits = point.x >= 0 && point.y >= 0 && point.x < width && point.y < height
+        let refusal = Result { try map.check(point) }
+        let fits = if case .success = refusal { true } else { false }
         if fits, !wheels.isEmpty {
             let controlIsDown = held.withLock { held in
                 [Key.control, .rightControl].contains { Self.modifierBit($0).map { held.modifiers & $0 != 0 } ?? false }
@@ -332,7 +339,7 @@ final class USBInput: Sendable {
                 held.withLock { $0.pinchPressedControl = true }
             }
             for wheel in wheels {
-                try await report(at: point, width: width, height: height, wheel: wheel.0)
+                try await report(at: point, map: map, wheel: wheel.0)
             }
         }
         if ends, held.withLock({ $0.pinchPressedControl }) {
@@ -341,8 +348,8 @@ final class USBInput: Sendable {
         }
         try await wait(for: keyboard, toHoldAtMost: 0)
         try await wait(for: tablet, toHoldAtMost: 0)
-        guard fits || wheels.isEmpty else {
-            throw InputError.pointOutsideDisplay(point, width: width, height: height)
+        if !wheels.isEmpty, case .failure(let error) = refusal {
+            throw error
         }
     }
 
@@ -441,31 +448,32 @@ final class USBInput: Sendable {
         keyboard.send(report)
     }
 
+    // `tablet` is a place between two points of a drag, `point` the one the pointer counts as at.
     private func report(
-        at point: DisplayPoint, width: Int, height: Int, wheel: Int8 = 0, pan: Int8 = 0,
-        deadline: InputDeadline? = nil
+        at point: DisplayPoint, map: TabletMap, tablet place: (x: UInt16, y: UInt16)? = nil, wheel: Int8 = 0,
+        pan: Int8 = 0, deadline: InputDeadline? = nil
     ) async throws {
         try await tabletTurn()
         try Self.admit(deadline) {
+            let place = place ?? map.tablet(point)
             let report = held.withLock { held in
                 held.pointer = point
-                return Self.tabletReport(
-                    point, width: width, height: height, buttons: held.buttons, wheel: wheel, pan: pan)
+                return Self.pointerReport(buttons: held.buttons, x: place.x, y: place.y, wheel: wheel, pan: pan)
             }
             tablet.send(report)
         }
     }
 
     private func button(
-        _ button: MouseButton, isDown: Bool, at point: DisplayPoint, width: Int, height: Int,
-        deadline: InputDeadline? = nil
+        _ button: MouseButton, isDown: Bool, at point: DisplayPoint, map: TabletMap, deadline: InputDeadline? = nil
     ) async throws {
         try await tabletTurn()
         try Self.admit(deadline) {
+            let place = map.tablet(point)
             let report = held.withLock { held in
                 if isDown { held.buttons |= Self.bit(button) } else { held.buttons &= ~Self.bit(button) }
                 held.pointer = point
-                return Self.tabletReport(point, width: width, height: height, buttons: held.buttons)
+                return Self.pointerReport(buttons: held.buttons, x: place.x, y: place.y, wheel: 0, pan: 0)
             }
             if isDown {
                 Self.logger.debug("button down \(point.x, privacy: .public),\(point.y, privacy: .public)")
@@ -568,13 +576,13 @@ final class USBInput: Sendable {
         }
     }
 
-    // Buttons, absolute X and Y from 0 to 32767 at the centre of the pixel, the wheel and the horizontal pan.
+    // Buttons, absolute X and Y from 0 to 32767 at the centre of the pixel of a display of `width` by `height` that is
+    // the whole tablet, the wheel and the horizontal pan.
     static func tabletReport(
         _ point: DisplayPoint, width: Int, height: Int, buttons: UInt8, wheel: Int8 = 0, pan: Int8 = 0
     ) -> Data {
-        let x = UInt16(((Double(point.x) + 0.5) / Double(width) * 32767).rounded())
-        let y = UInt16(((Double(point.y) + 0.5) / Double(height) * 32767).rounded())
-        return pointerReport(buttons: buttons, x: x, y: y, wheel: wheel, pan: pan)
+        let place = TabletMap(width: width, height: height).tablet(point)
+        return pointerReport(buttons: buttons, x: place.x, y: place.y, wheel: wheel, pan: pan)
     }
 
     // Buttons, relative X and Y, the wheel and the pan.

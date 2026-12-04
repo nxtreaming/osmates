@@ -66,10 +66,27 @@ public enum InputAction: Codable, Hashable, Sendable {
 
     // Also checks that its points are on a display of this size, the one it shows when the action runs.
     public func validate(width: Int, height: Int) throws {
+        try validate { _ in (width, height) }
+    }
+
+    // Also checks each point against the size of its display, nil for one the machine does not show now.
+    public func validate(sizes: (_ display: Int) -> (width: Int, height: Int)?) throws {
         try validate()
-        for point in points where !(0..<width).contains(point.x) || !(0..<height).contains(point.y) {
-            throw InputError.pointOutsideDisplay(point, width: width, height: height)
+        for point in points {
+            guard let (width, height) = sizes(point.display) else { throw InputError.displayNotShown(point.display) }
+            guard (0..<width).contains(point.x), (0..<height).contains(point.y) else {
+                throw InputError.pointOutsideDisplay(point, width: width, height: height)
+            }
         }
+    }
+
+    // The displays its points are on, in order.
+    public var displays: [Int] {
+        var seen: [Int] = []
+        for point in points where !seen.contains(point.display) {
+            seen.append(point.display)
+        }
+        return seen
     }
 
     public var points: [DisplayPoint] {
@@ -111,10 +128,23 @@ public enum InputAction: Codable, Hashable, Sendable {
     }
 
     // Pointer actions keep to the epoch of the frame their points come from, and none goes while the display is
-    // between two sizes; keys and text land where the focus is, at any size (ADR-0108).
+    // between two sizes; keys and text land where the focus is, at any size (ADR-0108). `shown` is the frame's display,
+    // the first point's: a frame is of one display, so a call that names one keeps its points there, but for a drag
+    // that leaves it (ADR-0226).
     public static func check(_ actions: [InputAction], against frame: FrameID?, shown: DisplayState) throws {
-        guard let frame, actions.contains(where: { !$0.points.isEmpty }) else { return }
+        guard let frame, let display = frameDisplay(of: actions) else { return }
+        for action in actions {
+            let points = if case .drag(let path, _, _) = action { Array(path.prefix(1)) } else { action.points }
+            if let other = points.first(where: { $0.display != display }) {
+                throw InputError.frameOfAnotherDisplay(frame, frameDisplay: display, point: other)
+            }
+        }
         try shown.check(pointerFrom: frame)
+    }
+
+    // The display a call's frame is checked against: its first point's.
+    public static func frameDisplay(of actions: [InputAction]) -> Int? {
+        actions.lazy.compactMap(\.points.first).first?.display
     }
 }
 
@@ -527,6 +557,12 @@ public enum InputError: Error, Hashable, Sendable {
     case invalidKeystrokes
     // A view's input reached the machine past its 10 seconds, or after its view ended, so it went no further (ADR-0174).
     case inputExpired
+    // A point on a display the machine does not show now: not connected, or not set up by the guest yet (ADR-0226).
+    case displayNotShown(Int)
+    // A point on a display after the first before the guest agent reported the desktop's layout (ADR-0226).
+    case displayLayoutUnknown(Int)
+    // A frame is of the display of the call's first point, and another point is elsewhere (ADR-0226).
+    case frameOfAnotherDisplay(FrameID, frameDisplay: Int, point: DisplayPoint)
 }
 
 extension InputError: CustomStringConvertible {
@@ -566,6 +602,13 @@ extension InputError: CustomStringConvertible {
             "Keystrokes hold only modifier keys around other keys."
         case .inputExpired:
             "The input came more than 10 seconds after it was made, or after its view ended, so it was not sent."
+        case .displayNotShown(let display):
+            "Display \(display) isn't shown now: it isn't connected, or the guest hasn't set it up yet."
+        case .displayLayoutUnknown(let display):
+            "Display \(display + 1) takes the pointer once the guest agent reports the desktop's layout."
+        case .frameOfAnotherDisplay(let frame, let frameDisplay, let point):
+            "Frame \(frame) is of display \(frameDisplay), and \(point) is on another; send that point without the "
+                + "frame, or with one of its own display."
         case .frameOutdated(let frame, let width, let height, false):
             "The display has shown another size since frame \(frame), or the machine started again; it shows "
                 + "\(width) x \(height) now."

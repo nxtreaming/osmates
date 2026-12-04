@@ -151,6 +151,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var whenPoweredOff: (@Sendable (Duration) -> Void)?
         var clipboard = FakeClipboard()
         var displays: [DisplaySpec] = []
+        var desktopLayout: DesktopLayout?
+        var desktopLayoutRefusal: ServiceError?
+        var arrangements: [[DesktopPlace]] = []
+        var keepsItsLayout = false
+        var layoutWatches = 0
         var shownDisplay: (width: Int, height: Int)?
         var hasDisplaySet = true
         var displaySetHangs = false
@@ -517,6 +522,42 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     // The displays display/set was asked for, in order.
     public var displays: [DisplaySpec] {
         state.withLock { $0.displays }
+    }
+
+    // What display/layout and display/watch answer; a new one takes the next generation. Nil answers as a greeter does.
+    public var desktopLayout: DesktopLayout? {
+        get { state.withLock { $0.desktopLayout } }
+        set {
+            state.withLock { state in
+                let generation = (state.desktopLayout?.generation ?? 0) + 1
+                state.desktopLayout = newValue.map { layout in
+                    var layout = layout
+                    layout.generation = generation
+                    return layout
+                }
+            }
+        }
+    }
+
+    // What display/layout and display/watch throw instead, as a desktop the agent can't read.
+    public var desktopLayoutRefusal: ServiceError? {
+        get { state.withLock { $0.desktopLayoutRefusal } }
+        set { state.withLock { $0.desktopLayoutRefusal = newValue } }
+    }
+
+    // Each display/arrange's places, in order.
+    public var arrangements: [[DesktopPlace]] {
+        state.withLock { $0.arrangements }
+    }
+
+    // display/arrange answers with the layout as it was, as a desktop that keeps its own.
+    public var keepsItsLayout: Bool {
+        get { state.withLock { $0.keepsItsLayout } }
+        set { state.withLock { $0.keepsItsLayout = newValue } }
+    }
+
+    public var layoutWatches: Int {
+        state.withLock { $0.layoutWatches }
     }
 
     // The mode Windows shows, which a machine's display shows too; nil before display/set.
@@ -1770,6 +1811,54 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             try await Task.sleep(for: .milliseconds(10))
         }
         state.withLock { $0.diskFlushes += 1 }
+    }
+
+    public func displayLayout() async throws -> DesktopLayout {
+        try checkConnected()
+        return try currentLayout()
+    }
+
+    private func currentLayout() throws -> DesktopLayout {
+        try state.withLock { state in
+            if let refusal = state.desktopLayoutRefusal { throw refusal }
+            guard let layout = state.desktopLayout else {
+                throw ServiceError.guestNotSignedIn(
+                    machine: nil, atScreen: nil, reason: "the login screen shows", loginScreen: true)
+            }
+            return layout
+        }
+    }
+
+    public func watchDisplayLayout(after generation: UInt64?, waiting wait: Duration) async throws -> DesktopLayout {
+        try checkConnected()
+        state.withLock { $0.layoutWatches += 1 }
+        let deadline = ContinuousClock.now + wait
+        while true {
+            let layout = try currentLayout()
+            if layout.generation != generation || ContinuousClock.now >= deadline {
+                return layout
+            }
+            try await Task.sleep(for: .milliseconds(5))
+            try checkConnected()
+        }
+    }
+
+    public func arrangeDisplays(_ places: [DesktopPlace], primary: Int?, units: DesktopLayout.Units) async throws
+        -> DesktopLayout
+    {
+        try checkConnected()
+        let keeps = state.withLock { state in
+            state.arrangements.append(places)
+            return state.keepsItsLayout
+        }
+        guard !keeps, var layout = try? currentLayout() else { return try currentLayout() }
+        for place in places {
+            guard let index = layout.displays.firstIndex(where: { $0.display == place.display }) else { continue }
+            layout.displays[index].x = place.x
+            layout.displays[index].y = place.y
+        }
+        desktopLayout = layout
+        return try currentLayout()
     }
 
     // What the agent answers when Windows refuses the mode with ERROR_ACCESS_DENIED.

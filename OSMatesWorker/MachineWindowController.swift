@@ -33,6 +33,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let toolbarDelegate: MachineToolbar
     // The toolbars of the machine's further displays' windows, whose items act through this window (ADR-0188).
     private var furtherToolbars: [(delegate: MachineToolbar, toolbar: NSToolbar)] = []
+    // The windows of the machine's other displays, which share its capture, and the agent's pointer over each
+    // (ADR-0226).
+    private var displayWindows: [Int: (controller: WeakDisplayWindow, pointer: AgentPointerOverlay)] = [:]
+    // Whether one of the machine's windows is key, which the clipboard follows (ADR-0045).
+    private var machineIsKey = false
     private var clipboardItems: [ClipboardToolbarItem] = []
     private var soundItems: [SoundToolbarItem] = []
     private var cameraItems: [CameraToolbarItem] = []
@@ -406,8 +411,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         followAgentPointer()
     }
 
-    // Only over a window on screen, as the paused overlay.
+    // Only over a window on screen, as the paused overlay; each display's window has its own.
     private func followAgentPointer() {
+        followDisplayPointers()
         guard let agentPointer else { return }
         guard let control = model.report.control, let container, model.commands.agentDrives,
             machineWindow.isVisible, !machineWindow.isMiniaturized
@@ -418,6 +424,100 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         agentPointer.show(
             holder: control.lease.holder.name, over: displayArea,
             display: (container.displaySize.width, container.displaySize.height))
+    }
+
+    private func followDisplayPointers() {
+        let control = container == nil || !model.commands.agentDrives ? nil : model.report.control
+        for (_, entry) in displayWindows {
+            guard let display = entry.controller.value, let window = display.window, let control,
+                window.isVisible, !window.isMiniaturized
+            else {
+                entry.pointer.hide()
+                continue
+            }
+            let container = display.container
+            entry.pointer.show(
+                holder: control.lease.holder.name,
+                over: window.convertToScreen(container.convert(container.displayView.frame, to: nil)),
+                display: (container.displaySize.width, container.displaySize.height))
+        }
+    }
+
+    // MARK: - The machine's other displays (ADR-0226)
+
+    // A display's window joins the machine's capture, and gets an agent's pointer of its own.
+    func adopt(_ display: DisplayWindowController, input: any DisplayInput) -> AgentPointerOverlay {
+        let pointer = AgentPointerOverlay(parent: display.displayWindow)
+        displayWindows[display.index] = (WeakDisplayWindow(display), pointer)
+        capture?.add(window: display.displayWindow, container: display.container, input: input)
+        followDisplayPointers()
+        return pointer
+    }
+
+    func displayWindowKeyChanged(_ isKey: Bool) {
+        machineKeyChanged(isKey)
+    }
+
+    func displayWindowFullScreenChanged() {
+        applySystemShortcuts()
+        if keyMachineWindow?.styleMask.contains(.fullScreen) == true {
+            applyPresentation()
+        } else {
+            let windowed = Self.options(FullScreenPresentation(isFullScreen: false, isCaptured: false))
+            if NSApp.presentationOptions != windowed, !machineWindow.styleMask.contains(.fullScreen) {
+                NSApp.presentationOptions = windowed
+            }
+        }
+    }
+
+    func displayWindowMoved(_ display: DisplayWindowController) {
+        followDisplayPointers()
+    }
+
+    var fullScreenOptions: NSApplication.PresentationOptions {
+        Self.options(fullScreen(isCaptured: isEffectivelyCaptured))
+    }
+
+    // Whether another of the machine's windows is key than `window`, so that a click there reaches the guest too.
+    func anotherWindowIsKey(than window: NSWindow?) -> Bool {
+        capture?.anotherWindowIsKey(than: window) ?? false
+    }
+
+    // Each of the machine's displays as its window shows it, for a drag that leaves one.
+    var hitTargets: [DisplayHitTest.Target] {
+        var targets: [DisplayHitTest.Target] = []
+        if let container, machineWindow.isVisible, !machineWindow.isMiniaturized {
+            targets.append(
+                DisplayHitTest.Target(
+                    display: 0, frame: displayArea, width: container.displaySize.width,
+                    height: container.displaySize.height))
+        }
+        targets += displayWindows.values.compactMap { $0.controller.value?.hitTarget }
+        return targets
+    }
+
+    private var keyMachineWindow: NSWindow? {
+        ([machineWindow] + displayWindows.values.compactMap { $0.controller.value?.window }).first { $0.isKeyWindow }
+    }
+
+    // A key that moves between the machine's windows resigns one before the other becomes key, so a resign is judged
+    // once both happened.
+    private func machineKeyChanged(_ isKey: Bool) {
+        capture?.windowKeyChanged(isKey)
+        guard isKey else {
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.followMachineKey() } }
+            return
+        }
+        followMachineKey()
+    }
+
+    private func followMachineKey() {
+        let isKey = keyMachineWindow != nil
+        applyPresentation()
+        guard isKey != machineIsKey else { return }
+        machineIsKey = isKey
+        let model = model
+        Task { isKey ? await model.windowBecameKey() : await model.windowResignedKey() }
     }
 
     // Full screen keeps its frame: the display letterboxes there.
@@ -597,7 +697,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     @discardableResult
     private func applySystemShortcuts() -> SystemShortcutPolicy {
         let policy = systemShortcuts.windowChanged(
-            isCaptured: isEffectivelyCaptured, isFullScreen: machineWindow.styleMask.contains(.fullScreen))
+            isCaptured: isEffectivelyCaptured,
+            isFullScreen: (keyMachineWindow ?? machineWindow).styleMask.contains(.fullScreen))
         input.capturesSystemKeys(policy.capturesSystemKeys)
         container?.systemShortcutsGoToGuest = policy.systemShortcutsGoToGuest
         return policy
@@ -658,8 +759,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    // The machine's key window in full screen hides the menu bar and the Dock while captured, a display's window as the
+    // machine's (ADR-0048, ADR-0226).
     private func applyPresentation() {
-        guard machineWindow.styleMask.contains(.fullScreen) else { return }
+        guard (keyMachineWindow ?? machineWindow).styleMask.contains(.fullScreen) else { return }
         let options = Self.options(fullScreen(isCaptured: isEffectivelyCaptured))
         if NSApp.presentationOptions != options {
             NSApp.presentationOptions = options
@@ -850,13 +953,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: - Key window
 
     func windowDidBecomeKey(_ notification: Notification) {
-        capture?.windowKeyChanged(true)
-        Task { await model.windowBecameKey() }
+        machineKeyChanged(true)
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        capture?.windowKeyChanged(false)
-        Task { await model.windowResignedKey() }
+        machineKeyChanged(false)
     }
 
     // A running machine's window only hides; a stopped one's ends its worker.
@@ -1432,5 +1533,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private static func seconds(_ duration: Duration) -> TimeInterval {
         let (seconds, attoseconds) = duration.components
         return max(0, Double(seconds) + Double(attoseconds) / 1e18)
+    }
+}
+
+// The worker owns the display windows; the machine's window only reaches them.
+struct WeakDisplayWindow {
+    weak var value: DisplayWindowController?
+
+    init(_ value: DisplayWindowController) {
+        self.value = value
     }
 }

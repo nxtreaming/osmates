@@ -11,8 +11,12 @@ protocol MachineGPU: AnyObject, Sendable {
     func setPreferredSize(_ display: DisplaySpec, scanout: Int) -> (number: Int, state: VirtioGPU.ChangeState)
     // Nil once a later size of its scanout replaced it.
     func state(ofChange number: Int) -> VirtioGPU.ChangeState?
-    // Where the guest's cursor points on scanout 0, nil while it shows none there.
-    var pointer: (x: Int, y: Int)? { get }
+    // Where the guest's cursor points on a scanout, nil while it shows none there.
+    func pointer(onScanout index: Int) -> (x: Int, y: Int)?
+    // Which ports have a monitor, and the places the host suggests, in one display event (ADR-0226).
+    func setConnections(_ connected: Set<Int>, places: [Int: (x: Int, y: Int)])
+    // The resource and rectangle each set-up scanout shows.
+    var placements: [ScanoutPlacement] { get }
     func quiesce()
     func resume()
     func stop()
@@ -49,12 +53,15 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         var state = VirtioGPU.ChangeState.announced
     }
 
-    // A scanout's preferred size, the last the renderer took and what GET_DISPLAY_INFO answered since.
+    // A scanout's preferred size, the last the renderer took and what GET_DISPLAY_INFO answered since, and whether a
+    // monitor is connected at the place the host suggests (ADR-0226).
     private struct Display {
         var preferred: DisplaySpec
         var applied: (number: Int, display: DisplaySpec)?
         var served: DisplaySpec?
         var change: Change?
+        var isConnected = true
+        var place: (x: Int, y: Int)?
     }
 
     let gpu: VirglGPU
@@ -73,11 +80,12 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     private var events: UInt32 = 0
     private var changes = 0
 
-    // `gpu` started, with as many displays as the machine and the host-visible region when `hostVisible` is there.
-    // `ram` owns `memory`.
+    // `gpu` started, with as many displays as the machine, or its ports, and the host-visible region when
+    // `hostVisible` is there. The first `connected` scanouts have a monitor. `ram` owns `memory`.
     init(
         memory: GuestMemory, ram: AnyObject, gpu: VirglGPU, display: DisplaySpec, system: GuestOperatingSystem?,
-        highDynamicRange: Bool = false, hostVisible: HostVisibleRegion?, powerManaged: Bool = false,
+        connected: Int? = nil, highDynamicRange: Bool = false, hostVisible: HostVisibleRegion?,
+        powerManaged: Bool = false,
         interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
@@ -87,8 +95,10 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         self.highDynamicRange = highDynamicRange
         self.hostVisible = hostVisible
         scanoutCount = gpu.scanoutCount
-        displays = Array(
-            repeating: Display(preferred: display, applied: (0, display)), count: gpu.scanoutCount)
+        let connected = connected ?? gpu.scanoutCount
+        displays = (0..<gpu.scanoutCount).map {
+            Display(preferred: display, applied: (0, display), isConnected: $0 < max(connected, 1))
+        }
         let regions = hostVisible.map {
             [SharedMemoryRegion(id: GPUProtocol.hostVisibleRegion, bar: Self.hostVisibleBAR, size: $0.size)]
         }
@@ -113,19 +123,30 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         (0..<scanoutCount).map(gpu.scanout)
     }
 
-    // What the renderer starts with: each of `count` scanouts at the machine's display, nil when no EDID holds it.
+    // What the renderer starts with: each of `count` scanouts at the machine's display, the first `connected` with a
+    // monitor; nil when no EDID holds the display.
     static func displays(
-        _ display: DisplaySpec, count: Int, system: GuestOperatingSystem?, highDynamicRange: Bool = false
+        _ display: DisplaySpec, count: Int, connected: Int? = nil, system: GuestOperatingSystem?,
+        highDynamicRange: Bool = false
     ) -> [GPUDisplay]? {
-        guard let edid = edid(of: display, system: system, highDynamicRange: highDynamicRange) else { return nil }
-        return Array(
-            repeating: GPUDisplay(width: display.width, height: display.height, edid: edid.bytes), count: count)
+        let connected = connected ?? count
+        let displays = (0..<count).map { index in
+            edid(of: display, system: system, highDynamicRange: highDynamicRange, scanout: index).map {
+                GPUDisplay(
+                    width: display.width, height: display.height, edid: $0.bytes, isConnected: index < max(connected, 1))
+            }
+        }
+        guard displays.allSatisfy({ $0 != nil }) else { return nil }
+        return displays.compactMap(\.self)
     }
 
     // The display's size at its scale tells a Linux desktop which scale to pick, as on Virtualization.framework
     // (ADR-0157), and Windows its default scale (ADR-0206); the EDID offers 120 Hz as the engine's 2D GPU's does
-    // (ADR-0189), and HDR where the machine has it. Nil for a size no EDID holds.
-    static func edid(of display: DisplaySpec, system: GuestOperatingSystem?, highDynamicRange: Bool = false) -> EDID? {
+    // (ADR-0189), HDR where the machine has it, and where the guest draws every scanout each port's serial number
+    // (ADR-0226). Nil for a size no EDID holds.
+    static func edid(
+        of display: DisplaySpec, system: GuestOperatingSystem?, highDynamicRange: Bool = false, scanout: Int = 0
+    ) -> EDID? {
         let size: (width: Int, height: Int)? =
             switch system {
             case .linux: display.linuxPhysicalSize
@@ -136,7 +157,8 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             width: display.width, height: display.height,
             limits: DisplaySpec.limits(engine: .hypervisor, system: system, scale: display.scale),
             imageSize: size.map { EDID.ImageSize(width: $0.width, height: $0.height) }, offersHighRefresh: true,
-            highDynamicRange: highDynamicRange ? .standard : nil)
+            highDynamicRange: highDynamicRange ? .standard : nil,
+            serial: system?.displayDriverDrawsEveryScanout == true ? UInt32(scanout + 1) : nil)
     }
 
     // MARK: - Configuration (5.7.4)
@@ -223,7 +245,9 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             guard displays.indices.contains(index) else {
                 return (number, .failed("the GPU has no scanout \(index)"))
             }
-            guard let edid = Self.edid(of: display, system: system, highDynamicRange: highDynamicRange) else {
+            guard
+                let edid = Self.edid(of: display, system: system, highDynamicRange: highDynamicRange, scanout: index)
+            else {
                 return (number, .failed("no EDID describes \(display.width) x \(display.height)"))
             }
             if displays[index].preferred.sameSize(as: display),
@@ -235,8 +259,11 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             displays[index].preferred = display
             // The renderer has the size before any GET_DISPLAY_INFO the event makes the driver send.
             let work = work
-            gpu.setDisplay(GPUDisplay(width: display.width, height: display.height, edid: edid.bytes), scanout: index) {
-                [weak self] in
+            gpu.setDisplay(
+                GPUDisplay(
+                    width: display.width, height: display.height, edid: edid.bytes,
+                    isConnected: displays[index].isConnected, place: displays[index].place), scanout: index
+            ) { [weak self] in
                 work.async { [weak self] in self?.applied(display, number: number, scanout: index) }
             }
             events |= Self.displayEvent
@@ -287,12 +314,54 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         displays[index].change?.state = .acknowledged
     }
 
-    var pointer: (x: Int, y: Int)? {
-        guard let shown = gpu.shown(onScanout: 0), let cursor = gpu.cursor, cursor.scanout == 0 else { return nil }
+    func pointer(onScanout index: Int) -> (x: Int, y: Int)? {
+        guard let shown = gpu.shown(onScanout: index), let cursor = gpu.cursor(onScanout: index) else { return nil }
         let (width, height) = (Int(shown.rectangle.width), Int(shown.rectangle.height))
         let x = Int(cursor.x) + Int(cursor.hotX)
         let y = Int(cursor.y) + Int(cursor.hotY)
         return (min(max(x, 0), width - 1), min(max(y, 0), height - 1))
+    }
+
+    // One display event for the whole change, none while one the driver has not cleared is set; the renderer has the
+    // connections before any GET_DISPLAY_INFO it makes the driver send. Port 0 stays connected (ADR-0226).
+    func setConnections(_ connected: Set<Int>, places: [Int: (x: Int, y: Int)]) {
+        deviceLock.withLock {
+            var changed = false
+            for index in displays.indices {
+                let isConnected = index == 0 || connected.contains(index)
+                let place = places[index]
+                guard displays[index].isConnected != isConnected || displays[index].place?.x != place?.x
+                    || displays[index].place?.y != place?.y
+                else { continue }
+                displays[index].isConnected = isConnected
+                displays[index].place = place
+                changed = true
+                let preferred = displays[index].preferred
+                let edid = Self.edid(
+                    of: preferred, system: system, highDynamicRange: highDynamicRange, scanout: index)
+                gpu.setDisplay(
+                    GPUDisplay(
+                        width: preferred.width, height: preferred.height, edid: edid?.bytes,
+                        isConnected: isConnected, place: place), scanout: index
+                ) {}
+            }
+            guard changed else { return }
+            let isAnnounced = events & Self.displayEvent != 0
+            events |= Self.displayEvent
+            if !isAnnounced {
+                announceConfigurationChange()
+            }
+        }
+    }
+
+    var placements: [ScanoutPlacement] {
+        (0..<scanoutCount).compactMap { index in
+            gpu.shown(onScanout: index).map {
+                ScanoutPlacement(
+                    display: index, resource: $0.resource, x: Int($0.rectangle.x), y: Int($0.rectangle.y),
+                    width: Int($0.rectangle.width), height: Int($0.rectangle.height))
+            }
+        }
     }
 
     // MARK: - Queues

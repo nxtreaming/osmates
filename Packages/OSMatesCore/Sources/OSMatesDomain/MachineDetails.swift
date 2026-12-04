@@ -219,9 +219,13 @@ extension ConfiguredMachine {
     }
 
     // Machine Settings offers the count only where the guest draws every display; `vm set` takes it wherever the spec
-    // does (ADR-0188).
+    // does (ADR-0188). Elsewhere every surface says why the machine has one (ADR-0226).
+    public var displayCountAvailability: DisplayCountAvailability {
+        DisplayCountAvailability.of(engine: engine, system: operatingSystem, hasDisplay: display != nil)
+    }
+
     public var offersDisplayCount: Bool {
-        engine == .hypervisor && display != nil && operatingSystem.displayDriverDrawsEveryScanout
+        displayCountAvailability.isOffered
     }
 
     // Machine Settings offers HDR only where the guest's driver draws it and the Mac's screen shows EDR; `vm set` takes

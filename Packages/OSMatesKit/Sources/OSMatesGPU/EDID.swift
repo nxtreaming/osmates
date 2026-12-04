@@ -56,6 +56,9 @@ public struct EDID: Equatable, Sendable {
     // Nil leaves the size unknown, and with it the density a guest could pick its scale from.
     public let imageSize: ImageSize?
     public let highDynamicRange: HighDynamicRange?
+    // The serial number a port's monitor has, in the ID serial and a display product serial descriptor, so that the
+    // guest tells its displays apart whatever connector it gives each (ADR-0226); nil for none.
+    public let serial: UInt32?
 
     static let name = "OSMates"
     // A PNP ID, which the UEFI Forum no longer issues (ADR-0030), and its product (ADR-0057).
@@ -83,7 +86,7 @@ public struct EDID: Equatable, Sendable {
     // image size the base block cannot hold. `offersHighRefresh` adds the 120 Hz timing where its clock fits.
     public init?(
         width: Int, height: Int, limits: DisplaySpec.Limits, imageSize: ImageSize? = nil,
-        offersHighRefresh: Bool = false, highDynamicRange: HighDynamicRange? = nil
+        offersHighRefresh: Bool = false, highDynamicRange: HighDynamicRange? = nil, serial: UInt32? = nil
     ) {
         guard limits.contains(width: width, height: height) else { return nil }
         let timed = Self.preferredRate(width: width, height: height).map { (width, height, $0) }
@@ -108,6 +111,7 @@ public struct EDID: Equatable, Sendable {
             ? high : nil
         self.imageSize = imageSize
         self.highDynamicRange = highDynamicRange
+        self.serial = serial
     }
 
     // 60 Hz, or else 30 Hz, where a detailed timing holds the size and the clock; nil where it holds neither.
@@ -120,7 +124,8 @@ public struct EDID: Equatable, Sendable {
         var block: [UInt8] = [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]
         let letters = Self.manufacturer.utf8.map { UInt16($0 - 0x40) }
         let vendor = letters[0] << 10 | letters[1] << 5 | letters[2]
-        block += [UInt8(vendor >> 8), UInt8(vendor & 0xFF)] + Self.littleEndian(Self.product) + [0, 0, 0, 0]
+        let serialBytes = (serial ?? 0).littleEndianBytes
+        block += [UInt8(vendor >> 8), UInt8(vendor & 0xFF)] + Self.littleEndian(Self.product) + serialBytes
         // Week 0 and the model year 2026, then version 1.4.
         block += [0, UInt8(2026 - 1990), 1, 4]
         // Digital input at 8 bits a primary colour; the size to the nearest centimetre; gamma 2.2; sRGB; and the
@@ -146,7 +151,7 @@ public struct EDID: Equatable, Sendable {
         }
         block += detailedTiming(width: timingWidth, height: timingHeight, at: refreshRate)
         block += Self.descriptor(0xFC, Array(Self.name.utf8) + [0x0A])
-        block += Self.descriptor(0x10, [])
+        block += serial.map { Self.descriptor(0xFF, Array(String($0).utf8) + [0x0A]) } ?? Self.descriptor(0x10, [])
         block += Self.descriptor(0x10, [])
         let hasExtension = highRefreshRate != nil || highDynamicRange != nil
         block.append(hasExtension ? 1 : 0)
@@ -258,5 +263,11 @@ public struct EDID: Equatable, Sendable {
 
     private static func littleEndian(_ value: UInt16) -> [UInt8] {
         [UInt8(value & 0xFF), UInt8(value >> 8)]
+    }
+}
+
+extension UInt32 {
+    fileprivate var littleEndianBytes: [UInt8] {
+        [UInt8(self & 0xFF), UInt8(self >> 8 & 0xFF), UInt8(self >> 16 & 0xFF), UInt8(self >> 24)]
     }
 }

@@ -416,6 +416,9 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     // Nil for a machine started from a spec file rather than the library.
     public var configuration: MachineDetails?
     public var display: DisplayState?
+    // A running machine's displays, each port's connection and place on the guest's desktop, where it has ports
+    // (ADR-0226).
+    public var displays: MachineDisplays?
     public var agent: GuestAgentStatus?
     public var snapshots: [SnapshotRecord]
     // The worker's while the machine runs; the stored setting while it is stopped.

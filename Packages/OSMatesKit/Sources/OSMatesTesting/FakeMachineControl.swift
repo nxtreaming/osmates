@@ -1079,6 +1079,18 @@ public final class FakeMachineControl: MachineControl {
         return result
     }
 
+    private let shownDisplays = Mutex<MachineDisplays?>(nil)
+
+    // What the worker answers `machineDisplays()` with.
+    public var machineDisplaysResult: MachineDisplays? {
+        get { shownDisplays.withLock { $0 } }
+        set { shownDisplays.withLock { $0 = newValue } }
+    }
+
+    public func machineDisplays() async throws -> MachineDisplays? {
+        shownDisplays.withLock { $0 }
+    }
+
     // Through the guest's agent, forced, as the runner asks it (ADR-0082).
     public func remountShares() async throws -> ShareMount {
         let shares = try await shares().map(\.share)

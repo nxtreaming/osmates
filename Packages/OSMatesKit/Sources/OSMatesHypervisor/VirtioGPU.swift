@@ -10,13 +10,17 @@ import os
 // do (`GPURequest`). Its resources live in the host, and the guest's backing pages reach them by TRANSFER_TO_HOST_2D. A
 // doorbell only schedules the queues' work, which runs in order on a queue of the device's own with `deviceLock`
 // held. The host changes a scanout's preferred size while the machine runs, with a display event (ADR-0044). Each
-// scanout is a display of its own, with its own size, resource and frames; resources are the device's (ADR-0188).
+// scanout is a display of its own, with its own size, resource, cursor and frames; resources are the device's
+// (ADR-0188). Where the guest draws every scanout they are ports, which a monitor connects to and leaves while the
+// machine runs (ADR-0226).
 final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
-    // `scanouts`, `events`, `changes`, `resources` and `cursor` are guarded by `deviceLock`; `isScheduled` guards
-    // itself.
+    // `scanouts`, `events`, `changes` and `resources` are guarded by `deviceLock`; `isScheduled` guards itself.
     static let edidFeature: UInt64 = 1 << 1
-    // Host memory all resources may take together.
+    // Host memory all resources may take together: 64 MiB a port and 64 MiB more, so that the largest display's mode
+    // change, which makes the new framebuffer before it frees the old, fits beside the others (ADR-0226); 256 MiB for a
+    // GPU without ports.
     static let resourceLimit = 256 << 20
+    static let portBudget = 64 << 20
     // A resource's width or height at most, checked before their product.
     static let largestSide = 1 << 14
     // A request's readable part: an ATTACH_BACKING of a 8K framebuffer in 4 KiB pages fits.
@@ -50,9 +54,12 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     // A display of the device: the size and scale the host prefers for it, which GET_DISPLAY_INFO and its EDID give,
-    // and the part of a resource the driver shows on it.
+    // whether a monitor is connected and where the host suggests the guest place it, the part of a resource the driver
+    // shows on it, and its cursor.
     private struct Scanout {
         var preferred: DisplaySpec
+        var isConnected = true
+        var place: (x: Int, y: Int)?
         // What GET_DISPLAY_INFO last answered since the driver started.
         var served: (width: Int, height: Int)?
         var change: Change?
@@ -61,9 +68,13 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         var isDrawn = false
         // Counts its flushes and its cursor's moves, so that a view knows when there is something new to show.
         var frames = 0
+        var cursor: Cursor?
     }
 
     let scanoutCount: Int
+    // Each scanout's EDID has a serial number, its index plus 1, which the guest agent matches outputs by (ADR-0226).
+    let hasPorts: Bool
+    let resourceLimit: Int
     // Whose display rule and physical size the EDID follows, and whether it says HDR (ADR-0206).
     let system: GuestOperatingSystem?
     let highDynamicRange: Bool
@@ -75,7 +86,6 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     private let work = DispatchQueue(label: "com.osmates.hypervisor.virtio-gpu")
     private let isScheduled = Mutex(false)
     private var resources: [UInt32: Resource] = [:]
-    private var cursor: Cursor?
 
     private struct Resource {
         var format: UInt32
@@ -149,11 +159,10 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
     }
 
-    // The shape is the resource as it was when the guest set the cursor, which a save keeps; it shows on one scanout.
+    // The shape is the resource as it was when the guest set the cursor, which a save keeps.
     private struct Cursor {
         var image: CGImage?
         var shape: Resource?
-        var scanout: Int
         var x: Int
         var y: Int
         var hotX = 0
@@ -163,11 +172,12 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     private typealias Response = GPUResponse
 
     // `width`, `height` and `scale` are each scanout's preferred size, which the guest learns from GET_DISPLAY_INFO and
-    // the EDID. `presented` gets a scanout's size, and whether the guest drew on it, when the driver sets it up or
-    // flushes to it, and `changed` each new frame of a scanout, its cursor's too, both with `deviceLock` held.
+    // the EDID; with `ports`, the first `connected` of them have a monitor. `presented` gets a scanout's size, and
+    // whether the guest drew on it, when the driver sets it up or flushes to it, and `changed` each new frame of a
+    // scanout, its cursor's too, both with `deviceLock` held.
     init(
         memory: GuestMemory, width: Int, height: Int, scale: Int = 1, system: GuestOperatingSystem? = nil,
-        highDynamicRange: Bool = false, scanouts: Int = 1,
+        highDynamicRange: Bool = false, scanouts: Int = 1, ports: Bool = false, connected: Int? = nil,
         presented: @escaping @Sendable (_ scanout: Int, _ width: Int, _ height: Int, _ isDrawn: Bool) -> Void = {
             _, _, _, _ in
         },
@@ -176,10 +186,13 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     ) {
         precondition(Self.scanoutCounts.contains(scanouts), "a GPU of \(scanouts) scanouts")
         scanoutCount = scanouts
+        hasPorts = ports
+        resourceLimit = ports ? Self.portBudget * (scanouts + 1) : Self.resourceLimit
         self.system = system
         self.highDynamicRange = highDynamicRange
-        self.scanouts = Array(
-            repeating: Scanout(preferred: DisplaySpec(width: width, height: height, scale: scale)), count: scanouts)
+        let preferred = DisplaySpec(width: width, height: height, scale: scale)
+        let connected = connected ?? scanouts
+        self.scanouts = (0..<scanouts).map { Scanout(preferred: preferred, isConnected: $0 < max(connected, 1)) }
         self.presented = presented
         self.changed = changed
         super.init(
@@ -224,13 +237,14 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
     }
 
-    // The sizes stay, as they describe the monitors; the event goes with the driver that did not take it.
+    // The sizes and connections stay, as they describe the monitors; the event goes with the driver that did not take
+    // it.
     override func resetDeviceSpecific() {
         resources = [:]
-        cursor = nil
         events = 0
         for index in scanouts.indices {
             scanouts[index].shown = nil
+            scanouts[index].cursor = nil
             scanouts[index].served = nil
             if scanouts[index].change?.state == .announced {
                 scanouts[index].change?.state = .pending("the driver reset the device")
@@ -245,14 +259,46 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         changed(index)
     }
 
-    // The monitor of a scanout's preferred size: a Windows display's physical size, and HDR where the machine has it.
-    func edid(of display: DisplaySpec) -> EDID? {
+    // The monitor of a scanout's preferred size: a Windows display's physical size, HDR where the machine has it, and a
+    // port's serial number.
+    func edid(of display: DisplaySpec, scanout index: Int) -> EDID? {
         let size = display.windowsPhysicalSize
         return EDID(
             width: display.width, height: display.height,
             limits: DisplaySpec.limits(engine: .hypervisor, system: system, scale: display.scale),
             imageSize: system == .windows ? EDID.ImageSize(width: size.width, height: size.height) : nil,
-            offersHighRefresh: true, highDynamicRange: highDynamicRange ? .standard : nil)
+            offersHighRefresh: true, highDynamicRange: highDynamicRange ? .standard : nil,
+            serial: hasPorts ? UInt32(index + 1) : nil)
+    }
+
+    // Which ports have a monitor, and where the host suggests the guest place each, which no guest reads yet: one
+    // display event announces the whole change, and none goes while one the driver has not cleared is set. Port 0 stays
+    // connected. With `deviceLock` taken here.
+    func setConnections(_ connected: Set<Int>, places: [Int: (x: Int, y: Int)] = [:]) {
+        deviceLock.withLock {
+            var changed = false
+            for index in scanouts.indices {
+                let isConnected = index == 0 || connected.contains(index)
+                let place = places[index]
+                if scanouts[index].isConnected != isConnected || scanouts[index].place?.x != place?.x
+                    || scanouts[index].place?.y != place?.y
+                {
+                    scanouts[index].isConnected = isConnected
+                    scanouts[index].place = place
+                    changed = true
+                }
+            }
+            guard changed else { return }
+            let isAnnounced = events & Self.displayEvent != 0
+            events |= Self.displayEvent
+            if !isAnnounced {
+                announceConfigurationChange()
+            }
+        }
+    }
+
+    var connections: Set<Int> {
+        deviceLock.withLock { Set(scanouts.indices.filter { scanouts[$0].isConnected }) }
     }
 
     // A new preferred size of a scanout, of the engine's display rule. The driver learns of it at once when it has
@@ -357,7 +403,9 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             return displayInfo(for: request.header)
         case .getEDID(let scanoutID):
             guard let index = scanoutIndex(scanoutID) else { return reply(Response.invalidScanout) }
-            guard let edid = edid(of: scanouts[index].preferred) else { return reply(Response.unspecified) }
+            guard let edid = edid(of: scanouts[index].preferred, scanout: index) else {
+                return reply(Response.unspecified)
+            }
             return GPUReply.edid(for: request.header, edid.bytes)
         case .resourceCreate2D(let id, let format, let width, let height):
             return reply(create(id: id, format: format, width: Int(width), height: Int(height)))
@@ -394,13 +442,18 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
 
     // MARK: - Commands
 
-    // Every scanout enabled at its preferred size, side by side from scanout 0 at the origin, as a desktop of monitors
-    // in a row starts.
+    // Every connected scanout enabled at its preferred size, at the place the host suggests, else side by side from
+    // scanout 0 at the origin, as a desktop of monitors in a row starts.
     private func displayInfo(for header: GPURequest.Header) -> Data {
         var x = 0
         let modes = scanouts.map { scanout in
-            defer { x += scanout.preferred.width }
-            return GPUScanoutMode(x: x, y: 0, width: scanout.preferred.width, height: scanout.preferred.height)
+            let (width, height) = (scanout.preferred.width, scanout.preferred.height)
+            guard scanout.isConnected else {
+                return GPUScanoutMode(x: 0, y: 0, width: width, height: height, enabled: false)
+            }
+            defer { x += width }
+            let place = scanout.place ?? (x, 0)
+            return GPUScanoutMode(x: place.x, y: place.y, width: width, height: height)
         }
         for index in scanouts.indices {
             let preferred = (scanouts[index].preferred.width, scanouts[index].preferred.height)
@@ -439,7 +492,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         else { return Response.invalidParameter }
         let size = width * height * 4
         let used = resources.values.reduce(0) { $0 + $1.pixels.count }
-        guard size <= Self.resourceLimit - used else { return Response.outOfMemory }
+        guard size <= resourceLimit - used else { return Response.outOfMemory }
         resources[id] = Resource(format: format, width: width, height: height, pixels: Data(count: size))
         return Response.noData
     }
@@ -521,44 +574,56 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     // The cursor is a 64 by 64 resource the guest filled before (5.7.6.6); resource 0 hides it. Only UPDATE_CURSOR
-    // carries the hot spot, at 44 and 48, as Linux sends it. Its position is on the scanout it names; a scanout the
-    // device lacks leaves the cursor as it was.
+    // carries the hot spot, at 44 and 48, as Linux sends it. Each scanout has its own, as QEMU keeps one a scanout and
+    // Linux's virtio_gpu a cursor plane an output: a command changes the cursor of the scanout it names alone, so a
+    // guest that turns one output's cursor off after it set another's keeps that one shown (ADR-0226). A scanout the
+    // device lacks changes nothing.
     private func updateCursor(_ update: GPUCursor, shape: Bool) {
         guard let index = scanoutIndex(update.scanout) else { return }
         let x = Int(update.x)
         let y = Int(update.y)
-        let before = cursor?.scanout
-        defer {
-            if let before, before != index {
-                newFrame(on: before)
-            }
-            newFrame(on: index)
-        }
+        defer { newFrame(on: index) }
         guard shape else {
-            cursor?.scanout = index
-            cursor?.x = x
-            cursor?.y = y
+            scanouts[index].cursor?.x = x
+            scanouts[index].cursor?.y = y
             return
         }
         let shape = resources[update.resource].map {
             Resource(format: $0.format, width: $0.width, height: $0.height, pixels: $0.pixels)
         }
-        cursor = shape.flatMap(Self.cursorImage).map {
-            Cursor(
-                image: $0, shape: shape, scanout: index, x: x, y: y, hotX: Int(update.hotX), hotY: Int(update.hotY))
+        scanouts[index].cursor = shape.flatMap(Self.cursorImage).map {
+            Cursor(image: $0, shape: shape, x: x, y: y, hotX: Int(update.hotX), hotY: Int(update.hotY))
         }
     }
 
     // Where the guest's cursor points on scanout 0, its position plus the hot spot, kept on the scanout; nil while
-    // the guest hides it, as games do, shows it on another scanout, or has no scanout. Capture Pointer's end shows the
-    // Mac's pointer there (ADR-0113).
+    // the guest hides it there, as games do, or has no scanout. Capture Pointer's end shows the Mac's pointer there
+    // (ADR-0113).
     var pointer: (x: Int, y: Int)? {
+        pointer(onScanout: 0)
+    }
+
+    func pointer(onScanout index: Int) -> (x: Int, y: Int)? {
         deviceLock.withLock {
-            guard let shown = scanouts[0].shown, let cursor, cursor.scanout == 0, cursor.image != nil else {
-                return nil
-            }
+            guard scanouts.indices.contains(index), let shown = scanouts[index].shown,
+                let cursor = scanouts[index].cursor, cursor.image != nil
+            else { return nil }
             let (width, height) = (shown.rectangle.width, shown.rectangle.height)
             return (min(max(cursor.x + cursor.hotX, 0), width - 1), min(max(cursor.y + cursor.hotY, 0), height - 1))
+        }
+    }
+
+    // The resource and rectangle each set-up scanout shows, which the machine guesses the desktop from before the
+    // guest agent reports it (ADR-0226).
+    var placements: [ScanoutPlacement] {
+        deviceLock.withLock {
+            scanouts.indices.compactMap { index in
+                scanouts[index].shown.map {
+                    ScanoutPlacement(
+                        display: index, resource: $0.resource, x: $0.rectangle.x, y: $0.rectangle.y,
+                        width: $0.rectangle.width, height: $0.rectangle.height)
+                }
+            }
         }
     }
 
@@ -597,34 +662,40 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
 
     struct SavedCursor: Codable, Equatable, Sendable {
         var shape: SavedResource?
-        var scanout: Int
         var x: Int
         var y: Int
         var hotX: Int
         var hotY: Int
     }
 
-    // A scanout's preferred size and what GET_DISPLAY_INFO last answered (ADR-0044), the resource it shows, and its
-    // frames.
+    struct SavedPlace: Codable, Equatable, Sendable {
+        var x: Int
+        var y: Int
+    }
+
+    // A scanout's preferred size and what GET_DISPLAY_INFO last answered (ADR-0044), its connection and suggested
+    // place (ADR-0226), the resource it shows, its cursor and its frames.
     struct SavedScanout: Codable, Equatable, Sendable {
         var preferredWidth: Int
         var preferredHeight: Int
         var preferredScale: Int
+        var isConnected: Bool
+        var place: SavedPlace?
         var served: SavedSize?
         var resource: UInt32?
         var rectangle: SavedRectangle?
         var isDrawn: Bool
         var frames: Int
+        var cursor: SavedCursor?
     }
 
-    // The resources with their pixels and backing, each scanout, the cursor, and the event that announces the sizes
-    // the host prefers. A size the host asked for and waits on does not outlive the run.
+    // The resources with their pixels and backing, each scanout, and the event that announces the sizes the host
+    // prefers. A size the host asked for and waits on does not outlive the run.
     struct SavedState: Codable, Equatable, Sendable {
         var transport: TransportState
         var events: UInt32
         var resources: [SavedResource]
         var scanouts: [SavedScanout]
-        var cursor: SavedCursor?
     }
 
     // The commands under way finish, and the host's new sizes notify nothing until `resume`.
@@ -653,7 +724,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
                     scanouts: scanouts.map { scanout in
                         SavedScanout(
                             preferredWidth: scanout.preferred.width, preferredHeight: scanout.preferred.height,
-                            preferredScale: scanout.preferred.scale,
+                            preferredScale: scanout.preferred.scale, isConnected: scanout.isConnected,
+                            place: scanout.place.map { SavedPlace(x: $0.x, y: $0.y) },
                             served: scanout.served.map { SavedSize(width: $0.width, height: $0.height) },
                             resource: scanout.shown?.resource,
                             rectangle: scanout.shown.map {
@@ -661,18 +733,18 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
                                     x: $0.rectangle.x, y: $0.rectangle.y, width: $0.rectangle.width,
                                     height: $0.rectangle.height)
                             },
-                            isDrawn: scanout.isDrawn, frames: scanout.frames)
-                    },
-                    cursor: cursor.map {
-                        SavedCursor(
-                            shape: $0.shape.map { saved(0, $0) }, scanout: $0.scanout, x: $0.x, y: $0.y,
-                            hotX: $0.hotX, hotY: $0.hotY)
+                            isDrawn: scanout.isDrawn, frames: scanout.frames,
+                            cursor: scanout.cursor.map {
+                                SavedCursor(
+                                    shape: $0.shape.map { saved(0, $0) }, x: $0.x, y: $0.y, hotX: $0.hotX,
+                                    hotY: $0.hotY)
+                            })
                     }))
         }
     }
 
-    // Within the limits the commands keep: formats of 5.7.6.8, 256 MiB of pixels in all, backing in memory, as many
-    // scanouts as the device has, and each inside its resource.
+    // Within the limits the commands keep: formats of 5.7.6.8, the device's budget of pixels in all, backing in
+    // memory, as many scanouts as the device has, each inside its resource, and port 0 connected.
     func restore(_ saved: DeviceState) throws {
         guard case .gpu(let saved) = saved else { throw DeviceState.mismatch("the virtio GPU", saved) }
         let name = "the virtio GPU"
@@ -703,8 +775,10 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
                     && edid(
                         of: DisplaySpec(
                             width: scanout.preferredWidth, height: scanout.preferredHeight,
-                            scale: scanout.preferredScale)) != nil
+                            scale: scanout.preferredScale), scanout: 0) != nil
+                    && (scanout.isConnected || hasPorts)
             }),
+            saved.scanouts.first?.isConnected == true,
             saved.events & ~Self.displayEvent == 0, saved.resources.allSatisfy({ $0.id != 0 }),
             Set(saved.resources.map(\.id)).count == saved.resources.count
         else { throw DeviceState.invalid(name, "has a display or resources this device cannot have") }
@@ -712,14 +786,27 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         for entry in saved.resources {
             restored[entry.id] = try resource(entry)
         }
-        guard restored.values.reduce(0, { $0 + $1.pixels.count }) <= Self.resourceLimit else {
-            throw DeviceState.invalid(name, "has more than \(Self.resourceLimit >> 20) MiB of resources")
+        guard restored.values.reduce(0, { $0 + $1.pixels.count }) <= resourceLimit else {
+            throw DeviceState.invalid(name, "has more than \(resourceLimit >> 20) MiB of resources")
+        }
+        func cursor(_ cursor: SavedCursor) throws -> Cursor {
+            let position = Int(Int32.min)...Int(Int32.max)
+            let hotSpot = 0...Int(UInt32.max)
+            guard position.contains(cursor.x), position.contains(cursor.y), hotSpot.contains(cursor.hotX),
+                hotSpot.contains(cursor.hotY)
+            else { throw DeviceState.invalid(name, "has a cursor this device cannot have") }
+            let shape = try cursor.shape.map(resource)
+            return Cursor(
+                image: shape.flatMap(Self.cursorImage), shape: shape, x: cursor.x, y: cursor.y, hotX: cursor.hotX,
+                hotY: cursor.hotY)
         }
         let restoredScanouts = try saved.scanouts.map { saved in
             var scanout = Scanout(
                 preferred: DisplaySpec(
                     width: saved.preferredWidth, height: saved.preferredHeight, scale: saved.preferredScale),
-                served: saved.served.map { ($0.width, $0.height) }, isDrawn: saved.isDrawn, frames: saved.frames)
+                isConnected: saved.isConnected, place: saved.place.map { ($0.x, $0.y) },
+                served: saved.served.map { ($0.width, $0.height) }, isDrawn: saved.isDrawn, frames: saved.frames,
+                cursor: try saved.cursor.map(cursor))
             if let id = saved.resource, let rectangle = saved.rectangle {
                 let area = Rectangle(x: rectangle.x, y: rectangle.y, width: rectangle.width, height: rectangle.height)
                 guard let shown = restored[id], area.fits(shown) else {
@@ -729,23 +816,11 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             }
             return scanout
         }
-        let restoredCursor = try saved.cursor.map { cursor in
-            let position = Int(Int32.min)...Int(Int32.max)
-            let hotSpot = 0...Int(UInt32.max)
-            guard position.contains(cursor.x), position.contains(cursor.y), hotSpot.contains(cursor.hotX),
-                hotSpot.contains(cursor.hotY), (0..<scanoutCount).contains(cursor.scanout)
-            else { throw DeviceState.invalid(name, "has a cursor this device cannot have") }
-            let shape = try cursor.shape.map(resource)
-            return Cursor(
-                image: shape.flatMap(Self.cursorImage), shape: shape, scanout: cursor.scanout, x: cursor.x,
-                y: cursor.y, hotX: cursor.hotX, hotY: cursor.hotY)
-        }
         try deviceLock.withLock {
             try restoreTransport(saved.transport, device: name)
             events = saved.events
             resources = restored
             scanouts = restoredScanouts
-            cursor = restoredCursor
         }
     }
 
@@ -761,14 +836,12 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         image(of: 0)
     }
 
-    // What a scanout shows, with the cursor drawn on it when it is there; nil until the guest's driver sets the scanout
+    // What a scanout shows, with its cursor drawn on it when it has one; nil until the guest's driver sets the scanout
     // up.
     func image(of index: Int) -> CGImage? {
         let (frame, pointer) = deviceLock.withLock { () -> (CGImage?, Cursor?) in
             guard let shown = scanouts[index].shown, let resource = resources[shown.resource] else { return (nil, nil) }
-            return (
-                Self.image(of: resource, in: shown.rectangle, alpha: false), cursor?.scanout == index ? cursor : nil
-            )
+            return (Self.image(of: resource, in: shown.rectangle, alpha: false), scanouts[index].cursor)
         }
         guard let frame else { return nil }
         guard let pointer, let shape = pointer.image,

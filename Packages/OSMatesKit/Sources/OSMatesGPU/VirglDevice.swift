@@ -25,16 +25,27 @@ public struct GPUScanout: Equatable, Sendable {
     }
 }
 
-// A scanout's preferred size, which GET_DISPLAY_INFO tells, and its EDID, if any.
+// A scanout's preferred size, which GET_DISPLAY_INFO tells, and its EDID, if any; whether a monitor is connected to
+// it, and the place on the guest's desktop the host suggests for it, nil for side by side (ADR-0226).
 public struct GPUDisplay: Equatable, Sendable {
     public var width: Int
     public var height: Int
     public var edid: [UInt8]?
+    public var isConnected: Bool
+    public var place: (x: Int, y: Int)?
 
-    public init(width: Int, height: Int, edid: [UInt8]?) {
+    public init(width: Int, height: Int, edid: [UInt8]?, isConnected: Bool = true, place: (x: Int, y: Int)? = nil) {
         self.width = width
         self.height = height
         self.edid = edid
+        self.isConnected = isConnected
+        self.place = place
+    }
+
+    public static func == (left: GPUDisplay, right: GPUDisplay) -> Bool {
+        left.width == right.width && left.height == right.height && left.edid == right.edid
+            && left.isConnected == right.isConnected && left.place?.x == right.place?.x
+            && left.place?.y == right.place?.y
     }
 }
 
@@ -216,8 +227,8 @@ final class VirglDevice {
     private var contexts: [UInt32: Context] = [:]
     // What each scanout shows.
     private(set) var scanouts: [GPUScanout?]
-    // On the scanout it names.
-    private(set) var cursor: GPUCursor?
+    // Each scanout's own, as QEMU keeps one a scanout and Linux's virtio_gpu has a cursor plane an output (ADR-0226).
+    private(set) var cursors: [GPUCursor?]
     // The device's timeline, in the guest's order.
     private var pending: [Pending] = []
     // Each ring's replies go once their own fence is signalled, whatever the other timelines do.
@@ -256,6 +267,7 @@ final class VirglDevice {
         self.renderer = renderer
         self.displays = displays
         scanouts = Array(repeating: nil, count: displays.count)
+        cursors = Array(repeating: nil, count: displays.count)
         self.limits = limits
         capsets = renderer.capsets.filter { $0 != GPUProtocol.Capset.venus || hostVisible }
         renderer.fenceSignaled = { [unowned self] fence in fenceSignaled(fence) }
@@ -290,16 +302,15 @@ final class VirglDevice {
 
     var frame: GPUFrame { frame(of: 0) }
 
-    // The cursor shows only on the scanout it names.
+    // Each scanout shows its own cursor.
     func frame(of index: Int) -> GPUFrame {
         guard displays.indices.contains(index), let scanout = scanouts[index] else { return GPUFrame() }
-        let shape = cursor.flatMap { cursor in
-            cursor.scanout == UInt32(index)
-                ? resources[cursor.resource].map {
-                    GPUFrame.Cursor(
-                        resource: cursor.resource, x: cursor.x, y: cursor.y, width: $0.description.width,
-                        height: $0.description.height)
-                } : nil
+        let shape = cursors[index].flatMap { cursor in
+            resources[cursor.resource].map {
+                GPUFrame.Cursor(
+                    resource: cursor.resource, x: cursor.x, y: cursor.y, width: $0.description.width,
+                    height: $0.description.height)
+            }
         }
         return GPUFrame(scanout: scanout, cursor: shape, copy: scanout.isCopy ? index : nil)
     }
@@ -562,7 +573,7 @@ final class VirglDevice {
         resources.removeAll()
         contexts.removeAll()
         scanouts = Array(repeating: nil, count: displays.count)
-        cursor = nil
+        cursors = Array(repeating: nil, count: displays.count)
         changed(displays.indices.map { ($0, .scanout(nil)) })
         counters.pendingFences = 0
         counters.resources = 0
@@ -881,9 +892,9 @@ final class VirglDevice {
             stopCopying(onScanout: index)
             scanouts[index] = nil
         }
-        if let shown = cursor, shown.resource == id {
-            cursor = nil
-            gone.append((Int(shown.scanout), .cursor))
+        for index in cursors.indices where cursors[index]?.resource == id {
+            cursors[index] = nil
+            gone.append((index, .cursor))
         }
         changed(gone)
     }
@@ -907,12 +918,17 @@ final class VirglDevice {
         id < UInt32(displays.count) ? Int(id) : nil
     }
 
-    // Side by side from scanout 0 at the origin, as a desktop of monitors in a row starts.
+    // Each connected scanout at the place the host suggests, else side by side from scanout 0 at the origin, as a
+    // desktop of monitors in a row starts; a scanout without a monitor is not enabled.
     static func modes(of displays: [GPUDisplay]) -> [GPUScanoutMode] {
         var x = 0
         return displays.map { display in
+            guard display.isConnected else {
+                return GPUScanoutMode(x: 0, y: 0, width: display.width, height: display.height, enabled: false)
+            }
             defer { x += display.width }
-            return GPUScanoutMode(x: x, y: 0, width: display.width, height: display.height)
+            let place = display.place ?? (x, 0)
+            return GPUScanoutMode(x: place.x, y: place.y, width: display.width, height: display.height)
         }
     }
 
@@ -955,28 +971,32 @@ final class VirglDevice {
         return GPUResponse.noData
     }
 
-    // A move to another scanout takes the cursor there.
+    // An update or a move names its scanout and changes that scanout's cursor alone: a guest that hides one output's
+    // cursor after it set another's keeps the other shown (ADR-0226).
     private func setCursor(_ cursor: GPUCursor, shape: Bool) -> UInt32 {
         guard let index = scanoutIndex(cursor.scanout) else { return GPUResponse.invalidScanout }
-        let before = self.cursor.map { Int($0.scanout) }
         guard shape else {
-            guard self.cursor != nil else { return GPUResponse.noData }
-            self.cursor?.scanout = cursor.scanout
-            self.cursor?.x = cursor.x
-            self.cursor?.y = cursor.y
-            changed([before, index].compactMap(\.self).map { ($0, .cursor) })
+            guard cursors[index] != nil else { return GPUResponse.noData }
+            cursors[index]?.x = cursor.x
+            cursors[index]?.y = cursor.y
+            changed([(index, .cursor)])
             return GPUResponse.noData
         }
         guard cursor.resource != 0 else {
-            self.cursor = nil
-            changed([before, index].compactMap(\.self).map { ($0, .cursor) })
+            cursors[index] = nil
+            changed([(index, .cursor)])
             return GPUResponse.noData
         }
         guard let resource = resources[cursor.resource] else { return GPUResponse.invalidResource }
         guard Self.isShown(resource.description) else { return GPUResponse.invalidParameter }
-        self.cursor = cursor
-        changed([before, index].compactMap(\.self).map { ($0, .cursor) })
+        cursors[index] = cursor
+        changed([(index, .cursor)])
         return GPUResponse.noData
+    }
+
+    // The newest cursor a scanout shows, for the machine's pointer.
+    func cursor(onScanout index: Int) -> GPUCursor? {
+        cursors.indices.contains(index) ? cursors[index] : nil
     }
 
     // What the display draws from: a 2D texture of one layer and one sample, which a scanout and a cursor are.

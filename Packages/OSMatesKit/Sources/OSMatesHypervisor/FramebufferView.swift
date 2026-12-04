@@ -12,6 +12,8 @@ import os
 @MainActor
 final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate, HypervisorDisplayView {
     private let display: MachineDisplay
+    // Which of the machine's displays it shows, which its points name (ADR-0226).
+    let index: Int
     let input: @Sendable (WindowInput) -> Void
     // The tablet's wheel resolution, or with true the mouse's.
     private let wheelResolution: @Sendable (_ ofMouse: Bool) -> USBInput.WheelResolution
@@ -48,6 +50,10 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private var lastDrag: NSEvent?
     // Each drag off the view asks anew; an answer to one before is let go.
     private var asked = 0
+    // Whether the guest takes the pointer through this display, and why not (ADR-0226).
+    private var access = DisplayPointerAccess.takes
+    // What the worker tells it of the machine's other windows (ADR-0226).
+    let hooks = DisplayWindowHooks()
     nonisolated private let promises = OperationQueue()
     #if DEBUG
         // A companion of the window's view, for the app window spike (ADR-0202).
@@ -70,12 +76,13 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     init(
-        display: MachineDisplay, input: @escaping @Sendable (WindowInput) -> Void,
+        display: MachineDisplay, index: Int = 0, input: @escaping @Sendable (WindowInput) -> Void,
         wheelResolution: @escaping @Sendable (_ ofMouse: Bool) -> USBInput.WheelResolution = { _ in .whole },
         guestCursor: @escaping @Sendable () -> DisplayPoint? = { nil }, macPointer: MacPointer = .system,
         dropFiles: FileDropHandler? = nil, dragOut: FileDragOut? = nil
     ) {
         self.display = display
+        self.index = index
         self.input = input
         self.wheelResolution = wheelResolution
         self.guestCursor = guestCursor
@@ -89,8 +96,24 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         if dropFiles != nil {
             registerForDraggedTypes([.fileURL])
         }
+        // Moves reach a display window that isn't key, as the guest is one desktop across the machine's windows.
         addTrackingArea(
-            NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+            NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
+        if index > 0 {
+            display.watchPointerAccess { [weak self] access in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.follow(access) } }
+            }
+        }
+    }
+
+    private func follow(_ access: DisplayPointerAccess) {
+        guard access != self.access else { return }
+        self.access = access
+        window?.invalidateCursorRects(for: self)
+    }
+
+    var takesPointer: Bool {
+        access == .takes
     }
 
     @available(*, unavailable)
@@ -99,6 +122,10 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        hooks.takesFirstClick?() ?? false
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -418,8 +445,8 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
         func companion(_ cut: DisplayCut) -> any DisplayCompanionView {
             let view = FramebufferView(
-                display: display, input: input, wheelResolution: wheelResolution, guestCursor: guestCursor,
-                macPointer: macPointer)
+                display: display, index: index, input: input, wheelResolution: wheelResolution,
+                guestCursor: guestCursor, macPointer: macPointer)
             view.isCompanion = true
             view.cut = cut
             return view
@@ -457,10 +484,11 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         }
     }
 
-    // The Mac's pointer hides over the frame, where the guest draws its own, unless an agent drives the guest's.
+    // The Mac's pointer hides over the frame, where the guest draws its own, unless an agent drives the guest's or the
+    // guest takes no pointer through this display yet.
     override func resetCursorRects() {
         guard let frame = mapping?.frame(in: bounds) else { return }
-        addCursorRect(frame, cursor: showsMacPointer ? .arrow : Self.hidden)
+        addCursorRect(frame, cursor: showsMacPointer || !takesPointer ? .arrow : Self.hidden)
     }
 
     private static let hidden = NSCursor(
@@ -469,7 +497,12 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     override func mouseMoved(with event: NSEvent) {
         guard !holdsPointer else { return heldMove(event) }
         guard let point = pixel(of: event) else { return }
+        guard takesPointer else { return refused() }
         input(.action(.move(to: point)))
+    }
+
+    private func refused() {
+        hooks.pointerRefused?(access)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -513,6 +546,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     override func scrollWheel(with event: NSEvent) {
+        guard takesPointer || holdsPointer else { return refused() }
         scroll(
             deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY, isPrecise: event.hasPreciseScrollingDeltas,
             phase: event.phase, at: pixel(of: event))
@@ -533,6 +567,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     override func magnify(with event: NSEvent) {
+        guard takesPointer else { return refused() }
         pinch(magnification: event.magnification, phase: event.phase, at: nearestPixel(of: event))
     }
 
@@ -567,6 +602,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             return
         }
         guard let point = pixel(of: event) else { return }
+        guard takesPointer else { return refused() }
         pressed.insert(button)
         input(.action(.buttonDown(button, at: point)))
     }
@@ -580,17 +616,17 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             input(.pointer(.mouse(MouseReport(buttons: heldButtons))))
             return
         }
-        guard pressed.remove(button) != nil, let point = nearestPixel(of: event) else { return }
+        guard pressed.remove(button) != nil, let point = dragPixel(of: event) else { return }
         input(.action(.buttonUp(button, at: point)))
     }
 
     // Off the view, a drag of the left button asks the guest once for its files.
     private func drag(_ event: NSEvent) {
         guard !holdsPointer else { return heldMove(event) }
-        guard !pressed.isEmpty, let point = nearestPixel(of: event) else { return }
+        guard !pressed.isEmpty, let point = dragPixel(of: event) else { return }
         input(.action(.move(to: point)))
         lastDrag = event
-        guard pressed.contains(.left), leaving == .inside, dragOut != nil,
+        guard pressed.contains(.left), leaving == .inside, dragOut != nil, point.display == index,
             !bounds.contains(convert(event.locationInWindow, from: nil))
         else { return }
         leaving = .asking
@@ -600,11 +636,22 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     private func pixel(of event: NSEvent) -> DisplayPoint? {
-        mapping?.pixel(at: convert(event.locationInWindow, from: nil), in: bounds)
+        mapping?.pixel(at: convert(event.locationInWindow, from: nil), in: bounds)?.on(index)
     }
 
     private func nearestPixel(of event: NSEvent) -> DisplayPoint? {
-        mapping?.nearestPixel(at: convert(event.locationInWindow, from: nil), in: bounds)
+        mapping?.nearestPixel(at: convert(event.locationInWindow, from: nil), in: bounds)?.on(index)
+    }
+
+    // AppKit sends a drag to the view where its button went down: off the frame, over another of the machine's display
+    // windows it goes on there, and over none it stays at this display's edge (ADR-0226).
+    private func dragPixel(of event: NSEvent) -> DisplayPoint? {
+        if pixel(of: event) == nil, let window, let siblingPoint = hooks.siblingPoint,
+            let point = siblingPoint(window.convertPoint(toScreen: event.locationInWindow))
+        {
+            return point
+        }
+        return nearestPixel(of: event)
     }
 
     // Guest pixels per point of the view, as the image is shown.
@@ -820,7 +867,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     private func guestPoint(of drag: any NSDraggingInfo) -> DisplayPoint? {
-        mapping?.pixel(at: convert(drag.draggingLocation, from: nil), in: bounds)
+        mapping?.pixel(at: convert(drag.draggingLocation, from: nil), in: bounds)?.on(index)
     }
 
     // The pixel of a display of `width` by `height` at a point of the view, whose frame shows it letterboxed and

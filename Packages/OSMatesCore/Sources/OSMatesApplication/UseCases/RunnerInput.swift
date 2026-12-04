@@ -48,15 +48,31 @@ extension VirtualMachineRunner {
         await showWindowForThePerson()
     }
 
-    // The display's size the points are checked against, nil for actions without points. A frame the display left
-    // is refused first, so that a smaller display says so rather than that a point is outside it (ADR-0108).
-    private func checkPoints(of actions: [InputAction], frame: FrameID?) async throws -> DisplayState? {
-        guard actions.contains(where: { !$0.points.isEmpty }) else { return nil }
-        let shown = try await withRunningMachine { try await $0.displayState() }
-        try await Self.refusingOutdated { try InputAction.check(actions, against: frame, shown: shown) }
+    // Each display's state the points are checked against, none for actions without points. A frame the display left
+    // is refused first, so that a smaller display says so rather than that a point is outside it (ADR-0108). A frame
+    // is of its first point's display (ADR-0226).
+    private func checkPoints(of actions: [InputAction], frame: FrameID?) async throws -> [Int: DisplayState] {
+        let displays = Set(actions.flatMap(\.displays))
+        guard !displays.isEmpty else { return [:] }
+        var shown: [Int: DisplayState] = [:]
+        for display in displays.sorted() {
+            do {
+                try assignment?.spec.checkDisplay(display)
+            } catch {
+                throw ServiceError.invalidInput(String(describing: error))
+            }
+            shown[display] = try await withRunningMachine { try await $0.displayState(display: display) }
+        }
+        if let first = InputAction.frameDisplay(of: actions), let state = shown[first] {
+            do {
+                try await Self.refusingOutdated { try InputAction.check(actions, against: frame, shown: state) }
+            } catch let error as InputError {
+                throw ServiceError.invalidInput(error.description)
+            }
+        }
         do {
             for action in actions {
-                try action.validate(width: shown.width, height: shown.height)
+                try action.validate { shown[$0].map { ($0.width, $0.height) } }
             }
         } catch {
             throw ServiceError.invalidInput(String(describing: error))
@@ -70,6 +86,7 @@ extension VirtualMachineRunner {
     ) async throws {
         let sent = actions
         let actions = try mapped(actions, on: layout, by: caller)
+        try refuseUnmappedDisplays(in: actions)
         let shown = try await checkPoints(of: actions, frame: frame)
         var pressed = HeldInput()
         for (index, action) in actions.enumerated() {
@@ -83,7 +100,7 @@ extension VirtualMachineRunner {
             if !isRelease {
                 heldByCallers.note(action, by: caller)
             }
-            let cue = shown.flatMap {
+            let cue = action.points.first.flatMap { shown[$0.display] }.flatMap {
                 AgentPointerCue(action: action, width: $0.width, height: $0.height, epoch: $0.frame.epoch)
             }
             await approach(cue)
@@ -150,7 +167,11 @@ extension VirtualMachineRunner {
     func send(_ actions: [InputAction], frame: FrameID? = nil) async throws {
         await placePendingPointer()
         try await withRunningMachine { machine in
-            try await Self.refusingOutdated { try await machine.perform(actions, shown: frame) }
+            do {
+                try await Self.refusingOutdated { try await machine.perform(actions, shown: frame) }
+            } catch let error as InputError {
+                throw ServiceError.invalidInput(error.description)
+            }
         }
         if let point = actions.last(where: { !$0.points.isEmpty })?.points.last {
             pointer = point
@@ -279,13 +300,16 @@ extension VirtualMachineRunner {
         try await withRunningMachine { machine in try await machine.perform(windowPointer) }
     }
 
-    // The view has let the button go, so the guest's goes up too, at the display's edge if the display shrank while
+    // The view has let the button go, so the guest's goes up too, at its display's edge if the display shrank while
     // it waited.
     func fitted(_ action: InputAction) async -> InputAction {
         guard case .buttonUp(let button, let point) = action,
-            let shown = try? await withRunningMachine({ try await $0.displayState() })
+            let shown = try? await withRunningMachine({ try await $0.displayState(display: point.display) })
         else { return action }
-        return .buttonUp(button, at: DisplayPoint(x: min(point.x, shown.width - 1), y: min(point.y, shown.height - 1)))
+        return .buttonUp(
+            button,
+            at: DisplayPoint(
+                x: min(point.x, shown.width - 1), y: min(point.y, shown.height - 1), display: point.display))
     }
 
     // Before any later input, without waiting for a paste that holds the input turn (ADR-0044). An input still running
@@ -302,8 +326,9 @@ extension VirtualMachineRunner {
         Task { await withInputTurn { await placePendingPointer() } }
     }
 
+    // Display 0's size changed; a pointer on another display stays where it is.
     var pointerPlace: DisplayPoint? {
-        guard let pointer, let display = pointerReturnsInto else { return nil }
+        guard let pointer, pointer.display == 0, let display = pointerReturnsInto else { return nil }
         return DisplayPoint(x: min(pointer.x, display.width - 1), y: min(pointer.y, display.height - 1))
     }
 

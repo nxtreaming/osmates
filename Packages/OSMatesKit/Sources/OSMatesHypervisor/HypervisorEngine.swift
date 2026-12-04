@@ -3,6 +3,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesGPU
+import OSMatesScanout
 
 // `VirtualMachineEngine` on Hypervisor.framework, for machines that boot UEFI firmware (ADR-0018).
 public struct HypervisorEngine: VirtualMachineEngine {
@@ -12,8 +13,9 @@ public struct HypervisorEngine: VirtualMachineEngine {
         @MainActor (
             any HypervisorDisplayView, VirtualMachineSpec, _ personKeys: @escaping @Sendable (KeyTransition) -> Void
         ) -> Void
-    // A Windows machine's displays after the first, each for a window of its own, right after the first's (ADR-0188).
-    public typealias FurtherDisplayPresenter = @MainActor ([FurtherDisplay]) -> Void
+    // A machine's displays after the first, each for a window of its own, right after the first's (ADR-0188); a
+    // machine with ports has one for each port (ADR-0226).
+    public typealias FurtherDisplayPresenter = @MainActor ([DisplayWindowSource]) -> Void
     // A machine's link to its network for the whole run, which carries the Ethernet frames of its virtio-net device
     // (ADR-0042). Frames are plain Ethernet, without a virtio header or a frame check sequence.
     public struct NetworkLink: Sendable {
@@ -375,7 +377,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
             let displays = Array(machine.displays.enumerated().dropFirst())
             await MainActor.run {
                 presentFurtherDisplays(
-                    displays.map { index, display in FurtherDisplay(index: index, display: display) })
+                    displays.map { index, display in Self.windowSource(of: display, index: index, on: machine) })
             }
         }
         return machine
@@ -387,26 +389,27 @@ public struct HypervisorEngine: VirtualMachineEngine {
     }
 }
 
-// A display after the first, which a window of its own shows once the guest sets it up. Its view shows the Mac's
-// pointer and passes nothing to the guest: the pointer's place on the guest's desktop is unknown to the host, so input
-// stays with the first display's window (ADR-0188).
-@MainActor
-public struct FurtherDisplay {
-    public let index: Int
-    public let view: any HypervisorDisplayView
-    // `shown` runs on the main actor with each size the guest draws the display at, the first when it sets the display
-    // up, and at once with the size it has.
-    public let follow: (_ shown: @escaping @MainActor (_ width: Int, _ height: Int) -> Void) -> Void
-
-    init(index: Int, display: MachineDisplay) {
-        self.index = index
-        let view = FramebufferView(display: display, input: { _ in })
-        view.showsMacPointer = true
-        self.view = view
-        follow = { shown in
-            display.watchSize { width, height in
-                DispatchQueue.main.async { MainActor.assumeIsolated { shown(width, height) } }
-            }
-        }
+extension HypervisorEngine {
+    // A display after the first, whose view takes the machine's window input tagged with its index (ADR-0226).
+    @MainActor
+    static func windowSource(of display: MachineDisplay, index: Int, on machine: HypervisorMachine)
+        -> DisplayWindowSource
+    {
+        let view = FramebufferView(
+            display: display, index: index, input: { [weak machine] in machine?.windowInput($0) },
+            wheelResolution: { [weak machine] in machine?.wheelResolution(ofMouse: $0) ?? .whole },
+            guestCursor: { [weak machine] in machine?.guestCursor(display: index) })
+        return DisplayWindowSource(
+            index: index, view: view, hooks: view.hooks, showsMacPointer: { view.showsMacPointer = $0 },
+            follow: { shown in
+                display.watchSize { width, height in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { shown(width, height) } }
+                }
+            },
+            followConnection: { changed in
+                display.watchConnection { isConnected in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { changed(isConnected) } }
+                }
+            })
     }
 }

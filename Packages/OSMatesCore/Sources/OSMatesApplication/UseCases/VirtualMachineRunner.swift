@@ -347,6 +347,7 @@ public actor VirtualMachineRunner {
     var isSnapshotShown = false
     private(set) var machine: (any RunningMachine)?
     var resizing: DisplayResizing?
+    var displayLayout = RunnerDisplayLayout()
     // The display the machine last took as shown, from the one it starts with.
     private var recordedDisplay: DisplaySpec?
     var agent = AgentState.unavailable(problem: nil)
@@ -830,6 +831,7 @@ public actor VirtualMachineRunner {
             shutDownRequest?.cancel()
             unansweredNotice?.cancel()
             stopGuestCalls()
+            await stopDisplayLayout()
             await stopShareEvents()
             await finishRestartReads()
         } catch {
@@ -2096,6 +2098,7 @@ public actor VirtualMachineRunner {
         startPartitionGrowth()
         startUSBControllersCheck()
         await resizing?.agentConnected()
+        await followDisplayLayout(with: agent)
         await keepClock(with: agent, timeout: timing.heartbeatTimeout)
         return true
     }
@@ -2545,6 +2548,9 @@ extension VirtualMachineRunner: MachineControl {
             // applyDisc records what each drive holds, which a guest's eject can change before it returns.
             try await applyDisc(change)
             return
+        // A machine with ports takes a monitor plugged in or out (ADR-0226).
+        case .displayCount(let count) where current.spec.hasDisplayPorts:
+            try await connectDisplays(count: count)
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
             .rosetta, .acceleratedGraphics, .displayCount, .highDynamicRange, .secureBoot, .securityKey,
             .nestedVirtualization, .grantCredential, .revokeCredential, .endCredential:

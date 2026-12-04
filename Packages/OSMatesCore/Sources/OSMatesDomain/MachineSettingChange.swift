@@ -82,6 +82,14 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         }
     }
 
+    // A machine with display ports connects and disconnects displays while it runs, as monitors plug in (ADR-0226).
+    public func timing(for spec: VirtualMachineSpec) -> Timing {
+        if case .displayCount = self, spec.hasDisplayPorts {
+            return .live
+        }
+        return timing
+    }
+
     // The credential a grant change is of; nil for every other change.
     public var credential: CredentialID? {
         switch self {
@@ -144,7 +152,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             // Turning it off needs no check, as on a Mac the bundle moved to.
             if on, limits?.lacks(.acceleratedGraphics, on: spec) == true { throw AcceleratedGraphicsError.needsMacOS }
         case .displayCount(let count):
-            guard spec.takesDisplayCount else { throw DisplayError.countUnavailable }
+            guard spec.takesDisplayCount else { throw DisplayError.countUnavailable(spec.oneDisplayReason) }
             guard DisplaySpec.counts.contains(count) else { throw DisplayError.unsupportedCount(count) }
         case .highDynamicRange(let on):
             guard !on || spec.takesHighDynamicRange else { throw DisplayError.highDynamicRangeUnavailable }

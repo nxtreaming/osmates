@@ -35,6 +35,8 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
     public static let scales = 1...2
     // The displays a machine on the engine may have, each a scanout of its virtio GPU (ADR-0188).
     public static let counts = 1...4
+    // Their indices, from 0.
+    public static let indices = 0..<counts.upperBound
     public static let pixelsPerInchRange = 50...500
 
     // The density a Mac display is made with.
@@ -189,18 +191,49 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
     }
 }
 
-// A point on a virtual machine's display, in guest pixels from the top-left corner.
+// A point on one of a virtual machine's displays, in that display's guest pixels from its top-left corner. Displays
+// count from 0; a point without one is display 0's, which is how it is encoded too (ADR-0226).
 public struct DisplayPoint: Codable, Hashable, Sendable, CustomStringConvertible {
     public var x: Int
     public var y: Int
+    public var display: Int
 
-    public init(x: Int, y: Int) {
+    public init(x: Int, y: Int, display: Int = 0) {
         self.x = x
         self.y = y
+        self.display = display
     }
 
     public var description: String {
-        "(\(x), \(y))"
+        display == 0 ? "(\(x), \(y))" : "(\(x), \(y)) on display \(display)"
+    }
+
+    public func on(_ display: Int) -> DisplayPoint {
+        DisplayPoint(x: x, y: y, display: display)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case x, y, display
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        x = try container.decode(Int.self, forKey: .x)
+        y = try container.decode(Int.self, forKey: .y)
+        display = try container.decodeIfPresent(Int.self, forKey: .display) ?? 0
+        guard DisplaySpec.indices.contains(display) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .display, in: container, debugDescription: "Displays count from 0 to 3.")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(x, forKey: .x)
+        try container.encode(y, forKey: .y)
+        if display != 0 {
+            try container.encode(display, forKey: .display)
+        }
     }
 }
 
@@ -384,7 +417,8 @@ public enum DisplayError: Error, Codable, Hashable, Sendable {
     case densityNeedsMacOS
     case unsupportedDensity(Int)
     case unsupportedCount(Int)
-    case countUnavailable
+    // The machine shows one display, for this reason (ADR-0226).
+    case countUnavailable(OneDisplayReason)
     case highDynamicRangeUnavailable
     // Displays are counted from 0.
     case noSuchDisplay(index: Int, count: Int)
@@ -407,8 +441,8 @@ extension DisplayError: CustomStringConvertible {
         case .unsupportedCount(let count):
             "\(count) displays are not supported; use \(DisplaySpec.counts.lowerBound) to "
                 + "\(DisplaySpec.counts.upperBound)."
-        case .countUnavailable:
-            "Only a machine on the OSMates engine with a display, Windows or Linux, has more than one display."
+        case .countUnavailable(let reason):
+            reason.description
         case .highDynamicRangeUnavailable:
             "Only a machine on the OSMates engine with a display, or a Linux machine with 3D acceleration, has HDR."
         case .noSuchDisplay(let index, let count):
