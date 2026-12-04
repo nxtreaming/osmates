@@ -154,6 +154,7 @@ public struct CloudInitSeed: Hashable, Sendable {
             [
                 (Self.agentInstallScriptPath, "0755", Self.installScript(user: user)),
                 (Self.consoleScriptPath, "0755", Self.consoleScript(for: console)),
+                (Self.seedRulePath, "0644", Self.seedRule),
             ] + (desktop?.files(user: user) ?? [])
             + (sealsTemplate
                 ? [
@@ -409,6 +410,20 @@ public struct CloudInitSeed: Hashable, Sendable {
         start_pre() {
             modprobe -q vmw_vsock_virtio_transport || true
         }
+
+        """
+
+    // MARK: - The seed's disk
+
+    // NoCloud's label, which cloud-init looks for at every boot.
+    public static let volumeName = "cidata"
+
+    // The seed stays attached, so a desktop would show its drive and offer to mount it. UDISKS_IGNORE is udisks' hint to
+    // hide a device from the person (udisks(8)); the label is blkid's, from 60-persistent-storage.rules, and the hint
+    // holds from the boot after cloud-init writes the rule.
+    static let seedRulePath = "/etc/udev/rules.d/61-osmates-seed.rules"
+    static let seedRule = """
+        SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="\(volumeName)", ENV{UDISKS_IGNORE}="1"
 
         """
 
