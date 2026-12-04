@@ -102,7 +102,8 @@ date: 2026-12-04
     count. Dimmed for a machine of one display or a Mac of one screen; with separate Spaces off, choosing it explains
     and opens Desktop & Dock settings. ⌃⌘F stays per window. The next start opens in windows.
 11. **The cursor.** The Mac pointer wears the guest's cursor: `GuestCursorShapes` keeps the latest shape set on any
-    port while one shows, and none while none does. The 2D GPU makes the shape's image at `UPDATE_CURSOR`; the
+    port while one shows, and none while none does. The 2D GPU makes the shape's image at `UPDATE_CURSOR`, its fourth
+    byte the alpha whatever the resource's format, as Linux makes a cursor's buffer B8G8R8X8 and QEMU reads it; the
     accelerated GPU reads the cursor's resource once per `UPDATE_CURSOR` through `GPURenderer.read`, at its size and at
     most 64 x 64, and moves read nothing. Each display's view sets `NSCursor(image:hotSpot:)` from its
     `.cursorUpdate` tracking area in the active app, at the shape's pixels over the view's guest pixels a point, so the
@@ -121,9 +122,9 @@ date: 2026-12-04
     primary and the guest's cursor on it, and the layout's source. Remote views and session videos stay on display 0.
     No command for full screen.
 14. **Tests.** Unit tests through `HostScreens` (`TestScreens` and `TestSeparateSpaces` in a Debug worker), a fake
-    agent and the devices; a Debug worker's `TestCursorLog` writes each shape a view puts on the Mac's pointer. Guest checks run Xfce, GNOME, Plasma and Hyprland on the engine and two desktops on Apple
-    Virtualization at 2 and 4 displays, and full screen on two real screens. Fuzz targets `display-layout` and
-    `agent_display_layout`.
+    agent and the devices; a Debug worker's `TestCursorLog` writes each shape a view puts on the Mac's pointer. Guest
+    checks run Xfce, GNOME, Plasma and Hyprland on the engine and two desktops on Apple Virtualization at 2 and 4
+    displays, and full screen on two real screens. Fuzz targets `display-layout` and `agent_display_layout`.
 
 ## Consequences
 
