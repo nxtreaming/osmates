@@ -74,3 +74,10 @@ path = "fuzz_targets/agent_dns.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "agent_display_layout"
+path = "fuzz_targets/agent_display_layout.rs"
+test = false
+doc = false
+bench = false

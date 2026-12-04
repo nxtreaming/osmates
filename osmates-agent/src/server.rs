@@ -42,6 +42,9 @@ const METHODS: &[&str] = &[
     "clipboard/write",
     "clipboard/set",
     "display/set",
+    "display/layout",
+    "display/watch",
+    "display/arrange",
     "drop/files",
     "drag/files",
     "drag/ready",
@@ -440,6 +443,9 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         )),
         "clipboard/set" => answer(clipboard::set(connection, serde_json::from_value(params)?)),
         "display/set" => answer(display::set(serde_json::from_value(params)?)),
+        "display/layout" => no_params(params).and_then(|()| answer(display::layout())),
+        "display/watch" => answer(display::watch(serde_json::from_value(params)?)),
+        "display/arrange" => answer(display::arrange(serde_json::from_value(params)?)),
         "drop/files" => answer(dragdrop::files(serde_json::from_value(params)?)),
         "drag/files" => answer(dragdrop::take(serde_json::from_value(params)?)),
         "drag/ready" => answer(dragdrop::ready(serde_json::from_value(params)?)),
@@ -625,6 +631,9 @@ mod tests {
             "bitlocker/suspend",
             "bitlocker/resume",
             "windows/watch",
+            "display/layout",
+            "display/watch",
+            "display/arrange",
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
@@ -635,7 +644,7 @@ mod tests {
         assert_eq!(METHODS.contains(&"dns/open"), linux);
         assert_eq!(
             METHODS.len(),
-            49 + usize::from(captures) + 2 * usize::from(linux)
+            52 + usize::from(captures) + 2 * usize::from(linux)
         );
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
@@ -680,6 +689,9 @@ mod tests {
             ("clipboard/write", json!({ "stage": "next" })),
             ("clipboard/set", json!({ "origin": 1 })),
             ("display/set", json!({ "width": "wide" })),
+            ("display/layout", json!({})),
+            ("display/watch", json!({ "after": "now" })),
+            ("display/arrange", json!({ "units": "inches" })),
             (
                 "drop/files",
                 json!({ "paths": [r"C:\a"], "x": 1, "y": 1, "button": 1 }),

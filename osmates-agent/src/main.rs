@@ -68,8 +68,9 @@ use osmates_agent::{gitignore, protocol};
 // Without an argument it serves on vsock; `workspace changes <root>` lists a workspace's changes for the host
 // (ADR-0082), and `host` asks OSMates for the machine's snapshots, reverts and restarts (ADR-0131). In Linux, `rosetta`
 // registers Rosetta once for the boot unit (ADR-0134), and the agent runs `session x11|wayland` as the user at the
-// screen to read the accessibility tree over AT-SPI (ADR-0146) and `session capture <interval>` to send the X server's
-// screen to a view; `capture console <interval>` sends the text console's on standard input and output, as the root
+// screen to read the accessibility tree over AT-SPI (ADR-0146), `session capture <interval>` to send the X server's
+// screen to a view, and `session display ...` to read and arrange the desktop's displays (ADR-0226); `capture console
+// <interval>` sends the text console's on standard input and output, as the root
 // agent does inline for the host (ADR-0174). In macOS, `setup` serves the host once on port 1024 as the
 // account while a new machine is created (ADR-0080), the LaunchAgent runs `session` in each user's session for the
 // accessibility tree, the clipboard and a view's capture (ADR-0174), and that helper runs `session trusted` to learn
@@ -90,6 +91,8 @@ fn main() -> ExitCode {
         Some(Mode::Session { wayland }) => ExitCode::from(helper::linux::serve_session(wayland)),
         #[cfg(target_os = "linux")]
         Some(Mode::Capture(interval)) => ExitCode::from(capture::x11::serve_session(interval)),
+        #[cfg(target_os = "linux")]
+        Some(Mode::Display(rest)) => ExitCode::from(display::session::serve(rest)),
         #[cfg(target_os = "linux")]
         Some(Mode::Console(interval)) => {
             ExitCode::from(capture::console::serve_standard_input(interval))
@@ -138,6 +141,8 @@ enum Mode<'a> {
     #[cfg(target_os = "linux")]
     Capture(&'a str),
     #[cfg(target_os = "linux")]
+    Display(&'a [&'a str]),
+    #[cfg(target_os = "linux")]
     Console(&'a str),
     #[cfg(target_os = "macos")]
     SetUp,
@@ -168,6 +173,8 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
         #[cfg(target_os = "linux")]
         ["session", "capture", interval] => Some(Mode::Capture(interval)),
         #[cfg(target_os = "linux")]
+        ["session", "display", rest @ ..] => Some(Mode::Display(rest)),
+        #[cfg(target_os = "linux")]
         ["capture", "console", interval] => Some(Mode::Console(interval)),
         #[cfg(target_os = "macos")]
         ["setup"] => Some(Mode::SetUp),
@@ -190,7 +197,7 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
 #[cfg(target_os = "macos")]
 const USAGE: &str = "osmates-agent [setup | session [trusted | locale [--set]] | archive ... | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
-const USAGE: &str = "osmates-agent [rosetta | session <x11 | wayland | capture <interval>> | capture console <interval> | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
+const USAGE: &str = "osmates-agent [rosetta | session <x11 | wayland | capture <interval> | display ...> | capture console <interval> | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 
 #[cfg(unix)]
 fn serve() -> ExitCode {

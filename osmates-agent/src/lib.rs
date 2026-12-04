@@ -1,6 +1,7 @@
 pub mod capture_wire;
 pub mod clipboard_formats;
 pub mod clipboard_limits;
+pub mod display_wire;
 pub mod dns_wire;
 #[cfg(any(fuzzing, test))]
 pub mod fuzzing;

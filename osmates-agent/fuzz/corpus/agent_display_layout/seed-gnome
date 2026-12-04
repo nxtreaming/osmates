@@ -1,0 +1,1 @@
+{"serial":3,"monitors":[{"connector":"Virtual-1","mode":{"id":"1920x1200@60","width":1920,"height":1200}}],"logical":[{"x":0,"y":0,"scale":1.0,"transform":0,"primary":true,"connectors":["Virtual-1"]}],"layout_mode":1}
