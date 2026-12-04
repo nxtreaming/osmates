@@ -328,17 +328,25 @@ engine's guests.
   The entry now takes the code as 1115 or as its HRESULT 0x8007045B, which the log may write signed or unsigned
   (`%%-2147023781`, `%%2147943515`), and a finding's line adds a second property that starts with `%%`, so a code no
   entry knows shows in the report. Any other code stays a finding.
-- Point 7 is amended a seventh time on 2026-12-05. The 0.2.0 soak's second run, after the cumulative update to build
-  26300.9711, failed cold boot 5 of the second cold phase, the cycle that signed in, on one error of the System log:
-  Service Control Manager 7023 for `User Data Access_7cbe8` with `%%2147746132`, `REGDB_E_CLASSNOTREG`, "Class not
-  registered". The first run of the same commit logged no such event.
-  - User Data Access is UserDataSvc, a per-user service: Windows creates one at each sign-in, named with `_` and the
-    session's LUID in hex, and deletes it at the sign-out (Microsoft's Per-user services in Windows). It ended as the
-    cycle's stop ended its session. OSMates registers no COM class in the guest.
-  - The entry names User Data Access at any LUID (`KnownError.Subject.perUser`) and that code, unsigned or signed
-    (`%%-2147221164`), only at a boot after a restart or stop that ended a signed-in session. Another per-user
-    service, another code, or the event at any other boot stays a finding. Two entries may share a provider and an id
-    when their subjects differ.
+- Point 7 is amended a seventh time on 2026-12-05, after the 0.2.0 soak's second and third runs of the same commit.
+  Each failed on errors of the System log that are Windows' own; the first run logged none of them.
+  - Cold boot 5 of the second cold phase is the first sign-in after the cumulative update to build 26300.9711, and its
+    stop comes seconds after the sign-in. The second run failed it on Service Control Manager 7023 for
+    `User Data Access_7cbe8` with `%%2147746132`, `REGDB_E_CLASSNOTREG`, "Class not registered"; the third on 7009,
+    "A timeout was reached (30000 milliseconds) while waiting for the User Data Storage_69905 service to connect".
+    Both are per-user services: Windows creates one from each template at a sign-in, names it with `_` and an LUID of
+    the user's context, and stops and deletes it at the sign-out (Microsoft's Per-user services in Windows). OSMates
+    puts no per-user service and no COM class in the guest. The entries name any per-user service
+    (`KnownError.Subject.perUser`), 7023 only with that code, unsigned or signed (`%%-2147221164`), and 7009 only
+    with the 30000 ms wait, each only at a boot after a restart or stop that ended a signed-in session. Another code
+    or wait, a service without an LUID, or the event at any other boot stays a finding. `KnownError.seconds` takes
+    subjects, and two entries may share a provider and an id when their subjects differ.
+  - Restart 2 of the second restart phase, the second after the feature update, failed in the third run on Service
+    Control Manager 7030: "The Printer Extensions and Notifications service is marked as an interactive service.
+    However, the system is configured to not allow interactive services." Windows ships that service marked so, and
+    NoInteractiveServices defaults to 1, so no service runs interactively; services cannot interact with a user as of
+    Windows Vista (Microsoft's Interactive Services). The entry names that service only, at any boot; another
+    service's 7030 stays a finding.
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): a release needs a passing soak record of each
   supported macOS major, a Mac on 26 and one on 27.
 - Amended by [ADR-0221](0221-current-and-previous-macos.md)'s amendment of 2026-12-04: no Mac on 26 is kept, so a

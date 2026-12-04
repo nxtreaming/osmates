@@ -634,7 +634,7 @@ public enum ReleaseSoakPlan {
     // clone logging it with the engine idle, or, where neither is had, what the runs saw of it. Each entry is reviewed
     // as any change.
     public struct KnownError: Codable, Hashable, Sendable {
-        // What the event's first property may be.
+        // What the event's first or second property may be.
         public enum Subject: Codable, Hashable, Sendable {
             // The whole property: a service's name or an error code.
             case named(String)
@@ -642,8 +642,8 @@ public enum ReleaseSoakPlan {
             case publisher(String)
             // A COM class or AppID as DistributedCOM names one, `{8-4-4-4-12}`.
             case guid
-            // A per-user service's display name, `<name>_<the session's LUID in hex>`.
-            case perUser(String)
+            // Any per-user service's display name, `<name>_<the session's LUID in hex>`.
+            case perUser
         }
 
         // Another event of the same read that says the cause: each of its groups has this first property.
@@ -663,15 +663,16 @@ public enum ReleaseSoakPlan {
         public var id: Int
         // nil: any first property.
         public var subjects: [Subject]?
-        // What the whole second property may be, nil for any: Service Control Manager's error, `%%` and the code.
-        public var seconds: [String]?
+        // What the second property may be, nil for any: Service Control Manager's error, `%%` and the code, or the
+        // service a 7009 names.
+        public var seconds: [Subject]?
         public var witness: Witness?
         // Only after a restart or stop that ended a signed-in session (Expectation.endedASession).
         public var atASessionsEnd: Bool
         public var reason: String
 
         public init(
-            provider: String, id: Int, subjects: [Subject]? = nil, seconds: [String]? = nil, witness: Witness? = nil,
+            provider: String, id: Int, subjects: [Subject]? = nil, seconds: [Subject]? = nil, witness: Witness? = nil,
             atASessionsEnd: Bool = false, reason: String
         ) {
             self.provider = provider
@@ -733,7 +734,7 @@ public enum ReleaseSoakPlan {
         KnownError(
             provider: "Service Control Manager", id: 7024,
             subjects: [.named("Background Intelligent Transfer Service")],
-            seconds: ["%%1115", "%%-2147023781", "%%2147943515"],
+            seconds: [.named("%%1115"), .named("%%-2147023781"), .named("%%2147943515")],
             reason: "BITS ended with the service-specific error 1115, which Microsoft's system error codes give as "
                 + "ERROR_SHUTDOWN_IN_PROGRESS, a system shutdown is in progress, as a restart or stop shut Windows "
                 + "down while BITS started (Microsoft's Event ID 7024, EVENT_SERVICE_EXIT_FAILED_SPECIFIC)"),
@@ -744,17 +745,30 @@ public enum ReleaseSoakPlan {
                 + "codes give as ERROR_SHUTDOWN_IN_PROGRESS, as a restart or stop shut Windows down (Microsoft's "
                 + "Event ID 16392, BITS_EV_FAILED_TO_START)"),
         KnownError(
-            provider: "Service Control Manager", id: 7023, subjects: [.named("SysMain")], seconds: ["%%6"],
+            provider: "Service Control Manager", id: 7023, subjects: [.named("SysMain")], seconds: [.named("%%6")],
             reason: "SysMain ended with ERROR_INVALID_HANDLE, which no Microsoft page explains for it, once: at the "
                 + "second restart of a fresh clone, which ended no signed-in session; earlier clones' runs, about 200 "
                 + "restarts and cold boots, never logged it, nor has the base's clone with the engine idle"),
         // 0x80040154 as the log writes it, unsigned or signed.
         KnownError(
-            provider: "Service Control Manager", id: 7023, subjects: [.perUser("User Data Access")],
-            seconds: ["%%2147746132", "%%-2147221164"], atASessionsEnd: true,
-            reason: "User Data Access, a per-user service that Windows creates at a sign-in and deletes at its "
-                + "sign-out (Microsoft's Per-user services in Windows), ended with REGDB_E_CLASSNOTREG, class not "
-                + "registered, as the restart or stop ended its session; OSMates registers no COM class in the guest"),
+            provider: "Service Control Manager", id: 7023, subjects: [.perUser],
+            seconds: [.named("%%2147746132"), .named("%%-2147221164")], atASessionsEnd: true,
+            reason: "a per-user service, which Windows creates at a sign-in and deletes at its sign-out (Microsoft's "
+                + "Per-user services in Windows), ended with REGDB_E_CLASSNOTREG, class not registered, as the restart "
+                + "or stop ended its session; OSMates registers no COM class and no per-user service in the guest"),
+        // 7009's first property is the wait in milliseconds and its second the service.
+        KnownError(
+            provider: "Service Control Manager", id: 7009, subjects: [.named("30000")], seconds: [.perUser],
+            atASessionsEnd: true,
+            reason: "a per-user service, which Windows creates at a sign-in and deletes at its sign-out (Microsoft's "
+                + "Per-user services in Windows), did not connect to the service control manager within 30 s as the "
+                + "restart or stop ended its session; OSMates puts no per-user service in the guest"),
+        KnownError(
+            provider: "Service Control Manager", id: 7030, subjects: [.named("Printer Extensions and Notifications")],
+            reason: "Windows marks its Printer Extensions and Notifications service interactive, and no service may "
+                + "run interactively since NoInteractiveServices defaults to 1; services cannot interact with a user "
+                + "as of Windows Vista (Microsoft's Interactive Services), so the service control manager says so as "
+                + "it starts the service"),
     ]
 
     // Packages of Microsoft's two publishers, Microsoft Windows and Microsoft Corporation, and any CLSID or AppID. The
@@ -873,7 +887,8 @@ public enum ReleaseSoakPlan {
         if let subjects = known.subjects, !subjects.contains(where: { matches($0, first) }) {
             return false
         }
-        if let seconds = known.seconds, !seconds.contains(group.properties.dropFirst().first ?? "") {
+        let second = group.properties.dropFirst().first ?? ""
+        if let seconds = known.seconds, !seconds.contains(where: { matches($0, second) }) {
             return false
         }
         guard let witness = known.witness else { return true }
@@ -890,9 +905,11 @@ public enum ReleaseSoakPlan {
         case .guid:
             first.count == 38 && first.hasPrefix("{") && first.hasSuffix("}")
                 && UUID(uuidString: String(first.dropFirst().dropLast())) != nil
-        case .perUser(let name):
-            first.count > name.count + 1 && first.lowercased().hasPrefix(name.lowercased() + "_")
-                && first.dropFirst(name.count + 1).allSatisfy(\.isHexDigit)
+        case .perUser:
+            first.lastIndex(of: "_").map { underscore in
+                let luid = first[first.index(after: underscore)...]
+                return underscore != first.startIndex && !luid.isEmpty && luid.allSatisfy(\.isHexDigit)
+            } == true
         }
     }
 
