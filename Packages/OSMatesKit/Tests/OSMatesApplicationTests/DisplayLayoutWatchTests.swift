@@ -86,6 +86,28 @@ import Testing
         await watch.stop()
     }
 
+    // An agent that starts again at a greeter drops the machine to its guess; one that reports the same layout after a
+    // guest restart gives it back.
+    @Test func aNewConnectionsFirstAnswerReachesTheMachine() async {
+        agent.desktopLayout = Self.layout()
+        let watch = watch()
+        await watch.follow(agent)
+        await eventually { self.applied.last?.1 == .agent }
+        await watch.follow(FakeGuestAgent())
+        await eventually { self.applied.last?.1 == .device }
+        #expect(applied.last?.0 == nil, "the session's layout stays behind no more")
+        await watch.follow(agent)
+        await eventually { self.applied.last?.1 == .agent }
+        let restarted = FakeGuestAgent()
+        restarted.desktopLayout = Self.layout()
+        let count = applied.layouts.withLock { $0.count }
+        await watch.follow(restarted)
+        await eventually { self.applied.layouts.withLock { $0.count } > count }
+        #expect(applied.layouts.withLock { $0.count } == count + 1, "the same layout again, once")
+        #expect(applied.last?.1 == .agent)
+        await watch.stop()
+    }
+
     @Test func aDesktopTheAgentCantReadStopsTheWatch() async {
         let reason = "the agent reads display layouts on X11, GNOME, Plasma and Hyprland"
         agent.desktopLayoutRefusal = .guestFeatureUnavailable(reason)
