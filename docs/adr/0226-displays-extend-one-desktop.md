@@ -102,8 +102,8 @@ date: 2026-12-04
     count. Dimmed for a machine of one display or a Mac of one screen; with separate Spaces off, choosing it explains
     and opens Desktop & Dock settings. ⌃⌘F stays per window. The next start opens in windows.
 11. **The cursor.** The Mac pointer wears the guest's cursor: `GuestCursorShapes` keeps the latest shape set on any
-    port while one shows, and none while none does. The 2D GPU makes the shape's image at `UPDATE_CURSOR`, its fourth
-    byte the alpha whatever the resource's format, as Linux makes a cursor's buffer B8G8R8X8 and QEMU reads it; the
+    port while one shows, and none while none does. The 2D GPU makes the shape's image at `UPDATE_CURSOR`, with a
+    format's padding byte as the alpha, since Linux fills a B8G8R8X8 cursor buffer with ARGB, as QEMU reads it; the
     accelerated GPU reads the cursor's resource once per `UPDATE_CURSOR` through `GPURenderer.read`, at its size and at
     most 64 x 64, and moves read nothing. Each display's view sets `NSCursor(image:hotSpot:)` from its
     `.cursorUpdate` tracking area in the active app, at the shape's pixels over the view's guest pixels a point, so the
