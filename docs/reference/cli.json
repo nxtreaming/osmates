@@ -228,7 +228,7 @@
                 "valueName": "scale"
               },
               {
-                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop and omarchy.",
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop, omarchy and fedora-44-workstation-iso.",
                 "discussion": "A machine with 3D can't be suspended or keep its memory in a snapshot.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -248,7 +248,7 @@
                 "valueName": "3d"
               },
               {
-                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop and omarchy.",
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop, omarchy and fedora-44-workstation-iso.",
                 "discussion": "A machine with 3D can't be suspended or keep its memory in a snapshot.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -2265,7 +2265,7 @@
               },
               {
                 "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
-                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.",
+                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2285,7 +2285,7 @@
               },
               {
                 "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
-                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.",
+                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
