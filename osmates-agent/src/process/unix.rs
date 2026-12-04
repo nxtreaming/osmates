@@ -245,11 +245,60 @@ impl Group {
     pub fn kill(&self) {
         let _ = self.signal(Signal::Kill);
     }
+
+    // A process of the group that has not ended; the leader the record keeps a zombie does not count.
+    #[cfg(target_os = "linux")]
+    pub fn runs(&self) -> bool {
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return false;
+        };
+        entries.flatten().any(|entry| {
+            let numbered = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()));
+            numbered
+                && std::fs::read_to_string(entry.path().join("stat"))
+                    .is_ok_and(|stat| running_in(&stat, self.0))
+        })
+    }
+}
+
+// proc_pid_stat(5): pid, comm in parentheses that may hold any byte, state, ppid and pgrp.
+#[cfg(any(target_os = "linux", test))]
+fn running_in(stat: &str, group: libc::pid_t) -> bool {
+    let Some((_, fields)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let mut fields = fields.split_whitespace();
+    let state = fields.next();
+    let group_id = fields
+        .nth(1)
+        .and_then(|field| field.parse::<libc::pid_t>().ok());
+    !matches!(state, None | Some("Z" | "X" | "x")) && group_id == Some(group)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_group_runs_while_a_member_has_not_ended() {
+        assert!(running_in("4242 (xclip) S 1 4200 4200 0 -1 4194560", 4200));
+        assert!(
+            running_in("4243 (a) b) R 4242 4200 4200", 4200),
+            "comm with a parenthesis"
+        );
+        assert!(
+            !running_in("4200 (sh) Z 657 4200 4200", 4200),
+            "the ended leader"
+        );
+        assert!(
+            !running_in("4244 (xclip) S 1 4300 4300", 4200),
+            "another group"
+        );
+        assert!(!running_in("garbled", 4200));
+    }
 
     fn params(desktop: bool, architecture: Option<super::super::Architecture>) -> StartParams {
         StartParams {

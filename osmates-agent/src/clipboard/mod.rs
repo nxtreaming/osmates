@@ -4,7 +4,7 @@ pub use osmates_agent::clipboard_limits::{
     MAX_PIXELS, MAX_PNG, MAX_SIDE, MAX_STAGE, MAX_TEXT, fits,
 };
 #[cfg(target_os = "linux")]
-mod linux;
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
 #[cfg(windows)]

@@ -379,3 +379,9 @@ Point 5's archive was tried on the `tar` crate 0.4.46 on 2026-11-03 and stays th
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27, ImageIO has no allow list of
   image types for one call, so a guest's clipboard image reaches ImageIO only after its 8-byte PNG signature, and the
   `public.png` check after the read stays on both paths.
+- Point 12 is amended on 2026-12-04: X11 and Wayland keep a copy only while the program that made it runs, and the
+  agent ends what a desktop program left running when the host releases it, at its timeout or when the table is full
+  ([ADR-0032](0032-agent-protocol-2.md) point 3), so an `xclip` a `vm exec --desktop` command left behind took its copy
+  with it on Xfce, which has no clipboard manager. Before it ends a Linux desktop program's group that still runs, the
+  agent reads the clipboard's text, unless it is concealed; once the group has ended, it puts the text back with its own
+  `xclip` or `wl-copy` if the clipboard lost it.

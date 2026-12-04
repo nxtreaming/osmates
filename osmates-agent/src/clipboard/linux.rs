@@ -320,5 +320,46 @@ pub(super) fn set(params: &SetParams, text: Option<&[u8]>) -> Result<Value, RpcE
     Ok(json!({ "sequence": state.sequence }))
 }
 
+// X11 and Wayland keep a copy only while the program that made it runs, and a desktop program's group ends with its
+// request (ADR-0032 point 3): an xclip or wl-copy it left behind would take the copy with it. The text is taken before
+// the agent ends a group that still runs and put back once the group is gone, if the clipboard lost it, as a clipboard
+// manager keeps a copy. A concealed copy goes with its owner.
+pub struct Kept {
+    session: Session,
+    text: Vec<u8>,
+}
+
+impl Kept {
+    pub fn take() -> Option<Kept> {
+        let deadline = Instant::now() + TOOL_WAIT;
+        let session = Session::current(deadline).ok()?;
+        let text = session.read(deadline).ok().flatten()?;
+        if text.is_empty() || text.len() as u64 > MAX_TEXT || session.concealed(deadline) {
+            return None;
+        }
+        Some(Kept { session, text })
+    }
+
+    // Once the group has ended. A read that an owner which has just gone left unanswered is tried again.
+    pub fn restore(self) {
+        let deadline = Instant::now() + TOOL_WAIT;
+        while Instant::now() < deadline {
+            match self.session.read(deadline.min(Instant::now() + READ_AGAIN)) {
+                Ok(None) => {
+                    let _ = self
+                        .session
+                        .write(Some(&self.text), Instant::now() + TOOL_WAIT);
+                    return;
+                }
+                Ok(Some(_)) => return,
+                Err(_) => std::thread::sleep(RETRY),
+            }
+        }
+    }
+}
+
+const RETRY: Duration = Duration::from_millis(10);
+const READ_AGAIN: Duration = Duration::from_millis(500);
+
 #[cfg(test)]
 mod tests;
