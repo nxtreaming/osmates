@@ -232,11 +232,12 @@ date: 2026-11-13
   account takes the password its creation needs, through the kickstart, and is in `wheel`; GNOME locks when the person
   locks it, never when idle. openSUSE's profile gives the account the hash of an optional password, or `!` without
   one. With a password, the set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf`, which keeps SSH to keys.
-- Point 2 is amended on 2026-12-04: Fedora Workstation starts with 3D on. Its creation with 3D failed as the finish
-  script's last lines met the hangup of the serial gettys, which ADR-0173's amendment of that day closes. Made with 3D
-  on, it installed and signed in to GNOME on virgl on the engine at a simulated 26.4 and on Apple Virtualization on
+- Point 2 is amended on 2026-12-04: Fedora Workstation starts with 3D on. A creation with 3D failed when the finish
+  script's `installed` met the serial getty's hangup of hvc0, which ADR-0173's amendment of that day closes; the race
+  does not depend on 3D. Made with 3D on, it installed and signed in to GNOME on Wayland with virgl on the engine at a
+  simulated 26.4 and on macOS 27, in 24 minutes there with the ISO already downloaded, and on Apple Virtualization on
   macOS 27. The installer's stop on Apple Virtualization soon after the switch to its root, seen once before, did not
-  come back.
+  come back and has no known cause.
 - Point 7 and its amendment of 2026-12-02 are amended by [ADR-0228](0228-isos-on-other-volumes.md) on 2026-12-04: on
   Apple Virtualization, an ISO on another volume than the machine is copied into the bundle at the creation, through
   the descriptor its client hands, and drive 1 holds the copy until its disc changes or is ejected; the engine reads

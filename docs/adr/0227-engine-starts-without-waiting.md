@@ -62,11 +62,17 @@ date: 2026-12-04
 
   The engine takes 115% of Apple Virtualization's time. The firmware's phase is 1.2 s, the systemd phase 2.1 s against
   Apple Virtualization's 2.1 s, and the pool is ready at 0 s with KASLR on.
-- The engine's idle worker took 2.6% after, at a load of 23. glmark2-es2 at 1600 x 900, three runs each in one window
-  at a load near 30: 1904, 1812 and 2488 on the engine, 1728, 2145 and 1917 on Apple Virtualization, 107%.
+- A second run the same evening, on main with [ADR-0226](0226-displays-extend-one-desktop.md)'s displays, two sets of
+  5 starts each in turn at a load of 4 to 6: 6.1 s on the engine (6.2, 6.0, 6.6, 5.9, 5.5, 6.3, 6.5, 5.6, 6.3, 6.4)
+  and 5.3 s on Apple Virtualization (5.6, 4.8, 4.7, 5.4, 4.7, 6.6, 5.5, 5.7, 5.1, 5.1), 115% again. The engine's
+  phases: its firmware's first line at 0.9 s, the boot option 1.2 s later, the kernel 0.8 s, systemd 0.7 s, the agent's
+  unit 2.1 s against Apple Virtualization's 2.2 s. KASLR was on and the pool ready at 0 s at every start on both.
+- Idle CPU and glmark2 against Apple Virtualization are in ADR-0223's table, for both runs.
 - Windows and FreeBSD boot the same firmware, so their starts lose the same 5 s (inferred, not measured).
-- The firmware's front page is out of reach from the machine's window, as no key is waited for. GRUB's menu and an
-  installer's boot menu take keys as before.
+- No key opens the firmware's front page from the machine's window, as none is waited for. A guest still opens it at
+  its next start through `OsIndications`, which the firmware offers (`OsIndicationsSupported` 0x41): Debian 13 Desktop
+  on the engine showed it after `systemctl reboot --firmware-setup`. GRUB's menu and an installer's boot menu take keys
+  as before.
 - With these, ADR-0223's bounds hold on macOS 27, so desktops run on the engine on every macOS.
 
 ## Alternatives

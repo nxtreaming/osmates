@@ -34,17 +34,25 @@ date: 2026-12-04
   Shared folders, the clipboard, every agent feature over vsock, nested virtualization, Retina at scale 2 and no TPM
   for Linux are the same on both.
 - Measured on a Mac mini M4 Pro on macOS 27, Debian 13 Desktop at 4 CPUs, 4 GiB and 1600 x 900, one machine at a
-  time, with the engine's start of [ADR-0227](0227-engine-starts-without-waiting.md):
+  time, with the engine's start of [ADR-0227](0227-engine-starts-without-waiting.md). The bounds for the engine on 27
+  were glmark2 within 10%, a start within 25% and idle CPU within 2 points. Two runs on 2026-12-04, the second on main
+  with the displays of [ADR-0226](0226-displays-extend-one-desktop.md), on a Mac other work loaded (load 4 to 48):
 
-  | | OSMates engine | Apple Virtualization |
-  |---|---|---|
-  | glmark2-es2, mean of 3 | 3111 | 2910 |
-  | Start to the agent, mean of 5 | 7.1 s | 6.1 s |
-  | CPU over 5 idle minutes, window open, the worker and Virtualization.framework's process | 2.2% | 3.6% |
-  | fio, 1 MiB sequential and 4 KiB random reads | 7.7 GB/s, 89,000 IOPS | 15.4 GB/s, 363,000 IOPS, through the Mac's cache |
+  | | OSMates engine | Apple Virtualization | Engine against Apple Virtualization |
+  |---|---|---|---|
+  | Start to the agent, first run, mean of 5 | 7.1 s | 6.1 s | 115% |
+  | Start to the agent, second run, mean of 10 | 6.1 s | 5.3 s | 115% |
+  | CPU over 5 idle minutes, window open, the worker and Virtualization.framework's process, first run | 2.6% | 3.6% | -1.0 points |
+  | The same, second run, two sets | 5.8%, 5.1% | 3.9%, 3.6% | +1.9 and +1.5 points |
+  | glmark2-es2, first run, two sets of 3 | 3111, 2068 | 2910, 1930 | 107%, 107% |
+  | glmark2-es2, second run, 9 and 8 runs in three sets | 2193 | 2301 | 95% (87%, 81% and 135% by set) |
+  | fio, 1 MiB sequential and 4 KiB random reads | 7.7 GB/s, 89,000 IOPS | 15.4 GB/s, 363,000 IOPS, through the Mac's cache | not bounded |
 
-  The bounds for the engine on 27 were glmark2 within 10%, a start within 25% and idle CPU within 2 points. The engine
-  draws 7% faster, starts in 115% of the time and idles lower. glmark2 on the engine at a simulated 26.4 was 3067.
+  The start holds with margin. Idle CPU holds when both processes count, as they must: Apple Virtualization runs the
+  guest's vCPUs in its own process, about 2% here, and its worker idles at 1.7%. The engine's idle CPU is its four vCPU
+  threads, 3.6 of 3.8% when read by thread, which is the guest's idle wakeups. glmark2 varied more than the bound: each
+  engine's score ranged over a factor of 2 to 3 within three hours on the same Mac, so its means, 95% to 107%, say only
+  that neither engine draws clearly faster. glmark2 on the engine at a simulated 26.4 was 3067.
 - The engine lacked what a desktop's creation used: a console at `hvc0`, where set-up lines go, installers run gettys
   and Omarchy's console sign-in types; console input; the root disk's name in installer answers; and EDK2 firmware in
   the set-up and installer staging.
@@ -111,10 +119,10 @@ date: 2026-12-04
   between them.
 - Debian 13 Desktop on the engine has no Secure Boot until the engine's firmware gives Linux one.
 - Fedora Workstation starts with 3D on ([ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) point 2, amended).
-  Its first boot with 3D ends when GNOME's session takes the screen, which is when systemd starts the serial gettys,
-  whose hangup of hvc0 could refuse the creation's last console lines; each line is now written again until hvc0 takes
-  it. Made with 3D on, it finished on the engine at a simulated 26.4 and on Apple Virtualization on macOS 27, and GNOME
-  drew with virgl on both.
+  Its first boot ends as systemd hangs hvc0 up for the serial getty, which could refuse the creation's last console
+  line; each line is now written again until hvc0 takes it
+  ([ADR-0173](0173-linux-installers-from-an-answer-disc.md)). Made with 3D on, it finished on the engine at a simulated
+  26.4 and on macOS 27, and on Apple Virtualization on macOS 27, and GNOME drew with virgl each time.
 - A desktop made on Apple Virtualization on a Mac on 27 draws in software on 26, until a new desktop replaces it.
 - A Linux guest on the engine has one disk fewer, and one more fewer with ADR-0227's entropy device.
 - More machines move between Macs on 26 and 27 on the engine, where a saved state with a macOS 27 register starts from

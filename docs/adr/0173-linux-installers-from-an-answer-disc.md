@@ -269,7 +269,11 @@ date: 2026-11-10
   installs on the machine's engine, the OSMates engine by default; the answers take the root disk's name and the
   kernel's console from that engine, and console input runs on either engine. Server ISOs keep Apple Virtualization.
 - The finish scripts of Kickstart, Agama and Autoinstall are amended on 2026-12-04: each console line goes again, a
-  second apart and ten times at most, until hvc0 takes it. A first boot that ends as systemd starts the serial gettys,
-  as Fedora Workstation's does with 3D once GNOME's session takes the screen, could write `installed` just as a getty
-  hung hvc0 up; a write on a descriptor opened before the hangup fails with EIO, so the creation lost the line and
-  failed as "stopped before its installation finished".
+  second apart and ten times at most, until hvc0 takes it. `serial-getty@hvc0` is `Type=idle`, ordered after
+  `plymouth-quit-wait.service`, with `TTYReset` and `TTYVHangup`: systemd hangs hvc0 up as the boot's last jobs end,
+  which is when `systemctl is-system-running --wait` returns. Fedora Workstation's agent answers about 14 s before
+  that, with 3D on or off, so the finish script writes `installed` as hvc0 is hung up, and a write on a descriptor
+  opened before the hangup fails with EIO. The creation then lost the line and failed as "stopped before its
+  installation finished". Measured on its guest, 100 lines a second through 30 restarts of the getty: one line written
+  once lost 1 of about 780 to EIO in each of two runs; the same lines through `say` lost none, one of them taken at its
+  second try.
