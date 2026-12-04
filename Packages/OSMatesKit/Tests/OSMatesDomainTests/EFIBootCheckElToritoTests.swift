@@ -42,7 +42,7 @@ extension EFIBootCheckTests {
             at: Self.catalogLBA * 2048 + 32)
         disk.replaceSubrange(Self.imageLBA * 2048..<Self.imageLBA * 2048 + image.count, with: image)
         if mbrFromZero {
-            // isohybrid's record of the whole disc from sector 0, which EDK2's MBR reading refuses.
+            // isohybrid's record of the whole disc from sector 0, which the check's MBR reading refuses.
             put([0, 0, 0, 0, 0x83, 0, 0, 0] + le32(0) + le32(size / 512), at: 446)
             put([0x55, 0xAA], at: 510)
         }
