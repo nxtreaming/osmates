@@ -52,14 +52,16 @@ date: 2026-12-04
 5. **The guest's layout.** The agent answers `display/layout`, `display/watch` (`after`, `waitMs` up to 10 seconds)
    and `display/arrange`. A layout lists each output matched to a port, by the EDID serial the agent reads from
    `/sys/class/drm` and the connector name, with its rectangle in the space the desktop spreads the pointer over
-   (`logical` on Wayland, `pixels` on X11), its scale, its transform and whether it is primary. It lists the
-   rectangles of the desktop's other outputs too, up to 8, as that space takes them in: Hyprland lists the firmware's
-   framebuffer as one. All are moved so that their top left is the origin. X.Org through RandR and GNOME through `org.gnome.Mutter.DisplayConfig` in `session display` as
-   the desktop's user, which wait for their own change notices; Plasma through `kscreen-doctor`, Hyprland through
-   `hyprctl` and its event socket. A greeter or a desktop still starting is -32008; another desktop, and Windows and
-   macOS guests, answer -32007 with the four it reads. The runner's `DisplayLayoutWatch` keeps one watch per agent
-   connection, checks each report against the connected ports, keeps the last good one, falls back to the engine's
-   guess at a greeter, and stops at -32007 with its words, which `vm info` shows.
+   (`logical` on Wayland, `pixels` on X11), its scale, its transform and whether it is primary. It also lists the
+   rectangles of up to 8 outputs on no port, which that space takes in too: GNOME, Plasma and Hyprland keep the
+   firmware's framebuffer as one. All rectangles are moved so that their top left is the origin. X.Org is read through
+   RandR and GNOME through `org.gnome.Mutter.DisplayConfig`, in `session display` as the desktop's user, each waiting
+   for its own change notices; Plasma through `kscreen-doctor`, read again each second while a watch waits; Hyprland
+   through `hyprctl` and its event socket. A greeter or a desktop still starting is -32008; another desktop, and
+   Windows and macOS guests, answer -32007 with the four it reads. The runner's `DisplayLayoutWatch` keeps one watch
+   per agent connection, checks each report against the connected ports, keeps the last good one, falls back to the
+   engine's guess at a greeter, gives a new connection's first answer to the machine, and stops at -32007 with its
+   words, which `vm info` shows.
 6. **Who arranges.** In window mode, the guest: the host only reads, except that a display it connected in this run
    whose first rectangle overlaps another is placed once to the right of the rightmost (`FirstSightPlacement`). In
    full screen on all displays, the Mac: the host pushes its arrangement on entry and at each change, and pushes again
@@ -118,7 +120,10 @@ date: 2026-12-04
 - The GPU's saved state, `DisplayPoint`, `ElementBox` and the agent's display methods change format, which nothing
   released reads.
 - A Linux guest on either engine lists 4 connectors, of which the unconnected show as disconnected.
-- Hyprland on the engine keeps the firmware's framebuffer as an output no window shows; the pointer maps past it.
+- GNOME, Plasma and Hyprland on the engine keep the firmware's framebuffer as an output no window shows, since the
+  GPU's PCI class is not VGA and Linux's `virtio_gpu` leaves that framebuffer's device in place. Once the agent
+  reports, the pointer maps past it; before, at GDM, display 1's clicks land off by its share of the width, as with one
+  display before this decision.
 - Mirroring one display on two screens, syncing Spaces, a subset of screens in full screen, and remote views of
   displays after the first are not done.
 
