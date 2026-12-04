@@ -788,6 +788,9 @@ public actor VirtualMachineRunner {
                     // The guest read the real-time clock's whole seconds as it started again.
                     clockFellBehind()
                     forgetReadiness()
+                    // The machine maps the pointer by its own guess until the next agent reports (ADR-0226).
+                    displayLayout.source = .device
+                    displayLayout.layout = nil
                     // The first session after it says loginScreen or signedIn, which osmatesd waits for.
                     observation.session = nil
                     restartedAt = .now

@@ -45,9 +45,12 @@ public actor DisplayLayoutWatch {
         self.timing = timing
     }
 
-    // A new connection's agent: the watch before it ends, and the layout stays until the new one reports.
+    // A new connection's agent: the watch before it ends, and the layout stays until the new one reports, whose first
+    // report the machine takes whatever came before, as a guest restart drops the machine to its guess.
     public func follow(_ agent: any GuestAgent) {
         task?.cancel()
+        layout = nil
+        source = .device
         task = Task { await self.watch(agent) }
     }
 

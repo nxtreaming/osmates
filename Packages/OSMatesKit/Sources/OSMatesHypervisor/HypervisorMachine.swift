@@ -659,6 +659,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         for display in displays {
             display.guestRestarted()
         }
+        // The firmware and the boot draw on display 0 alone, which is the whole tablet until the agent reports again.
+        desktop.withLock { state in
+            state.reported = nil
+            state.source = .device
+        }
+        followPointerAccess()
         do {
             try tpm?.restartTPM()
         } catch {

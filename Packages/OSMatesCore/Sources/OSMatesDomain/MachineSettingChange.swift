@@ -254,9 +254,11 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             if let index = change.index(among: spec.discDrives ?? []) {
                 spec.discDrives?[index].disc = change.disc
             }
+        // A running machine with display ports takes it at once (ADR-0226).
+        case .displayCount(let count): spec.displayCount = count == 1 ? nil : count
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .displayCount, .highDynamicRange, .secureBoot, .securityKey,
-            .nestedVirtualization, .grantCredential, .revokeCredential, .endCredential:
+            .rosetta, .acceleratedGraphics, .highDynamicRange, .secureBoot, .securityKey, .nestedVirtualization,
+            .grantCredential, .revokeCredential, .endCredential:
             break
         }
     }
