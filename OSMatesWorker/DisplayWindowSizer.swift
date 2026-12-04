@@ -18,6 +18,8 @@ final class DisplayWindowSizer {
     private var screenChanges: ScreenChangeFollower?
     // Whether the window shows the display now, which a stopped machine's page does not.
     var showsDisplay: () -> Bool = { true }
+    // The window takes a frame of its own choosing, as it follows a size the guest shows.
+    private(set) var isResizing = false
     // The Mac's displays began to change, and settled with the window at its frame for them.
     var screensBegan: () -> Void = {}
     var screensSettled: () -> Void = {}
@@ -73,8 +75,10 @@ final class DisplayWindowSizer {
         guard keepingFrame else {
             let size = sizing.openingContentSize(screen: screenSize)
             sizing.keepsContent(size)
-            window.setContentSize(NSSize(width: size.width, height: size.height))
-            window.center()
+            resizing {
+                window.setContentSize(NSSize(width: size.width, height: size.height))
+                window.center()
+            }
             return
         }
         guard showsDisplay() else { return }
@@ -157,7 +161,13 @@ final class DisplayWindowSizer {
             frame.origin.x = min(max(frame.origin.x, visible.minX), max(visible.minX, visible.maxX - frame.width))
             frame.origin.y = min(max(frame.origin.y, visible.minY), max(visible.minY, visible.maxY - frame.height))
         }
-        window.setFrame(frame, display: true)
+        resizing { window.setFrame(frame, display: true) }
+    }
+
+    private func resizing(_ change: () -> Void) {
+        isResizing = true
+        defer { isResizing = false }
+        change()
     }
 
     private func constrain() {
