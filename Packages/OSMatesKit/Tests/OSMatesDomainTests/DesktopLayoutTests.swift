@@ -87,6 +87,25 @@ import Testing
         #expect(Self.mixed.overlapping.isEmpty)
     }
 
+    // Hyprland lists the firmware's framebuffer beside the GPU's outputs and spreads the tablet over it too.
+    @Test func anotherOutputWidensTheBoundingBox() throws {
+        var layout = DesktopLayout(
+            desktop: "hyprland", units: .logical,
+            displays: [
+                Self.display(0, x: 0, y: 0, width: 1440, height: 900, scale: 2),
+                Self.display(1, x: 1440, y: 0, width: 1440, height: 900, scale: 2),
+            ])
+        layout.others = [DesktopLayout.Area(x: 2880, y: 0, width: 800, height: 600)]
+        #expect(layout.bounds.map { [$0.x, $0.y, $0.width, $0.height] } == [0, 0, 3680, 900])
+        let point = layout.tabletPoint(of: DisplayPoint(x: 720, y: 450, display: 1), pixels: (2880, 1800))
+        #expect(point?.x == Int((1800.25 / 3680 * 32767).rounded()))
+        #expect(layout.displayPoint(atDesktop: 3000, 10, pixels: { _ in (2880, 1800) }) == nil, "on no display")
+        let decoded = try JSONDecoder().decode(DesktopLayout.self, from: JSONEncoder().encode(layout))
+        #expect(decoded == layout)
+        let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Self.mixed)) as? [String: Any]
+        #expect(plain?["others"] == nil, "none, none written")
+    }
+
     @Test func mapsADesktopPointBackToItsDisplay() {
         let layout = Self.mixed
         let pixels: (Int) -> (width: Int, height: Int)? = { [0: (2560, 1600), 1: (1920, 1080)][$0] }
@@ -127,6 +146,9 @@ import Testing
         #expect(refused { $0.displays[1].connector = "Virtual 2" })
         #expect(refused { $0.desktop = "" })
         #expect(refused { $0.displays = [] })
+        #expect(refused { $0.others = [DesktopLayout.Area(x: 0, y: 0, width: 0, height: 10)] })
+        #expect(refused { $0.others = [DesktopLayout.Area(x: 65_000, y: 0, width: 800, height: 600)] })
+        #expect(refused { $0.others = Array(repeating: DesktopLayout.Area(x: 0, y: 0, width: 8, height: 8), count: 9) })
     }
 
     // The engine's guess before the agent: X.Org's one framebuffer at its CRTCs' places, else a row.

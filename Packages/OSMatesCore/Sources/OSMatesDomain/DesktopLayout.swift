@@ -91,18 +91,63 @@ public struct DesktopLayout: Codable, Hashable, Sendable {
         }
     }
 
+    // An output of the desktop on none of the machine's displays, which it spreads the pointer over all the same, such
+    // as the firmware's framebuffer that Hyprland lists beside the GPU's outputs.
+    public struct Area: Codable, Hashable, Sendable {
+        public var x: Int
+        public var y: Int
+        public var width: Int
+        public var height: Int
+
+        public init(x: Int, y: Int, width: Int, height: Int) {
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+        }
+
+        public var right: Int { x + width }
+        public var bottom: Int { y + height }
+    }
+
     // Grows with each change the agent sees in a run of it.
     public var generation: UInt64
     // The desktop the agent read it from, such as x11, gnome, plasma or hyprland; `device` for the engine's guess.
     public var desktop: String
     public var units: Units
     public var displays: [Display]
+    public var others: [Area]
 
-    public init(generation: UInt64 = 0, desktop: String, units: Units, displays: [Display]) {
+    public init(generation: UInt64 = 0, desktop: String, units: Units, displays: [Display], others: [Area] = []) {
         self.generation = generation
         self.desktop = desktop
         self.units = units
         self.displays = displays
+        self.others = others
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case generation, desktop, units, displays, others
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        generation = try values.decode(UInt64.self, forKey: .generation)
+        desktop = try values.decode(String.self, forKey: .desktop)
+        units = try values.decode(Units.self, forKey: .units)
+        displays = try values.decode([Display].self, forKey: .displays)
+        others = try values.decodeIfPresent([Area].self, forKey: .others) ?? []
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(generation, forKey: .generation)
+        try values.encode(desktop, forKey: .desktop)
+        try values.encode(units, forKey: .units)
+        try values.encode(displays, forKey: .displays)
+        if !others.isEmpty {
+            try values.encode(others, forKey: .others)
+        }
     }
 
     public static let deviceDesktop = "device"
@@ -112,20 +157,22 @@ public struct DesktopLayout: Codable, Hashable, Sendable {
     public static let coordinateRange = -65535...65535
     static let largestScale = 8.0
     static let longestName = 64
+    static let mostOthers = 8
 
     public func display(_ index: Int) -> Display? {
         displays.first { $0.display == index }
     }
 
-    // Every output's rectangle together.
+    // Every output's rectangle together, the others' included, as the desktop spreads the tablet over them.
     public var bounds: (x: Int, y: Int, width: Int, height: Int)? {
-        guard let first = displays.first else { return nil }
+        let areas = displays.map { Area(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } + others
+        guard let first = areas.first, !displays.isEmpty else { return nil }
         var (left, top, right, bottom) = (first.x, first.y, first.right, first.bottom)
-        for display in displays.dropFirst() {
-            left = min(left, display.x)
-            top = min(top, display.y)
-            right = max(right, display.right)
-            bottom = max(bottom, display.bottom)
+        for area in areas.dropFirst() {
+            left = min(left, area.x)
+            top = min(top, area.y)
+            right = max(right, area.right)
+            bottom = max(bottom, area.bottom)
         }
         return (left, top, right - left, bottom - top)
     }
@@ -201,6 +248,13 @@ public struct DesktopLayout: Codable, Hashable, Sendable {
             }
         }
         guard seen.contains(0) else { throw refuse("it lacks display 0") }
+        guard others.count <= Self.mostOthers else { throw refuse("it lists \(others.count) other outputs") }
+        for other in others {
+            let range = Self.coordinateRange
+            guard other.width > 0, other.height > 0, range.contains(other.x), range.contains(other.y),
+                range.contains(other.right), range.contains(other.bottom)
+            else { throw refuse("another output is \(other.width) x \(other.height) at \(other.x), \(other.y)") }
+        }
         return self
     }
 
@@ -219,6 +273,7 @@ public struct DesktopLayout: Codable, Hashable, Sendable {
     public func samePlaces(as other: DesktopLayout) -> Bool {
         units == other.units
             && displays.sorted { $0.display < $1.display } == other.displays.sorted { $0.display < $1.display }
+            && Set(others) == Set(other.others)
     }
 }
 

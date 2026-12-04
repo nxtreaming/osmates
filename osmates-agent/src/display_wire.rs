@@ -1,8 +1,9 @@
 // The desktop's layout as display/layout, display/watch and display/arrange carry it (ADR-0226): each output of the
 // desktop that shows one of the machine's displays, matched to its port by the serial number OSMates writes in the
 // port's EDID, at its place in the space the desktop spreads an unmapped absolute pointer over: logical pixels on
-// Wayland, root pixels on X11. The parsers here read what each desktop's tool says, which comes from the guest's own
-// programs, so they take nothing on trust.
+// Wayland, root pixels on X11. That space takes in the desktop's other outputs too, such as the firmware's framebuffer
+// that Hyprland lists, so their rectangles come along. The parsers here read what each desktop's tool says, which comes
+// from the guest's own programs, so they take nothing on trust.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub const PORTS: u32 = 4;
 pub const COORDINATES: std::ops::RangeInclusive<i64> = -65535..=65535;
 pub const MAX_WAIT_MS: u64 = 10_000;
+pub const MOST_OTHERS: usize = 8;
 const LONGEST_NAME: usize = 64;
 const LARGEST_SCALE: f64 = 8.0;
 
@@ -37,6 +39,16 @@ pub struct Output {
     pub primary: bool,
 }
 
+// An output of the desktop on none of the ports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Area {
+    pub x: i64,
+    pub y: i64,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
@@ -44,6 +56,8 @@ pub struct Layout {
     pub desktop: String,
     pub units: Units,
     pub displays: Vec<Output>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<Area>,
 }
 
 // An enabled output as its desktop's tool reports it, its rectangle in the layout's units.
@@ -100,8 +114,9 @@ fn is_name(name: &str) -> bool {
         && name.bytes().all(|byte| (0x21..=0x7E).contains(&byte))
 }
 
-// The outputs on ports, each port once, at places a desktop can have, moved so that the layout's top left is the
-// origin, in port order. An output on no port, a second output on a port, or one past the bounds is left out.
+// The outputs on ports, each port once, in port order, and the rectangles of the others, at places a desktop can
+// have, all moved so that the top left of them together is the origin. An output past the bounds is left out, and a
+// second output on a port counts as another.
 pub fn layout(
     desktop: &str,
     read: &Read,
@@ -109,7 +124,9 @@ pub fn layout(
     generation: u64,
 ) -> Layout {
     let mut seen = BTreeSet::new();
-    let mut displays: Vec<Output> = read
+    let mut displays = Vec::new();
+    let mut others = Vec::new();
+    let fit = read
         .outputs
         .iter()
         .filter(|raw| is_name(&raw.connector) && raw.width > 0 && raw.height > 0)
@@ -120,10 +137,10 @@ pub fn layout(
                 && COORDINATES.contains(&raw.y)
                 && COORDINATES.contains(&(raw.x + i64::from(raw.width)))
                 && COORDINATES.contains(&(raw.y + i64::from(raw.height)))
-        })
-        .filter_map(|raw| {
-            let display = *ports.get(&raw.connector)?;
-            seen.insert(display).then(|| Output {
+        });
+    for raw in fit {
+        match ports.get(&raw.connector) {
+            Some(&display) if seen.insert(display) => displays.push(Output {
                 display,
                 connector: raw.connector.clone(),
                 x: raw.x,
@@ -133,14 +150,31 @@ pub fn layout(
                 scale: raw.scale,
                 transform: raw.transform,
                 primary: raw.primary,
-            })
-        })
-        .collect();
-    let left = displays.iter().map(|output| output.x).min().unwrap_or(0);
-    let top = displays.iter().map(|output| output.y).min().unwrap_or(0);
+            }),
+            _ if others.len() < MOST_OTHERS => others.push(Area {
+                x: raw.x,
+                y: raw.y,
+                width: raw.width,
+                height: raw.height,
+            }),
+            _ => {}
+        }
+    }
+    // Moved to the origin, the far side must stay within the bounds too: the others go first, then the whole report.
+    if displays.is_empty() || !fits(&displays, &others) {
+        others.clear();
+    }
+    if !fits(&displays, &others) {
+        displays.clear();
+    }
+    let (left, top, _, _) = span(&displays, &others).unwrap_or((0, 0, 0, 0));
     for output in &mut displays {
         output.x -= left;
         output.y -= top;
+    }
+    for area in &mut others {
+        area.x -= left;
+        area.y -= top;
     }
     displays.sort_by_key(|output| output.display);
     Layout {
@@ -148,7 +182,28 @@ pub fn layout(
         desktop: desktop.to_string(),
         units: read.units,
         displays,
+        others,
     }
+}
+
+// The left, top, right and bottom of every rectangle together.
+fn span(displays: &[Output], others: &[Area]) -> Option<(i64, i64, i64, i64)> {
+    displays
+        .iter()
+        .map(|output| (output.x, output.y, output.width, output.height))
+        .chain(
+            others
+                .iter()
+                .map(|area| (area.x, area.y, area.width, area.height)),
+        )
+        .map(|(x, y, width, height)| (x, y, x + i64::from(width), y + i64::from(height)))
+        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+}
+
+fn fits(displays: &[Output], others: &[Area]) -> bool {
+    span(displays, others).is_none_or(|(left, top, right, bottom)| {
+        right - left <= *COORDINATES.end() && bottom - top <= *COORDINATES.end()
+    })
 }
 
 // A logical side, the pixels at the scale, as a compositor rounds it.

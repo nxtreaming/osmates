@@ -13,7 +13,7 @@ enum DisplayLayoutFuzz {
         tokens: [
             "\"generation\":", "\"desktop\":", "\"units\":", "\"logical\"", "\"pixels\"", "\"displays\":",
             "\"display\":", "\"connector\":", "\"x\":", "\"y\":", "\"width\":", "\"height\":", "\"scale\":",
-            "\"transform\":", "\"primary\":", "Virtual-1", "-65535", "1e308",
+            "\"transform\":", "\"primary\":", "\"others\":", "Virtual-1", "-65535", "1e308",
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
@@ -61,6 +61,10 @@ enum DisplayLayoutFuzz {
         seed(
             "gnome-mixed", ports: [1, 1, 0, 0],
             #"{"generation":5,"desktop":"gnome","units":"logical","displays":[{"display":0,"connector":"Virtual-1","x":0,"y":0,"width":1280,"height":800,"scale":2,"transform":0,"primary":true},{"display":2,"connector":"Virtual-3","x":1280,"y":-200,"width":1080,"height":1920,"scale":1,"transform":1,"primary":false}]}"#
+        ),
+        seed(
+            "hyprland-firmware", ports: [1, 1, 0, 0],
+            #"{"generation":3,"desktop":"hyprland","units":"logical","displays":[{"display":0,"connector":"Virtual-1","x":0,"y":0,"width":1440,"height":900,"scale":2,"transform":0,"primary":false},{"display":1,"connector":"Virtual-2","x":1440,"y":0,"width":1440,"height":900,"scale":2,"transform":0,"primary":false}],"others":[{"x":2880,"y":0,"width":800,"height":600}]}"#
         ),
         seed(
             "mirrored", ports: [1, 0, 0, 0],

@@ -52,8 +52,9 @@ date: 2026-12-04
 5. **The guest's layout.** The agent answers `display/layout`, `display/watch` (`after`, `waitMs` up to 10 seconds)
    and `display/arrange`. A layout lists each output matched to a port, by the EDID serial the agent reads from
    `/sys/class/drm` and the connector name, with its rectangle in the space the desktop spreads the pointer over
-   (`logical` on Wayland, `pixels` on X11), its scale, its transform and whether it is primary, moved so that its top
-   left is the origin. X.Org through RandR and GNOME through `org.gnome.Mutter.DisplayConfig` in `session display` as
+   (`logical` on Wayland, `pixels` on X11), its scale, its transform and whether it is primary. It lists the
+   rectangles of the desktop's other outputs too, up to 8, as that space takes them in: Hyprland lists the firmware's
+   framebuffer as one. All are moved so that their top left is the origin. X.Org through RandR and GNOME through `org.gnome.Mutter.DisplayConfig` in `session display` as
    the desktop's user, which wait for their own change notices; Plasma through `kscreen-doctor`, Hyprland through
    `hyprctl` and its event socket. A greeter or a desktop still starting is -32008; another desktop, and Windows and
    macOS guests, answer -32007 with the four it reads. The runner's `DisplayLayoutWatch` keeps one watch per agent
@@ -117,6 +118,7 @@ date: 2026-12-04
 - The GPU's saved state, `DisplayPoint`, `ElementBox` and the agent's display methods change format, which nothing
   released reads.
 - A Linux guest on either engine lists 4 connectors, of which the unconnected show as disconnected.
+- Hyprland on the engine keeps the firmware's framebuffer as an output no window shows; the pointer maps past it.
 - Mirroring one display on two screens, syncing Spaces, a subset of screens in full screen, and remote views of
   displays after the first are not done.
 

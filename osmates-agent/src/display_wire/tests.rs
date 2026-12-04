@@ -81,11 +81,95 @@ fn a_layout_lists_outputs_on_ports_from_the_origin() {
         .iter()
         .map(|output| (output.display, output.x, output.y))
         .collect();
+    assert_eq!(places, vec![(0, 640, 100), (1, 2560, 100)]);
     assert_eq!(
-        places,
-        vec![(0, 0, 0), (1, 1920, 0)],
-        "the HDMI output and a second Virtual-2 are left out"
+        layout.others,
+        vec![
+            Area {
+                x: 0,
+                y: 0,
+                width: 640,
+                height: 480
+            },
+            Area {
+                x: 0,
+                y: 0,
+                width: 800,
+                height: 600
+            },
+        ],
+        "the HDMI output and a second Virtual-2 are others"
     );
+}
+
+// Recorded from Omarchy on the engine: Hyprland lists the firmware's framebuffer, simpledrm's Unknown-1, right of the
+// ports' outputs, and spreads the pointer over it too.
+const HYPRCTL_FIRMWARE: &str = r#"[{"id":0,"name":"Virtual-1","serial":"1","width":2880,"height":1800,"x":0,"y":0,
+"scale":2.00,"transform":0,"disabled":false},{"id":1,"name":"Virtual-2","serial":"2","width":2880,"height":1800,
+"x":1440,"y":0,"scale":2.00,"transform":0,"disabled":false},{"id":2,"name":"Unknown-1","description":"","serial":"",
+"width":800,"height":600,"x":2880,"y":0,"scale":1.00,"transform":0,"disabled":false}]"#;
+
+#[test]
+fn another_output_widens_the_pointers_space() {
+    let layout = layout(
+        "hyprland",
+        &hyprland(HYPRCTL_FIRMWARE).unwrap(),
+        &ports(),
+        1,
+    );
+    assert_eq!(layout.displays.len(), 2);
+    assert_eq!(
+        layout.others,
+        vec![Area {
+            x: 2880,
+            y: 0,
+            width: 800,
+            height: 600
+        }]
+    );
+    let only_others = Read {
+        units: Units::Logical,
+        outputs: vec![raw("Unknown-1", 0, 0, 800, 600)],
+    };
+    assert_eq!(
+        layout_of_others(&only_others),
+        (0, 0),
+        "no others without a display"
+    );
+}
+
+fn layout_of_others(read: &Read) -> (usize, usize) {
+    let layout = layout("hyprland", read, &ports(), 1);
+    (layout.displays.len(), layout.others.len())
+}
+
+#[test]
+fn a_layout_wider_than_the_bounds_drops_the_others_then_everything() {
+    let read = |outputs| Read {
+        units: Units::Pixels,
+        outputs,
+    };
+    let wide = layout(
+        "x11",
+        &read(vec![
+            raw("Virtual-1", 0, 0, 1920, 1080),
+            raw("HDMI-1", -65_000, 0, 640, 480),
+        ]),
+        &ports(),
+        1,
+    );
+    assert_eq!((wide.displays.len(), wide.others.len()), (1, 0));
+    assert_eq!(wide.displays[0].x, 0);
+    let apart = layout(
+        "x11",
+        &read(vec![
+            raw("Virtual-1", -65_000, 0, 1920, 1080),
+            raw("Virtual-2", 60_000, 0, 1920, 1080),
+        ]),
+        &ports(),
+        1,
+    );
+    assert!(apart.displays.is_empty());
 }
 
 #[test]

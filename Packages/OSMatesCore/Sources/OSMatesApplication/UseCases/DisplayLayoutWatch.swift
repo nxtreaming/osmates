@@ -152,7 +152,7 @@ public struct FirstSightPlacement: Sendable {
         var places: [DesktopPlace] = []
         for display in new.sorted(by: { $0.display < $1.display })
         where display.display != 0 && Self.overlapsAnother(display, in: layout) {
-            let right = placed.map(\.right).max() ?? 0
+            let right = (placed.map(\.right) + layout.others.map(\.right)).max() ?? 0
             let top = placed.map(\.y).min() ?? 0
             var moved = display
             (moved.x, moved.y) = (right, top)

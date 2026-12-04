@@ -89,10 +89,31 @@ pub fn display_layout(data: &[u8]) {
             "within the bounds"
         );
     }
-    if !layout.displays.is_empty() {
+    assert!(
+        layout.others.len() <= display_wire::MOST_OTHERS,
+        "a few others"
+    );
+    for area in &layout.others {
+        assert!(area.width > 0 && area.height > 0, "a size");
+        assert!(area.x >= 0 && area.y >= 0, "from the origin");
         assert!(
-            layout.displays.iter().any(|output| output.x == 0)
-                && layout.displays.iter().any(|output| output.y == 0),
+            display_wire::COORDINATES.contains(&(area.x + i64::from(area.width)))
+                && display_wire::COORDINATES.contains(&(area.y + i64::from(area.height))),
+            "within the bounds"
+        );
+    }
+    if layout.displays.is_empty() {
+        assert!(layout.others.is_empty(), "no others without a display");
+    } else {
+        let corners = || {
+            layout
+                .displays
+                .iter()
+                .map(|output| (output.x, output.y))
+                .chain(layout.others.iter().map(|area| (area.x, area.y)))
+        };
+        assert!(
+            corners().any(|corner| corner.0 == 0) && corners().any(|corner| corner.1 == 0),
             "the layout's top left is the origin"
         );
     }
@@ -662,6 +683,14 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         layout(
             0,
             r#"[{"name":"Virtual-1","width":2560,"height":1600,"x":0,"y":0,"scale":2.0,"transform":0},{"name":"Virtual-2","width":1920,"height":1080,"x":1280,"y":0,"scale":1.0,"transform":1}]"#,
+        ),
+    );
+    seed(
+        "agent_display_layout",
+        "hyprland-firmware",
+        layout(
+            0,
+            r#"[{"name":"Virtual-1","width":2880,"height":1800,"x":0,"y":0,"scale":2.0},{"name":"Unknown-1","width":800,"height":600,"x":1440,"y":0,"scale":1.0}]"#,
         ),
     );
     seed(
