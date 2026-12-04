@@ -1134,7 +1134,10 @@
     "Apple Virtualization holds the machine’s memory in a process of its own, which Activity Monitor lists by the machine’s name." : {
 
     },
-    "Apple Virtualization shows one display for a Linux machine. The OSMates engine shows up to 4." : {
+    "Apple Virtualization shows one display for Linux without 3D acceleration, which needs macOS 27 or later. The OSMates engine shows up to 4." : {
+
+    },
+    "Apple Virtualization shows one display for Linux without 3D acceleration. With 3D acceleration on, it shows up to 4." : {
 
     },
     "Apple did not answer" : {
