@@ -59,7 +59,10 @@ import Testing
                 content: \(YAML.render(.string(CloudInitSeed.installScript(user: "me"))))\
               - path: "/var/lib/cloud/scripts/per-instance/osmates-console"
                 permissions: "0755"
-                content: \(YAML.render(.string(CloudInitSeed.consoleScript)))
+                content: \(YAML.render(.string(CloudInitSeed.consoleScript)))\
+              - path: "/etc/udev/rules.d/61-osmates-seed.rules"
+                permissions: "0644"
+                content: \(YAML.render(.string(CloudInitSeed.seedRule)))
             """
         #expect(files == expected)
         #expect(!seed.userData.contains("osmates-agent.service\"\n"), "no unit in write_files")
@@ -466,6 +469,18 @@ import Testing
         #expect(!seed.userData.contains("\nupdate-grub"), "the script stays one quoted scalar")
     }
 
+    // The seed's drive is hidden from a desktop's file manager, on every image, from the boot after the first.
+    @Test func hidesTheSeedsDriveFromDesktops() {
+        #expect(
+            CloudInitSeed.seedRule == #"SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="cidata", ENV{UDISKS_IGNORE}="1""# + "\n")
+        let entry = seed.userData.components(separatedBy: "- path: \"\(CloudInitSeed.seedRulePath)\"\n")
+        #expect(entry.count == 2)
+        #expect(
+            entry.last?.hasPrefix(
+                #"    permissions: "0644"\#n    content: "SUBSYSTEM==\"block\", ENV{ID_FS_LABEL}==\"cidata\""#)
+                == true)
+    }
+
     // grub-mkconfig sources the settings after the image's: Ubuntu 26.04 keeps console=tty1 console=ttyAMA0, and a
     // console=tty1 left on the line would take the VT from tty0; Debian 13 has none.
     @Test(
@@ -540,12 +555,16 @@ import Testing
         #expect(
             files.map(\.path) == [
                 "/var/lib/cloud/scripts/per-boot/osmates-agent", "/var/lib/cloud/scripts/per-instance/osmates-console",
-                "/etc/apt/preferences.d/osmates-desktop", "/etc/lightdm/lightdm.conf.d/50-osmates.conf",
+                "/etc/udev/rules.d/61-osmates-seed.rules", "/etc/apt/preferences.d/osmates-desktop",
+                "/etc/lightdm/lightdm.conf.d/50-osmates.conf",
                 "/etc/xdg/autostart/osmates-desktop-session.desktop", "/usr/local/lib/osmates/desktop-session",
                 "/usr/local/lib/osmates/desktop-setup", "/etc/systemd/system/osmates-desktop-setup.service",
                 "/var/lib/cloud/scripts/per-instance/osmates-desktop",
             ])
-        #expect(files.map(\.permissions) == ["0755", "0755", "0644", "0644", "0644", "0755", "0755", "0644", "0755"])
+        #expect(
+            files.map(\.permissions) == [
+                "0755", "0755", "0644", "0644", "0644", "0644", "0755", "0755", "0644", "0755",
+            ])
         let desktop = LinuxDesktop.xfce
         #expect(
             desktop.lightDMConfiguration(user: "me")
@@ -638,7 +657,7 @@ import Testing
     }
 
     @Test func aPlainImageHasNoDesktopParts() {
-        #expect(Self.writtenFiles(seed.userData).count == 2)
+        #expect(Self.writtenFiles(seed.userData).count == 3)
         #expect(!seed.userData.contains("osmates-desktop"))
         #expect(!seed.userData.contains("lightdm"))
     }

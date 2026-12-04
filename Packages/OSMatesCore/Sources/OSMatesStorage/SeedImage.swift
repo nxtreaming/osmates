@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesProcess
 
 enum SeedImage {
-    static let volumeName = "cidata"
+    static let volumeName = CloudInitSeed.volumeName
 
     static func write(_ seed: CloudInitSeed, guestAgent: URL?, to iso: URL) async throws {
         try await write(.cloudInit(seed), guestAgent: guestAgent, to: iso)
