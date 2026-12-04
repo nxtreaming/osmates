@@ -402,9 +402,17 @@ public enum CreatorWords {
     }
 
     // An IPSW's version and needs are known only once it is copied (ADR-0047 point 11).
-    // Linux from an ISO opens the ISO where it is at each start (ADR-0204).
+    // Linux from an ISO opens the ISO where it is at each start, except on Apple Virtualization from another volume,
+    // whose copy the creation makes (ADR-0204).
     static func readInPlace(_ size: UInt64) -> String {
         String(localized: "\(Formats.fileSize(size)), not copied: the machine reads it where it is.", bundle: .module)
+    }
+
+    static func copiedIn(_ size: UInt64) -> String {
+        String(
+            localized:
+                "\(Formats.fileSize(size)), copied into the machine, as Apple Virtualization can’t read it on another volume. Ejecting it frees that room.",
+            bundle: .module)
     }
 
     static func copiedFirst(_ size: UInt64, restoreImage: Bool) -> String {

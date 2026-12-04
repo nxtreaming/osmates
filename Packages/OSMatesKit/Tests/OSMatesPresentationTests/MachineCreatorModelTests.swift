@@ -31,12 +31,13 @@ import Testing
 
     func makeModel(
         taken: Set<String> = [], discChoice: @escaping @Sendable (URL) throws -> URL = { $0 },
-        host: HostCapacity = .fake
+        host: HostCapacity = .fake, discVolume: @escaping @Sendable (URL) -> String? = { _ in nil }
     ) async throws -> MachineCreatorModel {
         MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: host,
             takenNames: taken, defaultUser: "me", availableKeys: ["ssh-ed25519 AAAA me@mac"],
-            timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)), discChoice: discChoice)
+            timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)), discChoice: discChoice,
+            discVolume: discVolume)
     }
 
     func choose(_ id: String, in model: MachineCreatorModel) throws {

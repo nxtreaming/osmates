@@ -98,6 +98,8 @@ public protocol MachineStore: Sendable {
     func restageInstall(_ id: VirtualMachineID) async throws
     // Removes that and the handed file it staged, which cannot install its system; the record stays (ADR-0104).
     func discardInstallationFile(_ id: VirtualMachineID) async throws
+    // A machine's copy of an ISO, once no drive holds it (ADR-0204).
+    func discardCopiedDisc(_ disc: URL) async
     // The staging bundle joins the library, and then loses what only the installation read and the record.
     func commitStaged(_ id: VirtualMachineID) async throws
     // True when a staging bundle with a creation's record went.

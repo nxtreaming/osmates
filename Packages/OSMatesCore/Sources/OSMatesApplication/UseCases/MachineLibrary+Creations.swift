@@ -27,7 +27,7 @@ extension MachineLibrary {
         guard source.map({ $0.file != nil }) ?? true else {
             throw ServiceError.invalidSpecification("\(candidate.title) is made from one file.")
         }
-        let file = source?.file
+        var file = source?.file
         if let file, candidate.source == .diskImage, store.isInLibrary(file) {
             throw ServiceError.importRefused(.librarySource)
         }
@@ -44,8 +44,16 @@ extension MachineLibrary {
         if file != nil, template.source == .cloudImage {
             throw ServiceError.invalidSpecification("\(template.title) is made from its image, not from a file.")
         }
+        // The handed ISO is copied in only where Virtualization.framework could not clone it (ADR-0204).
         if template.needsDisc, let disc = request.disc {
-            try await checkDiscVolume(disc, engine: template.engine, machineOn: request.volume)
+            if await copiesDisc(disc, engine: template.engine, machineOn: request.volume) {
+                guard file != nil else {
+                    throw ServiceError.discUnavailable(disc: DiscFile.name(of: disc), reason: .otherVolume)
+                }
+            } else {
+                file = nil
+            }
+            request.installationFileName = file?.name
         }
         var windowsSetup: WindowsSetup?
         if template.system == .windows, let file {
@@ -187,12 +195,14 @@ extension MachineLibrary {
         creation.request.installationFileName = file.name
         try await update(creation)
         let bundle = store.stagingBundle(for: creation.id)
+        let destination =
+            template.needsDisc
+            ? bundle.copiedDisc(named: file.name)
+            : template.system == .windows ? bundle.installationMedia : bundle.restoreImage
         progress(.copyingInstallationFile(copied: 0, total: size))
         try await resumable(creation, file: installationFileKind(of: creation)) {
             try await examining {
-                try await store.receive(
-                    file, at: template.system == .windows ? bundle.installationMedia : bundle.restoreImage
-                ) { copied, total in
+                try await store.receive(file, at: destination) { copied, total in
                     progress(.copyingInstallationFile(copied: copied, total: total))
                 }
             }
@@ -282,9 +292,15 @@ extension MachineLibrary {
         }
         try checkDisc(disc)
         var machine = try newMachine(for: creation, template: template)
+        // Drive 1 holds the copy the creation received in place of an ISO Virtualization.framework cannot clone.
+        let copy = creation.installationFile.map { store.bundle(for: machine.id).copiedDisc(named: $0.name) }
+        if copy != nil, !creation.mediaStaged {
+            throw ServiceError.installationFileNeeded(
+                file: DiscFile.name(of: disc), creation: creation.name, kind: .iso)
+        }
         try await checkSpace(
             template, diskSize: machine.diskSize, file: nil, fileIsStaged: false, volume: creation.request.volume)
-        machine.disc = disc
+        machine.disc = copy ?? disc
         machine.source = ImageSource(image: template.id, location: DiscFile.name(of: disc))
         let firmware = try await linuxFirmware(for: machine)
         // The OSMATES disc carries the bundle's guest agent.
@@ -792,7 +808,8 @@ extension MachineLibrary {
         guard let template = try? template(named: creation.request.image) else { return nil }
         return switch template.source {
         case .diskImage: .diskImage
-        case .cloudImage, .installerDisc: nil
+        case .cloudImage: nil
+        case .installerDisc: creation.installationFile == nil ? nil : .iso
         case .restoreImage: .ipsw
         case .installationMedia: .iso
         case .otherApp: .machine

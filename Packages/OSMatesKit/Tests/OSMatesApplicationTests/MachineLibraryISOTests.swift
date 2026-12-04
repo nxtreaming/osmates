@@ -129,21 +129,91 @@ extension MachineLibraryTests {
         await #expect(throws: ServiceError.self) { try await library.beginCreation(none, file: nil) }
     }
 
-    // Virtualization.framework reads a clone of the ISO in the bundle, which another volume cannot hold: the machine
-    // would start with an empty drive and stop at once (ADR-0152). The engine opens the ISO where it is.
-    @Test func linuxFromAnISORefusesAnISOOnAnotherVolume() async throws {
-        await store.placeOnAnotherVolume(URL(filePath: "/Volumes/T7"))
-        var elsewhere = anyISORequest()
-        elsewhere.disc = URL(filePath: "/Volumes/T7/ubuntu-26.04.1-desktop-arm64.iso")
-        elsewhere.engine = .virtualization
+    // Virtualization.framework reads a clone of the ISO in the bundle, which another volume cannot hold: the creation
+    // copies the ISO in from its descriptor, counts its size and puts the copy in the drive (ADR-0204). The engine
+    // opens the ISO where it is.
+    static let external = URL(filePath: "/Volumes/T7/ubuntu-26.04.1-desktop-arm64.iso")
 
+    func externalRequest(engine: VirtualMachineEngineKind? = .virtualization) async -> MachineRequest {
+        await store.placeOnAnotherVolume(URL(filePath: "/Volumes/T7"))
+        var request = anyISORequest()
+        request.disc = Self.external
+        request.engine = engine
+        return request
+    }
+
+    func copiedMachine() async throws -> MachineConfiguration {
+        let iso = try FakeHandedFiles.make(Data("ISO".utf8), named: Self.external.lastPathComponent)
+        var creation = try await library.beginCreation(await externalRequest(), file: iso)
+        creation = try await library.receiveInstallationFile(iso, for: creation) { _ in }
+        return try await library.finishLinuxISOCreation(creation)
+    }
+
+    @Test func linuxFromAnISOOnAppleVirtualizationCopiesAnISOFromAnotherVolume() async throws {
+        let iso = try FakeHandedFiles.make(Data("ISO".utf8), named: Self.external.lastPathComponent)
+        var creation = try await library.beginCreation(await externalRequest(), file: iso)
+        #expect(creation.phase == .copy && creation.installationFile?.size == 3 && creation.needsInstallationFile)
+        #expect(library.installationFileKind(of: creation) == .iso, "a resume asks for the ISO again")
+
+        creation = try await library.receiveInstallationFile(iso, for: creation) { _ in }
+        let staged = store.stagingBundle(for: creation.id).copiedDisc(named: Self.external.lastPathComponent)
+        #expect(await store.received[staged] == Data("ISO".utf8))
+        let machine = try await library.finishLinuxISOCreation(creation)
+
+        let copy = store.bundle(for: machine.id).copiedDisc(named: Self.external.lastPathComponent)
+        #expect(machine.disc == copy && machine.engine == .virtualization)
+        #expect(machine.source?.location == Self.external.lastPathComponent)
+        #expect(await store.received[copy] == Data("ISO".utf8), "the copy joins the library with the bundle")
+        #expect(library.copiedDisc(in: library.spec(for: machine)) == copy)
+    }
+
+    @Test func linuxFromAnISOOnTheEngineReadsAnISOOnAnotherVolumeWhereItIs() async throws {
+        let iso = try FakeHandedFiles.make(Data("ISO".utf8), named: Self.external.lastPathComponent)
+        let creation = try await library.beginCreation(await externalRequest(engine: nil), file: iso)
+        #expect(creation.installationFile == nil && !creation.needsInstallationFile, "nothing to copy")
+        let machine = try await library.finishLinuxISOCreation(creation)
+        #expect(machine.disc == Self.external && machine.engine == .hypervisor)
+        #expect(await store.received.isEmpty)
+        #expect(library.copiedDisc(in: library.spec(for: machine)) == nil)
+    }
+
+    // A client that hands no file leaves nothing to copy.
+    @Test func linuxFromAnISOOnAppleVirtualizationRefusesAnISOOnAnotherVolumeWithoutItsFile() async throws {
+        let request = await externalRequest()
         await #expect(
             throws: ServiceError.discUnavailable(disc: "ubuntu-26.04.1-desktop-arm64.iso", reason: .otherVolume)
         ) {
-            try await library.beginCreation(elsewhere, file: nil)
+            try await library.beginCreation(request, file: nil)
         }
         #expect(await store.records.isEmpty)
         #expect(await store.configurations.isEmpty)
+    }
+
+    // OSMates' copy goes once the drive no longer holds it; a clone, whose drive may not open another bundle's
+    // files, starts without it.
+    @Test func theCopyGoesWithAnEjectAndStaysOutOfClones() async throws {
+        let machine = try await copiedMachine()
+        let copy = try #require(machine.disc)
+
+        let clone = try await library.clone(
+            machine, files: nil, snapshot: nil, as: "kde-2", isEphemeral: false, owner: nil)
+        #expect(clone.disc == nil)
+
+        let ejected = try await library.record(.disc(.eject(drive: 1, force: false)), for: machine)
+        #expect(ejected.disc == nil)
+        #expect(await store.discardedCopies == [copy])
+    }
+
+    @Test func aDiscThatReplacesTheCopyFreesIt() async throws {
+        let machine = try await copiedMachine()
+        let copy = try #require(machine.disc)
+        let other = URL(filePath: "/Users/me/Downloads/drivers.iso")
+
+        let changed = try await library.record(.disc(.insert(other, drive: 1, force: false)), for: machine)
+        #expect(changed.disc == other)
+        #expect(await store.discardedCopies == [copy])
+        _ = try await library.record(.disc(.eject(drive: 1, force: false)), for: changed)
+        #expect(await store.discardedCopies == [copy], "the person's own ISO stays")
     }
 
     // The firmware's arm64 loader on the ISO, read through its descriptor; an x86_64 ISO is refused with the reason.

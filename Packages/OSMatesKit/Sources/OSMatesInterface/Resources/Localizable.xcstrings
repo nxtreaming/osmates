@@ -320,6 +320,9 @@
     "%@, copied first. OSMates checks that this Mac can run it before it installs." : {
 
     },
+    "%@, copied into the machine, as Apple Virtualization can’t read it on another volume. Ejecting it frees that room." : {
+
+    },
     "%@, digest %@" : {
       "localizations" : {
         "en" : {

@@ -283,6 +283,8 @@ public final class MachineCreatorModel {
     private let timing: Timing
     // HostDiscImages.chosen in the app, as for a disc inserted from the library or the window (ADR-0152).
     private let discChoice: @Sendable (URL) throws -> URL
+    // The UUID of the volume a chosen ISO is on, as MachineVolume names volumes; nil when it cannot be read.
+    private let discVolume: @Sendable (URL) -> String?
     private var estimating: Task<Void, Never>?
     private var offering: Task<Void, Never>?
     // Create waits for an estimate of the form as it is.
@@ -296,9 +298,13 @@ public final class MachineCreatorModel {
         hostLocaleSource: (any HostLocaleSource)? = nil, templateMachines: [TemplateMachine] = [],
         templateSources: [VirtualMachineID: ImageSource] = [:],
         organizationImages: (any OrganizationImageService)? = nil, logins: Logins? = nil,
-        discChoice: @escaping @Sendable (URL) throws -> URL = { $0 }
+        discChoice: @escaping @Sendable (URL) throws -> URL = { $0 },
+        discVolume: @escaping @Sendable (URL) -> String? = {
+            try? $0.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+        }
     ) {
         self.discChoice = discChoice
+        self.discVolume = discVolume
         images = organizationImages
         self.logins = logins
         self.templateMachines = templateMachines
@@ -381,6 +387,15 @@ public final class MachineCreatorModel {
 
     public var chosenVolume: MachineVolume? {
         volumes.first { $0.id == volume } ?? volumes.first(where: \.isStartup)
+    }
+
+    // Apple Virtualization reads a clone of the disc in the machine's bundle, which another volume cannot hold, so
+    // osmatesd copies such an ISO in, and the room counts it (ADR-0204). An ISO whose volume is unknown counts too.
+    public var copiesDisc: Bool {
+        guard template?.needsDisc == true, engineTemplate?.engine == .virtualization, let iso = installationFile?.url
+        else { return false }
+        guard let chosenVolume, let volume = discVolume(iso) else { return true }
+        return volume != chosenVolume.id
     }
 
     // ADR-0132 point 6's sentence, for a macOS machine made on a volume that can leave the Mac.
@@ -703,7 +718,7 @@ public final class MachineCreatorModel {
         request.password = takesPassword && !password.isEmpty ? password : nil
         request.enablesRemoteLogin = template.system == .macOS && enablesRemoteLogin
         request.installationFileName = installationFile?.name
-        // Nothing is copied: the drive opens the ISO where it is, by the path the disc check gave (ADR-0204).
+        // The drive opens the ISO by the path the disc check gave, or osmatesd's copy of it (ADR-0204).
         if template.needsDisc {
             request.installationFileName = nil
             request.disc = installationFile?.url
@@ -1508,6 +1523,9 @@ public final class MachineCreatorModel {
     private var estimateQuery: EstimateQuery? {
         guard let template else { return nil }
         var query = EstimateQuery(template: template.id, diskSize: diskSize, file: fileInfo, volume: volume)
+        if template.needsDisc, !copiesDisc {
+            query.file = nil
+        }
         if template.source == .diskImage {
             switch imageInput {
             case .file:
@@ -1587,8 +1605,9 @@ public final class MachineCreatorModel {
                 passwordConfirmation = ""
                 return job
             }
-            // osmatesd downloads an image given by its URL, and opens an ISO to install by hand by its path.
-            let media = (takesDiskImage && imageInput == .url) || template?.needsDisc == true ? nil : installationFile
+            // osmatesd downloads an image given by its URL. It opens an ISO to install by hand by its path, and copies
+            // it only where Apple Virtualization cannot clone it (ADR-0204).
+            let media = takesDiskImage && imageInput == .url ? nil : installationFile
             let job = try await jobs.startJob(.createMachine(request), media: media.map(HandedSource.init))
             password = ""
             passwordConfirmation = ""

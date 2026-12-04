@@ -141,8 +141,8 @@ public enum DiscRefusal: Error, Codable, Hashable, Sendable {
         case .notSectorMultiple: "\(name) is not a whole number of 512-byte blocks, so it is not a disc image."
         case .protected: "\(name) is inside OSMates' library or image cache, which no machine reads as a disc."
         case .otherVolume:
-            "\(name) is on another volume. Linux and macOS machines take a disc from this Mac's own disk: copy it "
-                + "there first."
+            "\(name) is on another volume than the machine, and Apple Virtualization reads a disc only from the "
+                + "machine's volume: copy it there first."
         case .missing: "\(name) is not there any more."
         case .unreadable(let reason): "\(name) cannot be read: \(reason)."
         case .askingPermission(let folder):

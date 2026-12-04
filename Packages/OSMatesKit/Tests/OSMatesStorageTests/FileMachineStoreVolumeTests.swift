@@ -119,6 +119,24 @@ import Testing
         #expect(await store.volume(of: machine.id)?.id == Self.external)
     }
 
+    // Linux from an ISO's copy of an ISO moves with its bundle, and drive 1 names it there (ADR-0204).
+    @Test func aMovedMachinesDriveHoldsItsMovedCopyOfAnISO() async throws {
+        var machine = configuration()
+        let original = MachineBundle(library: library, id: machine.id)
+        machine.disc = original.copiedDisc(named: "ubuntu.iso")
+        try place(machine)
+        try FileManager.default.createDirectory(at: original.copiedDiscs, withIntermediateDirectories: true)
+        try Data("ISO".utf8).write(to: original.copiedDisc(named: "ubuntu.iso"))
+
+        _ = try await move(machine.id)
+
+        let moved = MachineBundle(library: driveLibrary, id: machine.id)
+        #expect(try Data(contentsOf: moved.copiedDisc(named: "ubuntu.iso")) == Data("ISO".utf8))
+        let recorded = try MachineConfiguration.decode(Data(contentsOf: moved.configuration))
+        #expect(recorded.disc == moved.copiedDisc(named: "ubuntu.iso"))
+        #expect(try await store.machines().first?.disc == moved.copiedDisc(named: "ubuntu.iso"))
+    }
+
     @Test func aMachineWhoseVolumeGoesIsOfflineAndNothingOfItIsMadeAgain() async throws {
         let machine = configuration()
         try place(machine)

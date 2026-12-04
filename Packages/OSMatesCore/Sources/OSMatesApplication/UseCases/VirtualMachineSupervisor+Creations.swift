@@ -461,9 +461,12 @@ extension VirtualMachineSupervisor {
             return try await library.finishLinuxCreation(creation, media: media, progress: progress)
         }
         if let media {
-            // The descriptor goes once the file is staged, so that the volume it is on can be ejected.
+            // The descriptor goes once the file is staged, so that the volume it is on can be ejected. Linux from an
+            // ISO copies its ISO only when the creation recorded it as a file to copy (ADR-0204).
             defer { try? media.handle.close() }
-            if template.source != .cloudImage, !creation.mediaStaged {
+            if template.source != .cloudImage, !creation.mediaStaged,
+                !template.needsDisc || creation.installationFile != nil
+            {
                 creation = try await library.receiveInstallationFile(media, for: creation, progress: progress)
                 setRecord(creation)
             }

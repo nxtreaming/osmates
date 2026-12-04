@@ -815,6 +815,15 @@ public struct FileMachineStore: MachineStore {
         discard([staging.installationMedia, staging.restoreImage].filter(exists), of: staging)
     }
 
+    public func discardCopiedDisc(_ disc: URL) async {
+        do {
+            try trash.discard(disc)
+        } catch {
+            Self.logger.error(
+                "\(disc.path, privacy: .public) stays: \(String(describing: error), privacy: .public)")
+        }
+    }
+
     // The record goes only once the machine is in the library, so that a creation cut before that stays listed.
     public func commitStaged(_ id: VirtualMachineID) async throws {
         let bundle = bundle(for: id)
@@ -878,6 +887,12 @@ public struct FileMachineStore: MachineStore {
         _ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void
     ) async throws {
         try? trash.discard(destination)
+        do {
+            try FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        } catch {
+            throw StorageError.writeFailed(destination.path, error.localizedDescription)
+        }
         try await DiskImageFile.copy(file.handle.fileDescriptor, name: file.name, to: destination, progress: progress)
     }
 
