@@ -385,6 +385,17 @@ import Testing
         try spec.validate()
     }
 
+    // A client names the handed ISO, and its copy stays in the bundle's copied-disc folder whatever the name.
+    @Test func keepsACopiedDiscInItsFolder() {
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: configuration().id)
+        #expect(bundle.copiedDisc(named: "debian.iso") == bundle.copiedDiscs.appending(path: "debian.iso"))
+        #expect(bundle.copiedDisc(named: "../../config.json") == bundle.copiedDiscs.appending(path: "config.json"))
+        for name in ["..", ".", "", "/"] {
+            #expect(bundle.copiedDisc(named: name) == bundle.copiedDiscs.appending(path: "disc.iso"), "\(name)")
+        }
+        #expect(bundle.holdsCopiedDisc(bundle.copiedDisc(named: "..")))
+    }
+
     @Test(arguments: ["dev", "a", "web-01", String(repeating: "x", count: 63)])
     func acceptsHostNames(_ name: String) throws {
         try configuration(name: name).validate()

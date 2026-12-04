@@ -651,7 +651,11 @@ public struct MachineBundle: Hashable, Sendable {
     public var discs: URL { url.appending(path: "discs", directoryHint: .isDirectory) }
     // Linux from an ISO's copy of an ISO from another volume for Virtualization.framework, until it leaves drive 1.
     public var copiedDiscs: URL { url.appending(path: "copied-disc", directoryHint: .isDirectory) }
-    public func copiedDisc(named name: String) -> URL { copiedDiscs.appending(path: name) }
+    // The name is the client's, so only its last component goes into the path, and never `.` or `..`.
+    public func copiedDisc(named name: String) -> URL {
+        let last = (name as NSString).lastPathComponent
+        return copiedDiscs.appending(path: [".", "..", "/", ""].contains(last) ? "disc.iso" : last)
+    }
 
     public func holdsCopiedDisc(_ disc: URL) -> Bool {
         disc.deletingLastPathComponent().standardizedFileURL.pathComponents
