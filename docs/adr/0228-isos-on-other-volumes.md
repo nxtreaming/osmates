@@ -53,6 +53,8 @@ ExFAT (which macOS mounts through FSKit) and journaled HFS+.
    machine's library, copies the ISO into the bundle through the descriptor its client hands, as Windows' ISO is
    copied: the creation's copy step with its progress, the ISO's size in the room it needs, and a resume that asks for
    the ISO again. The copy is `copied-disc/<the ISO's name>` in the bundle, and drive 1's disc.
+   - The name is the one the client hands, so only its last path component is used, and `disc.iso` in place of `.`,
+     `..` or nothing.
    - The worker opens it inside the library only in drive 1, by the path osmatesd names in `MachineAssignment`'s
      `copiedDisc`; a required drive's own discs stay `ownDiscs`, and a person's drive opens nothing else there.
    - It goes once drive 1's disc changes or the person ejects it. A clone starts without it. A move to another volume
