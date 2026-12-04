@@ -59,7 +59,8 @@ extension IntegrationTests.LinuxInstaller {
         #expect(try guest(name, "getenforce", in: environment) == "Enforcing")
     }
 
-    // GNOME signs the account in at its screen, with no lock, idle or sleep, and GNOME's first-login set-up gone.
+    // GNOME signs the account in at its screen, with no lock, idle or sleep, and GNOME's first-login set-up gone. The
+    // machine has 3D from its creation (ADR-0204 point 2).
     @Test(.timeLimit(.minutes(120))) func fedoraWorkstation() async throws {
         let environment = try #require(environment)
         let name = Self.newName()
@@ -67,6 +68,9 @@ extension IntegrationTests.LinuxInstaller {
         try await create(
             name, image: MachineTemplate.fedoraWorkstationISOID, ["--memory", "4G", "--disk", "20G"],
             display: DisplaySpec(width: 1280, height: 800), label: "Fedora Workstation", in: environment)
+        #expect(try environment.stored(name).acceleratedGraphics == true)
+        let features = try guest(name, "dmesg | grep -F '[drm] features'", in: environment)
+        #expect(features.contains("+virgl"), "\(features)")
         try checkTheInstalledFedora(name, password: true, in: environment)
         #expect(try guest(name, "systemctl get-default", in: environment) == "graphical.target")
         #expect(try guest(name, "rpm -q gnome-initial-setup > /dev/null || echo none", in: environment) == "none")
