@@ -324,6 +324,11 @@ final class USBInput: Sendable {
         try await wait(for: mouse, toHoldAtMost: 0)
     }
 
+    // A pinch on display 0 alone, of `width` by `height`.
+    func zoom(at point: DisplayPoint, notches: Double, ends: Bool, width: Int, height: Int) async throws {
+        try await zoom(at: point, notches: notches, ends: ends, map: TabletMap(width: width, height: height))
+    }
+
     // One Control press a pinch; a point the display left behind turns no wheel, and its end still lets Control up.
     func zoom(at point: DisplayPoint, notches: Double, ends: Bool, map: TabletMap) async throws {
         let typing = Typing([])

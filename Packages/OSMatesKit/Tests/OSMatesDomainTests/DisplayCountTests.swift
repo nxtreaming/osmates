@@ -41,8 +41,10 @@ import Testing
         try linux.validate()
         #expect(linux.displays == 2)
         linux.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram")))
-        #expect(throws: VirtualMachineSpecError.invalidDisplay(.countUnavailable)) { try linux.validate() }
-        #expect(throws: VirtualMachineSpecError.invalidDisplay(.countUnavailable)) {
+        #expect(throws: VirtualMachineSpecError.invalidDisplay(.countUnavailable(.linuxOnVirtualization))) {
+            try linux.validate()
+        }
+        #expect(throws: VirtualMachineSpecError.invalidDisplay(.countUnavailable(.noDisplay))) {
             try Self.windows(displayCount: 2, display: nil).validate()
         }
         #expect(Self.windows(display: nil).displays == 0)
@@ -71,9 +73,16 @@ import Testing
                 == "The machine has 2 displays, 0 to 1; there is no display 4.")
     }
 
-    @Test func changesOnlyWhileStopped() throws {
+    // A machine with display ports connects them while it runs, as monitors plug in (ADR-0226).
+    @Test func changesWhileStoppedOrOnPortsWhileRunning() throws {
         let change = MachineSettingChange.displayCount(3)
-        #expect(change.timing == .whileStopped)
+        #expect(change.timing == .whileStopped && change.timing(for: Self.windows()) == .whileStopped)
+        var ports = Self.windows()
+        ports.guestSystem = .linux
+        #expect(ports.hasDisplayPorts && ports.scanouts == 4)
+        #expect(change.timing(for: ports) == .live)
+        ports.basicDisplay = true
+        #expect(!ports.hasDisplayPorts, "the basic display has no ports")
         try change.validate(for: Self.windows())
         #expect(throws: DisplayError.unsupportedCount(5)) {
             try MachineSettingChange.displayCount(5).validate(for: Self.windows())
@@ -81,7 +90,7 @@ import Testing
         var linux = Self.windows()
         linux.guestSystem = .linux
         linux.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram")))
-        #expect(throws: DisplayError.countUnavailable) { try change.validate(for: linux) }
+        #expect(throws: DisplayError.countUnavailable(.linuxOnVirtualization)) { try change.validate(for: linux) }
         #expect(change.description == "3 displays" && MachineSettingChange.displayCount(1).description == "1 display")
     }
 
@@ -112,7 +121,7 @@ import Testing
         var linux = windows
         linux.operatingSystem = .linux
         #expect(!linux.offersDisplayCount && !linux.guestDrawsOneDisplay, "Linux on Virtualization.framework")
-        #expect(throws: DisplayError.countUnavailable) {
+        #expect(throws: DisplayError.countUnavailable(.linuxOnVirtualization)) {
             try MachineSettingChange.displayCount(2).validate(for: linux.spec(in: bundle))
         }
         linux.chosenEngine = .hypervisor

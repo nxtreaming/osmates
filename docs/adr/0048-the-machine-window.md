@@ -422,3 +422,6 @@ size, as the test guest's does.
 - Points 3 and 4 are amended by [ADR-0198](0198-usb-camera-on-the-engine.md) (2026-11-13): the toolbar's Camera item,
   filled and green while the Mac's camera reaches the guest, and I/O > Camera, both with the camera's switch and its
   state.
+- Points 5, 8 and 12 are amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): capture
+  covers every window of the machine and ends when none is key, a click into one while another is key reaches the guest,
+  and the menu bar and Dock hide while captured in any of them in full screen.

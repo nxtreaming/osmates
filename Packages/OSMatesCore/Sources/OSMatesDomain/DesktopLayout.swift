@@ -180,7 +180,9 @@ public struct DesktopLayout: Codable, Hashable, Sendable {
         }
         var seen = Set<Int>()
         for display in displays {
-            guard seen.insert(display.display).inserted else { throw refuse("it lists display \(display.display) twice") }
+            guard seen.insert(display.display).inserted else {
+                throw refuse("it lists display \(display.display) twice")
+            }
             guard connected.contains(display.display) else {
                 throw refuse("it lists display \(display.display), which is not connected")
             }
@@ -243,6 +245,26 @@ public enum DesktopLayoutError: Error, Hashable, Sendable, CustomStringConvertib
     }
 }
 
+extension DesktopLayout {
+    // An X11 desktop's root pixels, which AT-SPI gives frames in, as a box on the display under its centre, cut to
+    // that display; nil for a box over no display. `pixels` gives each display's size (ADR-0226).
+    public func box(ofRoot box: ElementBox, pixels: (Int) -> (width: Int, height: Int)?) -> ElementBox? {
+        let centre = (Double(box.x) + Double(box.width) / 2, Double(box.y) + Double(box.height) / 2)
+        guard let at = displayPoint(atDesktop: centre.0, centre.1, pixels: pixels),
+            let output = display(at.display), let size = pixels(at.display), output.width > 0, output.height > 0
+        else { return nil }
+        let (scaleX, scaleY) = (
+            Double(size.width) / Double(output.width), Double(size.height) / Double(output.height)
+        )
+        let left = max(0, Int((Double(box.x - output.x) * scaleX).rounded(.down)))
+        let top = max(0, Int((Double(box.y - output.y) * scaleY).rounded(.down)))
+        let right = min(size.width, Int((Double(box.x + box.width - output.x) * scaleX).rounded(.up)))
+        let bottom = min(size.height, Int((Double(box.y + box.height - output.y) * scaleY).rounded(.up)))
+        guard right > left, bottom > top else { return nil }
+        return ElementBox(x: left, y: top, width: right - left, height: bottom - top, display: at.display)
+    }
+}
+
 // What the engine sees of a scanout the guest set up: the resource it shows and the rectangle of it.
 public struct ScanoutPlacement: Hashable, Sendable {
     public var display: Int
@@ -301,5 +323,39 @@ public enum DesktopLayoutSource: Codable, Hashable, Sendable, CustomStringConver
 
     public var takesEveryDisplay: Bool {
         self == .agent
+    }
+}
+
+extension DesktopLayoutSource: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case agent, device, unreadable
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .agent: .agent
+        case .device: .device
+        case .unreadable: .unreadable
+        }
+    }
+}
+
+extension DesktopLayoutSource {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .agent: self = .agent
+        case .device: self = .device
+        case .unreadable: self = .unreadable(try coded.value("reason"))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .agent, .device: try CaseEncoder.name(encodedCase, to: encoder)
+        case .unreadable(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        }
     }
 }

@@ -202,9 +202,9 @@ import Testing
         send(device, R.attach(1, [(TestRAM.base, 8192)]))
         send(device, R.request(R.header(0x0103) + R.words(0, 0, 64, 32, 0, 1)))
         #expect(type(device, R.request(R.header(0x0300) + R.words(0, 5, 5, 0, 1, 0, 0, 0)), on: .cursor) == 0x1100)
-        #expect(device.cursor?.resource == 1)
+        #expect(device.cursor(onScanout: 0)?.resource == 1)
         #expect(type(device, R.request(R.header(0x0102) + R.words(1, 0))) == 0x1100)
-        #expect(device.scanout == nil && device.cursor == nil)
+        #expect(device.scanout == nil && device.cursor(onScanout: 0) == nil)
         #expect(renderer.current.resources.isEmpty && renderer.current.backings.isEmpty)
         #expect(renderer.current.violations.isEmpty)
         let counters = device.counters

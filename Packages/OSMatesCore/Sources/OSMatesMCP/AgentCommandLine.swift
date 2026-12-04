@@ -43,15 +43,18 @@ public enum AgentCommandLine {
         public var coordinates: Coordinates
         public var screenshotAfter: Bool
         public var image: Image
+        // The display the points are on; nil is display 0 (ADR-0226).
+        public var display: Int?
 
         public init(
             frameID: String? = nil, coordinates: Coordinates = Coordinates(), screenshotAfter: Bool = false,
-            image: Image = Image()
+            image: Image = Image(), display: Int? = nil
         ) {
             self.frameID = frameID
             self.coordinates = coordinates
             self.screenshotAfter = screenshotAfter
             self.image = image
+            self.display = display
         }
     }
 
@@ -151,8 +154,10 @@ public enum AgentCommandLine {
         return actions(vm, [.object(action)], input: input)
     }
 
-    // `points` are x1 y1 x2 y2 and so on.
-    public static func drag(_ vm: String, points: [Int], holding: String?, input: Input) throws -> [String: JSONValue] {
+    // `points` are x1 y1 x2 y2 and so on; with `toDisplay`, the points after the first are on that display.
+    public static func drag(_ vm: String, points: [Int], holding: String?, toDisplay: Int? = nil, input: Input) throws
+        -> [String: JSONValue]
+    {
         guard points.count >= 4, points.count.isMultiple(of: 2) else {
             throw Problem("Give at least two points: x1 y1 x2 y2.")
         }
@@ -161,6 +166,7 @@ public enum AgentCommandLine {
         }
         var action: [String: JSONValue] = ["action": "left_click_drag", "path": .array(path)]
         action["keys"] = modifiers(holding)
+        action["to_display"] = toDisplay.map { .number(Double($0)) }
         return actions(vm, [.object(action)], input: input)
     }
 
@@ -191,6 +197,7 @@ public enum AgentCommandLine {
         input.coordinates.add(to: &arguments)
         arguments["screenshot_after"] = input.screenshotAfter ? true : nil
         input.image.add(to: &arguments)
+        arguments["display"] = input.display.map { .number(Double($0)) }
         return arguments
     }
 

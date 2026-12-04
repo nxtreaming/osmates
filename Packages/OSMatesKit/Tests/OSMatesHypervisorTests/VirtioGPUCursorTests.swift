@@ -57,7 +57,7 @@ extension VirtioGPUTests {
             Issue.record("not the GPU's state")
             return
         }
-        state.cursor?.hotX = -1
+        state.scanouts[0].cursor?.hotX = -1
         #expect(throws: HypervisorError.self) { try restored.restore(.gpu(state)) }
     }
 }

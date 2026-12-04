@@ -243,3 +243,5 @@ Resume Agent and End Agent Session.
 - Point 4 is amended by [ADR-0175](0175-accelerated-linux-input-through-the-agent.md) on 2026-11-11: a Linux machine
   with 3D acceleration has no `WatchCover`. The view under the scanout shows the Mac's arrow through its
   `showsMacPointer` while an agent drives, and the monitor drops the person's pointer as on the engine.
+- Point 8 is amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): the agent's pointer
+  shows over the window of the display an action names.

@@ -38,6 +38,14 @@ extension VirtualMachineToolbox {
         }
     }
 
+    // Every box a read gives, which say the displays its elements are on.
+    static func boxes(of read: AccessibilityRead) -> [ElementBox] {
+        if let changes = read.changes {
+            return changes.entries.compactMap(\.element.box)
+        }
+        return (read.tree?.elements ?? []).compactMap(\.box)
+    }
+
     func readElements(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
         _ = try display(of: machine)
@@ -52,7 +60,15 @@ extension VirtualMachineToolbox {
         }
         let frame = shown.frame
         let space = CoordinateSpace(kind, width: read.displayWidth, height: read.displayHeight)
-        let outline = AccessibilityOutline(box: { space.corners(of: $0) }, actionName: { $0.toolName })
+        // An element on another display has its box in that display's coordinates (ADR-0226).
+        let others = Set(Self.boxes(of: read).map(\.display)).subtracting([0])
+        var found: [Int: CoordinateSpace] = [:]
+        for display in others.sorted() {
+            found[display] = try await coordinateSpace(kind, of: machine, display: display)
+        }
+        let spaces = found
+        let outline = AccessibilityOutline(
+            box: { (spaces[$0.display] ?? space).corners(of: $0) }, actionName: { $0.toolName })
         // Each element is charged its line and its object, OSMates' fields included, until the budget (ADR-0102).
         let entries: [(line: String, item: JSONValue)]
         let removed: [(line: String, item: JSONValue)]
@@ -138,8 +154,9 @@ extension VirtualMachineToolbox {
         let spaceKind = try CoordinateSpace.Kind(arguments)
         let outcome = try await service.actAndVerify(action, in: machine.id)
         let (result, verification) = (outcome.result, outcome.verification)
-        // Read after the action, which may have changed the display's size.
-        let space = try await coordinateSpace(spaceKind, of: machine)
+        // Read after the action, which may have changed the display's size, on the element's display (ADR-0226).
+        let display = result.element?.box?.display ?? 0
+        let space = try await coordinateSpace(spaceKind, of: machine, display: display)
         let outline = AccessibilityOutline(box: { space.corners(of: $0) }, actionName: { $0.toolName })
         var text = "\(verification)"
         if let element = result.element {
@@ -265,6 +282,10 @@ public struct AccessibilityOutline: Sendable {
     }
 
     public func line(_ element: AccessibilityElement) -> String {
+        elementLine(element) + (element.box.map { $0.display == 0 ? "" : " on display \($0.display)" } ?? "")
+    }
+
+    private func elementLine(_ element: AccessibilityElement) -> String {
         var line = String(repeating: "  ", count: element.depth) + element.role.rawValue
         if !element.name.isEmpty {
             line += " " + Self.quoted(element.name)
@@ -365,6 +386,7 @@ public struct AccessibilityOutline: Sendable {
         let valueCut = element.isValueCut || (element.value.map { $0.count > Self.textLimit } ?? false)
         fields["valueCut"] = valueCut ? .bool(true) : nil
         fields["box"] = element.box.map { .array(box($0).map { .number(Double($0)) }) }
+        fields["display"] = element.box.flatMap { $0.display == 0 ? nil : .number(Double($0.display)) }
         fields["app"] = element.app.map { shown($0) }
         fields["cut"] = element.isCut ? .bool(true) : nil
         fields["children"] = element.children.map { .number(Double($0)) }

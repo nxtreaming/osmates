@@ -261,6 +261,23 @@ enum MachineSettingsWords {
         }
     }
 
+    // Why a machine has one display (ADR-0226).
+    static func oneDisplay(_ reason: OneDisplayReason) -> String {
+        switch reason {
+        case .macOS:
+            String(localized: "Apple Virtualization gives a macOS machine one display.", bundle: .module)
+        case .linuxOnVirtualization:
+            String(
+                localized:
+                    "Apple Virtualization shows one display for a Linux machine. The OSMates engine shows up to 4.",
+                bundle: .module)
+        case .windows: String(localized: "Windows’ display driver draws one display.", bundle: .module)
+        case .freeBSD: String(localized: "FreeBSD’s display driver draws one display.", bundle: .module)
+        case .otherSystem: String(localized: "The guest’s display driver draws one display.", bundle: .module)
+        case .noDisplay: String(localized: "The machine has no display.", bundle: .module)
+        }
+    }
+
     static func display(_ result: DisplayResizeResult) -> String {
         let size = CreatorWords.display(result.display)
         return switch result.outcome {

@@ -75,10 +75,13 @@ enum InputVocabulary {
     // Gemini's default scroll, in pixels.
     static let defaultMagnitude = 300.0
 
-    // `isMac` chooses Command for Select All when typing over a field's text.
-    static func steps(for action: JSONValue, in space: CoordinateSpace, isMac: Bool) throws -> [InputStep] {
+    // `isMac` chooses Command for Select All when typing over a field's text. A drag's points after its first are read
+    // against `endSpace`, its end display's, when it has one (ADR-0226).
+    static func steps(
+        for action: JSONValue, in space: CoordinateSpace, endSpace: CoordinateSpace? = nil, isMac: Bool
+    ) throws -> [InputStep] {
         let kind = action["action"]?.stringValue ?? ""
-        let fields = Fields(action: action, kind: kind, space: space)
+        let fields = Fields(action: action, kind: kind, space: space, endSpace: endSpace ?? space)
         switch kind {
         case "key":
             let combinations = try fields.text().split(separator: " ").map { try keystroke(String($0)) }
@@ -171,6 +174,7 @@ private struct Fields {
     let action: JSONValue
     let kind: String
     let space: CoordinateSpace
+    let endSpace: CoordinateSpace
 
     func string(_ key: String) throws -> String {
         guard let value = action[key]?.stringValue, !value.isEmpty else { throw ToolError("\(kind) needs \(key).") }
@@ -207,7 +211,8 @@ private struct Fields {
     }
 
     // A point as [x, y] in `coordinate`, or as `x` and `y`.
-    func optionalPoint() throws -> DisplayPoint? {
+    func optionalPoint(in space: CoordinateSpace? = nil) throws -> DisplayPoint? {
+        let space = space ?? self.space
         if let values = action["coordinate"]?.arrayValue {
             guard values.count == 2, let x = values[0].numberValue, let y = values[1].numberValue else {
                 throw ToolError("\(kind) needs coordinate as [x, y].")
@@ -218,25 +223,26 @@ private struct Fields {
         return try space.displayPoint(x: x, y: y)
     }
 
-    func point() throws -> DisplayPoint {
-        guard let point = try optionalPoint() else {
+    func point(in space: CoordinateSpace? = nil) throws -> DisplayPoint {
+        guard let point = try optionalPoint(in: space) else {
             throw ToolError("\(kind) needs coordinate as [x, y], or x and y.")
         }
         return point
     }
 
-    func pair(_ x: String, _ y: String) throws -> DisplayPoint? {
+    func pair(_ x: String, _ y: String, in space: CoordinateSpace? = nil) throws -> DisplayPoint? {
         guard let x = action[x]?.numberValue, let y = action[y]?.numberValue else { return nil }
-        return try space.displayPoint(x: x, y: y)
+        return try (space ?? self.space).displayPoint(x: x, y: y)
     }
 
+    // The end's points in the end display's space.
     func path() throws -> [DisplayPoint] {
         if let points = action["path"]?.arrayValue {
-            let path = try points.map { point in
+            let path = try points.enumerated().map { index, point in
                 guard let x = point["x"]?.numberValue, let y = point["y"]?.numberValue else {
                     throw ToolError("\(kind) needs path as points {x, y}.")
                 }
-                return try space.displayPoint(x: x, y: y)
+                return try (index == 0 ? space : endSpace).displayPoint(x: x, y: y)
             }
             guard path.count >= 2 else { throw ToolError("\(kind) needs at least two points in path.") }
             return path
@@ -244,12 +250,12 @@ private struct Fields {
         if let start = action["start_coordinate"]?.arrayValue, start.count == 2,
             let x = start[0].numberValue, let y = start[1].numberValue
         {
-            return [try space.displayPoint(x: x, y: y), try point()]
+            return [try space.displayPoint(x: x, y: y), try point(in: endSpace)]
         }
-        if let start = try pair("start_x", "start_y"), let end = try pair("end_x", "end_y") {
+        if let start = try pair("start_x", "start_y"), let end = try pair("end_x", "end_y", in: endSpace) {
             return [start, end]
         }
-        if let start = try pair("x", "y"), let end = try pair("destination_x", "destination_y") {
+        if let start = try pair("x", "y"), let end = try pair("destination_x", "destination_y", in: endSpace) {
             return [start, end]
         }
         throw ToolError("\(kind) needs start_coordinate and coordinate, a path, or start and end points.")
@@ -328,5 +334,32 @@ private struct Fields {
             throw ToolError("zoom needs region as [x0, y0, x1, y1].")
         }
         return try space.displayRegion(corners)
+    }
+}
+
+extension InputStep {
+    // The step's points on `display`, a drag's after its first on `end` (ADR-0226).
+    func on(_ display: Int, end: Int) -> InputStep {
+        guard case .perform(let actions) = self else { return self }
+        return .perform(actions.map { $0.on(display, end: end) })
+    }
+}
+
+extension InputAction {
+    func on(_ display: Int, end: Int) -> InputAction {
+        switch self {
+        case .move(let point): .move(to: point.on(display))
+        case .click(let point, let button, let count, let modifiers):
+            .click(at: point.on(display), button: button, count: count, modifiers: modifiers)
+        case .buttonDown(let button, let point): .buttonDown(button, at: point.on(display))
+        case .buttonUp(let button, let point): .buttonUp(button, at: point.on(display))
+        case .drag(let path, let button, let modifiers):
+            .drag(
+                path: path.enumerated().map { $0.element.on($0.offset == 0 ? display : end) }, button: button,
+                modifiers: modifiers)
+        case .scroll(let point, let deltaX, let deltaY, let modifiers):
+            .scroll(at: point.on(display), deltaX: deltaX, deltaY: deltaY, modifiers: modifiers)
+        case .press, .keyDown, .keyUp, .type, .keystrokes, .paste: self
+        }
     }
 }

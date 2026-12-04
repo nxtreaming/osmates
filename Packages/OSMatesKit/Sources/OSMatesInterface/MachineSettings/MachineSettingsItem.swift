@@ -379,7 +379,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
         case .nestedVirtualization: model.offersNestedVirtualization
         case .displaySize: display
         case .retina: display && model.offersRetina
-        case .displayCount: display && model.offersDisplayCount
+        case .displayCount: display && (model.offersDisplayCount || model.oneDisplayReason != nil)
         case .highDynamicRange:
             display && model.offersHighDynamicRange(screenShowsExtendedRange: screen?.showsExtendedRange == true)
         case .acceleratedGraphics: display && model.hasAcceleratedGraphics

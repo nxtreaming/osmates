@@ -61,7 +61,9 @@ extension MachineSettingsModelTests {
         var linux = try await machine()
         linux.display = DisplaySpec(width: 1280, height: 800)
         try await store.update(linux)
-        await #expect(throws: ServiceError.settingOutOfRange(DisplayError.countUnavailable.description)) {
+        await #expect(
+            throws: ServiceError.settingOutOfRange(DisplayError.countUnavailable(.linuxOnVirtualization).description)
+        ) {
             _ = try await service.change(.displayCount(2), of: linux.name)
         }
         #expect(try await library.machine(named: linux.name).displayCount == nil)

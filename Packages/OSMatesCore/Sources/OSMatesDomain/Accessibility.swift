@@ -61,22 +61,52 @@ public enum ElementActionKind: String, Codable, Hashable, Sendable, CaseIterable
     case invoke, toggle, expand, collapse, select, setValue, focus, scrollIntoView
 }
 
-// Display pixels.
+// Pixels of one of the machine's displays; a box without one is display 0's, which is how it is encoded too (ADR-0226).
 public struct ElementBox: Codable, Hashable, Sendable {
     public var x: Int
     public var y: Int
     public var width: Int
     public var height: Int
+    public var display: Int
 
-    public init(x: Int, y: Int, width: Int, height: Int) {
+    public init(x: Int, y: Int, width: Int, height: Int, display: Int = 0) {
         self.x = x
         self.y = y
         self.width = width
         self.height = height
+        self.display = display
     }
 
     public var center: DisplayPoint {
-        DisplayPoint(x: x + width / 2, y: y + height / 2)
+        DisplayPoint(x: x + width / 2, y: y + height / 2, display: display)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case x, y, width, height, display
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        x = try container.decode(Int.self, forKey: .x)
+        y = try container.decode(Int.self, forKey: .y)
+        width = try container.decode(Int.self, forKey: .width)
+        height = try container.decode(Int.self, forKey: .height)
+        display = try container.decodeIfPresent(Int.self, forKey: .display) ?? 0
+        guard DisplaySpec.indices.contains(display) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .display, in: container, debugDescription: "Displays count from 0 to 3.")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(x, forKey: .x)
+        try container.encode(y, forKey: .y)
+        try container.encode(width, forKey: .width)
+        try container.encode(height, forKey: .height)
+        if display != 0 {
+            try container.encode(display, forKey: .display)
+        }
     }
 }
 
@@ -150,8 +180,9 @@ public struct AccessibilityElement: Codable, Hashable, Sendable {
         }
         if let box {
             let widest = AccessibilityLimits.displays
-            let width = displayWidth ?? widest.widths.upperBound
-            let height = displayHeight ?? widest.heights.upperBound
+            // A box on another display than the tree's first is held to the largest display (ADR-0226).
+            let width = box.display == 0 ? displayWidth ?? widest.widths.upperBound : widest.widths.upperBound
+            let height = box.display == 0 ? displayHeight ?? widest.heights.upperBound : widest.heights.upperBound
             // Without a sum, which a guest's numbers near Int.max would overflow.
             guard box.x >= 0, box.y >= 0, box.width > 0, box.height > 0, box.width <= width,
                 box.x <= width - box.width, box.height <= height, box.y <= height - box.height

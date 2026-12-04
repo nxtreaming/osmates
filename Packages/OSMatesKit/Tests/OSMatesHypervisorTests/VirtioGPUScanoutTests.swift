@@ -163,7 +163,8 @@ import Testing
         #expect(seen.changes.withLock { $0 } == [1])
     }
 
-    @Test func theCursorShowsOnTheScanoutItNames() throws {
+    // As QEMU and Linux's cursor planes: a command changes the cursor of the scanout it names alone (ADR-0226).
+    @Test func eachScanoutHasItsOwnCursor() throws {
         resource(1, width: 64, height: 64, fill: [0x80, 0x80, 0x80, 0])
         resource(2, width: 64, height: 64, fill: [0x80, 0x80, 0x80, 0])
         #expect(setScanout(0, width: 64, height: 64, resource: 1) == 0x1100)
@@ -176,19 +177,32 @@ import Testing
 
         #expect(Self.firstPixel(gpu.image(of: 1)) == [255, 0, 0], "drawn on scanout 1")
         #expect(Self.firstPixel(gpu.image(of: 0)) == [0x80, 0x80, 0x80])
-        #expect(gpu.pointer == nil, "the first display's pointer is not on it")
+        #expect(gpu.pointer == nil && gpu.pointer(onScanout: 1).map { [$0.x, $0.y] } == [0, 0])
         #expect(seen.changes.withLock { $0 } == [1])
 
-        let move = Self.header(0x0301) + Self.words(0, 0, 0, 0, 0, 0, 0, 0)
+        let moveWithoutCursor = Self.header(0x0301) + Self.words(0, 5, 5, 0, 0, 0, 0, 0)
+        #expect(type(of: command(moveWithoutCursor)) == 0x1100)
+        #expect(gpu.pointer == nil, "scanout 0 has no cursor to move")
+
+        let move = Self.header(0x0301) + Self.words(1, 7, 9, 0, 0, 0, 0, 0)
         #expect(type(of: command(move)) == 0x1100)
-        #expect(
-            Self.firstPixel(gpu.image(of: 0)) == [255, 0, 0] && Self.firstPixel(gpu.image(of: 1)) == [0x80, 0x80, 0x80])
-        #expect(seen.changes.withLock { $0 } == [1, 1, 0], "both scanouts show the move")
-        #expect(gpu.pointer.map { [$0.x, $0.y] } == [0, 0])
+        #expect(gpu.pointer(onScanout: 1).map { [$0.x, $0.y] } == [7, 9])
 
         let elsewhere = Self.header(0x0301) + Self.words(2, 5, 5, 0, 0, 0, 0, 0)
         #expect(type(of: command(elsewhere)) == 0x1100)
-        #expect(gpu.pointer.map { [$0.x, $0.y] } == [0, 0], "a scanout the device lacks moves nothing")
+        #expect(gpu.pointer(onScanout: 1).map { [$0.x, $0.y] } == [7, 9], "a scanout the device lacks moves nothing")
+    }
+
+    // The single cursor vanished when the guest set one output's cursor plane, then turned another's off.
+    @Test func hidingOneScanoutsCursorKeepsAnothers() {
+        resource(1, width: 64, height: 64, fill: [0x80, 0x80, 0x80, 0])
+        #expect(setScanout(0, width: 64, height: 64, resource: 1) == 0x1100)
+        #expect(setScanout(1, width: 64, height: 64, resource: 1) == 0x1100)
+        resource(3, width: 64, height: 64, fill: [0, 0, 255, 255])
+        #expect(type(of: command(Self.header(0x0300) + Self.words(0, 10, 10, 0, 3, 0, 0, 0))) == 0x1100)
+        #expect(type(of: command(Self.header(0x0300) + Self.words(1, 0, 0, 0, 0, 0, 0, 0))) == 0x1100)
+        #expect(gpu.pointer.map { [$0.x, $0.y] } == [10, 10], "scanout 0's cursor stays")
+        #expect(gpu.pointer(onScanout: 1) == nil)
     }
 
     @Test func eachScanoutTakesItsOwnSize() {
@@ -263,15 +277,106 @@ import Testing
             Issue.record("not the GPU's state")
             return
         }
-        #expect(state.scanouts.map(\.preferredWidth) == [1920, 1280] && state.cursor?.scanout == 1)
+        #expect(state.scanouts.map(\.preferredWidth) == [1920, 1280])
+        #expect(state.scanouts.map { $0.cursor != nil } == [false, true], "each scanout keeps its own cursor")
 
         let single = device(scanouts: 1)
         #expect(throws: HypervisorError.self, "another number of scanouts") { try single.restore(saved) }
-        var moved = state
-        moved.cursor?.scanout = 2
-        #expect(throws: HypervisorError.self, "a cursor on a scanout the device lacks") {
-            try restored.restore(.gpu(moved))
+        var unplugged = state
+        unplugged.scanouts[1].isConnected = false
+        #expect(throws: HypervisorError.self, "a scanout without a monitor on a GPU without ports") {
+            try restored.restore(.gpu(unplugged))
         }
+    }
+
+    // MARK: - Ports (ADR-0226)
+
+    static func ports(connected: Int, seen: Seen = Seen()) -> (VirtioDriver, VirtioGPU) {
+        let driver = VirtioDriver()
+        let sender = driver.interruptSender
+        let gpu = VirtioGPU(
+            memory: driver.memory, width: 1920, height: 1200, system: .linux, scanouts: 4, ports: true,
+            connected: connected, presented: { scanout, _, _, _ in seen.presents.withLock { $0.append(scanout) } },
+            changed: { scanout in seen.changes.withLock { $0.append(scanout) } }, interruptLine: sender.line,
+            sendMessage: sender.message)
+        driver.attach(gpu)
+        driver.start(
+            features: VirtioPCIFunction.version1 | VirtioGPU.edidFeature, queueSizes: [16, 16], vectors: true)
+        return (driver, gpu)
+    }
+
+    // Each of `pmodes`' entries: x, y, width, height and enabled.
+    static func modes(on driver: VirtioDriver, _ gpu: VirtioGPU) -> [[UInt32]] {
+        let info = Data(
+            VirtioGPUTests.commands([header(0x0100)], responseLength: 408, on: driver, gpu)[0])
+        return (0..<4).map { index in (0..<5).map { info.le(UInt32.self, at: 24 + index * 24 + $0 * 4) } }
+    }
+
+    @Test func aGPUOfPortsOffersFourAndEnablesTheConnectedOnes() {
+        let (driver, gpu) = Self.ports(connected: 2)
+        #expect(gpu.scanoutCount == 4 && gpu.connections == [0, 1])
+        #expect(driver.configuration(8, width: 4) == 4, "num_scanouts")
+        let modes = Self.modes(on: driver, gpu)
+        #expect(modes.map { $0[4] } == [1, 1, 0, 0])
+        #expect(modes[1][0] == 1920, "side by side from port 0")
+    }
+
+    @Test func aConnectionChangeRaisesOneEventForTheBurst() {
+        let (driver, gpu) = Self.ports(connected: 1)
+        let messages = { driver.interrupts.messages.withLock { $0.count } }
+        let before = messages()
+        gpu.setConnections([0, 1, 2])
+        gpu.setConnections([0, 1, 2, 3])
+        #expect(messages() == before + 1, "a second change before the clear raises none")
+        #expect(Self.events(of: driver) == 1)
+        #expect(Self.modes(on: driver, gpu).map { $0[4] } == [1, 1, 1, 1])
+        VirtioGPUTests.clearEvents(1, on: driver)
+        #expect(Self.events(of: driver) == 0)
+        let cleared = messages()
+        gpu.setConnections([0, 3], places: [3: (x: 100, y: 200)])
+        #expect(messages() == cleared + 1)
+        let modes = Self.modes(on: driver, gpu)
+        #expect(modes.map { $0[4] } == [1, 0, 0, 1])
+        #expect(modes[3].prefix(2) == [100, 200], "the place the host suggests")
+        gpu.setConnections([])
+        #expect(gpu.connections == [0], "port 0 stays")
+    }
+
+    @Test func eachPortsEDIDHasItsSerial() {
+        let (driver, gpu) = Self.ports(connected: 4)
+        for port in 0..<4 {
+            let reply = Data(
+                VirtioGPUTests.commands(
+                    [Self.header(0x010A) + Self.words(UInt32(port), 0)], responseLength: 24 + 8 + 1024, on: driver,
+                    gpu)[0])
+            let edid = Array(reply.dropFirst(32))
+            #expect(edid[12] == UInt8(port + 1) && edid[13...15] == [0, 0, 0])
+            #expect(edid[90...94] == [0, 0, 0, 0xFF, 0], "a display product serial descriptor")
+        }
+    }
+
+    @Test func savesAndRestoresEachPortsConnection() throws {
+        let (_, gpu) = Self.ports(connected: 3)
+        gpu.quiesce()
+        let saved = gpu.capture()
+        gpu.resume()
+        let (_, restored) = Self.ports(connected: 1)
+        try restored.restore(saved)
+        #expect(restored.connections == [0, 1, 2])
+        guard case .gpu(var state) = saved else {
+            Issue.record("not the GPU's state")
+            return
+        }
+        state.scanouts[0].isConnected = false
+        #expect(throws: HypervisorError.self, "port 0 stays connected") { try restored.restore(.gpu(state)) }
+    }
+
+    // 64 MiB a port and 64 MiB more, so that the largest display's mode change fits beside three others.
+    @Test func aGPUOfPortsHasRoomForFourLargestDisplays() {
+        let (_, gpu) = Self.ports(connected: 4)
+        #expect(gpu.resourceLimit == 320 << 20)
+        let (_, single) = Self.driven(scanouts: 1)
+        #expect(single.resourceLimit == 256 << 20)
     }
 
     static func events(of driver: VirtioDriver) -> UInt64 {
