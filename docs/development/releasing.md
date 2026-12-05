@@ -41,7 +41,7 @@ a checkout of osmates/docs that `OSMATES_DOCS` names, and writes the commit to `
    1.0.0, the notes, the soak record, a version newer than every item of the appcast and on no GitHub release, and for
    the official app the pricing and the association of [Release checks](#release-checks). Then it makes a signed,
    annotated tag with the message `OSMates <version>` and `Known issues: osmates/docs@<commit>`, pushes it, and prints
-   where to follow the run. The tag ruleset "Release tags" lets only the organization's admin create, move or delete a
+   where to follow the run. The tag ruleset "release tags" lets only the repository's admins create, move or delete a
    `v*` tag.
 3. Follow the run with `gh run watch -R osmates/osmates`. A release takes about two hours.
 4. When the `site` job printed a `git push`, run it. Then update osmates.com's docs pin to the tag and deploy it the
@@ -52,14 +52,14 @@ a checkout of osmates/docs that `OSMATES_DOCS` names, and writes the commit to `
 `.github/workflows/release.yml` runs on a pushed `v*` tag, one release at a time. Its jobs:
 
 - **build**, on GitHub's `xcode-27` runner with Xcode 27.1, in the environment `release`, for up to 4 hours:
-  1. stops when a secret of the environment is missing, and names it;
+  1. stops when a secret of the environment is missing, and names it, or when `DSYM_RECIPIENT` in `release.yml` is no
+     age public key;
   2. checks out the tag with its whole history, then `release.sh check-tag`: the tag is annotated and verified by
      GitHub, is `v<version>` or `v<version>-beta.<n>` with `MARKETING_VERSION`'s version, only the beta form below
      1.0.0, is on `main`, names a commit on `main` of osmates/docs, and has no published release;
-  3. checks out `Packages/OSMatesEdition/Pro` at the commit the tag records, with a read-only deploy key of
-     osmates/pro;
-  4. installs its tools and Rust's pinned toolchain, and builds libtpms and the GPU renderer from source, with no cache;
-  5. only then installs the two provisioning profiles, makes a keychain file with the Developer ID identities, and
+  3. installs its tools and Rust's pinned toolchain, and builds libtpms and the GPU renderer from source, with no cache;
+  4. only then checks out `Packages/OSMatesEdition/Pro` at the commit the tag records, with a read-only deploy key of
+     osmates/pro, installs the two provisioning profiles, makes a keychain file with the Developer ID identities, and
      writes the notary key to a file;
   6. `release.sh build <tag>`: the [release checks](#release-checks), the archive, the disk image, notarization, the
      SBOM and the notes. xcodebuild's output goes to a file on the runner and the log shows its errors alone, so the
@@ -69,14 +69,16 @@ a checkout of osmates/docs that `OSMATES_DOCS` names, and writes the commit to `
      on the release Mac in `~/.osmates-secrets/dsym.agekey`;
   9. keeps what `publish` needs as an artifact for a day, and removes the keychain, the key and the profiles.
 - **publish**, with `contents: write` and no secret: creates the GitHub release as a draft, uploads the assets, checks
-  each asset's digest against its SHA-256, publishes the release and downloads each file back with no credential.
+  each asset's digest against its SHA-256, publishes the release and checks that each file's download address answers
+  with its size, with no credential.
   Only then it commits `appcast.xml` to the branch `appcast`, if the branch still has the feed the build read, asks
   GitHub Pages to build it, and waits until `https://downloads.osmates.com/appcast.xml` serves it. No feed names a file
   before its release is public.
 - **site**: moves the branch `site`, which osmates.com publishes the reference and release notes from, to the tag's
-  commit ([ADR-0092](../adr/0092-publishing-docs-with-each-release.md)). GitHub refuses `GITHUB_TOKEN` a move across a
-  change to `.github/workflows`; the job then fails and prints the
-  `git push --force origin <tag>^{commit}:refs/heads/site` to run by hand.
+  commit ([ADR-0092](../adr/0092-publishing-docs-with-each-release.md)). The branch's ruleset lets only the
+  repository's admins and GitHub Actions move it. GitHub still refuses `GITHUB_TOKEN` a move across a change to
+  `.github/workflows`; the job then fails and prints the `git push --force origin <tag>^{commit}:refs/heads/site` to
+  run by hand.
 - **announce**, in the environment `release`: posts to `#osmates-releases` ([Announcements](#announcements)).
 
 ### Dry run

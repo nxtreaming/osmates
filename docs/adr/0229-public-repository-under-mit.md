@@ -45,8 +45,8 @@ date: 2026-12-05
    caches of libtpms and the GPU renderer are saved as soon as each is built, so a run that fails later still keeps
    them.
 6. **Secrets.** The repository holds no secret. The release's credentials are secrets of the environment `release`,
-   which only a job on a `v*` tag reaches, with no reviewer: the tag ruleset "Release tags" lets only the organization's
-   admin create, move or delete such a tag ([ADR-0230](0230-releases-built-and-hosted-on-github.md)).
+   which only a job on a `v*` tag reaches, with no reviewer: the tag ruleset "release tags" lets only the repository's
+   admins create, move or delete such a tag ([ADR-0230](0230-releases-built-and-hosted-on-github.md)).
 7. **Reports.** Bugs and requests go to GitHub's issues through the forms in `.github/ISSUE_TEMPLATE`. A vulnerability
    goes to security@osmates.com or to GitHub's private vulnerability reporting, as `SECURITY.md` says, never to an
    issue.
@@ -78,5 +78,5 @@ date: 2026-12-05
 
 - Points 2 and 6 and the consequence on attestation are rewritten in place by
   [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: releases are built on GitHub Actions from a
-  tag only the organization's admin may push, with the environment `release`'s secrets and no reviewer, published on
+  tag only the repository's admins may push, with the environment `release`'s secrets and no reviewer, published on
   GitHub and attested there.

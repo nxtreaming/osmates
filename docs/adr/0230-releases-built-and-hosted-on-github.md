@@ -49,13 +49,14 @@ date: 2026-12-05
    every item of the appcast and on no GitHub release, and for the official app the pricing and the association), then
    makes a signed, annotated tag of `main`'s commit with the message `OSMates <version>` and
    `Known issues: osmates/docs@<commit>`, and pushes it. A tag is `v<version>`, or `v<version>-beta.<n>` for the beta
-   channel, and below 1.0.0 only the beta form. The tag ruleset "Release tags" refuses the creation, update and
-   deletion of `refs/tags/v*` to everyone but the organization's admin.
+   channel, and below 1.0.0 only the beta form. The tag ruleset "release tags" refuses the creation, update and
+   deletion of `refs/tags/v*` to everyone but the repository's admins.
 2. **The runner.** `.github/workflows/release.yml` runs on that push on GitHub's `xcode-27` runner with
    `DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer`, so a new default Xcode on the image never changes a
    release's toolchain, and fails when the image no longer has it. The job checks out the tag with its whole history,
    builds libtpms and the GPU renderer from source with no cache, so a release takes no binary another run wrote, and
-   deletes the renderer's checkout before the archive. Every action is pinned to a commit.
+   deletes the renderer's checkout before the archive. Only then does it check out the private package or install
+   any credential, so no third-party build runs beside them. Every action is pinned to a commit.
 3. **Credentials.** They are secrets of the environment `release`, whose deployment policy admits the tag pattern `v*`
    alone and which has no reviewer: `PRO_DEPLOY_KEY`, a read-only deploy key of osmates/pro; `DEVELOPER_ID_P12` and
    `DEVELOPER_ID_P12_PASSWORD`, the Developer ID Application and Installer identities; `NOTARY_API_KEY_P8`,
@@ -68,7 +69,8 @@ date: 2026-12-05
    builds, signs and notarizes (`release.sh build`), writes the appcast (`release.sh feed`, the only step with Sparkle's
    key), encrypts the dSYMs (`release.sh dsyms`), and keeps what follows in an artifact for a day. `publish`, with
    `contents: write` and no secret: the GitHub release (point 6), then the appcast (point 7). `site`: moves `site` to
-   the tag's commit (ADR-0092 point 6). `announce`, in `release`: posts to Discord
+   the tag's commit (ADR-0092 point 6); the branch's ruleset lets only the repository's admins and GitHub Actions move
+   it. `announce`, in `release`: posts to Discord
    ([ADR-0154](0154-beta-updates-and-release-announcements.md) point 13). One release runs at a time, and no feed names
    a file before its release is public.
 5. **Checks.** `release.sh build` runs every check `release.sh` made on the Mac, among them the soak's gate of ADR-0118
@@ -84,7 +86,8 @@ date: 2026-12-05
    each `<component>-source.tar.gz` its SBOM names, and `OSMates-<version>-dSYMs.zip.age`, the dSYMs encrypted with age
    to a key whose private half stays on the release Mac, since `osmatesd`'s carries the private package's debug
    information. Releases are immutable: `publish` uploads to a draft, checks every asset's digest against the build's
-   SHA-256, publishes, and downloads each URL back. GitHub attests each published release with its assets' digests.
+   SHA-256, publishes, and checks that each download address answers with the file's size. GitHub attests each
+   published release with its assets' digests.
 7. **The appcast.** `appcast.xml` is the file of the orphan branch `appcast`, which GitHub Pages serves at
    `https://osmates.github.io/osmates/appcast.xml`. `release.sh build` reads it with git and records its blob;
    `publish` writes the new feed with one commit through the contents API, refused when the branch no longer has that

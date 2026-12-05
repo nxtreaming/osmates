@@ -59,6 +59,8 @@ jobs:
             [[ "${!name}" == true ]] || missing+=" $name"
           done
           [[ -z "$missing" ]] || { echo "::error::The environment release lacks$missing"; exit 1; }
+          [[ "$DSYM_RECIPIENT" =~ ^age1[02-9ac-hj-np-z]{58}$ ]] ||
+            { echo "::error::DSYM_RECIPIENT in release.yml is not the public key of age the dSYMs go to"; exit 1; }
 
       # The soak gate compares the record's commit with the tag's, so the whole history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,6 +70,22 @@ jobs:
 
       - name: Check the tag
         run: scripts/release/release.sh check-tag "$TAG"
+
+      - name: Install tools
+        run: |
+          df -h .
+          brew install autoconf automake libtool age meson ninja pkgconf cmake python@3.14 llvm \
+            spirv-llvm-translator spirv-tools
+          xcodebuild -downloadComponent MetalToolchain
+          (cd osmates-agent && rustup toolchain install)
+
+      # Everything third-party that builds outside Xcode runs before the private package's source or any signing
+      # material is on the runner, and from source: a release takes no binary another run wrote.
+      - name: Build libtpms and the GPU renderer
+        run: |
+          make libtpms virgl
+          rm -rf .build/virgl
+          df -h .
 
       - name: Read the private package's commit
         id: pro
@@ -80,22 +98,6 @@ jobs:
           path: Packages/OSMatesEdition/Pro
           ssh-key: ${{ secrets.PRO_DEPLOY_KEY }}
           persist-credentials: false
-
-      - name: Install tools
-        run: |
-          df -h .
-          brew install autoconf automake libtool age meson ninja pkgconf cmake python@3.14 llvm \
-            spirv-llvm-translator spirv-tools
-          xcodebuild -downloadComponent MetalToolchain
-          (cd osmates-agent && rustup toolchain install)
-
-      # Everything third-party that builds outside Xcode runs before any signing material is on the runner, and from
-      # source: a release takes no binary another run wrote.
-      - name: Build libtpms and the GPU renderer
-        run: |
-          make libtpms virgl
-          rm -rf .build/virgl
-          df -h .
 
       - name: Install the provisioning profiles
         env:
@@ -167,7 +169,8 @@ jobs:
         if: always()
         run: |
           [[ -z "${KEYCHAIN:-}" ]] || security delete-keychain "$KEYCHAIN" || true
-          rm -rf "$RUNNER_TEMP/notary" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          rm -rf "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 
   # No secret: the release, then the appcast, whose files are then published.
   publish:
