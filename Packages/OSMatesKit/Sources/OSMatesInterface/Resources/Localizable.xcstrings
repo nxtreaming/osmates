@@ -1488,6 +1488,9 @@
     "Change the machine’s settings" : {
 
     },
+    "Change these in Settings > Privacy." : {
+
+    },
     "Change what the agent may do on the machine" : {
 
     },
@@ -2393,6 +2396,9 @@
     "Exit Full Screen on All Displays" : {
 
     },
+    "Expanding" : {
+
+    },
     "Expanding the image" : {
 
     },
@@ -2472,9 +2478,6 @@
 
     },
     "First Seen" : {
-
-    },
-    "First Start" : {
 
     },
     "Folder" : {
@@ -2980,7 +2983,7 @@
     "Installing macOS" : {
 
     },
-    "Installing the Agent" : {
+    "Installing the Desktop" : {
 
     },
     "Installing the desktop" : {
@@ -5621,9 +5624,6 @@
     "Setting Up Xcode" : {
 
     },
-    "Setting Up the Desktop" : {
-
-    },
     "Setting Up the Template" : {
 
     },
@@ -5964,6 +5964,9 @@
 
     },
     "Starting" : {
+
+    },
+    "Starting macOS" : {
 
     },
     "Starting macOS for the first time" : {
@@ -7288,9 +7291,6 @@
 
     },
     "Unnamed account" : {
-
-    },
-    "Unpacking" : {
 
     },
     "Unpair" : {
