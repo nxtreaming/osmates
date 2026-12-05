@@ -46,6 +46,20 @@
     {
       "defaults": {
         "cpuCount": 4,
+        "diskSize": 68719476736,
+        "memorySize": 8589934592
+      },
+      "id": "ubuntu-26.04-desktop",
+      "minimums": {
+        "cpuCount": 1,
+        "diskSize": 26843545600,
+        "memorySize": 4294967296
+      },
+      "title": "Ubuntu 26.04 LTS Desktop"
+    },
+    {
+      "defaults": {
+        "cpuCount": 4,
         "diskSize": 34359738368,
         "memorySize": 4294967296
       },

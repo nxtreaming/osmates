@@ -228,7 +228,7 @@
                 "valueName": "scale"
               },
               {
-                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop, omarchy and fedora-44-workstation-iso.",
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso.",
                 "discussion": "A machine with 3D can't be suspended or keep its memory in a snapshot.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -248,7 +248,7 @@
                 "valueName": "3d"
               },
               {
-                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop, omarchy and fedora-44-workstation-iso.",
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso.",
                 "discussion": "A machine with 3D can't be suspended or keep its memory in a snapshot.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -773,7 +773,7 @@
               }
             ],
             "commandName": "create",
-            "discussion": "With no options, makes a Debian 13 machine. `osmates vm images` lists the other systems and their defaults.\n\nWindows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS 27 on, on a Mac with macOS 27 or later, it needs --password-stdin too, as a Linux desktop does. A Linux server takes one if you give it.\n\nControl-C deletes the unfinished machine and keeps the download. A creation that failed or stopped with osmatesd goes on with --resume, or goes with `osmates vm delete`. With --start, osmatesd starts the machine once it is made, also when osmatesd restarted during the creation.\n\nEach system's options: https://osmates.com/docs/create-machine\n\nExamples:\n$ osmates vm create dev --start\n$ osmates vm create web --image ubuntu-26.04 --memory 8G\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create desk --image debian-13-desktop --password-stdin",
+            "discussion": "With no options, makes a Debian 13 machine. `osmates vm images` lists the other systems and their defaults.\n\nWindows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS 27 on, on a Mac with macOS 27 or later, it needs --password-stdin too, as a Linux desktop does. A Linux server takes one if you give it.\n\nControl-C deletes the unfinished machine and keeps the download. A creation that failed or stopped with osmatesd goes on with --resume, or goes with `osmates vm delete`. With --start, osmatesd starts the machine once it is made, also when osmatesd restarted during the creation.\n\nEach system's options: https://osmates.com/docs/create-machine\n\nExamples:\n$ osmates vm create dev --start\n$ osmates vm create web --image ubuntu-26.04 --memory 8G\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create desk --image ubuntu-26.04-desktop --password-stdin",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -2008,7 +2008,7 @@
               },
               {
                 "abstract": "Mute the machine on the Mac; --no-mute plays its sound.",
-                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as debian-13-desktop or omarchy, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
+                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as a desktop from the catalog, such as ubuntu-26.04-desktop, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2028,7 +2028,7 @@
               },
               {
                 "abstract": "Mute the machine on the Mac; --no-mute plays its sound.",
-                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as debian-13-desktop or omarchy, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
+                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as a desktop from the catalog, such as ubuntu-26.04-desktop, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2305,7 +2305,7 @@
               },
               {
                 "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
-                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
+                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2325,7 +2325,7 @@
               },
               {
                 "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
-                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
+                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
