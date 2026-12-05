@@ -236,3 +236,4 @@ and 0137 to 0140 were never used.
 | 0226 | [A Linux machine's displays extend one desktop across their windows and the Mac's screens, with the pointer on each through the layout its agent reports](0226-displays-extend-one-desktop.md) | accepted |
 | 0227 | [The engine starts the first boot option at once and gives Linux an entropy device](0227-engine-starts-without-waiting.md) | accepted |
 | 0228 | [An ISO on another volume installs: the boot check reads El Torito, Apple Virtualization gets a copy, and macOS's refusal says where to allow it](0228-isos-on-other-volumes.md) | accepted |
+| 0229 | [The repository is public with its history, under the MIT License, with DCO sign-off and a trademark policy](0229-public-repository-under-mit.md) | accepted |

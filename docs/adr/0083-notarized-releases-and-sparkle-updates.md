@@ -231,9 +231,10 @@ builds and publishes, with repository secrets while the repository is private.
   stops unless the private package is the submodule HEAD records and osmatesd alone carries it. Point 19 there: each
   appcast item is dated the release commit's date, which `appcast.sh write` sets and checks, and Sparkle's delegate
   offers a Pro Mac only the releases its year of updates covers, a later one after Install Anyway….
-- Point 8 is amended on 2026-12-01: no workflow makes releases. `make release`, `make publish` and `make announce` run
-  on a Mac with the identities in its login keychain, then the release's commit is tagged and `site` moved to it by
-  hand ([ADR-0092](0092-publishing-docs-with-each-release.md) point 6). No repository secret holds a credential.
+- Point 8 is amended on 2026-12-01: no GitHub Actions job makes releases. `make release`, `make publish` and
+  `make announce` run on a Mac with the identities in its login keychain, then the release's commit is tagged and
+  `site` moved to it by hand ([ADR-0092](0092-publishing-docs-with-each-release.md) point 6). No repository secret
+  holds a credential.
 - Points 4 and 9 are amended by [ADR-0213](0213-drag-to-install-disk-image.md) on 2026-12-02: dmgbuild lays out the
   disk image, a fixed window with a background that shows the drag from the app to the Applications link, and the
   app's icon for the volume's; a copy on a read-only volume or translocated asks at launch to be moved to Applications
@@ -246,3 +247,7 @@ builds and publishes, with repository secrets while the repository is private.
   `https://downloads.osmates.com/`, with no `R2_FOLDER` (6, 7); both channels release to the same addresses (8).
 - Point 7 and the release checks are amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the appcast
   item's `minimumSystemVersion` is the deployment target in `Configs/Shared.xcconfig`, 26.4, not 27.0.
+- Amended by [ADR-0229](0229-public-repository-under-mit.md) on 2026-12-05: the repository is public. The context's
+  repository secrets, the consequence on secrets without environment protection and the alternative's private
+  repository no longer apply: the repository holds no secret, and a release job on GitHub Actions, if one comes back,
+  reads its credentials from an environment with required reviewers.

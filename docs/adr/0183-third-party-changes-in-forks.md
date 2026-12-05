@@ -38,7 +38,7 @@ date: 2026-11-12
    it is.
 3. **The manifest.** `component.json` has `fork`: the fork's `repository` and `branch`, and its `upstream`: the
    `supplier`, `repository`, `branch`, the `commit` the branch is on, and the package URL without a version. A
-   forked component's `supplier` is OSMates' own, `Person: Ngo Quoc Dat` as for the app, its `purl` the fork's
+   forked component's `supplier` is OSMates' own, `Organization: TablePro` as for the app, its `purl` the fork's
    `pkg:github/osmates/<repository>` and its `homepage` upstream's. Loading a manifest fails when it has a fork
    without a commit as its version or without the archive's SHA-256.
 4. **The SBOM.** A forked component's package has upstream's supplier as its `originator` and a comment that names
