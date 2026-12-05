@@ -46,7 +46,7 @@ struct TemplateCommand: AsyncParsableCommand {
             }
             print(
                 "\(template.name) is a template. Make a machine from it with "
-                    + "`osmates vm clone \(template.name) <name>`.")
+                    + "`osmates vm clone \(template.hostName) <name>`.")
         }
     }
 
@@ -272,7 +272,7 @@ struct TemplateCommand: AsyncParsableCommand {
                 return
             }
             print(result.line)
-            print("Make a machine from it with `osmates vm clone \(result.template.name) <name>`.")
+            print("Make a machine from it with `osmates vm clone \(result.template.hostName) <name>`.")
         }
     }
 }

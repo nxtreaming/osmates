@@ -875,7 +875,7 @@ extension VirtualMachineToolbox {
             let size =
                 growth.diskSize % (1 << 30) == 0 ? "\(growth.diskSize >> 30)G" : "\(growth.diskSize >> 20)M"
             return "Its guest's system volume did not grow" + (growth.problem.map { ": \(guest: $0)" } ?? "")
-                + ". `osmates vm set \(host: machine.name) --disk \(host: size)` or vm_grow_disk asks again."
+                + ". `osmates vm set \(host: machine.hostName) --disk \(host: size)` or vm_grow_disk asks again."
         }
         var line: HostText =
             growth.problem.map {
@@ -920,7 +920,8 @@ extension VirtualMachineToolbox {
     public static func describe(_ suspension: Suspension, of name: String) -> String {
         "Suspended: memory \(suspension.summary)"
             + (suspension.withoutNetwork ? ", without its network" : "")
-            + ". `osmates vm start \(name)` (vm_start) resumes it; `osmates vm stop \(name) --discard` (vm_stop with "
+            + ". `osmates vm start \(ShellWords.machine(name))` (vm_start) resumes it; "
+            + "`osmates vm stop \(ShellWords.machine(name)) --discard` (vm_stop with "
             + "discard_memory) discards its memory."
     }
 
@@ -1160,7 +1161,8 @@ extension VirtualMachineToolbox {
         if status.restartNeeded {
             lines.append(
                 restart == .commandLine
-                    ? "\(host: machine)’s network is off until OSMates restarts it: run osmates vm restart \(host: machine)."
+                    ? "\(host: machine)’s network is off until OSMates restarts it: run osmates vm restart "
+                        + "\(host: ShellWords.machine(machine))."
                     : "\(host: machine)’s network is off until OSMates restarts it: vm_stop, then vm_start restarts it."
             )
         } else if status.slowUntilRestart {
@@ -1757,7 +1759,7 @@ extension VirtualMachineToolbox {
         let pending =
             machine.windowsDriversUndone == current.id
             ? "this app's \(current.name) was undone by a revert and installs with "
-                + "`osmates vm start \(machine.name) --install-drivers`."
+                + "`osmates vm start \(machine.hostName) --install-drivers`."
             : "this app's \(current.name) installs at the next cold start, after a snapshot."
         guard let record = machine.windowsDrivers else { return "Windows drivers: not recorded; " + pending }
         let day = record.date.formatted(

@@ -300,7 +300,7 @@ struct CredentialCommand: AsyncParsableCommand {
         case .trusted: "\(machine) trusts OSMates' credential authority."
         case .awaitingApproval:
             "\(machine) holds the authority and waits for an administrator to approve it; run "
-                + "`osmates credential trust \(machine)` while someone is at its screen."
+                + "`osmates credential trust \(ShellWords.machine(machine))` while someone is at its screen."
         case .removed: "\(machine) no longer trusts OSMates' credential authority."
         case .unavailable(let reason):
             "\(machine) can't trust OSMates' credential authority: \(GuestText.escaped(GuestText.printable(reason)))"

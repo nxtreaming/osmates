@@ -639,7 +639,8 @@ extension VirtualMachineCommand {
 
         private func describe(_ growth: DiskGrowthResult) -> String {
             VirtualMachineToolbox.describe(
-                growth, of: machine, info: "`osmates vm info \(machine)`", events: "`osmates vm events \(machine)`")
+                growth, of: machine, info: "`osmates vm info \(ShellWords.machine(machine))`",
+                events: "`osmates vm events \(ShellWords.machine(machine))`")
         }
     }
 }

@@ -43,7 +43,7 @@ public enum CodeCommandLine {
         case .blocked:
             return [
                 "Network: blocked. \(agent.title) can't reach its API until you allow it with "
-                    + "`osmates vm egress \(machine) --mode allowlist --allow preset:models`."
+                    + "`osmates vm egress \(ShellWords.machine(machine)) --mode allowlist --allow preset:models`."
             ]
         case .allowlist where Set(sandboxEgress.rules).isSubset(of: Set(policy.rules)):
             let presets = EgressPreset.allCases.map(\.summary).joined(separator: "; ")
@@ -58,7 +58,7 @@ public enum CodeCommandLine {
         case .allowlist:
             lines = [
                 "Network: an allowlist of \(policy.rules.count) rule\(policy.rules.count == 1 ? "" : "s"); "
-                    + "`osmates vm egress \(machine)` lists them."
+                    + "`osmates vm egress \(ShellWords.machine(machine))` lists them."
             ]
         }
         let missing = agent.signInRules.filter { !policy.rules.contains($0) }
@@ -66,7 +66,7 @@ public enum CodeCommandLine {
             let allows = missing.map { "--allow \($0)" }.joined(separator: " ")
             lines.append(
                 "To sign in to \(agent.title) with a subscription instead of an API key, allow its sign-in: "
-                    + "`osmates vm egress \(machine) \(allows)`.")
+                    + "`osmates vm egress \(ShellWords.machine(machine)) \(allows)`.")
         }
         return lines
     }
@@ -132,12 +132,12 @@ public enum CodeCommandLine {
         case .unusable(let name, .refused(.unfiltered)):
             return "Credential \(name) can't be granted while \(machine)'s network access is open, since its "
                 + "connections don't pass through OSMates. It can with Allowed Destinations Only, such as the "
-                + "agent sandbox's allowlist: `osmates vm egress \(machine) --mode allowlist "
+                + "agent sandbox's allowlist: `osmates vm egress \(ShellWords.machine(machine)) --mode allowlist "
                 + EgressPreset.allCases.map { "--allow preset:\($0.rawValue)" }.joined(separator: " ")
-                + "`, then `osmates vm restart \(machine)`."
+                + "`, then `osmates vm restart \(ShellWords.machine(machine))`."
         case .unusable(let name, .refused(.hostNotAllowed(let host))):
             return "Credential \(name) goes to \(host), which \(machine)'s network access doesn't allow: "
-                + "`osmates vm egress \(machine) --allow \(host)`, then open again."
+                + "`osmates vm egress \(ShellWords.machine(machine)) --allow \(host)`, then open again."
         case .failed(let problem):
             return "OSMates couldn't grant a credential for it: \(problem)"
         }
