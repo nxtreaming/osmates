@@ -71,9 +71,10 @@ To use the app instead, choose Create Debian Machine in the welcome window.
 
 ## Free, Pro and Team
 
-This repository holds all of OSMates except one private package, `Packages/OSMatesEdition/Pro`.
-The official app from osmates.com adds it for the account that sets each Mac's edition: Free, Pro or Team.
-[Choose an edition](https://osmates.com/docs/editions) says what each one includes.
+OSMates Free is for any use, work included, and needs no account.
+This repository holds all of OSMates, Pro's features included, except one private package, `Packages/OSMatesEdition/Pro`, which signs in to the account that sets each Mac's edition.
+The official app from osmates.com adds it.
+[Choose an edition](https://osmates.com/docs/editions) says what Pro and Team add.
 
 A build from source has no account and sends nothing.
 Before OSMates 1.0, it runs everything. From 1.0, it runs as Free.

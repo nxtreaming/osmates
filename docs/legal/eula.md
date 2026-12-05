@@ -14,11 +14,9 @@ github.com/osmates/osmates, or get through its updates. It doesn't cover OSMates
 
 ## Who uses which edition
 
-- OSMates Free is for personal use, learning and teaching, unpaid open-source work, non-profit organizations, and
-  public or non-profit schools.
-- Work use needs OSMates Pro or OSMates Team.
-- Pro is for one person, on up to 3 Macs.
-- Team gives Pro to each named seat of an organization. A seat is one person, on up to 3 Macs.
+- OSMates Free is for anyone, for any purpose, work included, at an organization of any size.
+- OSMates Pro is for one person, on up to 3 Macs.
+- OSMates Team gives Pro to each named seat of an organization. A seat is one person, on up to 3 Macs.
 - These editions apply to every version of the official app, beta versions included.
 
 Prices, payment and refunds are in the terms of sale at osmates.com. You can get a refund within 14 days of a purchase.
@@ -109,6 +107,7 @@ yours, and the MIT License of the source is unaffected.
 ## Changes
 
 A new release may come with a new version of this agreement. The version that came with a release covers that release.
+A later version that only gives you more also covers the releases before it.
 
 ## Contact
 
