@@ -123,7 +123,8 @@ import Testing
             ReportWords.betaRequest, ReportWords.unavailable, ReportWords.managedOff,
         ]
         for word in words {
-            #expect(!word.split(separator: " ").contains { $0.lowercased() == "we" || $0.lowercased() == "us" })
+            let words = word.split { !$0.isLetter }.map { $0.lowercased() }
+            #expect(!words.contains("we") && !words.contains("us"), "\(word)")
             #expect(!word.contains("\u{2014}") && !word.contains("\u{00B7}"), "\(word)")
         }
     }
