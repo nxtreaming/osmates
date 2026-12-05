@@ -63,25 +63,79 @@ An MCP tool needs these definitions and checks:
 
 ## Interface conventions
 
-The app and the worker use system parts the way Apple's own apps do. `make lint` holds what a search can find
-(see [Checks](#checks)).
+The app and the worker use the design language of the newest macOS they run on, through Apple's public APIs: Liquid
+Glass on macOS 26 and 27. Native means current. Default controls stacked in a grey form are unfinished, and a screen
+that would look at home on macOS 12 fails review. Building from system parts is about how a view is made, not how much
+design it gets: compose system controls with care, never re-create one. `make lint` holds what a search can find (see
+[Checks](#checks)), and review holds the rest against Apple's own apps on the same macOS
+([ADR-0231](../adr/0231-current-macos-design-language.md)).
+
+### Glass and layers
+
+- Liquid Glass is the controls and navigation layer: toolbars, sidebars, floating bars and the buttons in them. Content
+  (text, lists, choices, progress, forms) sits on the window's own background.
+- Glass comes from the system: the bars and sheets that carry it, `.buttonStyle(.glass)` and `.glassProminent`, and
+  `glassEffect` on a custom control inside a `GlassEffectContainer` with the controls beside it, so they blend and
+  morph together.
+- No glass on content, no glass or material cards, no glass on glass, and no imitation glass made of a blur and an
+  overlay.
+- A floating bar goes in a `safeAreaBar`, with no divider and no background of its own. The scroll edge effect, left
+  automatic, separates it from content, and at rest no content sits under it.
+- Status that isn't a control isn't glass: it is plain text and a system `ProgressView`.
+
+### Layout
+
+- One title per view, leading: `.largeTitle.bold()` or `.title`, then a short lead line in `.title3` with
+  `.secondary`, then `.body`. Only the macOS text styles.
+- A window or a sheet takes its content's size: `.windowResizability(.contentSize)` with `.windowResizeAnchor(.top)`,
+  `.presentationSizing(.fitted)` with a minimum and an ideal size, and `.defaultSize` for a window people resize. Never
+  `.frame(width:)` with a number on a sheet or a window, nor `.presentationSizing(.form)`, a fixed 470 x 400 on
+  macOS 27.
+- Where the content titles itself, `.toolbar(removing: .title)` hides the drawn title and keeps it for the Window menu
+  and VoiceOver. A toolbar with no items hides its background.
+- Content gets room: the system's spacing and margins (`scenePadding`). A dense stack of rows is a settings pane, not a
+  first-run screen or a dialog.
+- The app icon shows once, where the app introduces itself. Elsewhere a hierarchical SF Symbol heads a view.
+
+### Controls
+
+- Setup, onboarding and empty states use `.controlSize(.extraLarge)`, 36 points on macOS 27. Everyday windows use the
+  size Apple's apps use for the same job.
+- One prominent action per view, on the trailing side: `.buttonStyle(.glassProminent)`, the default action when it is
+  safe ([Keyboard and accessibility](#keyboard-and-accessibility)). The others are `.glass` at the same size. Style
+  marks the primary, not size, and capsule shapes stay automatic.
+- A choice between a few options is a stack of large toggle buttons, not radio rows: `Toggle` with
+  `.toggleStyle(.button)`, a `Label` with a symbol, a title and a detail line, `.buttonSizing(.flexible)` and
+  `.buttonBorderShape(.roundedRectangle)`. The detail stays in the label's color, since `.secondary` on the selected
+  fill is blue on blue.
+- The control fits the choice: a segmented picker for a mode, a menu for many options, a switch for on and off, a list
+  with selection for items.
+- Push buttons in a row go in `ButtonRow` (`OSMatesInterface/Layout`), which stacks them when their titles do not fit.
 
 ### Appearance
 
 | Do | Don't |
 |---|---|
+| Corners from their container: `ConcentricRectangle`, `.rect(corners: .concentric(minimum:))`, `.containerShape(_:)` | A fixed corner radius, a drawn border or capsule |
 | Secondary text with `.foregroundStyle(.secondary)`; a grouped form's values with `.foregroundStyle(.primary)`, as `ReadableRow` draws them | Red text for errors, `.foregroundStyle(.red)`, `Color.red`, `NSColor.systemRed` |
 | An error or a warning as a `Label` with `xmark.octagon.fill` or `exclamationmark.triangle.fill` in `.multicolor`, the text in the normal color, or `ExplanationView` | Color as the only signal |
 | Two facts as title and subtitle, three as title, subtitle and a trailing value, or `LabeledContent` rows | Facts joined with a middle dot or a dash |
 | State as a word with its SF Symbol from `OSMatesInterface` (`MachineStatusLabel`) | Capsule badges, colored dots, a filled circle for running |
-| System sizes: `.presentationSizing(.fitted)` with a minimum and an ideal size, `.defaultSize` for a window | `.frame(width:)` with a number on a sheet or a window; `.presentationSizing(.form)`, a fixed 470 x 400 on macOS 27 |
 | Exact text (commands, keys, JSON) as selectable `.monospaced()` text in a form row, or a `GroupBox` for a block | Code on a rounded fill |
-| Empty, failed and unavailable states as `ContentUnavailableView`, each with its action | A blank table, or "None" after a failed read |
+| Empty, failed and unavailable states as `ContentUnavailableView`, each with its next action | A blank table, or "None" after a failed read |
 | Content images at fit size or the system icon size | Placeholders and spinners drawn in shapes |
-| System fonts through the control's text styles, section headers from `Section` | `.font(.system(size:))`, bold headers made by hand |
-| Liquid Glass only where the system puts it: toolbar, sidebar, sheets | Glass or material cards in content, `.glassEffect` on custom views |
+| System fonts through the text styles, section headers from `Section` | `.font(.system(size:))`, bold or all-caps headers made by hand |
+| SF Symbols 7, hierarchical or monochrome; a symbol effect such as `.drawOn` for a state that changed | Tinted symbols, symbol effects as decoration |
+| The accent on the primary action and the selection, as the system draws them, and on the one custom overlay, the agent's pointer | Purple, `.tint` for decoration, shadows, gradients, a forced dark appearance |
+| Motion from the system: glass morphing with `glassEffectID`, symbol effects, system transitions; a crossfade or none under Reduce Motion (`accessibilityReduceMotion`, `.symbolEffectsRemoved()`) | Motion for its own sake |
 | The system's drop highlight | A drawn drop border |
-| The accent color for the one custom overlay, the agent's pointer | Purple, shadows, gradients, a forced dark appearance |
+
+### On macOS 26
+
+Every API above is in macOS 26 but a few of macOS 27's: AppKit's `cornerConfiguration` with `.containerConcentric`,
+`textInputBorderShape`, `.textFieldStyle(.bordered)` and `.pickerStyle(.tabs)`. Each sits in one helper in
+`OSMatesInterface`, gated as [The previous macOS](#rules-every-change-follows) says, with 26.4's closest system style
+as its fallback and the same layout. macOS 26 gets the same screen, never a second design.
 
 ### Words
 
@@ -112,27 +166,49 @@ The app and the worker use system parts the way Apple's own apps do. `make lint`
 - A sheet puts the focus on its list or its first field, also on a field that shows after a step. A long `Form` asks for
   it once from the `Form`, not from a row's `onAppear`, which runs again as the row scrolls back in.
 - A row that combines its children gives a label and a value; an icon-only button has a label; decoration is hidden.
+- A group of choice toggles is one labeled container (`.accessibilityElement(children: .contain)`), and each toggle
+  reads as selected or not.
 - A spinner says what it waits for, with its own label or combined with the text beside it.
 - A button every row repeats names its row's item for VoiceOver: "Revoke “ci”…".
 - Nothing is told by color alone.
+
+### How a screen is made
+
+1. **Specimen first.** For a new or redone screen, put 2 to 4 variants of the candidate system controls side by side
+   in a preview or a small test window, capture them in light and dark, and pick by looking.
+2. **Build the chosen variant** and check it in the real running window, since the title bar, toolbar, glass and
+   sheet presentation don't draw off screen ([Screenshots](testing.md#screenshots)).
+3. **Check every appearance:** light, dark, the inactive window (`appearsActive`), Reduce Transparency, Increase
+   Contrast (`colorSchemeContrast`) and, on macOS 27, Show Borders (`accessibilityShowBorders`). System controls adapt
+   by themselves; a custom piece reads these values.
+4. **Compare before review.** Put a screenshot beside the closest screen of an Apple app on the same macOS, such as
+   System Settings, Xcode, Games, Passwords, Journal, Preview or Setup Assistant, and fix what looks older, denser or
+   flatter.
+5. **Attach it to the pull request:** the variants and why one won, the comparison, and before and after screenshots
+   in light and dark ([pull request requirements](../../CONTRIBUTING.md#commits-and-pull-requests)).
+
+Review asks whether the screen would look at home in Apple's own apps on macOS 26 or 27. If not, it isn't done.
 
 ### Checks
 
 - `make build` runs `scripts/build/sync-strings.sh`, which brings each String Catalog in step with the strings the build
   extracted, as only an Xcode IDE build does by itself. Commit what it writes; a rebase takes main's catalog and builds
   again rather than merging one by hand.
-- `make lint` runs `scripts/check/check-interface.sh` over `OSMates/`, `OSMatesWorker/` and `OSMatesInterface`.
-  It rejects red text (including implicit `.red` and `.systemRed`), color literals, drawn shapes, corner radii,
-  shadows, gradients, fixed font sizes and widths, em dashes and middle dots in strings, and status words outside
-  `OSMatesInterface`. It also rejects keys missing from a String Catalog. An interpolation whose type extraction
-  cannot infer matches any format specifier. `scripts/test/test-check-interface.sh` checks these rules.
-- A measured exception needs one line per occurrence in `scripts/check/check-interface/allowed.txt`.
-  There are no exceptions today. An entry whose file or matching occurrence is gone also fails.
-  The agent's pointer is the one custom drawing without a system replacement; it shapes its name's material with
-  a mask image. Run `scripts/check/check-interface.sh --list` to list every matching occurrence.
-- Shared views have fixture screenshot suites. See [Screenshots](testing.md#screenshots) for the commands and limits,
-  and [pull request requirements](../../CONTRIBUTING.md#commits-and-pull-requests) for the images to include.
-- Put push buttons in a row in `ButtonRow` (`OSMatesInterface/Layout`), which stacks them when their titles do not fit.
+- `make lint` runs `scripts/check/check-interface.sh` over `OSMates/`, `OSMatesWorker/` and `OSMatesInterface`. It
+  rejects red text (including implicit `.red` and `.systemRed`), color literals, drawn rounded rectangles and
+  capsules, a fixed corner radius in any form (`cornerRadius`, a `.fixed` or numeric corner, a button's
+  `.roundedRectangle(radius:)`), shadows, gradients, blurs, fixed font sizes and widths, em dashes and middle dots in
+  strings, and status words outside `OSMatesInterface`. It also rejects keys missing from a String Catalog. An
+  interpolation whose type extraction cannot infer matches any format specifier.
+  `scripts/test/test-check-interface.sh` checks these rules.
+- The check takes the system's concentric shapes and the glass APIs. A search can't tell content from controls, so
+  review holds where glass goes.
+- A measured exception needs one line per occurrence in `scripts/check/check-interface/allowed.txt`. Today they are
+  Find Machines' status words, which App Intents' metadata takes only as literals. An entry whose file or matching
+  occurrence is gone also fails. The agent's pointer is the one custom drawing without a system replacement; it shapes
+  its name's material with a mask image. Run `scripts/check/check-interface.sh --list` to list every matching
+  occurrence.
+- Shared views have fixture screenshot suites. See [Screenshots](testing.md#screenshots) for the commands and limits.
 
 ## API changes
 

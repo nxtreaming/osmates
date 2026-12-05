@@ -12,7 +12,8 @@ Use these pages to build OSMates, check a change and prepare a release. Start wi
 | Run integration tests, prepare bases and soak a release | [Guest tests](guest-tests.md) |
 | Build the Rust agents and run tests inside a guest | [Guest agent development](guest-agent.md) |
 | Sign, notarize and publish a release | [Releasing](releasing.md) |
-| Place code and follow interface and API rules | [Code conventions](conventions.md) |
+| Place code and follow API rules | [Code conventions](conventions.md) |
+| Design or change a screen in the current macOS design language | [Interface conventions](conventions.md#interface-conventions) |
 | Update the generated reference and decisions | [Writing docs](docs.md) |
 | Find targets and folders | [Repository layout](layout.md) |
 | Fix daemon registration and build mismatches | [Troubleshooting](troubleshooting.md) |

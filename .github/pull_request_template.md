@@ -12,12 +12,18 @@
 
 ## Screenshots
 
-<!-- For visible changes, add whole-window screenshots in light and dark appearance. Remove this section otherwise. -->
+<!-- For visible changes, add whole-window screenshots in light and dark appearance. For a new or redone screen, also
+add the specimen's variants, why one won, and the closest Apple app screen on the same macOS
+(docs/development/conventions.md#how-a-screen-is-made). Remove this section otherwise. -->
 
 | Appearance | Before | After |
 | --- | --- | --- |
 | Light | | |
 | Dark | | |
+
+| Specimen variants | Chosen, and why | Closest Apple app screen |
+| --- | --- | --- |
+| | | |
 
 ## Sign-off
 
