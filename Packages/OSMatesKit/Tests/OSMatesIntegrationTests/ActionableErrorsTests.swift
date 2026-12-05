@@ -138,12 +138,13 @@ extension IntegrationTests.Library {
         try environment.run(
             hdiutil, "create", "-quiet", "-size", "1440k", "-fs", "MS-DOS FAT12", "-layout", "NONE", "-volname",
             "EFISECTOR", image.path)
-        let mount = folder.appending(path: "efisys", directoryHint: .isDirectory)
-        try environment.run(hdiutil, "attach", "-quiet", "-nobrowse", "-mountpoint", mount.path, image.path)
-        let boot = mount.appending(path: "EFI/BOOT", directoryHint: .isDirectory)
+        let mount = try PrivateMountPoint(in: folder)
+        try environment.run(hdiutil, "attach", "-quiet", "-nobrowse", "-mountpoint", mount.url.path, image.path)
+        let boot = mount.url.appending(path: "EFI/BOOT", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: boot, withIntermediateDirectories: true)
         try Data(repeating: 7, count: 2048).write(to: boot.appending(path: "BOOTX64.EFI"))
-        try environment.run(hdiutil, "detach", "-quiet", mount.path)
+        try environment.run(hdiutil, "detach", "-quiet", mount.url.path)
+        try? mount.remove()
         let raw = folder.appending(path: "efisys.cdr")
         try environment.run(hdiutil, "convert", "-quiet", image.path, "-format", "UDTO", "-o", raw.path)
         return try Data(contentsOf: raw)
@@ -163,9 +164,13 @@ extension IntegrationTests.HostStorage {
         let image = folder.appending(path: "small.dmg")
         try environment.run(
             hdiutil, "create", "-quiet", "-size", "64m", "-fs", "APFS", "-volname", "OSMatesFull", image.path)
-        let volume = folder.appending(path: "small", directoryHint: .isDirectory)
+        let mountPoint = try PrivateMountPoint(in: folder)
+        let volume = mountPoint.url
         try environment.run(hdiutil, "attach", "-quiet", "-nobrowse", "-mountpoint", volume.path, image.path)
-        defer { _ = try? environment.run(hdiutil, "detach", "-quiet", "-force", volume.path) }
+        defer {
+            _ = try? environment.run(hdiutil, "detach", "-quiet", "-force", volume.path)
+            try? mountPoint.remove()
+        }
         let source = folder.appending(path: "large.iso")
         try Data(repeating: 0x42, count: 100 << 20).write(to: source)
         let store = FileMachineStore(
