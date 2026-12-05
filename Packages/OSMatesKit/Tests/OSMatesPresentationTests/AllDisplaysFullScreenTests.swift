@@ -91,7 +91,8 @@ import Testing
         #expect(state.windowHidden(1).isEmpty)
         #expect(
             state.screensChanged(to: [Self.menu, Self.right, Self.above]) == [
-                .connect([0, 1, 2]), .reopenWindows([1]), Self.arrangement([0: Self.menu, 1: Self.above, 2: Self.right]),
+                .connect([0, 1, 2]), .reopenWindows([1]),
+                Self.arrangement([0: Self.menu, 1: Self.above, 2: Self.right]),
             ], "plugged in again, it takes the free port")
     }
 

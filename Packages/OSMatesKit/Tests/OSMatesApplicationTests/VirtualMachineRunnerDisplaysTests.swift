@@ -169,7 +169,9 @@ extension VirtualMachineRunnerDisplayTests {
                 switch call {
                 case 0: _ = try await runner.screenshot(display: 1, maxPixelSize: nil)
                 case 1: _ = try await runner.displayState(display: 1)
-                case 2: _ = try await runner.waitForDisplay(.stable(quiet: .milliseconds(10)), timeout: .zero, display: 1)
+                case 2:
+                    _ = try await runner.waitForDisplay(
+                        .stable(quiet: .milliseconds(10)), timeout: .zero, display: 1)
                 default: _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800), on: 1)
                 }
                 Issue.record("call \(call) was not refused")
