@@ -5,8 +5,9 @@ import Synchronization
 
 public final class FakePermissionStore: PermissionStore {
     private let state = Mutex<(book: PermissionBook?, saves: Int, failure: String?)>((nil, 0, nil))
-    private let held = Mutex<(gate: DispatchSemaphore?, waiting: Int, watchers: [CheckedContinuation<Void, Never>])>(
-        (nil, 0, []))
+    private let gate = BlockingGate()
+    private let waiting = Mutex(0)
+    private let arrivals = FakeSignal()
 
     public init(_ book: PermissionBook? = nil) {
         state.withLock { $0.book = book }
@@ -31,47 +32,45 @@ public final class FakePermissionStore: PermissionStore {
 
     // Saves block from now until `releaseSaves`, as on a slow volume, with AgentAccess busy in them meanwhile.
     public func holdSaves() {
-        held.withLock { $0.gate = DispatchSemaphore(value: 0) }
+        gate.hold()
     }
 
     public func releaseSaves() {
-        let (gate, waiting) = held.withLock { held in
-            defer { (held.gate, held.waiting) = (nil, 0) }
-            return (held.gate, held.waiting)
-        }
-        for _ in 0..<waiting {
-            gate?.signal()
-        }
+        waiting.withLock { $0 = 0 }
+        gate.release()
     }
 
-    public var savesWaiting: Int { held.withLock { $0.waiting } }
+    // Saves block while `body` runs, and are released however it ends.
+    public func withSavesHeld<Value>(_ body: () async throws -> Value) async rethrows -> Value {
+        holdSaves()
+        defer { releaseSaves() }
+        return try await body()
+    }
 
-    // Returns once a save waits at the gate, so a test acts while AgentAccess is busy in it.
-    public func untilASaveWaits() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let waiting = held.withLock { held in
-                if held.waiting == 0 {
-                    held.watchers.append(continuation)
-                }
-                return held.waiting > 0
-            }
-            if waiting {
-                continuation.resume()
-            }
+    public var savesWaiting: Int { waiting.withLock { $0 } }
+
+    // Returns once a save waits at the gate, or false after `limit` or a cancellation.
+    @discardableResult
+    public func untilASaveWaits(upTo limit: Duration = .seconds(10)) async -> Bool {
+        let deadline = ContinuousClock.now + limit
+        while true {
+            let seen = arrivals.version
+            if savesWaiting > 0 { return true }
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }
+            await arrivals.wait(after: seen, upTo: deadline - .now)
         }
     }
 
     public func save(_ book: PermissionBook) throws {
-        let (gate, watchers) = held.withLock { held -> (DispatchSemaphore?, [CheckedContinuation<Void, Never>]) in
-            guard held.gate != nil else { return (nil, []) }
-            held.waiting += 1
-            defer { held.watchers = [] }
-            return (held.gate, held.watchers)
+        let holds = waiting.withLock { waiting in
+            guard gate.isHeld else { return false }
+            waiting += 1
+            return true
         }
-        for watcher in watchers {
-            watcher.resume()
+        if holds {
+            arrivals.changed()
+            guard gate.pass() else { throw HeldPastLimit(call: "A permission save") }
         }
-        gate?.wait()
         try state.withLock { state in
             if let failure = state.failure { throw CocoaError(.fileWriteOutOfSpace, userInfo: ["reason": failure]) }
             state.book = book.stored

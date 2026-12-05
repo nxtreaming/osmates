@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
@@ -233,12 +232,15 @@ import Testing
                 + "MCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/list\r\nConnection: close\r\n"
                 + "Content-Length: \(body.utf8.count)\r\n\r\n\(body)"
         }
-        let connections = try (0..<3).map { _ in try RawConnection(port: server.port) }
+        var connections: [LoopbackPeer] = []
+        for _ in 0..<3 {
+            connections.append(try await LoopbackPeer.connected(to: server.port))
+        }
         for (index, (connection, secret)) in zip(connections, [daemon.secret, daemon.secret, daemon.otherSecret])
             .enumerated()
         {
-            try connection.send(try request(index + 1, secret))
-            let (answer, closed) = connection.readUntilClosed()
+            try await connection.send(try request(index + 1, secret))
+            let (answer, closed) = await connection.readUntilClosed()
             #expect(answer.hasPrefix("HTTP/1.1 200") && answer.contains("\"tools\"") && closed, "\(index)")
         }
 
@@ -256,24 +258,27 @@ import Testing
         defer { Task { await server.close() } }
         let port = server.port
         let head = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1\r\n\r\n"
-        let stalled = try (0..<2).map { _ in try RawConnection(port: port) }
-        for connection in stalled {
-            try connection.send(head)
+        var stalled: [LoopbackPeer] = []
+        for _ in 0..<2 {
+            stalled.append(try await LoopbackPeer.connected(to: port))
         }
-        let partial = try RawConnection(port: port)
-        try partial.send("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1")
+        for connection in stalled {
+            try await connection.send(head)
+        }
+        let partial = try await LoopbackPeer.connected(to: port)
+        try await partial.send("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1")
 
         for connection in stalled {
-            let (text, closed) = connection.readUntilClosed()
+            let (text, closed) = await connection.readUntilClosed()
             #expect(text.hasPrefix("HTTP/1.1 408") && closed)
         }
-        let (nothing, gone) = partial.readUntilClosed()
+        let (nothing, gone) = await partial.readUntilClosed()
         #expect(nothing.isEmpty && gone)
         #expect(endpoint.requests == 0)
 
-        let served = try RawConnection(port: port)
-        try served.send(head + "x")
-        let (answer, _) = served.readUntilClosed()
+        let served = try await LoopbackPeer.connected(to: port)
+        try await served.send(head + "x")
+        let (answer, _) = await served.readUntilClosed()
         #expect(answer.hasPrefix("HTTP/1.1 200") && answer.hasSuffix("x"))
         #expect(endpoint.requests == 1)
     }
@@ -285,12 +290,12 @@ import Testing
             host: "127.0.0.1", port: 0, endpoint: endpoint, limits: RemoteHTTPServer.Limits(idle: .milliseconds(400)))
         defer { Task { await server.close() } }
         let port = server.port
-        let connection = try RawConnection(port: port)
+        let connection = try await LoopbackPeer.connected(to: port)
         let request = { (body: String) in
             "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1\r\n\r\n\(body)"
         }
-        try connection.send(request("a") + request("b"))
-        let (text, closed) = connection.readUntilClosed()
+        try await connection.send(request("a") + request("b"))
+        let (text, closed) = await connection.readUntilClosed()
         #expect(text.components(separatedBy: "HTTP/1.1 200").count == 3 && text.hasSuffix("b") && closed)
         #expect(endpoint.requests == 2)
     }
@@ -301,9 +306,9 @@ import Testing
         let server = try await RemoteHTTPServer(host: "127.0.0.1", port: 0, endpoint: endpoint)
         defer { Task { await server.close() } }
         let port = server.port
-        let connection = try RawConnection(port: port)
-        try connection.send("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1000000\r\n\r\n")
-        let (text, closed) = connection.readUntilClosed()
+        let connection = try await LoopbackPeer.connected(to: port)
+        try await connection.send("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1000000\r\n\r\n")
+        let (text, closed) = await connection.readUntilClosed()
         #expect(text.hasPrefix("HTTP/1.1 401") && closed)
         #expect(endpoint.requests == 0)
     }
@@ -344,51 +349,5 @@ final class LateEndpoint: RemoteEndpoint {
 
     func closeAll() async {
         await current.closeAll()
-    }
-}
-
-// A client's TCP connection that sends what a test writes and reads until the server closes it, at most 5 seconds.
-final class RawConnection {
-    private let socket: Int32
-
-    init(port: Int) throws {
-        socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        address.sin_port = UInt16(port).bigEndian
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        let connected = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        var limit = timeval(tv_sec: 5, tv_usec: 0)
-        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
-        guard connected == 0 else {
-            close(socket)
-            throw POSIXError(.ECONNREFUSED)
-        }
-    }
-
-    deinit {
-        close(socket)
-    }
-
-    func send(_ text: String) throws {
-        let bytes = Array(text.utf8)
-        let sent = bytes.withUnsafeBytes { write(socket, $0.baseAddress, $0.count) }
-        guard sent == bytes.count else { throw POSIXError(.EIO) }
-    }
-
-    // What came, and whether the server closed the connection before the 5 seconds passed.
-    func readUntilClosed() -> (String, Bool) {
-        var received: [UInt8] = []
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while true {
-            let count = buffer.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, 0) }
-            guard count > 0 else { return (String(decoding: received, as: UTF8.self), count == 0) }
-            received += buffer[..<count]
-        }
     }
 }

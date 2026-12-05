@@ -377,17 +377,19 @@ final class Loopback: @unchecked Sendable {
         try #require(link.frames.first.flatMap(TestFrames.parsed)?.tcp?.destinationPort == port, "diverted")
 
         let query = TestFrames.query("example.org")
-        let socket = try Self.diverted(from: guestPort, to: port)
-        defer { close(socket) }
-        let answer = Self.exchange(on: socket, sending: [0, UInt8(query.count)] + query)
+        let socket = try await LoopbackPeer.connected(to: port, from: guestPort)
+        let answer = try await Self.exchange(on: socket, sending: [0, UInt8(query.count)] + query)
         let message = try DNSMessage.parse(Array(answer.dropFirst(2)))
         #expect(message.responseCode == 3, "the refused name's NXDOMAIN, answered on the diverted connection")
 
         // The run's end closes the connection the listener took, well before its 10 s idle end.
         filter.stop()
-        var byte: UInt8 = 0
-        let read = recv(socket, &byte, 1, 0)
-        #expect(read == 0 || (read < 0 && errno == ECONNRESET), "read \(read), errno \(errno)")
+        do {
+            let read = try await socket.read(upTo: 1)
+            #expect(read.isEmpty, "read \(read.count) bytes")
+        } catch let error as POSIXError {
+            #expect(error.code == .ECONNRESET, "\(error)")
+        }
     }
 
     static let loopback = EgressFilter.Network(
@@ -440,47 +442,14 @@ final class Loopback: @unchecked Sendable {
     }
 
     // A message and its framed answer on a connection.
-    static func exchange(on socket: Int32, sending bytes: [UInt8]) -> [UInt8] {
-        _ = bytes.withUnsafeBytes { send(socket, $0.baseAddress, $0.count, 0) }
+    static func exchange(on socket: LoopbackPeer, sending bytes: [UInt8]) async throws -> [UInt8] {
+        try await socket.write(Data(bytes))
         var answer: [UInt8] = []
-        var buffer = [UInt8](repeating: 0, count: 4096)
         while answer.count < 2 || answer.count < 2 + (Int(answer[0]) << 8 | Int(answer[1])) {
-            let count = buffer.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, 0) }
-            guard count > 0 else { break }
-            answer += buffer[0..<count]
+            let read = try await socket.read(upTo: 4096)
+            guard !read.isEmpty else { break }
+            answer += read
         }
         return answer
-    }
-
-    // A TCP connection from 127.0.0.1:`local`, the port the filter diverted, whose reads wait at most 5 s.
-    static func diverted(from local: UInt16, to port: UInt16) throws -> Int32 {
-        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard socket >= 0 else { throw Loopback.Failure(description: "socket") }
-        var on: Int32 = 1
-        setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
-        var wait = timeval(tv_sec: 5, tv_usec: 0)
-        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
-        func address(_ port: UInt16) -> sockaddr_in {
-            var address = sockaddr_in()
-            address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-            address.sin_family = sa_family_t(AF_INET)
-            address.sin_port = port.bigEndian
-            address.sin_addr.s_addr = inet_addr("127.0.0.1")
-            return address
-        }
-        var from = address(local)
-        var to = address(port)
-        let length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let bound = withUnsafePointer(to: &from) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, length) }
-        }
-        let connected = withUnsafePointer(to: &to) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(socket, $0, length) }
-        }
-        guard bound == 0, connected == 0 else {
-            close(socket)
-            throw Loopback.Failure(description: "bind or connect: \(errno)")
-        }
-        return socket
     }
 }

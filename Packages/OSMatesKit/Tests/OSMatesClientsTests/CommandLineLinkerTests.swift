@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesClients
 import OSMatesDomain
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -100,29 +101,34 @@ import Testing
         let stop = Mutex(false)
         let reads = Mutex(0)
         let misses = Mutex(0)
+        let started = FakeSignal()
     }
 
     @Test(.timeLimit(.minutes(1))) func aReplacedLinkIsNeverMissing() async throws {
         try makeLink(to: command(of: other))
         let path = link.path(percentEncoded: false)
         let reader = Reader()
-        let reading = Task.detached {
+        // The reader spins on a thread of its own, against links replaced as fast as the test can.
+        let reading = TestThread {
             var status = stat()
             while !reader.stop.withLock({ $0 }) {
                 let found = lstat(path, &status) == 0
-                reader.reads.withLock { $0 += 1 }
+                let reads = reader.reads.withLock { reads in
+                    reads += 1
+                    return reads
+                }
                 if !found { reader.misses.withLock { $0 += 1 } }
+                if reads == 1 { reader.started.changed() }
             }
         }
-        while reader.reads.withLock({ $0 }) == 0 {
-            await Task.yield()
-        }
+        defer { reader.stop.withLock { $0 = true } }
+        #expect(await reader.started.wait(after: 0, upTo: .seconds(10)), "the reader started")
 
         for turn in 0..<500 {
             try linker.link(to: turn.isMultiple(of: 2) ? app : other)
         }
         reader.stop.withLock { $0 = true }
-        await reading.value
+        #expect(try await reading.value() != nil, "the reader stopped")
 
         #expect(reader.misses.withLock { $0 } == 0, "of \(reader.reads.withLock { $0 }) reads")
         #expect(try target(of: link) == command(of: other))

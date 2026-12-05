@@ -121,7 +121,7 @@ final class FakeStreamListener: StreamListener {
 
     func stop() async {
         continuation.finish()
-        await closing.pass()
+        try? await closing.pass()
         stopped.withLock { $0 = true }
     }
 }
@@ -153,7 +153,7 @@ final class FakeDatagramListener: DatagramListener {
 
     func stop() async {
         continuation.finish()
-        await closing.pass()
+        try? await closing.pass()
         state.withLock { $0.stopped = true }
     }
 }
@@ -289,87 +289,5 @@ public struct FakeConnectionPair: Sendable {
         let connection = FakeConnection()
         forward = FakeHostStream(connection: connection, peer: peer)
         client = FakeClient(connection: connection)
-    }
-}
-
-// While it is held, each pass waits for the release.
-final class FakeGate: Sendable {
-    private let state = Mutex<(held: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
-
-    var waiting: Int {
-        state.withLock { $0.waiters.count }
-    }
-
-    func hold() {
-        state.withLock { $0.held = true }
-    }
-
-    func release() {
-        let waiters = state.withLock { state in
-            state.held = false
-            defer { state.waiters = [] }
-            return state.waiters
-        }
-        for waiter in waiters {
-            waiter.resume()
-        }
-    }
-
-    func pass() async {
-        await withCheckedContinuation { continuation in
-            let now = state.withLock { state in
-                guard state.held else { return true }
-                state.waiters.append(continuation)
-                return false
-            }
-            if now { continuation.resume() }
-        }
-    }
-}
-
-// Wakes those that wait for a change, without polling.
-final class FakeSignal: Sendable {
-    private let state = Mutex<(version: UInt64, waiters: [UUID: CheckedContinuation<Void, Never>])>((0, [:]))
-
-    var version: UInt64 {
-        state.withLock { $0.version }
-    }
-
-    func changed() {
-        let waiters = state.withLock { state in
-            state.version &+= 1
-            defer { state.waiters = [:] }
-            return Array(state.waiters.values)
-        }
-        for waiter in waiters {
-            waiter.resume()
-        }
-    }
-
-    // Once the version is past `seen`, or the task is cancelled.
-    func wait(after seen: UInt64) async {
-        let id = UUID()
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let now = state.withLock { state in
-                    guard state.version == seen, !Task.isCancelled else { return true }
-                    state.waiters[id] = continuation
-                    return false
-                }
-                if now { continuation.resume() }
-            }
-        } onCancel: {
-            state.withLock { $0.waiters.removeValue(forKey: id) }?.resume()
-        }
-    }
-
-    // Once the version is past `seen`, or `limit` passes.
-    func wait(after seen: UInt64, upTo limit: Duration) async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.wait(after: seen) }
-            group.addTask { try? await Task.sleep(for: limit) }
-            await group.next()
-            group.cancelAll()
-        }
     }
 }

@@ -19,11 +19,11 @@ public final class FakeDiscImages: DiscImages {
         var made: [Made] = []
         var clones: [URL] = []
         var writesClones = false
-        var holdsOpens = false
         var heldOpens = 0
     }
 
     private let state = Mutex(State())
+    private let opens = BlockingGate()
 
     public init() {}
 
@@ -49,8 +49,15 @@ public final class FakeDiscImages: DiscImages {
 
     // Opens wait until `holdsOpens` is false again.
     public var holdsOpens: Bool {
-        get { state.withLock { $0.holdsOpens } }
-        set { state.withLock { $0.holdsOpens = newValue } }
+        get { opens.isHeld }
+        set { opens.isHeld = newValue }
+    }
+
+    // Opens wait while `body` runs, and are released however it ends.
+    public func withOpensHeld<Value>(_ body: () async throws -> Value) async rethrows -> Value {
+        holdsOpens = true
+        defer { holdsOpens = false }
+        return try await body()
     }
 
     public var heldOpens: Int {
@@ -67,12 +74,13 @@ public final class FakeDiscImages: DiscImages {
     }
 
     public func open(_ disc: URL, outside protected: [URL]) throws(DiscRefusal) -> OpenedDisc {
-        if state.withLock({ $0.holdsOpens }) {
+        if opens.isHeld {
             state.withLock { $0.heldOpens += 1 }
-            while state.withLock({ $0.holdsOpens }) {
-                usleep(1000)
-            }
+            let released = opens.pass()
             state.withLock { $0.heldOpens -= 1 }
+            guard released else {
+                throw .unreadable(HeldPastLimit(call: "An open of \(disc.lastPathComponent)").description)
+            }
         }
         let (size, refusal) = state.withLock { state in
             state.opened.append((disc, protected))

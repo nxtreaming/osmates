@@ -25,13 +25,13 @@ public final class FakeAuditStore: AuditStore, Sendable {
         var readFailure: String?
         var removalFailure: String?
         var moved = false
-        var readsWait = false
         var waitingReads = 0
         var bytesRead: [String: Int] = [:]
         var listings = 0
     }
 
     private let state = Mutex(State())
+    private let reads = BlockingGate()
 
     public init(files: [String: Data] = [:]) {
         state.withLock { state in
@@ -83,11 +83,18 @@ public final class FakeAuditStore: AuditStore, Sendable {
 
     // Reads wait until `releaseReads`, as a long verify does.
     public func holdReads() {
-        state.withLock { $0.readsWait = true }
+        reads.hold()
     }
 
     public func releaseReads() {
-        state.withLock { $0.readsWait = false }
+        reads.release()
+    }
+
+    // Reads wait while `body` runs, and are released however it ends.
+    public func withReadsHeld<Value>(_ body: () async throws -> Value) async rethrows -> Value {
+        holdReads()
+        defer { releaseReads() }
+        return try await body()
     }
 
     public var waitingReads: Int {
@@ -172,11 +179,10 @@ public final class FakeAuditStore: AuditStore, Sendable {
 
     public func read(_ file: String, from offset: UInt64, upTo end: UInt64?) throws -> Data {
         state.withLock { $0.waitingReads += 1 }
-        while state.withLock({ $0.readsWait }) {
-            Thread.sleep(forTimeInterval: 0.01)
-        }
+        let released = reads.pass()
         return try state.withLock { state in
             state.waitingReads -= 1
+            guard released else { throw AuditStoreError.failed(HeldPastLimit(call: "A read of \(file)").description) }
             if let failure = state.readFailure { throw AuditStoreError.failed(failure) }
             guard let data = state.files[file]?.data else { throw AuditStoreError.failed("\(file) is missing") }
             let start = min(Int(clamping: offset), data.count)

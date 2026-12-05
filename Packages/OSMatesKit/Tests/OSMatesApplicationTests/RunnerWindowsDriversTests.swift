@@ -194,7 +194,7 @@ import Testing
                 if command.arguments.joined(separator: " ").contains("msiexec.exe") {
                     guestTime.withLock { $0 += .milliseconds(50) }
                 }
-                return exits(command)
+                return await exits(command)
             }
         }
         try await ended(coordinator)
@@ -343,7 +343,7 @@ import Testing
         let (_, machine, coordinator, run) = try await running { guest in
             let exits = Self.exits()
             guest.responder = { command in
-                guard command.arguments == start else { return exits(command) }
+                guard command.arguments == start else { return await exits(command) }
                 return GuestCommandResult(
                     exitCode: 1, standardOutput: Data("Cannot start service VirtioFsSvc.".utf8),
                     standardError: Data(progress.utf8))

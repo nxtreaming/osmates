@@ -169,15 +169,15 @@ import Testing
         let (endpoint, _) = endpoint(FakeCloudClients())
         let listener = try await CloudWebListener(port: 0, security: .plain, endpoint: endpoint)
         defer { Task { await listener.close() } }
-        let connection = try RawConnection(port: listener.port)
-        try connection.send(
+        let connection = try await LoopbackPeer.connected(to: listener.port)
+        try await connection.send(
             "GET /.well-known/oauth-authorization-server HTTP/1.1\r\nHost: \(Self.host)\r\nConnection: close\r\n\r\n")
-        let (answer, closed) = connection.readUntilClosed()
+        let (answer, closed) = await connection.readUntilClosed()
         #expect(answer.hasPrefix("HTTP/1.1 200") && closed)
         #expect(answer.contains(#""issuer":"https://studio.tail1234.ts.net:8443""#))
-        let other = try RawConnection(port: listener.port)
-        try other.send("GET / HTTP/1.1\r\nHost: 127.0.0.1:7333\r\nConnection: close\r\n\r\n")
-        #expect(other.readUntilClosed().0.hasPrefix("HTTP/1.1 421"))
+        let other = try await LoopbackPeer.connected(to: listener.port)
+        try await other.send("GET / HTTP/1.1\r\nHost: 127.0.0.1:7333\r\nConnection: close\r\n\r\n")
+        #expect(await other.readUntilClosed().text.hasPrefix("HTTP/1.1 421"))
     }
 
     // MARK: - MCP at the Funnel name

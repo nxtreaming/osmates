@@ -559,16 +559,16 @@ import X509
         let listener = try await TailnetWebListener(
             port: 0, security: .plain, addresses: [], endpoint: endpoint, machineNetworks: [], admits: { _ in true })
         defer { Task { await listener.close() } }
-        let connection = try RawConnection(port: listener.port)
-        try connection.send("GET / HTTP/1.1\r\nHost: studio.tail1234.ts.net:7332\r\nConnection: close\r\n\r\n")
-        let (answer, closed) = connection.readUntilClosed()
+        let connection = try await LoopbackPeer.connected(to: listener.port)
+        try await connection.send("GET / HTTP/1.1\r\nHost: studio.tail1234.ts.net:7332\r\nConnection: close\r\n\r\n")
+        let (answer, closed) = await connection.readUntilClosed()
         #expect(answer.hasPrefix("HTTP/1.1 200") && closed)
         #expect(
             answer.contains("content-security-policy: default-src 'none'")
                 || answer.contains("Content-Security-Policy: default-src 'none'"))
-        let other = try RawConnection(port: listener.port)
-        try other.send("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-        #expect(other.readUntilClosed().0.hasPrefix("HTTP/1.1 421"))
+        let other = try await LoopbackPeer.connected(to: listener.port)
+        try await other.send("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        #expect(await other.readUntilClosed().text.hasPrefix("HTTP/1.1 421"))
     }
 
     // MARK: - Views
@@ -749,28 +749,28 @@ import X509
                 + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
         }
 
-        let socket = try WebSocketProbe(port: listener.port)
-        try socket.send(Data(upgrade().utf8))
-        let head = try socket.head()
+        let socket = try await WebSocketProbe(port: listener.port)
+        try await socket.send(Data(upgrade().utf8))
+        let head = try await socket.head()
         #expect(head.hasPrefix("HTTP/1.1 101"), "\(head)")
         #expect(head.lowercased().contains("sec-websocket-accept: s3pplmbitxaq9kygzzhzrbk+xoo="))
-        let first = try socket.frame()
+        let first = try await socket.frame()
         #expect(first.opcode == 1 && (try? opening(first.payload)) == WebEndpoint.ViewOpening(opened: true))
         let worker = ViewSocket(try #require(views.workers.first))
-        try socket.send(WebSocketProbe.masked(opcode: 2, ViewMessage.alive.encoded))
+        try await socket.send(WebSocketProbe.masked(opcode: 2, ViewMessage.alive.encoded))
         var toWorker = worker.messages.makeAsyncIterator()
         #expect(try ViewMessage.decode(try #require(await toWorker.next()), from: .toWorker) == .alive)
         // A text frame after the opening isn't a view's: the connection closes, and the worker's socket with it.
-        try socket.send(WebSocketProbe.masked(opcode: 1, Data("{}".utf8)))
+        try await socket.send(WebSocketProbe.masked(opcode: 1, Data("{}".utf8)))
         #expect(await toWorker.next() == nil)
 
         for (request, status) in [
             (upgrade(signedIn: false, close: true), "401"),
             (upgrade(origin: "https://evil.example", close: true), "403"),
         ] {
-            let refused = try RawConnection(port: listener.port)
-            try refused.send(request)
-            let (answer, _) = refused.readUntilClosed()
+            let refused = try await LoopbackPeer.connected(to: listener.port)
+            try await refused.send(request)
+            let (answer, _) = await refused.readUntilClosed()
             #expect(answer.hasPrefix("HTTP/1.1 \(status)"), "\(answer)")
         }
         #expect(views.opened.count == 1)
@@ -779,52 +779,30 @@ import X509
 
 // A WebSocket client's side as RFC 6455 has it, on a plain TCP connection: the upgrade's head, then frames.
 final class WebSocketProbe {
-    private let socket: Int32
+    private let peer: LoopbackPeer
     private var buffer = Data()
 
-    init(port: Int) throws {
-        socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        address.sin_port = UInt16(port).bigEndian
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        let connected = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        var limit = timeval(tv_sec: 5, tv_usec: 0)
-        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
-        guard connected == 0 else {
-            close(socket)
-            throw POSIXError(.ECONNREFUSED)
-        }
+    init(port: Int) async throws {
+        peer = try await LoopbackPeer.connected(to: port)
     }
 
-    deinit {
-        close(socket)
+    func send(_ bytes: Data) async throws {
+        try await peer.write(bytes)
     }
 
-    func send(_ bytes: Data) throws {
-        let sent = bytes.withUnsafeBytes { write(socket, $0.baseAddress, $0.count) }
-        guard sent == bytes.count else { throw POSIXError(.EIO) }
-    }
-
-    private func fill(_ count: Int) throws {
-        var chunk = [UInt8](repeating: 0, count: 4096)
+    private func fill(_ count: Int) async throws {
         while buffer.count < count {
-            let read = chunk.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, 0) }
-            guard read > 0 else { throw POSIXError(.ECONNRESET) }
-            buffer.append(contentsOf: chunk[..<read])
+            let read = try await peer.read(upTo: 4096)
+            guard !read.isEmpty else { throw POSIXError(.ECONNRESET) }
+            buffer.append(read)
         }
     }
 
     // The answer's head, up to its empty line.
-    func head() throws -> String {
+    func head() async throws -> String {
         let end = Data("\r\n\r\n".utf8)
         while buffer.range(of: end) == nil {
-            try fill(buffer.count + 1)
+            try await fill(buffer.count + 1)
         }
         guard let range = buffer.range(of: end) else { throw POSIXError(.EBADMSG) }
         let head = String(decoding: buffer[..<range.lowerBound], as: UTF8.self)
@@ -833,17 +811,17 @@ final class WebSocketProbe {
     }
 
     // One unmasked frame from the server, of at most 125 bytes or a 16-bit length.
-    func frame() throws -> (opcode: UInt8, payload: Data) {
-        try fill(2)
+    func frame() async throws -> (opcode: UInt8, payload: Data) {
+        try await fill(2)
         let opcode = buffer[buffer.startIndex] & 0x0F
         var length = Int(buffer[buffer.startIndex + 1] & 0x7F)
         var start = 2
         if length == 126 {
-            try fill(4)
+            try await fill(4)
             length = Int(buffer[buffer.startIndex + 2]) << 8 | Int(buffer[buffer.startIndex + 3])
             start = 4
         }
-        try fill(start + length)
+        try await fill(start + length)
         let payload = Data(buffer[(buffer.startIndex + start)..<(buffer.startIndex + start + length)])
         buffer = Data(buffer.dropFirst(start + length))
         return (opcode, payload)

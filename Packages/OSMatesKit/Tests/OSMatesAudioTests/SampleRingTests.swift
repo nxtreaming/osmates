@@ -1,12 +1,34 @@
 import CoreAudioTypes
 import Foundation
 import OSMatesAudioRealtime
+import Synchronization
 import Testing
 
 @Suite struct SampleRingTests {
     // The ring is the two threads' to share, as the guest's packets and Core Audio's render share it.
     struct Handle: @unchecked Sendable {
         let ring: OpaquePointer
+    }
+
+    final class Stop: Sendable {
+        private let stopped = Mutex(false)
+
+        var isSet: Bool { stopped.withLock { $0 } }
+
+        func set() {
+            stopped.withLock { $0 = true }
+        }
+    }
+
+    // Runs `body` on a thread of its own and waits for its end; a cancellation asks it to stop.
+    static func onThread<Value: Sendable>(_ stop: Stop, _ body: @escaping @Sendable () -> Value) async -> Value {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                Thread { continuation.resume(returning: body()) }.start()
+            }
+        } onCancel: {
+            stop.set()
+        }
     }
 
     @Test func wrapsAroundAndCounts() throws {
@@ -52,30 +74,34 @@ import Testing
         defer { OSMSampleRingDestroy(ring) }
         let total = 10_000_000
         let handle = Handle(ring: ring)
-        let producer = Task.detached {
-            let ring = handle.ring
+        let stop = Stop()
+        // Both sides spin on threads of their own, so the ring is freed only once both ended.
+        async let produced: Void = Self.onThread(stop) {
             var next = 0
             var chunk = [Float](repeating: 0, count: 480)
-            while next < total {
+            while next < total, !stop.isSet {
                 let count = min(chunk.count, total - next)
                 for index in 0..<count { chunk[index] = Float(next + index) }
-                let written = Int(OSMSampleRingWrite(ring, &chunk, UInt32(count)))
+                let written = Int(OSMSampleRingWrite(handle.ring, &chunk, UInt32(count)))
                 next += written
-                if written == 0 { await Task.yield() }
+                if written == 0 { sched_yield() }
             }
         }
-        var expected = 0
-        var chunk = [Float](repeating: 0, count: 256)
-        var inOrder = true
-        while expected < total {
-            let read = Int(OSMSampleRingRead(ring, &chunk, UInt32(chunk.count)))
-            for index in 0..<read where chunk[index] != Float(expected + index) {
-                inOrder = false
+        let (expected, inOrder) = await Self.onThread(stop) {
+            var expected = 0
+            var chunk = [Float](repeating: 0, count: 256)
+            var inOrder = true
+            while expected < total, !stop.isSet {
+                let read = Int(OSMSampleRingRead(handle.ring, &chunk, UInt32(chunk.count)))
+                for index in 0..<read where chunk[index] != Float(expected + index) {
+                    inOrder = false
+                }
+                expected += read
+                if read == 0 { sched_yield() }
             }
-            expected += read
-            if read == 0 { await Task.yield() }
+            return (expected, inOrder)
         }
-        await producer.value
+        await produced
         #expect(inOrder)
         #expect(expected == total)
     }

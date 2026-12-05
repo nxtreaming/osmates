@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Security
 import SwiftASN1
 import Synchronization
@@ -22,22 +23,19 @@ import X509
     }
 
     // While the person's dialog shows, no other read starts, and a second dialog doesn't either.
-    @Test func noReadStartsWhileThePersonsDialogShows() throws {
+    @Test func noReadStartsWhileThePersonsDialogShows() async throws {
         let keychain = DeviceKeychain()
-        let (entered, leave, done) = (
-            DispatchSemaphore(value: 0), DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)
-        )
-        let answered = Mutex<Int?>(nil)
-        DispatchQueue.global().async {
-            let value = try? keychain.withDialog { () -> Int in
-                entered.signal()
-                leave.wait()
+        let entered = FakeSignal()
+        let leave = DispatchSemaphore(value: 0)
+        // The dialog holds its thread inside withDialog, as the person's answer does.
+        let dialog = TestThread {
+            try keychain.withDialog { () -> Int in
+                entered.changed()
+                _ = leave.wait(timeout: .now() + 10)
                 return 1
             }
-            answered.withLock { $0 = value }
-            done.signal()
         }
-        #expect(entered.wait(timeout: .now() + 10) == .success)
+        #expect(await entered.wait(after: 0, upTo: .seconds(10)))
         let reads = Mutex(0)
         #expect(throws: DeviceKeyFailure(.needsPermission)) {
             try keychain.quietly { reads.withLock { $0 += 1 } }
@@ -47,8 +45,7 @@ import X509
         }
         #expect(reads.withLock { $0 } == 0)
         leave.signal()
-        #expect(done.wait(timeout: .now() + 10) == .success)
-        #expect(answered.withLock { $0 } == 1)
+        #expect(try await dialog.value() == 1)
         #expect(try keychain.quietly { 2 } == 2)
     }
 

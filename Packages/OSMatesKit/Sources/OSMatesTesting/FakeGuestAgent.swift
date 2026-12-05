@@ -8,7 +8,8 @@ import Synchronization
 // its input before it writes does. A program named in `endless` runs until it is signalled. Its identity says which
 // build it is, and an update replaces it as `updateOutcomes` say (ADR-0040).
 public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
-    public typealias Responder = @Sendable (GuestCommand) -> GuestCommandResult
+    // A responder may await, as a test that acts while the guest's program runs.
+    public typealias Responder = @Sendable (GuestCommand) async -> GuestCommandResult
 
     // What an update leads to, one per update the host applies.
     public enum UpdateOutcome: Sendable {
@@ -94,16 +95,13 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var files: [String: Data] = [:]
         var owners: [String: String] = [:]
         var clockSettings: [ClockSetting] = []
-        var holdsClockSettings = false
         var refusedClockSettings = 0
         var clockRefusal = "The agent did not answer."
         var kernel = FakeGuestAgent.info.kernel
         var diskFlushes = 0
-        var holdsDiskFlushes = false
         // A Linux guest that drives Virtualization.framework's USB controller, or what `usbControllersFailure` throws.
         var usbControllersAnswer = [GuestUSBController(address: "0000:00:0b.0", driver: "xhci_hcd")]
         var usbControllersFailure: ServiceError?
-        var holdsUSBControllers = false
         // keyboard/layout's answer: none, -32007, as Linux's agent and one that cannot tell answer (ADR-0115).
         var keyboardLayout: GuestKeyboardLayout?
         var keyboardLayoutFailure = ServiceError.guestFeatureUnavailable("keyboard/layout is not available here.")
@@ -142,7 +140,6 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var diskGrowthAnswers: [GuestDiskGrowth] = []
         var diskGrowthRefusal: ServiceError?
         var diskGrowths: [UInt64] = []
-        var holdsDiskGrowths = false
         var diskGrowthsInFlight = 0
         var mostDiskGrowthsInFlight = 0
         var powerOffOutcome = PowerOffOutcome.powersOff
@@ -172,7 +169,6 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var displayScale = 1
         var sessionScale = 1
         var session = GuestSessionState(isGraphical: true, user: "me")
-        var holdsSessionState = false
         var endless: Set<String> = []
         var nextProcess = 0
         var spawns = 0
@@ -202,7 +198,6 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var clockOffset = Duration.zero
         var macTime: @Sendable () -> Date = { .now }
         var probeOutcome = NetworkProbe.Outcome.connected
-        var holdsNetworkChecks = false
         var lookups = [NameLookup(server: "192.168.64.1", outcome: .answered, rcode: 0)]
         var networkChecks: [[String]] = []
         var networkCheckTimeouts: [Duration] = []
@@ -216,7 +211,6 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var takes: [DisplayPoint] = []
         var readies = 0
         var readyFails = false
-        var holdsDrops = false
         var heldDrops = 0
         var accessibility = FakeAccessibility()
         // What runs a command in place of `respond`, the requests in order, and a start that cuts the agent off as a
@@ -727,7 +721,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             state.processes[id] = Process(request: request, pid: pid, inputClosed: !request.takesInput)
             return pid
         }
-        finishIfReady(id)
+        await finishIfReady(id)
         try loseAnswer("process/start")
         return GuestProcessStart(process: id, pid: pid)
     }
@@ -754,7 +748,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             state.processes[process] = record
             return UInt64(record.input.count)
         }
-        finishIfReady(process)
+        await finishIfReady(process)
         try loseAnswer("process/input")
         return taken
     }
@@ -977,7 +971,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     // The process's command runs once its input is complete.
-    private func finishIfReady(_ process: String) {
+    private func finishIfReady(_ process: String) async {
         guard
             let command = state.withLock({ state -> GuestCommand? in
                 guard let record = state.processes[process], record.inputClosed, record.exit == nil else { return nil }
@@ -990,7 +984,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                     architecture: request.architecture)
             })
         else { return }
-        let result = (responder ?? respond)(command)
+        let result = await (responder ?? respond)(command)
         state.withLock { state in
             state.commands.append(command)
             state.processes[process]?.outputs = [
@@ -1132,10 +1126,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.networkCheckClock = newValue } }
     }
 
+    private let networkCheckGate = FakeGate()
+
     // Network checks wait, as in a guest a snapshot holds, while this is true.
     public var holdsNetworkChecks: Bool {
-        get { state.withLock { $0.holdsNetworkChecks } }
-        set { state.withLock { $0.holdsNetworkChecks = newValue } }
+        get { networkCheckGate.isHeld }
+        set { networkCheckGate.isHeld = newValue }
     }
 
     public func checkNetwork(_ targets: [String], lookup: Bool, timeout: Duration) async throws -> NetworkCheck {
@@ -1146,9 +1142,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             return ($0.networkLookupDelay, $0.networkCheckClock)
         }
         let took = try await Self.elapsed(on: clock) {
-            while holdsNetworkChecks {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await networkCheckGate.pass()
             if lookup, delay > .zero { try await clock.sleep(for: min(delay, timeout)) }
         }
         return state.withLock { state in
@@ -1262,10 +1256,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.diskGrowths }
     }
 
+    private let diskGrowthGate = FakeGate()
+
     // While set, a growth waits, as a guest's tools at work.
     public var holdsDiskGrowths: Bool {
-        get { state.withLock { $0.holdsDiskGrowths } }
-        set { state.withLock { $0.holdsDiskGrowths = newValue } }
+        get { diskGrowthGate.isHeld }
+        set { diskGrowthGate.isHeld = newValue }
     }
 
     public var mostDiskGrowthsInFlight: Int {
@@ -1286,9 +1282,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             state.mostDiskGrowthsInFlight = max(state.mostDiskGrowthsInFlight, state.diskGrowthsInFlight)
         }
         defer { state.withLock { $0.diskGrowthsInFlight -= 1 } }
-        while holdsDiskGrowths {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await diskGrowthGate.pass()
         try checkConnected()
         return try state.withLock { state in
             if let refusal = state.diskGrowthRefusal { throw refusal }
@@ -1326,10 +1320,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.drops }
     }
 
+    private let dropGate = FakeGate()
+
     // While set, a drop waits, as in a guest whose vCPUs are held; `heldDrops` counts those that came meanwhile.
     public var holdsDrops: Bool {
-        get { state.withLock { $0.holdsDrops } }
-        set { state.withLock { $0.holdsDrops = newValue } }
+        get { dropGate.isHeld }
+        set { dropGate.isHeld = newValue }
     }
 
     public var heldDrops: Int {
@@ -1340,9 +1336,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         try checkConnected()
         if holdsDrops {
             state.withLock { $0.heldDrops += 1 }
-            while holdsDrops {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await dropGate.pass()
         }
         return try state.withLock { state in
             _ = try Self.clipboardUser(of: state.session)
@@ -1393,17 +1387,17 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
     }
 
+    private let sessionStateGate = FakeGate()
+
     // While set, session/state waits, as in an agent that does not answer.
     public var holdsSessionState: Bool {
-        get { state.withLock { $0.holdsSessionState } }
-        set { state.withLock { $0.holdsSessionState = newValue } }
+        get { sessionStateGate.isHeld }
+        set { sessionStateGate.isHeld = newValue }
     }
 
     public func sessionState() async throws -> GuestSessionState {
         try await answer("session/state")
-        while holdsSessionState {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await sessionStateGate.pass()
         return session
     }
 
@@ -1551,10 +1545,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
     }
 
+    private let diskFlushGate = FakeGate()
+
     // While set, a flush waits, as in a guest whose vCPUs are held.
     public var holdsDiskFlushes: Bool {
-        get { state.withLock { $0.holdsDiskFlushes } }
-        set { state.withLock { $0.holdsDiskFlushes = newValue } }
+        get { diskFlushGate.isHeld }
+        set { diskFlushGate.isHeld = newValue }
     }
 
     public var usbControllersAnswer: [GuestUSBController] {
@@ -1567,17 +1563,17 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.usbControllersFailure = newValue } }
     }
 
+    private let usbControllerGate = FakeGate()
+
     // While set, the answer waits, as from a slow guest.
     public var holdsUSBControllers: Bool {
-        get { state.withLock { $0.holdsUSBControllers } }
-        set { state.withLock { $0.holdsUSBControllers = newValue } }
+        get { usbControllerGate.isHeld }
+        set { usbControllerGate.isHeld = newValue }
     }
 
     public func usbControllers() async throws -> [GuestUSBController] {
         try await answer("usb/controllers")
-        while holdsUSBControllers {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await usbControllerGate.pass()
         return try state.withLock { state in
             if let failure = state.usbControllersFailure { throw failure }
             return state.usbControllersAnswer
@@ -1826,9 +1822,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public func flushDisks() async throws {
         try await answer("disk/flush")
-        while holdsDiskFlushes {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await diskFlushGate.pass()
         state.withLock { $0.diskFlushes += 1 }
     }
 
@@ -1933,10 +1927,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
     }
 
+    private let clockSettingGate = FakeGate()
+
     // While set, a clock setting waits, as in a guest whose vCPUs are held.
     public var holdsClockSettings: Bool {
-        get { state.withLock { $0.holdsClockSettings } }
-        set { state.withLock { $0.holdsClockSettings = newValue } }
+        get { clockSettingGate.isHeld }
+        set { clockSettingGate.isHeld = newValue }
     }
 
     // The next `count` clock settings fail, as when the agent does not answer in time, with the agent's words.
@@ -1949,9 +1945,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public func setClock(to date: Date) async throws {
         try await answer("clock/set")
-        while holdsClockSettings {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await clockSettingGate.pass()
         try state.withLock { state in
             if state.refusedClockSettings > 0 {
                 state.refusedClockSettings -= 1

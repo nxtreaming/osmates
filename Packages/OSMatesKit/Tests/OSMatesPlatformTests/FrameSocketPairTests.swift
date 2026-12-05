@@ -60,11 +60,9 @@ struct FrameSocketPairTests {
         #expect(link.written.withLock { $0 } == (0..<200).map { Self.frame($0) })
         link.queue((0..<20).map { Self.frame(1000 + $0) })
         var received: [[UInt8]] = []
-        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 2048, alignment: 1)
-        defer { buffer.deallocate() }
+        let guestEnd = LoopbackPeer(borrowing: guest)
         for _ in 0..<20 {
-            let length = recv(guest, buffer.baseAddress, 2048, 0)
-            received.append(Array(buffer[0..<length]))
+            received.append(Array(try await guestEnd.read(upTo: 2048)))
         }
         #expect(received == (0..<20).map { Self.frame(1000 + $0) })
         pair.stop()
@@ -122,14 +120,11 @@ struct FrameSocketPairTests {
         // More than the guest end's receive buffer holds, read only once all were queued.
         let count = 3000
         link.queue((0..<count).map { Self.frame($0, size: 1514) })
-        let guest = pair.guestEnd.fileDescriptor
-        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 2048, alignment: 1)
-        defer { buffer.deallocate() }
+        let guest = LoopbackPeer(borrowing: pair.guestEnd.fileDescriptor)
         var received = 0
         while received < count {
-            let length = recv(guest, buffer.baseAddress, 2048, 0)
-            guard length > 0 else { break }
-            #expect(buffer[0] == UInt8(received & 0xFF))
+            guard let frame = try? await guest.read(upTo: 2048), !frame.isEmpty else { break }
+            #expect(frame.first == UInt8(received & 0xFF))
             received += 1
         }
         #expect(received == count)
