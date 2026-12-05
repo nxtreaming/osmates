@@ -65,6 +65,26 @@ import Testing
         #expect(CreationWords.creating("ubuntu") == "Creating “ubuntu”")
     }
 
+    // The library's row and its creation detail side by side: the row's shorter word starts the detail's sentence.
+    @Test func theRowsWordStartsTheDetailsSentence() {
+        let steps: [(CreationStep, GuestOperatingSystem)] = [
+            (.preparing, .linux), (.downloading(received: 1, total: nil), .linux), (.verifying, .linux),
+            (.unpacking, .linux), (.copyingInstallationFile(copied: 1, total: 2), .windows), (.waitingForMacOS, .macOS),
+            (.waitingForMachine, .linux), (.installingMacOS(fraction: 0.5), .macOS), (.installingWindows, .windows),
+            (.installingDesktop(fraction: nil), .linux), (.settingUpTemplate, .linux), (.startingMacOS, .macOS),
+            (.installingGuestAgent, .macOS), (.copyingXcode, .macOS), (.settingUpXcode, .macOS),
+            (.downloadingSimulator, .macOS), (.readingMachine, .linux), (.convertingDisk(written: 1, total: 2), .linux),
+            (.finishing, .linux), (.stopping, .linux),
+        ] + LinuxInstaller.allCases.map { (.installingLinux(installer: $0), .linux) }
+        for (step, system) in steps {
+            let progress = CreationProgress(step)
+            let row = MachineStatus.Phase.creating(progress).title(system: system)
+            let word = progress.fraction == nil ? row : String(row[..<(row.lastIndex(of: " ") ?? row.endIndex)])
+            let sentence = CreationWords.phase(progress, system: system, locale: locale)
+            #expect(sentence.lowercased().hasPrefix(word.lowercased()), "\(row) beside \(sentence)")
+        }
+    }
+
     @Test func noPhaseHasADashOrAMiddleDot() {
         for phase in MachineStatusWordsTests.phases {
             guard case .creating(let progress) = phase else { continue }
