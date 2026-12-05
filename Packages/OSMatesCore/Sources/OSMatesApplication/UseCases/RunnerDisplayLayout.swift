@@ -84,9 +84,10 @@ extension VirtualMachineRunner {
         try await connect(full ?? Set(0..<spec.displays))
     }
 
-    // The Mac's arrangement of the screens the displays fill, once they took their sizes there and at each change.
-    public func arrangeDisplays(_ arrangement: MacArrangement) async {
-        guard hasDisplayPorts, displayLayout.fullScreenPorts != nil else { return }
+    // The Mac's arrangement of the screens the displays fill, once they took their sizes there and at each change; nil
+    // once their windows leave full screen, as the guest arranges again.
+    public func arrangeDisplays(_ arrangement: MacArrangement?) async {
+        guard hasDisplayPorts, arrangement == nil || displayLayout.fullScreenPorts != nil else { return }
         displayLayout.arrangement = arrangement
         await displayLayout.watch?.arrange(arrangement, scale: machineScale)
     }

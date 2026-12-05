@@ -187,7 +187,7 @@ public final class MachineWindowModel {
         try await runner.connectFullScreenDisplays(ports)
     }
 
-    public func arrangeDisplays(_ arrangement: MacArrangement) async {
+    public func arrangeDisplays(_ arrangement: MacArrangement?) async {
         await runner.arrangeDisplays(arrangement)
     }
 

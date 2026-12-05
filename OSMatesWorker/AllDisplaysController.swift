@@ -126,6 +126,7 @@ final class AllDisplaysController {
             case .enterFullScreen(let display, let screen): enter(display, on: screen)
             case .exitFullScreen(let display): exit(display)
             case .arrange(let arrangement): arrange(arrangement)
+            case .stopArranging: stopArranging()
             }
         }
     }
@@ -185,6 +186,12 @@ final class AllDisplaysController {
         }
         waitForTransition(of: display, entering: false)
         window.toggleFullScreen(nil)
+    }
+
+    private func stopArranging() {
+        arranging?.cancel()
+        let model = model
+        Task { await model.arrangeDisplays(nil) }
     }
 
     // The ports go back to the machine's count; each window gets back the frame the mode moved it from.

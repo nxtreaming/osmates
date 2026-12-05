@@ -33,6 +33,8 @@ public struct AllDisplaysFullScreen: Equatable, Sendable {
         case exitFullScreen(display: Int)
         // Once the displays that entered took their sizes there, the guest takes the Mac's arrangement.
         case arrange(MacArrangement)
+        // The windows leave full screen and take sizes of their own, which the Mac's arrangement no longer holds.
+        case stopArranging
     }
 
     enum Window: Equatable, Sendable {
@@ -212,7 +214,7 @@ public struct AllDisplaysFullScreen: Equatable, Sendable {
             case .entering, .leaveQueued, .leaving, .windowed: break
             }
         }
-        return next() + endIfDone()
+        return [.stopArranging] + next() + endIfDone()
     }
 
     // One transition at a time: windows out first, then in.

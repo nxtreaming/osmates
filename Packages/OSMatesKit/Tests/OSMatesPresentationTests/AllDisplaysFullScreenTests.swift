@@ -108,7 +108,7 @@ import Testing
         menu.frame = MacRect(x: 0, y: 0, width: 2560, height: 1440)
         var old = Self.menu
         old.frame = MacRect(x: -1512, y: 0, width: 1512, height: 982)
-        #expect(state.screensChanged(to: [menu, old]) == [.exitFullScreen(display: 0)])
+        #expect(state.screensChanged(to: [menu, old]) == [.stopArranging, .exitFullScreen(display: 0)])
         #expect(state.windowExited(0) == [.exitFullScreen(display: 1)])
         #expect(state.windowExited(1) == [.connect([0, 1]), .enterFullScreen(display: 0, screen: menu)])
         #expect(state.assignment == [0: menu, 1: old])
@@ -126,7 +126,10 @@ import Testing
 
     @Test func exitTakesEveryWindowOutAndThePortsBackToTheCount() {
         var state = Self.on([Self.menu, Self.right, Self.above, Self.left])
-        #expect(state.choose(screens: [], separateSpaces: true, oneDisplay: nil) == [.exitFullScreen(display: 0)])
+        #expect(
+            state.choose(screens: [], separateSpaces: true, oneDisplay: nil) == [
+                .stopArranging, .exitFullScreen(display: 0),
+            ])
         #expect(state.phase == .leaving)
         #expect(state.choose(screens: [], separateSpaces: true, oneDisplay: nil).isEmpty)
         #expect(state.windowExited(0) == [.exitFullScreen(display: 1)])
@@ -140,7 +143,7 @@ import Testing
     @Test func exitWhileEnteringWaitsForTheWindowOnItsWay() {
         var state = AllDisplaysFullScreen()
         _ = state.choose(screens: [Self.menu, Self.right], separateSpaces: true, oneDisplay: nil)
-        #expect(state.choose(screens: [], separateSpaces: true, oneDisplay: nil).isEmpty)
+        #expect(state.choose(screens: [], separateSpaces: true, oneDisplay: nil) == [.stopArranging])
         #expect(state.windowEntered(0) == [.exitFullScreen(display: 0)])
         #expect(state.windowShown(1).isEmpty)
         #expect(state.windowExited(0) == [.restoreConnections])
