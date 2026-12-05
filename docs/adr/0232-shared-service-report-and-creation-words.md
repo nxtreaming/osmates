@@ -9,7 +9,8 @@ date: 2026-12-05
 
 - While osmatesd couldn't serve it, the library said "OSMates Isn't Running" whatever the cause: turned off in
   Settings, waiting for approval in Login Items, refused by macOS, missing from the bundle, or on and silent. The app
-  was running; the background service was not. Permissions, Credentials and Machine Settings used the same title.
+  was running; the background service was not. Permissions, Credentials and Machine Settings used the same title, and
+  a machine's Snapshots "OSMates Is Not Running".
 - The description was `BackgroundServiceProblem`'s explanation, or the library's own "Register OSMates' background
   service, which runs your machines while this window is closed.", which the welcome said as "while OSMates is
   closed". The buttons were Register, Unregister… and the status Not registered: launchd's words, not the person's.
@@ -58,14 +59,15 @@ date: 2026-12-05
      the creator under them ([ADR-0122](0122-file-opening-selects-machine-creator.md)), and its buttons at
      `.controlSize(.extraLarge)`, the last `.glassProminent` and the others `.glass`
      ([ADR-0231](0231-current-macos-design-language.md)).
-   - Permissions' and Credentials' failed load, and Machine Settings before its first load, show the not-responding
-     state; Permissions and Credentials keep their own Try Again. Machine Settings' notice says "OSMates' background
-     service isn't responding, so these settings are the last it gave, and they can't change until it answers
-     again."
+   - Permissions' and Credentials' failed load, a machine's Snapshots that can't load, and Machine Settings before
+     its first load show the not-responding state; Permissions and Credentials keep their own Try Again, and Snapshots
+     and Machine Settings, which read again by themselves, have no button. Machine Settings' notice says "OSMates'
+     background service isn't responding, so these settings are the last it gave, and they can't change until it
+     answers again."
    - Settings > General: the Status row, the state's words with its symbol while it needs the person, its buttons,
      and Turn Off… while the agent is on, which asks "Turn off the background service?" and says that no machine can
      start until the person turns it on again there. A refused Turn Off says "macOS didn't turn it off:" with macOS's
-     reason.
+     reason while the agent stays on, answering or not.
    - The welcome's Background Service section takes the state's title as its header, its words and its buttons. The
      update's pending view names Open Login Items Settings… the same way.
 5. **The report switches.** `ReportWords` holds each switch's title and what it sends, that reports go only once
@@ -78,14 +80,18 @@ date: 2026-12-05
    measured ("about 3 minutes left", "less than a minute left"), or when a step that can't tell began ("Installing
    Windows, started 4 minutes ago"); a download with no bytes for a while reads "Waiting for the network". The status
    line puts the name first ("“ubuntu”: …"), and says "“ubuntu” is ready." and "“ubuntu” couldn't be created.". The
-   library's creation detail labels its bar with the sentence and "Started 4 minutes ago" beside it; the library's
-   row keeps the status word.
+   library's creation detail labels its bar with the sentence and "Started 4 minutes ago" beside it. The library's
+   row keeps its shorter status word, which starts the sentence beside it: "Installing the Desktop 40%" over
+   "Installing the desktop, 40%", "Expanding" over "Expanding the image", "Starting macOS" over "Starting macOS for
+   the first time". These replace the rows' "Setting Up the Desktop", "Unpacking", "First Start" and "Installing the
+   Agent".
 
 ## Consequences
 
 - Each problem reads as what it is, with the button that fixes it: a missing service leads to the download, and a
   silent one to diagnostics.
-- The app's words never say register; launchd's words stay in `--register-daemon` and the command line.
+- The background service's words never say register; launchd's words stay in `--register-daemon` and the command
+  line. Machine Settings' Power pane still offers Register for the login item, which this decision doesn't word.
 - A word changes in one place for every surface, and tests hold each one.
 - The welcome window of the first-run redesign takes the state, the words and the buttons as they are. Measuring the
   time left and a stalled download is its engine's.

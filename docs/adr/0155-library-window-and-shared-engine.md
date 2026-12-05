@@ -493,7 +493,8 @@ Note of 2026-11-08 (accessibility and keyboard):
   run is the Welcome to OSMates window, one page per decision, and agents connect on its own page through Settings >
   Agents' sheet rather than a button that opens Settings.
 - Amended on 2026-12-05 by [ADR-0232](0232-shared-service-report-and-creation-words.md): the library's detail,
-  Permissions, Credentials and Machine Settings no longer say "OSMates Isn't Running"; each background service problem
-  has its own title, words and buttons, which the app performs through `BackgroundServiceHandlers` rather than giving
-  the shells a view. Settings > General's Status reads On or Off, Turn Off… takes Unregister…'s place, and the creation
-  detail labels its bar with `CreationWords`, bytes included.
+  Permissions, Credentials, a machine's Snapshots and Machine Settings no longer say "OSMates Isn't Running"; each
+  background service problem has its own title, words and buttons, which the app performs through
+  `BackgroundServiceHandlers` rather than giving the shells a view. Settings > General's Status reads On or Off, Turn
+  Off… takes Unregister…'s place, the creation detail labels its bar with `CreationWords`, bytes included, and a
+  creation's row names each step as that sentence starts.
