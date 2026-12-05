@@ -12,7 +12,6 @@ struct MachineCreatorSheet: View {
     @Environment(LibraryModel.self) private var library
     @Environment(WindowRequests.self) private var requests
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.notificationAuthorization) private var notificationAuthorization
     @Environment(AccountModel.self) private var account
     @State private var creator: MachineCreatorModel?
     // Apple's on-device model drafts from the person's words; the sheet hides it while the model is unavailable
@@ -26,12 +25,7 @@ struct MachineCreatorSheet: View {
                     creator: creator, host: .app(for: creator), waitingFile: requests.creationFile?.name,
                     assistant: assistant
                 ) { job in
-                    let location = creator.isImport ? creator.importLocation : nil
-                    Task { await library.creationStarted(job, importedFrom: location) }
-                    // An installation takes long enough to be told of its end (ADR-0110 point 12).
-                    if let system = creator.template?.system, system != .linux {
-                        Task { await notificationAuthorization?.ask() }
-                    }
+                    Task { await library.handOff(job, from: creator) }
                     dismiss()
                 } cancel: {
                     dismiss()

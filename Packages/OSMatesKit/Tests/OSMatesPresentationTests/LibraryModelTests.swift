@@ -491,6 +491,7 @@ import Testing
         #expect(failure.action == .create && failure.machine == "dev")
         #expect((failure.error as? ServiceFailure)?.description.hasPrefix("Macintosh HD has ") == true)
         #expect(model.items.isEmpty && model.selection == nil)
+        #expect(model.refusedCreations["dev"]?.code == "insufficientSpace", "the welcome shows it")
         running.cancel()
     }
 

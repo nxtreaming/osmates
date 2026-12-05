@@ -224,8 +224,8 @@ public final class LibraryModel {
     private let importSources: (any ImportSources)?
     // An import's source by its creation's name, kept by its identifier once the creation is listed (ADR-0117).
     private var pendingImportSources: [String: URL] = [:]
-    // The welcome's first machine, started once it joins the library, by name, with whether its creation was listed
-    // (ADR-0106).
+    // The welcome's first machines, started once they join the library, by name, with whether each creation was listed
+    // (ADR-0236).
     private var startsOnceCreated: [String: Bool] = [:]
     // Those it started, whose ready notice their window takes the place of (ADR-0110 point 9). By id: another machine
     // may take the name later.
@@ -1296,9 +1296,26 @@ public final class LibraryModel {
         }
     }
 
-    // MARK: - The welcome's first machine (ADR-0106)
+    // MARK: - Creations the creator started (ADR-0236)
 
-    // Starts the machine once its creation joins the library stopped, while this app runs.
+    // Why osmatesd refused a creation started here before it listed it, by name, as the welcome shows it.
+    public private(set) var refusedCreations: [String: Explanation] = [:]
+    // macOS's question whether OSMates may notify, which the app sets.
+    @ObservationIgnored public var asksToNotify: (@MainActor () async -> Void)?
+
+    // New Machine and the welcome hand their creations here: each is selected once listed unless another came first,
+    // its job followed and an import's source kept. A Windows or macOS installation is long enough to be told of its
+    // end (ADR-0110 point 12).
+    public func handOff(_ job: JobStatus, from creator: MachineCreatorModel, selecting: Bool = true) async {
+        if let system = creator.template?.system, system != .linux, let asksToNotify {
+            Task { await asksToNotify() }
+        }
+        await creationStarted(
+            job, importedFrom: creator.isImport ? creator.importLocation : nil, selecting: selecting)
+    }
+
+    // Starts the machine once its creation joins the library stopped, while this app runs: the welcome's first
+    // machines when the person leaves it.
     public func startWhenCreated(_ name: String) {
         startsOnceCreated[name] = startsOnceCreated[name] ?? false
     }
@@ -1333,8 +1350,11 @@ public final class LibraryModel {
     }
 
     // Selects a creation the creator started, once it is listed, and keeps an import's source for its resume.
-    public func creationStarted(_ job: JobStatus, importedFrom location: URL? = nil) async {
-        pendingSelection = job.machine
+    public func creationStarted(_ job: JobStatus, importedFrom location: URL? = nil, selecting: Bool = true) async {
+        refusedCreations[job.machine] = nil
+        if selecting {
+            pendingSelection = job.machine
+        }
         pendingImportSources[job.machine] = location
         follow(job, .create, of: job.machine)
         try? await reloadListing()
@@ -1361,6 +1381,9 @@ public final class LibraryModel {
                 guard status.state.isFinal else { continue }
                 if let failure = status.failure {
                     report(action, machine: name, error: failure)
+                    if action == .create {
+                        refusedCreations[name] = Explanation(failure)
+                    }
                 }
                 if status.state != .succeeded {
                     if pendingSelection == name {
