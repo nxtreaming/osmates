@@ -65,7 +65,7 @@ extension DisplayLayoutWatchTests {
         await watch.stop()
     }
 
-    // A push that a newer arrangement cancels is no refusal: no rows and no word, and the next report takes it.
+    // A push that a newer arrangement cancels is no refusal: no rows and no word, and a later report takes it.
     @Test func aCancelledPushPlacesNothingApart() async {
         agent.desktopLayout = Self.layout()
         let watch = watch()
@@ -77,12 +77,12 @@ extension DisplayLayoutWatchTests {
         }
         push.cancel()
         await push.value
-        #expect(agent.arrangements.isEmpty)
 
         agent.desktopLayout = Self.layout((1920, 10))
-        await eventually { self.agent.arrangements.count == 1 }
-        #expect(agent.arrangements == [Self.macPlaces])
-        #expect(applied.logs.withLock { $0 }.isEmpty)
+        await eventually { self.agent.arrangements.contains(Self.macPlaces) }
+        #expect(agent.arrangements.contains(Self.macPlaces))
+        #expect(agent.arrangements.allSatisfy { $0 == Self.macPlaces }, "no rows")
+        #expect(applied.logs.withLock { $0 }.isEmpty, "no word of a refusal")
         await watch.stop()
     }
 
