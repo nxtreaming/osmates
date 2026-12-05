@@ -653,6 +653,12 @@
         "output": "schemas/0/cli/vm/move-to.json"
       },
       {
+        "command": "vm rename",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/vm/rename.json"
+      },
+      {
         "command": "vm resize",
         "exitStatuses": [
           "checkFailed"
@@ -846,6 +852,7 @@
     "accountUnreachable",
     "agentSandbox",
     "alreadyRunning",
+    "ambiguousMachine",
     "ambiguousSnapshot",
     "ambiguousUSBDevice",
     "approvalExpired",
@@ -927,6 +934,7 @@
     "invalidForward",
     "invalidGuestRequest",
     "invalidInput",
+    "invalidMachineName",
     "invalidShare",
     "invalidSpecification",
     "jobCancelled",
@@ -1205,6 +1213,11 @@
         "input": "schemas/0/mcp/tools/vm_read_file/input.json",
         "name": "vm_read_file",
         "output": "schemas/0/mcp/tools/vm_read_file/output.json"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_rename/input.json",
+        "name": "vm_rename",
+        "output": "schemas/0/mcp/tools/vm_rename/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_resize/input.json",

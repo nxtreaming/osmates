@@ -140,3 +140,5 @@ date: 2026-11-09
   for the person when their goal includes agents, through the creator, which opens it by its id while New Machine's
   list still leaves it out. Beside Debian 13 Desktop it starts at once, and the two creations share the image's
   download.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: the template for agents is named
+  `agent-linux` as its name and host name, numbered past both forms of every name in use.

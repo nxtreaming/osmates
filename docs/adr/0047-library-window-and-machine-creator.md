@@ -483,3 +483,6 @@ The Human Interface Guidelines ask for:
 - Point 3 is amended by [ADR-0236](0236-welcome-window-asks-the-goal.md) (2026-12-05): onboarding is the Welcome to
   OSMates window, a scene of its own that keeps the library hidden at launch until the first run is finished, not a
   sheet on the library. New Machine and the welcome hand their creations to the library through one hand-off.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: Rename… edits a machine's name in place
+  in the sidebar, the sidebar's search matches the name and the host name, and New Machine has a Host Name field that
+  follows the name.

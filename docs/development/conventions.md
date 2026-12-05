@@ -141,9 +141,11 @@ as its fallback and the same layout. macOS 26 gets the same screen, never a seco
 
 - Title Case for window titles, menu items, buttons, toolbar labels, section headers and tabs ("Take Snapshot…", "Show
   Agent Activity"); sentence case for descriptions, footers, help tags, alerts that ask and notifications ("Delete
-  “ubuntu”?", "ubuntu is ready").
+  “Ubuntu”?", "Ubuntu is ready").
 - An ellipsis only when the command asks for more before it acts.
-- Machine and file names in curly double quotes in sentences and titles: “ubuntu”.
+- Machine and file names in curly double quotes in sentences and titles: “Build Server”.
+- Words name a machine by its name; commands, file names and ssh by its host name; clients address it by its
+  identifier ([ADR-0235](../adr/0235-machine-names-and-host-names.md)).
 - One word per idea: Start a stopped machine, Resume a suspended or paused one, Shut Down asks the guest, Force Stop cuts
   power, Restart. Stopped and Failed are states. "Machine", never "VM" or "guest" in the app's own words, but where
   guest names the system inside.
@@ -378,9 +380,9 @@ both; each window gives it its panes, its search, the prefix of its identifiers 
 - A view opens Machine Settings at a pane with `WindowRequests.requestPane(_:of:)` and
   `openWindow(id: MachineSettingsWindow.id, value:)`; the machine's window, in the worker, opens
   `osmates://machine/<id>/settings?pane=<raw value>`. Each window makes its navigation from the request, else the
-  machine's last pane in `MachineSettingsMemory`, else Hardware. A request for a pane the machine doesn't show asks for
-  Hardware; a remembered pane, or one Back or Forward returns to, that it doesn't show gives way to Hardware with no
-  step.
+  machine's last pane in `MachineSettingsMemory`, else General, the pane every machine shows. A request for a pane the
+  machine doesn't show asks for General; a remembered pane, or one Back or Forward returns to, that it doesn't show
+  gives way to General with no step.
 - The search matches each word of the query against the beginnings of the words of an entry's title, its keywords, the
   words the window adds at run time, such as the agent apps' names and the presets' hosts, and its pane's title.
   `SettingsSearchTests` and `MachineSettingsSearchTests` hold what the words find.

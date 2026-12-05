@@ -64,13 +64,32 @@
             "abstract": "Create a machine from an image.",
             "arguments": [
               {
-                "abstract": "The machine's name: lowercase letters, digits and hyphens. It is also the guest's host name.",
+                "abstract": "The machine's name as OSMates shows it, such as \"Build Server\": up to 64 characters.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
                 "parsingStrategy": "default",
                 "shouldDisplay": true,
                 "valueName": "name"
+              },
+              {
+                "abstract": "Its host name, for ssh and the guest: lowercase letters, digits and hyphens. Default: made from the name, as build-server.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "host-name"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "host-name"
+                },
+                "shouldDisplay": true,
+                "valueName": "host-name"
               },
               {
                 "abstract": "An image from `osmates vm images`, the path of an arm64 disk image, or its https URL with --checksum.",
@@ -228,7 +247,7 @@
                 "valueName": "scale"
               },
               {
-                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso.",
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop, omarchy and fedora-44-workstation-iso.",
                 "discussion": "A machine with 3D can't be suspended or keep its memory in a snapshot.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -248,7 +267,7 @@
                 "valueName": "3d"
               },
               {
-                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso.",
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop, omarchy and fedora-44-workstation-iso.",
                 "discussion": "A machine with 3D can't be suspended or keep its memory in a snapshot.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -713,46 +732,6 @@
                 "valueName": "resume"
               },
               {
-                "abstract": "Start the machine once it is made.",
-                "discussion": "It waits for a place as `osmates vm start --queue` does. A creation that ends as a template, as agent-linux and macos-xcode do, doesn't start.",
-                "isOptional": true,
-                "isRepeating": false,
-                "kind": "flag",
-                "names": [
-                  {
-                    "kind": "long",
-                    "name": "start"
-                  }
-                ],
-                "parsingStrategy": "default",
-                "preferredName": {
-                  "kind": "long",
-                  "name": "start"
-                },
-                "shouldDisplay": true,
-                "valueName": "start"
-              },
-              {
-                "abstract": "With --start, start the machine with its window closed.",
-                "discussion": "The Dock icon opens the window. The screen and input still work.",
-                "isOptional": true,
-                "isRepeating": false,
-                "kind": "flag",
-                "names": [
-                  {
-                    "kind": "long",
-                    "name": "no-window"
-                  }
-                ],
-                "parsingStrategy": "default",
-                "preferredName": {
-                  "kind": "long",
-                  "name": "no-window"
-                },
-                "shouldDisplay": true,
-                "valueName": "no-window"
-              },
-              {
                 "abstract": "Print machine-readable JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -773,7 +752,7 @@
               }
             ],
             "commandName": "create",
-            "discussion": "With no options, makes a Debian 13 machine. `osmates vm images` lists the other systems and their defaults.\n\nWindows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS 27 on, on a Mac with macOS 27 or later, it needs --password-stdin too, as a Linux desktop does. A Linux server takes one if you give it.\n\nControl-C deletes the unfinished machine and keeps the download. A creation that failed or stopped with osmatesd goes on with --resume, or goes with `osmates vm delete`. With --start, osmatesd starts the machine once it is made, also when osmatesd restarted during the creation.\n\nEach system's options: https://osmates.com/docs/create-machine\n\nExamples:\n$ osmates vm create dev --start\n$ osmates vm create web --image ubuntu-26.04 --memory 8G\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create desk --image ubuntu-26.04-desktop --password-stdin",
+            "discussion": "With no options, makes a Debian 13 machine. `osmates vm images` lists the other systems and their defaults.\n\nWindows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS 27 on, on a Mac with macOS 27 or later, it needs --password-stdin too, as a Linux desktop does. A Linux server takes one if you give it.\n\nControl-C deletes the unfinished machine and keeps the download. A creation that failed or stopped with osmatesd goes on with --resume, or goes with `osmates vm delete`.\n\nEach system's options: https://osmates.com/docs/create-machine\n\nExamples:\n$ osmates vm create dev\n$ osmates vm create \"Build Server\" --image ubuntu-26.04 --memory 8G\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin\n$ printf '%s\\n' \"$PASSWORD\" | osmates vm create desk --image debian-13-desktop --password-stdin",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -794,7 +773,7 @@
                 "valueName": "path"
               },
               {
-                "abstract": "The machine's name. Default: the one in its settings, or its folder's.",
+                "abstract": "The machine's name as OSMates shows it. Default: the one in its settings, or its folder's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -811,6 +790,25 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "name"
+              },
+              {
+                "abstract": "Its host name, for ssh and the guest: lowercase letters, digits and hyphens. Default: made from the name.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "host-name"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "host-name"
+                },
+                "shouldDisplay": true,
+                "valueName": "host-name"
               },
               {
                 "abstract": "A new identity: a system UUID for Windows, a MAC address for Linux, a machine identifier for macOS.",
@@ -1027,7 +1025,7 @@
               }
             ],
             "commandName": "import",
-            "discussion": "Converts the disks of a machine from another Mac app, and leaves the source unchanged. The boot disk tells the system: Windows 11 for Arm, Linux for Arm or macOS. --check says what comes in and what stays behind, and imports nothing.\n\nPrepare a Windows machine first, or BitLocker asks for its recovery key. Save the disc with --preparation-disc, run Prepare for OSMates from it in the old app, and don't start the machine there again. Its TPM stays behind, with Windows Hello's PIN and passkeys.\n\nDon't run a macOS machine in its old app while it runs here.\n\nAn interrupted import goes on with --resume and the path again, or goes with `osmates vm delete`.\n\nEach app and system: https://osmates.com/docs/import-machine\n\nExamples:\n$ osmates vm import ~/vms/win11 --check\n$ osmates vm import ~/vms/win11 --name win11",
+            "discussion": "Converts the disks of a machine from another Mac app, and leaves the source unchanged. The boot disk tells the system: Windows 11 for Arm, Linux for Arm or macOS. --check says what comes in and what stays behind, and imports nothing.\n\nPrepare a Windows machine first, or BitLocker asks for its recovery key. Save the disc with --preparation-disc, run Prepare for OSMates from it in the old app, and don't start the machine there again. Its TPM stays behind, with Windows Hello's PIN and passkeys.\n\nDon't run a macOS machine in its old app while it runs here.\n\nAn interrupted import goes on with --resume and the path again, or goes with `osmates vm delete`.\n\nEach app and system: https://osmates.com/docs/import-machine\n\nExamples:\n$ osmates vm import ~/vms/win11 --check\n$ osmates vm import ~/vms/win11 --name \"Windows 11\"",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -1168,13 +1166,32 @@
                 "valueName": "source"
               },
               {
-                "abstract": "The clone's name: lowercase letters, digits and hyphens.",
+                "abstract": "The clone's name as OSMates shows it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "positional",
                 "parsingStrategy": "default",
                 "shouldDisplay": true,
                 "valueName": "name"
+              },
+              {
+                "abstract": "Its host name, for ssh and the guest: lowercase letters, digits and hyphens. Default: made from the name.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "host-name"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "host-name"
+                },
+                "shouldDisplay": true,
+                "valueName": "host-name"
               },
               {
                 "abstract": "A snapshot of the source to clone instead of its current state.",
@@ -1365,7 +1382,75 @@
               }
             ],
             "commandName": "clone",
-            "discussion": "The clone gets a new name, MAC address and identity. A running source is cloned as it is now, and keeps running.\n\nWith the name alone, the clone is of the template for agents. The first clone that needs the template makes it, a minute or two more.\n\n--ephemeral and --owner-pid together make a machine for the life of a shell. The clone gets none of the source's port forwards.\n\n--preset agent-sandbox makes an ephemeral clone for an agent to work in, on a copy of a folder. Start it, then run `osmates workspace push`. Its stop takes the workspace's diff.\n\nClones, templates and sandboxes: https://osmates.com/docs/clone\n\nExamples:\n$ osmates vm clone dev dev-test\n$ osmates vm clone dev scratch --ephemeral --owner-pid $$\n$ osmates vm clone dev sandbox --preset agent-sandbox",
+            "discussion": "The clone gets a new name, MAC address and identity. A running source is cloned as it is now, and keeps running.\n\nWith the name alone, the clone is of the template for agents. The first clone that needs the template makes it, a minute or two more.\n\n--ephemeral and --owner-pid together make a machine for the life of a shell. The clone gets none of the source's port forwards.\n\n--preset agent-sandbox makes an ephemeral clone for an agent to work in, on a copy of a folder. Start it, then run `osmates workspace push`. Its stop takes the workspace's diff.\n\nClones, templates and sandboxes: https://osmates.com/docs/clone\n\nExamples:\n$ osmates vm clone dev \"Dev Test\"\n$ osmates vm clone dev scratch --ephemeral --owner-pid $$\n$ osmates vm clone dev sandbox --preset agent-sandbox",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Give a machine a new name, or a new host name while it's shut down.",
+            "arguments": [
+              {
+                "abstract": "The machine's name, host name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The new name.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "The new host name: lowercase letters, digits and hyphens.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "host-name"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "host-name"
+                },
+                "shouldDisplay": true,
+                "valueName": "host-name"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "rename",
+            "discussion": "The name is what OSMates shows: up to 64 characters, without a slash or a colon. The host name is the machine's name in ssh and, for Linux, the guest's own, which it takes at its next start. Windows, macOS and FreeBSD keep their own computer names.\n\nExamples:\n$ osmates vm rename dev \"Build Server\"\n$ osmates vm rename \"Build Server\" --host-name build",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -1456,7 +1541,7 @@
             "abstract": "Start a machine by name, or from a spec file; a suspended machine resumes where it was.",
             "arguments": [
               {
-                "abstract": "A machine's name or identifier, or the path of a VirtualMachineSpec JSON file.",
+                "abstract": "A machine's name, host name or identifier, or the path of a VirtualMachineSpec JSON file.",
                 "completionKind": {
                   "file": {
                     "extensions": [
@@ -1647,7 +1732,7 @@
             "abstract": "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use accessibility features, screen, snapshots, the space its disk, its bundle and each snapshot take, how busy a machine on the OSMates engine is and how much memory OSMates takes for it.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -1686,7 +1771,7 @@
             "abstract": "Change a machine's settings, at once when it runs.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -2008,7 +2093,7 @@
               },
               {
                 "abstract": "Mute the machine on the Mac; --no-mute plays its sound.",
-                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as a desktop from the catalog, such as ubuntu-26.04-desktop, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
+                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as debian-13-desktop or omarchy, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2028,7 +2113,7 @@
               },
               {
                 "abstract": "Mute the machine on the Mac; --no-mute plays its sound.",
-                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as a desktop from the catalog, such as ubuntu-26.04-desktop, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
+                "discussion": "Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On Apple Virtualization, a Linux machine has it only as debian-13-desktop or omarchy, or a clone of one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start muted.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2305,7 +2390,7 @@
               },
               {
                 "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
-                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
+                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2325,7 +2410,7 @@
               },
               {
                 "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
-                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
+                "discussion": "--no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its memory in a snapshot. debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it from their creation.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2562,7 +2647,7 @@
                 "abstract": "Put a disc in the drive, in place of the one there.",
                 "arguments": [
                   {
-                    "abstract": "The machine's name or identifier.",
+                    "abstract": "The machine's name, host name or identifier.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -2641,7 +2726,7 @@
                 "abstract": "Take the disc out of the drive.",
                 "arguments": [
                   {
-                    "abstract": "The machine's name or identifier.",
+                    "abstract": "The machine's name, host name or identifier.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -2715,7 +2800,7 @@
                 "abstract": "List the devices given to OSMates and those the machine remembers.",
                 "arguments": [
                   {
-                    "abstract": "The machine's name or identifier.",
+                    "abstract": "The machine's name, host name or identifier.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -2755,7 +2840,7 @@
                 "abstract": "Attach a device to a running machine, as if plugged in, and remember it.",
                 "arguments": [
                   {
-                    "abstract": "The machine's name or identifier.",
+                    "abstract": "The machine's name, host name or identifier.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -2824,7 +2909,7 @@
                 "abstract": "Detach a device, as if unplugged, and forget it; a shut-down machine only forgets it.",
                 "arguments": [
                   {
-                    "abstract": "The machine's name or identifier.",
+                    "abstract": "The machine's name, host name or identifier.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -2898,7 +2983,7 @@
             "abstract": "Have a running Linux or macOS guest mount its shares again.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -2919,7 +3004,7 @@
             "abstract": "Save a running machine's memory and devices to its bundle and turn it off.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -2959,7 +3044,7 @@
             "abstract": "Shut a virtual machine down.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3020,7 +3105,7 @@
             "abstract": "Shut a library machine down and start it again, with its window and network choice.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3060,7 +3145,7 @@
             "abstract": "Hold a running machine's guest, its clock standing still, until it is resumed.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3081,7 +3166,7 @@
             "abstract": "Let a machine paused with its window or vm pause run again, with its clock set.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3102,7 +3187,7 @@
             "abstract": "Show, pause, resume or end the agent's lease of a machine.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3180,7 +3265,7 @@
             "abstract": "End the agent's session on a machine and return its disks to the snapshot it began with.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3220,7 +3305,7 @@
             "abstract": "Delete a stopped machine and its disk, or stop and delete a creation.",
             "arguments": [
               {
-                "abstract": "The machine's or the creation's name or identifier.",
+                "abstract": "The machine's or the creation's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3241,7 +3326,7 @@
             "abstract": "Rewrite a stopped machine's disk image in fewer pieces, so snapshots and clones pause it for less time.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3281,7 +3366,7 @@
             "abstract": "Save a running macOS machine, then install the macOS update Software Update offers it.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3359,7 +3444,7 @@
             "abstract": "Save a stopped Windows machine, then update its firmware to Debian's newest EDK2.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3418,7 +3503,7 @@
             "abstract": "Show or change what a machine may reach on the network.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3550,7 +3635,7 @@
             "abstract": "Type the account's password at a macOS or Windows machine's login or lock screen.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3590,7 +3675,7 @@
             "abstract": "Keep a new password for a macOS or Windows machine's account, read from standard input.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3611,7 +3696,7 @@
             "abstract": "Change the size of a machine's display, and a Windows or Linux machine's scale.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3699,7 +3784,7 @@
             "abstract": "Print the end of a machine's console, worker, event or egress log.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3843,7 +3928,7 @@
             "abstract": "Save a PNG image of a machine's display.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3872,7 +3957,7 @@
                 "valueName": "display"
               },
               {
-                "abstract": "The file to write. Default: <machine name>.png.",
+                "abstract": "The file to write. Default: <host name>.png.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -3906,7 +3991,7 @@
             "abstract": "Print the text on a machine's screen, each line with its box in display pixels.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -3965,7 +4050,7 @@
             "abstract": "Print the controls of a Windows, macOS or Linux desktop machine, each with its ref and box in display pixels.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -4184,7 +4269,7 @@
             "abstract": "Act on a control of a Windows, macOS or Linux desktop machine by the ref `osmates vm elements` printed.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -4281,7 +4366,7 @@
             "abstract": "Wait until a machine's screen changes, or until it is still.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -4413,7 +4498,7 @@
             "abstract": "Type text on the machine's keyboard, or paste it through the guest's clipboard.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -4478,7 +4563,7 @@
             "abstract": "Press keys, such as return, shift+a, ctrl+c, cmd+space or CTRL+ENTER.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -4528,7 +4613,7 @@
             "abstract": "Move the pointer.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -4605,7 +4690,7 @@
             "abstract": "Click at a point.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -4748,7 +4833,7 @@
             "abstract": "Drag through points.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -4881,7 +4966,7 @@
             "abstract": "Turn the scroll wheel at a point.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -5017,7 +5102,7 @@
             "abstract": "Run a program in a machine's guest.",
             "arguments": [
               {
-                "abstract": "The machine's identifier or name.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -5292,7 +5377,7 @@
                 "abstract": "Print the text on the guest's clipboard, or save its image or copy its files.",
                 "arguments": [
                   {
-                    "abstract": "The machine's name or identifier.",
+                    "abstract": "The machine's name, host name or identifier.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -5351,7 +5436,7 @@
                 "abstract": "Put text, a PNG image or files on the guest's clipboard; text from standard input otherwise.",
                 "arguments": [
                   {
-                    "abstract": "The machine's name or identifier.",
+                    "abstract": "The machine's name, host name or identifier.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -5446,7 +5531,7 @@
             "abstract": "Snapshot a machine's disk, and its memory with --memory.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -5524,7 +5609,7 @@
             "abstract": "List a machine's snapshots, oldest first.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -5564,7 +5649,7 @@
             "abstract": "Return a machine to a snapshot.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -5594,7 +5679,7 @@
             "abstract": "Delete a snapshot.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -5623,7 +5708,7 @@
             "abstract": "Rename a snapshot, or keep it from automatic deletion.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -5729,7 +5814,7 @@
             "abstract": "Show or change when a machine is snapshotted by itself.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -5900,7 +5985,7 @@
             "abstract": "Make a shut-down machine a template.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -5990,7 +6075,7 @@
             "abstract": "Turn a template back into a machine that starts and changes.",
             "arguments": [
               {
-                "abstract": "The template's name or identifier.",
+                "abstract": "The template's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -6030,7 +6115,7 @@
             "abstract": "Push a template to an OCI registry.",
             "arguments": [
               {
-                "abstract": "The template's name or identifier.",
+                "abstract": "The template's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -6126,7 +6211,7 @@
                 "valueName": "reference"
               },
               {
-                "abstract": "The template's name. Default: the last part of the repository.",
+                "abstract": "The template's name as OSMates shows it. Default: the last part of the repository.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "positional",
@@ -7483,7 +7568,7 @@
             "abstract": "Copy a folder of the Mac into a running machine as its workspace.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -7573,7 +7658,7 @@
             "abstract": "Take what the guest changed in the machine's workspace as a git patch and a report.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -7637,7 +7722,7 @@
         "abstract": "Open a shell in a machine with ssh, or run a command there.",
         "arguments": [
           {
-            "abstract": "The machine's name or identifier.",
+            "abstract": "The machine's name, host name or identifier.",
             "isOptional": false,
             "isRepeating": false,
             "kind": "positional",
@@ -7703,11 +7788,11 @@
         ]
       },
       {
-        "abstract": "Show, add or remove the Include that lets ssh reach your machines by name.",
+        "abstract": "Show, add or remove the Include that lets ssh reach your machines by host name.",
         "arguments": [],
         "commandName": "ssh-config",
         "defaultSubcommand": "show",
-        "discussion": "With the Include in ~/.ssh/config, ssh, scp, rsync and editors reach a library machine as <name> and <name>.osmates. A name your ssh configuration already matches, localhost or this Mac's own is reached only as <name>.osmates. The Include comes first in the file, so its machines' options win over your Host *; it forwards no agent and no X11, and offers the machine's key.",
+        "discussion": "With the Include in ~/.ssh/config, ssh, scp, rsync and editors reach a library machine as <host name> and <host name>.osmates. A host name your ssh configuration already matches, localhost or this Mac's own is reached only as <host name>.osmates. The Include comes first in the file, so its machines' options win over your Host *; it forwards no agent and no X11, and offers the machine's key.",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -8037,7 +8122,7 @@
             "abstract": "Take a screenshot, or zoom into a region; standard error names the image.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -8190,7 +8275,7 @@
             "abstract": "Wait until the screen changes, or until it is still.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -8381,7 +8466,7 @@
             "abstract": "Read the text on the screen, with a box for each line.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -8515,7 +8600,7 @@
             "abstract": "List the controls on the screen, with refs and boxes, in Windows, macOS and a Linux desktop.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -8744,7 +8829,7 @@
             "abstract": "Act on a control by the ref elements gave it.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -8877,7 +8962,7 @@
             "abstract": "Click at a point.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -9125,7 +9210,7 @@
             "abstract": "Move the pointer.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -9334,7 +9419,7 @@
             "abstract": "Drag through points.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -9553,7 +9638,7 @@
             "abstract": "Turn the scroll wheel at a point.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -9802,7 +9887,7 @@
             "abstract": "Press keys, such as return, shift+a, ctrl+c or cmd+space.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -10003,7 +10088,7 @@
             "abstract": "Send a batch of input actions, as input_actions takes them.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -10185,7 +10270,7 @@
             "abstract": "Type text, as keystrokes or through the guest's clipboard.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -10277,7 +10362,7 @@
                 "abstract": "Read the clipboard; standard error names an image it holds.",
                 "arguments": [
                   {
-                    "abstract": "The machine's name or identifier, as vm_list shows it.",
+                    "abstract": "Machine name, host name or identifier.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -10374,7 +10459,7 @@
                 "abstract": "Put text, an image or both on the clipboard.",
                 "arguments": [
                   {
-                    "abstract": "The machine's name or identifier, as vm_list shows it.",
+                    "abstract": "Machine name, host name or identifier.",
                     "isOptional": false,
                     "isRepeating": false,
                     "kind": "positional",
@@ -10458,7 +10543,7 @@
             "abstract": "Change the display's size; take a new screenshot after.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -10525,7 +10610,7 @@
             "abstract": "Sign in to the machine's desktop with its password.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "abstract": "Machine name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -11220,7 +11305,7 @@
                 "valueName": "until"
               },
               {
-                "abstract": "Only the records of this machine, by its name or identifier, also once it is deleted.",
+                "abstract": "Only the records of this machine, by its name, host name or identifier, also once it is deleted.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -13295,7 +13380,7 @@
                 "valueName": "name"
               },
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -13420,7 +13505,7 @@
                 "valueName": "name"
               },
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "positional",
@@ -13479,7 +13564,7 @@
             "abstract": "Have a running machine trust the OSMates credential authority, or remove it with --remove.",
             "arguments": [
               {
-                "abstract": "The machine's name or identifier.",
+                "abstract": "The machine's name, host name or identifier.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",

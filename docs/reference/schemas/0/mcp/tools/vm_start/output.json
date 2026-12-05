@@ -678,6 +678,9 @@
           ],
           "type": "object"
         },
+        "hostName": {
+          "type": "string"
+        },
         "id": {
           "$ref": "#/$defs/VirtualMachineID"
         },

@@ -285,7 +285,11 @@ The dependency lists below name local package targets. Platform frameworks are n
 
 Domain contains values, validation and common errors, including `VirtualMachineID`, `VirtualMachineSpec`,
 `MachineConfiguration` and `VirtualMachineState`. These types carry machine identity, configuration and state between
-processes without depending on an engine. Its one local target dependency is `CMuslCrypt`. It uses Foundation,
+processes without depending on an engine. A machine's names live here too: `MachineName` normalizes and checks the
+name people choose, `HostName` the DNS label ssh and the guest use and the one made from a name, `MachineNameIndex`
+holds the library's one namespace, and `MachineReference` resolves what a command, a tool or a request names, so
+osmatesd and every client agree on them ([ADR-0235](adr/0235-machine-names-and-host-names.md)). Its one local target
+dependency is `CMuslCrypt`. It uses Foundation,
 Compression and CryptoKit for pure data operations, bounded compression and digests. Keep framework objects and live
 services outside this layer ([ADR-0004](adr/0004-layered-architecture.md), [ADR-0014](adr/0014-machine-bundles.md),
 [ADR-0098](adr/0098-persistent-audit-trail-with-hash-chains.md)).

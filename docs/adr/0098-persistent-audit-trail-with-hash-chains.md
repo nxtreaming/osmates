@@ -364,3 +364,5 @@ date: 2026-10-28
   `auditExported`, and a change of the schedule is a recorded change. `audit verify --against` reads exports too.
 - Point 2 is amended by [ADR-0198](0198-usb-camera-on-the-engine.md) on 2026-11-13: settled camera states are recorded
   events, and `camera` and `cameraDevice` changes record what the person named.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: the trail records `renamed` and `hostNameChanged` events with the
+  machine's identifier, so a machine is found by any name it had.

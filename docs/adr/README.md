@@ -242,4 +242,5 @@ and 0137 to 0140 were never used.
 | 0232 | [The background service, the report switches and a creation's progress are worded once, and the library names each service problem with its next step](0232-shared-service-report-and-creation-words.md) | accepted |
 | 0233 | [A creation can ask osmatesd to start its machine once it is ready, also after OSMates quits](0233-creations-start-their-machine-when-ready.md) | accepted |
 | 0234 | [Ubuntu 26.04 LTS Desktop is Ubuntu's cloud image with Ubuntu Desktop's default selection, set up in the creation as Debian's desktop is](0234-ubuntu-desktop-from-the-cloud-image.md) | accepted |
+| 0235 | [A machine has a name people choose and a host name for ssh and its guest, and both can change](0235-machine-names-and-host-names.md) | accepted |
 | 0236 | [The first run is a Welcome window that asks the goal and creates a first machine from it](0236-welcome-window-asks-the-goal.md) | proposed |

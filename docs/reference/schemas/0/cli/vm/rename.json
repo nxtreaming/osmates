@@ -1,0 +1,4487 @@
+{
+  "$defs": {
+    "AgentScope": {
+      "enum": [
+        "observe",
+        "input",
+        "exec_user",
+        "exec_admin",
+        "guest_files",
+        "host_transfer",
+        "snapshots",
+        "lifecycle",
+        "network",
+        "usb"
+      ],
+      "type": "string"
+    },
+    "AgentSessionID": {
+      "type": "string"
+    },
+    "AgentSessionMark": {
+      "properties": {
+        "clientKey": {
+          "type": "string"
+        },
+        "clientName": {
+          "type": "string"
+        },
+        "endedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "session": {
+          "$ref": "#/$defs/AgentSessionID"
+        },
+        "startedAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "clientKey",
+        "clientName",
+        "session",
+        "startedAt"
+      ],
+      "type": "object"
+    },
+    "AppBuild": {
+      "properties": {
+        "engine": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "signature",
+        "version"
+      ],
+      "type": "object"
+    },
+    "BasicDisplayCause": {
+      "enum": [
+        "startedWithoutGPU",
+        "fellBack"
+      ],
+      "type": "string"
+    },
+    "CameraAccess": {
+      "enum": [
+        "undetermined",
+        "granted",
+        "denied"
+      ],
+      "type": "string"
+    },
+    "CameraSettings": {
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "type": "object"
+    },
+    "CameraState": {
+      "enum": [
+        "off",
+        "idle",
+        "asking",
+        "denied",
+        "live",
+        "heldForAgent",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "CameraStatus": {
+      "properties": {
+        "access": {
+          "$ref": "#/$defs/CameraAccess"
+        },
+        "device": {
+          "type": "string"
+        },
+        "frames": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/CameraSettings"
+        },
+        "state": {
+          "$ref": "#/$defs/CameraState"
+        },
+        "stream": {
+          "$ref": "#/$defs/CameraStream"
+        }
+      },
+      "required": [
+        "frames",
+        "settings",
+        "state"
+      ],
+      "type": "object"
+    },
+    "CameraStream": {
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/CameraStream.Format"
+        },
+        "framesPerSecond": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "format",
+        "framesPerSecond",
+        "height",
+        "width"
+      ],
+      "type": "object"
+    },
+    "CameraStream.Format": {
+      "enum": [
+        "mjpeg",
+        "yuy2"
+      ],
+      "type": "string"
+    },
+    "ClipboardChannel": {
+      "oneOf": [
+        {
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "connecting"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "ready": {
+              "properties": {
+                "user": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "user"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ready"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "waitingForSignIn"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "locked": {
+              "properties": {
+                "user": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "user"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "locked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unavailable": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unavailable"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "copying": {
+              "properties": {
+                "direction": {
+                  "$ref": "#/$defs/ClipboardDirection"
+                },
+                "fraction": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "direction"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "copying"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "failed": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "failed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ClipboardDirection": {
+      "enum": [
+        "to-guest",
+        "to-mac"
+      ],
+      "type": "string"
+    },
+    "ClipboardLeftOut": {
+      "properties": {
+        "part": {
+          "$ref": "#/$defs/ClipboardPart"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "part",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ClipboardPart": {
+      "enum": [
+        "text",
+        "image",
+        "files"
+      ],
+      "type": "string"
+    },
+    "ClipboardSharing": {
+      "enum": [
+        "off",
+        "to-guest",
+        "to-mac",
+        "both"
+      ],
+      "type": "string"
+    },
+    "ClipboardStatus": {
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/ClipboardChannel"
+        },
+        "lastCarry": {
+          "$ref": "#/$defs/ClipboardTransfer"
+        },
+        "sharing": {
+          "$ref": "#/$defs/ClipboardSharing"
+        }
+      },
+      "required": [
+        "channel",
+        "sharing"
+      ],
+      "type": "object"
+    },
+    "ClipboardTransfer": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "date": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "direction": {
+          "$ref": "#/$defs/ClipboardDirection"
+        },
+        "leftOut": {
+          "items": {
+            "$ref": "#/$defs/ClipboardLeftOut"
+          },
+          "type": "array"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/ClipboardPart"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "bytes",
+        "date",
+        "direction",
+        "leftOut",
+        "parts"
+      ],
+      "type": "object"
+    },
+    "CodingAgent": {
+      "enum": [
+        "claude",
+        "codex"
+      ],
+      "type": "string"
+    },
+    "CommandLineError.Action": {
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "destructive": {
+          "type": "boolean"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "destructive",
+        "purpose"
+      ],
+      "type": "object"
+    },
+    "CommandLineError.Body": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/CommandLineError.Action"
+          },
+          "type": "array"
+        },
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProblemKind"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "kind",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ControlSummary": {
+      "properties": {
+        "holder": {
+          "type": "string"
+        },
+        "isPaused": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "holder",
+        "isPaused",
+        "name"
+      ],
+      "type": "object"
+    },
+    "CredentialExpiry": {
+      "oneOf": [
+        {
+          "properties": {
+            "at": {
+              "properties": {
+                "date": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "date"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "machineStop"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "never"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CredentialGrant": {
+      "properties": {
+        "credential": {
+          "$ref": "#/$defs/CredentialID"
+        },
+        "ended": {
+          "$ref": "#/$defs/CredentialGrantEnd"
+        },
+        "expiry": {
+          "$ref": "#/$defs/CredentialExpiry"
+        },
+        "grantedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "includesClones": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "credential",
+        "expiry",
+        "grantedAt",
+        "includesClones",
+        "placeholder"
+      ],
+      "type": "object"
+    },
+    "CredentialGrantEnd": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/CredentialGrantEnd.Reason"
+        }
+      },
+      "required": [
+        "at",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "CredentialGrantEnd.Reason": {
+      "enum": [
+        "expired",
+        "machineStopped"
+      ],
+      "type": "string"
+    },
+    "CredentialGrantSummary": {
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "ended": {
+          "$ref": "#/$defs/CredentialGrantEnd"
+        },
+        "expiry": {
+          "$ref": "#/$defs/CredentialExpiry"
+        },
+        "grantedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "includesClones": {
+          "type": "boolean"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "machineID": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "placeholder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "active",
+        "expiry",
+        "grantedAt",
+        "includesClones",
+        "machine",
+        "machineID",
+        "placeholder"
+      ],
+      "type": "object"
+    },
+    "CredentialHost": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "port"
+      ],
+      "type": "object"
+    },
+    "CredentialID": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "CredentialPlace": {
+      "oneOf": [
+        {
+          "properties": {
+            "header": {
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "header"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "basic"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "query": {
+              "properties": {
+                "parameter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "parameter"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CredentialSummary": {
+      "properties": {
+        "changedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "grants": {
+          "items": {
+            "$ref": "#/$defs/CredentialGrantSummary"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/CredentialID"
+        },
+        "name": {
+          "type": "string"
+        },
+        "uses": {
+          "items": {
+            "$ref": "#/$defs/CredentialUse"
+          },
+          "type": "array"
+        },
+        "variable": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changedAt",
+        "createdAt",
+        "grants",
+        "id",
+        "name",
+        "uses"
+      ],
+      "type": "object"
+    },
+    "CredentialUse": {
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/CredentialHost"
+        },
+        "place": {
+          "$ref": "#/$defs/CredentialPlace"
+        }
+      },
+      "required": [
+        "host",
+        "place"
+      ],
+      "type": "object"
+    },
+    "DHCPReservation": {
+      "properties": {
+        "ipAddress": {
+          "$ref": "#/$defs/IPv4Address"
+        },
+        "macAddress": {
+          "$ref": "#/$defs/MACAddress"
+        }
+      },
+      "required": [
+        "ipAddress",
+        "macAddress"
+      ],
+      "type": "object"
+    },
+    "DataDisk": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "from",
+        "size"
+      ],
+      "type": "object"
+    },
+    "DataDiskUsage": {
+      "properties": {
+        "allocated": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allocated",
+        "from",
+        "number",
+        "size"
+      ],
+      "type": "object"
+    },
+    "DesktopLayout.Units": {
+      "enum": [
+        "logical",
+        "pixels"
+      ],
+      "type": "string"
+    },
+    "DesktopLayoutSource": {
+      "oneOf": [
+        {
+          "enum": [
+            "agent"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "device"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "unreadable": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unreadable"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DiscDrive": {
+      "properties": {
+        "disc": {
+          "format": "uri",
+          "type": "string"
+        },
+        "isRequired": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "DiskBus": {
+      "enum": [
+        "nvme"
+      ],
+      "type": "string"
+    },
+    "DiskImageFormat": {
+      "enum": [
+        "qcow2",
+        "raw",
+        "asif",
+        "xz"
+      ],
+      "type": "string"
+    },
+    "DiskLayout": {
+      "properties": {
+        "compactedSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "extents": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "compactedSize",
+        "extents"
+      ],
+      "type": "object"
+    },
+    "DiskUsage": {
+      "properties": {
+        "allocated": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layout": {
+          "$ref": "#/$defs/DiskLayout"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "volumeAvailable": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allocated",
+        "size"
+      ],
+      "type": "object"
+    },
+    "DisplayPoint": {
+      "properties": {
+        "display": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "DisplaySource": {
+      "enum": [
+        "firmware",
+        "gpu"
+      ],
+      "type": "string"
+    },
+    "DisplaySpec": {
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "pixelsPerInch": {
+          "type": "integer"
+        },
+        "scale": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "height",
+        "scale",
+        "width"
+      ],
+      "type": "object"
+    },
+    "DisplayState": {
+      "properties": {
+        "frame": {
+          "$ref": "#/$defs/FrameID"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "isResizing": {
+          "type": "boolean"
+        },
+        "pointer": {
+          "$ref": "#/$defs/DisplayPoint"
+        },
+        "source": {
+          "$ref": "#/$defs/DisplaySource"
+        },
+        "undrawn": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "frame",
+        "height",
+        "isResizing",
+        "width"
+      ],
+      "type": "object"
+    },
+    "EgressApplied": {
+      "enum": [
+        "live",
+        "detached",
+        "detachedUntilRestart",
+        "atNextStart"
+      ],
+      "type": "string"
+    },
+    "EgressBlock": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "port": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "$ref": "#/$defs/EgressReason"
+        },
+        "transport": {
+          "$ref": "#/$defs/EgressTransport"
+        }
+      },
+      "required": [
+        "count",
+        "destination",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "EgressPath": {
+      "enum": [
+        "direct",
+        "filtered"
+      ],
+      "type": "string"
+    },
+    "EgressPolicy": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/EgressRule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "EgressReason": {
+      "enum": [
+        "open",
+        "rule",
+        "no_rule",
+        "unresolved",
+        "name_mismatch",
+        "address_mismatch",
+        "no_server_name",
+        "not_inspectable",
+        "rebinding",
+        "blocked_mode",
+        "policy_changed",
+        "local_name",
+        "spoofed",
+        "limit",
+        "link",
+        "detached",
+        "loopback",
+        "host",
+        "credential",
+        "grant_ended",
+        "refused_request",
+        "upstream"
+      ],
+      "type": "string"
+    },
+    "EgressRule": {
+      "type": "string"
+    },
+    "EgressRunState": {
+      "enum": [
+        "direct",
+        "filtered",
+        "detached"
+      ],
+      "type": "string"
+    },
+    "EgressStatus": {
+      "properties": {
+        "allowed": {
+          "type": "integer"
+        },
+        "applied": {
+          "$ref": "#/$defs/EgressApplied"
+        },
+        "lastRefusal": {
+          "$ref": "#/$defs/EgressBlock"
+        },
+        "path": {
+          "$ref": "#/$defs/EgressPath"
+        },
+        "pathFollowsPolicy": {
+          "type": "boolean"
+        },
+        "policy": {
+          "$ref": "#/$defs/EgressPolicy"
+        },
+        "refused": {
+          "type": "integer"
+        },
+        "restartNeeded": {
+          "type": "boolean"
+        },
+        "run": {
+          "$ref": "#/$defs/EgressRunState"
+        },
+        "sharedNetwork": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed",
+        "pathFollowsPolicy",
+        "policy",
+        "refused",
+        "restartNeeded"
+      ],
+      "type": "object"
+    },
+    "EgressTransport": {
+      "enum": [
+        "tcp",
+        "udp"
+      ],
+      "type": "string"
+    },
+    "EngineFacts": {
+      "properties": {
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "has": {
+          "items": {
+            "$ref": "#/$defs/MachineCapability"
+          },
+          "type": "array"
+        },
+        "lacks": {
+          "items": {
+            "$ref": "#/$defs/MachineCapability"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "engine",
+        "has",
+        "lacks"
+      ],
+      "type": "object"
+    },
+    "Explanation": {
+      "$ref": "#/$defs/CommandLineError.Body"
+    },
+    "FirmwareRecord": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "version"
+      ],
+      "type": "object"
+    },
+    "FolderAllowance": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "readOnly"
+      ],
+      "type": "object"
+    },
+    "ForwardStatus": {
+      "properties": {
+        "connections": {
+          "type": "integer"
+        },
+        "dropped": {
+          "type": "integer"
+        },
+        "forward": {
+          "$ref": "#/$defs/PortForward"
+        },
+        "state": {
+          "$ref": "#/$defs/ForwardStatus.State"
+        }
+      },
+      "required": [
+        "connections",
+        "dropped",
+        "forward",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ForwardStatus.State": {
+      "oneOf": [
+        {
+          "enum": [
+            "listening"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "unavailable": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unavailable"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "stopped"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ForwardTarget": {
+      "type": "string"
+    },
+    "ForwardTransport": {
+      "enum": [
+        "tcp",
+        "udp"
+      ],
+      "type": "string"
+    },
+    "FrameID": {
+      "type": "string"
+    },
+    "FrameworkSound": {
+      "properties": {
+        "plays": {
+          "type": "boolean"
+        },
+        "records": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "plays",
+        "records"
+      ],
+      "type": "object"
+    },
+    "GitObjectFormat": {
+      "enum": [
+        "sha1",
+        "sha256"
+      ],
+      "type": "string"
+    },
+    "GuestAccount": {
+      "properties": {
+        "authorizedKeys": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enablesRemoteLogin": {
+          "type": "boolean"
+        },
+        "hasPassword": {
+          "type": "boolean"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "authorizedKeys",
+        "enablesRemoteLogin",
+        "user"
+      ],
+      "type": "object"
+    },
+    "GuestAddress": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "interface": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "interface"
+      ],
+      "type": "object"
+    },
+    "GuestAgentBuild": {
+      "type": "string"
+    },
+    "GuestAgentFailedUpdate": {
+      "properties": {
+        "build": {
+          "$ref": "#/$defs/GuestAgentBuild"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "build",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "GuestAgentIdentity": {
+      "properties": {
+        "architecture": {
+          "type": "string"
+        },
+        "build": {
+          "$ref": "#/$defs/GuestAgentBuild"
+        },
+        "failedUpdate": {
+          "$ref": "#/$defs/GuestAgentFailedUpdate"
+        },
+        "system": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "architecture",
+        "build",
+        "system",
+        "version"
+      ],
+      "type": "object"
+    },
+    "GuestAgentStatus": {
+      "properties": {
+        "display": {
+          "$ref": "#/$defs/GuestDisplayState"
+        },
+        "guest": {
+          "$ref": "#/$defs/GuestInfo"
+        },
+        "identity": {
+          "$ref": "#/$defs/GuestAgentIdentity"
+        },
+        "layoutOnThisMac": {
+          "type": "boolean"
+        },
+        "locale": {
+          "$ref": "#/$defs/GuestLocaleState"
+        },
+        "problem": {
+          "$ref": "#/$defs/HostText"
+        },
+        "readiness": {
+          "$ref": "#/$defs/GuestReadiness"
+        },
+        "session": {
+          "$ref": "#/$defs/GuestSessionState"
+        },
+        "trust": {
+          "$ref": "#/$defs/GuestTrustState"
+        },
+        "update": {
+          "$ref": "#/$defs/GuestAgentUpdate"
+        }
+      },
+      "type": "object"
+    },
+    "GuestAgentUpdate": {
+      "oneOf": [
+        {
+          "properties": {
+            "updating": {
+              "properties": {
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "updating"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "failed": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "failed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GuestClock": {
+      "oneOf": [
+        {
+          "properties": {
+            "synced": {
+              "properties": {
+                "offset": {
+                  "$ref": "#/$defs/Milliseconds"
+                }
+              },
+              "required": [
+                "offset"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "synced"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "drifted": {
+              "properties": {
+                "offset": {
+                  "$ref": "#/$defs/Milliseconds"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "setError": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "drifted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unchecked": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unchecked"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GuestDialog": {
+      "enum": [
+        "elevation",
+        "authorization"
+      ],
+      "type": "string"
+    },
+    "GuestDisplayState": {
+      "properties": {
+        "dpi": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "scale": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dpi",
+        "height",
+        "scale",
+        "width"
+      ],
+      "type": "object"
+    },
+    "GuestInfo": {
+      "properties": {
+        "addresses": {
+          "items": {
+            "$ref": "#/$defs/GuestAddress"
+          },
+          "type": "array"
+        },
+        "hostname": {
+          "type": "string"
+        },
+        "kernel": {
+          "type": "string"
+        },
+        "operatingSystem": {
+          "type": "string"
+        },
+        "sharesRoot": {
+          "type": "string"
+        },
+        "time": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "addresses",
+        "hostname",
+        "kernel",
+        "operatingSystem"
+      ],
+      "type": "object"
+    },
+    "GuestLocaleState": {
+      "properties": {
+        "inputSource": {
+          "type": "string"
+        },
+        "inputSourceKind": {
+          "$ref": "#/$defs/GuestLocaleState.InputSourceKind"
+        },
+        "keyboardKind": {
+          "$ref": "#/$defs/MacKeyboardKind"
+        },
+        "keyboardType": {
+          "type": "integer"
+        },
+        "languages": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "timeZone"
+      ],
+      "type": "object"
+    },
+    "GuestLocaleState.InputSourceKind": {
+      "enum": [
+        "layout",
+        "inputMethod",
+        "inputMode"
+      ],
+      "type": "string"
+    },
+    "GuestNetwork": {
+      "oneOf": [
+        {
+          "enum": [
+            "connected"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "noAddress"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "noDNS": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "noDNS"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "isolated": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "isolated"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "tunnelUnchecked": {
+              "properties": {
+                "interface": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "interface"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "tunnelUnchecked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "lost": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "lost"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "unchecked": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unchecked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "restricted": {
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/EgressMode"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "restricted"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "detached"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "hostOnly": {
+              "properties": {
+                "network": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "network"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hostOnly"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GuestOperatingSystem": {
+      "enum": [
+        "linux",
+        "macOS",
+        "windows",
+        "freeBSD"
+      ],
+      "type": "string"
+    },
+    "GuestReadiness": {
+      "properties": {
+        "checkedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "clock": {
+          "$ref": "#/$defs/GuestClock"
+        },
+        "network": {
+          "$ref": "#/$defs/GuestNetwork"
+        }
+      },
+      "required": [
+        "checkedAt",
+        "clock",
+        "network"
+      ],
+      "type": "object"
+    },
+    "GuestSessionState": {
+      "properties": {
+        "dialogs": {
+          "items": {
+            "$ref": "#/$defs/GuestDialog"
+          },
+          "type": "array"
+        },
+        "isAccessibilityAllowed": {
+          "type": "boolean"
+        },
+        "isGraphical": {
+          "type": "boolean"
+        },
+        "isLocked": {
+          "type": "boolean"
+        },
+        "showsLoginScreen": {
+          "type": "boolean"
+        },
+        "usableMemory": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "user": {
+          "type": "string"
+        },
+        "utcOffset": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dialogs",
+        "isGraphical",
+        "showsLoginScreen"
+      ],
+      "type": "object"
+    },
+    "GuestTrustState": {
+      "oneOf": [
+        {
+          "enum": [
+            "trusted"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "awaitingApproval"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "removed"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "unavailable": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unavailable"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HostText": {
+      "type": "string"
+    },
+    "IPv4Address": {
+      "format": "ipv4",
+      "type": "string"
+    },
+    "IPv4Subnet": {
+      "type": "string"
+    },
+    "ImageSource": {
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/DiskImageFormat"
+        },
+        "image": {
+          "type": "string"
+        },
+        "installedOn": {
+          "type": "string"
+        },
+        "linuxLocale": {
+          "$ref": "#/$defs/LinuxLocale"
+        },
+        "location": {
+          "type": "string"
+        },
+        "macOSLocale": {
+          "$ref": "#/$defs/MacOSLocale"
+        },
+        "version": {
+          "type": "string"
+        },
+        "virtualSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "windows": {
+          "$ref": "#/$defs/WindowsSetup"
+        },
+        "xcode": {
+          "$ref": "#/$defs/XcodeApp"
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "type": "object"
+    },
+    "ImportFormat": {
+      "enum": [
+        "vmdkSparse",
+        "vmdkFlat",
+        "vmdkSplitSparse",
+        "vmdkSplitFlat",
+        "vmdkStream",
+        "vmdkVMFS",
+        "hddExpanding",
+        "hddPlain",
+        "qcow2",
+        "raw",
+        "asif"
+      ],
+      "type": "string"
+    },
+    "ImportRecord": {
+      "properties": {
+        "bitLocker": {
+          "type": "boolean"
+        },
+        "format": {
+          "$ref": "#/$defs/ImportFormat"
+        },
+        "from": {
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/ImportRecord.Identity"
+        },
+        "leftBehind": {
+          "items": {
+            "$ref": "#/$defs/LeftBehind"
+          },
+          "type": "array"
+        },
+        "system": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        }
+      },
+      "required": [
+        "bitLocker",
+        "format",
+        "from",
+        "identity",
+        "leftBehind",
+        "system"
+      ],
+      "type": "object"
+    },
+    "ImportRecord.Identity": {
+      "enum": [
+        "kept",
+        "new"
+      ],
+      "type": "string"
+    },
+    "JobID": {
+      "type": "string"
+    },
+    "LeaseHolder": {
+      "properties": {
+        "clientKey": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "session": {
+          "$ref": "#/$defs/AgentSessionID"
+        }
+      },
+      "required": [
+        "clientKey",
+        "displayName",
+        "name",
+        "session"
+      ],
+      "type": "object"
+    },
+    "LeftBehind": {
+      "oneOf": [
+        {
+          "properties": {
+            "tpm": {
+              "properties": {
+                "known": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "known"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "tpm"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "firmwareVariables"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "snapshots": {
+              "properties": {
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "count"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "snapshots"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "savedStates": {
+              "properties": {
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "count"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "savedStates"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "otherDisks": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "names"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "otherDisks"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "guestTools"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "appSettings"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "LinuxLocale": {
+      "properties": {
+        "keyboardSource": {
+          "$ref": "#/$defs/LinuxLocale.KeyboardSource"
+        },
+        "keyboards": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "localeSource": {
+          "$ref": "#/$defs/LinuxLocale.LocaleSource"
+        },
+        "timeZone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keyboardSource",
+        "keyboards",
+        "localeSource",
+        "timeZone"
+      ],
+      "type": "object"
+    },
+    "LinuxLocale.KeyboardSource": {
+      "enum": [
+        "chosen",
+        "mac",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "LinuxLocale.LocaleSource": {
+      "enum": [
+        "chosen",
+        "mac",
+        "macLanguage"
+      ],
+      "type": "string"
+    },
+    "MACAddress": {
+      "type": "string"
+    },
+    "MacKeyboardKind": {
+      "enum": [
+        "ansi",
+        "iso",
+        "jis"
+      ],
+      "type": "string"
+    },
+    "MacOSLocale": {
+      "properties": {
+        "keyboardLayouts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "languages": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "notSet": {
+          "$ref": "#/$defs/MacOSLocale.NotSet"
+        },
+        "region": {
+          "type": "string"
+        },
+        "systemLanguage": {
+          "type": "string"
+        },
+        "timeZone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keyboardLayouts",
+        "languages",
+        "region",
+        "systemLanguage",
+        "timeZone"
+      ],
+      "type": "object"
+    },
+    "MacOSLocale.NotSet": {
+      "properties": {
+        "keyboardLayouts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "systemLanguage": {
+          "type": "string"
+        },
+        "timeZone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keyboardLayouts"
+      ],
+      "type": "object"
+    },
+    "MacOSOffer": {
+      "properties": {
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "update": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "since"
+      ],
+      "type": "object"
+    },
+    "MacOSRecord": {
+      "properties": {
+        "listedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "offer": {
+          "$ref": "#/$defs/MacOSOffer"
+        },
+        "reportedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "wayBack": {
+          "$ref": "#/$defs/SnapshotReference"
+        }
+      },
+      "required": [
+        "reportedAt",
+        "version"
+      ],
+      "type": "object"
+    },
+    "MacOSUpdateMark": {
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "requested": {
+          "type": "boolean"
+        },
+        "to": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "from",
+        "requested"
+      ],
+      "type": "object"
+    },
+    "MacOSVersion": {
+      "type": "string"
+    },
+    "MachineAccess": {
+      "properties": {
+        "folders": {
+          "items": {
+            "$ref": "#/$defs/FolderAllowance"
+          },
+          "type": "array"
+        },
+        "isCreator": {
+          "type": "boolean"
+        },
+        "machine": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "needsConfirmation": {
+          "type": "boolean"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/AgentScope"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "until": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "folders",
+        "isCreator",
+        "machine",
+        "needsConfirmation",
+        "scopes"
+      ],
+      "type": "object"
+    },
+    "MachineActivity": {
+      "properties": {
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "guestBusy": {
+          "type": "number"
+        },
+        "guestCPUs": {
+          "type": "integer"
+        },
+        "macCPU": {
+          "type": "number"
+        },
+        "watts": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "elapsed",
+        "guestCPUs",
+        "macCPU"
+      ],
+      "type": "object"
+    },
+    "MachineCapability": {
+      "enum": [
+        "battery",
+        "fiveMouseButtons",
+        "sound",
+        "memorySnapshots",
+        "rosetta",
+        "secureBoot",
+        "acceleratedGraphics",
+        "camera",
+        "securityKey",
+        "nestedVirtualization"
+      ],
+      "type": "string"
+    },
+    "MachineDetails": {
+      "properties": {
+        "acceleratedGraphics": {
+          "type": "boolean"
+        },
+        "account": {
+          "$ref": "#/$defs/GuestAccount"
+        },
+        "camera": {
+          "$ref": "#/$defs/CameraSettings"
+        },
+        "clipboard": {
+          "$ref": "#/$defs/ClipboardSharing"
+        },
+        "cpuCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "creator": {
+          "type": "string"
+        },
+        "credentials": {
+          "items": {
+            "$ref": "#/$defs/CredentialGrant"
+          },
+          "type": "array"
+        },
+        "dataDisks": {
+          "items": {
+            "$ref": "#/$defs/DataDisk"
+          },
+          "type": "array"
+        },
+        "disc": {
+          "format": "uri",
+          "type": "string"
+        },
+        "diskBus": {
+          "$ref": "#/$defs/DiskBus"
+        },
+        "diskSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "display": {
+          "$ref": "#/$defs/DisplaySpec"
+        },
+        "displayCount": {
+          "type": "integer"
+        },
+        "egress": {
+          "$ref": "#/$defs/EgressPolicy"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "firmware": {
+          "$ref": "#/$defs/FirmwareRecord"
+        },
+        "firstAgentAnswer": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "forwards": {
+          "items": {
+            "$ref": "#/$defs/PortForward"
+          },
+          "type": "array"
+        },
+        "highDynamicRange": {
+          "type": "boolean"
+        },
+        "hostName": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "imported": {
+          "$ref": "#/$defs/ImportRecord"
+        },
+        "isEphemeral": {
+          "type": "boolean"
+        },
+        "keepsMacAwake": {
+          "type": "boolean"
+        },
+        "lastBuild": {
+          "$ref": "#/$defs/AppBuild"
+        },
+        "macOS": {
+          "$ref": "#/$defs/MacOSRecord"
+        },
+        "memorySize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nestedVirtualization": {
+          "type": "boolean"
+        },
+        "network": {
+          "$ref": "#/$defs/NetworkAttachment"
+        },
+        "operatingSystem": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
+        "origin": {
+          "$ref": "#/$defs/MachineOrigin"
+        },
+        "ownedByRun": {
+          "type": "boolean"
+        },
+        "owner": {
+          "$ref": "#/$defs/MachineOwner"
+        },
+        "partitionGrowth": {
+          "$ref": "#/$defs/PartitionGrowth"
+        },
+        "preset": {
+          "$ref": "#/$defs/MachinePreset"
+        },
+        "processor": {
+          "$ref": "#/$defs/ProcessorModel"
+        },
+        "pulledFrom": {
+          "$ref": "#/$defs/PulledImage"
+        },
+        "recording": {
+          "$ref": "#/$defs/RecordingSetting"
+        },
+        "requirements": {
+          "$ref": "#/$defs/MachineRequirements"
+        },
+        "rosetta": {
+          "type": "boolean"
+        },
+        "secureBoot": {
+          "type": "boolean"
+        },
+        "securityKey": {
+          "type": "boolean"
+        },
+        "shares": {
+          "items": {
+            "$ref": "#/$defs/SharedFolder"
+          },
+          "type": "array"
+        },
+        "shortcuts": {
+          "$ref": "#/$defs/ShortcutProfile"
+        },
+        "snapshotPolicy": {
+          "$ref": "#/$defs/SnapshotPolicy"
+        },
+        "sound": {
+          "$ref": "#/$defs/SoundSettings"
+        },
+        "source": {
+          "$ref": "#/$defs/ImageSource"
+        },
+        "startsAtLogin": {
+          "type": "boolean"
+        },
+        "templateSince": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "usbDevices": {
+          "items": {
+            "$ref": "#/$defs/USBDeviceKey"
+          },
+          "type": "array"
+        },
+        "watchdog": {
+          "type": "boolean"
+        },
+        "windowsDrivers": {
+          "$ref": "#/$defs/WindowsDriverRecord"
+        },
+        "windowsDriversUndone": {
+          "type": "string"
+        },
+        "workspace": {
+          "$ref": "#/$defs/WorkspaceRecord"
+        }
+      },
+      "required": [
+        "account",
+        "clipboard",
+        "cpuCount",
+        "createdAt",
+        "diskSize",
+        "engine",
+        "hostName",
+        "id",
+        "isEphemeral",
+        "memorySize",
+        "name",
+        "operatingSystem",
+        "shares",
+        "snapshotPolicy"
+      ],
+      "type": "object"
+    },
+    "MachineDisplays": {
+      "properties": {
+        "desktop": {
+          "type": "string"
+        },
+        "displays": {
+          "items": {
+            "$ref": "#/$defs/MachineDisplays.Entry"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/DesktopLayoutSource"
+        },
+        "units": {
+          "$ref": "#/$defs/DesktopLayout.Units"
+        }
+      },
+      "required": [
+        "displays",
+        "source"
+      ],
+      "type": "object"
+    },
+    "MachineDisplays.Entry": {
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "display": {
+          "type": "integer"
+        },
+        "guestCursor": {
+          "$ref": "#/$defs/DisplayPoint"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "place": {
+          "$ref": "#/$defs/MachineDisplays.Place"
+        },
+        "scale": {
+          "type": "integer"
+        },
+        "takesPointer": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connected",
+        "display",
+        "scale",
+        "takesPointer"
+      ],
+      "type": "object"
+    },
+    "MachineDisplays.Place": {
+      "properties": {
+        "connector": {
+          "type": "string"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "primary": {
+          "type": "boolean"
+        },
+        "scale": {
+          "type": "number"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connector",
+        "height",
+        "primary",
+        "scale",
+        "width",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "MachineHardware": {
+      "properties": {
+        "cpuCount": {
+          "type": "integer"
+        },
+        "diskSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "display": {
+          "$ref": "#/$defs/DisplaySpec"
+        },
+        "memorySize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nestedVirtualization": {
+          "type": "boolean"
+        },
+        "processor": {
+          "$ref": "#/$defs/ProcessorModel"
+        }
+      },
+      "required": [
+        "cpuCount",
+        "diskSize",
+        "memorySize"
+      ],
+      "type": "object"
+    },
+    "MachineLease": {
+      "properties": {
+        "acquiredAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "holder": {
+          "$ref": "#/$defs/LeaseHolder"
+        },
+        "length": {
+          "type": "integer"
+        },
+        "machine": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "pausedSince": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "renewedAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "acquiredAt",
+        "holder",
+        "length",
+        "machine",
+        "renewedAt"
+      ],
+      "type": "object"
+    },
+    "MachineMemory": {
+      "properties": {
+        "budget": {
+          "$ref": "#/$defs/MemoryBudget"
+        },
+        "footprint": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "isOverBudget": {
+          "type": "boolean"
+        },
+        "peak": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "budget",
+        "footprint",
+        "isOverBudget",
+        "peak"
+      ],
+      "type": "object"
+    },
+    "MachineOrigin": {
+      "properties": {
+        "keptIdentifier": {
+          "type": "boolean"
+        },
+        "machine": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sharesAccess": {
+          "type": "boolean"
+        },
+        "snapshot": {
+          "type": "string"
+        },
+        "templateSince": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine",
+        "name"
+      ],
+      "type": "object"
+    },
+    "MachineOwner": {
+      "properties": {
+        "processIdentifier": {
+          "type": "integer"
+        },
+        "startedAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "processIdentifier",
+        "startedAt"
+      ],
+      "type": "object"
+    },
+    "MachinePreset": {
+      "enum": [
+        "agent-sandbox"
+      ],
+      "type": "string"
+    },
+    "MachineRequirements": {
+      "properties": {
+        "cpuCount": {
+          "type": "integer"
+        },
+        "memorySize": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cpuCount",
+        "memorySize"
+      ],
+      "type": "object"
+    },
+    "MachineSpace": {
+      "properties": {
+        "bundle": {
+          "$ref": "#/$defs/SpaceUsage"
+        },
+        "snapshots": {
+          "items": {
+            "$ref": "#/$defs/SnapshotSpace"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "bundle",
+        "snapshots"
+      ],
+      "type": "object"
+    },
+    "MemoryBudget": {
+      "properties": {
+        "allowance": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "guestMemory": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allowance",
+        "bytes",
+        "engine",
+        "guestMemory"
+      ],
+      "type": "object"
+    },
+    "MicrophoneAccess": {
+      "enum": [
+        "undetermined",
+        "granted",
+        "denied"
+      ],
+      "type": "string"
+    },
+    "MicrophoneState": {
+      "enum": [
+        "off",
+        "idle",
+        "asking",
+        "denied",
+        "live",
+        "heldForAgent",
+        "unavailable",
+        "connected",
+        "untilStop",
+        "nextStart"
+      ],
+      "type": "string"
+    },
+    "Milliseconds": {
+      "type": "integer"
+    },
+    "NetworkAttachment": {
+      "oneOf": [
+        {
+          "properties": {
+            "nat": {
+              "properties": {
+                "macAddress": {
+                  "$ref": "#/$defs/MACAddress"
+                }
+              },
+              "required": [
+                "macAddress"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "nat"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "vmnet": {
+              "properties": {
+                "macAddress": {
+                  "$ref": "#/$defs/MACAddress"
+                },
+                "network": {
+                  "$ref": "#/$defs/NetworkSpec"
+                },
+                "ownership": {
+                  "$ref": "#/$defs/NetworkOwnership"
+                }
+              },
+              "required": [
+                "macAddress",
+                "network",
+                "ownership"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "vmnet"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NetworkOwnership": {
+      "enum": [
+        "daemon",
+        "worker"
+      ],
+      "type": "string"
+    },
+    "NetworkSpec": {
+      "properties": {
+        "dhcpReservations": {
+          "items": {
+            "$ref": "#/$defs/DHCPReservation"
+          },
+          "type": "array"
+        },
+        "externalInterface": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/NetworkSpec.Mode"
+        },
+        "name": {
+          "type": "string"
+        },
+        "subnet": {
+          "$ref": "#/$defs/IPv4Subnet"
+        }
+      },
+      "required": [
+        "dhcpReservations",
+        "mode",
+        "name"
+      ],
+      "type": "object"
+    },
+    "NetworkSpec.Mode": {
+      "enum": [
+        "shared",
+        "hostOnly"
+      ],
+      "type": "string"
+    },
+    "OneDisplayReason": {
+      "enum": [
+        "macOS",
+        "linuxWithout3D",
+        "linux3DNeedsMacOS",
+        "windows",
+        "freeBSD",
+        "otherSystem",
+        "noDisplay"
+      ],
+      "type": "string"
+    },
+    "PartitionGrowth": {
+      "properties": {
+        "diskSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failures": {
+          "type": "integer"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "retries": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "diskSize",
+        "failures",
+        "retries"
+      ],
+      "type": "object"
+    },
+    "PauseReason": {
+      "oneOf": [
+        {
+          "enum": [
+            "person"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "volumeFull": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "volumeFull"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "volumeLow": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "resumesAt": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "path",
+                "resumesAt"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "volumeLow"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "tpmStateUnsaved": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "tpmStateUnsaved"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "hostAsleep"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "PortForward": {
+      "properties": {
+        "guest": {
+          "$ref": "#/$defs/ForwardTarget"
+        },
+        "guestPort": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hostPort": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transport": {
+          "$ref": "#/$defs/ForwardTransport"
+        }
+      },
+      "required": [
+        "guest",
+        "guestPort",
+        "hostPort",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "ProblemKind": {
+      "enum": [
+        "failed",
+        "temporary",
+        "wrongInput"
+      ],
+      "type": "string"
+    },
+    "ProcessorModel": {
+      "properties": {
+        "clockSpeed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "manufacturer": {
+          "type": "string"
+        },
+        "midr": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clockSpeed",
+        "manufacturer",
+        "midr",
+        "name"
+      ],
+      "type": "object"
+    },
+    "PulledImage": {
+      "properties": {
+        "digest": {
+          "type": "string"
+        },
+        "publisher": {
+          "type": "string"
+        },
+        "pulledAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "signedBy": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "pulledAt",
+        "reference"
+      ],
+      "type": "object"
+    },
+    "RecordingSetting": {
+      "enum": [
+        "off",
+        "on",
+        "video",
+        "trajectory"
+      ],
+      "type": "string"
+    },
+    "RosettaAvailability": {
+      "enum": [
+        "installed",
+        "notInstalled",
+        "notSupported"
+      ],
+      "type": "string"
+    },
+    "RosettaGuest": {
+      "oneOf": [
+        {
+          "properties": {
+            "registered": {
+              "properties": {
+                "byGuest": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "byGuest"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "registered"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "failed": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "failed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RosettaStatus": {
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/RosettaAvailability"
+        },
+        "guest": {
+          "$ref": "#/$defs/RosettaGuest"
+        },
+        "inThisRun": {
+          "type": "boolean"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "saved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "availability",
+        "on"
+      ],
+      "type": "object"
+    },
+    "SavedNetworkPath": {
+      "enum": [
+        "direct",
+        "detached",
+        "filtered"
+      ],
+      "type": "string"
+    },
+    "ShareStatus": {
+      "properties": {
+        "eventsOff": {
+          "type": "string"
+        },
+        "guestPath": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "share": {
+          "$ref": "#/$defs/SharedFolder"
+        },
+        "unmounted": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "share"
+      ],
+      "type": "object"
+    },
+    "SharedFolder": {
+      "properties": {
+        "events": {
+          "type": "boolean"
+        },
+        "folder": {
+          "format": "uri",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "events",
+        "folder",
+        "name",
+        "readOnly"
+      ],
+      "type": "object"
+    },
+    "ShortcutProfile": {
+      "enum": [
+        "mac",
+        "pc"
+      ],
+      "type": "string"
+    },
+    "ShutdownWait": {
+      "properties": {
+        "percent": {
+          "type": "integer"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "work": {
+          "$ref": "#/$defs/ShutdownWait.Work"
+        }
+      },
+      "required": [
+        "since",
+        "work"
+      ],
+      "type": "object"
+    },
+    "ShutdownWait.Work": {
+      "enum": [
+        "shuttingDown",
+        "installingUpdates"
+      ],
+      "type": "string"
+    },
+    "SnapshotOrigin": {
+      "oneOf": [
+        {
+          "enum": [
+            "manual"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "agentSession": {
+              "properties": {
+                "session": {
+                  "$ref": "#/$defs/AgentSessionMark"
+                }
+              },
+              "required": [
+                "session"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "agentSession"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "agent": {
+              "properties": {
+                "client": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "client"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "agent"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "beforeRevert": {
+              "properties": {
+                "target": {
+                  "type": "string"
+                },
+                "undoing": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeRevert"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "schedule": {
+              "properties": {
+                "schedule": {
+                  "$ref": "#/$defs/SnapshotSchedule"
+                }
+              },
+              "required": [
+                "schedule"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "schedule"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "beforeUpdate": {
+              "properties": {
+                "from": {
+                  "$ref": "#/$defs/AppBuild"
+                },
+                "to": {
+                  "$ref": "#/$defs/AppBuild"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeUpdate"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "beforeDrivers": {
+              "properties": {
+                "at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "set": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at",
+                "set"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeDrivers"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "guest": {
+              "properties": {
+                "account": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "account"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "guest"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "beforeGuestRevert": {
+              "properties": {
+                "target": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeGuestRevert"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "codeSession": {
+              "properties": {
+                "agent": {
+                  "$ref": "#/$defs/CodingAgent"
+                },
+                "at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "agent",
+                "at"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "codeSession"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "beforeMacOSUpdate": {
+              "properties": {
+                "update": {
+                  "$ref": "#/$defs/MacOSUpdateMark"
+                }
+              },
+              "required": [
+                "update"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeMacOSUpdate"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "beforeFirmwareUpdate": {
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeFirmwareUpdate"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SnapshotPolicy": {
+      "properties": {
+        "beforeReverting": {
+          "type": "boolean"
+        },
+        "includesMemory": {
+          "type": "boolean"
+        },
+        "keep": {
+          "type": "integer"
+        },
+        "schedule": {
+          "$ref": "#/$defs/SnapshotSchedule"
+        }
+      },
+      "required": [
+        "beforeReverting",
+        "includesMemory",
+        "keep",
+        "schedule"
+      ],
+      "type": "object"
+    },
+    "SnapshotRecord": {
+      "properties": {
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "disc": {
+          "format": "uri",
+          "type": "string"
+        },
+        "discController": {
+          "type": "boolean"
+        },
+        "firmware": {
+          "$ref": "#/$defs/FirmwareRecord"
+        },
+        "frameworkSound": {
+          "$ref": "#/$defs/FrameworkSound"
+        },
+        "guestTools": {
+          "type": "boolean"
+        },
+        "hardware": {
+          "$ref": "#/$defs/MachineHardware"
+        },
+        "hostBuild": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "includesMemory": {
+          "type": "boolean"
+        },
+        "isCrashConsistent": {
+          "type": "boolean"
+        },
+        "isKept": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
+        },
+        "origin": {
+          "$ref": "#/$defs/SnapshotOrigin"
+        },
+        "partitionGrowth": {
+          "$ref": "#/$defs/PartitionGrowth"
+        },
+        "rosetta": {
+          "type": "boolean"
+        },
+        "windowsDrivers": {
+          "$ref": "#/$defs/WindowsDriverRecord"
+        },
+        "withoutNetwork": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "createdAt",
+        "hardware",
+        "id",
+        "includesMemory",
+        "isCrashConsistent",
+        "isKept",
+        "name",
+        "origin",
+        "withoutNetwork"
+      ],
+      "type": "object"
+    },
+    "SnapshotReference": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "SnapshotSchedule": {
+      "enum": [
+        "never",
+        "hourly",
+        "daily"
+      ],
+      "type": "string"
+    },
+    "SnapshotSpace": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/SpaceUsage"
+        }
+      },
+      "required": [
+        "id",
+        "usage"
+      ],
+      "type": "object"
+    },
+    "SoundInput": {
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "frames": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "latency": {
+          "$ref": "#/$defs/SoundLatency"
+        }
+      },
+      "required": [
+        "frames"
+      ],
+      "type": "object"
+    },
+    "SoundLatency": {
+      "properties": {
+        "device": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "osmates": {
+          "$ref": "#/$defs/Milliseconds"
+        }
+      },
+      "required": [
+        "device",
+        "osmates"
+      ],
+      "type": "object"
+    },
+    "SoundOutput": {
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "frames": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "latency": {
+          "$ref": "#/$defs/SoundLatency"
+        },
+        "peak": {
+          "type": "number"
+        },
+        "underruns": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "frames",
+        "underruns"
+      ],
+      "type": "object"
+    },
+    "SoundSettings": {
+      "properties": {
+        "microphone": {
+          "type": "boolean"
+        },
+        "muted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "microphone",
+        "muted"
+      ],
+      "type": "object"
+    },
+    "SoundStatus": {
+      "properties": {
+        "access": {
+          "$ref": "#/$defs/MicrophoneAccess"
+        },
+        "input": {
+          "$ref": "#/$defs/SoundInput"
+        },
+        "microphone": {
+          "$ref": "#/$defs/MicrophoneState"
+        },
+        "missedServices": {
+          "type": "integer"
+        },
+        "output": {
+          "$ref": "#/$defs/SoundOutput"
+        },
+        "settings": {
+          "$ref": "#/$defs/SoundSettings"
+        },
+        "thisRun": {
+          "$ref": "#/$defs/FrameworkSound"
+        }
+      },
+      "required": [
+        "microphone",
+        "missedServices",
+        "settings"
+      ],
+      "type": "object"
+    },
+    "SpaceUsage": {
+      "properties": {
+        "allocated": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "logical": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allocated",
+        "logical"
+      ],
+      "type": "object"
+    },
+    "StartLimit": {
+      "enum": [
+        "macOS",
+        "edition"
+      ],
+      "type": "string"
+    },
+    "StartWait": {
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/StartLimit"
+        },
+        "place": {
+          "type": "integer"
+        },
+        "running": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit",
+        "place",
+        "running",
+        "since"
+      ],
+      "type": "object"
+    },
+    "Suspension": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "discController": {
+          "type": "boolean"
+        },
+        "flushed": {
+          "type": "boolean"
+        },
+        "frameworkSound": {
+          "$ref": "#/$defs/FrameworkSound"
+        },
+        "guestTools": {
+          "type": "boolean"
+        },
+        "hostBuild": {
+          "type": "string"
+        },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
+        },
+        "rosetta": {
+          "type": "boolean"
+        },
+        "savedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "withoutNetwork": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bytes",
+        "flushed",
+        "networkPath",
+        "savedAt",
+        "withoutNetwork"
+      ],
+      "type": "object"
+    },
+    "USBDeviceKey": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "productID": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "vendorID": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "productID",
+        "vendorID"
+      ],
+      "type": "object"
+    },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
+      ],
+      "type": "string"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "VirtualMachineState": {
+      "enum": [
+        "starting",
+        "running",
+        "paused",
+        "stopping",
+        "stopped",
+        "failed",
+        "suspended",
+        "offline"
+      ],
+      "type": "string"
+    },
+    "VirtualMachineStatus": {
+      "properties": {
+        "canSuspend": {
+          "type": "boolean"
+        },
+        "control": {
+          "$ref": "#/$defs/ControlSummary"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "display": {
+          "$ref": "#/$defs/DisplaySpec"
+        },
+        "failure": {
+          "$ref": "#/$defs/Explanation"
+        },
+        "hostName": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pauseReason": {
+          "$ref": "#/$defs/PauseReason"
+        },
+        "shutdownWait": {
+          "$ref": "#/$defs/ShutdownWait"
+        },
+        "startWait": {
+          "$ref": "#/$defs/StartWait"
+        },
+        "state": {
+          "$ref": "#/$defs/VirtualMachineState"
+        },
+        "suspension": {
+          "$ref": "#/$defs/Suspension"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "workerBuild": {
+          "type": "string"
+        },
+        "workerProcessIdentifier": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "canSuspend",
+        "id",
+        "name",
+        "state",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "WindowsDriverRecord": {
+      "properties": {
+        "date": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/WindowsDriverResult"
+          },
+          "type": "array"
+        },
+        "set": {
+          "type": "string"
+        },
+        "snapshot": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "snapshotName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "date",
+        "name",
+        "results",
+        "set"
+      ],
+      "type": "object"
+    },
+    "WindowsDriverResult": {
+      "properties": {
+        "exitCode": {
+          "type": "integer"
+        },
+        "item": {
+          "$ref": "#/$defs/WindowsDriverResult.Item"
+        },
+        "outcome": {
+          "$ref": "#/$defs/WindowsDriverResult.Outcome"
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "WindowsDriverResult.Item": {
+      "enum": [
+        "viogpudo",
+        "netkvm",
+        "viofs",
+        "winFsp",
+        "virtiofs",
+        "service"
+      ],
+      "type": "string"
+    },
+    "WindowsDriverResult.Outcome": {
+      "enum": [
+        "installed",
+        "kept",
+        "staged",
+        "installedAtRestart",
+        "done",
+        "doneAtRestart",
+        "notRun",
+        "replaced",
+        "started",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "WindowsSetup": {
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "edition": {
+          "type": "string"
+        },
+        "imageEditionID": {
+          "type": "string"
+        },
+        "imageIndex": {
+          "type": "integer"
+        },
+        "keyboardSource": {
+          "$ref": "#/$defs/WindowsSetup.KeyboardSource"
+        },
+        "keyboards": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "language": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "regionSource": {
+          "$ref": "#/$defs/WindowsSetup.RegionSource"
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "timeZoneSource": {
+          "$ref": "#/$defs/WindowsSetup.TimeZoneSource"
+        },
+        "upgradeKey": {
+          "type": "string"
+        },
+        "usesProductKey": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "edition",
+        "imageEditionID",
+        "imageIndex",
+        "keyboardSource",
+        "keyboards",
+        "language",
+        "region",
+        "regionSource",
+        "timeZone",
+        "timeZoneSource",
+        "usesProductKey"
+      ],
+      "type": "object"
+    },
+    "WindowsSetup.KeyboardSource": {
+      "enum": [
+        "chosen",
+        "mac",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "WindowsSetup.RegionSource": {
+      "enum": [
+        "chosen",
+        "macLocale",
+        "macRegion",
+        "displayLanguage"
+      ],
+      "type": "string"
+    },
+    "WindowsSetup.TimeZoneSource": {
+      "enum": [
+        "chosen",
+        "mac",
+        "unmapped"
+      ],
+      "type": "string"
+    },
+    "WorkspaceDiffSummary": {
+      "properties": {
+        "changes": {
+          "type": "integer"
+        },
+        "patchPath": {
+          "type": "string"
+        },
+        "returnPaths": {
+          "type": "integer"
+        },
+        "takenAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "changes",
+        "patchPath",
+        "returnPaths",
+        "takenAt"
+      ],
+      "type": "object"
+    },
+    "WorkspaceLeftOut": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "WorkspaceRecord": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "guestPath": {
+          "type": "string"
+        },
+        "historyLeftOut": {
+          "type": "string"
+        },
+        "hooksPath": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "isGitWorkTree": {
+          "type": "boolean"
+        },
+        "lastDiff": {
+          "$ref": "#/$defs/WorkspaceDiffSummary"
+        },
+        "leftOut": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceLeftOut"
+          },
+          "type": "array"
+        },
+        "objectFormat": {
+          "$ref": "#/$defs/GitObjectFormat"
+        },
+        "outstanding": {
+          "type": "string"
+        },
+        "pushedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "snapshotsBefore": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "bytes",
+        "files",
+        "folder",
+        "guestPath",
+        "id",
+        "isGitWorkTree",
+        "leftOut",
+        "objectFormat",
+        "pushedAt",
+        "snapshotsBefore"
+      ],
+      "type": "object"
+    },
+    "XcodeApp": {
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "build",
+        "path",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/rename.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "access": {
+      "$ref": "#/$defs/MachineAccess"
+    },
+    "activity": {
+      "$ref": "#/$defs/MachineActivity"
+    },
+    "agent": {
+      "$ref": "#/$defs/GuestAgentStatus"
+    },
+    "agentNeverAnswered": {
+      "type": "boolean"
+    },
+    "basicDisplay": {
+      "$ref": "#/$defs/BasicDisplayCause"
+    },
+    "bundle": {
+      "type": "string"
+    },
+    "camera": {
+      "$ref": "#/$defs/CameraStatus"
+    },
+    "clipboard": {
+      "$ref": "#/$defs/ClipboardStatus"
+    },
+    "compaction": {
+      "$ref": "#/$defs/JobID"
+    },
+    "configuration": {
+      "$ref": "#/$defs/MachineDetails"
+    },
+    "control": {
+      "$ref": "#/$defs/MachineLease"
+    },
+    "credentials": {
+      "items": {
+        "$ref": "#/$defs/CredentialSummary"
+      },
+      "type": "array"
+    },
+    "dataDisks": {
+      "items": {
+        "$ref": "#/$defs/DataDiskUsage"
+      },
+      "type": "array"
+    },
+    "discDrives": {
+      "items": {
+        "$ref": "#/$defs/DiscDrive"
+      },
+      "type": "array"
+    },
+    "disk": {
+      "$ref": "#/$defs/DiskUsage"
+    },
+    "diskGrowth": {
+      "$ref": "#/$defs/JobID"
+    },
+    "display": {
+      "$ref": "#/$defs/DisplayState"
+    },
+    "displays": {
+      "$ref": "#/$defs/MachineDisplays"
+    },
+    "egress": {
+      "$ref": "#/$defs/EgressStatus"
+    },
+    "engine": {
+      "$ref": "#/$defs/EngineFacts"
+    },
+    "firmwareOffered": {
+      "type": "string"
+    },
+    "firmwareUpdate": {
+      "$ref": "#/$defs/JobID"
+    },
+    "fixedAddress": {
+      "$ref": "#/$defs/IPv4Address"
+    },
+    "forwards": {
+      "items": {
+        "$ref": "#/$defs/ForwardStatus"
+      },
+      "type": "array"
+    },
+    "guestDrawsNoHighDynamicRange": {
+      "type": "boolean"
+    },
+    "guestDrawsOneDisplay": {
+      "type": "boolean"
+    },
+    "guestRequests": {
+      "type": "boolean"
+    },
+    "memory": {
+      "$ref": "#/$defs/MachineMemory"
+    },
+    "move": {
+      "$ref": "#/$defs/JobID"
+    },
+    "oneDisplay": {
+      "$ref": "#/$defs/OneDisplayReason"
+    },
+    "repositoryShares": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rosetta": {
+      "$ref": "#/$defs/RosettaStatus"
+    },
+    "shares": {
+      "items": {
+        "$ref": "#/$defs/ShareStatus"
+      },
+      "type": "array"
+    },
+    "snapshots": {
+      "items": {
+        "$ref": "#/$defs/SnapshotRecord"
+      },
+      "type": "array"
+    },
+    "sound": {
+      "$ref": "#/$defs/SoundStatus"
+    },
+    "space": {
+      "$ref": "#/$defs/MachineSpace"
+    },
+    "status": {
+      "$ref": "#/$defs/VirtualMachineStatus"
+    },
+    "volume": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "agentNeverAnswered",
+    "snapshots",
+    "status"
+  ],
+  "type": "object"
+}

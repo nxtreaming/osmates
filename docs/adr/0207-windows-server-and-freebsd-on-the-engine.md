@@ -251,3 +251,8 @@ Every page and file below was read on 2026-11-13.
 - **Locking root's password:** with no sudo, root would have no way in.
 - **`osmates ssh` without the agent:** the address from the DHCP lease the egress filter sees, a host key the seed
   carries and the machine's key in the account would do it. That is a change of its own.
+
+## Amendments
+
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: nuageinit's seed carries the host name at the first boot alone, so a
+  FreeBSD guest keeps its own host name when the machine's changes.

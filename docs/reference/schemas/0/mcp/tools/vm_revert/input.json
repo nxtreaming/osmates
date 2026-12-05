@@ -8,7 +8,7 @@
       "type": "string"
     },
     "vm": {
-      "description": "The machine's name or identifier, as vm_list shows it.",
+      "description": "Machine name, host name or identifier.",
       "type": "string"
     },
     "wait_seconds": {

@@ -160,3 +160,5 @@ made to translate them makes mistakes.
   keys are camelCase (`coordinateSpace`, `exitCode`, `guestData`); arguments keep their snake_case names.
 - Point 13 is amended on 2026-12-01: `make contract` runs the contract tests on a Mac whose clients are signed in. No
   CI job runs them.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: `vm_rename` gives a machine a new name, in the operator and full profiles,
+  for 42 tools; `vm` takes a name, a host name or an identifier.

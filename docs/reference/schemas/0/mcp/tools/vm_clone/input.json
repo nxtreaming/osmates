@@ -24,7 +24,7 @@
       "type": "boolean"
     },
     "name": {
-      "description": "The clone's name: lowercase letters, digits and hyphens.",
+      "description": "The clone's name.",
       "type": "string"
     },
     "preset": {
