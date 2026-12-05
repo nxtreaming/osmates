@@ -31,10 +31,11 @@ import Testing
 
     @Test func readsADebugWorkersTestScreens() {
         let screens = MacScreen.parse(test: "0,0,1512x982@2 1512,0,2560x1440@1  -1080,-500,1080x1920")
-        #expect(screens?.map(\.frame) == [
-            MacRect(x: 0, y: 0, width: 1512, height: 982), MacRect(x: 1512, y: 0, width: 2560, height: 1440),
-            MacRect(x: -1080, y: -500, width: 1080, height: 1920),
-        ])
+        #expect(
+            screens?.map(\.frame) == [
+                MacRect(x: 0, y: 0, width: 1512, height: 982), MacRect(x: 1512, y: 0, width: 2560, height: 1440),
+                MacRect(x: -1080, y: -500, width: 1080, height: 1920),
+            ])
         #expect(screens?.map(\.scale) == [2, 1, 1])
         #expect(Set(screens?.map(\.id) ?? []).count == 3)
         for wrong in ["", "0,0", "0,0,1512x982@3", "0,0,0x982", "a,0,10x10", "0,0,10x10@2@2"] {

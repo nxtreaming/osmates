@@ -41,7 +41,9 @@ import Testing
         ])
         #expect(Self.places(arrangement) == [[0, 1080, 1080], [1, 0, 642], [2, 1080, 0], [3, 2592, 622]])
         #expect(
-            Self.places(arrangement, .pixels, scale: 2) == [[0, 2160, 2160], [1, 0, 1284], [2, 2160, 0], [3, 5184, 1244]],
+            Self.places(arrangement, .pixels, scale: 2) == [
+                [0, 2160, 2160], [1, 0, 1284], [2, 2160, 0], [3, 5184, 1244],
+            ],
             "X11's one scale keeps every edge together")
         #expect(Self.places(arrangement, .pixels, scale: 1) == Self.places(arrangement, .logical))
     }

@@ -114,12 +114,14 @@ public enum MachineWindowWords {
     }
 
     public static var allDisplaysLabel: String {
-        String(localized: "All Displays", bundle: .module, comment: "A toolbar item's label: full screen on every screen")
+        String(
+            localized: "All Displays", bundle: .module, comment: "A toolbar item's label: full screen on every screen")
     }
 
     public static var enterFullScreenOnAllDisplaysHelp: String {
         String(
-            localized: "Show a display of the machine in full screen on each screen, arranged as your Mac’s screens are.",
+            localized:
+                "Show a display of the machine in full screen on each screen, arranged as your Mac’s screens are.",
             bundle: .module)
     }
 
@@ -130,7 +132,9 @@ public enum MachineWindowWords {
     }
 
     public static var allDisplaysNeedsScreens: String {
-        String(localized: "Your Mac shows one screen. Connect another to use full screen on all displays.", bundle: .module)
+        String(
+            localized: "Your Mac shows one screen. Connect another to use full screen on all displays.",
+            bundle: .module)
     }
 
     // Asked when "Displays have separate Spaces" is off, as one full-screen window then covers every screen.
