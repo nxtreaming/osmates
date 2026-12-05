@@ -116,3 +116,8 @@ date: 2026-11-10
 - snake_case keys everywhere, through `convertToSnakeCase`: it renames dictionary keys too, such as a machine's name,
   and leaves case names that are values in camelCase.
 - camelCase tool arguments: the computer-use vocabularies name them in snake_case.
+
+## Amendments
+
+- Point 5 is amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: `MachineDetails` and `VirtualMachineStatus` carry `hostName`;
+  `guestHostName` stays osmatesd's own.

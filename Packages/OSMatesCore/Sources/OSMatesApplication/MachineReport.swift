@@ -57,6 +57,8 @@ public struct MachineReport: Hashable, Sendable {
     // The units of the desktop's layout its agent reported, nil before one: logical where the desktop scales each
     // display, pixels on X11, which has one scale, so that each display's window asks at its own (ADR-0226).
     public var desktopUnits: DesktopLayout.Units?
+    // A name osmatesd gave the machine while it runs, which its windows' titles take at once (ADR-0235).
+    public var name: String?
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,

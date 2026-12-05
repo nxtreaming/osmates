@@ -93,6 +93,9 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
 
     public var isCreation: Bool { creation != nil }
 
+    // A library machine's, a creation's; nil for a machine from a spec file (ADR-0235).
+    public var hostName: String? { configuration?.hostName ?? creation?.hostName }
+
     // What every surface reads of it, and what it may do now, from one rule (ADR-0047).
     public var condition: MachineCondition { MachineCondition(self) }
     public var actions: MachineActions { MachineActions(condition) }
@@ -252,15 +255,16 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         if case .creating(let step, _) = state { CreationProgress(step) } else { nil }
     }
 
-    // The words of its row: the name, the title or else the system as `systemText` words it, "Unknown system" for a
-    // machine osmatesd does not describe, the state or step as `statusText` gives it, and the agent that uses it.
+    // The words of its row: the name and the host name (ADR-0235), the title or else the system as `systemText` words
+    // it, "Unknown system" for a machine osmatesd does not describe, the state or step as `statusText` gives it, and
+    // the agent that uses it.
     public func matches(
         _ search: String, statusText: (LibraryEntry) -> String,
         systemText: (GuestOperatingSystem?) -> String? = { $0?.rawValue }
     ) -> Bool {
         let query = SearchQuery(search)
         guard !query.isEmpty else { return true }
-        return query.matches([name, systemTitle ?? systemText(system), statusText(self), control?.name])
+        return query.matches([name, hostName, systemTitle ?? systemText(system), statusText(self), control?.name])
     }
 
     // A machine from a spec file shows while it runs.
@@ -322,4 +326,17 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             worker: nil, configuration: nil, creation: creation.creation, installationPause: creation.pauseReason,
             isInLibrary: true, compaction: nil, failure: failure)
     }
+}
+
+// A name the library refused, with why, which an alert over the sidebar's field says (ADR-0235).
+public struct MachineNameRefusal: Hashable, Sendable, Identifiable {
+    public var name: String
+    public var problem: MachineRequestProblem
+
+    public init(name: String, problem: MachineRequestProblem) {
+        self.name = name
+        self.problem = problem
+    }
+
+    public var id: String { name }
 }

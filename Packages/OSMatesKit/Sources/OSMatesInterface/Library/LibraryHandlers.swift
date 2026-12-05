@@ -16,6 +16,12 @@ public struct LibraryHandlers {
     public var openRemote: @MainActor (RemoteDeviceID, RemoteMachine) -> Void
     // While osmatesd does not answer, no machine's action is offered.
     public var isAvailable: Bool
+    // The row whose name the sidebar edits in place, the new name it sends, and the end of an edit or of a refusal's
+    // alert (ADR-0235).
+    public var renaming: LibraryRenaming?
+    public var rename: @MainActor (LibraryEntry, String) -> Void
+    public var cancelRename: @MainActor () -> Void
+    public var dismissRenameRefusal: @MainActor () -> Void
 
     public init(
         actions: @escaping @MainActor (LibraryEntry) -> MachineActions = { $0.actions },
@@ -24,7 +30,10 @@ public struct LibraryHandlers {
         primary: @escaping @MainActor (LibraryEntry) -> Void = { _ in },
         newMachine: @escaping @MainActor () -> Void = {}, open: @escaping @MainActor () -> Void = {},
         openRemote: @escaping @MainActor (RemoteDeviceID, RemoteMachine) -> Void = { _, _ in },
-        isAvailable: Bool = true
+        isAvailable: Bool = true, renaming: LibraryRenaming? = nil,
+        rename: @escaping @MainActor (LibraryEntry, String) -> Void = { _, _ in },
+        cancelRename: @escaping @MainActor () -> Void = {},
+        dismissRenameRefusal: @escaping @MainActor () -> Void = {}
     ) {
         self.actions = actions
         self.offers = offers
@@ -34,6 +43,10 @@ public struct LibraryHandlers {
         self.open = open
         self.openRemote = openRemote
         self.isAvailable = isAvailable
+        self.renaming = renaming
+        self.rename = rename
+        self.cancelRename = cancelRename
+        self.dismissRenameRefusal = dismissRenameRefusal
     }
 
     // While osmatesd does not answer, a context menu has no actions; a menu and the toolbar show theirs disabled.
@@ -48,6 +61,17 @@ public struct LibraryHandlers {
 
 extension EnvironmentValues {
     @Entry public var libraryHandlers = LibraryHandlers()
+}
+
+// The machine whose row's name is a field, and why the name last sent was refused (ADR-0235).
+public struct LibraryRenaming: Hashable, Sendable {
+    public var machine: VirtualMachineID
+    public var refusal: MachineNameRefusal?
+
+    public init(machine: VirtualMachineID, refusal: MachineNameRefusal? = nil) {
+        self.machine = machine
+        self.refusal = refusal
+    }
 }
 
 // ⌘⌫ deletes the machine from the sidebar or Overview, nothing from Snapshots, whose Delete takes a snapshot.
@@ -117,6 +141,7 @@ extension MachineAction {
         case .exportDisk: "square.and.arrow.up"
         case .moveToVolume: "externaldrive"
         case .showInFinder: "folder"
+        case .rename: "pencil"
         case .stopCreating: "xmark.circle"
         case .delete: "trash"
         case .showActivity: "list.bullet.rectangle"

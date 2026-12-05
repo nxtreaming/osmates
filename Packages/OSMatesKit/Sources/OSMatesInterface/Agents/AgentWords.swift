@@ -69,7 +69,8 @@ public enum AgentWords {
         case .guestFiles: String(localized: "Read and write its files", bundle: .module)
         case .hostTransfer: String(localized: "Copy files between it and this Mac", bundle: .module)
         case .snapshots: String(localized: "Take and revert snapshots", bundle: .module)
-        case .lifecycle: String(localized: "Start, stop, clone and delete it, and grow its disk", bundle: .module)
+        case .lifecycle:
+            String(localized: "Start, stop, clone, rename and delete it, and grow its disk", bundle: .module)
         case .network: String(localized: "Forward this Mac's ports to it, and change its network", bundle: .module)
         case .usb: String(localized: "Attach and detach this Mac's USB devices", bundle: .module)
         }

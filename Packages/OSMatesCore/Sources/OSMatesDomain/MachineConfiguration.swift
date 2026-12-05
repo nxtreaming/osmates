@@ -1,11 +1,15 @@
 import Foundation
 
 public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, ConfiguredMachine {
-    public static let currentVersion = 1
+    // Version 2 gave a machine a host name apart from its name (ADR-0235).
+    public static let currentVersion = 2
 
     public var version: Int
     public var id: VirtualMachineID
+    // What people call it, free text (ADR-0235).
     public var name: String
+    // Its name in ssh, on the network and in a Linux guest, a DNS label (ADR-0235).
+    public var hostName: String
     public var operatingSystem: GuestOperatingSystem
     public var cpuCount: Int
     public var memorySize: UInt64
@@ -107,8 +111,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     // The disc in drive 1, by the path the person chose, for every start until it is ejected; absent when empty
     // (ADR-0152).
     public var disc: URL?
-    // The host name a clone's guest without cloud-init takes from its agent at its next start; absent once it has
-    // (ADR-0156).
+    // The host name a Linux guest takes from its agent at its next start, after a clone or a change; absent once it
+    // has (ADR-0156, ADR-0235).
     public var guestHostName: String?
     // The credentials granted to it, one grant each; nil is none (ADR-0160).
     public var credentials: [CredentialGrant]?
@@ -126,6 +130,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public init(
         id: VirtualMachineID = VirtualMachineID(),
         name: String,
+        hostName: String? = nil,
         operatingSystem: GuestOperatingSystem = .linux,
         cpuCount: Int,
         memorySize: UInt64,
@@ -184,6 +189,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         version = Self.currentVersion
         self.id = id
         self.name = name
+        self.hostName = hostName ?? HostName.base(from: name, system: operatingSystem)
         self.operatingSystem = operatingSystem
         self.cpuCount = cpuCount
         self.memorySize = memorySize
@@ -389,8 +395,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
 
     public func validate() throws {
         try MachineName.validate(name)
+        try HostName.validate(hostName)
         if let guestHostName {
-            try MachineName.validate(guestHostName)
+            try HostName.validate(guestHostName)
         }
         if processor != nil, engine == .virtualization {
             throw ProcessorModelError.notOnThisEngine
@@ -439,17 +446,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public static let maximumDiskSize: UInt64 = 2048 << 30
 
     public static func decode(_ data: Data) throws -> MachineConfiguration {
-        struct Header: Decodable { var version: Int }
-        let version: Int
+        let migrated = try MachineConfigurationMigration.migrated(data)
         do {
-            version = try JSONDecoder().decode(Header.self, from: data).version
-        } catch {
-            throw MachineConfigurationError.unreadable(String(describing: error))
-        }
-        guard version <= currentVersion else { throw MachineConfigurationError.newerVersion(version) }
-        guard version >= 1 else { throw MachineConfigurationError.unreadable("version \(version)") }
-        do {
-            return try decoder.decode(MachineConfiguration.self, from: data)
+            return try decoder.decode(MachineConfiguration.self, from: migrated)
         } catch {
             throw MachineConfigurationError.unreadable(String(describing: error))
         }
@@ -722,17 +721,57 @@ public enum DiskBus: String, Codable, Hashable, Sendable, CaseIterable {
     case nvme
 }
 
-// Machine names are also guest host names, so they follow the rules for a DNS label (RFC 1123).
-public enum MachineName {
-    public static func validate(_ name: String) throws {
-        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
-        guard (1...63).contains(name.count), name.allSatisfy(allowed.contains), name.first != "-", name.last != "-"
-        else { throw MachineConfigurationError.invalidName(name) }
+// A configuration of an earlier version brought to the current one over its JSON object, whose dates and numbers stay
+// as their reader codes them (ADR-0014 point 4, ADR-0094 point 9). Version 1 had one name, which version 2 keeps as the
+// name and takes as the host name (ADR-0235).
+public enum MachineConfigurationMigration {
+    public static func migrate(_ object: inout [String: Any]) throws {
+        guard let version = object["version"] as? Int else {
+            throw MachineConfigurationError.unreadable("no version")
+        }
+        guard version <= MachineConfiguration.currentVersion else {
+            throw MachineConfigurationError.newerVersion(version)
+        }
+        guard version >= 1 else { throw MachineConfigurationError.unreadable("version \(version)") }
+        if version == 1 {
+            guard let name = object["name"] as? String else { throw MachineConfigurationError.unreadable("no name") }
+            object["hostName"] = name
+            object["version"] = 2
+        }
+    }
+
+    // The data as the current version, unchanged when it is that already.
+    public static func migrated(_ data: Data) throws -> Data {
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw MachineConfigurationError.unreadable(String(describing: error))
+        }
+        guard var object = parsed as? [String: Any] else { throw MachineConfigurationError.unreadable("not an object") }
+        if object["version"] as? Int == MachineConfiguration.currentVersion { return data }
+        try migrate(&object)
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    // Each machine of a list, as the volumes' registry and a template image's config hold them.
+    public static func migrate(machinesIn object: inout [String: Any], key: String) throws {
+        if var machine = object[key] as? [String: Any] {
+            try migrate(&machine)
+            object[key] = machine
+        } else if let machines = object[key] as? [[String: Any]] {
+            object[key] = try machines.map { machine in
+                var machine = machine
+                try migrate(&machine)
+                return machine
+            }
+        }
     }
 }
 
 public enum MachineConfigurationError: Error, Equatable, Sendable {
-    case invalidName(String)
+    case invalidName(String, MachineName.Problem)
+    case invalidHostName(String)
     case invalidUser(String)
     case invalidDiskSize(UInt64)
     case invalidDataDisks
@@ -744,9 +783,10 @@ public enum MachineConfigurationError: Error, Equatable, Sendable {
 extension MachineConfigurationError: CustomStringConvertible {
     public var description: String {
         switch self {
-        case .invalidName(let name):
-            "\"\(name)\" is not a valid machine name: use 1 to 63 lowercase letters, digits and hyphens, "
-                + "not starting or ending with a hyphen."
+        case .invalidName(let name, let problem):
+            "\"\(name)\" can't be a machine's name. \(problem)"
+        case .invalidHostName(let hostName):
+            "\"\(hostName)\" can't be a host name. \(MachineRequestProblem(.hostName, .hostNameNotALabel))"
         case .invalidUser(let name):
             "\"\(name)\" is not a valid account name: start with a lowercase letter or underscore, then use up to "
                 + "31 lowercase letters, digits, underscores and hyphens."

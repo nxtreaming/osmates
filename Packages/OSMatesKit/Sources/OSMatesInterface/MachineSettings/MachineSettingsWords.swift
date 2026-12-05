@@ -29,6 +29,19 @@ enum MachineSettingsWords {
     }
 
     @MainActor
+    static func hostNameWaits(_ model: MachineSettingsModel) -> String? {
+        if model.isSuspended {
+            String(
+                localized: "“\(model.name)” is suspended. Resume it, then shut it down, to change its host name.",
+                bundle: .module)
+        } else if model.isRunning {
+            String(localized: "Shut down “\(model.name)” to change its host name.", bundle: .module)
+        } else {
+            nil
+        }
+    }
+
+    @MainActor
     static func accelerationWaits(_ model: MachineSettingsModel) -> String? {
         if model.isSuspended {
             String(

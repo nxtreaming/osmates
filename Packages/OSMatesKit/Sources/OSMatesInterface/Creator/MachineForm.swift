@@ -127,12 +127,21 @@ private struct NameSection: View {
 
     var body: some View {
         Section {
-            TextField(text: $creator.name, prompt: Text("Lowercase letters, digits and hyphens", bundle: .module)) {
+            TextField(text: $creator.name, prompt: Text("Required", bundle: .module)) {
                 Text("Name", bundle: .module)
             }
             .focused(isFocused)
             .accessibilityIdentifier("creator.name")
             ProblemLabels(creator.problems(for: .name))
+            // The host name follows the name until the person types one; emptied, it follows the name again (ADR-0235).
+            TextField(
+                text: Binding(get: { creator.hostName }, set: { creator.editHostName($0) }),
+                prompt: Text("Lowercase letters, digits and hyphens", bundle: .module)
+            ) {
+                Text("Host Name", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.hostName")
+            ProblemLabels(creator.problems(for: .hostName))
         } header: {
             if let template = creator.chosenTemplate {
                 Text(verbatim: CreatorWords.formTitle(of: template))
@@ -141,6 +150,12 @@ private struct NameSection: View {
             } else if let choice = creator.choice {
                 Text(verbatim: CreatorWords.formTitle(of: choice))
             }
+        } footer: {
+            Text(
+                verbatim: CreatorWords.hostNameFooter(
+                    system: creator.system, hostName: creator.hostName, namesWindowsPC: creator.namesWindowsPC)
+            )
+            .foregroundStyle(.primary)
         }
     }
 }

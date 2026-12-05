@@ -83,6 +83,20 @@ public enum ServiceErrorSamples {
         case .unknownImage: [.unknownImage("debian-99")]
         case .noSuchMachine: [.noSuchMachine(machine)]
         case .machineExists: [.machineExists(machine)]
+        case .invalidMachineName:
+            [
+                .invalidMachineName(MachineRequestProblem(.name, .name(.separator))),
+                .invalidMachineName(MachineRequestProblem(.hostName, .hostNameNotALabel)),
+            ]
+        case .ambiguousMachine:
+            [
+                .ambiguousMachine(
+                    reference: "dev",
+                    matches: [
+                        MachineMatch(id: id, name: "dev", fromSpecFile: true),
+                        MachineMatch(id: VirtualMachineID(), name: "dev", fromSpecFile: true),
+                    ])
+            ]
         case .machineRunning: [.machineRunning(machine)]
         case .machineNotRunning: [.machineNotRunning(machine)]
         case .imageUnavailable: [.imageUnavailable("HTTP 404 from cloud.debian.org")]

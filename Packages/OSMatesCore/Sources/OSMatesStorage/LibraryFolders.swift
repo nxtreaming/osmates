@@ -349,7 +349,7 @@ final class LibraryFolders: Sendable {
         var registry = Registry()
         if FileManager.default.fileExists(atPath: registryFile.path) {
             do {
-                registry = try JSONDecoder().decode(Registry.self, from: Data(contentsOf: registryFile))
+                registry = try JSONDecoder().decode(Registry.self, from: Self.migrated(Data(contentsOf: registryFile)))
             } catch {
                 let aside = unreadableRegistryFile
                 Self.logger.error(
@@ -360,6 +360,20 @@ final class LibraryFolders: Sendable {
         }
         state.withLock { $0.registry = registry }
         return registry
+    }
+
+    // Each library's machines as the current configuration version has them; the file is written as that at its next
+    // save (ADR-0235).
+    static func migrated(_ data: Data) throws -> Data {
+        guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let libraries = object["libraries"] as? [[String: Any]]
+        else { return data }
+        object["libraries"] = try libraries.map { library in
+            var library = library
+            try MachineConfigurationMigration.migrate(machinesIn: &library, key: "machines")
+            return library
+        }
+        return try JSONSerialization.data(withJSONObject: object)
     }
 
     var unreadableRegistryFile: URL {

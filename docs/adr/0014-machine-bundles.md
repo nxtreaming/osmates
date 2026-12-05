@@ -106,3 +106,6 @@ Machines on Virtualization.framework need the same few things from their files:
   `macOS`, a macOS machine's version as its agent last reported it and what Software Update last offered it.
 - Point 2 is amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): `config.json` has `firmware`, the version and
   SHA-256 of a Windows machine's `firmware.fd`.
+- Points 2 and 4 are amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: `config.json` holds `hostName` beside `name` and is version 2;
+  its migration from version 1 takes the name as the host name, and the volumes' registry and a template image's
+  config run it too.

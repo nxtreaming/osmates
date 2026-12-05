@@ -234,6 +234,6 @@ extension MachineConfiguration {
     }
 
     fileprivate func isNamed(_ text: String) -> Bool {
-        name == text || id.description.caseInsensitiveCompare(text) == .orderedSame
+        MachineReference(text).names(self)
     }
 }

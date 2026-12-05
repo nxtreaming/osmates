@@ -196,6 +196,29 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         desktopTitle != nil
     }
 
+    // Windows installed from an ISO takes the host name as its computer name (ADR-0024, ADR-0235).
+    public var namesWindowsPC: Bool {
+        system == .windows && source != .otherApp
+    }
+
+    // The name New Machine starts with, its system's family name: an agent's template keeps its own (ADR-0162,
+    // ADR-0235).
+    public var machineName: String {
+        if id == Self.agentLinuxID { return Self.agentLinuxID }
+        if id == Self.macOSXcodeID { return "macOS for Xcode" }
+        switch system {
+        case .windows: return id == WindowsInstallation.catalogID ? "Windows 11" : "Windows"
+        case .macOS: return "macOS"
+        case .freeBSD: return "FreeBSD"
+        case .linux: break
+        }
+        let families: [(prefix: String, name: String)] = [
+            ("debian", "Debian"), ("ubuntu", "Ubuntu"), ("fedora", "Fedora"), ("centos-stream", "CentOS Stream"),
+            ("opensuse-leap", "openSUSE Leap"), ("omarchy", "Omarchy"),
+        ]
+        return families.first { id.hasPrefix($0.prefix) }?.name ?? "Linux"
+    }
+
     public var desktopTitle: String? {
         desktop?.title ?? installer?.desktop
     }
@@ -507,9 +530,9 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
 
 extension MachineRequest {
     // A request for a machine with the template's defaults.
-    public init(template: MachineTemplate, name: String) {
+    public init(template: MachineTemplate, name: String, hostName: String? = nil) {
         self.init(
-            name: name, image: template.id, cpuCount: template.defaults.cpuCount,
+            name: name, hostName: hostName, image: template.id, cpuCount: template.defaults.cpuCount,
             memorySize: template.defaults.memorySize, diskSize: template.defaults.diskSize, display: template.display)
     }
 }

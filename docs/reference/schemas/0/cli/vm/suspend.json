@@ -346,6 +346,9 @@
     "failure": {
       "$ref": "#/$defs/Explanation"
     },
+    "hostName": {
+      "type": "string"
+    },
     "id": {
       "$ref": "#/$defs/VirtualMachineID"
     },

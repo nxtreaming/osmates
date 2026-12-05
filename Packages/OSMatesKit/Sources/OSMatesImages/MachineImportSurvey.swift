@@ -311,7 +311,7 @@ enum MachineImportSurveyor {
         return Found(
             survey: ImportSurvey(
                 layout: layout, system: system, sourceName: files.sourceName,
-                suggestedName: MachineImportName.from(vmx?.displayName ?? plist?.name ?? base, system: system),
+                suggestedName: ImportSurvey.name(from: vmx?.displayName ?? plist?.name ?? base, system: system),
                 disk: disk, otherDisks: otherDisks, systemUUID: systemUUID, uuidOrigin: origin,
                 macAddress: system == .linux ? vmx?.macAddress ?? plist?.macAddress : nil, platformDigest: digest,
                 cpuCount: vmx?.cpuCount ?? plist?.cpuCount, memorySize: vmx?.memorySize ?? plist?.memorySize,

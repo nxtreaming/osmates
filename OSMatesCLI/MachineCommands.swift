@@ -29,14 +29,22 @@ extension VirtualMachineCommand {
 
                 Examples:
                 $ osmates vm create dev --start
-                $ osmates vm create web --image ubuntu-26.04 --memory 8G
+                $ osmates vm create "Build Server" --image ubuntu-26.04 --memory 8G
                 $ printf '%s\\n' "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin
                 $ printf '%s\\n' "$PASSWORD" | osmates vm create desk --image ubuntu-26.04-desktop --password-stdin
                 """
         )
 
-        @Argument(help: "The machine's name: lowercase letters, digits and hyphens. It is also the guest's host name.")
+        @Argument(help: "The machine's name as OSMates shows it, such as \"Build Server\": up to 64 characters.")
         var name: String
+
+        @Option(
+            name: .customLong("host-name"),
+            help: ArgumentHelp(
+                "Its host name, for ssh and the guest: lowercase letters, digits and hyphens. Default: made from the "
+                    + "name, as build-server.",
+                valueName: "host-name"))
+        var hostName: String?
 
         @Option(
             help: ArgumentHelp(
@@ -253,6 +261,9 @@ extension VirtualMachineCommand {
         @OptionGroup var output: OutputOptions<MachineDetails>
 
         func validate() throws {
+            if !resume {
+                try MachineNameArguments.check(name: name, hostName: hostName)
+            }
             if scale != nil, display == nil {
                 throw ValidationError("--scale goes with --display.")
             }
@@ -328,19 +339,20 @@ extension VirtualMachineCommand {
             }
             let raised = machine.tookTheImageSize ? ", the size of its disk image" : ""
             // The machine's state once its creation ended says what became of the start it asked for (ADR-0233).
+            // Commands name a machine by its host name, which needs no quotes (ADR-0235).
             let started = await CreationStartReport.read(machine.id, in: service)
             let next =
                 if machine.isTemplate {
-                    "It is a template: run a program in a throwaway clone of it with `osmates run \(machine.name) -- "
-                        + "<program>`, or make a machine from it with `osmates vm clone \(machine.name) <name>`."
+                    "It is a template: run a program in a throwaway clone of it with `osmates run \(machine.hostName) -- "
+                        + "<program>`, or make a machine from it with `osmates vm clone \(machine.hostName) <name>`."
                 } else if let started {
-                    started.sentence(showing: "`osmates vm info \(machine.name)`").description
+                    started.sentence(showing: "`osmates vm info \(machine.hostName)`").description
                 } else {
-                    "Start it with `osmates vm start \(machine.name)`."
+                    "Start it with `osmates vm start \(machine.hostName)`."
                 }
             print(
-                "Created \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
-                    + "\(ByteCount(machine.diskSize)) disk\(raised). \(next)")
+                "Created \(MachineNameArguments.named(machine)): \(machine.cpuCount) CPUs, "
+                    + "\(ByteCount(machine.memorySize)) memory, \(ByteCount(machine.diskSize)) disk\(raised). \(next)")
             if let xcode = machine.source?.xcode {
                 print("It has \(xcode.spoken), copied from \(xcode.path), and the iOS Simulator.")
             }
@@ -367,7 +379,7 @@ extension VirtualMachineCommand {
                 machine.acceleratedGraphics != true,
                 let template = try? await service.templates().first(where: { $0.id == requested.image }),
                 template.acceleratedGraphics,
-                let limits = try? await service.resourceLimits(of: machine.name),
+                let limits = try? await service.resourceLimits(of: machine.id.description),
                 !limits.macOS.has(.linuxGraphicsOnVirtualization)
             else { return nil }
             return "\(HostMacOS.unavailable(.linuxGraphicsOnVirtualization)) The machine is made without it."
@@ -399,7 +411,7 @@ extension VirtualMachineCommand {
             guard let template = try await service.templates().first(where: { $0.id == templateID }) else {
                 throw ServiceError.unknownImage(image)
             }
-            var request = MachineRequest(template: template, name: name)
+            var request = MachineRequest(template: template, name: name, hostName: hostName)
             if case .url(let url) = reference {
                 request.imageURL = url
             }
@@ -479,7 +491,7 @@ extension VirtualMachineCommand {
 
                 Examples:
                 $ osmates vm import ~/vms/win11 --check
-                $ osmates vm import ~/vms/win11 --name win11
+                $ osmates vm import ~/vms/win11 --name "Windows 11"
                 """)
 
         @Argument(
@@ -493,8 +505,16 @@ extension VirtualMachineCommand {
                     """))
         var path: String?
 
-        @Option(help: "The machine's name. Default: the one in its settings, or its folder's.")
+        @Option(help: "The machine's name as OSMates shows it. Default: the one in its settings, or its folder's.")
         var name: String?
+
+        @Option(
+            name: .customLong("host-name"),
+            help: ArgumentHelp(
+                "Its host name, for ssh and the guest: lowercase letters, digits and hyphens. Default: made from the "
+                    + "name.",
+                valueName: "host-name"))
+        var hostName: String?
 
         @Flag(
             name: .customLong("new-identity"),
@@ -556,6 +576,9 @@ extension VirtualMachineCommand {
                 return
             }
             guard path != nil else { throw ValidationError("Name the machine's folder or disk file.") }
+            if name != nil || hostName != nil {
+                try MachineNameArguments.check(name: name, hostName: hostName)
+            }
             if newIdentity, systemUUID != nil {
                 throw ValidationError("Give --new-identity or --system-uuid, not both.")
             }
@@ -588,7 +611,8 @@ extension VirtualMachineCommand {
                 request = .resumeCreation(resume)
             } else {
                 var machine = MachineRequest(
-                    name: name ?? "", image: MachineTemplate.importID, cpuCount: 0, memorySize: 0, diskSize: 0)
+                    name: name ?? "", hostName: hostName, image: MachineTemplate.importID, cpuCount: 0, memorySize: 0,
+                    diskSize: 0)
                 machine.cpuCount = cpus ?? 0
                 machine.memorySize = memory?.bytes ?? 0
                 machine.diskSize = 0
@@ -611,8 +635,9 @@ extension VirtualMachineCommand {
                 return
             }
             print(
-                "Imported \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
-                    + "\(ByteCount(machine.diskSize)) disk. Start it with `osmates vm start \(machine.name)`.")
+                "Imported \(MachineNameArguments.named(machine)): \(machine.cpuCount) CPUs, "
+                    + "\(ByteCount(machine.memorySize)) memory, \(ByteCount(machine.diskSize)) disk. Start it with "
+                    + "`osmates vm start \(machine.hostName)`.")
             if let imported = machine.imported {
                 let lines =
                     [imported.convertedLine] + (imported.identityWarning.map { [$0] } ?? [])
@@ -738,7 +763,7 @@ extension VirtualMachineCommand {
                 Clones, templates and sandboxes: https://osmates.com/docs/clone
 
                 Examples:
-                $ osmates vm clone dev dev-test
+                $ osmates vm clone dev "Dev Test"
                 $ osmates vm clone dev scratch --ephemeral --owner-pid $$
                 $ osmates vm clone dev sandbox --preset agent-sandbox
                 """)
@@ -753,13 +778,22 @@ extension VirtualMachineCommand {
                     """))
         var source: String
 
-        @Argument(help: "The clone's name: lowercase letters, digits and hyphens.")
+        @Argument(help: "The clone's name as OSMates shows it.")
         var name: String?
+
+        @Option(
+            name: .customLong("host-name"),
+            help: ArgumentHelp(
+                "Its host name, for ssh and the guest: lowercase letters, digits and hyphens. Default: made from the "
+                    + "name.",
+                valueName: "host-name"))
+        var hostName: String?
 
         var sourceMachine: String? { name == nil ? nil : source }
         var cloneName: String { name ?? source }
 
         func validate() throws {
+            try MachineNameArguments.check(name: cloneName, hostName: hostName)
             guard sourceMachine != nil || snapshot == nil else {
                 throw ValidationError("--snapshot goes with a source.")
             }
@@ -811,7 +845,8 @@ extension VirtualMachineCommand {
         func run() async throws {
             let service = makeService()
             let request = CloneRequest(
-                source: sourceMachine, snapshot: snapshot, name: cloneName, isEphemeral: ephemeral, ownerProcess: owner,
+                source: sourceMachine, snapshot: snapshot, name: cloneName, hostName: hostName, isEphemeral: ephemeral,
+                ownerProcess: owner,
                 clipboard: clipboard?.sharing, preset: preset?.preset,
                 egress: try EgressRules.policy(mode: egress, allow: allow), keepsIdentifier: keepsIdentifier)
             let clone: MachineDetails
@@ -825,14 +860,16 @@ extension VirtualMachineCommand {
                 clone = made
             }
             let sourceName = clone.origin?.name ?? source
-            let sourceInfo = try? await service.info(of: sourceName)
+            let sourceInfo = try? await service.info(of: clone.origin?.machine.description ?? source)
             let forwards = sourceInfo?.configuration?.forwards
             if output.json {
                 try output.printJSON(clone)
                 return
             }
             let kept = clone.origin?.keptIdentifier == true ? ", keeping its machine identifier" : ""
-            print("Cloned \(sourceName) as \(clone.name)\(kept). Start it with `osmates vm start \(clone.name)`.")
+            print(
+                "Cloned \(sourceName) as \(MachineNameArguments.named(clone))\(kept). Start it with "
+                    + "`osmates vm start \(clone.hostName)`.")
             if let note = MacICloud.cloneNote(clone, forAgent: false) {
                 print(note)
             }
@@ -842,7 +879,7 @@ extension VirtualMachineCommand {
             if let forwards, !forwards.isEmpty {
                 print(
                     "Forwards are not cloned: a Mac port serves one machine at a time. Give the clone its own with "
-                        + "`osmates vm set \(clone.name) --forward`.")
+                        + "`osmates vm set \(clone.hostName) --forward`.")
             }
             if let preset = clone.preset {
                 print(VirtualMachineToolbox.describe(preset, of: clone))
@@ -852,7 +889,7 @@ extension VirtualMachineCommand {
                 if !leftOut.isEmpty {
                     print(
                         VirtualMachineToolbox.describe(leftOut: leftOut, of: sourceName) + " Add one back with "
-                            + "`osmates vm egress \(clone.name) --allow <rule>`.")
+                            + "`osmates vm egress \(clone.hostName) --allow <rule>`.")
                 }
             }
         }
@@ -867,7 +904,7 @@ extension VirtualMachineCommand {
                 has quit.
                 """)
 
-        @Argument(help: "The machine's or the creation's name or identifier.")
+        @Argument(help: "The machine's or the creation's name, host name or identifier.")
         var machine: String
 
         func run() async throws {
@@ -888,7 +925,7 @@ extension VirtualMachineCommand {
                 fragmented, and the command says so before it starts.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @OptionGroup var output: OutputOptions<DiskCompaction>

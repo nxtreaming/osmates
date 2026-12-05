@@ -10,6 +10,8 @@ import Testing
         "Ask the person to switch to OSMates on the Mac, where the question waits in its Agent Question window, then "
         + "call again with the same arguments once they answered."
     static let ahead = " Or the person allows you ahead by running this themselves on the Mac: "
+    // The command names the machine by its identifier: an agent may choose a machine's name (ADR-0235).
+    static let dev = VirtualMachineID()
 
     func suggestion(_ ahead: AllowAhead?) -> String? {
         let ticket = ApprovalTicket(id: ApprovalID(), summary: "use dev", expiresAt: .distantFuture, allowAhead: ahead)
@@ -19,7 +21,7 @@ import Testing
     // `osmates agents allow` gives all its folders one mode, so a folder of the other mode takes a second command.
     @Test func eachFolderKeepsItsMode() {
         let shares = AllowAhead(
-            client: Self.key, target: .machine("dev"), scopes: [.input, .hostTransfer],
+            client: Self.key, target: .machine(Self.dev), scopes: [.input, .hostTransfer],
             folders: [
                 FolderAllowance(path: "/Users/me/My Code", readOnly: true), FolderAllowance(path: "/Users/me/docs"),
                 FolderAllowance(path: "/Users/me/notes", readOnly: true),
@@ -28,35 +30,36 @@ import Testing
         #expect(
             GrantRequest.allowing(shares) == [
                 GrantRequest(
-                    client: Self.key, target: .machine("dev"), scopes: [.input, .hostTransfer],
+                    client: Self.key, target: .machine(Self.dev.description), scopes: [.input, .hostTransfer],
                     folders: [
                         FolderAllowance(path: "/Users/me/My Code", readOnly: true),
                         FolderAllowance(path: "/Users/me/notes", readOnly: true),
                     ], duration: .day),
                 GrantRequest(
-                    client: Self.key, target: .machine("dev"), scopes: [.hostTransfer],
+                    client: Self.key, target: .machine(Self.dev.description), scopes: [.hostTransfer],
                     folders: [FolderAllowance(path: "/Users/me/docs")], duration: .day),
             ])
         #expect(
             suggestion(shares)
                 == Self.waits + Self.ahead
-                + "\(Self.allow) --vm dev --scope input,host_transfer --folder '/Users/me/My Code' --folder "
-                + "/Users/me/notes --read-only --for 24h && \(Self.allow) --vm dev --scope host_transfer --folder "
+                + "\(Self.allow) --vm \(Self.dev) --scope input,host_transfer --folder '/Users/me/My Code' --folder "
+                + "/Users/me/notes --read-only --for 24h && \(Self.allow) --vm \(Self.dev) --scope host_transfer --folder "
                 + "/Users/me/docs --for 24h")
     }
 
     @Test func oneCommandWhenTheFoldersShareTheirMode() {
-        let exec = AllowAhead(client: Self.key, target: .machine("dev"), scopes: [.execAdmin, .observe])
+        let exec = AllowAhead(client: Self.key, target: .machine(Self.dev), scopes: [.execAdmin, .observe])
         #expect(
-            suggestion(exec) == Self.waits + Self.ahead + "\(Self.allow) --vm dev --scope observe,exec_admin --for 24h")
+            suggestion(exec) == Self.waits + Self.ahead
+                + "\(Self.allow) --vm \(Self.dev) --scope observe,exec_admin --for 24h")
 
         let push = AllowAhead(
-            client: Self.key, target: .machine("dev"), scopes: [.hostTransfer],
+            client: Self.key, target: .machine(Self.dev), scopes: [.hostTransfer],
             folders: [FolderAllowance(path: "/Users/me/out", readOnly: true)])
         #expect(
             suggestion(push)
                 == Self.waits + Self.ahead
-                + "\(Self.allow) --vm dev --scope host_transfer --folder /Users/me/out --read-only --for 24h")
+                + "\(Self.allow) --vm \(Self.dev) --scope host_transfer --folder /Users/me/out --read-only --for 24h")
 
         let create = AllowAhead(client: "cdhash:1111", target: .newMachines, scopes: [.lifecycle])
         #expect(

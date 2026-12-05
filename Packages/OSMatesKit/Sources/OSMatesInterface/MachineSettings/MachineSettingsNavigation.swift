@@ -10,24 +10,24 @@ extension SettingsSidebarNavigation where Entry == MachineSettingsItem {
     public convenience init(
         machine: VirtualMachineID, requested: MachineSettingsPane?, memory: MachineSettingsMemory
     ) {
-        let pane = requested ?? memory.lastPane(of: machine) ?? .hardware
+        let pane = requested ?? memory.lastPane(of: machine) ?? .general
         self.init(pane: pane) { memory.remember($0, of: machine) }
         if requested != nil {
             memory.remember(pane, of: machine)
         }
     }
 
-    // A request from a link or another window; one for a pane the machine doesn't show asks for Hardware. Before the
-    // first load, the window checks the pane once it has the machine.
+    // A request from a link or another window; one for a pane the machine doesn't show asks for General, the pane
+    // every machine shows (ADR-0235). Before the first load, the window checks the pane once it has the machine.
     public func select(_ pane: MachineSettingsPane, shownBy model: MachineSettingsModel?) {
         guard let model, model.configuration != nil else { return select(pane) }
-        select(pane.isShown(by: model) ? pane : .hardware)
+        select(pane.isShown(by: model) ? pane : .general)
     }
 
-    // The remembered pane, or one Back or Forward returns to, that the machine doesn't show gives way to Hardware.
+    // The remembered pane, or one Back or Forward returns to, that the machine doesn't show gives way to General.
     func keepShown(by model: MachineSettingsModel) {
         if model.configuration != nil, !pane.isShown(by: model) {
-            settle(on: .hardware)
+            settle(on: .general)
         }
     }
 }

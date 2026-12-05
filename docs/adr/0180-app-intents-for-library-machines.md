@@ -144,3 +144,4 @@ date: 2026-11-11
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): `allowedExecutionTargets` is
   `@available(macOS 27.0, *)`; before macOS 27 an intent of the app's target runs in the app's process, as `.main` asks
   on 27.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: Find Machines and Siri match a machine's name and its host name.

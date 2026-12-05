@@ -2361,6 +2361,9 @@
         "highDynamicRange": {
           "type": "boolean"
         },
+        "hostName": {
+          "type": "string"
+        },
         "id": {
           "$ref": "#/$defs/VirtualMachineID"
         },
@@ -2482,6 +2485,7 @@
         "createdAt",
         "diskSize",
         "engine",
+        "hostName",
         "id",
         "isEphemeral",
         "memorySize",
@@ -3648,6 +3652,9 @@
         },
         "failure": {
           "$ref": "#/$defs/Explanation"
+        },
+        "hostName": {
+          "type": "string"
         },
         "id": {
           "$ref": "#/$defs/VirtualMachineID"

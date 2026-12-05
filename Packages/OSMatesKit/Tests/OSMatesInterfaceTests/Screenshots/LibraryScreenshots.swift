@@ -22,8 +22,11 @@ struct LibraryScreenshots {
         let items = LibraryFixtures.items()
         let library = items.filter { $0.isInLibrary && !$0.isTemporary }
         let macs = LibraryFixtures.macs()
+        let renamed = try #require(library.first { $0.name == "Ubuntu" }?.id)
         let states: [(String, AnyView)] = [
             ("machines", shell(library, detail: .noSelection)),
+            // Rename… selects the row and puts a field in place of its name, the text selected (ADR-0235).
+            ("renaming", shell(library, detail: .noSelection, selection: .machine(renamed), renaming: renamed)),
             ("temporary-and-not-in-library", shell(items, detail: .noSelection)),
             ("empty", shell([], detail: .noMachines)),
             ("loading", shell(items, detail: .loading)),
@@ -76,14 +79,17 @@ struct LibraryScreenshots {
 
     private func shell(
         _ entries: [LibraryEntry], detail: LibraryDetail, search: String = "", macs: [RemoteMacsModel.Mac] = [],
-        selection: SidebarItem? = nil, unavailable: LibraryUnavailable = LibraryUnavailable(.off)
+        selection: SidebarItem? = nil, unavailable: LibraryUnavailable = LibraryUnavailable(.off),
+        renaming: VirtualMachineID? = nil
     ) -> AnyView {
         AnyView(
             LibraryShell(
                 selection: .constant(selection), machineView: .constant(.overview),
                 sections: LibrarySections(entries: entries, remoteMacs: macs),
                 detail: detail, search: .constant(search), unavailable: unavailable,
-                destination: { _ in EmptyView() }, updatePending: { EmptyView() }))
+                destination: { _ in EmptyView() }, updatePending: { EmptyView() }
+            )
+            .environment(\.libraryHandlers, LibraryHandlers(renaming: renaming.map { LibraryRenaming(machine: $0) })))
     }
 }
 
@@ -222,7 +228,7 @@ enum LibraryFixtures {
     ) -> ListedMachine {
         let configuration = configuration(name, system: system, display: display, ephemeral: ephemeral)
         let status = VirtualMachineStatus(
-            id: configuration.id, name: name, state: state,
+            id: configuration.id, name: name, hostName: inLibrary ? configuration.hostName : nil, state: state,
             workerProcessIdentifier: state.isFinal ? nil : 4242, control: control)
         return ListedMachine(status: status, configuration: inLibrary ? configuration : nil)
     }
@@ -230,15 +236,15 @@ enum LibraryFixtures {
     static func items() -> [LibraryEntry] {
         let agent = ControlSummary(holder: "Claude Code", name: "Claude Code", isPaused: false)
         let machines = [
-            machine("ubuntu", .linux, .running, display: false, control: agent),
-            machine("win11", .windows, .stopped),
-            machine("macos-dev", .macOS, .suspended),
-            machine("debian-desktop", .linux, .failed),
-            machine("ubuntu-clone-1", .linux, .running, display: false, ephemeral: true),
+            machine("Ubuntu", .linux, .running, display: false, control: agent),
+            machine("Windows 11", .windows, .stopped),
+            machine("macOS for Xcode", .macOS, .suspended),
+            machine("Máy ảo của tôi", .linux, .failed),
+            machine("ubuntu-run-3f2a91c4", .linux, .running, display: false, ephemeral: true),
             machine("ci-runner", .linux, .running, display: false, inLibrary: false),
         ]
         let request = MachineRequest(
-            name: "fedora", image: "fedora-44", cpuCount: 2, memorySize: 4 * gib, diskSize: 32 * gib)
+            name: "Fedora", image: "fedora-44", cpuCount: 2, memorySize: 4 * gib, diskSize: 32 * gib)
         let creation = CreationStatus(
             creation: MachineCreation(request: request),
             state: .inProgress(step: .downloading(received: 34 * gib / 100, total: gib), job: nil))

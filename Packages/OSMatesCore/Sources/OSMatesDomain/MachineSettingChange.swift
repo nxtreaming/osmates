@@ -13,8 +13,11 @@ import Foundation
 // stopped, as the worker sets its variable store at a cold start (ADR-0167). An engine machine's camera, and the Mac's
 // camera that feeds it, at any time, which a running machine's worker applies first (ADR-0198), an engine machine's
 // security key while it is stopped, as the worker opens its passkeys at a start (ADR-0199), and nested
-// virtualization while it is stopped, on a Mac whose engine offers it (ADR-0205).
+// virtualization while it is stopped, on a Mac whose engine offers it (ADR-0205). A name at any time, which a running
+// machine's worker takes for its windows' titles, and a host name while it is shut down (ADR-0235).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
+    // Either or both; nil keeps the one there is.
+    case rename(name: String?, hostName: String?)
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name (ADR-0043).
     case share(SharedFolder)
@@ -70,6 +73,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
 
     public var timing: Timing {
         switch self {
+        case .rename(_, let hostName):
+            hostName == nil ? .anyTime : .whileStopped
         case .clipboard, .share, .unshare, .shareReadOnly, .shortcuts, .forward, .unforward, .mute, .microphone,
             .camera, .cameraDevice, .keepsMacAwake, .egress, .disc:
             .live
@@ -102,6 +107,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     // Against the machine as it is before the change; `limits` are the machine's on this Mac, for its hardware.
     public func validate(for spec: VirtualMachineSpec, limits: ResourceLimits? = nil) throws {
         switch self {
+        case .rename(let name, let hostName):
+            if let name { try MachineName.validate(name) }
+            if let hostName { try HostName.validate(hostName) }
         case .clipboard(let sharing):
             try sharing.validate(for: spec.guestSystem)
         case .share:
@@ -188,6 +196,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
 
     public func apply(to configuration: inout some ConfigurableMachine) {
         switch self {
+        case .rename(let name, let hostName):
+            if let name { configuration.name = name }
+            if let hostName { configuration.hostName = hostName }
         case .clipboard(let sharing): configuration.clipboard = sharing
         case .share, .unshare, .shareReadOnly: configuration.shares = applied(to: configuration.shares)
         case .shortcuts(let profile): configuration.shortcuts = profile
@@ -247,6 +258,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     // What a running machine's worker takes; the others never reach one.
     public func apply(to spec: inout VirtualMachineSpec) {
         switch self {
+        // The title of its windows; Virtualization.framework's label keeps the name the run started with.
+        case .rename(let name?, _): spec.name = name
         case .clipboard(let sharing): spec.clipboard = sharing
         case .share, .unshare, .shareReadOnly: spec.shares = applied(to: spec.shares ?? [])
         case .shortcuts(let profile): spec.shortcuts = profile
@@ -261,9 +274,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             }
         // A running machine with display ports takes it at once (ADR-0226).
         case .displayCount(let count): spec.displayCount = count == 1 ? nil : count
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .highDynamicRange, .secureBoot, .securityKey, .nestedVirtualization,
-            .grantCredential, .revokeCredential, .endCredential:
+        case .rename, .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin,
+            .watchdog, .rosetta, .acceleratedGraphics, .highDynamicRange, .secureBoot, .securityKey,
+            .nestedVirtualization, .grantCredential, .revokeCredential, .endCredential:
             break
         }
     }
@@ -356,6 +369,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
 extension MachineSettingChange: CustomStringConvertible {
     public var description: String {
         switch self {
+        case .rename(let name, let hostName):
+            [name.map { "name \"\($0)\"" }, hostName.map { "host name \($0)" }].compactMap(\.self).joined(
+                separator: ", ")
         case .clipboard(let sharing): "clipboard \(sharing.rawValue)"
         case .share(let share):
             "share \(share.name) at \(share.folder.path(percentEncoded: false))" + (share.readOnly ? ", read-only" : "")
@@ -457,6 +473,8 @@ public enum NetworkChoice: Codable, Hashable, Sendable, CustomStringConvertible 
 
 // What a setting change changes, in osmatesd's configuration and in the details a client shows before osmatesd answers.
 public protocol ConfigurableMachine: ConfiguredMachine {
+    var name: String { get set }
+    var hostName: String { get set }
     var clipboard: ClipboardSharing { get set }
     var shares: [SharedFolder] { get set }
     var shortcuts: ShortcutProfile? { get set }

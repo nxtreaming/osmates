@@ -39,14 +39,16 @@ public struct SSHAccess: Sendable {
 
     static let commandTimeout = Duration.seconds(30)
 
-    // Run as the account, with the key's line on standard input; prints the account's home.
+    // Run as the account, with the key's line on standard input; prints the account's home. A line with the key
+    // already counts whatever its comment, which names the host name the machine had then (ADR-0235).
     static let unixScript = """
         umask 077
         mkdir -p "$HOME/.ssh" || exit 1
         f="$HOME/.ssh/authorized_keys"
         IFS= read -r key || exit 1
         touch "$f" || exit 1
-        if ! grep -qxF -- "$key" "$f"; then
+        set -f; set -- $key; set +f
+        if ! grep -qF -- "$1 $2" "$f"; then
           if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then printf '\\n' >> "$f" || exit 1; fi
           printf '%s\\n' "$key" >> "$f" || exit 1
         fi
@@ -61,6 +63,8 @@ public struct SSHAccess: Sendable {
         if ($null -eq $service) { exit 3 }
         if ($service.Status -ne 'Running') { exit 4 }
         $key = [Console]::In.ReadLine()
+        $fields = $key.Split(' ')
+        $blob = $fields[0] + ' ' + $fields[1]
         $file = Join-Path $env:ProgramData 'ssh\\administrators_authorized_keys'
         $lines = @()
         if (Test-Path -LiteralPath $file) {
@@ -68,7 +72,7 @@ public struct SSHAccess: Sendable {
           $bytes = [IO.File]::ReadAllBytes($file)
           if ($bytes.Length -gt 0 -and $bytes[-1] -ne 10) { Add-Content -LiteralPath $file -Value '' }
         }
-        if ($lines -cnotcontains $key) { Add-Content -LiteralPath $file -Value $key }
+        if (-not ($lines | Where-Object { $_.Contains($blob) })) { Add-Content -LiteralPath $file -Value $key }
         & icacls.exe $file /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
         if ($LASTEXITCODE -ne 0) { exit 5 }
         """

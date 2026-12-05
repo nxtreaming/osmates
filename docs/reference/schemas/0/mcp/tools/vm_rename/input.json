@@ -1,0 +1,20 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_rename/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "The new name.",
+      "type": "string"
+    },
+    "vm": {
+      "description": "Machine name, host name or identifier.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm",
+    "name"
+  ],
+  "type": "object"
+}

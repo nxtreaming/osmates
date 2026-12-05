@@ -32,6 +32,9 @@
     "%@ could not be reached with ssh" : {
 
     },
+    "%@ could not be renamed" : {
+
+    },
     "%@ could not be suspended" : {
 
     },

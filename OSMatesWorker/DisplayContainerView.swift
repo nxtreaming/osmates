@@ -46,7 +46,7 @@ final class DisplayContainerView: NSView {
             NSAccessibility.post(element: self, notification: .layoutChanged)
         }
     }
-    private let machineName: String
+    var machineName: String
     // While an agent drives a Virtualization.framework machine (ADR-0085).
     private var cover: WatchCover?
 

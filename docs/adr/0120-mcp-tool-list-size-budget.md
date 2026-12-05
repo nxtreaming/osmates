@@ -117,3 +117,6 @@ Gemini CLI's `includeTools`, Claude Code's permissions) name tools.
   budget. Full reached 64,226 bytes; under point 7, nine descriptions and `wait_seconds` got shorter and their how-to
   text moved to a parameter or `osmates://guide`, which leaves full at 62,575, operator at 47,553 and read-only at
   16,263.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: `vm_rename` comes in with a shorter shared
+  `vm` description, "Machine name, host name or identifier.", which every tool that names a machine carries; full's
+  tools/list is 63,809 bytes of 64,000 for 45 tools, operator's 48,544 and read-only's 16,213.

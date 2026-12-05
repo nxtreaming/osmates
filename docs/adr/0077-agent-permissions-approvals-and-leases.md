@@ -459,3 +459,5 @@ user cannot already do.
     beta without the private package claim nothing and give the `osmates://` link.
   - The consequence on the approval link reads: a build that does not claim osmates.com gives a link that is not
     HTTPS, against a SHOULD in MCP, and a client may refuse to open it; its words still say what to do.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: `rename` is an operation kind with the `lifecycle` scope and no lease, in the
+  operator profile; a host name is the person's, and an allow-ahead command names the machine by its identifier.

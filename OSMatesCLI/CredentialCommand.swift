@@ -165,7 +165,7 @@ struct CredentialCommand: AsyncParsableCommand {
         @Argument(help: "The credential's name.")
         var name: String
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var vm: String
 
         @Option(
@@ -224,7 +224,7 @@ struct CredentialCommand: AsyncParsableCommand {
         @Argument(help: "The credential's name.")
         var name: String
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var vm: String?
 
         @Flag(help: "Revoke it on every machine.")
@@ -257,7 +257,7 @@ struct CredentialCommand: AsyncParsableCommand {
                 needs every credential revoked there first, and asks a macOS administrator again.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var vm: String
 
         @Flag(help: "Take the authority out of the machine's trust.")
@@ -300,7 +300,7 @@ struct CredentialCommand: AsyncParsableCommand {
         case .trusted: "\(machine) trusts OSMates' credential authority."
         case .awaitingApproval:
             "\(machine) holds the authority and waits for an administrator to approve it; run "
-                + "`osmates credential trust \(machine)` while someone is at its screen."
+                + "`osmates credential trust \(ShellWords.machine(machine))` while someone is at its screen."
         case .removed: "\(machine) no longer trusts OSMates' credential authority."
         case .unavailable(let reason):
             "\(machine) can't trust OSMates' credential authority: \(GuestText.escaped(GuestText.printable(reason)))"

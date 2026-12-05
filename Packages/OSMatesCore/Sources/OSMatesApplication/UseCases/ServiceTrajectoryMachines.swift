@@ -52,7 +52,7 @@ public struct ServiceTrajectoryMachines: TrajectoryMachines {
     }
 
     public func identifier(of machine: String) async throws -> VirtualMachineID? {
-        try await service.library().machines.first { $0.status.name == machine }?.status.id
+        MachineReference(machine).resolve(try await service.library().machines.map(\.status))?.id
     }
 
     public func recordings(of machine: VirtualMachineID) async throws -> [RecordingSummary] {

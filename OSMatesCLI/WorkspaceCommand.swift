@@ -24,7 +24,7 @@ struct WorkspaceCommand: AsyncParsableCommand {
                 has one workspace; --replace forgets the one it had, whose copy stays in the guest.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Argument(help: "The folder on the Mac.", completion: .directory)
@@ -55,7 +55,7 @@ struct WorkspaceCommand: AsyncParsableCommand {
             for item in record.leftOut {
                 print("Left out \(item.path): \(item.reason).")
             }
-            print("Take the guest's changes with `osmates workspace diff \(machine)`.")
+            print("Take the guest's changes with `osmates workspace diff \(ShellWords.machine(machine))`.")
         }
     }
 
@@ -71,19 +71,24 @@ struct WorkspaceCommand: AsyncParsableCommand {
                 after its stop starts without a window for it, and an ephemeral one is deleted after.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Option(
             name: .customLong("output"),
-            help: "Where the patch goes. Default: <machine>-<time>.patch in the current folder.")
+            help: "Where the patch goes. Default: <host name>-<time>.patch in the current folder.")
         var destination: String?
 
         @OptionGroup var output: OutputOptions<WorkspaceDiffResult>
 
         func run() async throws {
-            let path = VirtualMachineCommand.Copy.absolute(destination ?? WorkspaceDiffResult.defaultName(for: machine))
             let service = makeService()
+            var path = destination ?? ""
+            if destination == nil {
+                let info = try await service.info(of: machine)
+                path = WorkspaceDiffResult.defaultName(for: info.configuration?.hostName ?? info.status.id.description)
+            }
+            path = VirtualMachineCommand.Copy.absolute(path)
             let job = try await service.startJob(.workspaceDiff(machine: machine, output: path))
             guard case .workspaceDiff(let diff) = try result(of: try await follow(job, in: service)) else { return }
             if output.json {

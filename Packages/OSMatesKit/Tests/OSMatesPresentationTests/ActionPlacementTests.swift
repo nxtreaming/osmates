@@ -77,24 +77,25 @@ import Testing
         #expect(
             try actions(Self.driving, .libraryContextMenu) == [
                 [.pause, .suspend, .shutDown, .restart, .forceStop], [.showWindow, .openTerminal, .openVSCode],
-                [.takeControl, .endAgentSession], [.takeSnapshot, .openSettings], [.showInFinder],
+                [.takeControl, .endAgentSession], [.takeSnapshot, .openSettings], [.rename, .showInFinder],
             ])
-        // Move to… is for a shut-down machine only (ADR-0159).
+        // Move to… is for a shut-down machine only (ADR-0159); Rename… for every library machine (ADR-0235).
         #expect(
             try actions(M(state: .stopped), .libraryContextMenu) == [
-                [.start], [.takeSnapshot, .openSettings], [.showInFinder, .moveToVolume], [.makeTemplate], [.delete],
+                [.start], [.takeSnapshot, .openSettings], [.rename, .showInFinder, .moveToVolume], [.makeTemplate],
+                [.delete],
             ])
         #expect(
             try actions(M(state: .stopped, isTemplate: true), .libraryContextMenu) == [
-                [.newFromTemplate, .removeTemplate], [.delete],
+                [.rename], [.newFromTemplate, .removeTemplate], [.delete],
             ])
         #expect(
             try actions(M(state: .suspended), .libraryContextMenu) == [
-                [.resume], [.takeSnapshot, .openSettings], [.showInFinder], [.delete],
+                [.resume], [.takeSnapshot, .openSettings], [.rename, .showInFinder], [.delete],
             ])
         #expect(
             try actions(M(state: .starting, waitsInLine: true), .libraryContextMenu) == [
-                [.cancelStart], [.openSettings], [.showInFinder],
+                [.cancelStart], [.openSettings], [.rename, .showInFinder],
             ])
         let entry = try creationEntry(.interrupted(.installerStopped))
         #expect(
@@ -115,7 +116,8 @@ import Testing
                 [.takeControl, .endAgentSession, .undoAgentSession],
                 [.takeSnapshot, .updateMacOS, .insertDisc, .ejectDisc, .compactDisk, .exportDisk],
                 [.makeTemplate, .newFromTemplate],
-                [.openSettings, .showActivity, .showRecordings, .askAgent], [.showInFinder, .moveToVolume], [.delete],
+                [.openSettings, .showActivity, .showRecordings, .askAgent], [.rename, .showInFinder, .moveToVolume],
+                [.delete],
             ])
         #expect(
             try actions(M(state: .stopped, isTemplate: true), .machineMenu)[4] == [.removeTemplate, .newFromTemplate])

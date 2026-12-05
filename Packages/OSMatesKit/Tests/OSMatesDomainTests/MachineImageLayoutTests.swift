@@ -77,8 +77,9 @@ import Testing
         let reference = try RegistryReference(parsing: Self.reference)
         let digest = OCIDigest.of(Data("manifest".utf8))
         let template = config.machine.pulledTemplate(
-            named: "web", from: reference, digest: digest, at: Date(timeIntervalSince1970: 1_800_000_000.7))
-        #expect(template.name == "web" && template.id != Self.machine().id)
+            named: MachineNames(name: "Web Base", hostName: "web"), from: reference, digest: digest,
+            at: Date(timeIntervalSince1970: 1_800_000_000.7))
+        #expect(template.name == "Web Base" && template.hostName == "web" && template.id != Self.machine().id)
         #expect(template.network?.macAddress != Self.machine().network?.macAddress)
         #expect(template.templateSince == Date(timeIntervalSince1970: 1_800_000_000))
         #expect(template.pulledFrom?.reference == Self.reference && template.pulledFrom?.digest == digest.description)
@@ -93,8 +94,8 @@ import Testing
         let config = try MachineImageConfig.decode(try Self.config(machine))
         #expect(config.machine.camera == nil && config.machine.securityKey == nil)
         let template = config.machine.pulledTemplate(
-            named: "web", from: try RegistryReference(parsing: Self.reference), digest: OCIDigest.of(Data("m".utf8)),
-            at: Date(timeIntervalSince1970: 1_800_000_000))
+            named: MachineNames(name: "web", hostName: "web"), from: try RegistryReference(parsing: Self.reference),
+            digest: OCIDigest.of(Data("m".utf8)), at: Date(timeIntervalSince1970: 1_800_000_000))
         #expect(template.camera == nil && template.securityKey == nil)
     }
 

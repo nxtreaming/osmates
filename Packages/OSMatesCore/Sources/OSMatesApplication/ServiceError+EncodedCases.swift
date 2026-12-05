@@ -8,6 +8,7 @@ extension ServiceError: EncodedCases {
         case notPausedByPerson, notPaused, machineSuspended, cannotSuspend, suspensionUnreadable, networkUnavailable
         case previousWorkerRunning, launchFailed, installationFailed, displayUnavailable, invalidInput, controlFailed
         case unknownImage, noSuchMachine, machineExists, machineRunning, machineNotRunning, imageUnavailable
+        case invalidMachineName, ambiguousMachine
         case storageFailed, noSuchSnapshot, snapshotFailed, memoryNotSaved, invalidGuestRequest, guestAgentUnavailable
         case guestRequestFailed, guestAgentBusy, noSuchGuestProcess, guestInputClosed, guestOutputDiscarded
         case guestFeatureUnavailable, guestNotSignedIn, guestScreenLocked, guestPromptShows
@@ -72,6 +73,8 @@ extension ServiceError: EncodedCases {
         case .unknownImage: .unknownImage
         case .noSuchMachine: .noSuchMachine
         case .machineExists: .machineExists
+        case .invalidMachineName: .invalidMachineName
+        case .ambiguousMachine: .ambiguousMachine
         case .machineRunning: .machineRunning
         case .machineNotRunning: .machineNotRunning
         case .imageUnavailable: .imageUnavailable

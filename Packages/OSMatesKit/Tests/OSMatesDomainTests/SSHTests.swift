@@ -192,10 +192,10 @@ enum SSHKeyLines {
         let reserved = SSHHostNames.reserved(macName: "Dats-MacBook-Pro.local")
         #expect(reserved == ["localhost", "dats-macbook-pro"])
         let free = SSHHostNames.names(for: machine("dev"), taken: ["web"], reserved: reserved)
-        #expect(free == SSHNames(machine: "dev") && free.served == ["dev", "dev.osmates"] && free.hostName == "dev")
+        #expect(free == SSHNames(hostName: "dev") && free.served == ["dev", "dev.osmates"] && free.dialed == "dev")
         let taken = SSHHostNames.names(for: machine("dev"), taken: ["dev*"], reserved: reserved)
         #expect(taken.withheld == .pattern("dev*") && taken.served == ["dev.osmates"])
-        #expect(taken.hostName == "dev.osmates")
+        #expect(taken.dialed == "dev.osmates")
         #expect(SSHHostNames.names(for: machine("localhost"), taken: [], reserved: reserved).withheld == .reserved)
         #expect(
             SSHHostNames.names(for: machine("dats-macbook-pro"), taken: [], reserved: reserved).served == [
@@ -205,8 +205,8 @@ enum SSHKeyLines {
 
     @Test func roundTripsTheReasonABareNameIsWithheld() throws {
         for names in [
-            SSHNames(machine: "dev"), SSHNames(machine: "dev", withheld: .pattern("dev*")),
-            SSHNames(machine: "localhost", withheld: .reserved),
+            SSHNames(hostName: "dev"), SSHNames(hostName: "dev", withheld: .pattern("dev*")),
+            SSHNames(hostName: "localhost", withheld: .reserved),
         ] {
             #expect(try JSONDecoder().decode(SSHNames.self, from: JSONEncoder().encode(names)) == names)
         }
@@ -257,7 +257,7 @@ enum SSHKeyLines {
         let bundle = MachineBundle(
             library: URL(filePath: "\(home)/Library/Application Support/OSMates/Machines"), id: id)
         return SSHHostEntry(
-            names: SSHNames(machine: name, withheld: withheld), id: id, user: user, identity: bundle.sshIdentity,
+            names: SSHNames(hostName: name, withheld: withheld), id: id, user: user, identity: bundle.sshIdentity,
             knownHosts: bundle.sshKnownHosts)
     }
 

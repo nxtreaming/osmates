@@ -200,6 +200,10 @@ import Testing
             _ = try await access.authorize(Self.line, as: "me")
         }
         #expect(try String(contentsOf: keys, encoding: .utf8) == "ssh-rsa AAAA x\n\(Self.line)\n")
+
+        // A new host name changes the comment, not the key (ADR-0235).
+        _ = try await access.authorize(Self.line.replacing("osmates dev", with: "osmates build"), as: "me")
+        #expect(try String(contentsOf: keys, encoding: .utf8) == "ssh-rsa AAAA x\n\(Self.line)\n")
     }
 
     static func run(_ command: GuestCommand, home: URL) -> GuestCommandResult {

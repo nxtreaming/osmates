@@ -7,6 +7,11 @@ public enum ShellWords {
         words.map { word($0, plain: "-_./@:=,") }.joined(separator: " ")
     }
 
+    // A machine's name, host name or identifier as a command's argument: a name with a space is quoted (ADR-0235).
+    public static func machine(_ reference: String) -> String {
+        word(reference, plain: "-_.")
+    }
+
     // As it is when it holds only ASCII letters, digits and `plain`, single-quoted otherwise.
     public static func word(_ text: String, plain: String) -> String {
         let isPlain = text.unicodeScalars.allSatisfy {

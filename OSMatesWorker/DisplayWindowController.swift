@@ -48,7 +48,7 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         displayWindow = window
         container = DisplayContainerView(
             displaying: source.view, focusing: source.focusView, width: size.width, height: size.height,
-            machineName: spec.name)
+            machineName: machine.model.name)
         let frameName = "OSMates machine \(spec.id) display \(source.index)"
         self.frameName = frameName
         screenMemory = ScreenMemory(key: "\(frameName) screen")
@@ -62,7 +62,7 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
                 scaling: Self.scaling(machine: size.scale, units: model.report.desktopUnits)),
             screens: ScreenParameterChanges(), ask: { await model.windowAsks(for: $0, on: index) })
         super.init(window: window)
-        window.title = MachineWindowWords.displayTitle(machine: spec.name, display: index)
+        window.title = MachineWindowWords.displayTitle(machine: model.name, display: index)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
@@ -93,6 +93,11 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     // The machine's report: the desktop's units, which say how the display scales.
     func machineChanged(_ report: MachineReport, machineScale: Int) {
         sizer.scalingChanged(to: Self.scaling(machine: machineScale, units: report.desktopUnits))
+    }
+
+    func machineRenamed(_ name: String) {
+        displayWindow.title = MachineWindowWords.displayTitle(machine: name, display: index)
+        container.machineName = name
     }
 
     // Each size the guest draws the display at, and its scale. The first asks the guest for the window's own size when

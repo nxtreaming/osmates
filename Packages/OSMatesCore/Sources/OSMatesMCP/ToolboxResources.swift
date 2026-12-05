@@ -168,6 +168,10 @@ extension VirtualMachineToolbox {
         ## Machines
         - `vm_list` shows running and suspended machines, `include_stopped` all of them, and machines being \
         created; `vm_info` one in detail, with its guest agent, addresses, screen state and snapshots.
+        - A machine has a name, which the person reads and may change, such as "Build Server", and a host name, its \
+        name in ssh and in a Linux guest, such as build-server. `vm` takes either, or the identifier, which never \
+        changes: keep the identifier across calls. `vm_rename` gives a machine a new name; only the person changes \
+        a host name.
         - `vm_create` also makes a Linux machine from an arm64 disk image by https URL with `checksum`, which the Mac \
         fetches, or by absolute path, which asks the person; `user_data` is cloud-init's, applied with the account and \
         agent OSMates sets up.

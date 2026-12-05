@@ -52,10 +52,9 @@ public struct TestMatrix: Sendable {
         let listing = try await machines.library()
         var entries: [MatrixEntry] = []
         for name in request.machines {
-            let listed = listing.machines.first { listed in
-                listed.configuration?.name == name
-                    || listed.status.id.description.caseInsensitiveCompare(name) == .orderedSame
-            }
+            let listed = MachineReference(name).resolve(
+                listing.machines.filter { $0.configuration != nil }, id: \.id, name: \.status.name,
+                hostName: \.status.hostName)
             guard let listed, let machine = listed.configuration else { throw ServiceError.noSuchMachine(name) }
             guard !entries.contains(where: { $0.machine == machine.name }) else {
                 throw ServiceError.invalidInput("\(machine.name) is in the matrix twice.")

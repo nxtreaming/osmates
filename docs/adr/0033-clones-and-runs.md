@@ -121,3 +121,5 @@ keeps its source's addresses collides with it on the network.
   exit still waits for the delete, so the next run finds the clone's place free. On the template for agents the stop
   went from a median 2.72 s of each run to 0.11 s, over 20 runs of each build
   ([ADR-0162](0162-template-for-agents.md)).
+- Point 3 is amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: a clone gets a new name and a host name, made from the name unless
+  given, and a throwaway run's clone starts with its source's host name.

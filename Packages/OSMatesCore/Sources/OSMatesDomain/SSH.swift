@@ -181,7 +181,8 @@ public enum SSHRoute {
     }
 }
 
-// `<name>.osmates` always; `<name>` unless the person's ssh configuration, this Mac or localhost has it (ADR-0056).
+// `<host name>.osmates` always; `<host name>` unless the person's ssh configuration, this Mac or localhost has it
+// (ADR-0056, ADR-0235).
 public enum SSHHostNames {
     public static let domain = "osmates"
 
@@ -341,34 +342,35 @@ public enum SSHHostNames {
         return patterns.first { matches(name, pattern: $0) }.map(Conflict.pattern)
     }
 
-    // Only osmatesd applies this, when it writes its file; the app and the CLI show the names it reports.
+    // Only osmatesd applies this, when it writes its file; the app and the CLI show the names it reports. ssh reaches a
+    // machine by its host name (ADR-0235).
     public static func names(for machine: MachineConfiguration, taken patterns: [String], reserved: Set<String>)
         -> SSHNames
     {
         SSHNames(
-            machine: machine.name,
+            hostName: machine.hostName,
             withheld: machine.creator != nil
-                ? .madeByAgent : conflict(of: machine.name, patterns: patterns, reserved: reserved))
+                ? .madeByAgent : conflict(of: machine.hostName, patterns: patterns, reserved: reserved))
     }
 }
 
-// A library machine's names in OSMates' ssh_config, and why its bare name is not one of them (ADR-0056).
+// A library machine's names in OSMates' ssh_config, and why its bare host name is not one of them (ADR-0056).
 public struct SSHNames: Codable, Hashable, Sendable {
-    public var machine: String
+    public var hostName: String
     public var withheld: SSHHostNames.Conflict?
 
-    public init(machine: String, withheld: SSHHostNames.Conflict? = nil) {
-        self.machine = machine
+    public init(hostName: String, withheld: SSHHostNames.Conflict? = nil) {
+        self.hostName = hostName
         self.withheld = withheld
     }
 
     public var served: [String] {
-        let qualified = SSHHostNames.qualified(machine)
-        return withheld == nil ? [machine, qualified] : [qualified]
+        let qualified = SSHHostNames.qualified(hostName)
+        return withheld == nil ? [hostName, qualified] : [qualified]
     }
 
-    // What a client hands ssh: the bare name when it is served.
-    public var hostName: String { served[0] }
+    // What a client hands ssh: the bare host name when it is served.
+    public var dialed: String { served[0] }
 }
 
 // What a client needs for ssh, once osmatesd has authorized the machine's key and pinned its host keys (ADR-0056).
@@ -425,7 +427,7 @@ public enum SSHConfiguration {
     public static func text(for entries: [SSHHostEntry], command: URL) -> String {
         // ssh runs ProxyCommand with the person's shell.
         let proxy = "\(ShellWords.quoted(command.path).replacing("%", with: "%%")) ssh-proxy"
-        let blocks = entries.sorted { $0.names.machine < $1.names.machine }.map { entry in
+        let blocks = entries.sorted { $0.names.hostName < $1.names.hostName }.map { entry in
             let user = isPlainUser(entry.user) ? "\n  User \(entry.user)" : ""
             return """
 

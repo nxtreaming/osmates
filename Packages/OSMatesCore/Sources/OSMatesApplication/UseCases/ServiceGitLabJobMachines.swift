@@ -107,7 +107,7 @@ public struct ServiceGitLabJobMachines: GitLabJobMachines {
     }
 
     private func listed(_ machine: String) async throws -> VirtualMachineStatus? {
-        try await service.library().machines.first { $0.status.name == machine }?.status
+        MachineReference(machine).resolve(try await service.library().machines.map(\.status))
     }
 
     // The script in chunks the agent takes, then the end of the input.

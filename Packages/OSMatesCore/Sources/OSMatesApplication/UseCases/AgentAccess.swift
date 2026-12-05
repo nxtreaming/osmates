@@ -993,6 +993,7 @@ public actor AgentAccess {
             case .growDisk: "growing the disk of"
             case .egress: "narrowing the network access of"
             case .usb: "attaching this Mac's USB devices to"
+            case .rename: "renaming"
             }
         guard operation.kind != .create else { return what }
         return "\(what) \(facts?.name ?? "machines")"

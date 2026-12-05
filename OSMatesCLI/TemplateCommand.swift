@@ -33,7 +33,7 @@ struct TemplateCommand: AsyncParsableCommand {
                 Pro.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @OptionGroup var output: OutputOptions<MachineDetails>
@@ -46,7 +46,7 @@ struct TemplateCommand: AsyncParsableCommand {
             }
             print(
                 "\(template.name) is a template. Make a machine from it with "
-                    + "`osmates vm clone \(template.name) <name>`.")
+                    + "`osmates vm clone \(template.hostName) <name>`.")
         }
     }
 
@@ -153,7 +153,7 @@ struct TemplateCommand: AsyncParsableCommand {
                 made before apart.
                 """)
 
-        @Argument(help: "The template's name or identifier.")
+        @Argument(help: "The template's name, host name or identifier.")
         var template: String
 
         @OptionGroup var output: OutputOptions<MachineDetails>
@@ -164,7 +164,7 @@ struct TemplateCommand: AsyncParsableCommand {
                 try output.printJSON(machine)
                 return
             }
-            print("\(machine.name) is a machine again. Start it with `osmates vm start \(machine.name)`.")
+            print("\(machine.name) is a machine again. Start it with `osmates vm start \(machine.hostName)`.")
         }
     }
 
@@ -182,7 +182,7 @@ struct TemplateCommand: AsyncParsableCommand {
                 a template needs OSMates Pro.
                 """)
 
-        @Argument(help: "The template's name or identifier.")
+        @Argument(help: "The template's name, host name or identifier.")
         var template: String
 
         @Argument(help: "Where it goes: registry/repository:tag, as ghcr.io/acme/base:1.0; latest without a tag.")
@@ -240,7 +240,7 @@ struct TemplateCommand: AsyncParsableCommand {
         @Argument(help: "The image: registry/repository:tag or registry/repository@sha256:<digest>.")
         var reference: String
 
-        @Argument(help: "The template's name. Default: the last part of the repository.")
+        @Argument(help: "The template's name as OSMates shows it. Default: the last part of the repository.")
         var name: String?
 
         @Option(help: "The registry's user name; the password or token comes from standard input.")
@@ -251,11 +251,7 @@ struct TemplateCommand: AsyncParsableCommand {
         func validate() throws {
             let parsed = try RegistryLogin.reference(reference)
             if let name {
-                do {
-                    try MachineName.validate(name)
-                } catch {
-                    throw ValidationError("\(name) is not a machine name: \(error).")
-                }
+                try MachineNameArguments.check(name: name, hostName: nil)
             } else if parsed.suggestedName == nil {
                 throw ValidationError("\(parsed.repository) gives no machine name: name the template.")
             }
@@ -276,7 +272,7 @@ struct TemplateCommand: AsyncParsableCommand {
                 return
             }
             print(result.line)
-            print("Make a machine from it with `osmates vm clone \(result.template.name) <name>`.")
+            print("Make a machine from it with `osmates vm clone \(result.template.hostName) <name>`.")
         }
     }
 }

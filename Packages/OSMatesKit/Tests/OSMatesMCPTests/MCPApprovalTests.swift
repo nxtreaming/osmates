@@ -121,7 +121,9 @@ struct GatedHarness {
         let message = try #require(input["params"]?["message"]?.stringValue)
         #expect(
             message.hasPrefix("OSMates on this Mac asks whether to use dev (observe). Switch to OSMates"), "\(message)")
-        #expect(message.hasSuffix("--vm dev --scope observe --for 24h"), "\(message)")
+        // The person's command names the machine by its identifier, never a name an agent may have chosen (ADR-0235).
+        let dev = try await harness.supervisor.info(of: "dev").status.id
+        #expect(message.hasSuffix("--vm \(dev) --scope observe --for 24h"), "\(message)")
     }
 
     // An app that claims osmates.com's links sends clients there, which macOS opens in it (ADR-0077 point 8).
@@ -145,14 +147,14 @@ struct GatedHarness {
                 "vm_create", ["name": "box", "cpus": 0],
                 MachineRequestProblem(.cpuCount, .tooFewCPUs(minimum: least.cpuCounts.lowerBound)).description
             ),
-            ("vm_create", ["name": "Box_1"], MachineRequestProblem(.name, .nameNotALabel).description),
+            ("vm_create", ["name": "Box/1"], MachineRequestProblem(.name, .name(.separator)).description),
             (
                 "vm_snapshot", ["vm": "dev", "name": "", "include_memory": true],
                 SnapshotError.invalidName("").description
             ),
             (
-                "vm_clone", ["source": "dev", "name": "Box_1"],
-                MachineConfigurationError.invalidName("Box_1").description
+                "vm_clone", ["source": "dev", "name": "Box/1"],
+                MachineConfigurationError.invalidName("Box/1", .separator).description
             ),
         ]
 
@@ -225,11 +227,12 @@ struct GatedHarness {
         #expect(result["inputRequests"] == nil)
         let text = try #require(result["content"]?.arrayValue?.first?["text"]?.stringValue)
         #expect(text.contains("asking the person on the Mac"))
+        let dev = try await harness.supervisor.info(of: "dev").status.id
         #expect(
             text.hasSuffix(
                 "Or the person allows you ahead by running this themselves on the Mac: osmates agents allow "
                     + #"'identifier "com.anthropic.claude-code" and anchor apple generic and certificate "#
-                    + #"leaf[subject.OU] = Q6L2SF6YDW' --vm dev --scope lifecycle --for 24h"#), "\(text)")
+                    + #"leaf[subject.OU] = Q6L2SF6YDW' --vm "# + "\(dev) --scope lifecycle --for 24h"), "\(text)")
         #expect(result["structuredContent"]?["error"]?["code"] == "approvalPending")
         #expect(result["structuredContent"]?["error"]?["kind"] == "temporary")
     }
@@ -298,11 +301,12 @@ struct GatedHarness {
         let text = try #require(retried["content"]?.arrayValue?.first?["text"]?.stringValue)
         #expect(text.contains("was not opened"))
         // Claude Code 2.1.319 cancels the link in `claude -p`, so the person's command comes with the refusal.
+        let dev = try await harness.supervisor.info(of: "dev").status.id
         #expect(
             text.hasSuffix(
                 "Or the person allows you ahead by running this themselves on the Mac: osmates agents allow "
                     + #"'identifier "com.anthropic.claude-code" and anchor apple generic and certificate "#
-                    + #"leaf[subject.OU] = Q6L2SF6YDW' --vm dev --scope observe --for 24h"#), "\(text)")
+                    + #"leaf[subject.OU] = Q6L2SF6YDW' --vm "# + "\(dev) --scope observe --for 24h"), "\(text)")
         #expect(try await harness.openQuestion().state == .pending)
     }
 

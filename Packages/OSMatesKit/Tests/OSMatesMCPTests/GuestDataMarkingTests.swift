@@ -110,6 +110,7 @@ import Testing
     // Scanned by their own tests below, as they need a job, a workspace or a machine of the library.
     static let scannedApart: Set<String> = [
         "vm_start", "vm_run", "job_output", "job_status", "vm_workspace_diff", "vm_clone", "vm_snapshot", "vm_revert",
+        "vm_rename",
     ]
 
     // A new tool fails here until it is scanned or named as one without the guest's text.
@@ -216,6 +217,7 @@ import Testing
             ("vm_snapshot", ["vm": "dev", "name": "again"]),
             ("vm_revert", ["vm": "dev", "snapshot": "clean", "wait_seconds": 10]),
             ("vm_clone", ["source": "dev", "name": "scratch"]),
+            ("vm_rename", ["vm": "scratch", "name": "Scratch Copy"]),
         ] as [(String, JSONValue)] {
             let result = try await harness.callTool(tool, arguments)
             #expect(result["isError"] == nil, "\(tool): \(Self.text(result))")

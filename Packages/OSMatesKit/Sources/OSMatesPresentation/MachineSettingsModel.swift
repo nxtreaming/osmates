@@ -10,6 +10,7 @@ import Observation
 public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
+        case name, hostName
         case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
         case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, displayCount, secureBoot, egress
         case securityKey
@@ -354,6 +355,44 @@ public final class MachineSettingsModel {
                 return
             }
         }
+    }
+
+    // MARK: - General (ADR-0235)
+
+    public var hostName: String? {
+        configuration?.hostName
+    }
+
+    // A name on Return or when its field loses focus, checked as osmatesd checks it; the same name sends nothing.
+    public func setName(_ text: String) async {
+        guard let configuration else { return }
+        let name = MachineName.normalized(text)
+        guard name != configuration.name else {
+            errors[.name] = nil
+            return
+        }
+        if let problem = MachineName.problem(of: name) {
+            errors[.name] = ServiceError.invalidMachineName(MachineRequestProblem(.name, .name(problem)))
+            return
+        }
+        await enqueue(.setting(.rename(name: name, hostName: nil)), field: .name)
+    }
+
+    // A host name changes while the machine is shut down: ssh reaches it at once, a Linux guest at its next start.
+    public var canChangeHostName: Bool {
+        isHardwareEditable
+    }
+
+    // The Edit… sheet's check as the person types; osmatesd checks it again with the names in use.
+    public func hostNameProblem(_ text: String) -> MachineRequestProblem? {
+        HostName.isValid(text) ? nil : MachineRequestProblem(.hostName, .hostNameNotALabel)
+    }
+
+    // True once osmatesd took it, which closes the sheet.
+    @discardableResult
+    public func setHostName(_ hostName: String) async -> Bool {
+        guard hostName != configuration?.hostName else { return true }
+        return await enqueue(.setting(.rename(name: nil, hostName: hostName)), field: .hostName)
     }
 
     // MARK: - Hardware

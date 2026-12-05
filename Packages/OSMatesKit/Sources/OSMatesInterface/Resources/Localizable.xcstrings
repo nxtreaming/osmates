@@ -589,10 +589,10 @@
     "A Windows machine to test my installer" : {
 
     },
-    "A Windows machine's name has at most %lld characters." : {
+    "A Windows machine’s host name has at most %lld characters." : {
 
     },
-    "A Windows machine's name needs a letter or a hyphen." : {
+    "A Windows machine’s host name needs a letter or a hyphen." : {
 
     },
     "A Windows or Linux machine is best prepared in its app first. Choose the machine to see its steps." : {
@@ -632,16 +632,22 @@
     "A folder or disk file of another app's Windows, Linux or macOS machine" : {
 
     },
+    "A host name has 1 to 63 lowercase letters, digits and hyphens, and doesn’t start or end with a hyphen." : {
+
+    },
     "A limit was reached" : {
+
+    },
+    "A machine being created has this name. Choose a different name." : {
+
+    },
+    "A machine being created is named “%@”." : {
 
     },
     "A machine from another app keeps its own system, account and disks." : {
 
     },
     "A machine made with the agent sandbox preset never keeps it." : {
-
-    },
-    "A machine or a creation has this name." : {
 
     },
     "A machine’s window stopped responding for %@ seconds" : {
@@ -654,6 +660,15 @@
 
     },
     "A name allows TCP 80 and 443, an address range every port. Add ports after a colon." : {
+
+    },
+    "A name can’t be a machine identifier." : {
+
+    },
+    "A name can’t have a slash or a colon." : {
+
+    },
+    "A name can’t have control or invisible characters." : {
 
     },
     "A name has at most %lld characters." : {
@@ -1095,6 +1110,12 @@
     "Another OSMates Runs the Service" : {
 
     },
+    "Another machine has this name. Choose a different name." : {
+
+    },
+    "Another machine is named “%@”." : {
+
+    },
     "Another of your devices shows this machine’s screen and can use its keyboard and pointer." : {
 
     },
@@ -1486,6 +1507,9 @@
 
     },
     "Change the image repositories" : {
+
+    },
+    "Change the machine’s host name" : {
 
     },
     "Change the machine’s settings" : {
@@ -2363,6 +2387,9 @@
     "Enter a key for this edition in Settings > System > Activation once Windows runs." : {
 
     },
+    "Enter a name." : {
+
+    },
     "Enter the product key you have for this edition." : {
 
     },
@@ -2645,6 +2672,9 @@
     "Give sha256:<hex>, sha512:<hex>, a 64- or 128-digit digest, or the https URL of a checksum file." : {
 
     },
+    "Give the machine a new name" : {
+
+    },
     "Give the machine back" : {
 
     },
@@ -2801,6 +2831,9 @@
 
     },
     "Host Name" : {
+
+    },
+    "Host name changed" : {
 
     },
     "Host-Only Network" : {
@@ -3568,6 +3601,9 @@
 
     },
     "Lowercase letters, digits and hyphens" : {
+
+    },
+    "Lowercase letters, digits and hyphens." : {
 
     },
     "MAC Address" : {
@@ -5142,6 +5178,9 @@
     "Rename “%@”" : {
 
     },
+    "Renamed" : {
+
+    },
     "Rename…" : {
 
     },
@@ -5804,6 +5843,9 @@
     "Shut down “%@” to change its hardware." : {
 
     },
+    "Shut down “%@” to change its host name." : {
+
+    },
     "Shut down “%@” to change its network." : {
 
     },
@@ -5963,7 +6005,7 @@
     "Start “%@” from its disk?" : {
 
     },
-    "Start, stop, clone and delete it, and grow its disk" : {
+    "Start, stop, clone, rename and delete it, and grow its disk" : {
 
     },
     "Started" : {
@@ -6446,6 +6488,18 @@
     "The gzip file cannot be read: %@." : {
 
     },
+    "The host name is the machine’s name in ssh, and Windows takes it as its computer name, %@." : {
+
+    },
+    "The host name is the machine’s name in ssh." : {
+
+    },
+    "The host name is the machine’s name on the network and in ssh." : {
+
+    },
+    "The host name is the machine’s name on the network." : {
+
+    },
     "The image has no locale for this Mac's language, so it keeps its own." : {
 
     },
@@ -6584,6 +6638,18 @@
     "The machine’s memory and what OSMates needs beside it, as Activity Monitor counts them." : {
 
     },
+    "The machine’s name in ssh. FreeBSD keeps its own host name." : {
+
+    },
+    "The machine’s name in ssh. Windows keeps its own computer name, which you change in its Settings > System > About." : {
+
+    },
+    "The machine’s name in ssh. macOS keeps its own computer name, which you change in its System Settings > General > Sharing." : {
+
+    },
+    "The machine’s name on the network and in ssh. A new host name reaches the guest at its next start." : {
+
+    },
     "The machine’s network access is blocked" : {
 
     },
@@ -6594,6 +6660,9 @@
 
     },
     "The name it sent is not allowed or not at that address" : {
+
+    },
+    "The name “%@” is already taken." : {
 
     },
     "The network is off" : {
@@ -7434,9 +7503,6 @@
     "Use letters, digits, spaces and US punctuation: OSMates types the password to sign in." : {
 
     },
-    "Use lowercase letters, digits and hyphens, not at the start or the end." : {
-
-    },
     "Use the New Key" : {
 
     },
@@ -8043,6 +8109,9 @@
     "command line" : {
 
     },
+    "computer name" : {
+
+    },
     "config" : {
 
     },
@@ -8091,6 +8160,9 @@
 
     },
     "device key" : {
+
+    },
+    "dns" : {
 
     },
     "domains" : {
@@ -8180,6 +8252,9 @@
     "host names" : {
 
     },
+    "hostname" : {
+
+    },
     "hosts" : {
 
     },
@@ -8217,6 +8292,9 @@
 
     },
     "keys" : {
+
+    },
+    "label" : {
 
     },
     "last checked" : {
@@ -8445,6 +8523,9 @@
     "remembered" : {
 
     },
+    "rename" : {
+
+    },
     "renew" : {
 
     },
@@ -8597,6 +8678,9 @@
     "time zone %@" : {
 
     },
+    "title" : {
+
+    },
     "token “%@”" : {
 
     },
@@ -8739,6 +8823,9 @@
           }
         }
       }
+    },
+    "“%@” can’t be a machine’s name." : {
+
     },
     "“%@” can’t be listed: %@" : {
       "localizations" : {
@@ -8913,6 +9000,9 @@
 
     },
     "“%@” is suspended. Resume it, then shut it down, to change its hardware." : {
+
+    },
+    "“%@” is suspended. Resume it, then shut it down, to change its host name." : {
 
     },
     "“%@” is suspended. Resume it, then shut it down, to change its network." : {

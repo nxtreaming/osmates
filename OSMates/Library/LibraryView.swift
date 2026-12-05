@@ -237,7 +237,11 @@ struct LibraryView: View {
             openRemote: { mac, machine in
                 openWindow(id: RemoteMachineWindow.id, value: RemoteMachineWindow.Key(mac: mac, machine: machine.id))
             },
-            isAvailable: model.isAvailable)
+            isAvailable: model.isAvailable,
+            renaming: model.renaming.map { LibraryRenaming(machine: $0, refusal: model.renameRefusal) },
+            rename: { entry, text in Task { await model.rename(entry, to: text) } },
+            cancelRename: { model.cancelRenaming() },
+            dismissRenameRefusal: { model.renameRefusal = nil })
     }
 
     private var search: Binding<String> {
@@ -469,6 +473,7 @@ struct LibraryView: View {
         case .showWindow: String(localized: "The window of \(name) could not be shown")
         case .makeTemplate: String(localized: "\(name) could not become a template")
         case .removeTemplate: String(localized: "\(name) could not become a machine again")
+        case .rename: String(localized: "\(name) could not be renamed")
         }
     }
 }

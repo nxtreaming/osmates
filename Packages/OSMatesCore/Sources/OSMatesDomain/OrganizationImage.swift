@@ -115,7 +115,7 @@ public struct OrganizationImage: Codable, Hashable, Sendable, Identifiable {
         let base = (try? RegistryReference(parsing: repository))?.suggestedName ?? "image"
         let tag = tag.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }
         let name = "\(base)-\(String(tag))".trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        return (try? MachineName.validate(name)) != nil ? name : base
+        return HostName.isValid(name) ? name : base
     }
 }
 

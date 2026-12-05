@@ -19,14 +19,12 @@ import Testing
         #expect(uuid.isUsableSystemUUID)
     }
 
-    @Test func namesTheMachineByTheNameRule() {
-        #expect(MachineImportName.from("Windows 11") == "windows-11")
-        #expect(MachineImportName.from("Windows 11.bundle") == "windows-11-bundle")
-        #expect(MachineImportName.from("  ARM64 · Work PC!! ") == "arm64-work-pc")
-        #expect(MachineImportName.from("Ωμέγα") == MachineImportName.fallback(for: .windows))
-        #expect(MachineImportName.from(String(repeating: "a", count: 80)).count == 59)
-        #expect(MachineImportName.unique("windows-11", taken: ["windows-11", "windows-11-2"]) == "windows-11-3")
-        #expect(MachineImportName.unique("windows", taken: []) == "windows")
+    // The other app's name, as the person called the machine there (ADR-0235 point 6).
+    @Test func namesTheMachineAsTheOtherAppDid() {
+        #expect(ImportSurvey.name(from: "Windows 11", system: .windows) == "Windows 11")
+        #expect(ImportSurvey.name(from: "  ARM64   Work PC ", system: .windows) == "ARM64 Work PC")
+        #expect(ImportSurvey.name(from: "Ωμέγα", system: .linux) == "Ωμέγα")
+        #expect(ImportSurvey.name(from: "a/b", system: .windows) == "Windows")
     }
 
     @Test func takesWindowsUserNamesOnly() {
@@ -87,8 +85,8 @@ import Testing
     }
 
     @Test func fallbackNamesFollowTheSystem() {
-        #expect(MachineImportName.from("Ωμέγα", system: .linux) == "linux")
-        #expect(MachineImportName.from("Ωμέγα", system: .macOS) == "macos")
+        #expect(ImportSurvey.name(from: "", system: .linux) == "Linux")
+        #expect(ImportSurvey.name(from: "", system: .macOS) == "macOS")
     }
 
     @Test func namesAreEscapedAndCut() {
@@ -104,7 +102,7 @@ import Testing
         long.sourceName = String(repeating: "x", count: 300)
         #expect(throws: ImportProblem.malformed(.survey)) { try long.checked() }
         var bad = survey
-        bad.suggestedName = "Not A Name"
+        bad.suggestedName = "Not/A Name"
         #expect(throws: ImportProblem.malformed(.survey)) { try bad.checked() }
         var estimate = survey
         estimate.disk.estimate = (estimate.disk.virtualSize ?? 0) + 1

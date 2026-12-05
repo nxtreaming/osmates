@@ -191,3 +191,6 @@ date: 2026-12-03
 - Point 1 is amended on 2026-12-05 by [ADR-0232](0232-shared-service-report-and-creation-words.md): before the first
   load the window shows "Background Service Isn't Responding" in place of "OSMates Isn't Running", and the notice above
   a pane says the background service isn't responding.
+- Points 3, 4, 7, 8 and 11 are amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: Machine
+  Settings has a General pane first, with Name and Host Name, every machine shows it, and it is the pane a first window
+  opens and the one a link to a pane the machine doesn't show lands on; the index has 43 entries.

@@ -148,7 +148,7 @@ public final class DiskGrowthModel {
     // Once osmatesd started the job, which the model then follows. A growth that began meanwhile, as from the command
     // line, is the one the pane follows.
     func start(size: UInt64) async {
-        guard following == nil, let name = info?.configuration?.name else { return }
+        guard following == nil, let name = info?.configuration?.id.description else { return }
         problem = nil
         result = nil
         do {

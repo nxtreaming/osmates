@@ -224,6 +224,14 @@ public enum AuditDetail {
         ]
     }
 
+    // Either or both of a machine's new names (ADR-0235).
+    private static func renamed(name: String?, hostName: String?) -> Detail {
+        var detail: Detail = [:]
+        if let name { detail["name"] = AuditValue(name) }
+        if let hostName { detail["hostName"] = AuditValue(hostName) }
+        return detail
+    }
+
     private static func forward(_ forward: PortForward) -> Detail {
         [
             "key": AuditValue(forward.key.spoken), "guest": AuditValue(String(describing: forward.guest)),
@@ -233,6 +241,7 @@ public enum AuditDetail {
 
     public static func settingChange(_ change: MachineSettingChange) -> Detail {
         switch change {
+        case .rename(let name, let hostName): ["rename": .object(renamed(name: name, hostName: hostName))]
         case .clipboard(let sharing): ["clipboard": AuditValue(sharing.rawValue)]
         case .share(let folder): ["share": .object(share(folder))]
         case .unshare(let name): ["unshare": AuditValue(name)]

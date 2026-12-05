@@ -114,12 +114,12 @@ public struct RegistryReference: Codable, Hashable, Sendable, CustomStringConver
         registry == Self.dockerHub ? "https://index.docker.io/v1/" : registry
     }
 
-    // The last part of the repository, as a machine's name, when it is one.
+    // The last part of the repository, as a machine's name and host name, when it is a host name (ADR-0235).
     public var suggestedName: String? {
         guard let last = repository.split(separator: "/").last else { return nil }
         let name = last.lowercased().map { $0 == "_" || $0 == "." ? "-" : $0 }
         let text = String(name).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        return (try? MachineName.validate(text)) == nil ? nil : text
+        return HostName.isValid(text) ? text : nil
     }
 
     private static func normalized(_ registry: Substring) -> String {

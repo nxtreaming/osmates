@@ -532,7 +532,7 @@ side:
 - Process: `osmates mcp`, the agent's own process; its requests reach `osmatesd` as binary plists over XPC
   ([ADR-0007](adr/0007-ipc-contracts-and-wire-format.md)), where an `AgentGate` holds each to the person's grants,
   the profile and the lease ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)). The profile,
-  `read-only`, `operator` or `full`, lists 13, 36 or 41 tools, and `osmatesd` holds the session to it, bounded by
+  `read-only`, `operator` or `full`, lists 13, 37 or 42 tools, and `osmatesd` holds the session to it, bounded by
   the profile the person set for the client, whatever reaches it (`ToolOperations.swift`). `osmates agent` runs the same
   toolbox in its own process; its session is the client process `ClientLocator` finds above it, past macOS and the
   login shells `/etc/shells` lists, held by the same `AgentGate`, and an unidentified caller opens none. A session
@@ -551,11 +551,17 @@ side:
   `vm_import`), and `osmatesd` asks the person for each copy outside an allowed folder and for each file to create or
   import from, as for MCP, so a client rule allowing `osmates agent *` allows asking for them
   ([ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md)).
+- Names: an agent's session names the machines it creates and clones, and `vm_rename` renames one it holds
+  `lifecycle` on. A name is one visible line of at most 64 scalars, checked by `MachineName` in osmatesd, and the trail
+  records who set it. A host name, which ssh and the person's scripts reach machines by, is the person's alone; a
+  command that grants an agent access ahead names the machine by its identifier, never by a name the agent chose
+  ([ADR-0235](adr/0235-machine-names-and-host-names.md)).
 - Left: a line is read whole before it is parsed, without a bound, at the cost of the client's own session. A
   client's rules for its shell match `osmates agent`'s words, not the tool it reaches, so they bound nothing; agents
   sharing one client process share its session; a shell outside macOS that `/etc/shells` does not list becomes the
   client, with a session for each command
-  ([ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md)).
+  ([ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md)). An agent can give a machine a misleading name, such as
+  "Your Mac", which the person reads in the library and other sessions in `vm_list`.
 
 ### The person's own agent to the app
 
@@ -994,8 +1000,11 @@ and a video plays only once its SHA-256 matches its end's
 
 Notifications tell the person what a guest did without showing what it said: osmatesd words them from typed subjects,
 a stopped creation's explanation renders its guest pieces escaped and cut as the library's alerts do, and the names
-they show are machines' names, DNS labels. A guest that hangs and answers in a loop notifies at most once in 30
-minutes, machines an agent made notify no hang, and osmatesd opens the app for them at most once in 10 minutes.
+they show are machines' names, which the person or an agent's session chose: one line of at most 64 Unicode scalars,
+with no control, bidi, tag or other hidden character, so a name can't clear a terminal, reorder the text around it or
+carry words nobody sees ([ADR-0235](adr/0235-machine-names-and-host-names.md)). A guest that hangs and answers in a
+loop notifies at most once in 30 minutes, machines an agent made notify no hang, and osmatesd opens the app for them
+at most once in 10 minutes.
 Notices reach the app's service alone, never the command line or an agent's session
 ([ADR-0110](adr/0110-daemon-decides-app-delivers-notifications.md)).
 
@@ -1171,6 +1180,9 @@ These input surfaces have no fuzz target. The list includes features not yet imp
 
 ## Residual risks
 
+- An agent's session can name a machine to mislead the person or another session, such as "Your Mac". The name is one
+  visible line, the trail records who set it, and commands that grant access name machines by identifier
+  ([ADR-0235](adr/0235-machine-names-and-host-names.md)).
 - A Linux account's password reaches the guest as a SHA-512-crypt hash at 500,000 rounds, and OSMates keeps the
   password nowhere. The hash is in the creation's staging bundle (0600) and in the setup media until the guest has
   taken it: a server's first seed keeps it until its guest agent first answers. Any process of the person's user reads

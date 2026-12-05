@@ -1340,6 +1340,52 @@
         },
         {
           "properties": {
+            "renamed": {
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "renamed"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "hostNameChanged": {
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hostNameChanged"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "automaticSnapshotFailed": {
               "properties": {
                 "reason": {

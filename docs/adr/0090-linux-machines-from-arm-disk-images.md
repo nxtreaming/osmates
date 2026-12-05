@@ -330,3 +330,4 @@ The qcow2, tar and xz fuzz targets follow
 - Point 8 is amended by [ADR-0228](0228-isos-on-other-volumes.md) on 2026-12-04: partitions are read in EDK2's
   order, a GPT under its protective record, then an El Torito catalog as `ElTorito.c` reads it on 512-byte blocks,
   then the MBR's records, then a FAT volume without a table.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: a seed's `local-hostname` is the machine's host name.

@@ -95,6 +95,8 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
 public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var id: VirtualMachineID
     public var name: String
+    // A library machine's; nil for a run from a spec file (ADR-0235).
+    public var hostName: String?
     public var state: VirtualMachineState
     // The worker's, once it has checked in.
     public var workerProcessIdentifier: Int32?
@@ -123,6 +125,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public init(
         id: VirtualMachineID,
         name: String,
+        hostName: String? = nil,
         state: VirtualMachineState,
         workerProcessIdentifier: Int32? = nil,
         detail: String? = nil,
@@ -139,6 +142,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     ) {
         self.id = id
         self.name = name
+        self.hostName = hostName
         self.state = state
         self.workerProcessIdentifier = workerProcessIdentifier
         self.detail = detail

@@ -76,6 +76,8 @@ public struct AgentOperation: Hashable, Sendable {
         case egress
         // Attaches or detaches a USB device of the Mac's, only in the full profile (ADR-0191).
         case usb
+        // Gives a machine a new name; its host name is the person's (ADR-0235).
+        case rename
     }
 
     public var kind: Kind
@@ -201,6 +203,11 @@ public struct AgentOperation: Hashable, Sendable {
     // An agent only narrows a policy, with scope network and the lease; osmatesd refuses a wider edit as the person's.
     public static func egress(_ machine: MachineFacts) -> AgentOperation {
         AgentOperation(kind: .egress, target: .machine(machine.id), scopes: [.network], needsControl: true)
+    }
+
+    // A new name for the person and other sessions to read, without the lease: the guest sees none of it (ADR-0235).
+    public static func rename(_ machine: MachineFacts) -> AgentOperation {
+        AgentOperation(kind: .rename, target: .machine(machine.id), scopes: [.lifecycle])
     }
 
     // A device of the Mac's in the guest: scope usb and the lease.

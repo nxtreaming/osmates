@@ -302,7 +302,7 @@ extension VirtualMachineSupervisor {
             return found
         }
         guard let name = machine.name else { return nil }
-        return try? await library.machines().first { Self.names($0.id, $0.name, name) }
+        return try? await MachineReference(name).resolve(library.machines())
     }
 
     private func canUndo(_ machine: MachineConfiguration?) async -> Bool {

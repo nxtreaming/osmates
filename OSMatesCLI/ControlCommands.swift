@@ -7,7 +7,7 @@ import OSMatesVision
 
 // The machine a control command acts on.
 struct MachineArgument: ParsableArguments {
-    @Argument(help: "The machine's identifier or name.")
+    @Argument(help: MachineArgument.help)
     var machine: String
 }
 
@@ -132,7 +132,7 @@ extension VirtualMachineCommand {
                 first takes the size of its window again at the next start.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Argument(
@@ -170,14 +170,14 @@ extension VirtualMachineCommand {
 
         @OptionGroup var display: DisplayOption
 
-        @Option(name: .shortAndLong, help: "The file to write. Default: <machine name>.png.")
+        @Option(name: .shortAndLong, help: "The file to write. Default: <host name>.png.")
         var output: String?
 
         func run() async throws {
             let service = makeService()
             let machine = try await runningMachine(target.machine, in: service)
             let screenshot = try await service.screenshot(of: machine.id, display: display.display)
-            let url = URL(filePath: output ?? "\(machine.name).png")
+            let url = URL(filePath: output ?? "\(machine.hostName ?? machine.name).png")
             try screenshot.png.write(to: url)
             let shown = screenshot.display.map { "display \($0) of \(machine.name)" } ?? machine.name
             print(

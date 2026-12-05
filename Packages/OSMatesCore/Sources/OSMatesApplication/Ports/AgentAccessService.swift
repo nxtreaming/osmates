@@ -96,7 +96,7 @@ public struct GrantRequest: Codable, Hashable, Sendable {
     public static func allowing(_ ahead: AllowAhead) -> [GrantRequest] {
         let target: Target =
             switch ahead.target {
-            case .machine(let name): .machine(name)
+            case .machine(let id): .machine(id.description)
             case .newMachines: .newMachines
             }
         let modes = [ahead.folders.filter(\.readOnly), ahead.folders.filter { !$0.readOnly }].filter { !$0.isEmpty }

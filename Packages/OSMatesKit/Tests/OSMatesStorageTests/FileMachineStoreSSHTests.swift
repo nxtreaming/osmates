@@ -112,7 +112,7 @@ extension FileMachineStoreTests {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         let entry = SSHHostEntry(
-            names: SSHNames(machine: "dev"), id: configuration.id, user: "me", identity: bundle.sshIdentity,
+            names: SSHNames(hostName: "dev"), id: configuration.id, user: "me", identity: bundle.sshIdentity,
             knownHosts: bundle.sshKnownHosts)
         let command = URL(filePath: "/Applications/OSMates.app/Contents/Helpers/osmates")
         try await store.writeSSHConfiguration(SSHConfiguration.text(for: [entry], command: command))

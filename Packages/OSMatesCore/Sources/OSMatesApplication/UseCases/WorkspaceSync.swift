@@ -365,9 +365,11 @@ public struct WorkspaceSync: Sendable {
 
     // MARK: - Diff
 
+    // Files take the host name, which has no space (ADR-0235).
     public func defaultOutput(for machine: MachineConfiguration, at date: Date = .now) -> String {
-        tools.diffs.appending(path: machine.name)
-            .appending(path: WorkspaceDiffResult.defaultName(for: machine.name, at: date)).path(percentEncoded: false)
+        tools.diffs.appending(path: machine.hostName)
+            .appending(path: WorkspaceDiffResult.defaultName(for: machine.hostName, at: date))
+            .path(percentEncoded: false)
     }
 
     // A cancelled diff writes nothing, and the workspace stays.

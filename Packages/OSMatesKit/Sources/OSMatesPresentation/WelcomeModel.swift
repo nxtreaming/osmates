@@ -99,7 +99,8 @@ public final class WelcomeModel {
             return .unavailable(HostCapacity.virtualizationUnavailable)
         }
         return .offer(
-            name: MachineCreatorModel.suggestedName(for: template, avoiding: library.takenNames), template: template)
+            name: MachineCreatorModel.suggestedName(for: template, avoiding: library.nameIndex).name, template: template
+        )
     }
 
     private var defaultTemplate: MachineTemplate? {

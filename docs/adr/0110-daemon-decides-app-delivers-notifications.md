@@ -256,3 +256,5 @@ What the platforms give:
   person's creation that asks osmatesd to start its machine has no ready notice, and a start osmatesd could not make is
   `ready-<id>`, "<name> is ready but didn’t start", which always posts. The app no longer skips a ready notice for a
   machine the library starts.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: notifications name a machine by its
+  name, which is free text in one line.

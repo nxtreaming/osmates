@@ -54,4 +54,15 @@ public struct LibraryListing: Codable, Hashable, Sendable {
         self.networks = networks
         self.volumes = volumes
     }
+
+    // The library's names as a client sees them, offline machines among its machines (ADR-0235 point 4).
+    public var nameIndex: MachineNameIndex {
+        MachineNameIndex(
+            machines.compactMap { machine in
+                machine.configuration.map {
+                    MachineNameIndex.Entry(.machine(machine.id), name: $0.name, hostName: $0.hostName)
+                }
+            }
+                + creations.map { MachineNameIndex.Entry(.creation($0.id), name: $0.name, hostName: $0.hostName) })
+    }
 }

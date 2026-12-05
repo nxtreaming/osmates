@@ -277,3 +277,4 @@ date: 2026-11-10
   installation finished". Measured on its guest, 100 lines a second through 30 restarts of the getty: one line written
   once lost 1 of about 780 to EIO in each of two runs; the same lines through `say` lost none, one of them taken at its
   second try.
+- Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: the installers' answers carry the machine's host name.

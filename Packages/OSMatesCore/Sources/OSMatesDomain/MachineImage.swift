@@ -118,10 +118,15 @@ public struct MachineImageConfig: Codable, Hashable, Sendable {
         return try encoder.encode(self)
     }
 
+    // An image pushed by an earlier version holds a configuration of that version (ADR-0235).
     public static func decode(_ data: Data) throws -> MachineImageConfig {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(MachineImageConfig.self, from: data)
+        guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return try decoder.decode(MachineImageConfig.self, from: data)
+        }
+        try MachineConfigurationMigration.migrate(machinesIn: &object, key: "machine")
+        return try decoder.decode(MachineImageConfig.self, from: JSONSerialization.data(withJSONObject: object))
     }
 }
 
@@ -304,12 +309,14 @@ extension MachineConfiguration {
     // A pulled image as a template of this library: a new identifier and MAC address, the microphone off, and the
     // image it came from.
     public func pulledTemplate(
-        named name: String, from reference: RegistryReference, digest: OCIDigest, at date: Date,
+        named names: MachineNames, from reference: RegistryReference, digest: OCIDigest, at date: Date,
         signedBy: ImageSigningKey? = nil, publisher: String? = nil
     ) -> MachineConfiguration {
         var template = forImage()
         template.id = VirtualMachineID()
-        template.name = name
+        template.name = names.name
+        template.hostName = names.hostName
+        template.guestHostName = nil
         template.network = network.map { _ in .nat(macAddress: MACAddress.randomLocallyAdministered()) }
         template.sound = sound.map { SoundSettings(muted: $0.muted, microphone: false) }
         template.createdAt = Self.wholeSeconds(date)

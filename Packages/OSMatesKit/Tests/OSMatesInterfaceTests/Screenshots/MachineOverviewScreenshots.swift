@@ -101,7 +101,7 @@ enum OverviewFixtures {
         }
         let listed = ListedMachine(
             status: status, configuration: configuration, compaction: compaction ? JobID() : nil,
-            ssh: configuration.map { SSHNames(machine: $0.name) })
+            ssh: configuration.map { SSHNames(hostName: $0.hostName) })
         var entry = LibraryEntry.items(
             from: LibraryListing(machines: [listed], creations: []), templates: MachineTemplate.catalog())[0]
         if compaction {

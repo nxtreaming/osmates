@@ -99,8 +99,9 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
         let endpoint = try await service.sshEndpoint(of: session.machine, user: nil, renewHostKey: false)
         let status = try Self.runSSH(SSHCommand.arguments(to: endpoint, user: nil, session.terminal))
         printNow(
-            "Take the changes with `osmates workspace diff \(session.machine)`: a git patch, and a report of what "
-                + "in it can run on this Mac. \(session.machine) keeps running; `osmates vm stop \(session.machine)` "
+            "Take the changes with `osmates workspace diff \(ShellWords.machine(session.machine))`: a git patch, and a "
+                + "report of what in it can run on this Mac. \(session.machine) keeps running; "
+                + "`osmates vm stop \(ShellWords.machine(session.machine))` "
                 + "stops it."
         )
         if status != 0 { throw ExitCode(status) }

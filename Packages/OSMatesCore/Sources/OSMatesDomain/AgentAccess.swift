@@ -62,7 +62,7 @@ public enum AgentProfile: String, Codable, Hashable, Sendable, CaseIterable, Com
     private static let looking: Set<AgentOperation.Kind> = [.observe, .readFiles]
     private static let using: Set<AgentOperation.Kind> = [
         .input, .execute, .writeFiles, .snapshot, .revert, .start, .stop, .copy, .control, .cancel, .forward,
-        .growDisk, .egress,
+        .growDisk, .egress, .rename,
     ]
 }
 

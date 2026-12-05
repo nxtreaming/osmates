@@ -109,7 +109,7 @@
       "type": "integer"
     },
     "name": {
-      "description": "Lowercase letters, digits and hyphens; also the guest's host name.",
+      "description": "Any name, such as \"Build Server\".",
       "type": "string"
     },
     "password": {

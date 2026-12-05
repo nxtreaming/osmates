@@ -187,3 +187,5 @@ read-only USB mass storage and a 64 GiB virtio disk:
   runs on the machine's engine, the OSMates engine by default, with EDK2 staged in the bundle and the ISO and answer
   disc on USB; the answers name the root disk as that engine does, `/dev/nvme0n1` there; and the console sign-in types
   into the engine's virtio console through the same prompt watcher.
+- Point 10 is amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: every Linux machine whose host name changed takes it through
+  its agent the same way, and its seed carries it.

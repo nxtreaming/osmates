@@ -94,3 +94,5 @@ would use; EDK2 boots the one that asks.
   `Set-LocalUser -Name <account> -PasswordNeverExpires $true`, since Setup's `LocalAccount` has no setting for
   the password's age and Windows' default maximum is 42 days; `first-desktop` reads `PasswordExpires` empty. The
   shutdown at the end runs only once every step passed ([ADR-0072](0072-guest-side-faults.md)).
+- Point 2 is amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: the computer name is the host name in capitals, at most 15
+  characters and not only digits; the name is free text.

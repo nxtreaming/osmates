@@ -7,6 +7,7 @@ import Foundation
 public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, ConfiguredMachine {
     public var id: VirtualMachineID
     public var name: String
+    public var hostName: String
     public var operatingSystem: GuestOperatingSystem
     public var cpuCount: Int
     public var memorySize: UInt64
@@ -64,6 +65,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public init(_ configuration: MachineConfiguration) {
         id = configuration.id
         name = configuration.name
+        hostName = configuration.hostName
         operatingSystem = configuration.operatingSystem
         cpuCount = configuration.cpuCount
         memorySize = configuration.memorySize
@@ -124,6 +126,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
 public protocol ConfiguredMachine {
     var id: VirtualMachineID { get }
     var name: String { get }
+    var hostName: String { get }
     var operatingSystem: GuestOperatingSystem { get }
     var cpuCount: Int { get }
     var memorySize: UInt64 { get }

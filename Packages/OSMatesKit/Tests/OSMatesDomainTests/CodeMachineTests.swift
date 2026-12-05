@@ -117,9 +117,10 @@ import Testing
         let taken = Self.listed(Self.configuration("web-shop-code"))
         let opening = try Self.plan(CodeRequest(folder: Self.folder), [taken], creations: ["web-shop-code-2"])
         #expect(opening.machine == "web-shop-code-3")
-        #expect(CodeMachine.name(for: "/Users/me/Ünïcode/ My_App!", avoiding: []) == "my-app-code")
-        #expect(CodeMachine.name(for: "/", avoiding: []) == "linux-code")
-        #expect(CodeMachine.name(for: "/x/" + String(repeating: "a", count: 80), avoiding: []).count == 59)
+        #expect(CodeMachine.name(for: "/Users/me/Ünïcode/ My_App!", avoiding: MachineNameIndex()) == "my-app-code")
+        #expect(CodeMachine.name(for: "/", avoiding: MachineNameIndex()) == "linux-code")
+        #expect(
+            CodeMachine.name(for: "/x/" + String(repeating: "a", count: 80), avoiding: MachineNameIndex()).count == 59)
     }
 
     @Test func vmNamesTheNewMachine() throws {
@@ -127,8 +128,8 @@ import Testing
         #expect(opening.machine == "agents" && opening.agent == .codex && opening.makesMachine)
         #expect(
             Self.refusal { () throws(CodeRefusal) in
-                try Self.plan(CodeRequest(folder: Self.folder, machine: "Not A Name"), [])
-            } == .invalidName("Not A Name"))
+                try Self.plan(CodeRequest(folder: Self.folder, machine: "a/b"), [])
+            } == .invalidName("a/b", .separator))
     }
 
     @Test func aNewMachineGrowsToTheLibrarysLinuxDefaultsAndNeverShrinks() {

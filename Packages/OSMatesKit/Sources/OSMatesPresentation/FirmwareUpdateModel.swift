@@ -77,7 +77,7 @@ public final class FirmwareUpdateModel {
 
     // Until the job ends.
     public func start(withoutAgent: Bool) async {
-        guard !isUpdating, availability == .canUpdate, let name = info?.configuration?.name else { return }
+        guard !isUpdating, availability == .canUpdate, let name = info?.configuration?.id.description else { return }
         isStarting = true
         problem = nil
         result = nil
@@ -102,7 +102,7 @@ public final class FirmwareUpdateModel {
 
     // A failure's way back: the snapshot taken before the update, which holds the old firmware.
     public func revert(to snapshot: SnapshotReference) async {
-        guard let name = info?.configuration?.name else { return }
+        guard let name = info?.configuration?.id.description else { return }
         problem = nil
         do {
             let status = try await jobs.startJob(.revert(machine: name, snapshot: snapshot.id.uuidString))
@@ -114,7 +114,7 @@ public final class FirmwareUpdateModel {
 
     // A failure's start, as the person would from the library, with the machine's window.
     public func startMachine() async {
-        guard let name = info?.configuration?.name else { return }
+        guard let name = info?.configuration?.id.description else { return }
         problem = nil
         do {
             let status = try await jobs.startJob(.startMachine(name: name, readiness: .running))

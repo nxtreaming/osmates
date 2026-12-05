@@ -64,7 +64,7 @@ import Testing
 
         let job = try #require(await model.create())
 
-        #expect(job.kind == .createMachine && job.machine == "windows")
+        #expect(job.kind == .createMachine && job.machine == "Windows 11")
         try await eventually(timeout: .seconds(3)) { !creator.launcher.launched.isEmpty }
         let id = try #require(creator.launcher.launched.first)
         #expect(await store.received[store.stagingBundle(for: id).installationMedia] == Data("Microsoft's ISO".utf8))
@@ -268,7 +268,8 @@ import Testing
         let starts = HeldJobStarts(creator.jobs)
         let model = MachineCreatorModel(
             service: creator.service, jobs: starts, templates: try await creator.supervisor.templates(), host: .fake,
-            takenNames: [], defaultUser: "me", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
+            taken: MachineNameIndex(taken: []), defaultUser: "me",
+            timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
         await model.open(try opened("win.iso", .iso))
         model.name = "work"
         model.password = "secret"

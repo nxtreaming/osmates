@@ -30,13 +30,15 @@ struct RecordingsCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "List recordings, oldest first, or a machine's.")
 
-        @Argument(help: "A machine's name or identifier, also once it is deleted.")
+        @Argument(help: "A machine's name, host name or identifier; a deleted one's name or identifier.")
         var machine: String?
 
         @OptionGroup var output: OutputOptions<[RecordingSummary]>
 
         func run() async throws {
-            let recordings = try await makeService().recordings(machine: machine)
+            let service = makeService()
+            let recordings = try await service.recordings(
+                machine: await MachineArgument.recorded(machine, in: service))
             if output.json {
                 try output.printJSON(recordings)
                 return

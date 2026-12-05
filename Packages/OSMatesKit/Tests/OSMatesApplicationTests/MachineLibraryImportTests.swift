@@ -43,7 +43,8 @@ import Testing
 
     @Test func stagesTheMachineWithItsSystemUUIDAndSettings() async throws {
         let machine = try await importMachine(request(password: "secret"))
-        #expect(machine.id.rawValue == Self.uuid && machine.name == "windows-11" && machine.operatingSystem == .windows)
+        #expect(machine.id.rawValue == Self.uuid && machine.name == "Windows 11" && machine.hostName == "windows-11")
+        #expect(machine.operatingSystem == .windows)
         #expect(machine.cpuCount == 4 && machine.memorySize == 6 << 30 && machine.diskSize == 64 << 30)
         #expect(
             machine.imported

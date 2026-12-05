@@ -6,7 +6,8 @@ machine=$1
 work=$2
 osmates=${OSMATES:-osmates}
 mkdir -p "$work/probe-a" "$work/probe-b"
-system=$($osmates vm info "$machine" | sed -n '2s/,.*//p')
+system=$($osmates vm info "$machine" --json \
+  | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["configuration"]["operatingSystem"])')
 case "$($osmates vm exec "$machine" -- uname -s 2>/dev/null)" in
   Darwin) root=/Volumes/osmates ;;
   *) root=/mnt/osmates ;;

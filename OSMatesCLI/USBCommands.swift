@@ -25,7 +25,7 @@ extension VirtualMachineCommand {
             static let configuration = CommandConfiguration(
                 abstract: "List the devices given to OSMates and those the machine remembers.")
 
-            @Argument(help: "The machine's name or identifier.")
+            @Argument(help: MachineArgument.help)
             var machine: String
 
             @OptionGroup var output: OutputOptions<USBDeviceListing>
@@ -50,7 +50,7 @@ extension VirtualMachineCommand {
                     error first: the machine can refuse it.
                     """)
 
-            @Argument(help: "The machine's name or identifier.")
+            @Argument(help: MachineArgument.help)
             var machine: String
 
             @Argument(help: ArgumentHelp("The device's vendor and product ID in hex.", valueName: "vendor:product"))
@@ -86,7 +86,7 @@ extension VirtualMachineCommand {
             static let configuration = CommandConfiguration(
                 abstract: "Detach a device, as if unplugged, and forget it; a shut-down machine only forgets it.")
 
-            @Argument(help: "The machine's name or identifier.")
+            @Argument(help: MachineArgument.help)
             var machine: String
 
             @Argument(help: ArgumentHelp("The device's vendor and product ID in hex.", valueName: "vendor:product"))

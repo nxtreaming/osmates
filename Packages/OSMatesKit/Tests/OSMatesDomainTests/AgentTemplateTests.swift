@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesDomain
@@ -64,9 +65,12 @@ import Testing
     }
 
     @Test func aNewOneIsNamedPastTheNamesInUse() {
-        #expect(AgentTemplate.name(avoiding: []) == "agent-linux")
-        #expect(AgentTemplate.name(avoiding: ["agent-linux"]) == "agent-linux-2")
-        #expect(AgentTemplate.name(avoiding: ["agent-linux", "agent-linux-2"]) == "agent-linux-3")
+        #expect(AgentTemplate.name(avoiding: MachineNameIndex()) == "agent-linux")
+        #expect(AgentTemplate.name(avoiding: MachineNameIndex(taken: ["agent-linux"])) == "agent-linux-2")
+        #expect(
+            AgentTemplate.name(avoiding: MachineNameIndex(taken: ["agent-linux", "agent-linux-2"])) == "agent-linux-3")
+        let renamed = MachineNameIndex([.init(.machine(VirtualMachineID()), name: "Agents", hostName: "agent-linux")])
+        #expect(AgentTemplate.name(avoiding: renamed) == "agent-linux-2", "a renamed machine keeps its host name")
     }
 
     @Test func knowsItsCreation() {
