@@ -1004,12 +1004,14 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.connected } ?? Set(0..<max(spec.displays, 1))
     }
 
-    // As the engine's: a machine with ports has each of them from the start, connected or not.
+    // As the engine's: a machine with ports has each of them from the start, and shows those with a monitor.
     private func checkPort(_ index: Int) throws {
         guard spec.hasDisplayPorts else { return try spec.checkDisplay(index) }
         guard (0..<spec.scanouts).contains(index) else {
             throw DisplayError.noSuchDisplay(index: index, count: spec.scanouts)
         }
+        let connected = connectedPorts
+        guard connected.contains(index) else { throw DisplayError.notConnected(index: index, connected: connected) }
     }
 
     // A display after the first shows what the guest set it to, else what the first does.
@@ -1138,9 +1140,7 @@ public final class FakeMachine: RunningMachine {
     public func resizeDisplay(_ index: Int, to display: DisplaySpec) async throws -> DisplayDeviceResult {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
         let connected = connectedPorts
-        guard connected.contains(index) else {
-            throw DisplayError.noSuchDisplay(index: index, count: connected.count)
-        }
+        guard connected.contains(index) else { throw DisplayError.notConnected(index: index, connected: connected) }
         state.withLock { state in
             state.resizes.append(display)
             state.resizedDisplays.append(index)

@@ -1063,12 +1063,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         previous?.stop()
     }
 
-    // Displays count from 0; one the machine lacks throws (ADR-0188).
+    // Displays count from 0; one the machine lacks throws (ADR-0188), as does a port without a monitor (ADR-0226).
     private func display(_ index: Int, for what: String) throws -> MachineDisplay {
         guard !displays.isEmpty else { throw HypervisorError.unsupported(what) }
         guard displays.indices.contains(index) else {
             throw DisplayError.noSuchDisplay(index: index, count: displays.count)
         }
+        let connected = connectedDisplays
+        guard connected.contains(index) else { throw DisplayError.notConnected(index: index, connected: connected) }
         return displays[index]
     }
 
@@ -1288,10 +1290,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                     ? "resizing the basic display, which keeps the firmware's size"
                     : "resizing a machine without a display")
         }
-        let connected = connectedDisplays
-        guard displays.indices.contains(index), connected.contains(index) else {
-            throw DisplayError.noSuchDisplay(index: index, count: connected.count)
+        guard displays.indices.contains(index) else {
+            throw DisplayError.noSuchDisplay(index: index, count: displays.count)
         }
+        let connected = connectedDisplays
+        guard connected.contains(index) else { throw DisplayError.notConnected(index: index, connected: connected) }
         do {
             try requested.validate(engine: .hypervisor, system: spec.guestSystem)
         } catch {

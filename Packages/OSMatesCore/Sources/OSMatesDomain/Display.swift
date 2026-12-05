@@ -422,6 +422,8 @@ public enum DisplayError: Error, Codable, Hashable, Sendable {
     case highDynamicRangeUnavailable
     // Displays are counted from 0.
     case noSuchDisplay(index: Int, count: Int)
+    // A port of a machine with ports that has no monitor now (ADR-0226).
+    case notConnected(index: Int, connected: Set<Int>)
 }
 
 extension DisplayError: CustomStringConvertible {
@@ -449,7 +451,15 @@ extension DisplayError: CustomStringConvertible {
             count == 1
                 ? "The machine has one display, display 0; there is no display \(index)."
                 : "The machine has \(count) displays, 0 to \(count - 1); there is no display \(index)."
+        case .notConnected(let index, let connected):
+            "Display \(index) isn't connected now; the machine shows \(Self.listed(connected))."
         }
+    }
+
+    private static func listed(_ displays: Set<Int>) -> String {
+        let names = displays.sorted().map(String.init)
+        guard let last = names.last else { return "no display" }
+        return names.count == 1 ? "display \(last)" : "displays \(names.dropLast().joined(separator: ", ")) and \(last)"
     }
 }
 

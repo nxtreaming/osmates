@@ -946,13 +946,22 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             guard let displayStream else { throw VirtualizationError.displayUnavailable }
             return displayStream
         }
-        guard let ports, ports.connected.contains(index), let port = ports.port(index) else {
-            throw DisplayError.noSuchDisplay(index: index, count: ports?.connected.count ?? 1)
-        }
+        let port = try port(index)
         guard port.shown != nil else {
             throw VirtualizationError.captureFailed("the guest has not set display \(index) up yet")
         }
         return port.stream
+    }
+
+    // A display after the first of an accelerated run, while its port has a monitor (ADR-0226).
+    private func port(_ index: Int) throws -> ScanoutPorts.Port {
+        guard let ports, let port = ports.port(index) else {
+            throw DisplayError.noSuchDisplay(index: index, count: ports?.count ?? 1)
+        }
+        guard ports.connected.contains(index) else {
+            throw DisplayError.notConnected(index: index, connected: ports.connected)
+        }
+        return port
     }
 
     // The pointer is where input last put it, on its own display.
@@ -1118,9 +1127,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // accelerated run's later display takes a size while its port has a monitor (ADR-0226).
     func resizeDisplay(_ index: Int, to requested: DisplaySpec) async throws -> DisplayDeviceResult {
         guard index == 0 else {
-            guard let accelerated, let ports, ports.connected.contains(index), let port = ports.port(index) else {
-                throw DisplayError.noSuchDisplay(index: index, count: ports?.connected.count ?? 1)
-            }
+            let port = try port(index)
+            guard let accelerated else { throw DisplayError.noSuchDisplay(index: index, count: 1) }
             guard await read(accelerated, display: index, requested) else { return Self.refused(requested) }
             port.scale = requested.scale
             return .acknowledged
