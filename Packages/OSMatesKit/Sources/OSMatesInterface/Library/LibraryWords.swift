@@ -139,7 +139,7 @@ public enum LibraryWords {
     public static var loading: String { String(localized: "Loading Machines", bundle: .module) }
 
     public static func waitingFile(_ name: String) -> String {
-        String(localized: "“\(name)” opens in the creator once OSMates answers.", bundle: .module)
+        String(localized: "“\(name)” opens in the creator once the background service answers.", bundle: .module)
     }
 
     public static var overview: String { String(localized: "Overview", bundle: .module) }

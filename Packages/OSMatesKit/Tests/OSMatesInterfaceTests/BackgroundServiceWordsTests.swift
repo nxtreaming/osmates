@@ -96,6 +96,13 @@ import Testing
             #expect(BackgroundServiceWords.title(of: action).hasSuffix("…") == opening.contains(action), "\(action)")
         }
     }
+
+    // The app runs while the library shows a state, so the file waits for the background service.
+    @Test func aWaitingFileWaitsForTheBackgroundService() {
+        #expect(
+            LibraryWords.waitingFile("debian-13.iso")
+                == "“debian-13.iso” opens in the creator once the background service answers.")
+    }
 }
 
 // ADR-0232: the welcome and Settings > Privacy say the same of each switch.
