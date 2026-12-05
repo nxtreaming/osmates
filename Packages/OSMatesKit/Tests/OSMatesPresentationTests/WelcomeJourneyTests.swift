@@ -679,6 +679,72 @@ import Testing
         running.cancel()
     }
 
+    // A copy of the ISO that filled the volume needs the file again: Try Again waits for the page's Choose the File
+    // and Resume…, whose file resumes it.
+    @Test func aCreationWhoseFileWasCutResumesWithTheFileChosenAgain() async throws {
+        defer { removeSuite() }
+        let running = Task { await library.run() }
+        let journey = journey()
+        await toTheMachinePage(journey, goal: .desktop)
+        await journey.machine.choose(try #require(journey.machine.offers.first { $0.id == "windows" }))
+        journey.machine.desktopForm?.password = "secret"
+        journey.machine.desktopForm?.passwordConfirmation = "secret"
+        await journey.machine.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
+        try await eventually(timeout: .seconds(3)) { journey.machine.canCreate }
+        await store.fillOnReceive("Macintosh HD")
+
+        await journey.primary()
+
+        try await eventually(timeout: .seconds(3)) { journey.machine.failure?.neededFile == .iso }
+        let failure = try #require(journey.machine.failure)
+        #expect(journey.page == .finish && failure.canResume)
+        #expect(journey.buttons.primary == WelcomeButton(.tryAgain, isEnabled: false))
+        #expect(journey.buttons.secondary == WelcomeButton(.chooseAnotherSystem))
+        await store.fillOnReceive(nil)
+
+        let iso = try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso")
+        await journey.machine.resume(
+            failure, with: OpenedFile(name: "Win11_Arm64.iso", content: .installationFile(iso, .iso)))
+
+        try await eventually(timeout: .seconds(3)) { journey.machine.creations.first?.isUnderWay == true }
+        #expect(try await jobs.jobs().contains { $0.kind == .resumeCreation })
+        for job in try await jobs.jobs() {
+            try? await jobs.cancelJob(job.id)
+        }
+        running.cancel()
+    }
+
+    // With Both, a desktop made again while the template for agents goes on keeps the first line.
+    @Test func aDesktopMadeAgainStaysTheFirstLine() async throws {
+        defer { removeSuite() }
+        let running = Task { await library.run() }
+        let journey = journey()
+        await toTheMachinePage(journey, goal: .both)
+        await journey.machine.choose(try #require(journey.machine.offers.first { $0.id == "windows" }))
+        journey.machine.desktopForm?.password = "secret"
+        journey.machine.desktopForm?.passwordConfirmation = "secret"
+        await journey.machine.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
+        try await eventually(timeout: .seconds(3)) { journey.machine.canCreate }
+        await store.fillOnReceive("Macintosh HD")
+        await journey.primary()
+        try await eventually(timeout: .seconds(3)) { journey.machine.failure?.name == "windows" }
+        await store.fillOnReceive(nil)
+        await journey.showFirstMachine()
+
+        await journey.secondary()
+        try await eventually(timeout: .seconds(3)) { item("windows") == nil }
+        #expect(journey.machine.desktop?.id == "debian-13-desktop" && journey.machine.count == 1)
+        journey.machine.desktopForm?.password = "secret"
+        journey.machine.desktopForm?.passwordConfirmation = "secret"
+        await journey.primary()
+
+        #expect(journey.machine.creations.map(\.name) == ["debian", "agent"])
+        for job in try await jobs.jobs() {
+            try? await jobs.cancelJob(job.id)
+        }
+        running.cancel()
+    }
+
     // MARK: - Account
 
     @Test func signInLaterPassesAndSigningInSaysSo() async {

@@ -259,14 +259,15 @@ public final class WelcomeJourney {
         return WelcomeButton(.reportProblem, isEnabled: !isBusy)
     }
 
-    // A stopped creation: Try Again resumes it, Choose Another System deletes it and asks again.
+    // A stopped creation: Try Again resumes it, Choose Another System deletes it and asks again. One whose file's copy
+    // was cut waits for the page's Choose the File and Resume….
     private func failureButtons(canGoBack: Bool, for creation: FirstMachineStep.Creation) -> WelcomeButtons {
         guard creation.canResume else {
             return WelcomeButtons(canGoBack: canGoBack, primary: WelcomeButton(.chooseAnotherSystem, isBusy: isWorking))
         }
         return WelcomeButtons(
             canGoBack: canGoBack, secondary: WelcomeButton(.chooseAnotherSystem, isEnabled: !isBusy),
-            primary: WelcomeButton(.tryAgain, isBusy: isWorking))
+            primary: WelcomeButton(.tryAgain, isEnabled: creation.neededFile == nil, isBusy: isWorking))
     }
 
     private func machineButtons(canGoBack: Bool) -> WelcomeButtons {

@@ -42,6 +42,8 @@ public final class FirstMachineStep {
         public var isStalled: Bool
         // Try Again resumes it; one osmatesd refused before listing it has nothing to resume.
         public var canResume: Bool
+        // Its copy of the person's file was cut, so only Choose the File and Resume… goes on (ADR-0122).
+        public var neededFile: InstallationFileKind?
 
         public var id: String { name }
 
@@ -100,8 +102,9 @@ public final class FirstMachineStep {
         self.clock = clock
     }
 
+    // The desktop's line first, then the template for agents', whichever started first.
     public var creations: [Creation] {
-        started.map(creation)
+        (started.filter { $0.role == .desktop } + started.filter { $0.role == .agents }).map(creation)
     }
 
     // A creation that stopped, the desktop's before the template's, as the last page names it.
@@ -368,8 +371,16 @@ public final class FirstMachineStep {
 
     // Try Again on a creation that stopped: its resume.
     public func resume(_ creation: Creation) async {
-        guard let item = library.items.first(where: { $0.name == creation.name && $0.canResume }) else { return }
+        guard creation.neededFile == nil,
+            let item = library.items.first(where: { $0.name == creation.name && $0.canResume })
+        else { return }
         await library.resume(item)
+    }
+
+    // Choose the File and Resume…, or the file dropped on the page; the library refuses another kind of file.
+    public func resume(_ creation: Creation, with file: OpenedFile) async {
+        guard let item = library.items.first(where: { $0.name == creation.name && $0.canResume }) else { return }
+        await library.resume(item, dropped: file)
     }
 
     // Choose Another System: the creation goes and the page asks again.
@@ -384,7 +395,7 @@ public final class FirstMachineStep {
     private func creation(_ started: Started) -> Creation {
         var creation = Creation(
             name: started.name, role: started.role, system: started.system, state: .waiting, timeLeft: nil,
-            isStalled: false, canResume: false)
+            isStalled: false, canResume: false, neededFile: nil)
         if let refusal = started.refusal {
             creation.state = .failed(refusal)
             return creation
@@ -411,6 +422,7 @@ public final class FirstMachineStep {
         case .interrupted(let interruption):
             creation.state = .failed(item.failure ?? Self.explanation(of: interruption))
             creation.canResume = item.canResume
+            creation.neededFile = item.neededFileKind
         default:
             creation.state = .creating(nil)
         }

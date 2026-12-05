@@ -94,8 +94,11 @@ date: 2026-12-05
 13. **The last page.** It says whether the first machine is creating, ready or failed, offers a prompt to copy into a
     connected agent, and shows an agent's question with Answer… while it is open. When a creation stopped, this page
     and the first machine's have Try Again, which resumes it, and Choose Another System, which deletes it and asks
-    again on the first machine's page, in place of their other buttons; one `osmatesd` refused before listing it has
-    nothing to resume and only Choose Another System. A creation made again from there returns to the last page.
+    again on the first machine's page, in place of their other buttons. One whose copy of the person's file was cut
+    resumes only with the file chosen again, through Choose the File and Resume… in the page, as the library's
+    creation detail does ([ADR-0122](0122-file-opening-selects-machine-creator.md)), and its Try Again stays off. One
+    `osmatesd` refused before listing it has nothing to resume and only Choose Another System. A creation made again
+    from there returns to the last page, and the desktop's line stays above the template's.
 14. **Leaving and coming back.** Done and the window's close set `WelcomeFinished`; a quit does not, so the next
     launch opens the welcome again. A profile or `-WelcomeFinished YES` skips it. Help > Welcome to OSMates opens the
     window with every page of the build in its live state, the remembered goal selected. The library's empty state
