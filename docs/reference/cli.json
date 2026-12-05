@@ -3608,7 +3608,7 @@
                 "valueName": "scale"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -3812,7 +3812,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -3875,7 +3875,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4250,7 +4250,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4515,7 +4515,7 @@
                 "valueName": "y"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4592,7 +4592,7 @@
                 "valueName": "y"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4791,7 +4791,7 @@
                 "valueName": "button"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4868,7 +4868,7 @@
                 "valueName": "y"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -8025,7 +8025,7 @@
                 "valueName": "region"
               },
               {
-                "abstract": "The display, counted from 0. Default: 0. A Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, counted from 0. Default: 0. A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8254,7 +8254,7 @@
                 "valueName": "screenshot"
               },
               {
-                "abstract": "The display, counted from 0. Default: 0. A Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, counted from 0. Default: 0. A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8426,7 +8426,7 @@
                 "valueName": "min-confidence"
               },
               {
-                "abstract": "The display, counted from 0. Default: 0. A Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+                "abstract": "The display, counted from 0. Default: 0. A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",

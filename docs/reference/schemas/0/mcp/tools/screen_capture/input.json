@@ -13,7 +13,7 @@
       "type": "string"
     },
     "display": {
-      "description": "Which display, from 0 (default). A Linux machine can have up to 4, on Apple Virtualization with 3D acceleration.",
+      "description": "Which display, from 0 (default). A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
       "maximum": 3,
       "minimum": 0,
       "type": "integer"
