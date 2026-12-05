@@ -256,3 +256,8 @@ date: 2026-10-29
   connect on a page of their own through Settings > Agents' sheet; reports keep their switches on a page of their own;
   update checks turn on when that page shows; `WelcomeFinished` replaces `WelcomeShown`. Each desktop it made starts
   at Done or the window's close. `debian-13` stays the command line's and MCP's default image.
+- Point 3 is amended on 2026-12-05 by [ADR-0232](0232-shared-service-report-and-creation-words.md): the welcome, the
+  library and Settings > General show `BackgroundServiceState` in `BackgroundServiceWords`, each problem with its own
+  title, words and next step, a missing service with Open Download Page… and a silent one with Collect Diagnostics…;
+  Register reads Turn On and Unregister… Turn Off…. `BackgroundServiceProblem` stays for `--register-daemon` and the
+  App Intents. Point 7's report switches take `ReportWords`, Settings > Privacy's.
