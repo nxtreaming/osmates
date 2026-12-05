@@ -207,3 +207,9 @@ each system below includes `/etc/ssh/sshd_config.d/*.conf` before its own settin
 - **A password for the template for agents**: jobs make it, and its clones are agents' throwaway machines.
 - **`KbdInteractiveAuthentication no` on a disk image too**, in a drop-in like the installers' set-ups write: a change
   to the person's image beyond cloud-init's documented `ssh_pwauth`.
+
+## Amendments
+
+- Point 9 is amended by [ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md) on 2026-12-06: Ubuntu 26.04 LTS Desktop
+  takes Fedora Workstation's dconf defaults, so GNOME locks on Super+L alone and never when idle; GDM's greeter and the
+  lock screen take the password, and the account is in `sudo`.

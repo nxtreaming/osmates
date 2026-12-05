@@ -142,3 +142,8 @@ date: 2026-12-04
 - **virtio-blk on the engine for Linux.** The same disk name on both engines, for a new storage device with its own
   data-integrity work; NVMe on the engine is measured and serves Linux servers already.
 - **Rosetta on the engine.** Apple offers it only as a Virtualization.framework share.
+
+## Amendments
+
+- Point 1 is amended by [ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md) on 2026-12-06: Ubuntu 26.04 LTS
+  Desktop runs on the OSMates engine with 3D and sound too, with Apple Virtualization a choice.

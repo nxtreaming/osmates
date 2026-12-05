@@ -242,3 +242,7 @@ What the platform gives:
 - Point 5 is amended by [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: the set-up boot runs on the
   machine's engine, the OSMates engine by default, with EDK2 staged in the bundle, and writes its lines to hvc0 on
   either engine.
+- Points 1, 2 and 15 are amended by [ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md) on 2026-12-06: Ubuntu's
+  cloud image gets a desktop in the catalog, `ubuntu-26.04-desktop`, GNOME on Wayland under GDM through this decision's
+  creation and set-up, and `LinuxDesktop` names its desktop as `xfce` or `gnome` and carries its measured set-up time.
+  GNOME on Ubuntu is a product row made from the catalog, and its user-data fixture goes.
