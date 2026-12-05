@@ -32,6 +32,8 @@ extension VirtualMachineSupervisorTests {
         #expect(!assignment.opensWindow)
         let kinds = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
         #expect(kinds.contains(.created) && !kinds.contains { $0.encodedCase == .notStartedWhenReady })
+        let report = await CreationStartReport.read(machine.id, in: supervisor)
+        #expect(report?.sentence(showing: "vm_info").description == "It is starting; vm_info shows when it runs.")
     }
 
     @Test func leavesTheMachineStoppedWithoutTheStart() async throws {
@@ -41,6 +43,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(launcher.launched.isEmpty)
         #expect(try await status(of: machine.id, in: supervisor)?.state == .stopped)
+        #expect(await CreationStartReport.read(machine.id, in: supervisor) == nil, "its client says how to start it")
     }
 
     // A download an earlier osmatesd left goes on in the next, and its machine starts as the first was asked.
@@ -76,5 +79,8 @@ extension VirtualMachineSupervisorTests {
             if case .notStartedWhenReady(let explanation) = event.kind { explanation } else { nil }
         }
         #expect(refusals.map(\.code) == [ServiceError.EncodedCase.machineInUse.rawValue])
+        let report = await CreationStartReport.read(machine.id, in: supervisor)
+        #expect(report == refusals.first.map(CreationStartReport.notStarted))
+        #expect(report?.sentence(showing: "vm_info").description.hasPrefix("It didn’t start: ") == true)
     }
 }
