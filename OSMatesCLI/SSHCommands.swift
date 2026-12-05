@@ -33,7 +33,7 @@ struct SSHCommand: AsyncParsableCommand, CommandExitStatuses {
             """
     )
 
-    @Argument(help: "The machine's name or identifier.")
+    @Argument(help: MachineArgument.help)
     var machine: String
 
     @Option(
@@ -128,12 +128,12 @@ struct SSHProxyCommand: AsyncParsableCommand {
 struct SSHConfigCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "ssh-config",
-        abstract: "Show, add or remove the Include that lets ssh reach your machines by name.",
+        abstract: "Show, add or remove the Include that lets ssh reach your machines by host name.",
         discussion: """
-            With the Include in ~/.ssh/config, ssh, scp, rsync and editors reach a library machine as <name> and \
-            <name>.osmates. A name your ssh configuration already matches, localhost or this Mac's own is \
-            reached only as <name>.osmates. The Include comes first in the file, so its machines' options win over \
-            your Host *; it forwards no agent and no X11, and offers the machine's key.
+            With the Include in ~/.ssh/config, ssh, scp, rsync and editors reach a library machine as <host name> \
+            and <host name>.osmates. A host name your ssh configuration already matches, localhost or this Mac's \
+            own is reached only as <host name>.osmates. The Include comes first in the file, so its machines' \
+            options win over your Host *; it forwards no agent and no X11, and offers the machine's key.
             """,
         subcommands: [Show.self, Install.self, Uninstall.self],
         defaultSubcommand: Show.self
@@ -241,18 +241,20 @@ private func perform(_ change: ConfigurationChange, dryRun: Bool, with editor: S
 
 // Each library machine's names as osmatesd serves them, and why a bare one is not.
 private func printNames(from service: XPCVirtualMachineService) async throws {
-    let machines = try await service.library().machines.compactMap(\.ssh)
+    let machines = try await service.library().machines.compactMap { machine in
+        machine.ssh.map { (name: machine.status.name, names: $0) }
+    }
     guard !machines.isEmpty else { return }
     var rows = [["MACHINE", "NAMES"]]
-    for names in machines {
+    for (name, names) in machines {
         let why: String? =
             switch names.withheld {
-            case .pattern(let pattern)?: "\(names.machine) matches \(pattern) in your ssh configuration"
-            case .reserved?: "\(names.machine) is this Mac's or localhost"
-            case .madeByAgent?: "an agent made \(names.machine)"
+            case .pattern(let pattern)?: "\(names.hostName) matches \(pattern) in your ssh configuration"
+            case .reserved?: "\(names.hostName) is this Mac's or localhost"
+            case .madeByAgent?: "an agent made it"
             case nil: nil
             }
-        rows.append([names.machine, names.served.joined(separator: ", ") + (why.map { " (\($0))" } ?? "")])
+        rows.append([name, names.served.joined(separator: ", ") + (why.map { " (\($0))" } ?? "")])
     }
     let width = rows.map { $0[0].count }.max() ?? 0
     print("")

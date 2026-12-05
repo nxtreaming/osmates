@@ -48,7 +48,7 @@ public enum ToolOutputs {
             var survey = try parts.definition(of: try parts.plain(ImportSurvey.self))
             survey.title = "check"
             root = Self.objects([Self.runningJob, try parts.result(.machine), survey])
-        case "vm_clone":
+        case "vm_clone", "vm_rename":
             root = try parts.agents(MachineDetails.self, marking: GuestFields.configuration)
         case "vm_delete":
             root = try parts.handle(.deleted)

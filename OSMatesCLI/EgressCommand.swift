@@ -19,7 +19,7 @@ extension VirtualMachineCommand {
                 machine takes the change at its next start. A clone made with --preset agent-sandbox is never open.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Option(help: "open, allowlist or blocked.")
@@ -72,7 +72,7 @@ extension VirtualMachineCommand {
                 and start it again from its file.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @OptionGroup var output: OutputOptions<VirtualMachineStatus>

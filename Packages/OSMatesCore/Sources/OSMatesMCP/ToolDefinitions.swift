@@ -50,7 +50,7 @@ extension VirtualMachineToolbox {
         ["type": "array", "items": ["type": "string"], "description": .string(description)]
     }
 
-    private static let vm = string("The machine's name or identifier, as vm_list shows it.")
+    private static let vm = string("Machine name, host name or identifier.")
     private static let usbDevice = string("vendor:product in hex.")
     private static let usbSerial = string("If two share the ID.")
     private static let queue = boolean(
@@ -183,7 +183,7 @@ extension VirtualMachineToolbox {
                 """,
             inputSchema: object(
                 [
-                    "name": string("Lowercase letters, digits and hyphens; also the guest's host name."),
+                    "name": string("Any name, such as \"Build Server\"."),
                     "image": string(
                         "A catalog image (default debian-13), the https URL of an arm64 Linux disk image (qcow2, RAW, "
                             + "xz or ASIF), or its absolute path on this Mac, which asks the person."),
@@ -302,7 +302,7 @@ extension VirtualMachineToolbox {
                 [
                     "source": string("The machine to clone; default the template for agents."),
                     "snapshot": string("A snapshot of it to clone instead of its current state."),
-                    "name": string("The clone's name: lowercase letters, digits and hyphens."),
+                    "name": string("The clone's name."),
                     "ephemeral": boolean("Delete the clone once it stops; default false."),
                     "bind_to_session": boolean("Stop the clone when this MCP session ends; default false."),
                     "keep_identifier": boolean(
@@ -318,6 +318,13 @@ extension VirtualMachineToolbox {
                             + "access, or a sandbox's.",
                         ["allowlist", "blocked"]),
                 ], required: ["name"]),
+            annotations: annotations(readOnly: false)),
+        MCPTool(
+            name: "vm_rename", title: "Rename a virtual machine",
+            description: """
+                Renames a machine: up to 64 characters, no slash or colon. Its host name stays.
+                """,
+            inputSchema: object(["vm": vm, "name": string("The new name.")], required: ["vm", "name"]),
             annotations: annotations(readOnly: false)),
         MCPTool(
             name: "vm_delete", title: "Delete a virtual machine",

@@ -143,7 +143,7 @@ extension VirtualMachineCommand {
                 $ osmates vm set dev --clipboard off
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Option(

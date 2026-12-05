@@ -23,7 +23,7 @@ struct SnapshotCommand: AsyncParsableCommand {
                 """
         )
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Option(help: "A name for the snapshot. Default: the time.")
@@ -59,7 +59,7 @@ struct SnapshotCommand: AsyncParsableCommand {
                 deleting it frees at least, whether it is kept from automatic deletion, and whether it keeps the screen.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @OptionGroup var output: OutputOptions<[SnapshotDetails]>
@@ -89,7 +89,7 @@ struct SnapshotCommand: AsyncParsableCommand {
                 """
         )
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Argument(help: "The snapshot's name or identifier.")
@@ -119,7 +119,7 @@ struct SnapshotCommand: AsyncParsableCommand {
     struct Delete: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Delete a snapshot.")
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Argument(help: "The snapshot's name or identifier.")
@@ -136,7 +136,7 @@ struct SnapshotCommand: AsyncParsableCommand {
             abstract: "Rename a snapshot, or keep it from automatic deletion.",
             discussion: "Automatic snapshots beyond the machine's policy go oldest first; a kept one never does.")
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Argument(help: "The snapshot's name or identifier.")
@@ -179,7 +179,7 @@ struct SnapshotCommand: AsyncParsableCommand {
                 drivers in a Windows machine, and keeps as many of each.
                 """)
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: MachineArgument.help)
         var machine: String
 
         @Flag(inversion: .prefixedNo, help: "Snapshot the machine before each revert.")

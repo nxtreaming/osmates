@@ -31,7 +31,8 @@ extension AuditCommand {
         @Option(help: "Up to this time. Default: when the export starts.", transform: AuditCommand.Show.date)
         var until: Date?
 
-        @Option(help: "Only the records of this machine, by its name or identifier, also once it is deleted.")
+        @Option(
+            help: "Only the records of this machine, by its name, host name or identifier, also once it is deleted.")
         var machine: String?
 
         @Option(help: "Only the records of this agent client, by its name as `audit show` prints it.")

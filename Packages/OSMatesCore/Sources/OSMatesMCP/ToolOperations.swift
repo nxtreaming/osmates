@@ -17,6 +17,7 @@ extension VirtualMachineToolbox {
         "vm_usb_devices": [.observe], "vm_usb_attach": [.usb], "vm_usb_detach": [.usb],
         "control_release": [.control],
         "vm_create": [.create], "vm_import": [.create], "vm_clone": [.clone], "vm_delete": [.delete],
+        "vm_rename": [.rename],
         "vm_run": [.run, .copy],
     ]
 

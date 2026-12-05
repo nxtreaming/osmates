@@ -27,8 +27,9 @@ extension VirtualMachineToolbox {
             let compaction = listed.compaction.map { ", compacting its disk (job \($0))" } ?? ""
             let template = listed.configuration?.isTemplate == true ? ", a template" : ""
             let allowed = access[machine.id].map { "; \($0)" } ?? ""
+            let hostName = machine.hostName.flatMap { $0 == machine.name ? nil : "host name \($0), " } ?? ""
             return
-                "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)\(template)"
+                "\(machine.name) (\(hostName)\(machine.id)): \(machine.state.rawValue)\(reason)\(display)\(template)"
                 + "\(compaction)\(allowed)"
         }
         lines += listing.creations.map { GuestData.text(Self.describe($0)) }
@@ -180,6 +181,9 @@ extension VirtualMachineToolbox {
         }
         if let failure = info.status.lastFailure {
             lines.append("Its last start failed: " + failure.text)
+        }
+        if let hostName = info.configuration?.hostName {
+            lines.append("Its host name is \(host: hostName).")
         }
         if let machine = info.configuration {
             lines.append(
@@ -1473,10 +1477,13 @@ extension VirtualMachineToolbox {
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
             boundToSession: arguments["bind_to_session"]?.boolValue ?? false, clipboard: .off, preset: preset,
             keepsIdentifier: arguments["keep_identifier"]?.boolValue ?? false)
+        request.name = MachineName.normalized(request.name)
         try MachineName.validate(request.name)
         var source: MachineInfo?
         if let sourceName {
             source = try? await service.info(of: sourceName)
+            // By identifier, which a rename meanwhile leaves valid (ADR-0235).
+            request.source = source?.status.id.description ?? sourceName
         }
         let forwards = source?.configuration?.forwards
         let sourceEgress = source?.egress?.policy ?? .open
@@ -1516,10 +1523,26 @@ extension VirtualMachineToolbox {
         return MCPToolResult(
             content: [
                 .text(
-                    (["Cloned \(from) as \(clone.name), \(identity). Start it with vm_start."] + notes)
+                    (["Cloned \(from) as \(Self.named(clone)), \(identity). Start it with vm_start."] + notes)
                         .joined(separator: " "))
             ],
             structuredContent: try GuestData.json(clone, marking: GuestFields.configuration))
+    }
+
+    // A new name for the person and other sessions to read; the host name stays the person's (ADR-0235).
+    func renameMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try Self.string(arguments, "vm")
+        let name = MachineName.normalized(try Self.string(arguments, "name"))
+        try MachineName.validate(name)
+        let before = try await service.info(of: machine)
+        let info = try await service.change(.rename(name: name, hostName: nil), of: before.status.id.description)
+        guard let configuration = info.configuration else { throw ToolError("\(machine) is not in the library.") }
+        let text =
+            before.status.name == info.status.name
+            ? "\(info.status.name) keeps its name." : "Renamed \(before.status.name) to \(info.status.name)."
+        return MCPToolResult(
+            content: [.text(text + " Its host name stays \(configuration.hostName).")],
+            structuredContent: try GuestData.json(configuration, marking: GuestFields.configuration))
     }
 
     // A suspended machine stops only with its memory discarded (ADR-0064).
@@ -1770,5 +1793,12 @@ extension VirtualMachineToolbox {
         case .beforeFirmwareUpdate(let from, let to):
             "before its firmware went from \(from.map { "EDK2 \($0)" } ?? "an unrecorded build") to EDK2 \(to)"
         }
+    }
+}
+
+extension VirtualMachineToolbox {
+    // "Build Server (build-server)", with the host name only when it differs from the name (ADR-0235).
+    static func named(_ machine: some ConfiguredMachine) -> String {
+        machine.hostName == machine.name ? machine.name : "\(machine.name) (\(machine.hostName))"
     }
 }

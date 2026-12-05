@@ -10,7 +10,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
         its screen. Find machines with vm_list and vm_info. \
         Long operations (vm_create, vm_start, vm_exec, vm_push, vm_pull, vm_run, snapshots with memory, vm_revert) \
         answer within wait_seconds or return a job: follow it with job_status, read its output with job_output, stop \
-        it with job_cancel. Job ids, frame ids and names stay valid across calls and restarts of this server. \
+        it with job_cancel. Job ids, frame ids and machine identifiers stay valid across calls and restarts of this \
+        server; a machine's name can change. \
         vm_exec runs programs as root (LocalSystem in Windows); vm_run does it in a throwaway clone. See the screen \
         with screen_capture (frameId, zoom with region), screen_wait and screen_text (OCR with boxes). Use a \
         desktop through its controls first: in Windows, macOS and a Linux desktop, screen_elements lists the controls \
@@ -130,6 +131,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
             case "vm_create": return try await createMachine(arguments, context)
             case "vm_import": return try await importMachine(arguments, context)
             case "vm_clone": return .result(try await cloneMachine(arguments))
+            case "vm_rename": return .result(try await renameMachine(arguments))
             case "vm_delete":
                 return try await runJob(.deleteMachine(try Self.string(arguments, "vm")), arguments, context)
             case "vm_start": return try await runJob(startRequest(arguments), arguments, context)
@@ -369,18 +371,19 @@ public struct VirtualMachineToolbox: MCPToolbox {
         return environment
     }
 
-    // The running machine named by `vm`, by name or identifier. A suspended one is refused, naming how it resumes or
-    // its memory is discarded, unless `includingSuspended` (ADR-0064).
+    // The running machine named by `vm`, by identifier, host name or name (ADR-0235). A suspended one is refused, naming
+    // how it resumes or its memory is discarded, unless `includingSuspended` (ADR-0064).
     func machine(named arguments: [String: JSONValue], key: String = "vm", includingSuspended: Bool = false)
         async throws -> VirtualMachineStatus
     {
         let name = try Self.string(arguments, key)
         let listed = try await service.virtualMachines()
+        let reference = MachineReference(name)
         func names(_ machine: VirtualMachineStatus) -> Bool {
-            machine.name == name || machine.id.description.caseInsensitiveCompare(name) == .orderedSame
+            reference.names(machine)
         }
         let machines = listed.filter { !$0.state.isFinal || (includingSuspended && $0.state == .suspended) }
-        if let machine = machines.first(where: names) {
+        if let machine = reference.resolve(machines) {
             return machine
         }
         if let refusal = listed.lazy.filter(names).compactMap(\.suspendedRefusal).first {

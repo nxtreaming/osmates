@@ -52,7 +52,7 @@ import Testing
                 ["name": "box", "image": .string(image.path), "cpus": 0],
                 .init(.cpuCount, .tooFewCPUs(minimum: least.cpuCounts.lowerBound))
             ),
-            (["name": "Box_1"], .init(.name, .nameNotALabel)),
+            (["name": "Box/1"], .init(.name, .name(.separator))),
             (
                 ["name": "box", "image": .string(image.path), "memory_gib": -1],
                 .init(.memorySize, .tooLittleMemory(minimum: least.memorySizes.lowerBound))
