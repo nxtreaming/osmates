@@ -159,6 +159,8 @@ private struct MachineNameField: View {
         }
         .labelsHidden()
         .textFieldStyle(.roundedBorder)
+        // The row's icon lines up with the field's text, as with the name it replaces.
+        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
         .focused($focused)
         .onSubmit { handlers.rename(entry, text) }
         .onExitCommand { handlers.cancelRename() }

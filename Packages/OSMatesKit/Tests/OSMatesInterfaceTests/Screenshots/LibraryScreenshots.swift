@@ -22,10 +22,11 @@ struct LibraryScreenshots {
         let items = LibraryFixtures.items()
         let library = items.filter { $0.isInLibrary && !$0.isTemporary }
         let macs = LibraryFixtures.macs()
+        let renamed = try #require(library.first { $0.name == "Ubuntu" }?.id)
         let states: [(String, AnyView)] = [
             ("machines", shell(library, detail: .noSelection)),
-            // Rename… puts a field in place of the row's name, its text selected (ADR-0235).
-            ("renaming", shell(library, detail: .noSelection, renaming: library.first { $0.name == "Ubuntu" }?.id)),
+            // Rename… selects the row and puts a field in place of its name, the text selected (ADR-0235).
+            ("renaming", shell(library, detail: .noSelection, selection: .machine(renamed), renaming: renamed)),
             ("temporary-and-not-in-library", shell(items, detail: .noSelection)),
             ("empty", shell([], detail: .noMachines)),
             ("loading", shell(items, detail: .loading)),
