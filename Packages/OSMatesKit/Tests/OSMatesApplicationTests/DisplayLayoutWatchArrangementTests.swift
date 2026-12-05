@@ -79,7 +79,7 @@ extension DisplayLayoutWatchTests {
         await eventually { self.agent.arrangements.count >= 2 }
         #expect(
             agent.arrangements.prefix(2) == [
-                [DesktopPlace(display: 0, x: 3000, y: 0), DesktopPlace(display: 1, x: 0, y: 0)],
+                [DesktopPlace(display: 0, x: 3000, y: 0), DesktopPlace(display: 1, x: 0, y: 400)],
                 [DesktopPlace(display: 0, x: 0, y: 0), DesktopPlace(display: 1, x: 1920, y: 0)],
             ])
         await eventually { self.applied.last?.0?.display(1)?.x == 1920 }
