@@ -133,9 +133,14 @@ public actor DisplayLayoutWatch {
 
 // The one place the host arranges in window mode, where the guest arranges its own displays: a display shown on
 // top of another the first time the guest reports it, as X.Org does with an output it has not seen, goes once to the
-// right of the rightmost, top-aligned, which mutter and Hyprland do by themselves. Display 0 stays (ADR-0226).
+// right of the rightmost, top-aligned, which mutter and Hyprland do by themselves. X.Org's one screen holds every
+// output, so in pixels a display that would end past `screenLimit` goes on in a row below, from the left. Display 0
+// stays (ADR-0226).
 public struct FirstSightPlacement: Sendable {
     private var seen: Set<Int> = []
+
+    // Linux's virtio_gpu makes a framebuffer at most 8192 pixels each way (XRES_MAX), the maximum xrandr shows.
+    static let screenLimit = 8192
 
     public init() {}
 
@@ -154,14 +159,30 @@ public struct FirstSightPlacement: Sendable {
         var places: [DesktopPlace] = []
         for display in new.sorted(by: { $0.display < $1.display })
         where display.display != 0 && Self.overlapsAnother(display, in: layout) {
-            let right = (placed.map(\.right) + layout.others.map(\.right)).max() ?? 0
-            let top = placed.map(\.y).min() ?? 0
             var moved = display
-            (moved.x, moved.y) = (right, top)
+            (moved.x, moved.y) = Self.place(display, after: placed, others: layout.others, units: layout.units)
             placed.append(moved)
-            places.append(DesktopPlace(display: display.display, x: right, y: top))
+            places.append(DesktopPlace(display: display.display, x: moved.x, y: moved.y))
         }
         return places.isEmpty ? nil : places
+    }
+
+    private static func place(
+        _ display: DesktopLayout.Display, after placed: [DesktopLayout.Display], others: [DesktopLayout.Area],
+        units: DesktopLayout.Units
+    ) -> (x: Int, y: Int) {
+        let right = (placed.map(\.right) + others.map(\.right)).max() ?? 0
+        let top = placed.map(\.y).min() ?? 0
+        guard units == .pixels, right + display.width > screenLimit, let lastTop = placed.map(\.y).max() else {
+            return (right, top)
+        }
+        let lastRight = placed.filter { $0.y == lastTop }.map(\.right).max() ?? right
+        if lastTop != top, lastRight + display.width <= screenLimit {
+            return (lastRight, lastTop)
+        }
+        let left = (placed.map(\.x) + others.map(\.x)).min() ?? 0
+        let bottom = (placed.map(\.bottom) + others.map(\.bottom)).max() ?? 0
+        return (left, bottom)
     }
 
     private static func overlapsAnother(_ display: DesktopLayout.Display, in layout: DesktopLayout) -> Bool {

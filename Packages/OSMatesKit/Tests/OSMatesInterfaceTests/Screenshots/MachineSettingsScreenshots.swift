@@ -124,6 +124,40 @@ struct MachineSettingsScreenshots {
         try await shoot(desktop, .hardware, "before-macos-27-desktop")
     }
 
+    // Displays where the machine shows more than one, and where it shows one, with why: macOS, Linux on Apple
+    // Virtualization without 3D and on a Mac before macOS 27, Windows and FreeBSD (ADR-0226).
+    @Test func displayCounts() async throws {
+        let with3D = try await fixtures.debian("v1") { machine in
+            machine.acceleratedGraphics = true
+            machine.displayCount = 3
+        }
+        let without3D = try await fixtures.debian("v2") { $0.displayCount = 3 }
+        let mac = try await fixtures.debian("mac") { machine in
+            machine.operatingSystem = .macOS
+            machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        }
+        let freeBSD = try await fixtures.debian("freebsd") { machine in
+            machine.operatingSystem = .freeBSD
+            machine.processor = .standard
+            machine.display = DisplaySpec(width: 1280, height: 800)
+        }
+        let windows = try await fixtures.windows()
+        let floor = MachineSettingsFixtures(host: .fakeOnTheFloor)
+        let older = try await floor.model(try await floor.debian("w1") { $0.acceleratedGraphics = true })
+        let rows: [(MachineSettingsModel, OneDisplayReason?, String)] = [
+            (try await fixtures.model(with3D), nil, "apple-virtualization-3d"),
+            (try await fixtures.model(without3D), .linuxWithout3D, "apple-virtualization-without-3d"),
+            (older, .linux3DNeedsMacOS, "apple-virtualization-before-macos-27"),
+            (try await fixtures.model(mac), .macOS, "macos"),
+            (try await fixtures.model(windows), .windows, "windows-one-display"),
+            (try await fixtures.model(freeBSD), .freeBSD, "freebsd"),
+        ]
+        for (model, reason, state) in rows {
+            #expect(model.oneDisplayReason == reason && model.offersDisplayCount == (reason == nil), "\(state)")
+            try await shoot(model, .display, state)
+        }
+    }
+
     @Test func displayAndHardwareStates() async throws {
         let windows = try await fixtures.windows()
         try await fixtures.run(windows)

@@ -2203,6 +2203,18 @@
       ],
       "type": "string"
     },
+    "OneDisplayReason": {
+      "enum": [
+        "macOS",
+        "linuxWithout3D",
+        "linux3DNeedsMacOS",
+        "windows",
+        "freeBSD",
+        "otherSystem",
+        "noDisplay"
+      ],
+      "type": "string"
+    },
     "PauseReason": {
       "oneOf": [
         {
@@ -4458,6 +4470,9 @@
     },
     "move": {
       "$ref": "#/$defs/JobID"
+    },
+    "oneDisplay": {
+      "$ref": "#/$defs/OneDisplayReason"
     },
     "repositoryShares": {
       "items": {

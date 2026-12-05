@@ -378,7 +378,10 @@ pub fn set(params: super::Params, deadline: Instant) -> Result<super::Shown, Rpc
                 raw.map(|raw| (raw.x, raw.y)),
                 deadline,
             )?;
-            hyprland_arrange(&context, &beside, deadline)?;
+            let places = raw.map_or(Vec::new(), |raw| {
+                display_wire::pinned(&read, &raw.connector, &beside)
+            });
+            hyprland_arrange(&context, &places, deadline)?;
             Ok(shown)
         }
         Desktop::Gnome => {

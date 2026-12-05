@@ -233,7 +233,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         do {
             try display?.validate(engine: boot.engine, system: guestSystem)
             if let displayCount {
-                guard takesDisplayCount else { throw DisplayError.countUnavailable(oneDisplayReason) }
+                guard takesDisplayCount else {
+                    throw DisplayError.countUnavailable(oneDisplayReason(on: .everyFeature))
+                }
                 guard DisplaySpec.counts.contains(displayCount) else {
                     throw DisplayError.unsupportedCount(displayCount)
                 }
@@ -361,17 +363,28 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         display != nil && basicDisplay != true
     }
 
-    // A display on the engine, whose virtio GPU can offer more scanouts (ADR-0188).
+    // A display whose GPU can offer more scanouts: the engine's (ADR-0188), and a Linux display on Apple
+    // Virtualization, whose accelerated GPU has them; the count stays while 3D acceleration is off, for when it is on
+    // (ADR-0226).
     public var takesDisplayCount: Bool {
-        boot.engine == .hypervisor && display != nil
+        display != nil && (boot.engine == .hypervisor || takesAcceleratedGraphics)
+    }
+
+    // Whether the machine shows more than one display on a Mac of this macOS, and why not (ADR-0226).
+    public func displayCountAvailability(on macOS: HostMacOS) -> DisplayCountAvailability {
+        DisplayCountAvailability.of(
+            engine: boot.engine, system: isLinux ? .linux : guestSystem, hasDisplay: display != nil,
+            accelerated: hasAcceleratedGraphics, macOS: macOS)
     }
 
     // Why the machine keeps one display, which `vm set --displays` says when it refuses more (ADR-0226).
-    public var oneDisplayReason: OneDisplayReason {
-        switch DisplayCountAvailability.of(engine: boot.engine, system: guestSystem, hasDisplay: display != nil) {
-        case .oneDisplay(let reason): reason
-        case .offered: .noDisplay
-        }
+    public func oneDisplayReason(on macOS: HostMacOS) -> OneDisplayReason {
+        displayCountAvailability(on: macOS).reason ?? .noDisplay
+    }
+
+    // The run's GPU draws the count: the engine's, or Apple Virtualization's accelerated one.
+    private var drawsDisplayCount: Bool {
+        hasVirtioGPU && takesDisplayCount && (boot.engine == .hypervisor || hasAcceleratedGraphics)
     }
 
     // A display whose GPU gives an EDID: the engine's, or Virtualization.framework's accelerated one (ADR-0206).
@@ -379,16 +392,24 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         display != nil && (boot.engine == .hypervisor || hasAcceleratedGraphics)
     }
 
-    // The displays this run shows: a run on the basic display has the firmware's one (ADR-0114, ADR-0188).
+    // The displays this run shows: a run on the basic display has the firmware's one (ADR-0114, ADR-0188), and one on
+    // Apple Virtualization without 3D acceleration the framework's one (ADR-0226).
     public var displays: Int {
         guard display != nil else { return 0 }
-        return hasVirtioGPU && takesDisplayCount ? displayCount ?? 1 : 1
+        return drawsDisplayCount ? displayCount ?? 1 : 1
     }
 
-    // The GPU has 4 scanouts for the whole run, each a port a display connects to, where the guest draws every scanout;
-    // `displays` of them are connected (ADR-0226).
+    // The GPU has 4 scanouts for the whole run, each a port a display connects to, where the guest draws every scanout:
+    // the engine's GPUs, and Apple Virtualization's accelerated one, which a Mac before macOS 27 runs without, showing
+    // display 0 alone; `displays` of them are connected (ADR-0226).
     public var hasDisplayPorts: Bool {
-        boot.engine == .hypervisor && hasVirtioGPU && guestSystem?.displayDriverDrawsEveryScanout == true
+        guard drawsDisplayCount else { return false }
+        return boot.engine == .virtualization || guestSystem?.displayDriverDrawsEveryScanout == true
+    }
+
+    // On a Mac of this macOS, which a run on Apple Virtualization needs to be macOS 27 for its accelerated GPU.
+    public func hasDisplayPorts(on macOS: HostMacOS) -> Bool {
+        hasDisplayPorts && (boot.engine == .hypervisor || macOS.has(.linuxGraphicsOnVirtualization))
     }
 
     // The GPU's scanouts.

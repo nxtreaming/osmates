@@ -124,8 +124,9 @@ extension VirtualMachineCommand {
             abstract: "Change a machine's settings, at once when it runs.",
             discussion: """
                 Most settings change at once, also while the machine runs. --cpus, --memory, --processor-name, \
-                --network, --rosetta, --3d, --secure-boot, --security-key, --displays, --hdr and \
-                --nested-virtualization change only while it's shut down.
+                --network, --rosetta, --3d, --secure-boot, --security-key, --hdr and --nested-virtualization change \
+                only while it's shut down, and so does --displays, except on a Linux machine, which plugs its \
+                displays in at once.
 
                 --disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply \
                 once the disk has grown.
@@ -392,10 +393,14 @@ extension VirtualMachineCommand {
 
         @Option(
             help: ArgumentHelp(
-                "The displays of a machine on the OSMates engine, 1 to 4, from its next start.",
+                "The displays of a machine on the OSMates engine, or of a Linux machine on Apple Virtualization, 1 "
+                    + "to 4.",
                 discussion: """
-                    Linux draws each in a window of its own. The Windows display driver draws only the first, and \
-                    with more than one, that display loses its EDID modes, 120 Hz among them.
+                    Linux draws each in a window of its own, and a running machine connects or disconnects them at \
+                    once, as monitors plug in. On Apple Virtualization, Linux needs 3D acceleration for more than \
+                    one, which needs macOS 27; a macOS machine has one. The Windows display driver draws only the \
+                    first, and with more than one, that display loses its EDID modes, 120 Hz among them; Windows \
+                    takes the count from its next start.
                     """,
                 valueName: "count"))
         var displays: Int?

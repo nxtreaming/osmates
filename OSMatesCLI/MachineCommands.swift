@@ -99,9 +99,9 @@ extension VirtualMachineCommand {
                     + "Virtualization. Default: hypervisor for a desktop or an ISO you install, virtualization otherwise.",
                 discussion: """
                     The OSMates engine has 3D acceleration on every macOS OSMates runs on, sound, a camera, a \
-                    security key, up to 4 displays and the Mac's battery. Apple Virtualization has Rosetta, and 3D \
-                    acceleration and Secure Boot from macOS 27. `osmates vm images` names each image's engines; \
-                    `osmates vm info` names a machine's.
+                    security key, up to 4 displays and the Mac's battery. Apple Virtualization has Rosetta, and from \
+                    macOS 27 Secure Boot and 3D acceleration, with up to 4 displays. `osmates vm images` names each \
+                    image's engines; `osmates vm info` names a machine's.
                     """,
                 valueName: "engine"))
         var engine: EngineArgument?

@@ -1,10 +1,8 @@
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesHypervisor
-
-// The USB tablet's place of a display's pixel: through the agent's layout on every display, through the engine's guess
-// on display 0 alone, and the whole tablet without either (ADR-0226).
+// The absolute tablet's place of a display's pixel: through the agent's layout on every display, through the device's
+// guess on display 0 alone, and the whole tablet without either (ADR-0226).
 @Suite struct TabletMapTests {
     static let row = DesktopLayout(
         desktop: "x11", units: .pixels,

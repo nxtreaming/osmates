@@ -180,9 +180,12 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 switch input {
                 case .framework(let person): self?.present(view, input: person)
                 case .accelerated(let pointer, let keys):
+                    self?.machineKeys = keys
                     self?.present(view, input: RoutedDisplayInput(view: pointer, keys: keys))
+                    self?.hook(pointer.hooks, display: 0, window: { [weak self] in self?.windowController?.window })
                 }
             },
+            presentFurtherDisplays: { [weak self] displays in self?.present(displays) },
             guestAgent: VirtualizationEngine.GuestAgentEndpoint(
                 port: GuestAgentChannel.port, setUpPort: GuestAgentChannel.setUpPort
             ) { connection, frozenTime in
@@ -572,7 +575,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             displayControllers[display.index] = controller
             let input = RoutedDisplayInput(
-                displayView: display.view, keys: machineKeys, showsMacPointer: display.showsMacPointer)
+                displayView: display.focusView, keys: machineKeys, showsMacPointer: display.showsMacPointer)
             agentPointers.set(windowController.adopt(controller, input: input), for: display.index)
             hook(display.hooks, display: display.index, window: { [weak controller] in controller?.window })
             display.hooks.pointerRefused = { [weak self, weak controller] access in

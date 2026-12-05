@@ -313,7 +313,7 @@
                   "virtualization",
                   "hypervisor"
                 ],
-                "discussion": "The OSMates engine has 3D acceleration on every macOS OSMates runs on, sound, a camera, a security key, up to 4 displays and the Mac's battery. Apple Virtualization has Rosetta, and 3D acceleration and Secure Boot from macOS 27. `osmates vm images` names each image's engines; `osmates vm info` names a machine's.",
+                "discussion": "The OSMates engine has 3D acceleration on every macOS OSMates runs on, sound, a camera, a security key, up to 4 displays and the Mac's battery. Apple Virtualization has Rosetta, and from macOS 27 Secure Boot and 3D acceleration, with up to 4 displays. `osmates vm images` names each image's engines; `osmates vm info` names a machine's.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2384,8 +2384,8 @@
                 "valueName": "no-security-key"
               },
               {
-                "abstract": "The displays of a machine on the OSMates engine, 1 to 4, from its next start.",
-                "discussion": "Linux draws each in a window of its own. The Windows display driver draws only the first, and with more than one, that display loses its EDID modes, 120 Hz among them.",
+                "abstract": "The displays of a machine on the OSMates engine, or of a Linux machine on Apple Virtualization, 1 to 4.",
+                "discussion": "Linux draws each in a window of its own, and a running machine connects or disconnects them at once, as monitors plug in. On Apple Virtualization, Linux needs 3D acceleration for more than one, which needs macOS 27; a macOS machine has one. The Windows display driver draws only the first, and with more than one, that display loses its EDID modes, 120 Hz among them; Windows takes the count from its next start.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2504,7 +2504,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "Most settings change at once, also while the machine runs. --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, --displays, --hdr and --nested-virtualization change only while it's shut down.\n\n--disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply once the disk has grown.\n\nA machine from a spec file changes only while it runs. Then only its clipboard, shortcuts, shares, forwards and --keep-awake change, and on the OSMates engine its mute, microphone and camera. A clone made with --preset agent-sandbox takes no clipboard and no share.\n\nEach setting in the app: https://osmates.com/docs/settings\n\nExamples:\n$ osmates vm set dev --cpus 8 --memory 16G\n$ osmates vm set dev --share code=$HOME/src --forward 8080:80\n$ osmates vm set dev --clipboard off",
+            "discussion": "Most settings change at once, also while the machine runs. --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, --hdr and --nested-virtualization change only while it's shut down, and so does --displays, except on a Linux machine, which plugs its displays in at once.\n\n--disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply once the disk has grown.\n\nA machine from a spec file changes only while it runs. Then only its clipboard, shortcuts, shares, forwards and --keep-awake change, and on the OSMates engine its mute, microphone and camera. A clone made with --preset agent-sandbox takes no clipboard and no share.\n\nEach setting in the app: https://osmates.com/docs/settings\n\nExamples:\n$ osmates vm set dev --cpus 8 --memory 16G\n$ osmates vm set dev --share code=$HOME/src --forward 8080:80\n$ osmates vm set dev --clipboard off",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -3608,7 +3608,7 @@
                 "valueName": "scale"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -3812,7 +3812,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -3875,7 +3875,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4250,7 +4250,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4515,7 +4515,7 @@
                 "valueName": "y"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4592,7 +4592,7 @@
                 "valueName": "y"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4791,7 +4791,7 @@
                 "valueName": "button"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4868,7 +4868,7 @@
                 "valueName": "y"
               },
               {
-                "abstract": "The display, from 0 to 3: a Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, from 0 to 3: a Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "defaultValue": "0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -8025,7 +8025,7 @@
                 "valueName": "region"
               },
               {
-                "abstract": "The display, counted from 0. Default: 0. A Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, counted from 0. Default: 0. A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8254,7 +8254,7 @@
                 "valueName": "screenshot"
               },
               {
-                "abstract": "The display, counted from 0. Default: 0. A Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, counted from 0. Default: 0. A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8426,7 +8426,7 @@
                 "valueName": "min-confidence"
               },
               {
-                "abstract": "The display, counted from 0. Default: 0. A Linux machine on the OSMates engine can have up to 4.",
+                "abstract": "The display, counted from 0. Default: 0. A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",

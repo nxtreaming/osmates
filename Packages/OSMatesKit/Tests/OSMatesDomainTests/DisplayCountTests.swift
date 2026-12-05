@@ -34,15 +34,25 @@ import Testing
         }
     }
 
-    // A spec file's Linux machine on the engine takes them too: its kernel drives every scanout.
+    // A spec file's Linux machine on the engine takes them too: its kernel drives every scanout. On Apple
+    // Virtualization a Linux display keeps its count, which only a run with 3D acceleration shows (ADR-0226).
     @Test func machinesOffTheEngineHaveOne() throws {
         var linux = Self.windows(displayCount: 2)
         linux.guestSystem = .linux
         try linux.validate()
         #expect(linux.displays == 2)
         linux.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram")))
-        #expect(throws: VirtualMachineSpecError.invalidDisplay(.countUnavailable(.linuxOnVirtualization))) {
-            try linux.validate()
+        try linux.validate()
+        #expect(linux.takesDisplayCount && linux.displays == 1 && !linux.hasDisplayPorts && linux.scanouts == 1)
+        linux.acceleratedGraphics = true
+        try linux.validate()
+        #expect(linux.displays == 2 && linux.hasDisplayPorts && linux.scanouts == 4)
+        #expect(linux.hasDisplayPorts(on: .everyFeature) && !linux.hasDisplayPorts(on: .floor))
+        var freeBSD = linux
+        freeBSD.guestSystem = .freeBSD
+        freeBSD.acceleratedGraphics = nil
+        #expect(throws: VirtualMachineSpecError.invalidDisplay(.countUnavailable(.freeBSD))) {
+            try freeBSD.validate()
         }
         #expect(throws: VirtualMachineSpecError.invalidDisplay(.countUnavailable(.noDisplay))) {
             try Self.windows(displayCount: 2, display: nil).validate()
@@ -90,7 +100,17 @@ import Testing
         var linux = Self.windows()
         linux.guestSystem = .linux
         linux.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram")))
-        #expect(throws: DisplayError.countUnavailable(.linuxOnVirtualization)) { try change.validate(for: linux) }
+        #expect(throws: DisplayError.countUnavailable(.linuxWithout3D)) { try change.validate(for: linux) }
+        try MachineSettingChange.displayCount(1).validate(for: linux)
+        linux.acceleratedGraphics = true
+        try change.validate(for: linux)
+        #expect(change.timing(for: linux) == .live && change.timing(for: linux, on: .floor) == .whileStopped)
+        let olderMac = ResourceLimits(
+            cpuCounts: 1...8, memorySizes: 1 << 30...16 << 30, hostProcessors: 8, hostMemory: 16 << 30,
+            macOS: .floor)
+        #expect(throws: DisplayError.countUnavailable(.linux3DNeedsMacOS)) {
+            try change.validate(for: linux, limits: olderMac)
+        }
         #expect(change.description == "3 displays" && MachineSettingChange.displayCount(1).description == "1 display")
     }
 
@@ -105,7 +125,7 @@ import Testing
             name: "win", operatingSystem: .windows, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
             network: nil, display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: "me"))
         let bundle = MachineBundle(library: URL(filePath: "/tmp"), id: windows.id)
-        #expect(!windows.offersDisplayCount && windows.spec(in: bundle).takesDisplayCount)
+        #expect(!windows.offersDisplayCount(on: .everyFeature) && windows.spec(in: bundle).takesDisplayCount)
         try MachineSettingChange.displayCount(2).validate(for: windows.spec(in: bundle))
         #expect(!windows.guestDrawsOneDisplay, "one display costs nothing")
         let status = VirtualMachineStatus(id: windows.id, name: windows.name, state: .stopped)
@@ -120,16 +140,63 @@ import Testing
 
         var linux = windows
         linux.operatingSystem = .linux
-        #expect(!linux.offersDisplayCount && !linux.guestDrawsOneDisplay, "Linux on Virtualization.framework")
-        #expect(throws: DisplayError.countUnavailable(.linuxOnVirtualization)) {
+        #expect(!linux.offersDisplayCount(on: .everyFeature) && !linux.guestDrawsOneDisplay, "Apple Virtualization")
+        #expect(throws: DisplayError.countUnavailable(.linuxWithout3D)) {
             try MachineSettingChange.displayCount(2).validate(for: linux.spec(in: bundle))
         }
+        linux.acceleratedGraphics = true
+        #expect(linux.offersDisplayCount(on: .everyFeature) && !linux.offersDisplayCount(on: .floor))
+        linux.acceleratedGraphics = nil
         linux.chosenEngine = .hypervisor
-        #expect(linux.offersDisplayCount && !linux.guestDrawsOneDisplay)
+        #expect(linux.offersDisplayCount(on: .floor) && !linux.guestDrawsOneDisplay)
         try MachineSettingChange.displayCount(3).validate(for: linux.spec(in: bundle))
         #expect(MachineInfo(status: status, configuration: linux).guestDrawsOneDisplay == nil)
         windows.display = nil
-        #expect(!windows.offersDisplayCount && !windows.guestDrawsOneDisplay)
+        #expect(!windows.offersDisplayCount(on: .everyFeature) && !windows.guestDrawsOneDisplay)
+    }
+
+    // Every surface says why a machine shows one display on this Mac (ADR-0226).
+    @Test(arguments: [HostMacOS.floor, HostMacOS(MacOSVersion(27))])
+    func saysWhyAMachineShowsOneDisplay(on macOS: HostMacOS) {
+        let of = { (engine: VirtualMachineEngineKind, system: GuestOperatingSystem, accelerated: Bool) in
+            DisplayCountAvailability.of(
+                engine: engine, system: system, hasDisplay: true, accelerated: accelerated, macOS: macOS)
+        }
+        let has3D = macOS.has(.linuxGraphicsOnVirtualization)
+        #expect(of(.hypervisor, .linux, false) == .offered && of(.hypervisor, .linux, true) == .offered)
+        #expect(of(.virtualization, .linux, true) == (has3D ? .offered : .oneDisplay(.linux3DNeedsMacOS)))
+        #expect(of(.virtualization, .linux, false) == .oneDisplay(has3D ? .linuxWithout3D : .linux3DNeedsMacOS))
+        #expect(of(.virtualization, .macOS, false) == .oneDisplay(.macOS))
+        #expect(of(.hypervisor, .windows, false) == .oneDisplay(.windows))
+        #expect(of(.hypervisor, .freeBSD, false) == .oneDisplay(.freeBSD))
+        #expect(
+            DisplayCountAvailability.of(
+                engine: .hypervisor, system: .linux, hasDisplay: false, accelerated: false, macOS: macOS)
+                == .oneDisplay(.noDisplay))
+
+        var linux = MachineConfiguration(
+            name: "v1", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
+            network: nil, display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: "me"))
+        linux.acceleratedGraphics = true
+        let status = VirtualMachineStatus(id: linux.id, name: linux.name, state: .stopped)
+        #expect(MachineInfo.oneDisplay(of: linux, on: macOS) == (has3D ? nil : .linux3DNeedsMacOS))
+        #expect(MachineInfo(status: status, configuration: linux).oneDisplay == nil, "every feature")
+        linux.acceleratedGraphics = nil
+        #expect(MachineInfo.oneDisplay(of: linux, on: macOS) == (has3D ? .linuxWithout3D : .linux3DNeedsMacOS))
+    }
+
+    @Test func theOneDisplayWordsSayWhy() {
+        #expect(OneDisplayReason.macOS.description == "Apple Virtualization gives a macOS machine one display.")
+        #expect(
+            OneDisplayReason.linuxWithout3D.description
+                == "Apple Virtualization shows one display for Linux without 3D acceleration. With 3D acceleration "
+                + "on, it shows up to 4.")
+        #expect(
+            OneDisplayReason.linux3DNeedsMacOS.description
+                == "Apple Virtualization shows one display for Linux without 3D acceleration, which needs macOS 27 "
+                + "or later. The OSMates engine shows up to 4.")
+        #expect(OneDisplayReason.windows.description == "Windows' display driver draws one display.")
+        #expect(OneDisplayReason.freeBSD.description == "FreeBSD's display driver draws one display.")
     }
 
     // One display is no setting at all, so config.json carries the field only above it, and the spec follows it.

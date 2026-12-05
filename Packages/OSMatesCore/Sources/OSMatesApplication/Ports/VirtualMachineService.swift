@@ -29,7 +29,8 @@ public protocol VirtualMachineService: Sendable {
     func attachUSB(_ device: USBDeviceSelector, to machine: String) async throws -> USBDeviceChange
     func detachUSB(_ device: USBDeviceSelector, from machine: String) async throws -> USBDeviceChange
 
-    // Displays count from 0; a Windows machine on the engine may have up to 4 (ADR-0188).
+    // Displays count from 0; a machine of display ports, or a Windows machine on the engine, may have up to 4
+    // (ADR-0188, ADR-0226).
     func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot
     func displayState(of id: VirtualMachineID, display: Int) async throws -> DisplayState
     func waitForDisplay(of id: VirtualMachineID, display: Int, until condition: DisplayCondition, timeout: Duration)

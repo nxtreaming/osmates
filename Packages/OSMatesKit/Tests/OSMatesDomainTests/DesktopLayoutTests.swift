@@ -217,16 +217,4 @@ import Testing
         #expect(
             InputAction.frameDisplay(of: [.press(Keystroke(.a)), .move(to: DisplayPoint(x: 0, y: 0, display: 2))]) == 2)
     }
-
-    @Test func saysWhyAMachineHasOneDisplay() {
-        let of = DisplayCountAvailability.of
-        #expect(of(.hypervisor, .linux, true) == .offered)
-        #expect(of(.hypervisor, .windows, true) == .oneDisplay(.windows))
-        #expect(of(.hypervisor, .freeBSD, true) == .oneDisplay(.freeBSD))
-        #expect(of(.virtualization, .macOS, true) == .oneDisplay(.macOS))
-        #expect(of(.virtualization, .linux, true) == .oneDisplay(.linuxOnVirtualization))
-        #expect(of(.hypervisor, .linux, false) == .oneDisplay(.noDisplay))
-        #expect(OneDisplayReason.macOS.description == "Apple Virtualization gives a macOS machine one display.")
-        #expect(OneDisplayReason.windows.description == "Windows' display driver draws one display.")
-    }
 }

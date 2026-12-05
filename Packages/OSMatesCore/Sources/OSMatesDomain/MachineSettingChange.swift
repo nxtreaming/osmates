@@ -83,8 +83,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     }
 
     // A machine with display ports connects and disconnects displays while it runs, as monitors plug in (ADR-0226).
-    public func timing(for spec: VirtualMachineSpec) -> Timing {
-        if case .displayCount = self, spec.hasDisplayPorts {
+    public func timing(for spec: VirtualMachineSpec, on macOS: HostMacOS = .everyFeature) -> Timing {
+        if case .displayCount = self, spec.hasDisplayPorts(on: macOS) {
             return .live
         }
         return timing
@@ -152,7 +152,12 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             // Turning it off needs no check, as on a Mac the bundle moved to.
             if on, limits?.lacks(.acceleratedGraphics, on: spec) == true { throw AcceleratedGraphicsError.needsMacOS }
         case .displayCount(let count):
-            guard spec.takesDisplayCount else { throw DisplayError.countUnavailable(spec.oneDisplayReason) }
+            // On Apple Virtualization a count takes 3D acceleration on a Mac that has it; on the engine one past what
+            // Windows' driver draws stays for a clone that tries another (ADR-0188, ADR-0226).
+            let macOS = limits?.macOS ?? .everyFeature
+            guard spec.takesDisplayCount,
+                count == 1 || spec.boot.engine == .hypervisor || spec.displayCountAvailability(on: macOS).isOffered
+            else { throw DisplayError.countUnavailable(spec.oneDisplayReason(on: macOS)) }
             guard DisplaySpec.counts.contains(count) else { throw DisplayError.unsupportedCount(count) }
         case .highDynamicRange(let on):
             guard !on || spec.takesHighDynamicRange else { throw DisplayError.highDynamicRangeUnavailable }

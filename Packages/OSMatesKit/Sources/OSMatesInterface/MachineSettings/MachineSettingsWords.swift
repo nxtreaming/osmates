@@ -266,10 +266,15 @@ enum MachineSettingsWords {
         switch reason {
         case .macOS:
             String(localized: "Apple Virtualization gives a macOS machine one display.", bundle: .module)
-        case .linuxOnVirtualization:
+        case .linuxWithout3D:
             String(
                 localized:
-                    "Apple Virtualization shows one display for a Linux machine. The OSMates engine shows up to 4.",
+                    "Apple Virtualization shows one display for Linux without 3D acceleration. With 3D acceleration on, it shows up to 4.",
+                bundle: .module)
+        case .linux3DNeedsMacOS:
+            String(
+                localized:
+                    "Apple Virtualization shows one display for Linux without 3D acceleration, which needs macOS 27 or later. The OSMates engine shows up to 4.",
                 bundle: .module)
         case .windows: String(localized: "Windows’ display driver draws one display.", bundle: .module)
         case .freeBSD: String(localized: "FreeBSD’s display driver draws one display.", bundle: .module)

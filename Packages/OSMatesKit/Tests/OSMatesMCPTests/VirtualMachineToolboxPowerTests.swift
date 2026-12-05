@@ -53,7 +53,7 @@ import Testing
         func info() -> String {
             VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
         }
-        #expect(!info().contains("3D acceleration"))
+        #expect(!info().contains("3D acceleration: "), "the displays' line alone names it, as what more needs")
         #expect(info().contains("snapshots with memory and suspend"))
 
         machine.acceleratedGraphics = true

@@ -265,3 +265,9 @@ date: 2026-11-09
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the GPU rides on `VZCustomVirtioDevice`, which
   is macOS 27's; on an older Mac, Linux on Apple Virtualization runs on the framework's 2D display, a new machine gets
   no 3D, and the setting stays only so that it can go off.
+- Points 2, 3 and 5 are amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): on
+  Virtualization.framework the device has 4 scanouts, ports, in its fixed configuration space, each with its serial in
+  its EDID, the machine's display count of them connected. A connection or a port's size raises one display event
+  through the configuration update until the driver reads the display information. Displays 2 to 4 show in windows of
+  their own, and screenshots, `wait` and display states read each from its own scanout; recordings and views stay on
+  display 0.

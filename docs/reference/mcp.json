@@ -6085,7 +6085,7 @@
             "type": "string"
           },
           "display": {
-            "description": "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
+            "description": "Which display, from 0 (default). A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"
@@ -6721,7 +6721,7 @@
             "type": "string"
           },
           "display": {
-            "description": "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
+            "description": "Which display, from 0 (default). A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"
@@ -6840,7 +6840,7 @@
         "additionalProperties": false,
         "properties": {
           "display": {
-            "description": "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
+            "description": "Which display, from 0 (default). A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"
@@ -18445,6 +18445,18 @@
             ],
             "type": "string"
           },
+          "OneDisplayReason": {
+            "enum": [
+              "macOS",
+              "linuxWithout3D",
+              "linux3DNeedsMacOS",
+              "windows",
+              "freeBSD",
+              "otherSystem",
+              "noDisplay"
+            ],
+            "type": "string"
+          },
           "PauseReason": {
             "oneOf": [
               {
@@ -20698,6 +20710,9 @@
           },
           "move": {
             "$ref": "#/$defs/JobID"
+          },
+          "oneDisplay": {
+            "$ref": "#/$defs/OneDisplayReason"
           },
           "repositoryShares": {
             "items": {
@@ -23572,7 +23587,7 @@
         "additionalProperties": false,
         "properties": {
           "display": {
-            "description": "Which display, from 0 (default). A Linux machine on the OSMates engine can have up to 4.",
+            "description": "Which display, from 0 (default). A Linux machine can have up to 4, and on Apple Virtualization that needs 3D acceleration.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"

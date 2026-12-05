@@ -1001,16 +1001,14 @@ public final class MachineSettingsModel {
 
     // MARK: - Displays (ADR-0188, ADR-0226)
 
+    // On this Mac: Linux on Apple Virtualization has its displays with 3D acceleration on macOS 27.
     public var offersDisplayCount: Bool {
-        configuration?.offersDisplayCount == true
+        configuration?.offersDisplayCount(on: limits?.macOS ?? .everyFeature) == true
     }
 
     // Why the machine has one display, which the pane says in place of the picker.
     public var oneDisplayReason: OneDisplayReason? {
-        guard case .oneDisplay(let reason) = configuration?.displayCountAvailability, reason != .noDisplay else {
-            return nil
-        }
-        return reason
+        configuration.flatMap { MachineInfo.oneDisplay(of: $0, on: limits?.macOS ?? .everyFeature) }
     }
 
     // A machine with display ports connects them while it runs, as monitors plug in.

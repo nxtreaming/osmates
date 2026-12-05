@@ -63,29 +63,32 @@ final class GuestInputDevices {
         self.channel = nil
     }
 
-    // Every point and paste is checked first, so that a refused action leaves none of the others' keys down.
+    // Display 0 alone, of `width` by `height`.
     func perform(_ actions: [InputAction], width: Int, height: Int, deadline: InputDeadline? = nil) async throws {
+        try await perform(actions, map: TabletMap(width: width, height: height), deadline: deadline)
+    }
+
+    // Every point and paste is checked first, so that a refused action leaves none of the others' keys down. Each
+    // display's point lands on the tablet through the desktop's layout, as on the engine's USB tablet (ADR-0226).
+    func perform(_ actions: [InputAction], map: TabletMap, deadline: InputDeadline? = nil) async throws {
         guard channel != nil else {
             throw VirtualizationError.inputFailed(
                 "the guest agent has not opened the machine's keyboard and tablet yet")
         }
         for action in actions {
-            for point in action.points where !(0..<width).contains(point.x) || !(0..<height).contains(point.y) {
-                throw InputError.pointOutsideDisplay(point, width: width, height: height)
+            for point in action.points {
+                try map.check(point)
             }
             if case .paste = action {
                 throw VirtualizationError.inputFailed("pasting goes through the guest agent")
             }
         }
-        let size = (width: width, height: height)
         for action in actions {
-            try await perform(action, size, deadline)
+            try await perform(action, map, deadline)
         }
     }
 
-    private func perform(_ action: InputAction, _ size: (width: Int, height: Int), _ deadline: InputDeadline?)
-        async throws
-    {
+    private func perform(_ action: InputAction, _ map: TabletMap, _ deadline: InputDeadline?) async throws {
         switch action {
         case .press(let keystroke):
             try await holding(Self.keys(keystroke.modifiers), deadline) {
@@ -103,28 +106,28 @@ final class GuestInputDevices {
             break
         case .move(let point):
             try await handOver(to: .tablet)
-            try admit(deadline) { move(to: point, size) }
+            try admit(deadline) { move(to: point, map) }
         case .click(let point, let button, let count, let modifiers):
             try await holding(Self.keys(modifiers), deadline) {
                 try await handOver(to: .tablet)
-                try admit(deadline) { move(to: point, size) }
+                try admit(deadline) { move(to: point, map) }
                 for _ in 0..<count {
-                    try await self.button(button, isDown: true, at: point, size, deadline)
-                    try await self.button(button, isDown: false, at: point, size, nil)
+                    try await self.button(button, isDown: true, at: point, map, deadline)
+                    try await self.button(button, isDown: false, at: point, map, nil)
                 }
             }
         case .buttonDown(let button, let point):
-            try await self.button(button, isDown: true, at: point, size, deadline)
+            try await self.button(button, isDown: true, at: point, map, deadline)
         case .buttonUp(let button, let point):
-            try await self.button(button, isDown: false, at: point, size, nil)
+            try await self.button(button, isDown: false, at: point, map, nil)
         case .drag(let path, let button, let modifiers):
             try await holding(Self.keys(modifiers), deadline) {
-                try await drag(path, button, size, deadline)
+                try await drag(path, button, map, deadline)
             }
         case .scroll(let point, let deltaX, let deltaY, let modifiers):
             try await holding(Self.keys(modifiers), deadline) {
                 try await handOver(to: .tablet)
-                try admit(deadline) { move(to: point, size) }
+                try admit(deadline) { move(to: point, map) }
                 try await scroll(deltaX: deltaX, deltaY: deltaY, deadline)
             }
         }
@@ -221,18 +224,19 @@ final class GuestInputDevices {
 
     // MARK: - Tablet
 
-    private func move(to point: DisplayPoint, _ size: (width: Int, height: Int)) {
+    private func move(to point: DisplayPoint, _ map: TabletMap) {
         pointer = point
-        send([
-            .absolute(LinuxInputDevices.x, LinuxInputDevices.position(point.x, of: size.width)),
-            .absolute(LinuxInputDevices.y, LinuxInputDevices.position(point.y, of: size.height)), .report,
-        ])
+        send(Self.place(point, map) + [.report])
+    }
+
+    private static func place(_ point: DisplayPoint, _ map: TabletMap) -> [LinuxInputEvent] {
+        let place = map.tablet(point)
+        return [.absolute(LinuxInputDevices.x, Int32(place.x)), .absolute(LinuxInputDevices.y, Int32(place.y))]
     }
 
     // A release always goes, where the action says; a press only inside the view's gate.
     private func button(
-        _ button: MouseButton, isDown: Bool, at point: DisplayPoint, _ size: (width: Int, height: Int),
-        _ deadline: InputDeadline?
+        _ button: MouseButton, isDown: Bool, at point: DisplayPoint, _ map: TabletMap, _ deadline: InputDeadline?
     ) async throws {
         try await handOver(to: .tablet)
         if let lastButton {
@@ -248,11 +252,7 @@ final class GuestInputDevices {
                 self.buttons.removeAll { $0 == button }
             }
             self.pointer = point
-            self.send([
-                .absolute(LinuxInputDevices.x, LinuxInputDevices.position(point.x, of: size.width)),
-                .absolute(LinuxInputDevices.y, LinuxInputDevices.position(point.y, of: size.height)),
-                .key(LinuxInputDevices.code(of: button), isDown: isDown), .report,
-            ])
+            self.send(Self.place(point, map) + [.key(LinuxInputDevices.code(of: button), isDown: isDown), .report])
         }
         if isDown {
             try admit(deadline, change)
@@ -263,31 +263,39 @@ final class GuestInputDevices {
         lastButton = .now
     }
 
-    // A cancelled drag leaves its button down for the canceller's release (ADR-0085).
-    private func drag(
-        _ path: [DisplayPoint], _ button: MouseButton, _ size: (width: Int, height: Int), _ deadline: InputDeadline?
-    ) async throws {
+    // On the tablet, so that a drag from one display to another crosses the desktop between them. A cancelled drag
+    // leaves its button down for the canceller's release (ADR-0085).
+    private func drag(_ path: [DisplayPoint], _ button: MouseButton, _ map: TabletMap, _ deadline: InputDeadline?)
+        async throws
+    {
         try await handOver(to: .tablet)
-        try admit(deadline) { move(to: path[0], size) }
-        try await self.button(button, isDown: true, at: path[0], size, deadline)
+        try admit(deadline) { move(to: path[0], map) }
+        try await self.button(button, isDown: true, at: path[0], map, deadline)
         do {
             for (start, end) in zip(path, path.dropFirst()) {
+                let (from, to) = (map.tablet(start), map.tablet(end))
                 for step in 1...InputSynthesizer.dragSteps {
                     try await Task.sleep(for: dragStepInterval)
                     let fraction = Double(step) / Double(InputSynthesizer.dragSteps)
-                    let point = DisplayPoint(
-                        x: start.x + Int((Double(end.x - start.x) * fraction).rounded()),
-                        y: start.y + Int((Double(end.y - start.y) * fraction).rounded()))
-                    try admit(deadline) { move(to: point, size) }
+                    let place = (
+                        x: Int32((Double(from.x) + (Double(to.x) - Double(from.x)) * fraction).rounded()),
+                        y: Int32((Double(from.y) + (Double(to.y) - Double(from.y)) * fraction).rounded())
+                    )
+                    try admit(deadline) {
+                        pointer = step == InputSynthesizer.dragSteps ? end : start
+                        send([
+                            .absolute(LinuxInputDevices.x, place.x), .absolute(LinuxInputDevices.y, place.y), .report,
+                        ])
+                    }
                 }
             }
         } catch {
             if !(error is CancellationError) {
-                try? await self.button(button, isDown: false, at: pointer ?? path[0], size, nil)
+                try? await self.button(button, isDown: false, at: pointer ?? path[0], map, nil)
             }
             throw error
         }
-        try await self.button(button, isDown: false, at: path[path.count - 1], size, nil)
+        try await self.button(button, isDown: false, at: path[path.count - 1], map, nil)
     }
 
     // Notches as REL_WHEEL_HI_RES, 120 a notch, and REL_WHEEL each time those make a whole notch; a positive notch

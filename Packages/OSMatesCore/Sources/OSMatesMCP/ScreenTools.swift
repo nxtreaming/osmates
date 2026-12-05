@@ -19,7 +19,8 @@ extension VirtualMachineToolbox {
         return Self.coordinateSpace(kind, shown: try await service.displayState(of: machine.id, display: index))
     }
 
-    // Displays count from 0; a Linux machine on the OSMates engine can have up to 4 (ADR-0188, ADR-0226).
+    // Displays count from 0; a Linux machine can have up to 4, and on Apple Virtualization that needs 3D
+    // acceleration (ADR-0188, ADR-0226).
     static func displayIndex(_ arguments: [String: JSONValue], key: String = "display", default index: Int = 0) throws
         -> Int
     {

@@ -149,4 +149,30 @@ import Testing
                 DesktopPlace(display: 1, x: 1920, y: 0), DesktopPlace(display: 2, x: 3200, y: 0),
             ])
     }
+
+    // X.Org's screen is at most 8192 pixels wide on virtio_gpu, so four Retina displays of 2560 make two rows; a
+    // Wayland desktop's logical layout has no such screen.
+    @Test(arguments: [(2560, 1600), (4088, 2000)])
+    func firstSightPlacementStartsARowBelowPastX11sScreen(width: Int, height: Int) {
+        let stacked = (0..<4).map {
+            DesktopLayout.Display(display: $0, connector: "Virtual-\($0 + 1)", x: 0, y: 0, width: width, height: height)
+        }
+        var placement = FirstSightPlacement()
+        let places = placement.places(for: DesktopLayout(desktop: "x11", units: .pixels, displays: stacked))
+        let expected =
+            width == 2560
+            ? [
+                DesktopPlace(display: 1, x: 2560, y: 0), DesktopPlace(display: 2, x: 5120, y: 0),
+                DesktopPlace(display: 3, x: 0, y: 1600),
+            ]
+            : [
+                DesktopPlace(display: 1, x: 4088, y: 0), DesktopPlace(display: 2, x: 0, y: 2000),
+                DesktopPlace(display: 3, x: 4088, y: 2000),
+            ]
+        #expect(places == expected)
+        var logical = FirstSightPlacement()
+        #expect(
+            logical.places(for: DesktopLayout(desktop: "gnome", units: .logical, displays: stacked))?.last
+                == DesktopPlace(display: 3, x: 3 * width, y: 0))
+    }
 }

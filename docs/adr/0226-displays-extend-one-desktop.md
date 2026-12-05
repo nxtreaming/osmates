@@ -34,17 +34,21 @@ date: 2026-12-04
 1. **Which machines.** Linux on the OSMates engine, 2D and 3D, and Linux with 3D on Apple Virtualization (macOS 27)
    have up to 4 displays that extend one desktop. A macOS machine has one: Apple Virtualization allows one. Linux on
    Apple Virtualization without 3D, or on macOS 26, has one: the framework's GPU has one scanout. Windows and FreeBSD
-   keep one: their display drivers draw one. `MachineDetails.displayCountAvailability` says which and why, and Machine
-   Settings, `vm info`, `vm_info`, the refusal of `vm set --displays` and the guide take its words.
+   keep one: their display drivers draw one. `displayCountAvailability(on:)` of a machine says which and why from its
+   engine, its system, its 3D acceleration and this Mac's `HostMacOS`; osmatesd puts the reason in `MachineInfo`, and
+   Machine Settings (Displays 1 with the reason as its footer), `vm info`, `vm_info`, the refusal of `vm set
+   --displays` and the guide take its words. A Linux display on Apple Virtualization keeps its count with 3D off or on
+   macOS 26, for when its run has 3D; `vm set --displays` refuses more than 1 there. On the engine Windows still takes
+   a count for a clone that tries another driver (ADR-0188).
 2. **Ports.** Where the guest draws every scanout, the GPU has 4 scanouts for the run, on the engine's 2D and
    accelerated GPUs and on Apple Virtualization's accelerated one. A port is connected while its `pmodes[i].enabled`
    is set; a change raises `VIRTIO_GPU_EVENT_DISPLAY` once for the burst, none while an earlier one waits to be
    cleared. Port 0 is always connected and keeps the ramfb and the machine's recorded size. In window mode ports 0 to
    `displayCount - 1` are connected, and a new count applies at once to a running machine
-   (`RunningMachine.setConnectedDisplays`, `MachineSettingChange.timing(for:)`). `pmodes` carry the place the host
-   wants, which no guest reads yet. The 2D GPU's pixels may take 64 MiB a port and 64 MiB more, 320 MiB. Its saved
-   state keeps each port's connection, place, size and cursor; a restore refuses another port count, and the run's
-   own connections apply once the guest runs again.
+   (`RunningMachine.setConnectedDisplays`, `MachineSettingChange.timing(for:on:)`, which on Apple Virtualization needs
+   macOS 27). `pmodes` carry the place the host wants, which no guest reads yet. The 2D GPU's pixels may take 64 MiB a
+   port and 64 MiB more, 320 MiB. Its saved state keeps each port's connection, place, size and cursor; a restore
+   refuses another port count, and the run's own connections apply once the guest runs again.
 3. **Identity.** Each port's EDID has serial number `port + 1` and a display product serial descriptor of the same
    number in place of a dummy descriptor.
 4. **A cursor per port.** Each port keeps its cursor's shape, position and hot spot; resource 0 hides that port's
@@ -63,9 +67,11 @@ date: 2026-12-04
    engine's guess at a greeter, gives a new connection's first answer to the machine, and stops at -32007 with its
    words, which `vm info` shows.
 6. **Who arranges.** In window mode, the guest: the host only reads, except that a display it connected in this run
-   whose first rectangle overlaps another is placed once to the right of the rightmost (`FirstSightPlacement`). In
-   full screen on all displays, the Mac: the host pushes its arrangement on entry and at each change, and pushes again
-   once when a report differs. Input always maps by the report.
+   whose first rectangle overlaps another is placed once to the right of the rightmost, top-aligned
+   (`FirstSightPlacement`). X.Org's one screen holds every output and Linux's `virtio_gpu` allows it 8192 pixels each
+   way, so in pixels a display that would end past that starts a row below, from the left: four Retina displays of
+   2560 make a row of three and one below. In full screen on all displays, the Mac: the host pushes its arrangement
+   on entry and at each change, and pushes again once when a report differs. Input always maps by the report.
 7. **The pointer.** A point names its display (`DisplayPoint.display`, 0 to 3, absent for 0). `DesktopLayout` maps it
    onto the layout's bounding box, 0 to 32,767, for the engine's USB tablet and the agent's uinput tablet alike, and
    maps a desktop point back. Before a report, display 0 alone takes the pointer on the engine, through the device's
@@ -93,13 +99,14 @@ date: 2026-12-04
    move together until the nearest touches its new right edge, and likewise down its column, so that a row or a column
    of displays keeps touching: Plasma takes a connector's new preferred mode by itself before the agent reads, so the
    old size can't be read back. Plasma may also apply what it keeps for the connector's new EDID after the agent's
-   change, which the agent then makes once more. A window remembers the frame the person gives it, not one it takes
-   from a size the guest shows by itself, as the guest's console does while it starts or shuts down, and asks for
-   that frame's size once when its display first shows. It remembers its screen by UUID
-   (`CGDisplayCreateUUIDFromDisplayID` of `NSScreen.cgDirectDisplayID`) beside its frame, opens there when the screen
-   is there, and goes back to it when the screen returns, unless the person moved it since; a move AppKit makes while
-   the screens differ from those of the last settled change is not the person's. A screen removed in window mode
-   moves windows and asks the guest for nothing.
+   change, which the agent then makes once more. On Hyprland every other monitor gets its place too, where it is or
+   where the row moves it: Hyprland places a monitor without one (`auto`) again at each change, which put display 0 past
+   display 2 when display 1 grew. A window remembers the frame the person gives it, not one it takes from a size the
+   guest shows by itself, as the guest's console does while it starts or shuts down, and asks for that frame's size once
+   when its display first shows. It remembers its screen by UUID (`CGDisplayCreateUUIDFromDisplayID` of
+   `NSScreen.cgDirectDisplayID`) beside its frame, opens there when the screen is there, and goes back to it when the
+   screen returns, unless the person moved it since; a move AppKit makes while the screens differ from those of the last
+   settled change is not the person's. A screen removed in window mode moves windows and asks the guest for nothing.
 10. **Full Screen on All Displays.** A View menu command, Enter Full Screen on All Displays, then Exit Full Screen on
     All Displays. It connects one display per screen, up to 4: Display 1 on the menu bar screen, the others left to
     right, then top to bottom. Each window is placed on its screen and calls `toggleFullScreen(_:)`. While on, a
@@ -119,9 +126,19 @@ date: 2026-12-04
     while an agent drives and the arrow shows, where the guest takes no pointer through the display, and while the
     Mac's pointer is elsewhere. Without a shape, as when the guest draws its own cursor, the Mac's pointer hides over
     the picture. Screenshots, waits, frame counts, remote views and videos keep the cursor drawn in.
-12. **Apple Virtualization.** The accelerated GPU offers the 4 ports and hot-plugs through its configuration update;
-    displays 2 to 4 show in windows of their own; screenshots, waits and resizes take any display. A machine whose run
-    has no 3D keeps its count for when it has.
+12. **Apple Virtualization.** The accelerated GPU writes `num_scanouts` 4 into its fixed configuration space and
+    builds `VirglGPU` with the 4 ports, each with its serial in its EDID, the machine's count connected. A connection
+    or a port's new size goes to the renderer first, then raises `VIRTIO_GPU_EVENT_DISPLAY` through the configuration
+    update its resizes use, once until the driver reads the display information. Displays 2 to 4 are
+    `DisplayWindowSource`s of a `ScanoutView` over `VirglScanout` N above an `AcceleratedInputView` of index N, which
+    takes the focus, the person's pointer and the cursor rules of points 8 and 11 as the engine's views do. Screenshots,
+    waits and display states of a connected display read a stream of its own scanout at the size the guest set it up
+    at; resizes reach its port, and `vm set --displays` connects ports at once while the machine runs. The agent's
+    uinput tablet takes each display's points through `TabletMap`, which the engine's USB tablet shares, on the agent's
+    layout or the device's guess. No display takes the pointer before the agent opened its tablet (ADR-0175), and
+    displays 2 to 4 take it once the agent also reported the layout; until the tablet opens they say once a run "The
+    pointer works once the guest agent runs.", since Display 1 takes none either. Videos and remote views stay on
+    display 0. A run without 3D, or on a Mac before macOS 27, has the framework's display, one of them.
 13. **Surfaces.** `vm move`, `click`, `drag` and `scroll` and their `osmates agent` forms take `--display`, a drag
     `--to-display`; MCP `input_actions` takes `display` for the call and on each action, and `to_display` on a drag;
     `vm resize` and `vm_resize` a display; `vm info` and `vm_info` list each display's connection, size, scale, place,
@@ -180,7 +197,8 @@ date: 2026-12-04
 - ADR-0044 point 5 (`display/set` takes a display) and point 8 (Display N windows size themselves).
 - ADR-0048 points 5, 8 and 12 (capture across the machine's windows, the first click between them, presentation in
   any display window).
-- ADR-0175 point 4 (the Mac pointer wears the guest's cursor) and ADR-0157's one scanout.
+- ADR-0175 points 1 and 4 (the tablet maps through the layout, a view per display, the Mac pointer wears the guest's
+  cursor) and ADR-0157 points 2, 3 and 5 (4 ports on Virtualization.framework, each display read from its scanout).
 - ADR-0193 point 2's scanouts become ports.
 - ADR-0085 point 8 (the agent's pointer on the named display), ADR-0113 (the window draws the cursor while held),
   ADR-0170 point 5 (Display N windows follow screen changes).

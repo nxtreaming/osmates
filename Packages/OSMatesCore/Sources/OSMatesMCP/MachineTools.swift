@@ -316,10 +316,12 @@ extension VirtualMachineToolbox {
             if machine.nestedVirtualization == true {
                 lines.append(HostText(host: describe(nestedVirtualization: true)))
             }
-            if let count = machine.displayCount, count > 1 {
+            // A count Apple Virtualization doesn't show here stays for when it does; Windows on the engine shows it
+            // with what it costs (ADR-0188, ADR-0226).
+            if let count = machine.displayCount, count > 1, info.oneDisplay == nil || machine.engine == .hypervisor {
                 lines.append(
                     HostText(host: describe(displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true)))
-            } else if case .oneDisplay(let reason) = machine.displayCountAvailability, reason != .noDisplay {
+            } else if let reason = info.oneDisplay {
                 lines.append(HostText(host: "Displays: 1. \(reason)"))
             }
             if let displays = info.displays {

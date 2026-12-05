@@ -90,6 +90,12 @@ public enum MachineWindowWords {
         String(localized: "The pointer works on Display 1 until the guest agent runs.", bundle: .module)
     }
 
+    // A display after the first on Apple Virtualization, where no display takes the pointer before the guest agent
+    // opens its tablet (ADR-0175, ADR-0226).
+    public static var pointerWaitsForAgentOnEveryDisplay: String {
+        String(localized: "The pointer works once the guest agent runs.", bundle: .module)
+    }
+
     // A display after the first, on a desktop whose layout the agent can't read (ADR-0226).
     public static var pointerOnFirstDisplayOnly: String {
         String(

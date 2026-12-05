@@ -80,11 +80,16 @@ public enum DisplayCountAvailability: Hashable, Sendable {
     public var isOffered: Bool {
         self == .offered
     }
+
+    public var reason: OneDisplayReason? {
+        if case .oneDisplay(let reason) = self { reason } else { nil }
+    }
 }
 
 public enum OneDisplayReason: String, Codable, Hashable, Sendable, CaseIterable, CustomStringConvertible {
     case macOS
-    case linuxOnVirtualization
+    case linuxWithout3D
+    case linux3DNeedsMacOS
     case windows
     case freeBSD
     case otherSystem
@@ -93,8 +98,12 @@ public enum OneDisplayReason: String, Codable, Hashable, Sendable, CaseIterable,
     public var description: String {
         switch self {
         case .macOS: "Apple Virtualization gives a macOS machine one display."
-        case .linuxOnVirtualization:
-            "Apple Virtualization shows one display for a Linux machine. The OSMates engine shows up to 4."
+        case .linuxWithout3D:
+            "Apple Virtualization shows one display for Linux without 3D acceleration. With 3D acceleration on, it "
+                + "shows up to 4."
+        case .linux3DNeedsMacOS:
+            "Apple Virtualization shows one display for Linux without 3D acceleration, which needs "
+                + "\(HostMacOS.needs(.linuxGraphicsOnVirtualization)). The OSMates engine shows up to 4."
         case .windows: "Windows' display driver draws one display."
         case .freeBSD: "FreeBSD's display driver draws one display."
         case .otherSystem: "The guest's display driver draws one display."
@@ -104,18 +113,23 @@ public enum OneDisplayReason: String, Codable, Hashable, Sendable, CaseIterable,
 }
 
 extension DisplayCountAvailability {
-    // Linux on the engine has a display for each port; elsewhere the framework or the guest's driver shows one.
-    public static func of(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, hasDisplay: Bool)
-        -> DisplayCountAvailability
-    {
+    // Linux on the engine has a display for each port, and so does Linux with 3D acceleration on Apple Virtualization,
+    // whose GPU is OSMates' own and needs macOS 27; the framework's own GPU has one scanout, and a macOS machine one
+    // display. Windows' and FreeBSD's display drivers draw one.
+    public static func of(
+        engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, hasDisplay: Bool, accelerated: Bool,
+        macOS: HostMacOS
+    ) -> DisplayCountAvailability {
         guard hasDisplay else { return .oneDisplay(.noDisplay) }
         switch (engine, system) {
         case (_, .macOS): return .oneDisplay(.macOS)
-        case (.virtualization, _): return .oneDisplay(.linuxOnVirtualization)
+        case (_, .windows): return .oneDisplay(.windows)
+        case (_, .freeBSD): return .oneDisplay(.freeBSD)
         case (.hypervisor, .linux): return .offered
-        case (.hypervisor, .windows): return .oneDisplay(.windows)
-        case (.hypervisor, .freeBSD): return .oneDisplay(.freeBSD)
         case (.hypervisor, nil): return .oneDisplay(.otherSystem)
+        case (.virtualization, .linux), (.virtualization, nil):
+            guard macOS.has(.linuxGraphicsOnVirtualization) else { return .oneDisplay(.linux3DNeedsMacOS) }
+            return accelerated ? .offered : .oneDisplay(.linuxWithout3D)
         }
     }
 }

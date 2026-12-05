@@ -457,6 +457,40 @@ fn an_arrangement_keeps_the_others_and_starts_at_the_origin() {
 }
 
 #[test]
+fn a_resized_display_pins_every_other_output() {
+    let row = Read {
+        units: Units::Logical,
+        outputs: vec![
+            raw("Virtual-1", 0, 0, 1440, 900),
+            raw("Virtual-2", 1440, 0, 1440, 900),
+            raw("Virtual-3", 2880, 0, 1440, 900),
+        ],
+    };
+    let moved = resized(&row, "Virtual-2", 1920, 1080);
+    assert_eq!(moved, vec![("Virtual-3".to_string(), 3360, 0)]);
+    assert_eq!(
+        pinned(&row, "Virtual-2", &moved),
+        vec![
+            ("Virtual-1".to_string(), 0, 0),
+            ("Virtual-3".to_string(), 3360, 0)
+        ],
+        "the output before it keeps its place, the one after it moves"
+    );
+    assert!(pinned(&row, "Virtual-1", &[]).len() == 2);
+    assert!(
+        pinned(
+            &Read {
+                units: Units::Logical,
+                outputs: vec![]
+            },
+            "Virtual-1",
+            &[]
+        )
+        .is_empty()
+    );
+}
+
+#[test]
 fn a_resized_display_moves_the_outputs_beside_it() {
     let row = Read {
         units: Units::Pixels,

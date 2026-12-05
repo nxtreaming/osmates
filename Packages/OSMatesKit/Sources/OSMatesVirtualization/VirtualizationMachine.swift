@@ -3,6 +3,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesGPU
+import OSMatesScanout
 import Synchronization
 import Virtualization
 import os
@@ -62,6 +63,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // pointer.
     let displayView: NSView?
     private let acceleratedInput: AcceleratedInputView?
+    // An accelerated run's ports, displays after the first in windows of their own, and the guest's cursor shape the
+    // Mac's pointer wears over each (ADR-0226).
+    private let ports: ScanoutPorts?
+    private let cursorShapes: GuestCursorShapes?
     // The person's way to the guest's keyboard from the window, beside agents' input.
     let personInput: PersonInput?
     private let displayStream: DisplayStream?
@@ -129,6 +134,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil,
         drives: FrameworkDrives,
         accelerated: (any AcceleratedDisplay)? = nil,
+        connectedDisplays: Int = 1,
         openGuestInput: VirtualizationEngine.GuestInputOpener? = nil,
         openGuestDNS: VirtualizationEngine.GuestDNSOpener? = nil,
         fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil
@@ -187,8 +193,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         if inputPath == .guestAgent, let display, let accelerated {
             // Without the framework's display its view hands nothing to its devices (ADR-0175).
             let (inputs, continuation) = AsyncStream.makeStream(of: WindowInput.self)
-            let inputView = AcceleratedInputView(shown: display) { continuation.yield($0) }
-            let view = AcceleratedDisplayView(inputView, gpu: accelerated.gpu)
+            let shapes = GuestCursorShapes()
+            let inputView = AcceleratedInputView(shown: display, cursorShapes: shapes) { continuation.yield($0) }
+            let view = AcceleratedDisplayView(inputView, source: accelerated.gpu)
             windowInputs = inputs
             windowInputContinuation = continuation
             guestInput = GuestInputDevices()
@@ -199,6 +206,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             displayStream = DisplayStream(
                 view: view, width: display.width, height: display.height, machine: name,
                 sources: .scanout(accelerated.gpu))
+            cursorShapes = shapes
+            ports = ScanoutPorts(
+                gpu: accelerated, count: accelerated.gpu.scanoutCount, connected: connectedDisplays, display: display,
+                machine: name, cursorShapes: shapes
+            ) { continuation.yield($0) }
         } else if inputPath == .frameworkView, let display {
             let machineView: VZVirtualMachineView =
                 fileDrags.map { FileDragMachineView(dropFiles: $0.drop, dragOut: $0.dragOut) } ?? VZVirtualMachineView()
@@ -215,6 +227,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             displayStream = DisplayStream(
                 view: machineView, width: display.width, height: display.height, machine: name,
                 sources: .screenCaptureKit)
+            cursorShapes = nil
+            ports = nil
         } else {
             windowInputs = AsyncStream { $0.finish() }
             windowInputContinuation = nil
@@ -224,10 +238,13 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             displayView = nil
             personInput = nil
             displayStream = nil
+            cursorShapes = nil
+            ports = nil
         }
         super.init()
         virtualMachine.delegate = self
         graphicsDisplay?.addObserver(self)
+        followScanouts()
         if let room {
             let monitor = VolumeMonitor(files: room.files, base: room.base) { [weak self] report in
                 DispatchQueue.main.async { [weak self] in
@@ -241,6 +258,28 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     private var graphicsDisplay: VZGraphicsDisplay? {
         virtualMachine.graphicsDevices.first?.displays.first
+    }
+
+    // The sizes the guest sets the later scanouts up at, and the cursor shapes it gives any, from the renderer's
+    // thread (ADR-0226).
+    private func followScanouts() {
+        guard let accelerated, let cursorShapes else { return }
+        accelerated.gpu.onDisplayChange { [weak ports] scanout, change in
+            guard scanout > 0, case .scanout(let shown) = change else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { ports?.scanoutChanged(scanout, to: shown) } }
+        }
+        accelerated.gpu.onCursorShape { scanout, shape in
+            guard let shape, let image = GuestCursorShape.image(of: shape.pixels) else {
+                return cursorShapes.hide(on: scanout)
+            }
+            cursorShapes.set(image, hotX: shape.hotX, hotY: shape.hotY, on: scanout)
+        }
+        followPointerAccess()
+    }
+
+    // A source for each display after the first, which the worker opens a window for (ADR-0188, ADR-0226).
+    var furtherDisplays: [DisplayWindowSource] {
+        ports?.windowSources ?? []
     }
 
     // How the window hands the person's input to the guest: through the framework's view, or for an accelerated run
@@ -843,6 +882,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         hasEnded = true
         drives.removeAll()
         (displayView as? AcceleratedDisplayView)?.stop()
+        ports?.stop()
         accelerated?.stop()
         guestInputLink?.cancel()
         windowInputContinuation?.finish()
@@ -866,24 +906,26 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     // The display stream's newest frame, or a capture of a window the stream does not draw. A thumbnail scales the
     // frame of a stream that runs for someone else, and otherwise is one capture, which neither starts the stream nor
-    // keeps it running (ADR-0047). A window macOS draws nothing of fails within a capture's deadline (ADR-0071).
+    // keeps it running (ADR-0047). A window macOS draws nothing of fails within a capture's deadline (ADR-0071). An
+    // accelerated run's later displays read their own scanouts (ADR-0226).
     func screenshot(display index: Int, maxPixelSize: Int?) async throws -> Screenshot {
-        try Self.checkDisplay(index)
-        guard let displayStream else { throw VirtualizationError.displayUnavailable }
+        let displayStream = try stream(of: index)
         if let maxPixelSize {
-            return try await displayStream.thumbnail(maxPixelSize: maxPixelSize)
+            var thumbnail = try await displayStream.thumbnail(maxPixelSize: maxPixelSize)
+            thumbnail.display = index == 0 ? nil : index
+            return thumbnail
         }
         let (image, frame) = try await displayStream.latest()
-        return Screenshot(png: try DisplayCapture.png(image), width: image.width, height: image.height, frame: frame)
+        return Screenshot(
+            png: try DisplayCapture.png(image), width: image.width, height: image.height, frame: frame, display: index)
     }
 
     // At once once macOS was found to draw nothing of the window, with why (ADR-0071). The size, the frame and the
     // resize come from the stream's one read (ADR-0108).
     func displayState(display index: Int) async throws -> DisplayState {
-        try Self.checkDisplay(index)
-        guard let displayStream else { throw VirtualizationError.displayUnavailable }
+        let displayStream = try stream(of: index)
         let (shown, undrawn) = await displayStream.state()
-        return state(of: shown, undrawn: undrawn)
+        return state(of: shown, undrawn: undrawn, display: index)
     }
 
     // Frames count only while a stream or captures run for a request (ADR-0071).
@@ -892,21 +934,33 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display index: Int) async throws
         -> DisplayWait
     {
-        try Self.checkDisplay(index)
-        guard let displayStream else { throw VirtualizationError.displayUnavailable }
+        let displayStream = try stream(of: index)
         let (shown, isSatisfied, undrawn) = await displayStream.wait(for: condition, timeout: timeout)
-        return DisplayWait(state: state(of: shown, undrawn: undrawn), isSatisfied: isSatisfied)
+        return DisplayWait(state: state(of: shown, undrawn: undrawn, display: index), isSatisfied: isSatisfied)
     }
 
-    // A machine on Virtualization.framework has one display (ADR-0188).
-    private static func checkDisplay(_ index: Int) throws {
-        guard index == 0 else { throw DisplayError.noSuchDisplay(index: index, count: 1) }
+    // Display 0 is the window's; an accelerated run's later display is its port's while a monitor is connected to it
+    // and the guest set it up (ADR-0188, ADR-0226).
+    private func stream(of index: Int) throws -> DisplayStream {
+        guard index != 0 else {
+            guard let displayStream else { throw VirtualizationError.displayUnavailable }
+            return displayStream
+        }
+        guard let ports, ports.connected.contains(index), let port = ports.port(index) else {
+            throw DisplayError.noSuchDisplay(index: index, count: ports?.connected.count ?? 1)
+        }
+        guard port.shown != nil else {
+            throw VirtualizationError.captureFailed("the guest has not set display \(index) up yet")
+        }
+        return port.stream
     }
 
-    private func state(of shown: FrameCounter.Shown, undrawn: String?) -> DisplayState {
-        DisplayState(
-            frame: shown.frame, width: shown.width, height: shown.height, pointer: guestInput?.pointer ?? input.pointer,
-            undrawn: undrawn, isResizing: shown.isResizing)
+    // The pointer is where input last put it, on its own display.
+    private func state(of shown: FrameCounter.Shown, undrawn: String?, display index: Int = 0) -> DisplayState {
+        let pointer = (guestInput?.pointer ?? input.pointer).flatMap { $0.display == index ? $0 : nil }
+        return DisplayState(
+            frame: shown.frame, width: shown.width, height: shown.height, pointer: pointer, undrawn: undrawn,
+            isResizing: shown.isResizing)
     }
 
     // The frame is compared with the stream's read in the same stretch on the main actor as the synthesizer takes the
@@ -920,15 +974,25 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         try await perform(actions, shown: frame, deadline: deadline)
     }
 
-    // Through the framework's view, or an accelerated run's guest agent's devices (ADR-0175).
+    // Through the framework's view, or an accelerated run's guest agent's devices, whose tablet each display's points
+    // reach through the desktop's layout (ADR-0175, ADR-0226). The frame is of its first point's display.
     private func perform(_ actions: [InputAction], shown frame: FrameID?, deadline: InputDeadline?) async throws {
-        guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
-        try InputAction.check(actions, against: frame, shown: state(of: displayStream.frames.shown(), undrawn: nil))
+        guard let display, displayStream != nil else { throw VirtualizationError.displayUnavailable }
+        let index = InputAction.frameDisplay(of: actions) ?? 0
+        if index == 0 || frame != nil {
+            let shown = try stream(of: index).frames.shown()
+            try InputAction.check(actions, against: frame, shown: state(of: shown, undrawn: nil, display: index))
+        }
         if let guestInput {
-            return try await guestInput.perform(
-                actions, width: display.width, height: display.height, deadline: deadline)
+            let map =
+                ports?.tabletMap(first: (display.width, display.height))
+                ?? TabletMap(width: display.width, height: display.height)
+            return try await guestInput.perform(actions, map: map, deadline: deadline)
         }
         guard let machineView else { throw VirtualizationError.displayUnavailable }
+        if let point = actions.lazy.flatMap(\.points).first(where: { $0.display != 0 }) {
+            throw DisplayError.noSuchDisplay(index: point.display, count: 1)
+        }
         try await InputSynthesizer(
             view: machineView, display: display, state: input, keyboard: keyboard, pointer: pointer,
             deadline: deadline
@@ -1019,6 +1083,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             return .ended
         }
         guestInput.attach(channel)
+        followPointerAccess()
         Self.logger.notice("The guest agent opened the keyboard and tablet of \(self.name, privacy: .public)")
         do {
             for try await _ in channel.lights {}
@@ -1029,6 +1094,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             )
         }
         guestInput.detach(channel)
+        followPointerAccess()
         channel.close()
         return .ended
     }
@@ -1048,10 +1114,17 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
-    // A Mac display without a density is made for its window's screen, so that macOS can draw it sharp (ADR-0048). The
-    // machine has display 0 alone (ADR-0226).
+    // A Mac display without a density is made for its window's screen, so that macOS can draw it sharp (ADR-0048). An
+    // accelerated run's later display takes a size while its port has a monitor (ADR-0226).
     func resizeDisplay(_ index: Int, to requested: DisplaySpec) async throws -> DisplayDeviceResult {
-        guard index == 0 else { throw DisplayError.noSuchDisplay(index: index, count: 1) }
+        guard index == 0 else {
+            guard let accelerated, let ports, ports.connected.contains(index), let port = ports.port(index) else {
+                throw DisplayError.noSuchDisplay(index: index, count: ports?.connected.count ?? 1)
+            }
+            guard await read(accelerated, display: index, requested) else { return Self.refused(requested) }
+            port.scale = requested.scale
+            return .acknowledged
+        }
         if let accelerated {
             return await resizeAccelerated(accelerated, to: requested)
         }
@@ -1087,10 +1160,24 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         -> DisplayDeviceResult
     {
         displayStream?.reconfigurationBegan()
+        guard await read(gpu, display: 0, requested) else {
+            if let shown = displayStream?.frames.shown() {
+                displayStream?.reconfigurationEnded(width: shown.width, height: shown.height)
+            }
+            return Self.refused(requested)
+        }
+        requestedScale = requested.scale
+        displayShows(width: requested.width, height: requested.height, density: nil)
+        return .acknowledged
+    }
+
+    // Whether the GPU took the size, once the driver read it or after `displayReadLimit`; false for a size no EDID
+    // describes. A later display's window follows the size the guest then sets its scanout up at.
+    private func read(_ gpu: any AcceleratedDisplay, display index: Int, _ requested: DisplaySpec) async -> Bool {
         let answer = OneAnswer()
-        let described = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             answer.wait(continuation)
-            guard gpu.resize(to: requested, read: { answer.give(true) }) else {
+            guard gpu.resize(display: index, to: requested, read: { answer.give(true) }) else {
                 return answer.give(false)
             }
             Task {
@@ -1098,16 +1185,40 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                 answer.give(true)
             }
         }
-        guard described else {
-            if let shown = displayStream?.frames.shown() {
-                displayStream?.reconfigurationEnded(width: shown.width, height: shown.height)
+    }
+
+    private static func refused(_ requested: DisplaySpec) -> DisplayDeviceResult {
+        let limits = DisplaySpec.limits(engine: .virtualization, system: .linux, scale: requested.scale)
+        return .failed("The accelerated GPU's display is \(limits); ask for another size.")
+    }
+
+    // MARK: - Displays as ports (ADR-0226)
+
+    // A port connects or disconnects as a monitor plugs in; port 0 stays. A run on the framework's display has none.
+    func setConnectedDisplays(_ connected: Set<Int>) async throws {
+        guard let ports else {
+            guard connected.subtracting([0]).isEmpty else {
+                throw DisplayError.noSuchDisplay(index: connected.max() ?? 0, count: 1)
             }
-            let limits = DisplaySpec.limits(engine: .virtualization, system: .linux, scale: requested.scale)
-            return .failed("The accelerated GPU's display is \(limits); ask for another size.")
+            return
         }
-        requestedScale = requested.scale
-        displayShows(width: requested.width, height: requested.height, density: nil)
-        return .acknowledged
+        ports.connect(connected)
+        followPointerAccess()
+    }
+
+    // The layout the guest agent reported, or why it can't read one; nil goes back to the device's guess.
+    func setDesktopLayout(_ layout: DesktopLayout?, source: DesktopLayoutSource) async {
+        ports?.setDesktopLayout(layout, source: source)
+        followPointerAccess()
+    }
+
+    func machineDisplays() async -> MachineDisplays? {
+        guard let ports, let display else { return nil }
+        return ports.machineDisplays(first: display, tabletOpen: guestInput?.isConnected == true)
+    }
+
+    private func followPointerAccess() {
+        ports?.followPointerAccess(display0: acceleratedInput, tabletOpen: guestInput?.isConnected == true)
     }
 
     func guestStepBegan(within limit: Duration) async {
@@ -1364,8 +1475,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     // From the display stream of the worker's window, and while it gives none, a capture a second (ADR-0101 point 13).
+    // A video is of display 0, as a remote view is (ADR-0226).
     func recordVideo(display index: Int, into file: URL, limits: VideoLimits) async throws -> any VideoRecording {
-        try Self.checkDisplay(index)
+        guard index == 0 else { throw VirtualizationError.captureFailed("a video records display 0 alone") }
         guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
         guard let makeVideo else { throw VirtualizationError.captureFailed("this process writes no video") }
         return try makeVideo(file, display.width, display.height, limits) { @MainActor [weak displayStream] last in

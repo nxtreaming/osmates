@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesScanout
 import OSMatesTesting
 import Testing
 import Virtualization
@@ -217,6 +218,66 @@ import Virtualization
         }
         #expect(channel.sent.isEmpty)
     }
+
+    // Two displays in a row, the second at its screen's scale on a desktop in logical pixels (ADR-0226).
+    static let row = DesktopLayout(
+        desktop: "gnome", units: .logical,
+        displays: [
+            DesktopLayout.Display(display: 0, connector: "Virtual-1", x: 0, y: 0, width: 1280, height: 800, scale: 1),
+            DesktopLayout.Display(display: 1, connector: "Virtual-2", x: 1280, y: 0, width: 960, height: 600, scale: 2),
+        ])
+    static let sizes: [Int: (width: Int, height: Int)] = [0: (1280, 800), 1: (1920, 1200)]
+
+    static func at(_ point: DisplayPoint, _ map: TabletMap) -> [LinuxInputEvent] {
+        let place = map.tablet(point)
+        return [.absolute(LinuxInputDevices.x, Int32(place.x)), .absolute(LinuxInputDevices.y, Int32(place.y))]
+    }
+
+    // Each display's pixel lands on the one tablet through the agent's layout, which the desktop spreads over the
+    // bounding box of its outputs, as the engine's USB tablet does.
+    @Test func aLaterDisplaysPointLandsThroughTheLayout() async throws {
+        let map = TabletMap(sizes: Self.sizes, layout: Self.row, takesEveryDisplay: true)
+        let point = DisplayPoint(x: 959, y: 599, display: 1)
+        try await devices.perform([.click(at: point, button: .left, count: 1, modifiers: [])], map: map)
+        let place = map.tablet(point)
+        #expect(Int(place.x) == Int(((1280 + 959.5 / 2) / 2240 * 32767).rounded()))
+        #expect(Int(place.y) == Int((599.5 / 2 / 800 * 32767).rounded()))
+        #expect(
+            channel.groups == [
+                Self.at(point, map), Self.at(point, map) + [.key(LinuxInputDevices.code(of: .left), isDown: true)],
+                Self.at(point, map) + [.key(LinuxInputDevices.code(of: .left), isDown: false)],
+            ])
+        #expect(devices.pointer == point)
+    }
+
+    // Before the agent reports the layout, display 0 alone takes the pointer, as on the engine.
+    @Test func aLaterDisplayWaitsForTheLayout() async {
+        let guessed = TabletMap(sizes: Self.sizes, layout: nil, takesEveryDisplay: false)
+        await #expect(throws: InputError.displayLayoutUnknown(1)) {
+            try await devices.perform([.move(to: DisplayPoint(x: 0, y: 0, display: 1))], map: guessed)
+        }
+        await #expect(throws: InputError.displayNotShown(2)) {
+            try await devices.perform(
+                [.move(to: DisplayPoint(x: 0, y: 0, display: 2))],
+                map: TabletMap(sizes: Self.sizes, layout: Self.row, takesEveryDisplay: true))
+        }
+        #expect(channel.sent.isEmpty)
+    }
+
+    // A drag from one display to another crosses the desktop between them on the tablet, and ends on the second.
+    @Test func aDragCrossesFromOneDisplayToAnother() async throws {
+        let map = TabletMap(sizes: Self.sizes, layout: Self.row, takesEveryDisplay: true)
+        let (start, end) = (DisplayPoint(x: 640, y: 400), DisplayPoint(x: 960, y: 600, display: 1))
+        try await devices.perform([.drag(path: [start, end], button: .left, modifiers: [])], map: map)
+        let groups = channel.groups
+        try #require(groups.count == 1 + 1 + InputSynthesizer.dragSteps + 1)
+        let places = groups.dropFirst(2).dropLast().map { group in
+            group.first { $0.type == LinuxInputEvent.absoluteType && $0.code == LinuxInputDevices.x }?.value ?? -1
+        }
+        #expect(places == places.sorted() && places.last == Int32(map.tablet(end).x), "\(places)")
+        #expect(groups.last == Self.at(end, map) + [.key(LinuxInputDevices.code(of: .left), isDown: false)])
+        #expect(devices.pointer == end)
+    }
 }
 
 // The person's pointer over the accelerated display, as the window's input, and where input goes with 3D on and off.
@@ -284,6 +345,62 @@ import Virtualization
         #expect(!view.showsMacPointer)
         view.showsMacPointer = true
         #expect(view.showsMacPointer)
+    }
+
+    // A later display's view takes the person's pointer once the guest does through it, its points on its display;
+    // before, it sends nothing and says why through its hooks. A drag that leaves it goes on in the sibling window
+    // under it (ADR-0226).
+    @Test func aLaterDisplaysViewTakesThePointerOnceTheGuestDoes() throws {
+        final class Refusals {
+            var seen: [DisplayPointerAccess] = []
+        }
+        let inputs = Inputs()
+        let refusals = Refusals()
+        let view = AcceleratedInputView(index: 2, shown: DisplaySpec(width: 1280, height: 800)) {
+            inputs.received.append($0)
+        }
+        view.hooks.pointerRefused = { refusals.seen.append($0) }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        view.frame = NSRect(x: 0, y: 0, width: 640, height: 400)
+        window.contentView?.addSubview(view)
+        func event(_ type: NSEvent.EventType, _ x: Double, _ y: Double) throws -> NSEvent {
+            try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        #expect(!view.takesPointer && view.access == .everyDisplayWaitsForAgent)
+        view.mouseMoved(with: try event(.mouseMoved, 320, 200))
+        view.setPointerAccess(.waitsForAgent)
+        view.mouseDown(with: try event(.leftMouseDown, 320, 200))
+        #expect(inputs.received.isEmpty && refusals.seen == [.everyDisplayWaitsForAgent, .waitsForAgent])
+
+        view.setPointerAccess(.takes)
+        view.hooks.siblingPoint = { _ in DisplayPoint(x: 5, y: 6, display: 1) }
+        view.mouseMoved(with: try event(.mouseMoved, 320, 200))
+        view.mouseDown(with: try event(.leftMouseDown, 320, 200))
+        view.mouseDragged(with: try event(.leftMouseDragged, 700, 200))
+        view.mouseUp(with: try event(.leftMouseUp, 700, 200))
+        #expect(
+            inputs.received == [
+                .action(.move(to: DisplayPoint(x: 640, y: 400, display: 2))),
+                .action(.buttonDown(.left, at: DisplayPoint(x: 640, y: 400, display: 2))),
+                .action(.move(to: DisplayPoint(x: 5, y: 6, display: 1))),
+                .action(.buttonUp(.left, at: DisplayPoint(x: 5, y: 6, display: 1))),
+            ])
+        view.setPointerAccess(.desktopUnreadable)
+        view.scrollWheel(with: try event(.mouseMoved, 320, 200))
+        #expect(refusals.seen.last == .desktopUnreadable && inputs.received.count == 4)
+    }
+
+    // The first click from another of the machine's windows reaches the guest; the hooks decide.
+    @Test func theFirstClickFollowsTheMachinesOtherWindows() {
+        let view = AcceleratedInputView(index: 1, shown: DisplaySpec(width: 1280, height: 800)) { _ in }
+        #expect(!view.acceptsFirstMouse(for: nil))
+        view.hooks.takesFirstClick = { true }
+        #expect(view.acceptsFirstMouse(for: nil))
     }
 
     // 3D on: the guest agent's devices; 3D off: the framework's view; no display, no input.

@@ -72,8 +72,28 @@ import Testing
                 + (1...3).map { MachineDisplays.Entry(display: $0, connected: false) },
             source: .device)
         #expect(VirtualMachineToolbox.describe(alone).isEmpty, "one display reads as before ports")
-        var linux = windows(displays: nil)
+    }
+
+    // Linux on Apple Virtualization shows its count with 3D acceleration on a Mac of macOS 27, and keeps it otherwise
+    // for when it does; the machine's info says why it shows one on this Mac.
+    @Test func linuxOnAppleVirtualizationSaysWhyItShowsOne() {
+        var linux = windows(displays: 3)
         linux.operatingSystem = .linux
-        #expect(info(linux).contains("Displays: 1. Apple Virtualization shows one display for a Linux machine."))
+        #expect(info(linux).contains("Displays: 1. " + OneDisplayReason.linuxWithout3D.description))
+        #expect(!info(linux).contains("Displays: 3"))
+        linux.acceleratedGraphics = true
+        #expect(info(linux).contains("Displays: 3, each in a window of its own"))
+        let status = VirtualMachineStatus(id: linux.id, name: linux.name, state: .stopped)
+        var olderMac = MachineInfo(status: status, configuration: linux)
+        olderMac.oneDisplay = MachineInfo.oneDisplay(of: linux, on: .floor)
+        let text = VirtualMachineToolbox.describe(olderMac).description
+        #expect(text.contains("Displays: 1. " + OneDisplayReason.linux3DNeedsMacOS.description))
+        #expect(text.contains("which needs macOS 27 or later. The OSMates engine shows up to 4."))
+    }
+
+    @Test func aMacOSMachineSaysTheFrameworkGivesOne() {
+        var mac = windows(displays: nil)
+        mac.operatingSystem = .macOS
+        #expect(info(mac).contains("Displays: 1. Apple Virtualization gives a macOS machine one display."))
     }
 }
