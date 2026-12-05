@@ -16,6 +16,8 @@ import Testing
         "OSMatesAudio": ["OSMatesDomain"],
         "OSMatesCredentialProxy": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesEgress": ["OSMatesApplication", "OSMatesDomain"],
+        // Application for withDeadline, which value(of:within:) waits with.
+        "OSMatesExpectations": ["OSMatesApplication"],
         "OSMatesFUSE": ["OSMatesDomain"],
         "OSMatesGPU": ["OSMatesDomain"],
         "OSMatesGuestAgent": ["OSMatesApplication", "OSMatesDomain"],

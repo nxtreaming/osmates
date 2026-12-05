@@ -1,5 +1,6 @@
 import Dispatch
 import Foundation
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -34,11 +35,8 @@ final class StandInNetworks: Sendable {
         ended.withLock { $0 }
     }
 
-    // Bounded by the suite's time limit, not by a wait of its own.
     func untilReleased(_ names: [String]) async throws {
-        while released != names {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { released == names }
     }
 
     // Once every release queued so far has run.

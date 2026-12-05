@@ -26,7 +26,7 @@ extension VirtualMachineRunnerAccessibilityTests {
         let cue = try #require(presenter.approached.first)
         #expect(cue.kind == .element(ElementBox(x: 10, y: 50, width: 780, height: 540)))
         #expect(cue.point == DisplayPoint(x: 400, y: 320) && cue.width == 1920 && cue.height == 1200)
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func aTakeoverDuringTheElementsApproachStopsTheCallBeforeItsRequest() async throws {
@@ -40,7 +40,7 @@ extension VirtualMachineRunnerAccessibilityTests {
 
         await #expect(throws: ServiceError.self) { try await action.value }
         #expect(machine.guest.acts.isEmpty)
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func anUnknownRefOrNoAgentShowsNothing() async throws {
@@ -53,6 +53,6 @@ extension VirtualMachineRunnerAccessibilityTests {
         _ = try await act(runner, "kqzxw2")
 
         #expect(presenter.approached.isEmpty)
-        await display.stop(run)
+        try await display.stop(run)
     }
 }

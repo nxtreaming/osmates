@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesApplication
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -95,13 +96,6 @@ import Testing
         #expect(order.all == [1, 2, 3])
         await turns.take("a")
         turns.pass("a")
-    }
-
-    func eventually(_ condition: () async -> Bool) async throws {
-        for _ in 0..<500 where !(await condition()) {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(await condition())
     }
 
     final class Order<Item: Sendable>: Sendable {

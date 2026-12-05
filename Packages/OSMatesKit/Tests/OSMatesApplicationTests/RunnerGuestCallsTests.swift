@@ -53,9 +53,9 @@ import Testing
             caller: GuestCaller(account: "root", accountID: "0", processID: 1, image: "sh", isAdministrator: true))
     }
 
-    func stop(_ run: Task<Void, Never>) async {
+    func stop(_ run: Task<Void, Never>) async throws {
         engine.machines.last?.finish(with: .stopped)
-        await run.value
+        try await value(of: run)
     }
 
     @Test func theNoticeGoesBeforeTheFirstHostNext() async throws {
@@ -64,7 +64,7 @@ import Testing
         let order = calls.order
         #expect(order.first == "notice")
         #expect(calls.notices == [Self.notice])
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func relaysACallAndAnswersTheAgent() async throws {
@@ -76,7 +76,7 @@ import Testing
         #expect(coordinator.guestCalls.withLock { $0 } == [call])
         #expect(calls.answers.first?.0 == call.id)
         #expect(calls.answers.first?.1 == GuestHostAnswer(.done, "Took t1."))
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aNilAnswerLeavesTheAgentToOsmatesd() async throws {
@@ -86,7 +86,7 @@ import Testing
         try await eventually(timeout: .seconds(20)) { coordinator.guestCalls.withLock { $0.count } == 1 }
         try await Task.sleep(for: .milliseconds(100))
         #expect(calls.answers.isEmpty)
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func theEleventhCallInAMinuteIsRefusedByTheWorker() async throws {
@@ -98,7 +98,7 @@ import Testing
         #expect(coordinator.guestCalls.withLock { $0.count } == 10, "the eleventh never reaches osmatesd")
         let last = try #require(calls.answers.last?.1)
         #expect(last.status == .refused && last.message.contains("10 times in the last minute"))
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aForeignWorkerAnswersItselfAndRelaysNothing() {
@@ -121,7 +121,7 @@ import Testing
         let (runner, coordinator, run) = try await running()
         coordinator.guestAnswer.withLock { $0 = { _ in throw ServiceError.controlFailed("no osmatesd") } }
         #expect(await runner.relay(Self.call()) == GuestHostAnswer.refused(GuestHostWords.notAnswering))
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func eachConnectionGetsTheNoticeBeforeItsFirstHostNext() async throws {
@@ -138,7 +138,7 @@ import Testing
             return order[second...].contains("next")
         }
         #expect(calls.notices == [Self.notice, Self.notice])
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func anAgentOfAnotherBuildGetsNoNoticeAndNoNextUntilTheAppsServes() async throws {
@@ -158,7 +158,7 @@ import Testing
         #expect(machine.guest.identity == FakeGuestAgent.identity())
         #expect(calls.order.first == "notice")
         #expect(calls.notices == [Self.notice])
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func takesOneCallAtATime() async throws {
@@ -184,7 +184,7 @@ import Testing
         #expect(coordinator.guestCalls.withLock { $0.count } == 2)
         held.withLock { $0.take() }?.resume()
         try await eventually(timeout: .seconds(20)) { calls.answers.count == 2 }
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aMachineWithNoNoticeSendsSequence0BeforeTheFirstHostNext() async throws {
@@ -192,6 +192,6 @@ import Testing
         try await eventually(timeout: .seconds(20)) { calls.order.contains("next") }
         #expect(calls.order.first == "notice")
         #expect(calls.notices == [GuestNotice()])
-        await stop(run)
+        try await stop(run)
     }
 }

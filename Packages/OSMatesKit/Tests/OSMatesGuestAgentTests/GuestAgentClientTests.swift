@@ -681,7 +681,7 @@ import Testing
         }
         let client = try await agent.connect()
         let request = Task {
-            // Cancelled before it asks.
+            // The sleep only waits for the cancel below, so the request goes from a cancelled task.
             try? await Task.sleep(for: .seconds(60))
             return try await client.status(ofFile: "/x")
         }

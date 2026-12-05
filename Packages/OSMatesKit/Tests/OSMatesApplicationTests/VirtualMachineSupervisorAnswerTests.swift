@@ -93,8 +93,8 @@ extension VirtualMachineSupervisorTests {
         _ = try await displayMachine(supervisor)
         control.hang("workerLog")
         let answers = Task {
-            try? await Task.sleep(for: .milliseconds(300))
-            control.answer("workerLog")
+            defer { control.answer("workerLog") }
+            try await Task.sleep(for: .milliseconds(300))
         }
         defer { answers.cancel() }
 
@@ -274,7 +274,7 @@ extension VirtualMachineSupervisorTests {
         let waits = control.displayWaits.count
         let signingIn = Task {
             for _ in 0..<300 where !control.performed.contains(.type("secret")) {
-                try? await Task.sleep(for: .milliseconds(10))
+                try await Task.sleep(for: .milliseconds(10))
             }
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
@@ -363,7 +363,7 @@ extension VirtualMachineSupervisorTests {
             agentSilentFor: .seconds(90), sinceWrite: .milliseconds(50), quietFor: .milliseconds(50),
             answeredSinceStart: false)
         let answers = Task {
-            try? await Task.sleep(for: .milliseconds(700))
+            try await Task.sleep(for: .milliseconds(700))
             control.agentSilence = nil
         }
         defer { answers.cancel() }
@@ -389,7 +389,7 @@ extension VirtualMachineSupervisorTests {
         let verdict = GuestReadiness(network: .connected, clock: .synced(offset: .milliseconds(3)))
         let started = ContinuousClock.now
         let checks = Task {
-            try? await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(50))
             control.readiness = verdict
         }
         defer { checks.cancel() }

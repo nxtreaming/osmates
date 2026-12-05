@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -144,9 +145,7 @@ import Testing
         let batch = batch(programs)
         let plan = try await plan(batch, request(count: 4, parallel: 2))
         let run = Task { await batch.run(plan) }
-        while programs.runs.count < 2 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { programs.runs.count >= 2 }
         run.cancel()
         let result = await run.value
         #expect(result.clones.map(\.outcome.result) == [.cancelled, .cancelled, .cancelled, .cancelled])
@@ -162,9 +161,7 @@ import Testing
         let batch = batch(FakeAgentPrograms())
         let plan = try await plan(batch, request(count: 1))
         let run = Task { await batch.run(plan) }
-        while machines.existing.isEmpty {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { !machines.existing.isEmpty }
         run.cancel()
         let result = await run.value
         #expect(result.clones[0].outcome.result == .cancelled)

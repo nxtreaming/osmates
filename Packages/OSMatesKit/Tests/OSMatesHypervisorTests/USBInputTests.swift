@@ -489,9 +489,7 @@ import Testing
         let input = USBInput(idleTimeout: .seconds(3600))
         Self.configure(input, armed: false)
         let typing = Task { try await input.perform([.press(Keystroke(.a))], width: 800, height: 600) }
-        while input.keyboard.backlog.waiting == 0 {
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await eventually(every: .milliseconds(1)) { input.keyboard.backlog.waiting > 0 }
 
         typing.cancel()
         let result = await typing.result

@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import Testing
 
 @testable import OSMatesHypervisor
@@ -116,9 +117,7 @@ extension USBInputTests {
         let input = Self.patient()
         Self.configure(input, armed: false)
         let typing = Task { try await input.perform([.type("ABCDEFGHIJKLMNOP")], width: 800, height: 600) }
-        while input.keyboard.backlog.waiting == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { input.keyboard.backlog.waiting > 0 }
 
         typing.cancel()
         _ = await typing.result

@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -222,18 +223,14 @@ extension USBInputTests {
         try await Task.sleep(for: .milliseconds(50))
         #expect(input.mouse.backlog.waiting == 0, "the mouse waits for the keyboard")
         _ = input.keyboard.transferIn(endpoint: 1, length: 8)
-        while input.mouse.backlog.waiting == 0 {
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await eventually(every: .milliseconds(1)) { input.mouse.backlog.waiting > 0 }
 
         let move = Task { try await input.perform([.move(to: DisplayPoint(x: 1, y: 1))], width: 800, height: 600) }
         try await Task.sleep(for: .milliseconds(50))
         #expect(input.tablet.backlog.waiting == 0, "the tablet waits for the mouse")
         #expect(Self.drain(input.mouse) == [USBInput.mouseReport(buttons: 1)])
         try await press.value
-        while input.tablet.backlog.waiting == 0 {
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await eventually(every: .milliseconds(1)) { input.tablet.backlog.waiting > 0 }
         _ = Self.drain(input.tablet)
         try await move.value
     }

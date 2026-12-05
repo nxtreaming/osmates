@@ -751,9 +751,12 @@ strings stay bounded and marked through the same results a client receives
 
 ### `OSMatesExpectations`
 
-Expectations holds the package tests' helpers built on Swift Testing, such as `eventually`. It depends on no other
-module. `OSMatesTesting` does not import Swift Testing, since the UI tests link it and Xcode makes Swift Testing
-unavailable in a UI test bundle.
+Expectations holds the package tests' waits built on Swift Testing: `eventually` for async code,
+`eventuallyOnThisThread` for a synchronous test that waits on a thread of its own, and `value(of:within:)` for a task
+a test made. Each fails at its bound and passes a cancel on, so a stuck wait ends its test instead of the run.
+`value(of:within:)` uses Application's `withDeadline`, which is why Expectations depends on OSMatesCore.
+`OSMatesTesting` does not import Swift Testing, since the UI tests link it and Xcode makes Swift Testing unavailable in
+a UI test bundle.
 
 ### Test executables
 

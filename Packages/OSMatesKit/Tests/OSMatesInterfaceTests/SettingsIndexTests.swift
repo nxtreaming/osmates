@@ -129,7 +129,7 @@ struct SettingsIndexTests {
     ) async throws {
         var reported: Set<SettingsItem> = []
         for (index, state) in states.enumerated() {
-            let report = await IndexReport<SettingsItem>.drawn(state)
+            let report = try await IndexReport<SettingsItem>.drawn(state)
             reported.formUnion(report.items)
             #expect(
                 report.outside.isEmpty, "\(pane) state \(index): \(report.outside.count) settings in no item",

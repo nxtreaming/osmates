@@ -195,6 +195,6 @@ extension VirtualMachineRunnerDisplayTests {
         #expect(log.lines.withLock { $0 }.contains { $0.contains("OSMCANARY") })
         let reports = coordinator.reports.compactMap(\.detail)
         #expect(!reports.contains { $0.localizedCaseInsensitiveContains(HostileGuest.canary) }, "\(reports)")
-        await stop(run)
+        try await stop(run)
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -39,13 +40,6 @@ import Testing
         var waiting: Int { gate.withLock { $0.count } }
     }
 
-    // Bounded by the suite's time limit, not by a wait of its own.
-    func until(_ condition: () -> Bool) async throws {
-        while !condition() {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
     static func expectNoAnswer(_ result: Result<NetworkLease, any Error>) {
         #expect(throws: NetworkSetupError.self) { try result.get() }
         if case .failure(let error as NetworkSetupError) = result {
@@ -62,7 +56,7 @@ import Testing
         let spec = NetworkSpec(name: "shared")
         async let first = Result { try await provider.acquire(spec) }
         async let second = Result { try await provider.acquire(spec) }
-        try await until { provider.requests(waitingFor: "shared") == 2 && creates.waiting == 1 }
+        try await eventually { provider.requests(waitingFor: "shared") == 2 && creates.waiting == 1 }
         #expect(await provider.networks().isEmpty)
         creates.release()
         let results = await [first, second]
@@ -79,7 +73,7 @@ import Testing
         let provider = VmnetNetworkProvider { try await creates.create($0) }
         let shared = NetworkSpec(name: "lab")
         let first = Task { await Result { try await provider.acquire(shared) } }
-        try await until { creates.waiting == 1 }
+        try await eventually { creates.waiting == 1 }
 
         await #expect(throws: NetworkNameTaken(running: shared)) {
             try await provider.acquire(NetworkSpec(name: "lab", mode: .hostOnly))
@@ -160,7 +154,7 @@ import Testing
         let spec = NetworkSpec(name: "lab", mode: .hostOnly)
         let first = Task { try await provider.acquire(spec) }
         let second = Task { try await provider.acquire(spec) }
-        try await until { provider.requests(waitingFor: "lab") == 2 && creates.waiting == 1 }
+        try await eventually { provider.requests(waitingFor: "lab") == 2 && creates.waiting == 1 }
 
         creates.release()
         await provider.release(try await first.value)
@@ -199,13 +193,13 @@ import Testing
         let provider = VmnetNetworkProvider { try await creates.create($0) }
         let spec = NetworkSpec(name: "shared")
         let first = Task { await Result { try await provider.acquire(spec) } }
-        try await until { creates.waiting == 1 }
+        try await eventually { creates.waiting == 1 }
         creates.release()
         Self.expectNoAnswer(await first.value)
         #expect(provider.requests(waitingFor: "shared") == 0)
 
         let second = Task { await Result { try await provider.acquire(spec) } }
-        try await until { creates.waiting == 1 }
+        try await eventually { creates.waiting == 1 }
         #expect(provider.requests(waitingFor: "shared") == 1)
         creates.release()
 
@@ -243,7 +237,7 @@ import Testing
             defer { done.withLock { $0 += 1 } }
             return await Result { try await admissions.admitted("shared") }
         }
-        try await until { gate.withLock { $0.count } == 1 }
+        try await eventually { gate.withLock { $0.count } == 1 }
         try await Task.sleep(for: .milliseconds(20))
         #expect(done.withLock { $0 } == 0, "no request has its lease before the close-out")
         release()
@@ -254,7 +248,7 @@ import Testing
 
         fails.withLock { $0 = false }
         let third = Task { await Result { try await admissions.admitted("shared") } }
-        try await until { gate.withLock { $0.count } == 1 }
+        try await eventually { gate.withLock { $0.count } == 1 }
         release()
         try await third.value.get()
         try await admissions.admitted("shared")
@@ -262,7 +256,7 @@ import Testing
 
         admissions.forget("shared")
         let fourth = Task { await Result { try await admissions.admitted("shared") } }
-        try await until { gate.withLock { $0.count } == 1 }
+        try await eventually { gate.withLock { $0.count } == 1 }
         release()
         try await fourth.value.get()
         #expect(runs.withLock { $0 } == 3, "a network made again under its name is closed out again")

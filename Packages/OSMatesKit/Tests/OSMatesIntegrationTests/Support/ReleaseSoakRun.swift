@@ -831,7 +831,7 @@ final class ReleaseSoakRun {
         }
         defer { server?.stop() }
         let url = server.map { "http://\(gateway):\($0.port)/" } ?? ""
-        let screenshot = await takesAScreenshot()
+        let screenshot = try await takesAScreenshot()
         if screenshot == nil {
             fail(.display, "no screenshot")
         }
@@ -906,9 +906,9 @@ final class ReleaseSoakRun {
     }
 
     // After a Shift key, since Windows turns its display off after 5 minutes.
-    func takesAScreenshot() async -> Plan.Screenshot? {
+    func takesAScreenshot() async throws -> Plan.Screenshot? {
         _ = try? environment.run(environment.cli, "vm", "key", name, "shift")
-        try? await Task.sleep(for: .seconds(2), clock: .suspending)
+        try await Task.sleep(for: .seconds(2), clock: .suspending)
         let file = folder.appending(path: "screen.png")
         defer { try? FileManager.default.removeItem(at: file) }
         guard (try? environment.run(environment.cli, "vm", "screenshot", name, "--output", file.path)) != nil,

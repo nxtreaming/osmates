@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -59,9 +60,7 @@ import Testing
     }
 
     func waitForResponse() async throws {
-        for _ in 0..<200 where status() & 1 << 4 == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually("no data available", every: .milliseconds(5)) { status() & 1 << 4 != 0 }
     }
 
     @Test func describesAFIFOInterfaceForTPM2() {

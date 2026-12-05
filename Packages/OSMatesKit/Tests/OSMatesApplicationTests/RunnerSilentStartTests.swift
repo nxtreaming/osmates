@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -44,9 +45,9 @@ import Testing
         log.lines.withLock { $0 }.filter { $0.hasPrefix("The guest wrote nothing to its disks") }
     }
 
-    func stop(_ task: Task<Void, Never>) async {
+    func stop(_ task: Task<Void, Never>) async throws {
         engine.machines.first?.finish(with: .stopped)
-        await task.value
+        try await value(of: task)
     }
 
     @Test func aGuestThatNeverWritesNorAnswersIsLoggedOnceWithItsSecureBoot() async throws {
@@ -61,7 +62,7 @@ import Testing
                 "The guest wrote nothing to its disks and its agent never answered 300 milliseconds after the start, "
                     + "with Secure Boot on."
             ])
-        await stop(task)
+        try await stop(task)
     }
 
     // A booting guest's agent is tried every 100 ms, so five refused tries cost about half a second, where the
@@ -93,7 +94,7 @@ import Testing
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(machine.guestAgentConnections > 0)
-        await stop(task)
+        try await stop(task)
     }
 
     // A wait well over a loaded host's gap between the start and the first write.
@@ -109,6 +110,6 @@ import Testing
             try await Task.sleep(for: .milliseconds(40))
         }
         #expect(silentLines.isEmpty)
-        await stop(task)
+        try await stop(task)
     }
 }
