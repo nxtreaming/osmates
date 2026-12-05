@@ -35,6 +35,7 @@ public enum AuditActionWords {
         case "vm_read_clipboard": String(localized: "Read the clipboard", bundle: .module)
         case "vm_read_file": String(localized: "Read a file", bundle: .module)
         case "vm_resize": String(localized: "Resize the display", bundle: .module)
+        case "vm_rename": String(localized: "Rename", bundle: .module)
         case "vm_revert": String(localized: "Revert to a snapshot", bundle: .module)
         case "vm_run": String(localized: "Run in a throwaway clone", bundle: .module)
         case "vm_sign_in": String(localized: "Sign in", bundle: .module)
