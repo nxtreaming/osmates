@@ -477,6 +477,26 @@ pub fn resized(read: &Read, connector: &str, width: u32, height: u32) -> Vec<(St
         .collect()
 }
 
+// Every other output's place after `connector` takes a new size: where `resized` moves it, else where it is. Hyprland
+// places a monitor without a place of its own (`auto`) again at each monitor change, so it gets one.
+pub fn pinned(
+    read: &Read,
+    connector: &str,
+    moved: &[(String, i64, i64)],
+) -> Vec<(String, i64, i64)> {
+    read.outputs
+        .iter()
+        .filter(|raw| raw.connector != connector && is_name(&raw.connector))
+        .map(|raw| {
+            moved
+                .iter()
+                .find(|(name, _, _)| name == &raw.connector)
+                .cloned()
+                .unwrap_or_else(|| (raw.connector.clone(), raw.x, raw.y))
+        })
+        .collect()
+}
+
 // What `session display gnome-set` takes: the monitor of `connector` at a mode of `width` by `height` and `scale`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

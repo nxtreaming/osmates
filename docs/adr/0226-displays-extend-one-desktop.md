@@ -99,13 +99,14 @@ date: 2026-12-04
    move together until the nearest touches its new right edge, and likewise down its column, so that a row or a column
    of displays keeps touching: Plasma takes a connector's new preferred mode by itself before the agent reads, so the
    old size can't be read back. Plasma may also apply what it keeps for the connector's new EDID after the agent's
-   change, which the agent then makes once more. A window remembers the frame the person gives it, not one it takes
-   from a size the guest shows by itself, as the guest's console does while it starts or shuts down, and asks for
-   that frame's size once when its display first shows. It remembers its screen by UUID
-   (`CGDisplayCreateUUIDFromDisplayID` of `NSScreen.cgDirectDisplayID`) beside its frame, opens there when the screen
-   is there, and goes back to it when the screen returns, unless the person moved it since; a move AppKit makes while
-   the screens differ from those of the last settled change is not the person's. A screen removed in window mode
-   moves windows and asks the guest for nothing.
+   change, which the agent then makes once more. On Hyprland every other monitor gets its place too, where it is or
+   where the row moves it: Hyprland places a monitor without one (`auto`) again at each change, which put display 0 past
+   display 2 when display 1 grew. A window remembers the frame the person gives it, not one it takes from a size the
+   guest shows by itself, as the guest's console does while it starts or shuts down, and asks for that frame's size once
+   when its display first shows. It remembers its screen by UUID (`CGDisplayCreateUUIDFromDisplayID` of
+   `NSScreen.cgDirectDisplayID`) beside its frame, opens there when the screen is there, and goes back to it when the
+   screen returns, unless the person moved it since; a move AppKit makes while the screens differ from those of the last
+   settled change is not the person's. A screen removed in window mode moves windows and asks the guest for nothing.
 10. **Full Screen on All Displays.** A View menu command, Enter Full Screen on All Displays, then Exit Full Screen on
     All Displays. It connects one display per screen, up to 4: Display 1 on the menu bar screen, the others left to
     right, then top to bottom. Each window is placed on its screen and calls `toggleFullScreen(_:)`. While on, a
