@@ -116,16 +116,13 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
    guide pages made absolute, then the open-source links. A release whose notes don't link
    `https://osmates.com/docs/windows-guest-agent`, or keep a link without a scheme, stops; a unit test finds such a
    link in `docs/releases` before the tag does.
-6. **The branch `site`.** A first job of the release automation reads the tag, and stops unless its commit is on `main`
-   with that `MARKETING_VERSION`. It skips the build only for the version published last, such as the first release
-   made on a Mac: `appcast.sh published` finds its disk image in the bucket and the published appcast's newest item is
-   that version on the tag's channel, and no other tag of the version is on another commit. A disk
-   image the appcast doesn't list, a version on the other channel or an older one stops the job, as `appcast.sh fetch`
-   stops a release of a version published already. Once the release is published or skipped, a `site` job, the only
-   one with `contents: write`, moves `site` to the tag's commit through the REST refs API with `GITHUB_TOKEN`. When
-   GitHub refuses, as it does when the move crosses a change to `.github/workflows`, the job fails and prints the
-   `git push` that does it by hand. A docs fix between releases merges into `main` and is cherry-picked onto `site`.
-   Nothing else writes `site`. The branch is not called `docs`, which git would confuse with the folder.
+6. **The branch `site`.** The release job's `site` job runs once the release and its appcast are published, and moves
+   `site` to the tag's commit through the REST refs API with `GITHUB_TOKEN` and `contents: write`, forced, since `site`
+   may hold docs fixes cherry-picked since the last release, which the tag's commit has from `main`. It passes when
+   `site` is there already. When GitHub refuses, as it does when the move crosses a change to `.github/workflows`, the
+   job fails and prints the `git push --force origin <tag>^{commit}:refs/heads/site` that does it by hand. A docs fix
+   between releases merges into `main` and is cherry-picked onto `site`. Nothing else writes `site`. The branch is not
+   called `docs`, which git would confuse with the folder.
 7. **What the site takes.** The osmates.com repository pins a commit of `site` and its release tag, and reads
    `docs/guide`, `docs/reference` and `docs/releases` at that commit. It publishes docs only from `site` with a tag the
    public appcast has, and only while this repository is public. It serves the guides at `/docs/<page>`, the
@@ -134,10 +131,10 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
    site repository's.
 8. **Beta.** A build is a beta when its version's major number is 0, or when it was released on Sparkle's beta
    channel. `ReleaseStage` in `OSMatesPresentation` decides it from the bundle's `CFBundleShortVersionString` and
-   `OSMatesReleaseChannel`. `make release CHANNEL=beta` sets the build setting `OSMATES_RELEASE_CHANNEL`, empty in
-   `Configs/Shared.xcconfig`, which `OSMates/Info.plist` and `OSMatesWorker/Info.plist` carry as
-   `OSMatesReleaseChannel`; `release.sh`'s `check_channel`, in `verify_app`, stops a release when either is missing or
-   isn't the release's channel.
+   `OSMatesReleaseChannel`. The release of a beta's tag, `v<version>-beta.<n>`, sets the build setting
+   `OSMATES_RELEASE_CHANNEL`, empty in `Configs/Shared.xcconfig`, to `beta`, and `OSMates/Info.plist` and
+   `OSMatesWorker/Info.plist` carry it as `OSMatesReleaseChannel`; `release.sh`'s `check_channel`, in `verify_app`,
+   stops a release when either is missing or isn't the release's channel.
    - About OSMates, in the library and in a machine window, leaves the build number out, since it equals the version,
      and in a beta reads "Version 0.3.0 beta". The worker's panel takes `CFBundleDisplayName` as its name, carries the
      app's copyright and has no credits, which point to the library's Help menu.
@@ -240,3 +237,6 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
   before Collect Diagnostics…, which opens `https://osmates.com/docs/report-a-problem`.
 - Amended by [ADR-0229](0229-public-repository-under-mit.md) on 2026-12-05: the repository is public with its history
   unchanged, so the consequence on a history rewrite no longer applies and the site's pin keeps its commit.
+- Points 6 and 8 are rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: the
+  release job's `site` job moves `site` after the publish, and prints the push by hand when GitHub refuses; a beta's
+  tag sets the release channel. The amendment of 2026-12-01 on point 6 no longer applies.

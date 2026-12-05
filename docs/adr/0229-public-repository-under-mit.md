@@ -26,9 +26,11 @@ date: 2026-12-05
    `screenshots`, and its pull requests. Nothing is rewritten, so the signed tags, the site's pin
    ([ADR-0092](0092-publishing-docs-with-each-release.md)) and the soak records keep their commits.
 2. **License.** The code stays under the MIT License in `LICENSE`, copyright TablePro. `Packages/OSMatesEdition/Pro`
-   stays private, and only official builds from osmates.com carry it, under the OSMates License Agreement
-   (`docs/legal/eula.md`). `sdk/python`, `sdk/typescript`, `integrations/hermes` and `integrations/vagrant` each carry
-   a copy of `LICENSE`, since each is published as a package of its own.
+   stays private, and only official builds carry it, under the OSMates License Agreement (`docs/legal/eula.md`): the
+   release job builds them from a tag with a read-only key to osmates/pro and publishes them on GitHub, and osmates.com
+   links them ([ADR-0230](0230-releases-built-and-hosted-on-github.md)). `sdk/python`, `sdk/typescript`,
+   `integrations/hermes` and `integrations/vagrant` each carry a copy of `LICENSE`, since each is published as a
+   package of its own.
 3. **Contributions.** Every commit of a pull request carries a Developer Certificate of Origin 1.1 sign-off,
    `Signed-off-by:` with its author's name and address, which `git commit -s` adds. There is no contributor license
    agreement. CI's Sign-off job fails a pull request with a commit whose sign-off doesn't match its author, and skips
@@ -42,8 +44,9 @@ date: 2026-12-05
    is pinned to a commit with its version beside it, and `.github/dependabot.yml` proposes new versions weekly. The
    caches of libtpms and the GPU renderer are saved as soon as each is built, so a run that fails later still keeps
    them.
-6. **Secrets.** The repository holds no secret. A release job on GitHub Actions, if one comes back, reads its
-   credentials from an environment with required reviewers.
+6. **Secrets.** The repository holds no secret. The release's credentials are secrets of the environment `release`,
+   which only a job on a `v*` tag reaches, with no reviewer: the tag ruleset "Release tags" lets only the organization's
+   admin create, move or delete such a tag ([ADR-0230](0230-releases-built-and-hosted-on-github.md)).
 7. **Reports.** Bugs and requests go to GitHub's issues through the forms in `.github/ISSUE_TEMPLATE`. A vulnerability
    goes to security@osmates.com or to GitHub's private vulnerability reporting, as `SECURITY.md` says, never to an
    issue.
@@ -58,8 +61,8 @@ date: 2026-12-05
 - The first CI runs build libtpms and the GPU renderer without a cache.
 - osmates.com renders `/trademarks` from `docs/legal/trademarks.md` at its pinned commit of `site`. Before `site` moves
   past this change, the site reads `TRADEMARKS.md` instead.
-- Releases still have no attestation: nothing on GitHub builds them ([ADR-0087](0087-open-source-notices-and-sbom.md)
-  point 10, amended).
+- GitHub attests each release, built from its tag on GitHub Actions and published immutable
+  ([ADR-0087](0087-open-source-notices-and-sbom.md) point 10).
 
 ## Alternatives
 
@@ -70,3 +73,10 @@ date: 2026-12-05
 - A contributor license agreement: more for a contributor to sign than the MIT License needs. The DCO keeps the same
   terms in and out.
 - The DCO app from GitHub's marketplace: a third party that writes checks, for what a short job in CI does.
+
+## Amendments
+
+- Points 2 and 6 and the consequence on attestation are rewritten in place by
+  [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: releases are built on GitHub Actions from a
+  tag only the organization's admin may push, with the environment `release`'s secrets and no reviewer, published on
+  GitHub and attested there.

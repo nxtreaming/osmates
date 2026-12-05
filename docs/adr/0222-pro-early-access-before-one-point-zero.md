@@ -66,8 +66,8 @@ date: 2026-12-03
 ## Consequences
 
 - Buying Pro during the beta costs no updates: every beta runs as Pro, then the year runs from 1.0.
-- At 1.0 the release date is recorded in the account service right after `make publish`. Between the two, early-access
-  Macs still cover every release, which gives them nothing extra.
+- At 1.0 the release date is recorded in the account service right after the release job publishes it. Between the
+  two, early-access Macs still cover every release, which gives them nothing extra.
 - An activation file made before 1.0 carries no windows and lasts at most 366 days, so it ends within a day of when the
   true window would.
 - 0.1.0 ignores `updates_from` and runs an early-access license as Pro.
@@ -84,3 +84,8 @@ date: 2026-12-03
 - A guessed date for 1.0 in the claim: wrong as soon as the date moves.
 - Team during the beta: its subscription would bill for a beta.
 - A countdown to 1.0 or a badge in Settings: ADR-0164 point 18 rules them out.
+
+## Amendments
+
+- The consequence on recording 1.0's date is rewritten in place by
+  [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: the release job publishes releases.

@@ -122,10 +122,15 @@ engine's guests.
     chip and its file name, model, memory, macOS, Hypervisor.framework's limits, base, ISO, Windows builds, times,
     counts, peak load and each resume with its cause, and no account, Mac or path name.
 17. **Release gate.** `scripts/release/release-soak.sh record` puts a passed, full record of a clean tree in
-    `docs/soak/<version>/<chip>.json`. `scripts/release/release.sh` refuses a version, beta or not, unless one of its committed
-    records passed, was a Release build of a clean tree, and names an ancestor of the release whose code inputs are the
-    release's; notes, known issues and records may change after the soak. Nothing skips it, fix releases included. From
-    the soak's start until the release's pull request merges, nothing that changes code merges into main.
+    `docs/soak/<version>/<chip>-macos-<major>.json`. `scripts/release/release.sh` refuses a version, beta or not, in
+    the release job on GitHub Actions and on a Mac alike, unless one of its committed records passed, was a Release
+    build of a clean tree, was made on the major of the macOS SDK the release builds with, and names an ancestor of the
+    release whose code inputs are the release's. The code inputs are `OSMates`, `OSMatesWorker`, `OSMatesDaemon`,
+    `OSMatesCLI`, `OSMatesRemoteHelper`, `OSMatesSBOMTool`, `Icon`, `OSMates.xcodeproj`, `Packages`, `osmates-agent`,
+    `Configs`, `scripts` and `ThirdParty`, less `scripts/release`, which the soak never runs. Notes, known issues,
+    records and the release scripts may change after the soak. The release job checks out the tag with its whole
+    history for the comparison. Nothing skips the gate, fix releases included. From the soak's start until the
+    release's pull request merges, nothing that changes code merges into `main`.
 18. **Other chips.** `scripts/release/release-soak.sh --app <OSMates.app>` runs the same soak on a published release on any
     Apple silicon Mac with macOS 27, Xcode 27.1, autoconf, automake, libtool, 16 GB of memory and 60 GB free beside a
     base, about 110 GB with the base's install, from the repository at that release's tag. Its record says `installed`,
@@ -351,3 +356,6 @@ engine's guests.
   supported macOS major, a Mac on 26 and one on 27.
 - Amended by [ADR-0221](0221-current-and-previous-macos.md)'s amendment of 2026-12-04: no Mac on 26 is kept, so a
   release needs one passing soak record, made on the macOS the release Mac runs.
+- Point 17 is rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: the release
+  job on GitHub Actions runs the gate, the record's macOS is the major of the SDK the release builds with rather than
+  the major of the machine that builds, and `scripts/release` is no code input.

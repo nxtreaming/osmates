@@ -97,14 +97,16 @@ date: 2026-10-28
    `snapshot auto`'s help that a machine's first start on a new version begins with one. `vm info --json` has
    `lastBuild`. No switch, option or tool is added.
 8. **Earlier releases stay downloadable.**
-   - The bucket keeps every `OSMates-<version>.dmg` at its URL: `make publish` uploads only what it lacks, never
-     rewrites a name and deletes nothing, and no script does.
+   - Every release's disk image stays at its URL: a published GitHub release is immutable, the release job deletes only
+     a draft of its own tag, and no script deletes a release. The disk images of 0.1.0 and 0.2.0, first served from
+     `https://downloads.osmates.com/`, are assets of `v0.1.0-beta.1` and `v0.2.0-beta.1`, and their first URLs answer a
+     301 there ([ADR-0216](0216-one-public-appcast-for-both-channels.md) point 5).
    - The appcast keeps Sparkle's 3 newest items of each branch. A release downloads every disk image the published
-     feed names and checks its EdDSA signature before it adds its own item (ADR-0083 point 6), so it fails once one
-     is no longer served.
-   - `make release` ends the notes with "Earlier version": the disk image of the release before it on its channel, under
-     `OSMATES_DOWNLOADS`, which `appcast.sh earlier` reads from the fetched feed (for the default channel its newest
-     item without a channel, for beta its newest item), and the guide's way back. The first release has none.
+     feed names and checks its length and EdDSA signature before it adds its own item
+     ([ADR-0083](0083-notarized-releases-and-sparkle-updates.md) point 6), so it fails once one is no longer served.
+   - The release ends the notes with "Earlier version": the disk image of the release before it on its channel, in that
+     release on GitHub, which `appcast.sh earlier` reads from the fetched feed (for the default channel its newest item
+     without a channel, for beta its newest item), and the guide's way back. The first release has none.
    - The guide's way back: read the Changed section of the version you leave (point 9); turn off automatic downloads
      in Settings > Updates, or Sparkle installs the newer version again, without asking, when the earlier one quits;
      download the earlier disk image and drag its OSMates over the one in Applications, which finishes as an update
@@ -186,3 +188,5 @@ date: 2026-10-28
   `firmware.fd`, a firmware update takes its own snapshot first, and that update's starts take none of this ADR's.
 - Point 8 is amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: the earlier version's link is under `https://downloads.osmates.com/`,
   which anyone opens.
+- Point 8's first three bullets are rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on
+  2026-12-05: disk images stay in their immutable GitHub releases, and the notes link the earlier one there.

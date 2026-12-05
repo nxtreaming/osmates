@@ -225,7 +225,7 @@ and 0137 to 0140 were never used.
 | 0213 | [The disk image shows the drag to Applications, and a copy opened elsewhere asks to be moved there first](0213-drag-to-install-disk-image.md) | accepted |
 | 0214 | [The user guide lives in osmates/docs, which checks it against the reference this repository generates](0214-user-guide-in-its-own-repository.md) | accepted |
 | 0215 | [A Linux account takes a password at its creation, which a desktop needs, and the guest gets only its SHA-512-crypt hash](0215-linux-account-passwords.md) | accepted |
-| 0216 | [Releases of both channels come from one public appcast at downloads.osmates.com, and the private beta is gated on the website alone](0216-one-public-appcast-for-both-channels.md) | accepted |
+| 0216 | [Releases of both channels come from one public appcast at downloads.osmates.com, and the app carries no beta link](0216-one-public-appcast-for-both-channels.md) | accepted |
 | 0217 | [Settings is a sidebar of eight panes with a search that finds single settings, and a test keeps its index in step with the panes](0217-settings-sidebar-and-search.md) | accepted |
 | 0218 | [Settings opens in a window of its own with one toolbar, Back and Forward over a history of the panes shown, and a sidebar that always shows](0218-settings-window-toolbar-and-history.md) | accepted |
 | 0219 | [Machine Settings has the Settings window's sidebar, search and history, over an index of what each machine shows](0219-machine-settings-sidebar-search-and-history.md) | accepted |
@@ -237,4 +237,5 @@ and 0137 to 0140 were never used.
 | 0227 | [The engine starts the first boot option at once and gives Linux an entropy device](0227-engine-starts-without-waiting.md) | accepted |
 | 0228 | [An ISO on another volume installs: the boot check reads El Torito, Apple Virtualization gets a copy, and macOS's refusal says where to allow it](0228-isos-on-other-volumes.md) | accepted |
 | 0229 | [The repository is public with its history, under the MIT License, with DCO sign-off and a trademark policy](0229-public-repository-under-mit.md) | accepted |
+| 0230 | [Releases are built on GitHub Actions from a signed tag and published on GitHub, and downloads.osmates.com redirects there](0230-releases-built-and-hosted-on-github.md) | accepted |
 | 0231 | [Native means the current macOS design language, with Liquid Glass on controls and bars](0231-current-macos-design-language.md) | accepted |

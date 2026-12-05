@@ -131,10 +131,11 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
       `winfsp-2.1-source.tar.gz`, GitHub's archive of commit `ddca7bd5` that the tag `v2.1` names;
     - validates it with `pyspdxtools`.
 
-    The release puts both beside the disk image in its feed only after `generate_appcast`, which would take a
-    `.tar.gz` there for an update, and its notes end with links to both. `make publish` uploads them with the disk
-    image and deltas, never writing a file the bucket has. The release automation attests the SBOM to the disk image and
-    the deltas with `actions/attest@v4`.
+    The release stages both beside the disk image only after `generate_appcast`, which would take a `.tar.gz` in its
+    folder for an update, and its notes end with links to both. The release job uploads them as assets of the release
+    with the disk image and deltas: each release has its own copy of every source archive its SBOM names, under its
+    tag, and never replaces a file. GitHub attests a release when it is published immutable, with each asset's digest,
+    which `gh release verify-asset <tag> <file> -R osmates/osmates` checks.
 
 ## Consequences
 
@@ -227,3 +228,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   keeps its SBOM and WinFsp's source beside the disk image; an attestation waits for a release job on GitHub Actions.
 - Amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: the consequence's gated DMGs are public at `https://downloads.osmates.com/`,
   with their SBOMs and source archives; osmates.com's beta page gates where testers find them, not the files.
+- Point 10's closing paragraph is rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on
+  2026-12-05: each release's GitHub assets carry its SBOM and its own copy of each source archive, and GitHub's
+  attestation of the immutable release covers them. The amendment of 2026-12-01 and ADR-0229's on point 10 no longer
+  apply.
