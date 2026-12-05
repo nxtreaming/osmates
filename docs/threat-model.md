@@ -1002,8 +1002,9 @@ Notifications tell the person what a guest did without showing what it said: osm
 a stopped creation's explanation renders its guest pieces escaped and cut as the library's alerts do, and the names
 they show are machines' names, which the person or an agent's session chose: one line of at most 64 Unicode scalars,
 with no control, bidi, tag or other hidden character, so a name can't clear a terminal, reorder the text around it or
-carry words nobody sees ([ADR-0235](adr/0235-machine-names-and-host-names.md)). A guest that hangs and answers in a loop notifies at most once in 30
-minutes, machines an agent made notify no hang, and osmatesd opens the app for them at most once in 10 minutes.
+carry words nobody sees ([ADR-0235](adr/0235-machine-names-and-host-names.md)). A guest that hangs and answers in a
+loop notifies at most once in 30 minutes, machines an agent made notify no hang, and osmatesd opens the app for them
+at most once in 10 minutes.
 Notices reach the app's service alone, never the command line or an agent's session
 ([ADR-0110](adr/0110-daemon-decides-app-delivers-notifications.md)).
 
