@@ -44,7 +44,8 @@ Windows needs your own license.
 
 OSMates is in beta. It's early. Expect bugs.
 
-During the beta, a tester's invite or [Pro early access](https://osmates.com/pricing) gets you the official app.
+Download the official app from the [latest release](https://github.com/osmates/osmates/releases). It needs macOS 26.4 or
+later on Apple silicon. It runs Free, and Pro once you sign in with [Pro early access](https://osmates.com/pricing).
 Follow the [installation guide](https://osmates.com/docs/install).
 Read [what isn't there yet](https://osmates.com/docs/not-yet) and the [known issues](https://osmates.com/docs/known-issues) before you start.
 
