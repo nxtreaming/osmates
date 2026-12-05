@@ -28,12 +28,18 @@ For other targets, see [Building](building.md#make-targets) or run `make help`.
 
 ## Unit tests
 
-`make test` runs Swift unit tests, then `ActivityTableTimingTests` alone on the same build, then the fuzz corpus.
-Besides the table's steps, the timing tests open Activity over 1,500 deleted clones, page to the 100,000-record cap
-with a filter that keeps nothing, and answer `auditMachines` over more than 100 files. Each writes its figures beside
-`.build/activity-timing.txt`.
-It also runs `cargo test --locked`, the Metal probe's tests in `scripts/test/metal-probe` (one runs on the Mac's GPU,
-skipped without a Metal device) and these script checks:
+`make test` builds the package's tests once with `swift build --build-tests`, then runs on that build:
+
+1. The unit tests, without `OSMatesIntegrationTests` and the fuzz suites.
+2. `ActivityTableTimingTests` alone, so no other suite's main thread work counts in its figures. Besides the table's
+   steps, it opens Activity over 1,500 deleted clones, pages to the 100,000-record cap with a filter that keeps
+   nothing, and answers `auditMachines` over more than 100 files. Each test writes its figures beside
+   `.build/activity-timing.txt`.
+3. The fuzz targets' committed corpus and seeded mutations ([Swift targets](#swift-targets)).
+
+It then runs `cargo test --locked` for the guest agent, the tests of `osmates-agent/macos/capture` and of
+`scripts/test/metal-probe` (one of them runs on the Mac's GPU and skips without a Metal device), and these script
+checks:
 
 - `scripts/test/test-appcast.sh`
 - `scripts/test/test-cask.sh`
@@ -49,10 +55,39 @@ skipped without a Metal device) and these script checks:
 - `scripts/test/test-hermes.sh`, the Hermes integration's unittest suite on the first Python 3.11 or later on your
   PATH; skipped without one
 
+### Deadlines and hung tests
+
+Each `swift test` runs under `scripts/test/with-deadline.sh` with a deadline: 50 minutes for the unit tests, 10 for the
+timing tests, 20 for the fuzz corpus, and 15 each for the capture and Metal packages, whose builds count in theirs.
+Past its deadline the script samples every test process of the run with `/usr/bin/sample`, prints the samples and
+keeps them in `.build/test-results`, ends the run and exits 124. A test process that crashes prints its backtrace
+(`SWIFT_BACKTRACE=enable=yes`).
+
+Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `timing`, `fuzz`,
+`capture`, `metal`), one JSON line per event as it happens, so the file is whole up to the moment a run is
+ended. The tests a run started and never ended:
+
+```sh
+jq -r 'select(.kind == "event") | .payload | select(.kind == "testStarted" or .kind == "testEnded")
+  | "\(.kind) \(.testID)"' .build/test-results/unit.jsonl | sort -k 2 | uniq -u -f 1
+```
+
+On CI the Unit tests step has its own 90-minute limit, Show toolchain prints the runner's core count, and a failed
+step uploads `.build/test-results` as the `test-results` artifact ([CI checks](#ci-checks)).
+
+A fake that blocks, such as the agent's end of a socket pair a test plays, runs on a `Thread` of its own and reads with
+a time limit (`SO_RCVTIMEO`), never on Swift's cooperative pool. That pool has one thread per core: on a runner with
+few cores, a handful of blocked threads stop every test in the process, and a `.timeLimit` trait, which needs the pool
+to fire, never ends them. `PlayedAgent` in `OSMatesGuestAgentTests` shows the pattern.
+`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` narrows the pool, so a test that blocks it hangs on any Mac.
+
+### Other unit test settings
+
 The tests of the shared modules in `Packages/OSMatesCore` are in `Packages/OSMatesKit/Tests` with the others.
 `swift test` links those modules as one library, `libOSMatesCore.dylib`, as the programs load `OSMatesCore.framework`.
-`AppSignatureTests`, which copies a probe into an app's `Contents/Helpers`, and `make integration`'s state probe carry
-the library beside the probe, which finds it there ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
+`AppSignatureTests`, which copies a helper into an app's `Contents/Helpers`, and `make integration`'s
+`OSMatesStateProbe` carry the library beside them, where they find it
+([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
 
 `ScanoutHDRLookTests` shows an HDR test pattern in EDR for you to look at, with `make virgl`'s libraries, and runs only
 with `OSMATES_HDR_LOOK` set to the seconds to show it ([ADR-0206](../adr/0206-retina-and-hdr-displays-for-windows.md)).

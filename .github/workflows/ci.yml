@@ -25,17 +25,20 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
         with:
           persist-credentials: false
 
       # The toolchain, components and target that osmates-agent/rust-toolchain.toml pins, for the guest agent.
       - name: Install Rust
+        timeout-minutes: 15
         working-directory: osmates-agent
         run: rustup toolchain install
 
       # libtpms and OpenSSL's libcrypto change only with the script that builds them and their manifests.
       - name: Restore libtpms
         id: libtpms
+        timeout-minutes: 10
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
@@ -43,6 +46,7 @@ jobs:
 
       # A restored framework is older than the checked-out script, which make would rebuild it for.
       - name: Build libtpms
+        timeout-minutes: 30
         env:
           CACHE_HIT: ${{ steps.libtpms.outputs.cache-hit }}
         run: |
@@ -56,6 +60,7 @@ jobs:
       # Saved now, not when the job ends, so a run that fails later keeps it.
       - name: Save libtpms
         if: steps.libtpms.outputs.cache-hit != 'true'
+        timeout-minutes: 10
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
@@ -65,6 +70,7 @@ jobs:
       # cache the build fetches and builds ANGLE, up to 30 GB and the longest step; CVirgl goes last, as make wants it.
       - name: Restore the GPU renderer
         id: virgl
+        timeout-minutes: 15
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -77,6 +83,7 @@ jobs:
           key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'scripts/build/virgl-requirements.txt', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/venus-protocol/component.json', 'ThirdParty/mesa/component.json', 'ThirdParty/vulkan-loader/component.json') }}
 
       - name: Build the GPU renderer
+        timeout-minutes: 180
         env:
           CACHE_HIT: ${{ steps.virgl.outputs.cache-hit }}
         run: |
@@ -93,6 +100,7 @@ jobs:
 
       - name: Save the GPU renderer
         if: steps.virgl.outputs.cache-hit != 'true'
+        timeout-minutes: 15
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -106,36 +114,58 @@ jobs:
 
       # llvm-mingw links the guest agent for Windows; the build fetches it unless the cache has it.
       - name: Cache llvm-mingw
+        timeout-minutes: 10
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/llvm-mingw
           key: llvm-mingw-${{ hashFiles('scripts/build/fetch-llvm-mingw.sh') }}
 
+      # Swift concurrency's cooperative pool, which the tests share, has a thread per core.
       - name: Show toolchain
+        timeout-minutes: 5
         run: |
+          sysctl hw.ncpu
           sw_vers
           xcodebuild -version
           swift --version
           (cd osmates-agent && cargo --version)
 
       - name: Lint
+        timeout-minutes: 20
         run: make lint
 
       # The last release's docs/reference, which APIBaselineTests in the unit tests compare with (ADR-0130).
       - name: Fetch the API baseline
+        timeout-minutes: 10
         run: make api-baseline
 
+      # Each Swift run in it has a shorter deadline, past which its test process is sampled into the log and ended.
       - name: Unit tests
+        id: unit
+        timeout-minutes: 90
         run: make test
+
+      # Swift Testing's events of each run, which name the tests a run started and never ended, and any sample.
+      - name: Upload the test results
+        if: failure() && steps.unit.outcome == 'failure'
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: .build/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
 
       # Hosted runners have no signing identity. Integration tests need a signed build and real VMs, so they
       # run locally with `make integration`.
       - name: Build
+        timeout-minutes: 90
         run: make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
 
       # docs/reference is what this build's osmates prints, which osmates.com renders (ADR-0092). The linker signs
       # the unsigned build's osmates ad hoc, so it runs here.
       - name: Check the generated reference
+        timeout-minutes: 60
         run: |
           make docs-reference XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
           if [ -n "$(git status --porcelain -- docs/reference)" ]; then
@@ -148,6 +178,7 @@ jobs:
       # Xcode and its MCP test tools reach the unit tests only through the OSMates scheme's test plan (ADR-0038).
       # The UI tests' plan is compiled too, and runs only with `make uitest` (ADR-0047).
       - name: Build tests for Xcode
+        timeout-minutes: 90
         run: make build-tests XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
 
   # Every published schema against JSON Schema 2020-12, with jsonschema's pinned wheels (ADR-0130).
