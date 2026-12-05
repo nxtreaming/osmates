@@ -39,6 +39,7 @@ struct SharedWordsTests {
         .openPage(.windowsArm64Download), .openLoginItems, .captureScreen(machine: "m"),
         .changeDiscAnyway(machine: "m", .eject(drive: 1, force: true)),
         .changeDiscAnyway(machine: "m", .insert(URL(filePath: "/a.iso"), drive: 1, force: true)),
+        .insertDisc(machine: "m"),
     ]
 
     @Test(arguments: recoveryActions)
@@ -57,6 +58,7 @@ struct SharedWordsTests {
         #expect(RecoveryAction.shutDown(machine: "m").title() == "Shut Down")
         let eject = RecoveryAction.changeDiscAnyway(machine: "m", .eject(drive: 1, force: true))
         #expect(eject.title() == "Eject Anyway")
+        #expect(RecoveryAction.insertDisc(machine: "m").title() == "Insert Disc…")
     }
 
     @Test func profilesGoFromTheLeastToTheMost() {

@@ -281,3 +281,6 @@ Checks of where macOS asks about a disc's folder, on that clone with nothing res
   on Virtualization.framework copies an ISO from another volume into the bundle, and drive 1, a person's drive, opens
   that copy inside the library by the path osmatesd names as `copiedDisc`. The worker's EPERM is `notAllowed`, which
   names macOS's Files & Folders setting, and an insert's refusal of another volume names Apple Virtualization.
+- Point 7 is amended by [ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) on 2026-12-05: a Linux machine
+  whose disk has no boot loader starts only from its disc. Its disc that does not open or cannot be cloned fails
+  the start with `nothingToStartFrom`, as a required disc fails it, and keeps its record.

@@ -145,6 +145,19 @@ import Virtualization
         #expect(images.clones.count == 1 && !exists(images.clones.first), "the personal disc's clone went")
     }
 
+    // A machine whose disk has no boot loader has only its disc to start from (ADR-0204).
+    @Test func aDiscTheStartNeedsWithoutACloneFailsTheStart() async throws {
+        images.refuseClone(of: Self.personal, .otherVolume)
+        var spec = VirtualMachineConfigurationBuilderTests.linuxSpec()
+        spec.discDrives = [DiscDrive(disc: Self.personal)]
+        let opened = MachineDiscs(
+            discs: [try images.open(Self.personal, outside: [])], clones: folder, startsFromThem: true)
+
+        await #expect(throws: StartFailure.nothingToStartFrom(disc: "a.iso", reason: .otherVolume)) {
+            _ = try await FrameworkDrives.make(for: spec, discs: opened, images: images)
+        }
+    }
+
     @Test func anotherDiscWithoutACloneLeavesItsDriveEmpty() async throws {
         images.refuseClone(of: Self.personal, .otherVolume)
 

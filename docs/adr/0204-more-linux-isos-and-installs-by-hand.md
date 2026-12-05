@@ -243,3 +243,28 @@ date: 2026-11-13
   the descriptor its client hands, and drive 1 holds the copy until its disc changes or is ejected; the engine reads
   the ISO where it is. The boot check reads the ISO's El Torito catalog before its MBR, so Debian's, Fedora's and
   Kali's ISOs are taken.
+- Point 7 and its amendment of 2026-12-02 are amended on 2026-12-05: a Linux machine whose root disk gives its
+  firmware no program to start, not only one never written, starts only from its disc.
+  - The case: an Ubuntu Desktop machine from an ISO, made with 0.1.0 on Apple Virtualization, had a GPT with an ESP
+    of 1 GiB that mkfs.fat had made and nothing had written to, and a root partition of 63 GiB with 5.1 GiB written.
+    Its installation stopped before the boot loader, and each start booted the ISO, which went unnoticed. Once the
+    ISO was deleted, each start left the drive empty, dropped its record, and the guest stopped 69 ms after the
+    framework started it, shown only as stopped.
+  - The check: at a cold start, osmatesd reads the disk's partition tables, each volume's boot sector, and a FAT
+    volume's root, `\EFI` and the folders of `\EFI` for a file with something in it whose name ends in `.efi`, the
+    removable loader or one a boot entry names. A disk without a partition table or FAT volume holds none. A disk
+    in an image format, such as ASIF, one that does not read, a damaged table or volume, more than 32 folders in
+    `\EFI`, or a loader only in a deeper folder starts as before. Both engines start Linux from the bundle's RAW
+    `disk.img`.
+  - The refusal: without a disc, `nothingToStartFrom` says the disk has no boot loader and the drive is empty, and
+    names the ISO a machine installed by hand was made from. A disc that does not open, is on another volume for
+    Apple Virtualization, or cannot be cloned fails the start with the same error, which names the disc and why and
+    keeps its record. The worker reports it as a start failure, so a failed machine carries it too. Each offers the
+    action `insertDisc`: `osmates vm disc insert <machine> <iso>` on the command line, Insert Disc… in the library
+    and the window, and a request to the person in MCP.
+  - The record: a disc of a machine that starts from its disk still leaves the drive empty and its record goes
+    ([ADR-0152](0152-optical-disc-changes-while-running.md) point 7), as the record is the drive the guest sees.
+    Only a machine that needs its disc keeps it, as only that start fails.
+  - The creations: each one from an ISO with an answer disc ends once the installed system booted from its disk,
+    through its agent's first answer or, for Omarchy, its console's sign-in, so none finishes without a boot loader.
+    Linux from an ISO finishes with an empty disk, as point 7 decided.

@@ -9,9 +9,11 @@ public enum StartFailure: Codable, Hashable, Sendable {
     case restoreImage(RestoreImageProblem)
     // VZMacHardwareModel.isSupported is false for the bundle's model (ADR-0132).
     case hardwareModelUnsupported
+    // The disc of a machine whose disk has no boot loader did not open or could not be cloned (ADR-0204).
+    case nothingToStartFrom(disc: String, reason: DiscRefusal)
 }
 
-// An engine throws it, which the worker reports and osmatesd words.
+// An engine or the worker's runner throws it, which the worker reports and osmatesd words.
 extension StartFailure: Error, CustomStringConvertible {
     public var description: String {
         switch self {
@@ -21,6 +23,8 @@ extension StartFailure: Error, CustomStringConvertible {
         case .noRoom(let volume, _): "\(volume) ran out of space."
         case .restoreImage(let problem): problem.description
         case .hardwareModelUnsupported: "This Mac doesn't run the machine's Mac hardware model."
+        case .nothingToStartFrom(let disc, let reason):
+            "Its disk has no boot loader, and the disc in its drive did not open. \(reason.sentence(name: disc))"
         }
     }
 }

@@ -250,7 +250,15 @@ public enum ServiceErrorSamples {
                 .discUnavailable(disc: "osmdisc1.iso", reason: .notAllowed(folder: "Samsung T7")),
             ]
         case .discNotNow: DiscNotNow.allCases.map { .discNotNow(machine: machine, $0) }
-        case .nothingToStartFrom: [.nothingToStartFrom(machine: machine)]
+        case .nothingToStartFrom:
+            [
+                .nothingToStartFrom(machine: machine, disc: nil, reason: nil),
+                .nothingToStartFrom(machine: machine, disc: "ubuntu-26.04.1-desktop-arm64.iso", reason: nil),
+                .nothingToStartFrom(machine: machine, disc: "osmdisc1.iso", reason: .missing),
+                .nothingToStartFrom(machine: machine, disc: "osmdisc1.iso", reason: .otherVolume),
+                .nothingToStartFrom(
+                    machine: machine, disc: "osmdisc1.iso", reason: .askingPermission(folder: "Downloads")),
+            ]
         case .agentSandbox: SandboxRefusal.allCases.map { .agentSandbox(machine: machine, refused: $0) }
         case .managedByOrganization:
             ManagedKey.allCases.map { .managedByOrganization(ManagedRefusal($0, requiredEgress: .allowlist)) }
@@ -622,6 +630,7 @@ public enum RecoveryActionSamples {
         case .openLoginItems: .openLoginItems
         case .captureScreen: .captureScreen(machine: "debian")
         case .changeDiscAnyway: .changeDiscAnyway(machine: "win", .eject(drive: 1, force: true))
+        case .insertDisc: .insertDisc(machine: "debian")
         case .accountSettings: .accountSettings
         case .updateFirmwareWithoutAgent: .updateFirmwareWithoutAgent(machine: "win")
         case .revert: .revert(machine: "win", snapshot: ServiceErrorSamples.firmwareSnapshot)

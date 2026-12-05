@@ -160,4 +160,27 @@ import Testing
             CommandLineRecovery.exitStatus(
                 for: ServiceError.discNotNow(machine: "deb", .atStart).explanation.kind) == 75)
     }
+
+    // ADR-0204: a machine whose disk has no boot loader names the ISO it lacks and the command that puts one in.
+    @Test func nothingToStartFromSaysWhyAndHowToInsertAnISO() {
+        let lost = ServiceError.nothingToStartFrom(
+            machine: "ubuntu", disc: "ubuntu-26.04.1-desktop-arm64.iso", reason: .missing)
+        #expect(
+            CommandLineRecovery.lines(for: lost.explanation) == [
+                "osmates: ubuntu has nothing to start from: its disk has no boot loader, and the disc in its drive did "
+                    + "not open. ubuntu-26.04.1-desktop-arm64.iso is not there any more.",
+                "Put it back, or insert another ISO to install from, then start it.",
+                "To insert an ISO into ubuntu's disc drive: osmates vm disc insert ubuntu <iso>",
+            ])
+        #expect(CommandLineRecovery.exitStatus(for: lost.explanation.kind) == 65)
+        let empty = ServiceError.nothingToStartFrom(
+            machine: "ubuntu", disc: "ubuntu-26.04.1-desktop-arm64.iso", reason: nil)
+        #expect(
+            CommandLineRecovery.lines(for: empty.explanation) == [
+                "osmates: ubuntu has nothing to start from: its disk has no boot loader and its disc drive is empty.",
+                "Insert ubuntu-26.04.1-desktop-arm64.iso, which it was made from, or another ISO to install from, then "
+                    + "start it.",
+                "To insert an ISO into ubuntu's disc drive: osmates vm disc insert ubuntu <iso>",
+            ])
+    }
 }

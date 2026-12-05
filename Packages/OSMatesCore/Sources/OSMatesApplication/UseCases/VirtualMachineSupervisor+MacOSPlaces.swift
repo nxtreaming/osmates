@@ -391,6 +391,8 @@ extension VirtualMachineSupervisor {
             let machine = try? await library.machines().first { $0.id == id }
             return .hardwareModelUnsupported(
                 machine: name, installedOn: machine?.source?.installedOn, runningOn: library.hostBuild)
+        case .nothingToStartFrom(let disc, let reason):
+            return .nothingToStartFrom(machine: name, disc: disc, reason: reason)
         }
     }
 

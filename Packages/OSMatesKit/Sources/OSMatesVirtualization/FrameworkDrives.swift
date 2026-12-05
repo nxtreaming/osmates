@@ -29,7 +29,8 @@ struct FrameworkDrives {
     }
 
     // A required disc that cannot be cloned fails the start, as one that does not open does, and takes the clones made
-    // so far with it; so does any disc of a machine that starts from its discs. Another leaves its drive empty.
+    // so far with it; so does any disc of a machine that starts from its discs, which has nothing else to start from
+    // (ADR-0204). Another leaves its drive empty.
     static func make(for spec: VirtualMachineSpec, discs opened: MachineDiscs, images: (any DiscImages)?) async throws
         -> FrameworkDrives
     {
@@ -48,9 +49,12 @@ struct FrameworkDrives {
             switch clone {
             case .success(let clone):
                 made.discs[index] = Disc(opened: disc, clone: clone)
-            case .failure(let reason) where made.required.contains(index) || opened.startsFromThem:
+            case .failure(let reason) where made.required.contains(index):
                 made.removeAll()
                 throw ServiceError.discUnavailable(disc: disc.name, reason: reason)
+            case .failure(let reason) where opened.startsFromThem:
+                made.removeAll()
+                throw StartFailure.nothingToStartFrom(disc: disc.name, reason: reason)
             case .failure(let reason):
                 made.unavailable.append((index, disc.name, reason))
             }

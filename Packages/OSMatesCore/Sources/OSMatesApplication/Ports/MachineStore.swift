@@ -171,6 +171,9 @@ public protocol MachineStore: Sendable {
 
     // What the root disk takes, from one stat; nil when it is missing.
     func diskUsage(of id: VirtualMachineID) async -> DiskUsage?
+    // Whether a stopped machine's root disk gives its firmware a program to start, as EFIBootCheck.holdsLoader reads
+    // it; nil when it cannot tell (ADR-0204).
+    func rootDiskHoldsLoader(of id: VirtualMachineID) async -> Bool?
     // What each disk an import brought takes, from one stat each (ADR-0147 point 7).
     func dataDiskUsage(of id: VirtualMachineID, _ disks: [DataDisk]) async -> [DataDiskUsage]
     // A clone of a stopped machine's disk, 1 for `disk.img` and 2 and on for `disk-2.img` and on, in its bundle, opened

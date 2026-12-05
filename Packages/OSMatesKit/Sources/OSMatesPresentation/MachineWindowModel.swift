@@ -472,10 +472,11 @@ public final class MachineWindowModel {
         _ = try await change(.disc(disc))
     }
 
-    // What the window does of a failure's actions; the others are words (ADR-0104). A page opens in the browser, and
-    // Account Settings… opens Settings > Account in the app (ADR-0164 point 18).
+    // What the window does of a failure's actions; the others are words (ADR-0104). A page opens in the browser,
+    // Account Settings… opens Settings > Account in the app (ADR-0164 point 18), and Insert Disc… the window's Open
+    // panel (ADR-0204).
     public static let windowActions: Set<RecoveryAction.Kind> = [
-        .start, .startFromDisk, .changeDiscAnyway, .openPage, .accountSettings,
+        .start, .startFromDisk, .changeDiscAnyway, .insertDisc, .openPage, .accountSettings,
     ]
 
     public func recoverable(title: String, _ error: any Error) -> RecoverableFailure {

@@ -36,8 +36,9 @@ extension VirtualMachineRunner {
     }
 
     // A disc that does not open leaves its drive empty and its record goes, as a share that does not open is left out;
-    // a required one, or any of a machine that starts from its discs, fails the start. Only a required drive's own disc,
-    // and drive 1's copy of an ISO in the machine's bundle, may be inside the library.
+    // a required one fails the start, and so does any of a machine that starts from its discs, whose disk has no boot
+    // loader, keeping its record (ADR-0204). Only a required drive's own disc, and drive 1's copy of an ISO in the
+    // machine's bundle, may be inside the library.
     private func startDiscs(of spec: inout VirtualMachineSpec, assignment: MachineAssignment) async throws
         -> [OpenedDisc?]
     {
@@ -57,8 +58,11 @@ extension VirtualMachineRunner {
                 discs.loaded[index] = image
             } catch {
                 let name = DiscFile.name(of: disc)
-                if drive.required || assignment.startsFromDisc {
+                if drive.required {
                     throw ServiceError.discUnavailable(disc: name, reason: error)
+                }
+                if assignment.startsFromDisc {
+                    throw StartFailure.nothingToStartFrom(disc: name, reason: error)
                 }
                 log("Disc drive \(index + 1) is empty: \(error.sentence(name: name))")
                 spec.discDrives?[index].disc = nil

@@ -20,7 +20,8 @@ enum RecoveryText {
 }
 
 // A failure's action from the library's alert or a detail: a destructive one asks first, a page opens in the browser,
-// and Account Settings… opens Settings > Account (ADR-0164 point 18).
+// Account Settings… opens Settings > Account (ADR-0164 point 18), and Insert Disc… the Open panel of the Discs section
+// (ADR-0204).
 @MainActor
 enum LibraryActions {
     static func perform(
@@ -35,6 +36,11 @@ enum LibraryActions {
             Task { await Confirmation.delete(item, in: model) }
         case .startFromDisk(let name):
             Task { await Confirmation.startFromDisk(name, in: model) }
+        case .insertDisc(let name):
+            guard let item = model.items.first(where: { $0.name == name }) else { return }
+            DiscPanel.choose(for: item.name, changing: item.disc != nil) { file in
+                Task { await model.insertDisc(file, into: item) }
+            }
         default:
             Task {
                 if let url = await model.perform(action, for: failure) {

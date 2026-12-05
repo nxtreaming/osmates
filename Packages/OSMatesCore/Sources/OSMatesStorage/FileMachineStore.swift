@@ -1331,6 +1331,21 @@ public struct FileMachineStore: MachineStore {
         return DiskUsage(size: UInt64(max(status.st_size, 0)), allocated: UInt64(max(status.st_blocks, 0)) * 512)
     }
 
+    // The guest wrote the disk, so only the bounded check reads it.
+    public func rootDiskHoldsLoader(of id: VirtualMachineID) async -> Bool? {
+        let path = bundle(for: id).rootDisk.path
+        return try? await DiskImageFile.offThread {
+            let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+            guard descriptor >= 0 else { return nil }
+            defer { close(descriptor) }
+            var status = stat()
+            guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else { return nil }
+            return EFIBootCheck.holdsLoader(size: UInt64(max(status.st_size, 0))) { offset, count in
+                try DiskImageFile.read(descriptor, path: path, at: offset, length: count)
+            }
+        }
+    }
+
     public func dataDiskUsage(of id: VirtualMachineID, _ disks: [DataDisk]) async -> [DataDiskUsage] {
         let bundle = bundle(for: id)
         return disks.enumerated().map { index, disk in

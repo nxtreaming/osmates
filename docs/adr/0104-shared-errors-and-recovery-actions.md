@@ -337,3 +337,6 @@ What the platforms give:
 - [ADR-0180](0180-app-intents-for-library-machines.md) (2026-11-11): Shortcuts is a fourth surface. An explanation is
   the action's error with each guest piece left out, and the actions an intent performs that discard nothing are its
   choices.
+- [ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) (2026-12-05) adds the action `insertDisc`: the command line
+  writes it as `osmates vm disc insert <machine> <iso>`, the library and the window run it as Insert Disc…, and MCP
+  asks the person, as a disc is theirs.

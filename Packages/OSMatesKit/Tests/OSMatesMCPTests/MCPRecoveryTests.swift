@@ -15,8 +15,8 @@ import Testing
             switch action.kind {
             case .listImages:
                 #expect(calls.isEmpty && sentence == nil)
-            case .setPassword, .renewHostKey, .openPage, .openLoginItems, .changeDiscAnyway, .accountSettings,
-                .updateFirmwareWithoutAgent:
+            case .setPassword, .renewHostKey, .openPage, .openLoginItems, .changeDiscAnyway, .insertDisc,
+                .accountSettings, .updateFirmwareWithoutAgent:
                 #expect(calls.isEmpty && sentence?.hasPrefix("Ask the person to ") == true, "\(action)")
             default:
                 #expect(!calls.isEmpty && sentence?.hasPrefix("To \(action.purpose), call ") == true, "\(action)")
@@ -26,6 +26,15 @@ import Testing
             }
             #expect(needs.allSatisfy { !$0.isEmpty })
         }
+    }
+
+    // A disc is the person's, so the agent asks for one (ADR-0152, ADR-0204).
+    @Test func anISOToStartFromIsThePersonsToInsert() {
+        let action = RecoveryAction.insertDisc(machine: "ubuntu")
+        #expect(MCPRecovery.calls(for: action).calls.isEmpty)
+        #expect(
+            MCPRecovery.sentence(for: action)
+                == "Ask the person to insert an ISO into ubuntu's disc drive, in its window or the library.")
     }
 
     @Test func aStartFromTheDiskIsTwoCallsThatSayWhatTheyDiscard() {
