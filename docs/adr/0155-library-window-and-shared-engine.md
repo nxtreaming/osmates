@@ -485,3 +485,7 @@ Note of 2026-11-08 (accessibility and keyboard):
   OSMates is not active, a new question's Agent Question window opens without activating it, behind the person's app,
   beside the Dock's bounce and the notification; each time OSMates becomes active while a question waits, the window
   comes in front of its other windows.
+- Points 16 and 18 are amended on 2026-12-05 by [ADR-0231](0231-current-macos-design-language.md): Liquid Glass is
+  the controls and navigation layer, through the system's bars, the glass button styles and `glassEffect` in a
+  `GlassEffectContainer`, never content; corners are concentric with their container; a new or redone screen starts
+  from a specimen of variants and is compared with Apple's own apps before review.

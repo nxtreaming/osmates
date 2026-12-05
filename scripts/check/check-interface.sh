@@ -3,11 +3,12 @@ set -euo pipefail
 
 # Usage: check-interface.sh [--list | --catalog <sources> <catalog>]
 # The interface conventions in docs/development/conventions.md that a search can check: no homemade decoration,
-# fixed geometry, dash or middle dot in a string, or status word outside OSMatesInterface in the app's, worker's and shared
-# views, and no key used in code that its String Catalog lacks. A measured exception is allowed one line in
-# scripts/check/check-interface/allowed.txt; any other offender fails, and so does an allowed line whose file or
-# offender is gone. `--list` prints every offender in the allow list's form and checks nothing; `--catalog` checks only
-# that the catalog has the keys of the Swift files under <sources>.
+# fixed radius or geometry, dash or middle dot in a string, or status word outside OSMatesInterface in the app's,
+# worker's and shared views, and no key used in code that its String Catalog lacks. The system's concentric shapes and
+# the glass APIs pass: a search can't tell a control from content, so review holds where glass goes. A measured
+# exception is allowed one line in scripts/check/check-interface/allowed.txt; any other offender fails, and so does an
+# allowed line whose file or offender is gone. `--list` prints every offender in the allow list's form and checks
+# nothing; `--catalog` checks only that the catalog has the keys of the Swift files under <sources>.
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -27,10 +28,11 @@ RULES=(
     color-literal all 'Color\(red:|NSColor\((calibrated|device|srgb)?[Rr]ed:|NSColor\(calibratedHue:'
     rounded-rectangle all 'RoundedRectangle\('
     capsule all 'Capsule\('
-    concentric-rectangle all 'ConcentricRectangle\('
-    corner-radius all 'cornerRadius'
+    # A number for a corner in any API, but a concentric corner's minimum.
+    corner-radius all 'cornerRadi(us|i)|(Leading|Trailing)Radius|roundedRectangle\(radius:|[Cc]orners?: *(\.fixed\(|[0-9])|[Rr]adius: *\.fixed\(|NSViewCornerRadius\.fixed'
     shadow all '\.shadow\(|NSShadow|shadowOpacity|shadowRadius'
-    gradient all 'LinearGradient|NSGradient|CAGradientLayer'
+    gradient all '(Linear|Radial|Angular|Elliptical|Mesh)Gradient|NSGradient|CAGradientLayer|\.gradient\b'
+    blur all '\.blur\('
     fixed-font all '\.font\(\.system\(size:|[sS]ystemFont\(ofSize: *[0-9]'
     fixed-width all '\.frame\(width: *[0-9]'
     em-dash all "\"[^\"]*$DASH"

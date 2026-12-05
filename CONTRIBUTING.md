@@ -83,6 +83,9 @@ osmates/docs that names yours, such as `osmates/osmates#123`.
 - In the pull request, say what changed, why, and how you tested it. Name the guest tests you ran, if any.
 - For a visible change, add before and after screenshots in light and dark appearance, and note anything the
   [screenshot harness](docs/development/testing.md#screenshots) can't draw.
+- For a new or redone screen, start from a specimen of 2 to 4 variants of system controls, as
+  [How a screen is made](docs/development/conventions.md#how-a-screen-is-made) says. Add the variants and why one won,
+  and a screenshot beside the closest screen of an Apple app on the same macOS.
 
 ## Developer Certificate of Origin
 

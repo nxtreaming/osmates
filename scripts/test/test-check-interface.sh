@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Checks check-interface.sh --catalog on a fixture: a plain key, an interpolation and a plural each fail when the
 # catalog lacks them, and an interpolation matches only a key that differs at its format specifiers. Then the whole
-# check on a fixture tree: red as an implicit member fails, and so does an allowed line whose file or offender is gone.
+# check on a fixture tree: red as an implicit member fails, and so does an allowed line whose file or offender is gone;
+# the system's concentric shapes and glass pass, and a fixed radius in each API, a shadow, a gradient and a blur fail.
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d)"
@@ -133,6 +134,46 @@ tree "OSMates/Gone.swift red"
 tree_fails "an allowed line for a file that is gone" "OSMates/Gone.swift red  [no such file]"
 tree "OSMates/Plain.swift shadow"
 tree_fails "an allowed line for an offender that is gone" "OSMates/Plain.swift shadow  [no such offender left]"
+
+while read -r line; do
+    tree "" Extra.swift "$line"
+    tree_passes "$line"
+done <<'SWIFT'
+let shape = ConcentricRectangle()
+let shape = ConcentricRectangle(corners: .concentric(minimum: 12), isUniform: true)
+let shape = ConcentricRectangle(corners: .concentric(minimum: .fixed(12)))
+let view = EmptyView().clipShape(.rect(corners: .concentric, isUniform: true))
+let view = EmptyView().containerShape(ConcentricRectangle())
+let corners = NSViewCornerConfiguration.uniformCorners(radius: .containerConcentric(8))
+let view = EmptyView().buttonStyle(.glass).controlSize(.extraLarge)
+let view = EmptyView().buttonStyle(.glassProminent)
+let view = GlassEffectContainer { EmptyView().glassEffect(.regular, in: .capsule).glassEffectID(0, in: space) }
+let view = EmptyView().buttonBorderShape(.roundedRectangle)
+SWIFT
+
+# <rule the failure names> <line>
+while read -r rule line; do
+    tree "" Extra.swift "$line"
+    tree_fails "$line" "[$rule]"
+done <<'SWIFT'
+rounded-rectangle let shape = RoundedRectangle(cornerRadius: 8)
+capsule let view = EmptyView().background(Capsule())
+corner-radius let view = EmptyView().clipShape(.rect(cornerRadius: 8))
+corner-radius let view = EmptyView().clipShape(.rect(topLeadingRadius: 8, bottomTrailingRadius: 8))
+corner-radius let view = EmptyView().clipShape(.rect(corners: .fixed(8)))
+corner-radius let view = EmptyView().clipShape(.rect(corners: 8, isUniform: true))
+corner-radius let shape = ConcentricRectangle(topLeadingCorner: .fixed(4))
+corner-radius let view = EmptyView().buttonBorderShape(.roundedRectangle(radius: 6))
+corner-radius let corners = NSViewCornerConfiguration.uniformCorners(radius: .fixed(8))
+corner-radius let radius = NSViewCornerRadius.fixed(8)
+corner-radius let glass = NSGlassEffectView().cornerRadius
+shadow let view = EmptyView().shadow(radius: 4)
+gradient let view = EmptyView().background(Color.accentColor.gradient)
+gradient let view = EmptyView().background(RadialGradient(colors: [], center: .center, startRadius: 0, endRadius: 1))
+gradient let view = EmptyView().symbolColorRenderingMode(.gradient)
+blur let view = EmptyView().background(.regularMaterial).blur(radius: 8)
+color-literal let color = Color(red: 1, green: 1, blue: 1)
+SWIFT
 
 if [[ $failures -gt 0 ]]; then
     exit 1
