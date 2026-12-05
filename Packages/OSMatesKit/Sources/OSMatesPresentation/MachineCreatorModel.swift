@@ -121,6 +121,8 @@ public final class MachineCreatorModel {
     }
 
     public let choices: [Choice]
+    // The template for agents, which the first step leaves out and the welcome opens by its id (ADR-0162, ADR-0236).
+    private let unlistedChoices: [Choice]
     // The library's templates, which the first step offers before the images; a clone of one is made at once, without
     // a job (ADR-0161).
     public let templateMachines: [TemplateMachine]
@@ -317,6 +319,9 @@ public final class MachineCreatorModel {
         self.defaultUser = defaultUser
         keyChoices = Self.unique(availableKeys.compactMap(PublicKey.init))
         self.timing = timing
+        unlistedChoices = templates.filter { $0.source == .cloudImage && $0.becomesTemplate }.map {
+            Choice(template: $0, takesFile: false)
+        }
         choices = templates.flatMap { template -> [Choice] in
             switch template.source {
             // The template for agents is made where a request first needs it; once made, it is among the library's
@@ -346,11 +351,7 @@ public final class MachineCreatorModel {
             hostLocale = await hostLocaleSource.current()
             installedLayouts = await hostLocaleSource.installedKeyboardLayouts()
         }
-        do {
-            latestRestoreImage = try await service.latestRestoreImage()
-        } catch {
-            latestRestoreImageProblem = error
-        }
+        await loadRestoreImage()
         await loadVolumes()
         for choice in choices where choice.template.source == .cloudImage {
             let template = choice.template
@@ -360,6 +361,18 @@ public final class MachineCreatorModel {
                 ).download
         }
         await organization
+    }
+
+    // Apple's newest image for this Mac, asked alone where nothing else of `load()` is wanted, as by the welcome once
+    // the person picks macOS (ADR-0236).
+    public func loadRestoreImage() async {
+        do {
+            latestRestoreImage = try await service.latestRestoreImage()
+            latestRestoreImageProblem = nil
+        } catch {
+            latestRestoreImageProblem = error
+        }
+        refreshProblems()
     }
 
     public var template: MachineTemplate? { choice?.template }
@@ -425,7 +438,7 @@ public final class MachineCreatorModel {
             choose(template)
         } else if let image = organizationImages.first(where: { Self.id(of: $0) == id }) {
             choose(image)
-        } else if let choice = choices.first(where: { $0.id == id }) {
+        } else if let choice = (choices + unlistedChoices).first(where: { $0.id == id }) {
             choose(choice)
         }
     }
@@ -1552,7 +1565,7 @@ public final class MachineCreatorModel {
         }
     }
 
-    // The welcome's one click asks at once, without the form's rest (ADR-0106).
+    // The welcome's Create asks at once, without the form's rest (ADR-0236).
     public func estimateNow() async {
         estimating?.cancel()
         estimating = nil

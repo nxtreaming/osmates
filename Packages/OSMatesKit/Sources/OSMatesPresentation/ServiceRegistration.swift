@@ -159,6 +159,16 @@ public final class ServiceRegistration {
         }
     }
 
+    // The person's approval in Login Items, which no API announces: a read that finds osmatesd enabled loads the
+    // library as a registration does.
+    public func checkApproval() async {
+        let wasEnabled = isEnabled
+        refresh()
+        if !wasEnabled, isEnabled {
+            await whenRegistered()
+        }
+    }
+
     public func perform(_ action: RecoveryAction) {
         if action == .openLoginItems {
             openLoginItems()

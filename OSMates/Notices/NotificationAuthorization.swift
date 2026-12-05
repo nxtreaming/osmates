@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 import UserNotifications
 import os
 
@@ -38,9 +38,4 @@ final class NotificationAuthorization {
     private nonisolated static func status() async -> UNAuthorizationStatus {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
-}
-
-extension EnvironmentValues {
-    // The shared request, which a view makes where the person sees why it is asked.
-    @Entry var notificationAuthorization: NotificationAuthorization?
 }

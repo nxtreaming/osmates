@@ -1839,7 +1839,7 @@ public final class FakeRestoreImageCatalog: RestoreImageCatalog {
     }
 
     // As when Apple cannot be reached.
-    public func refuseLatest(_ reason: String) {
+    public func refuseLatest(_ reason: String?) {
         state.withLock { $0.refusal = reason }
     }
 

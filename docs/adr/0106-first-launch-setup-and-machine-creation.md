@@ -250,3 +250,9 @@ date: 2026-10-29
 - Point 10 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the deployment target is macOS
   26.4, `make release` checks the plists against `Configs/Shared.xcconfig`, and LaunchServices names 26.4 on an earlier
   macOS.
+- Points 1, 2 and 4 to 8 are replaced by [ADR-0236](0236-welcome-window-asks-the-goal.md) (2026-12-05), whose Welcome
+  window takes the sheet's place: it asks the person's goal and makes the first machine from it, a desktop, the
+  template for agents or both; page 2's Continue registers the background service; agents
+  connect on a page of their own through Settings > Agents' sheet; reports keep their switches on a page of their own;
+  update checks turn on when that page shows; `WelcomeFinished` replaces `WelcomeShown`. Each desktop it made starts
+  at Done or the window's close. `debian-13` stays the command line's and MCP's default image.

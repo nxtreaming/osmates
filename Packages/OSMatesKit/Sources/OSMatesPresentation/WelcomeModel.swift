@@ -151,7 +151,7 @@ public final class WelcomeModel {
         }
         library.startWhenCreated(job.machine)
         close()
-        await library.creationStarted(job)
+        await library.handOff(job, from: creator)
         return true
     }
 

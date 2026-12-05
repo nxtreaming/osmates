@@ -245,3 +245,7 @@ date: 2026-11-01
 - Point 5 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27, hangs come from
   `MXMetricManager`'s diagnostic payloads, whose call stack tree's documented JSON becomes the same `HangReading`; its
   subscriber is added the first time the crash switch goes on.
+- Points 1 and 14 are amended by [ADR-0236](0236-welcome-window-asks-the-goal.md) (2026-12-05): the welcome asks for
+  the two switches on a page of its own, Help Improve OSMates, shown while the person can change them, with Settings >
+  Privacy's words and the links to the privacy policy and the terms of service. The update switch is no longer there:
+  the page says that OSMates checks for updates once a day, and Settings > Updates has the switch.

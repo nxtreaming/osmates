@@ -97,6 +97,7 @@ struct OSMatesApp: App {
             importSources: BookmarkedImportSources(), discChoice: HostDiscImages.chosen,
             organizationImages: service, registryLogins: Self.registryLogins)
         library.rowWords = LibraryWords.rowWords
+        library.asksToNotify = { await notifications.authorization.ask() }
         _library = State(initialValue: library)
         let navigation = LibraryNavigation(library: library)
         navigation.restore(from: .standard)
@@ -412,7 +413,6 @@ struct OSMatesApp: App {
                     .environment(requests)
                     .environment(\.daemon, daemon)
                     .environment(\.diagnostics, diagnostics)
-                    .environment(\.notificationAuthorization, notifications.authorization)
                     .environment(approvals)
                     .environment(questions)
                     .environment(cloudConsents)
