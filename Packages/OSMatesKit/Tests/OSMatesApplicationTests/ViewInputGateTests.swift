@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -40,19 +41,23 @@ import Testing
     @Test func closeWaitsForAHandOffUnderWayAndAdmitsNoneAfter() async throws {
         let gate = ViewInputGate()
         let deadline = gate.deadline(after: gate.mark)
-        let entered = Mutex(false)
+        let entered = FakeSignal()
         let submitted = Mutex(0)
-        let handing = Task.detached {
+        // The hand-off and the close each block their thread, so each runs on one of its own.
+        let handing = TestThread {
             try deadline.admit {
-                entered.withLock { $0 = true }
+                entered.changed()
                 Thread.sleep(forTimeInterval: 0.2)
                 submitted.withLock { $0 += 1 }
             }
         }
-        while !entered.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
-        gate.close()
-        #expect(submitted.withLock { $0 } == 1, "close returned only once the hand-off submitted")
-        #expect(try await handing.value == .delivered)
+        #expect(await entered.wait(after: 0, upTo: .seconds(10)), "the hand-off is under way")
+        let closing = TestThread {
+            gate.close()
+            return submitted.withLock { $0 }
+        }
+        #expect(try await closing.value() == 1, "close returned only once the hand-off submitted")
+        #expect(try await handing.value() == .delivered)
         #expect(try deadline.admit { submitted.withLock { $0 += 1 } } == .closed)
         #expect(submitted.withLock { $0 } == 1)
     }

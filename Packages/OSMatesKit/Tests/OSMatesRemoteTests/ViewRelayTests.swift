@@ -198,51 +198,27 @@ import Testing
 
 // A host that sends its 101 and `frame` in one write, so that both reach the dial in one read.
 final class UpgradeThenFrame: Sendable {
-    let port: Int
-    private let listener: Int32
-    private let connection = Shared<Int32?>(nil)
+    let port: UInt16
+    private let answering: Task<LoopbackPeer?, Never>
 
     init(frame: Data) throws {
         precondition(frame.count < 126)
-        let listener = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let bound = withUnsafeMutablePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(listener, $0, length) == 0 && Darwin.listen(listener, 1) == 0
-                    && getsockname(listener, $0, &length) == 0
-            }
-        }
-        guard bound else {
-            close(listener)
-            throw POSIXError(.EADDRNOTAVAIL)
-        }
-        self.listener = listener
-        port = Int(UInt16(bigEndian: address.sin_port))
-        let connection = connection
-        DispatchQueue.global().async { Self.answer(on: listener, keeping: connection, with: frame) }
+        let listener = try LoopbackPeer.listening()
+        port = listener.port
+        answering = Task { try? await Self.answer(on: listener, with: frame) }
     }
 
     deinit {
-        close(listener)
-        if let connection = connection.withLock({ $0 }) {
-            close(connection)
-        }
+        answering.cancel()
     }
 
-    private static func answer(on listener: Int32, keeping connection: Shared<Int32?>, with frame: Data) {
-        let accepted = accept(listener, nil, nil)
-        guard accepted >= 0 else { return }
-        connection.withLock { $0 = accepted }
+    private static func answer(on listener: LoopbackPeer, with frame: Data) async throws -> LoopbackPeer {
+        let accepted = try await listener.accept()
         var request = Data()
-        var chunk = [UInt8](repeating: 0, count: 4096)
         while request.range(of: Data("\r\n\r\n".utf8)) == nil {
-            let count = chunk.withUnsafeMutableBytes { recv(accepted, $0.baseAddress, $0.count, 0) }
-            guard count > 0 else { return }
-            request.append(contentsOf: chunk[..<count])
+            let read = try await accepted.read(upTo: 4096)
+            guard !read.isEmpty else { return accepted }
+            request.append(read)
         }
         let field = "sec-websocket-key:"
         let key =
@@ -255,6 +231,7 @@ final class UpgradeThenFrame: Sendable {
                 + "Sec-WebSocket-Accept: \(proof.base64EncodedString())\r\n\r\n").utf8)
         answer.append(contentsOf: [0x81, UInt8(frame.count)])
         answer.append(frame)
-        _ = answer.withUnsafeBytes { write(accepted, $0.baseAddress, $0.count) }
+        try await accepted.write(answer)
+        return accepted
     }
 }
