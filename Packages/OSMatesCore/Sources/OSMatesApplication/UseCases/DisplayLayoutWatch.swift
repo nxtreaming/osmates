@@ -5,7 +5,8 @@ import OSMatesDomain
 // agent connection of a machine with display ports. Each report is checked against the connected ports, and a bad one
 // keeps the last good layout. A greeter or a desktop still starting is asked again after a while; a desktop the agent
 // can't read stops the watch for the run, with the agent's words. While the displays fill the Mac's screens, the Mac
-// arranges them: its arrangement goes to the desktop, and once more after a report that differs.
+// arranges them: its arrangement goes to the desktop, once more after a report that differs, and again whenever the
+// displays' sizes move its places.
 public actor DisplayLayoutWatch {
     public struct Timing: Sendable {
         // How long one watch waits in the guest, and how long after a refusal or a failure the next starts.
@@ -41,9 +42,9 @@ public actor DisplayLayoutWatch {
     // machine to its guess, and an agent that starts again at a greeter leaves the session's layout behind.
     private var appliesNext = false
     private var agent: (any GuestAgent)?
-    // The Mac's arrangement in Full Screen on All Displays, the machine's scale for a desktop in pixels, whether it
-    // went to this desktop, and whether its one push after a report that differs did.
-    private var arrangement: (mac: MacArrangement, scale: Int, pushed: Bool, pushedAgain: Bool)?
+    // The Mac's arrangement in Full Screen on All Displays, the machine's scale for a desktop in pixels, the places it
+    // last asked this desktop for, and whether its one push more for those places went.
+    private var arrangement: (mac: MacArrangement, scale: Int, pushed: [DesktopPlace]?, pushedAgain: Bool)?
     private var loggedKeptLayout = false
 
     public init(
@@ -61,7 +62,7 @@ public actor DisplayLayoutWatch {
         task?.cancel()
         appliesNext = true
         self.agent = agent
-        arrangement?.pushed = false
+        arrangement?.pushed = nil
         arrangement?.pushedAgain = false
         task = Task { await self.watch(agent) }
     }
@@ -83,7 +84,7 @@ public actor DisplayLayoutWatch {
             arrangement = nil
             return
         }
-        arrangement = (mac, scale, false, false)
+        arrangement = (mac, scale, nil, false)
         loggedKeptLayout = false
         await pushArrangement()
     }
@@ -98,7 +99,7 @@ public actor DisplayLayoutWatch {
                 await take(report, from: agent)
             } catch ServiceError.guestNotSignedIn {
                 after = nil
-                arrangement?.pushed = false
+                arrangement?.pushed = nil
                 arrangement?.pushedAgain = false
                 await use(nil, .device)
                 try? await Task.sleep(for: timing.notSignedIn)
@@ -150,14 +151,16 @@ public actor DisplayLayoutWatch {
         }
     }
 
-    // A report that differs from the arrangement takes it once more; a desktop that keeps its own after that is logged,
-    // and the pointer maps by what it reports.
+    // A report that differs from the arrangement takes it once more, and a display that took another size since, as a
+    // window that left full screen by itself, moves the places it asks for and takes them as a first push does; a
+    // desktop that keeps its own after that is logged, and the pointer maps by what it reports.
     private func followArrangement(_ report: DesktopLayout) async {
         guard let arrangement else { return }
-        guard arrangement.pushed else { return await pushArrangement() }
+        guard let pushed = arrangement.pushed else { return await pushArrangement() }
         guard !arrangement.mac.isApplied(in: report, scale: arrangement.scale) else { return }
-        guard arrangement.pushedAgain else {
-            self.arrangement?.pushedAgain = true
+        let places = arrangement.mac.places(units: report.units, scale: arrangement.scale, sizes: report.sizes)
+        guard places == pushed, arrangement.pushedAgain else {
+            self.arrangement?.pushedAgain = places == pushed
             return await pushArrangement()
         }
         if !loggedKeptLayout {
@@ -168,8 +171,8 @@ public actor DisplayLayoutWatch {
 
     private func pushArrangement() async {
         guard let arrangement, let agent, agent.isConnected, let layout, source == .agent else { return }
-        self.arrangement?.pushed = true
         let places = arrangement.mac.places(units: layout.units, scale: arrangement.scale, sizes: layout.sizes)
+        self.arrangement?.pushed = places
         do {
             let arranged = try await agent.arrangeDisplays(places, primary: 0, units: layout.units)
             if let applied = try? arranged.checked(connected: await connected()) {
