@@ -14,13 +14,14 @@ import Testing
     }
 
     @Test func takesFreeTextInAnyScript() {
-        for name in ["Windows 11", "Build Server", "Máy ảo của Đạt", "開発マシン", "Dev 🛠", "Persian\u{200C}Name", "👩‍💻"] {
+        for name in ["Windows 11", "Build Server", "Máy ảo của tôi", "開発マシン", "Dev 🛠", "Persian\u{200C}Name", "👩‍💻"] {
             #expect(MachineName.problem(of: name) == nil, "\(name)")
         }
     }
 
     @Test func refusesWhatIsNoName() {
         #expect(MachineName.problem(of: "") == .empty)
+        #expect(MachineName.problem(of: "\u{200D}\u{FE0F}") == .empty, "joiners alone show nothing")
         #expect(MachineName.problem(of: String(repeating: "a", count: 64)) == nil)
         #expect(MachineName.problem(of: String(repeating: "a", count: 65)) == .tooLong)
         for hidden in ["a\u{202E}b", "a\u{E0041}b", "a\u{200B}b", "a\u{7}b"] {
@@ -36,6 +37,9 @@ import Testing
         #expect(MachineName.key("UBUNTU") == MachineName.key("ubuntu"))
         #expect(MachineName.key("Ubuntu") == MachineName.key(" ubuntu "))
         #expect(MachineName.key("Máy") != MachineName.key("May"))
+        #expect(MachineName.key("MÁY ẢO".decomposedStringWithCanonicalMapping) == MachineName.key("máy ảo"))
+        #expect(MachineName.key("Ubuntu\u{200D}") == MachineName.key("Ubuntu"), "a joiner shows nothing")
+        #expect(MachineName.key("Dev 🛠\u{FE0F}") == MachineName.key("Dev 🛠"), "nor does a variation selector")
     }
 
     @Test func hostNamesKeepTheLabelRule() {
@@ -57,7 +61,7 @@ import Testing
         #expect(HostName.base(from: "macOS") == "macos")
         #expect(HostName.base(from: "macOS for Xcode") == "macos-for-xcode")
         #expect(HostName.base(from: "Build Server") == "build-server")
-        #expect(HostName.base(from: "Máy ảo của Đạt") == "may-ao-cua-dat")
+        #expect(HostName.base(from: "Máy ảo của tôi") == "may-ao-cua-toi")
         #expect(HostName.isValid(HostName.base(from: "開発マシン")))
         #expect(HostName.base(from: "!!!", system: .linux) == "linux")
         #expect(HostName.base(from: "!!!", system: .macOS) == "macos")

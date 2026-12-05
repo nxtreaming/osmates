@@ -43,7 +43,8 @@ public enum MachineName {
 
     // Of a normalized name: `<machine>:<path>` splits at the first colon, and an identifier never reads as a name.
     public static func problem(of name: String) -> Problem? {
-        if name.isEmpty { return .empty }
+        // Joiners and variation selectors alone show nothing.
+        if name.unicodeScalars.allSatisfy(\.properties.isDefaultIgnorableCodePoint) { return .empty }
         if name.unicodeScalars.count > maximumLength { return .tooLong }
         if name.unicodeScalars.contains(where: { GuestText.isControl($0) || GuestText.isHidden($0) }) {
             return .hiddenCharacters
@@ -59,9 +60,12 @@ public enum MachineName {
         }
     }
 
-    // What two names compare by: case folded, accents, widths and scripts kept.
+    // What two names compare by: case folded and joiners and variation selectors left out, so two names that look
+    // the same are one; accents, widths and scripts kept.
     public static func key(_ name: String) -> String {
-        normalized(name).folding(options: .caseInsensitive, locale: nil)
+        var shown = String.UnicodeScalarView()
+        shown.append(contentsOf: normalized(name).unicodeScalars.filter { !$0.properties.isDefaultIgnorableCodePoint })
+        return String(shown).folding(options: .caseInsensitive, locale: nil)
     }
 }
 
