@@ -138,5 +138,5 @@ date: 2026-11-09
   from 2.72 s to 0.11 s. The target is met on a Mac that is not busy: 4.25 s on the Release build.
 - Point 1 is amended by [ADR-0236](0236-welcome-window-asks-the-goal.md) (2026-12-05): the welcome makes `agent-linux`
   for the person when their goal includes agents, through the creator, which opens it by its id while New Machine's
-  list still leaves it out. With Debian 13 Desktop it starts once the desktop's creation no longer runs, and finds the
-  image in the cache.
+  list still leaves it out. Beside Debian 13 Desktop it starts at once, and the two creations share the image's
+  download.

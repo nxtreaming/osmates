@@ -22,7 +22,9 @@ date: 2026-12-05
 - `SMAppService` shows macOS's notice about a background item when the app registers it. No API says when the person
   approves it in Login Items; `openSystemSettingsLoginItems()` opens the pane.
 - Debian 13 Desktop downloads about 630 MB and is ready a few minutes later, with 3D on every macOS OSMates runs on
-  ([ADR-0223](0223-linux-desktops-on-the-engine.md)). The template for agents downloads the same Debian image. macOS
+  ([ADR-0223](0223-linux-desktops-on-the-engine.md)). The template for agents downloads the same Debian image. The
+  image cache shares one download between creations of one image, and a creation's set-up boot past the edition's
+  limit of machines at once waits its turn. macOS
   27 installs and runs only from macOS 26.6 on, and sets its account up by itself only on a Mac with macOS 27
   ([ADR-0221](0221-current-and-previous-macos.md)). Windows needs the person's ISO.
 - A creation's start lived in the app's memory, for the welcome's machine only (`LibraryModel.startWhenCreated`).
@@ -46,11 +48,11 @@ date: 2026-12-05
    agents, with Set Up Later; done. The later pages are answered while the download runs, and a status line at the
    bottom shows each creation on every page after the machine's.
 3. **Only what is left.** At the first launch a page shows only while it has something to ask: the goal and the first
-   machine while the library has no machine, the service while it is not on, sign-in in a build with the account while
-   the Mac is signed out, reports while the person can change them, agents while an agent app here is not connected
-   or the goal includes agents, and the last page always. A page once shown stays in the journey, and Back returns
-   along the pages shown. The old `WelcomeShown` is not read, so a person who passed the old welcome sees this one once,
-   with the pages still to do.
+   machine while the library has no machine, read again once the service is on, the service while it is not on,
+   sign-in in a build with the account while the Mac is signed out, reports while the person can change them, agents
+   while agent apps are on this Mac and none is connected or the goal includes agents, and the last page always. A
+   page once shown stays in the journey, and Back returns along the pages shown. The old `WelcomeShown` is not read, so
+   a person who passed the old welcome sees this one once, with the pages still to do.
 4. **The goal.** A desktop for me, machines for my AI agents, or both. Both is selected when an agent app OSMates knows
    is on this Mac, from local files only; otherwise a desktop. Continue keeps it as `WelcomeGoal` in the app's
    defaults.
@@ -65,11 +67,12 @@ date: 2026-12-05
      it, which on macOS 26.4 and 26.5 can be chosen and not created when Apple's newest is macOS 27, and whose account
      the person sets up in Setup Assistant before macOS 27 on the Mac;
    - agents: the template for agents, without a password;
-   - both: a desktop and the template for agents. When the two share an image, the second starts once the first is
-     no longer under way, so it finds the image cached and two set-up boots never run at once.
+   - both: a desktop and the template for agents, which start at once, also when they share an image.
    Each machine takes New Machine's model for its name, password, file, rules and room. Create starts nothing unless
    each has room. Other Systems… and Customize… open New Machine on the window, and a creation it starts becomes the
-   first machine. Create Later goes on without one.
+   first machine; with both, the template for agents follows it, or says why it could not. Create Later goes on
+   without one. `GuestImage.defaultID`, the headless `debian-13`, stays what the command line and MCP create when no
+   image is named.
 7. **One hand-off.** New Machine and the welcome hand each creation to `LibraryModel.handOff`, which selects it once
    listed, follows its job, keeps an import's source, keeps why `osmatesd` refused a job before listing it, and asks
    whether OSMates may notify for a Windows or macOS installation.
@@ -88,9 +91,11 @@ date: 2026-12-05
     Settings > Updates alone.
 12. **Agents.** Page 6 lists the agent apps found with Connect… or Change…, through Settings > Agents' model and
     sheet. The first Connect asks whether OSMates may notify, as agents' questions do. Disconnect stays in Settings.
-13. **The last page.** It says whether the first machine is creating, ready or failed, with Try Again and Choose
-    Another System on a failure, offers a prompt to copy into a connected agent, and shows an agent's question with
-    Answer… while it is open.
+13. **The last page.** It says whether the first machine is creating, ready or failed, offers a prompt to copy into a
+    connected agent, and shows an agent's question with Answer… while it is open. When a creation stopped, this page
+    and the first machine's have Try Again, which resumes it, and Choose Another System, which deletes it and asks
+    again on the first machine's page, in place of their other buttons; one `osmatesd` refused before listing it has
+    nothing to resume and only Choose Another System. A creation made again from there returns to the last page.
 14. **Leaving and coming back.** Done and the window's close set `WelcomeFinished`; a quit does not, so the next
     launch opens the welcome again. A profile or `-WelcomeFinished YES` skips it. Help > Welcome to OSMates opens the
     window with every page of the build in its live state, the remembered goal selected. The library's empty state
@@ -105,8 +110,8 @@ date: 2026-12-05
     `AgentQuestions`. The journey's buttons are actions that `OSMatesInterface` words, and its clock is injected. No
     new port, request or tool.
 17. **Earlier decisions.** This replaces points 1, 2 and 4 to 8 of
-    [ADR-0106](0106-first-launch-setup-and-machine-creation.md) and the welcome's sheet that
-    [ADR-0155](0155-library-window-and-shared-engine.md) laid out, and amends point 3 of
+    [ADR-0106](0106-first-launch-setup-and-machine-creation.md) and the welcome's sheet of point 15 of
+    [ADR-0155](0155-library-window-and-shared-engine.md), and amends point 3 of
     [ADR-0047](0047-library-window-and-machine-creator.md), points 1 and 14 of ADR-0126, point 1 of ADR-0162 and point
     4 of ADR-0213.
 
@@ -116,7 +121,7 @@ date: 2026-12-05
   the first machine on macOS 26.4, 26.6 and 27 with and without Apple's answer, the start at Done and the close.
 - A first run takes one more click than before: page 2's Continue.
 - Testers who passed the old welcome meet it once more, which the release's notes say.
-- With Both and Debian, the template for agents is ready after the desktop rather than beside it.
+- With both, the desktop's set-up and the template's set-up boot can run at once on a first run.
 - A desktop the welcome made starts only while OSMates runs; one still creating when OSMates quits stays stopped.
 - The creator offers the template for agents to the welcome by its id while New Machine's list still leaves it out.
 
@@ -133,4 +138,5 @@ date: 2026-12-05
 - Registering at launch without a click: macOS's notice would come with no word of what it is.
 - No goal selected until the person picks one: slower, and Continue would stay off on most first runs.
 - Keeping `WelcomeShown`: testers and early access buyers would never meet sign-in or Connect.
-- Starting both machines of one image at once: no measurement says the image cache serves two creations at once.
+- Making the template for agents after the desktop when the two share an image: the image cache already shares the
+  download, and a quit before the desktop is made would leave the template unmade with nothing to say so.

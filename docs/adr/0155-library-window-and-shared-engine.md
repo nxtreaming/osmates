@@ -489,3 +489,6 @@ Note of 2026-11-08 (accessibility and keyboard):
   the controls and navigation layer, through the system's bars, the glass button styles and `glassEffect` in a
   `GlassEffectContainer`, never content; corners are concentric with their container; a new or redone screen starts
   from a specimen of variants and is compared with Apple's own apps before review.
+- Point 15's welcome sheet is replaced by [ADR-0236](0236-welcome-window-asks-the-goal.md) (2026-12-05): the first
+  run is the Welcome to OSMates window, one page per decision, and agents connect on its own page through Settings >
+  Agents' sheet rather than a button that opens Settings.
