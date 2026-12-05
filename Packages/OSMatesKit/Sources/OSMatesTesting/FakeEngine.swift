@@ -326,7 +326,6 @@ public final class FakeMachine: RunningMachine {
         var usbLimit: USBNetworkLimit?
         var videos: [FakeVideoRecording] = []
         var videoRefusal: (any Error)?
-        var holdsVideoStarts = false
         var heldVideoStarts = 0
         var restored = RestoredMemory(
             savedAt: Date(timeIntervalSince1970: 1_790_000_000), interruptController: .frameworkState)
@@ -357,6 +356,7 @@ public final class FakeMachine: RunningMachine {
     private let continuation: AsyncStream<MachineEvent>.Continuation
     private let windowInputContinuation: AsyncStream<WindowInput>.Continuation
     private let state: Mutex<State>
+    private let videoStartGate = FakeGate()
 
     init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, epoch: DisplayEpoch) {
         state = Mutex(State(frame: FrameID(epoch: epoch, number: 1)))
@@ -1648,7 +1648,7 @@ extension FakeMachine {
 
     // Starts wait until let go, as a writer that is slow to start.
     public func holdVideoStarts(_ holds: Bool) {
-        state.withLock { $0.holdsVideoStarts = holds }
+        videoStartGate.isHeld = holds
     }
 
     // The starts waiting now.
@@ -1661,11 +1661,9 @@ extension FakeMachine {
     {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
         try spec.checkDisplay(index)
-        if state.withLock({ $0.holdsVideoStarts }) {
+        if videoStartGate.isHeld {
             state.withLock { $0.heldVideoStarts += 1 }
-            while state.withLock({ $0.holdsVideoStarts }) {
-                try await Task.sleep(for: .milliseconds(5))
-            }
+            try await videoStartGate.pass()
             state.withLock { $0.heldVideoStarts -= 1 }
         }
         return try state.withLock { state in

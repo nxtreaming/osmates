@@ -51,11 +51,8 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         var rejoinRefusal: ServiceError?
         var replacementNetwork: NetworkLease?
         var rejoinAnswer: MachineAssignment?
-        var holdsReports = false
         var reportDelay = Duration.zero
         var answeredReports: [Report] = []
-        var holdsRecords = false
-        var holdsRejoins = false
         var answered: [MachineAssignment] = []
         var order: EventOrder?
         var announcements: [ForeignWorker] = []
@@ -163,9 +160,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
                     egress: assignment.spec.egress, installation: assignment.installation,
                     control: assignment.control, keptForThePerson: assignment.keptForThePerson))
         }
-        while holdsRejoins {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await rejoinGate.pass()
         return try self.state.withLock { recorded in
             if let refusal = recorded.rejoinRefusal {
                 throw refusal
@@ -184,16 +179,20 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         }
     }
 
+    private let rejoinGate = FakeGate()
+
     // While set, a rejoin is recorded and then waits, as one to a daemon that launchd has just started.
     public var holdsRejoins: Bool {
-        get { state.withLock { $0.holdsRejoins } }
-        set { state.withLock { $0.holdsRejoins = newValue } }
+        get { rejoinGate.isHeld }
+        set { rejoinGate.isHeld = newValue }
     }
+
+    private let reportGate = FakeGate()
 
     // While set, a report is recorded and then waits, as one to a supervisor that is slow to answer, or never answers.
     public var holdsReports: Bool {
-        get { state.withLock { $0.holdsReports } }
-        set { state.withLock { $0.holdsReports = newValue } }
+        get { reportGate.isHeld }
+        set { reportGate.isHeld = newValue }
     }
 
     // How long each report waits after it is recorded before it is answered.
@@ -219,9 +218,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         if delay > .zero {
             try await Task.sleep(for: delay)
         }
-        while holdsReports {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await reportGate.pass()
         state.withLock { $0.answeredReports.append(recorded) }
     }
 
@@ -255,10 +252,12 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         reportedSetUps.withLock { $0.append(notSet) }
     }
 
+    private let recordGate = FakeGate()
+
     // While set, an event is recorded and then waits, as one to a supervisor that is slow to answer.
     public var holdsRecords: Bool {
-        get { state.withLock { $0.holdsRecords } }
-        set { state.withLock { $0.holdsRecords = newValue } }
+        get { recordGate.isHeld }
+        set { recordGate.isHeld = newValue }
     }
 
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
@@ -267,9 +266,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return state.order
         }
         order?.append("report \(event)")
-        while holdsRecords {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await recordGate.pass()
     }
 
     // The programs' requests the worker relayed, and osmatesd's answer to each (ADR-0131).

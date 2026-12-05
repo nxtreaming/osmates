@@ -12,12 +12,12 @@ public final class FakeDiskExporter: DiskExporter, Sendable {
         var size: UInt64 = 64 << 30
         var needed: UInt64?
         var fills = false
-        var holds = false
         var writes: [DiskExportFormat] = []
         var cancelled = 0
     }
 
     private let state = Mutex(State())
+    private let writeGate = FakeGate()
 
     public init() {}
 
@@ -39,7 +39,7 @@ public final class FakeDiskExporter: DiskExporter, Sendable {
     }
 
     public func hold(_ holds: Bool) {
-        state.withLock { $0.holds = holds }
+        writeGate.isHeld = holds
     }
 
     public var writes: [DiskExportFormat] { state.withLock(\.writes) }
@@ -82,9 +82,7 @@ public final class FakeDiskExporter: DiskExporter, Sendable {
             throw VolumeFilled(volume: state.withLock(\.volume.name))
         }
         do {
-            while state.withLock(\.holds) {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await writeGate.pass()
             try Task.checkCancellation()
         } catch {
             state.withLock { $0.cancelled += 1 }

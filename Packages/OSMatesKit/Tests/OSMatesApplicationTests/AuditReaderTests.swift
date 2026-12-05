@@ -56,13 +56,14 @@ import Testing
     @Test func recordsWhileAVerifyRuns() async throws {
         await trail.open()
         try await record("info", AuditMachine(name: "dev"))
-        store.holdReads()
-        let verifying = Task { try await reader().verifyAudit() }
-        try await eventually { store.waitingReads > 0 }
-        let ticket = try await trail.begin(AuditCall(op: "deleteMachine"), by: Self.person, tool: nil)
-        await trail.end(ticket, .ok, detail: [:])
-        #expect(store.records.count == 5)
-        store.releaseReads()
+        let verifying = try await store.withReadsHeld {
+            let verifying = Task { try await reader().verifyAudit() }
+            try await eventually { store.waitingReads > 0 }
+            let ticket = try await trail.begin(AuditCall(op: "deleteMachine"), by: Self.person, tool: nil)
+            await trail.end(ticket, .ok, detail: [:])
+            #expect(store.records.count == 5)
+            return verifying
+        }
         let verification = try await verifying.value
         #expect(verification.problems.isEmpty, "\(verification.problems)")
         #expect(verification.last == 3)
@@ -173,13 +174,14 @@ import Testing
         await trail.open()
         try await record("info", AuditMachine(name: "dev"))
         let old = try #require(store.names.first)
-        store.holdReads()
-        let verifying = Task { try await reader().verifyAudit() }
-        try await eventually { store.waitingReads > 0 }
-        clock.advance(minutes: 91 * 24 * 60)
-        try await record("info", AuditMachine(name: "dev"))
-        #expect(!store.names.contains(old))
-        store.releaseReads()
+        let verifying = try await store.withReadsHeld {
+            let verifying = Task { try await reader().verifyAudit() }
+            try await eventually { store.waitingReads > 0 }
+            clock.advance(minutes: 91 * 24 * 60)
+            try await record("info", AuditMachine(name: "dev"))
+            #expect(!store.names.contains(old))
+            return verifying
+        }
         let verification = try await verifying.value
         #expect(verification.problems.isEmpty, "\(verification.problems)")
         #expect(verification.prunes.map(\.file) == [old])

@@ -30,7 +30,6 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         var leases: [VirtualMachineID: MachineLease] = [:]
         var shown: [VirtualMachineID: Shown] = [:]
         var captureDelay = Duration.zero
-        var holdsCaptures = false
         var endedScreenshots = 0
         var holdsStableWaits = false
         var releasedStableWaits = 0
@@ -55,6 +54,7 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
     }
 
     private let state = Mutex(State())
+    private let captureGate = FakeGate()
 
     public init() {}
 
@@ -87,7 +87,7 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
 
     // Each screenshot waits while this holds, as one from a worker that does not answer, until cancelled.
     public func holdCaptures(_ holds: Bool) {
-        state.withLock { $0.holdsCaptures = holds }
+        captureGate.isHeld = holds
     }
 
     // Waits for a still display return only at their timeout, or once released.
@@ -220,9 +220,7 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
             return state.captureDelay
         }
         defer { state.withLock { $0.endedScreenshots += 1 } }
-        while state.withLock({ $0.holdsCaptures }) {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await captureGate.pass()
         if delay > .zero {
             try await Task.sleep(for: delay)
         }

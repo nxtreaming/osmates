@@ -258,15 +258,14 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func anOpenPastItsLimitIsClosedLater() async throws {
         let images = FakeDiscImages()
         let (runner, machine, run, _) = try await discMachine(images: images)
-        images.holdsOpens = true
-
-        await #expect(
-            throws: ServiceError.discUnavailable(disc: "osmdisc1.iso", reason: .askingPermission(folder: "me"))
-        ) {
-            try await runner.apply(.disc(.insert(Self.firstDisc, drive: 1, force: false)))
+        await images.withOpensHeld {
+            await #expect(
+                throws: ServiceError.discUnavailable(disc: "osmdisc1.iso", reason: .askingPermission(folder: "me"))
+            ) {
+                try await runner.apply(.disc(.insert(Self.firstDisc, drive: 1, force: false)))
+            }
+            #expect(images.heldOpens == 1, "the open still waits")
         }
-        #expect(images.heldOpens == 1, "the open still waits")
-        images.holdsOpens = false
         try await eventually { images.heldOpens == 0 }
         #expect(machine.discChanges.isEmpty, "the late open reaches no drive")
         machine.finish(with: .stopped)
@@ -398,11 +397,12 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await discMachine(
             images: images,
             timing: VirtualMachineRunner.Timing(heartbeatInterval: .milliseconds(20), discOpen: .seconds(10)))
-        images.holdsOpens = true
-        let insert = Task { try await runner.apply(.disc(.insert(Self.firstDisc, drive: 1, force: false))) }
-        try await eventually { images.heldOpens == 1 }
-        try await runner.pause()
-        images.holdsOpens = false
+        let insert = try await images.withOpensHeld {
+            let insert = Task { try await runner.apply(.disc(.insert(Self.firstDisc, drive: 1, force: false))) }
+            try await eventually { images.heldOpens == 1 }
+            try await runner.pause()
+            return insert
+        }
 
         await #expect(throws: ServiceError.discNotNow(machine: spec.name, .paused)) { try await insert.value }
         #expect(machine.discChanges.isEmpty)

@@ -23,12 +23,11 @@ public final class FakeMachineImporter: MachineImporter, Sendable {
         // A convert that reads another machine, as a resume handed other files.
         var convertedSurvey: ImportSurvey?
         var conversions: [Conversion] = []
-        // A convert that stops halfway until released, as the child while it writes; a cancel ends it there.
-        var holdsConversion = false
         var cancelledConversions = 0
     }
 
     private let state = Mutex(State())
+    private let conversionGate = FakeGate()
 
     public init(_ survey: ImportSurvey = .sample()) {
         state.withLock { $0.survey = survey }
@@ -58,8 +57,9 @@ public final class FakeMachineImporter: MachineImporter, Sendable {
         state.withLock { $0.convertedSurvey = survey }
     }
 
+    // A convert stops halfway until released, as the child while it writes; a cancel ends it there.
     public func holdConversion(_ holds: Bool) {
-        state.withLock { $0.holdsConversion = holds }
+        conversionGate.isHeld = holds
     }
 
     public var conversions: [Conversion] { state.withLock(\.conversions) }
@@ -88,9 +88,7 @@ public final class FakeMachineImporter: MachineImporter, Sendable {
         if let fills { throw VolumeFilled(volume: fills) }
         if exceeds { throw ImportRoomExceeded(needed: survey.disk.estimate, available: limit) }
         do {
-            while state.withLock(\.holdsConversion) {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await conversionGate.pass()
             try Task.checkCancellation()
         } catch {
             state.withLock { $0.cancelledConversions += 1 }

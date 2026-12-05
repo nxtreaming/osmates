@@ -21,14 +21,14 @@ final class Presses: Sendable {
 
 // What the guest's archive does as it runs, set by a test after the agent is made.
 final class Hook: Sendable {
-    private let action = Mutex<(@Sendable () -> Void)?>(nil)
+    private let action = Mutex<(@Sendable () async -> Void)?>(nil)
 
-    func set(_ action: @escaping @Sendable () -> Void) {
+    func set(_ action: @escaping @Sendable () async -> Void) {
         self.action.withLock { $0 = action }
     }
 
-    func run() {
-        action.withLock { $0 }?()
+    func run() async {
+        await action.withLock { $0 }?()
     }
 }
 
@@ -344,7 +344,7 @@ final class Hook: Sendable {
         let pasteboard = pasteboard
         let hook = Hook()
         let guest = FakeGuestAgent { command in
-            hook.run()
+            await hook.run()
             return GuestCommandResult(exitCode: 0, standardOutput: Data("archive".utf8))
         }
         let sync = await makeSync(guest: guest)
@@ -363,10 +363,7 @@ final class Hook: Sendable {
         try await copyFiles()
         #expect(pasteboard.writes.isEmpty)
 
-        hook.set {
-            Task { await sync.apply(.toGuest) }
-            Thread.sleep(forTimeInterval: 0.2)
-        }
+        hook.set { await sync.apply(.toGuest) }
         try await copyFiles()
         #expect(pasteboard.writes.isEmpty)
         #expect(files.removed.filter { $0.hasPrefix(folder + "/") }.count == 2, "the copies are gone")
@@ -401,7 +398,7 @@ final class Hook: Sendable {
     @Test func letsACopyUnderWayGoOnThroughAPause() async throws {
         let hook = Hook()
         let guest = FakeGuestAgent { command in
-            hook.run()
+            await hook.run()
             return GuestCommandResult(exitCode: 0, standardOutput: Data("archive".utf8))
         }
         let sync = await makeSync(guest: guest)
@@ -409,10 +406,7 @@ final class Hook: Sendable {
         try await settle()
         guest.copyInGuest(ClipboardContent(files: ["C:\\Users\\me\\a.txt"]), fileBytes: 1)
         try await settle()
-        hook.set {
-            Task { await sync.observePause(Self.fullVolume) }
-            Thread.sleep(forTimeInterval: 0.2)
-        }
+        hook.set { await sync.observePause(Self.fullVolume) }
 
         await sync.windowResignedKey()
 
