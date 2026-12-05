@@ -153,8 +153,9 @@ private struct NameSection: View {
         } footer: {
             Text(
                 verbatim: CreatorWords.hostNameFooter(
-                    system: creator.system, hostName: creator.hostName, namesWindowsPC: creator.namesWindowsPC))
-                .foregroundStyle(.primary)
+                    system: creator.system, hostName: creator.hostName, namesWindowsPC: creator.namesWindowsPC)
+            )
+            .foregroundStyle(.primary)
         }
     }
 }
