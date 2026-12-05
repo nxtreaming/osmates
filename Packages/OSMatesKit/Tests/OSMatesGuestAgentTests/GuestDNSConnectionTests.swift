@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
@@ -8,26 +7,8 @@ import Testing
 
 // The worker's end of a DNS connection against an agent played on a socket pair (ADR-0015, amended).
 @Suite(.timeLimit(.minutes(1))) struct GuestDNSConnectionTests {
-    typealias Agent = GuestScreenCaptureTests.Agent
-
-    func pair() -> (FileHandle, Agent) {
-        var sockets: [Int32] = [0, 0]
-        _ = socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets)
-        var on: Int32 = 1
-        setsockopt(sockets[1], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        return (FileHandle(fileDescriptor: sockets[0], closeOnDealloc: true), Agent(sockets[1]))
-    }
-
-    // The agent's side blocks on its socket, so it runs on a thread of its own, off the pool the connection's own
-    // work needs.
-    static func agentSide<Value: Sendable>(_ body: @escaping @Sendable () -> Value) async -> Value {
-        await withCheckedContinuation { continuation in
-            Thread { continuation.resume(returning: body()) }.start()
-        }
-    }
-
     // The methods and params the worker sent before the switch.
-    static func opened(_ agent: Agent, framesAfterTheAnswer: [UInt8] = []) -> [String] {
+    static func opened(_ agent: PlayedAgent, framesAfterTheAnswer: [UInt8] = []) -> [String] {
         let hello = agent.request()
         agent.answer(#"{"jsonrpc":"2.0","id":1,"result":{"version":2}}"#)
         let open = agent.request()
@@ -42,7 +23,7 @@ import Testing
         ]
     }
 
-    static func refused(_ agent: Agent, with error: String) {
+    static func refused(_ agent: PlayedAgent, with error: String) {
         _ = agent.request()
         agent.answer(#"{"jsonrpc":"2.0","id":1,"result":{"version":2}}"#)
         _ = agent.request()
@@ -50,9 +31,9 @@ import Testing
     }
 
     @Test func helloThenOpenThenQueriesInAndAnswersOut() async throws {
-        let (connection, agent) = pair()
+        let (connection, agent) = PlayedAgent.pair()
         let query = DNSQueriesFuzz.query(7, "intranet.corp.example")
-        async let side = Self.agentSide {
+        async let side = PlayedAgent.play {
             let asked = Self.opened(agent, framesAfterTheAnswer: DNSQueriesFuzz.frame(1, tag: 1, query))
             return (asked, agent.read(7 + 28), agent.read(7 + query.count))
         }
@@ -79,8 +60,8 @@ import Testing
     }
 
     @Test func anAgentWithoutTheMethodIsTooOld() async {
-        let (connection, agent) = pair()
-        async let side: Void = Self.agentSide {
+        let (connection, agent) = PlayedAgent.pair()
+        async let side: Void = PlayedAgent.play {
             Self.refused(agent, with: #"{"code":-32601,"message":"no such method"}"#)
         }
         await #expect(throws: GuestDNSOpenFailure.agentTooOld) {
@@ -91,9 +72,9 @@ import Testing
     }
 
     @Test func aGuestWithoutResolvedSaysWhy() async {
-        let (connection, agent) = pair()
+        let (connection, agent) = PlayedAgent.pair()
         let reason = "the guest does not resolve names through systemd-resolved"
-        async let side: Void = Self.agentSide {
+        async let side: Void = PlayedAgent.play {
             Self.refused(agent, with: #"{"code":-32007,"message":"\#(reason)"}"#)
         }
         await #expect(throws: GuestDNSOpenFailure.refused(reason)) {
@@ -105,8 +86,8 @@ import Testing
 
     // A frame the agent may not send closes the connection, and the queries end with why.
     @Test func whatIsNotAQueryClosesTheConnection() async throws {
-        let (connection, agent) = pair()
-        async let side = Self.agentSide {
+        let (connection, agent) = PlayedAgent.pair()
+        async let side = PlayedAgent.play {
             Self.opened(
                 agent, framesAfterTheAnswer: DNSQueriesFuzz.frame(3, tag: 1, DNSQueriesFuzz.query(1, "example.com")))
         }
@@ -120,8 +101,8 @@ import Testing
     }
 
     @Test func theAgentsCloseEndsTheQueries() async throws {
-        let (connection, agent) = pair()
-        async let side = Self.agentSide { Self.opened(agent) }
+        let (connection, agent) = PlayedAgent.pair()
+        async let side = PlayedAgent.play { Self.opened(agent) }
         let dns = try await GuestDNSConnection.open(over: connection)
         _ = await side
         agent.close()

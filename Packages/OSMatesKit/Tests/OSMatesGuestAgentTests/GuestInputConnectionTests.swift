@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
@@ -8,21 +7,11 @@ import Testing
 
 // The worker's end of an input connection against an agent played on a socket pair (ADR-0175).
 @Suite(.timeLimit(.minutes(1))) struct GuestInputConnectionTests {
-    typealias Agent = GuestScreenCaptureTests.Agent
-
-    func pair() -> (FileHandle, Agent) {
-        var sockets: [Int32] = [0, 0]
-        _ = socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets)
-        var on: Int32 = 1
-        setsockopt(sockets[1], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        return (FileHandle(fileDescriptor: sockets[0], closeOnDealloc: true), Agent(sockets[1]))
-    }
-
     static func lights(_ lit: [UInt16]) -> Data {
         Data(InputLightsFuzz.lights(lit))
     }
 
-    func opened(_ agent: Agent, lightsAfterTheAnswer: Data = Data()) {
+    func opened(_ agent: PlayedAgent, lightsAfterTheAnswer: Data = Data()) {
         let hello = agent.request()
         #expect(hello["method"] as? String == "hello")
         #expect((hello["params"] as? [String: Any])?["version"] as? Int == 2)
@@ -38,8 +27,8 @@ import Testing
     }
 
     @Test func helloThenOpenThenEventsOutAndLightsBack() async throws {
-        let (connection, agent) = pair()
-        let agentSide = Task.detached {
+        let (connection, agent) = PlayedAgent.pair()
+        async let agentSide = PlayedAgent.play {
             opened(agent, lightsAfterTheAnswer: Self.lights([]))
             let events = agent.read(3 * LinuxInputEvent.size)
             agent.write(Self.lights([LinuxInputDevices.capsLock]))
@@ -47,7 +36,7 @@ import Testing
         }
         let input = try await GuestInputConnection.open(over: connection)
         try input.send([.key(30, isDown: true), .key(30, isDown: false), .report])
-        let sent = await agentSide.value
+        let sent = await agentSide
         #expect(sent == Data([1, 0, 30, 0, 1, 0, 0, 0, 1, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
         var changes: [Set<UInt16>] = []
         for try await lit in input.lights {
@@ -60,8 +49,8 @@ import Testing
     }
 
     @Test func anAgentWithoutTheMethodIsTooOld() async {
-        let (connection, agent) = pair()
-        let agentSide = Task.detached {
+        let (connection, agent) = PlayedAgent.pair()
+        async let agentSide: Void = PlayedAgent.play {
             _ = agent.request()
             agent.answer(#"{"jsonrpc":"2.0","id":1,"result":{"version":2}}"#)
             _ = agent.request()
@@ -70,13 +59,13 @@ import Testing
         await #expect(throws: GuestInputOpenFailure.agentTooOld) {
             _ = try await GuestInputConnection.open(over: connection)
         }
-        await agentSide.value
+        await agentSide
         agent.close()
     }
 
     @Test func anAgentsRefusalSaysWhy() async {
-        let (connection, agent) = pair()
-        let agentSide = Task.detached {
+        let (connection, agent) = PlayedAgent.pair()
+        async let agentSide: Void = PlayedAgent.play {
             _ = agent.request()
             agent.answer(#"{"jsonrpc":"2.0","id":1,"result":{"version":2}}"#)
             _ = agent.request()
@@ -86,19 +75,19 @@ import Testing
         await #expect(throws: GuestInputOpenFailure.refused("another connection carries the input")) {
             _ = try await GuestInputConnection.open(over: connection)
         }
-        await agentSide.value
+        await agentSide
         agent.close()
     }
 
     // Anything but the lights closes the connection, and the lights end with why.
     @Test func whatIsNotALightClosesTheConnection() async throws {
-        let (connection, agent) = pair()
-        let agentSide = Task.detached {
+        let (connection, agent) = PlayedAgent.pair()
+        async let agentSide: Void = PlayedAgent.play {
             opened(agent)
             agent.write(Data(LinuxInputEvent.key(30, isDown: true).bytes + LinuxInputEvent.report.bytes))
         }
         let input = try await GuestInputConnection.open(over: connection)
-        await agentSide.value
+        await agentSide
         await #expect(throws: GuestInputConnection.Failure.self) {
             for try await _ in input.lights {}
         }
@@ -107,10 +96,10 @@ import Testing
     }
 
     @Test func theAgentsCloseEndsTheLights() async throws {
-        let (connection, agent) = pair()
-        let agentSide = Task.detached { opened(agent) }
+        let (connection, agent) = PlayedAgent.pair()
+        async let agentSide: Void = PlayedAgent.play { opened(agent) }
         let input = try await GuestInputConnection.open(over: connection)
-        await agentSide.value
+        await agentSide
         agent.close()
         for try await _ in input.lights {}
         #expect(throws: GuestInputConnection.Failure.closed) { try input.send([.report]) }
