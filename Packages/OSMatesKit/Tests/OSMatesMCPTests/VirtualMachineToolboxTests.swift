@@ -283,6 +283,25 @@ import Testing
         #expect(try await harness.supervisor.virtualMachines().allSatisfy { $0.state != .starting })
     }
 
+    // ADR-0237: once the guest restarted into macOS, its agent answers.
+    @Test func vmInfoSaysTheRunStartedInRecovery() {
+        let machine = MachineConfiguration(
+            name: "mac", operatingSystem: .macOS, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
+            account: GuestAccount(user: "me"))
+        var info = MachineInfo(
+            status: VirtualMachineStatus(id: machine.id, name: "mac", state: .running), configuration: machine)
+        info.startedInRecovery = true
+        info.agent = GuestAgentStatus(problem: "The guest agent has not answered yet.")
+        #expect(
+            VirtualMachineToolbox.describe(info).description.contains(
+                "This run started in macOS Recovery, where the guest agent doesn't run."))
+
+        info.agent = GuestAgentStatus(identity: FakeGuestAgent.identity(system: .macOS))
+        let restarted = VirtualMachineToolbox.describe(info).description
+        #expect(restarted.contains("This run started in macOS Recovery."))
+        #expect(!restarted.contains("where the guest agent doesn't run"))
+    }
+
     @Test func saysWhenItCannotSeeTheScreen() async throws {
         try await startMachine()
         let reason = "macOS drew no frame of alpine's window for 9 s: the Mac's displays are asleep."
