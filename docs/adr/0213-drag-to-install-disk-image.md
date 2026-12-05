@@ -88,3 +88,12 @@ date: 2026-12-02
 - The alert after the launch finishes: by then the library window and any restored window are open behind it.
 - Moving the app to Applications at launch: a move by the app keeps translocation and can leave two copies.
 - `SecTranslocateCreateOriginalPathForURL` to show the original: SPI.
+
+## Amendments
+
+- Point 4 and the consequence on a translocated copy are amended by
+  [ADR-0236](0236-welcome-window-asks-the-goal.md) (2026-12-05): the alert, titled Move OSMates to Applications, says
+  "OSMates is open from its disk image, so it can't run machines or update itself. Drag OSMates to the Applications
+  folder, then open it from there." Show in Finder selects the original when a mounted volume holds an app with this
+  copy's bundle identifier and build, found with `FileManager.mountedVolumeURLs` and `Bundle(url:)`, and the running
+  copy otherwise.

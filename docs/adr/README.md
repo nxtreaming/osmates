@@ -239,3 +239,4 @@ and 0137 to 0140 were never used.
 | 0229 | [The repository is public with its history, under the MIT License, with DCO sign-off and a trademark policy](0229-public-repository-under-mit.md) | accepted |
 | 0230 | [Releases are built on GitHub Actions from a signed tag and published on GitHub, and downloads.osmates.com redirects there](0230-releases-built-and-hosted-on-github.md) | accepted |
 | 0231 | [Native means the current macOS design language, with Liquid Glass on controls and bars](0231-current-macos-design-language.md) | accepted |
+| 0236 | [The first run is a Welcome window that asks the goal and creates a first machine from it](0236-welcome-window-asks-the-goal.md) | proposed |

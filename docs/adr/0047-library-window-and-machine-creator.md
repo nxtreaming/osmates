@@ -480,3 +480,6 @@ The Human Interface Guidelines ask for:
 - Point 10 is amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: the account is a password typed
   twice, for Windows and a Linux desktop, and, optionally, for macOS and a Linux server that OSMates sets up. A Linux
   account has SSH keys besides, and its password field says Required or Optional.
+- Point 3 is amended by [ADR-0236](0236-welcome-window-asks-the-goal.md) (2026-12-05): onboarding is the Welcome to
+  OSMates window, a scene of its own that keeps the library hidden at launch until the first run is finished, not a
+  sheet on the library. New Machine and the welcome hand their creations to the library through one hand-off.
