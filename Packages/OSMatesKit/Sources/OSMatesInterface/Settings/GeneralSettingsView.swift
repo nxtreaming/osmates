@@ -57,7 +57,9 @@ public struct GeneralSettingsView: View {
             }
             if state != .running {
                 BackgroundServiceExplanation(state)
-            } else if let failure = registration.unregisterFailure {
+            }
+            // A refused Turn Off leaves it on, answering or not.
+            if registration.isEnabled, let failure = registration.unregisterFailure {
                 Label {
                     Text(verbatim: BackgroundServiceWords.turnOffFailure(failure))
                 } icon: {
