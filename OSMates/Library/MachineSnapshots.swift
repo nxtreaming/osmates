@@ -33,7 +33,8 @@ struct MachineSnapshots: View {
                 )
                 .onChange(of: requests.snapshotSheets, initial: true) { takeRequest() }
             } else if let problem = model?.connectionProblem {
-                DaemonUnavailableView(problem: problem)
+                // The model reads again by itself, so the state has no button (ADR-0232).
+                BackgroundServiceUnavailableView(.notResponding(Explanation(problem))) {}
             } else {
                 ProgressView()
                     .accessibilityLabel(Text("Loading Snapshots"))
