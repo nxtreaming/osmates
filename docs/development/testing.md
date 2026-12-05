@@ -151,7 +151,7 @@ a precondition with `UITestSupport.require`, which throws, and an async test tur
 `XCUIApplication.open(_:)` launches the app again, so a test hands a running app a file or a link with
 `UITestSupport.open(_:)`, which fails when macOS does not hand it over.
 
-A test that changes a default other tests or you read, such as `QuitChoice`, `WelcomeShown` or a Debug `osmatesd`'s
+A test that changes a default other tests or you read, such as `QuitChoice`, `WelcomeFinished` or a Debug `osmatesd`'s
 `TestRoomToRun`, calls `restoresDefault(_:_:)` before it changes it, which registers a teardown block that writes the
 old value back, or deletes the key, after a failure too; never a `defer`, which a failure that stops the test passes
 over. Teardown blocks run last in, first out, before `tearDown`, so a clean-up that writes such a default, as
@@ -182,13 +182,14 @@ through `UITestSupport.texts(_:_:)`: macOS puts its string in value, not label.
 
 ### Onboarding and menu bar
 
-UI tests launch the app through `UITestSupport.application()`, which passes `-WelcomeShown YES` so that no test meets
-the welcome sheet and none writes your defaults. `OnboardingUITests` launches without it: it deletes your
-`WelcomeShown` and `RegisteredDaemonBuild` and puts them back, unregisters `osmatesd` and lets the first run register
-it, copies the app onto a read-only disk image of its own, where it asks to be moved and quits
-([ADR-0213](../adr/0213-drag-to-install-disk-image.md)), and ejects it, and downloads Debian 13 again (about 300 MB)
-for a machine of 4 CPUs, 4 GiB and 32 GiB that it starts and deletes, so run it with no other machine running
-([ADR-0106](../adr/0106-first-launch-setup-and-machine-creation.md)).
+UI tests launch the app through `UITestSupport.application()`, which passes `-WelcomeFinished YES` so that no test
+meets the Welcome window and none writes your defaults. `OnboardingUITests` launches without it: it deletes your
+`WelcomeFinished`, `WelcomeGoal` and `RegisteredDaemonBuild` and puts them back, unregisters `osmatesd` and lets page
+2's Continue register it, walks the pages with their skips to the library, checks that a quit leaves the welcome to the
+next launch and that its close opens the library, copies the app onto a read-only disk image of its own, where it asks
+to be moved and quits ([ADR-0213](../adr/0213-drag-to-install-disk-image.md)), and ejects it, and downloads Debian 13
+again (about 300 MB) for the template for agents, which it deletes, so run it with no other machine running
+([ADR-0236](../adr/0236-welcome-window-asks-the-goal.md)).
 
 `MenuBarUITests` show the menu bar extra through the argument `-ShowsMenuBarExtra YES`, which writes nothing either;
 the test that turns it on in Settings deletes your `ShowsMenuBarExtra` and puts it back, and the one whose start is
@@ -215,10 +216,11 @@ at a copy of the anonymized reports in `Packages/OSMatesKit/Tests/OSMatesDomainT
 `UpdateSheetUITests` serve an earlier `osmatesd` from a plan file
 ([ADR-0100](../adr/0100-shared-diagnostics-archive-for-all-clients.md)).
 
-`ReportsUITests` and `OnboardingUITests.testReportSwitchesStartOff` give a Debug app the `TestReportsFolder` default:
-its reports go into that folder's `posted/` in place of osmates.com, its outbox is that folder's `Reports/`, and
-`TestReportsAccepts` names the kinds the folder takes, or `none`. They delete the folder's defaults suite,
-`com.osmates.tests.<folder>`, after each test. A Debug build without the default says it doesn't send reports; only the release sets `OSMatesReportsURL`
+`ReportsUITests` and `OnboardingUITests.testReportSwitchesStartOffAndEachPagePassesTheAudit` give a Debug app the
+`TestReportsFolder` default: its reports go into that folder's `posted/` in place of osmates.com, its outbox is that
+folder's `Reports/`, and `TestReportsAccepts` names the kinds the folder takes, or `none`. They delete the folder's
+defaults suite, `com.osmates.tests.<folder>`, after each test. A Debug build without the default says it doesn't send
+reports; only the release sets `OSMatesReportsURL`
 ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
 
 `NotificationsUITests` replay notices from the file a Debug app's `TestNoticeFixture` default names, in place of
@@ -373,8 +375,8 @@ window buttons, and Settings… and View's Back, Forward and Show Sidebar in the
   after.
 - Find the window's id among the windows `CGWindowListCopyWindowInfo` lists for the app's process, capture it with
   `screencapture -o -l <id>`, and read frames, roles and menu items from the accessibility tree.
-- A Debug app launched with `-TestAppearance dark` draws its windows in Dark without changing the Mac's appearance,
-  which `-AppleInterfaceStyle Dark` no longer does on macOS 27.
+- A Debug app launched with `-TestAppearance dark` or `light` draws its windows in that appearance without changing the
+  Mac's, which `-AppleInterfaceStyle` no longer does on macOS 27.
 
 Use `OSMATES_PSEUDOLANGUAGE=double` to draw every string at twice its length. Use `accented` for an accented copy of
 the interface catalog made by `scripts/test/accented-strings.py`. Foundation's accented mode changes the letters in
