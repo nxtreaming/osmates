@@ -181,11 +181,10 @@ public actor DisplayLayoutWatch {
         }
     }
 
-    // A desktop that can't take the Mac's arrangement, as X11 past its 8192 pixels, gets each display that covers
-    // another placed beside the others, as at first sight, so that none mirrors another.
+    // A desktop that can't take the Mac's arrangement, as X11 past its 8192 pixels, gets its displays in rows, so that
+    // none covers another.
     private func placeApart(_ layout: DesktopLayout, with agent: any GuestAgent) async {
-        var placement = FirstSightPlacement()
-        guard let places = placement.places(for: layout) else { return }
+        let places = FirstSightPlacement.rows(for: layout)
         do {
             let arranged = try await agent.arrangeDisplays(places, primary: 0, units: layout.units)
             if let applied = try? arranged.checked(connected: await connected()) {
@@ -226,6 +225,22 @@ public struct FirstSightPlacement: Sendable {
     // Displays the Mac placed, which keep their places in window mode.
     public mutating func saw(_ layout: DesktopLayout) {
         seen.formUnion(layout.displays.map(\.display))
+    }
+
+    // Every display in a row from display 0 at the origin, top-aligned, and in pixels a row below where X11's screen
+    // would end: for a desktop that refuses the Mac's arrangement.
+    public static func rows(for layout: DesktopLayout) -> [DesktopPlace] {
+        var places: [DesktopPlace] = []
+        var (x, y, rowHeight) = (0, 0, 0)
+        for display in layout.displays.sorted(by: { $0.display < $1.display }) {
+            if layout.units == .pixels, x > 0, x + display.width > screenLimit {
+                (x, y, rowHeight) = (0, y + rowHeight, 0)
+            }
+            places.append(DesktopPlace(display: display.display, x: x, y: y))
+            x += display.width
+            rowHeight = max(rowHeight, display.height)
+        }
+        return places
     }
 
     // The places to ask for, nil when the report needs none; each display is judged at its first report alone.

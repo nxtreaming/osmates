@@ -65,8 +65,7 @@ extension DisplayLayoutWatchTests {
         await watch.stop()
     }
 
-    // A desktop that refuses the Mac's arrangement, as X11 does past 8192 pixels, gets a display that covers another
-    // placed beside it, as at first sight.
+    // A desktop that refuses the Mac's arrangement, as X11 does past 8192 pixels, gets its displays in a row.
     @Test func aDesktopThatRefusesTheArrangementGetsItsDisplaysApart() async {
         let apart = MacArrangement(screens: [
             0: MacScreen(id: "menu", frame: MacRect(x: 0, y: 0, width: 1920, height: 1200)),
@@ -81,7 +80,7 @@ extension DisplayLayoutWatchTests {
         #expect(
             agent.arrangements.prefix(2) == [
                 [DesktopPlace(display: 0, x: 3000, y: 0), DesktopPlace(display: 1, x: 0, y: 0)],
-                [DesktopPlace(display: 1, x: 1920, y: 0)],
+                [DesktopPlace(display: 0, x: 0, y: 0), DesktopPlace(display: 1, x: 1920, y: 0)],
             ])
         await eventually { self.applied.last?.0?.display(1)?.x == 1920 }
         #expect(applied.last?.0?.display(1).map { [$0.x, $0.y] } == [1920, 0])
@@ -99,5 +98,24 @@ extension DisplayLayoutWatchTests {
         #expect(
             agent.arrangements == [[DesktopPlace(display: 0, x: 1280, y: 0), DesktopPlace(display: 1, x: 0, y: 364)]])
         await watch.stop()
+    }
+
+    // Four Retina displays on X11 past 8192 pixels: the fourth starts a row below the tallest of the first three.
+    @Test func rowsWrapPastX11sScreen() {
+        let sizes = [(3024, 1964), (2160, 3840), (2560, 1600), (4088, 2298)]
+        let layout = DesktopLayout(
+            desktop: "x11", units: .pixels,
+            displays: sizes.enumerated().map { index, size in
+                DesktopLayout.Display(
+                    display: index, connector: "Virtual-\(index + 1)", x: 0, y: 0, width: size.0, height: size.1)
+            })
+        #expect(
+            FirstSightPlacement.rows(for: layout) == [
+                DesktopPlace(display: 0, x: 0, y: 0), DesktopPlace(display: 1, x: 3024, y: 0),
+                DesktopPlace(display: 2, x: 5184, y: 0), DesktopPlace(display: 3, x: 0, y: 3840),
+            ])
+        var logical = layout
+        logical.units = .logical
+        #expect(FirstSightPlacement.rows(for: logical).last == DesktopPlace(display: 3, x: 7744, y: 0))
     }
 }
