@@ -87,7 +87,8 @@ struct LibraryScreenshots {
                 selection: .constant(selection), machineView: .constant(.overview),
                 sections: LibrarySections(entries: entries, remoteMacs: macs),
                 detail: detail, search: .constant(search), unavailable: unavailable,
-                destination: { _ in EmptyView() }, updatePending: { EmptyView() })
+                destination: { _ in EmptyView() }, updatePending: { EmptyView() }
+            )
             .environment(\.libraryHandlers, LibraryHandlers(renaming: renaming.map { LibraryRenaming(machine: $0) })))
     }
 }
