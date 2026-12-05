@@ -33,7 +33,7 @@ struct AuditCommand: AsyncParsableCommand {
                 the trail's own lines as stored, one record a line.
                 """)
 
-        @Argument(help: "A machine's name or identifier, also once it is deleted.")
+        @Argument(help: "A machine's name, host name or identifier; a deleted one's name or identifier.")
         var machine: String?
 
         @Option(
@@ -66,7 +66,8 @@ struct AuditCommand: AsyncParsableCommand {
         func run() async throws {
             let service = makeService()
             var query = AuditQuery(
-                machine: machine, session: session, since: since, newestFirst: newestFirst)
+                machine: await MachineArgument.recorded(machine, in: service), session: session, since: since,
+                newestFirst: newestFirst)
             var left = limit ?? .max
             var next: AuditCursor?
             repeat {
