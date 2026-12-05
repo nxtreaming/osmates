@@ -61,13 +61,13 @@ a checkout of osmates/docs that `OSMATES_DOCS` names, and writes the commit to `
   4. only then checks out `Packages/OSMatesEdition/Pro` at the commit the tag records, with a read-only deploy key of
      osmates/pro, installs the two provisioning profiles, makes a keychain file with the Developer ID identities, and
      writes the notary key to a file;
-  6. `release.sh build <tag>`: the [release checks](#release-checks), the archive, the disk image, notarization, the
+  5. `release.sh build <tag>`: the [release checks](#release-checks), the archive, the disk image, notarization, the
      SBOM and the notes. xcodebuild's output goes to a file on the runner and the log shows its errors alone, so the
      private package's source stays out of a public log;
-  7. `release.sh feed <tag>`, the only step with Sparkle's key: the [appcast](#appcast);
-  8. `release.sh dsyms <tag>`: encrypts the dSYMs with age to the public key in `release.yml`, whose private half stays
+  6. `release.sh feed <tag>`, the only step with Sparkle's key: the [appcast](#appcast);
+  7. `release.sh dsyms <tag>`: encrypts the dSYMs with age to the public key in `release.yml`, whose private half stays
      on the release Mac in `~/.osmates-secrets/dsym.agekey`;
-  9. keeps what `publish` needs as an artifact for a day, and removes the keychain, the key and the profiles.
+  8. keeps what `publish` needs as an artifact for a day, and removes the keychain, the key and the profiles.
 - **publish**, with `contents: write` and no secret: creates the GitHub release as a draft, uploads the assets, checks
   each asset's digest against its SHA-256, publishes the release and checks that each file's download address answers
   with its size, with no credential.
