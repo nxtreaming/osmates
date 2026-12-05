@@ -38,6 +38,8 @@ import Testing
             ])
         #expect(screens?.map(\.scale) == [2, 1, 1])
         #expect(Set(screens?.map(\.id) ?? []).count == 3)
+        let fewer = MacScreen.parse(test: "0,0,1512x982@2 -1080,-500,1080x1920")
+        #expect(fewer?.last?.id == screens?.last?.id, "a screen left in the list keeps its id")
         for wrong in ["", "0,0", "0,0,1512x982@3", "0,0,0x982", "a,0,10x10", "0,0,10x10@2@2"] {
             #expect(MacScreen.parse(test: wrong) == nil, "\(wrong)")
         }

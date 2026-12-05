@@ -44,12 +44,12 @@ public struct MacScreen: Hashable, Sendable {
 
 extension MacScreen {
     // A Debug worker's TestScreens: `x,y,WxH@scale` in points, the menu bar screen first, separated by spaces; each
-    // screen's id is its place in the list. Nil for anything else.
+    // screen's id is its text, so a screen left in a changed list stays the same screen. Nil for anything else.
     public static func parse(test value: String) -> [MacScreen]? {
         let fields = value.split(whereSeparator: \.isWhitespace)
         guard !fields.isEmpty else { return nil }
         var screens: [MacScreen] = []
-        for (index, field) in fields.enumerated() {
+        for field in fields {
             let place = field.split(separator: ",", maxSplits: 2)
             guard place.count == 3, let x = Double(place[0]), let y = Double(place[1]) else { return nil }
             let sized = place[2].split(separator: "@")
@@ -61,7 +61,7 @@ extension MacScreen {
             guard let scale, DisplaySpec.scales.contains(scale) else { return nil }
             screens.append(
                 MacScreen(
-                    id: "test-screen-\(index + 1)", frame: MacRect(x: x, y: y, width: width, height: height),
+                    id: "test-screen \(field)", frame: MacRect(x: x, y: y, width: width, height: height),
                     scale: scale))
         }
         return screens
