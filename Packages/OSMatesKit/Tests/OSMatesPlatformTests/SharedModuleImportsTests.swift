@@ -33,8 +33,8 @@ import Testing
         "OSMatesSecurityKey": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesSignatureProbe": ["OSMatesPlatform"],
         "OSMatesStateProbe": ["OSMatesDomain"],
-        // Storage for PrivateMountPoint, which AttachedVolume mounts its image on.
-        "OSMatesTesting": ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesStorage"],
+        // Process for HostTool's ChildProcess, Storage for PrivateMountPoint, which AttachedVolume mounts its image on.
+        "OSMatesTesting": ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesProcess", "OSMatesStorage"],
         "OSMatesThirdParty": ["OSMatesDomain"],
         "OSMatesVideo": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesVirtualization": ["OSMatesApplication", "OSMatesDomain"],

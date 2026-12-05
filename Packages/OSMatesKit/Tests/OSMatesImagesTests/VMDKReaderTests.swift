@@ -291,7 +291,7 @@ import Testing
         }
     }
 
-    @Test func theScriptRefusesAnotherQEMUImgMajorVersion() throws {
+    @Test func theScriptRefusesAnotherQEMUImgMajorVersion() async throws {
         let work = FileManager.default.temporaryDirectory.appending(
             path: "osmates-fixtures-\(UUID().uuidString)", directoryHint: .isDirectory)
         let tools = work.appending(path: "bin", directoryHint: .isDirectory)
@@ -301,17 +301,11 @@ import Testing
         try Data("#!/bin/sh\necho 'qemu-img version 10.2.0'\n".utf8).write(to: fake)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
 
-        let process = Process()
-        process.executableURL = URL(filePath: "/bin/sh")
-        process.arguments = [Self.script.path, work.appending(path: "out").path]
-        process.environment = ["PATH": "\(tools.path):/usr/bin:/bin"]
-        let errors = Pipe()
-        process.standardError = errors
-        process.standardOutput = FileHandle.nullDevice
-        try process.run()
-        let said = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 1, "\(said)")
+        let script = try await HostTool.run(
+            "/bin/sh", [Self.script.path, work.appending(path: "out").path],
+            environment: ["PATH": "\(tools.path):/usr/bin:/bin"])
+        let said = String(decoding: script.errors, as: UTF8.self)
+        #expect(script.status == 1, "\(said)")
         #expect(said.contains("this is version 10"), "\(said)")
         #expect(!FileManager.default.fileExists(atPath: work.appending(path: "out").path))
     }
@@ -384,7 +378,7 @@ struct ImportCrossCheckTests {
         .timeLimit(.minutes(10)),
         .enabled(
             if: FileManager.default.fileExists(atPath: ImportCrossCheck.qemuImg.path), "Needs Homebrew's qemu-img."))
-    func qemuReadsTheExpandingImageAsWritten() throws {
+    func qemuReadsTheExpandingImageAsWritten() async throws {
         let folder = try #require(Self.folder)
         let text = try String(contentsOf: folder.appending(path: "checksums.txt"), encoding: .utf8)
         let expected = try #require(
@@ -401,13 +395,10 @@ struct ImportCrossCheckTests {
         let image = work.appending(path: "disk.hds")
         try ImportFixtures.writeExpandingImage(fromRAW: raw, to: image)
         let back = work.appending(path: "back.raw")
-        let process = Process()
-        process.executableURL = Self.qemuImg
-        // qemu-img finds the format by its magic.
-        process.arguments = ["convert", "-O", "raw", image.path, back.path]
-        try process.run()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
+        // qemu-img finds the format by its magic; a disk of gigabytes, within the test's limit.
+        let qemu = try await HostTool.run(
+            Self.qemuImg.path, ["convert", "-O", "raw", image.path, back.path], within: .seconds(9 * 60))
+        #expect(qemu.status == 0)
         #expect(try Self.sha256(of: back) == String(expected))
     }
 }

@@ -21,25 +21,12 @@ import Testing
         try? FileManager.default.removeItem(at: root)
     }
 
-    func diskutil(_ arguments: [String], input: String? = nil) throws -> Int32 {
-        let process = Process()
-        process.executableURL = ASIFImage.diskutil
-        process.arguments = arguments
-        let pipe = Pipe()
-        process.standardInput = input == nil ? FileHandle.nullDevice : pipe
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        if let input {
-            pipe.fileHandleForWriting.write(Data(input.utf8))
-            try pipe.fileHandleForWriting.close()
-        }
-        process.waitUntilExit()
-        return process.terminationStatus
+    func diskutil(_ arguments: [String], input: String? = nil) async throws -> Int32 {
+        try await HostTool.run(ASIFImage.diskutil.path, arguments, input: input.map { Data($0.utf8) }).status
     }
 
     // diskutil copies what a file system it knows uses, so the test's bytes are a file's, as on the vendors' disks.
-    @Test func convertsAnASIFImageBackToTheSameDisk() throws {
+    @Test func convertsAnASIFImageBackToTheSameDisk() async throws {
         let esp = SyntheticDisk.fat(
             sectors: 8 << 11, kind: .fat12,
             files: [
@@ -53,7 +40,7 @@ import Testing
         let raw = root.appending(path: "disk.raw")
         try SyntheticImages.writeSparse(disk, to: raw)
         let asif = root.appending(path: "disk.asif")
-        #expect(try diskutil(["image", "create", "from", "--format", "ASIF", raw.path, asif.path]) == 0)
+        #expect(try await diskutil(["image", "create", "from", "--format", "ASIF", raw.path, asif.path]) == 0)
         let head = try FileHandle(forReadingFrom: asif)
         defer { try? head.close() }
         #expect(try head.read(upToCount: 4) == Data("shdw".utf8))
@@ -72,9 +59,9 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: ImageUnpacker.asifCopyName).path))
     }
 
-    @Test func refusesAnEncryptedImageWithoutAskingForAPassphrase() throws {
+    @Test func refusesAnEncryptedImageWithoutAskingForAPassphrase() async throws {
         let encrypted = root.appending(path: "encrypted.asif")
-        let created = try diskutil(
+        let created = try await diskutil(
             [
                 "image", "create", "blank", "--encrypt", "--stdinpassphrase", "--format", "ASIF", "--size", "64m",
                 "--fs", "None", encrypted.path,

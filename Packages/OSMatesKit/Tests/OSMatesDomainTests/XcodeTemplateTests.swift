@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesDomain
@@ -171,54 +172,47 @@ import Testing
         return app
     }
 
-    func copy(_ source: URL, to target: URL) throws -> Int32 {
-        let process = Process()
-        process.executableURL = URL(filePath: "/bin/sh")
-        process.arguments = [
-            "-c", XcodeSetUp.copyScript, "sh", source.path(percentEncoded: false),
-            target.path(percentEncoded: false),
-        ]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        return process.terminationStatus
+    func copy(_ source: URL, to target: URL) async throws -> Int32 {
+        try await HostTool.run(
+            "/bin/sh",
+            ["-c", XcodeSetUp.copyScript, "sh", source.path(percentEncoded: false), target.path(percentEncoded: false)]
+        ).status
     }
 
     func tool(of app: URL) throws -> String {
         try String(contentsOf: app.appending(path: "Contents/tool"), encoding: .utf8)
     }
 
-    @Test func copiesTheAppWholeOnceAndAgainForAnotherVersion() throws {
+    @Test func copiesTheAppWholeOnceAndAgainForAnotherVersion() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let source = try app("Share", version: "27.1")
         let target = folder.appending(path: "Xcode.app", directoryHint: .isDirectory)
 
-        #expect(try copy(source, to: target) == 0)
+        #expect(try await copy(source, to: target) == 0)
         #expect(try tool(of: target) == "tool")
 
         try Data("changed in the guest".utf8).write(to: target.appending(path: "Contents/tool"))
-        #expect(try copy(source, to: target) == 0)
+        #expect(try await copy(source, to: target) == 0)
         #expect(try tool(of: target) == "changed in the guest", "the same version.plist is not copied again")
 
         _ = try app("Share", version: "27.2", file: "new")
-        #expect(try copy(source, to: target) == 0)
+        #expect(try await copy(source, to: target) == 0)
         #expect(try tool(of: target) == "new")
         #expect(!FileManager.default.fileExists(atPath: target.path(percentEncoded: false) + ".partial"))
     }
 
-    @Test func aCutCopyIsReplacedAndAShareWithoutXcodeFails() throws {
+    @Test func aCutCopyIsReplacedAndAShareWithoutXcodeFails() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let source = try app("Share", version: "27.1")
         let target = folder.appending(path: "Xcode.app", directoryHint: .isDirectory)
         _ = try app("Xcode.app.partial", version: "27.1", file: "half")
 
-        #expect(try copy(source, to: target) == 0)
+        #expect(try await copy(source, to: target) == 0)
         #expect(try tool(of: target) == "tool")
 
         let empty = folder.appending(path: "Empty", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-        #expect(try copy(empty, to: target) == 1)
+        #expect(try await copy(empty, to: target) == 1)
         #expect(try tool(of: target) == "tool", "nothing is removed")
     }
 }

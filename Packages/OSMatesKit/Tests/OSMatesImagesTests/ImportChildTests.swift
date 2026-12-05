@@ -301,7 +301,7 @@ extension ImportChildTests {
     }
 
     // An ESP diskutil keeps, as ASIFImageTests builds it, with or without the arm64 loader.
-    func asif(in folder: ImportTestFolder, loader: Bool) throws -> URL {
+    func asif(in folder: ImportTestFolder, loader: Bool) async throws -> URL {
         let esp = SyntheticDisk.fat(
             sectors: 8 << 11, kind: .fat12,
             files: (loader ? [SyntheticDisk.arm64Loader] : [])
@@ -315,14 +315,9 @@ extension ImportChildTests {
         try FileManager.default.createDirectory(
             at: folder.root.appending(path: "Data", directoryHint: .isDirectory), withIntermediateDirectories: true)
         let asif = folder.root.appending(path: "Data/disk.asif")
-        let tool = Process()
-        tool.executableURL = ASIFImage.diskutil
-        tool.arguments = ["image", "create", "from", "--format", "ASIF", raw.path, asif.path]
-        tool.standardOutput = FileHandle.nullDevice
-        tool.standardError = FileHandle.nullDevice
-        try tool.run()
-        tool.waitUntilExit()
-        try #require(tool.terminationStatus == 0)
+        let tool = try await HostTool.run(
+            ASIFImage.diskutil.path, ["image", "create", "from", "--format", "ASIF", raw.path, asif.path])
+        try #require(tool.status == 0)
         try FileManager.default.removeItem(at: raw)
         return asif
     }
@@ -330,7 +325,7 @@ extension ImportChildTests {
     @Test func convertsAnASIFThroughDiskutilAndChecksItsSystem() async throws {
         let folder = try ImportTestFolder()
         try folder.write("config.plist", ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.asif")]))
-        _ = try asif(in: folder, loader: true)
+        _ = try await asif(in: folder, loader: true)
         let output = try output(folder)
         let surveyed = try await reader.survey(try folder.source())
         #expect(surveyed.disk.format == .asif && surveyed.disk.virtualSize == nil && surveyed.boot == nil)
@@ -359,7 +354,7 @@ extension ImportChildTests {
             "config.plist",
             ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.img"), .init("disk.asif")]))
         try folder.write("Data/disk.img", SyntheticDisk.linuxDisk())
-        let asif = try asif(in: folder, loader: true)
+        let asif = try await asif(in: folder, loader: true)
         let size = UInt64(try #require(try asif.resourceValues(forKeys: [.fileSizeKey]).fileSize))
         let output = try output(folder)
 
@@ -374,7 +369,7 @@ extension ImportChildTests {
     @Test func aConvertedASIFThatStartsNothingIsRefusedAndLeavesNoFile() async throws {
         let folder = try ImportTestFolder()
         try folder.write("config.plist", ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.asif")]))
-        _ = try asif(in: folder, loader: false)
+        _ = try await asif(in: folder, loader: false)
         let output = try output(folder)
 
         await #expect(throws: ImportProblem.nothingStarts(file: "Data/disk.asif")) {

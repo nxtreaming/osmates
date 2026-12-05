@@ -183,7 +183,7 @@ import Testing
         let home = FileManager.default.temporaryDirectory.appending(path: "osmates-ssh-script-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
-        let agent = FakeGuestAgent { Self.run($0, home: home) }
+        let agent = FakeGuestAgent { await Self.run($0, home: home) }
         let control = FakeMachineControl(guest: agent)
         let access = SSHAccess(
             machine: "dev", system: .linux, timing: Self.timing, guest: { try await control.guest($0) },
@@ -206,25 +206,17 @@ import Testing
         #expect(try String(contentsOf: keys, encoding: .utf8) == "ssh-rsa AAAA x\n\(Self.line)\n")
     }
 
-    static func run(_ command: GuestCommand, home: URL) -> GuestCommandResult {
-        let process = Process()
-        process.executableURL = URL(filePath: command.arguments[0])
-        process.arguments = Array(command.arguments.dropFirst())
-        process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
-        let input = Pipe()
-        let output = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
+    static func run(_ command: GuestCommand, home: URL) async -> GuestCommandResult {
         do {
-            try process.run()
+            let ran = try await HostTool.run(
+                command.arguments[0], Array(command.arguments.dropFirst()),
+                environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"], input: command.standardInput ?? Data())
+            return GuestCommandResult(exitCode: ran.status, standardOutput: ran.output)
+        } catch is HostTool.TimedOut {
+            return GuestCommandResult(exitCode: nil, timedOut: true)
         } catch {
             return GuestCommandResult(exitCode: 127)
         }
-        input.fileHandleForWriting.write(command.standardInput ?? Data())
-        try? input.fileHandleForWriting.close()
-        let printed = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return GuestCommandResult(exitCode: process.terminationStatus, standardOutput: printed)
     }
 
     @Test func givesMicrosoftsCommandsWhenOpenSSHServerIsMissingOrStopped() async throws {

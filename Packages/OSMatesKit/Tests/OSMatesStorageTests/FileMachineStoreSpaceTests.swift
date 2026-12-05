@@ -92,14 +92,14 @@ extension FileMachineStoreTests {
         let details = await store.details(of: record, of: configuration.id, includingReclaimableBytes: true)
         #expect(details.reclaimableBytes != nil)
         let snapshotFiles = try #require(details.space)
-        let duSnapshot = try BundleSpaceTests.du(["-sk"], bundle.snapshot(record.id).url) * 1024
+        let duSnapshot = try await BundleSpaceTests.du(["-sk"], bundle.snapshot(record.id).url) * 1024
         #expect(duSnapshot >= snapshotFiles.allocated && duSnapshot - snapshotFiles.allocated <= 1024)
         var status = stat()
         #expect(stat(bundle.rootDisk.path, &status) == 0)
         let disk = try #require(await store.diskUsage(of: configuration.id))
         #expect(disk.size == UInt64(status.st_size) && disk.allocated == UInt64(status.st_blocks) * 512)
         let space = try #require(await store.space(of: configuration.id))
-        let du = try BundleSpaceTests.du(["-sk"], bundle.url) * 1024
+        let du = try await BundleSpaceTests.du(["-sk"], bundle.url) * 1024
         #expect(du >= space.bundle.allocated && du - space.bundle.allocated <= 1024)
         #expect(space.snapshot(record.id) == snapshotFiles)
         #expect(LockHolder.isLocked(bundle.rootDisk), "the lock held throughout")

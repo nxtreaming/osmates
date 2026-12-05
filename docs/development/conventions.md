@@ -296,6 +296,8 @@ arguments and structured content, and the error codes are one API, versioned by 
     starved pool keeps the limit from firing at all. Wait with `eventually`, or `eventuallyOnThisThread` in a
     synchronous test, and for a task the test made with `value(of:within:)`, never a bare loop or `await task.value`.
     Sleep with `try await Task.sleep`; `try?` swallows the cancel and runs on.
+  - Run a program of the Mac with `HostTool.run`, which waits through `ChildProcess` and ends the program at its
+    limit, never `Process` with `waitUntilExit` or a pipe read.
   - Test new use cases and domain rules with fakes in `Packages/OSMatesKit/Tests`.
   - Add a new unit test target to `UnitTests.xctestplan` in Xcode.
   - Cover behavior that needs a signed build or a VM in `OSMatesIntegrationTests`.

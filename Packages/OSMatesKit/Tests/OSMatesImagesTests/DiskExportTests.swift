@@ -384,17 +384,11 @@ final class ExportCrossCheckTests {
         try? FileManager.default.removeItem(at: root)
     }
 
-    func qemuImg(_ arguments: [String]) throws -> (Int32, String) {
-        let process = Process()
-        process.executableURL = ImportCrossCheck.qemuImg
-        process.arguments = arguments
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    // A disk of gigabytes, within the test's limit.
+    func qemuImg(_ arguments: [String]) async throws -> (Int32, String) {
+        let ran = try await HostTool.run(
+            ImportCrossCheck.qemuImg.path, arguments, errorsInOutput: true, within: .seconds(9 * 60))
+        return (ran.status, String(decoding: ran.output, as: UTF8.self))
     }
 
     @Test(.timeLimit(.minutes(10))) func qemuChecksAndReadsWhatTheExportWrote() async throws {
@@ -431,11 +425,11 @@ final class ExportCrossCheckTests {
             case .raw:
                 #expect(try ImportCrossCheckTests.sha256(of: output) == expected)
             case .qcow2:
-                let (status, said) = try qemuImg(["check", "-f", "qcow2", output.path])
+                let (status, said) = try await qemuImg(["check", "-f", "qcow2", output.path])
                 print("Disk export cross-check: qemu-img check: \(said)")
                 #expect(status == 0 && said.contains("No errors were found") && !said.contains("leaked"))
                 let back = root.appending(path: "back.raw")
-                let (converted, _) = try qemuImg(["convert", "-f", "qcow2", "-O", "raw", output.path, back.path])
+                let (converted, _) = try await qemuImg(["convert", "-f", "qcow2", "-O", "raw", output.path, back.path])
                 #expect(converted == 0)
                 #expect(try ImportCrossCheckTests.sha256(of: back) == expected)
             }

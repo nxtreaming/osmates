@@ -741,8 +741,9 @@ sides the same SPDX representation ([ADR-0087](adr/0087-open-source-notices-and-
 
 ### `OSMatesTesting`
 
-Testing provides port fakes and shared test utilities such as `Screenshots`, `HostileGuest`, `GuestMarkupScan` and
-`AttachedVolume`. It depends on API, Application, Domain, GPU and Scanout, for the GPU's fakes, and on Storage for
+Testing provides port fakes and shared test utilities such as `Screenshots`, `HostileGuest`, `GuestMarkupScan`,
+`AttachedVolume` and `HostTool`. It depends on API, Application, Domain, GPU and Scanout, for the GPU's fakes, on
+Process for `HostTool`, which runs a program of the Mac through `ChildProcess` with a limit, and on Storage for
 `PrivateMountPoint`, the folder `AttachedVolume` mounts its image on. Unit tests can exercise application decisions
 without launching a VM, while integration tests compose real adapters. Shared hostile-input helpers check that guest
 strings stay bounded and marked through the same results a client receives
