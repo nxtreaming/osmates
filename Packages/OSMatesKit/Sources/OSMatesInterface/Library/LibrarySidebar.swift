@@ -96,7 +96,13 @@ public struct MachineSidebarRow: View {
         if handlers.renaming?.machine == entry.id {
             Label {
                 VStack(alignment: .leading, spacing: 1) {
-                    MachineNameField(entry: entry)
+                    // The name keeps its line, which the icon lines up with, under the field that covers it.
+                    Text(verbatim: entry.name)
+                        .lineLimit(1)
+                        .hidden()
+                        .padding(.vertical, 3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .leading) { MachineNameField(entry: entry) }
                     status
                 }
             } icon: {
@@ -159,8 +165,6 @@ private struct MachineNameField: View {
         }
         .labelsHidden()
         .textFieldStyle(.roundedBorder)
-        // The row's icon lines up with the field's text, as with the name it replaces.
-        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
         .focused($focused)
         .onSubmit { handlers.rename(entry, text) }
         .onExitCommand { handlers.cancelRename() }
@@ -172,7 +176,8 @@ private struct MachineNameField: View {
         .onChange(of: refusal) { _, refusal in
             if refusal == nil { editAgain() }
         }
-        .onAppear { focused = true }
+        // The sidebar's outline holds the keyboard until the row it redraws has the field.
+        .onAppear { DispatchQueue.main.async { editAgain() } }
         .alert(
             Text(verbatim: refusal.map(MachineNameWords.refusalTitle) ?? ""),
             isPresented: Binding(get: { refusal != nil }, set: { if !$0 { handlers.dismissRenameRefusal() } }),
