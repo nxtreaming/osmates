@@ -59,14 +59,7 @@ struct LibraryView: View {
                 remoteMacs: remoteMacs.macs),
             search: search, unavailable: unavailable,
             destination: { LibraryDestination(detail: $0) },
-            updatePending: { UpdatePendingView() },
-            serviceActions: {
-                if registration.problem != nil || !registration.isEnabled {
-                    ServiceRegistrationButtons()
-                } else {
-                    Button("Try Again") { Task { await model.load() } }
-                }
-            }
+            updatePending: { UpdatePendingView() }
         )
         .environment(\.libraryHandlers, handlers)
         // Where an opened file goes (ADR-0122).
@@ -226,6 +219,7 @@ struct LibraryView: View {
                 }
             }
         }
+        .performsBackgroundServiceActions()
     }
 
     private var handlers: LibraryHandlers {
@@ -256,19 +250,10 @@ struct LibraryView: View {
         }
     }
 
+    // Each problem with its own words and next step (ADR-0232).
     private var unavailable: LibraryUnavailable {
-        let explanation =
-            if let explanation = registration.problem?.explanation {
-                explanation.description
-            } else if !registration.isEnabled {
-                String(
-                    localized:
-                        "Register OSMates’ background service, which runs your machines while this window is closed.")
-            } else {
-                model.connectionProblem.map { Explanation($0).description }
-                    ?? String(localized: "The background service does not answer yet.")
-            }
-        return LibraryUnavailable(explanation: explanation, waitingFile: requests.creationFile?.name)
+        LibraryUnavailable(
+            registration.state(connectionProblem: model.connectionProblem), waitingFile: requests.creationFile?.name)
     }
 
     // Only the copy osmatesd runs from reads its questions (ADR-0093 point 3).

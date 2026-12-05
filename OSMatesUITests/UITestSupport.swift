@@ -166,8 +166,8 @@ enum UITestSupport {
         app.descendants(matching: .any)["library.sidebar.\(destination)"].firstMatch
     }
 
-    // What the library and its destinations say while osmatesd does not answer.
-    static let unavailableTitles = ["OSMates Isn’t Running", "OSMates Is Not Running"]
+    // What the library and its destinations say while the background service is off or doesn't answer.
+    static let unavailableTitles = ["Background Service Isn’t Responding", "Background Service Is Off"]
 
     // The phase and what qualifies it, which a machine's row reads after its name (ADR-0155).
     @MainActor

@@ -11,12 +11,11 @@ import Testing
 import UniformTypeIdentifiers
 
 // The welcome, Finish Updating with the library's pending view, and Collect Diagnostics, over fakes. The sheets'
-// presentation, the library's toolbar and the save panel do not draw here; the welcome's service buttons are the app's
-// view, drawn here as the same control.
+// presentation, the library's toolbar and the save panel do not draw here.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5)))
 struct OnboardingScreenshots {
-    typealias Welcome = WelcomeView<Button<Text>>
+    typealias Welcome = WelcomeView
 
     let screenshots = Screenshots()
 
@@ -28,6 +27,7 @@ struct OnboardingScreenshots {
             ("with-machines", try await OnboardingFixtures.Welcome(machines: ["debian"])),
             ("beta-build", try await OnboardingFixtures.Welcome(beta: true)),
             ("service-problem", try await OnboardingFixtures.Welcome(service: .requiresApproval)),
+            ("service-off", try await OnboardingFixtures.Welcome(service: .notRegistered)),
         ] {
             try await shoot(
                 fixture.view(), "welcome", state, size: Welcome.idealSize, smallest: Welcome.minimumSize)
@@ -270,12 +270,7 @@ enum OnboardingFixtures {
             WelcomeView(
                 icon: NSWorkspace.shared.icon(for: .applicationBundle), links: OnboardingFixtures.links,
                 chooseAnotherSystem: {}, connectAgent: {}
-            ) {
-                Button {
-                } label: {
-                    Text(verbatim: RecoveryAction.openLoginItems.title())
-                }
-            }
+            )
             .environment(welcome)
             .environment(registration)
             .environment(library)
@@ -388,7 +383,7 @@ enum OnboardingFixtures {
                 selection: .constant(nil), machineView: .constant(.overview),
                 sections: LibrarySections(entries: LibraryFixtures.items().filter { $0.isInLibrary }),
                 detail: .updatePending, search: .constant(""),
-                unavailable: LibraryUnavailable(explanation: "", waitingFile: nil),
+                unavailable: LibraryUnavailable(.off),
                 destination: { _ in EmptyView() },
                 updatePending: {
                     UpdatePendingView()
@@ -398,8 +393,7 @@ enum OnboardingFixtures {
                                 control: FakeLaunchAgentControl(status: .requiresApproval),
                                 loginJob: FakeLaunchAgentControl(), remoteHelper: FakeLaunchAgentControl(),
                                 isOnReadOnlyVolume: false, build: nil, openLoginItems: {}, whenRegistered: {}))
-                },
-                serviceActions: { EmptyView() })
+                })
         }
     }
 

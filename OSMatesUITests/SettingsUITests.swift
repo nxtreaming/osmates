@@ -136,12 +136,13 @@ final class SettingsUITests: UITestCase {
         XCTAssertTrue(forward.isEnabled)
     }
 
-    // Status, version and the Details osmatesd gave; Unregister… asks, and Cancel leaves it running.
+    // Status, version and the Details osmatesd gave; Turn Off… asks, and Cancel leaves it running.
     @MainActor
-    func testGeneralShowsTheServiceAndAsksBeforeUnregistering() throws {
+    func testGeneralShowsTheServiceAndAsksBeforeTurningItOff() throws {
         app = UITestSupport.launch()
         SettingsUITestSupport.open("General", in: app)
-        XCTAssertTrue(app.staticTexts["Running"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element("settings.service.status").waitForExistence(timeout: 10))
+        XCTAssertEqual(UITestSupport.text(of: element("settings.service.status")), "On")
         let version = element("settings.service.version")
         XCTAssertTrue(version.waitForExistence(timeout: 10))
         XCTAssertFalse(UITestSupport.text(of: version).isEmpty)
@@ -153,13 +154,13 @@ final class SettingsUITests: UITestCase {
         XCTAssertTrue(try UITestSupport.osmates("status").contains("pid \(pid),"), pid)
         XCTAssertTrue(element("settings.service.networks").exists)
 
-        SettingsUITestSupport.click("settings.service.unregister", in: app)
+        SettingsUITestSupport.click("settings.service.turnOff", in: app)
         XCTAssertTrue(
-            app.sheets.staticTexts.containing(UITestSupport.texts("==", "Unregister the background service?"))
+            app.sheets.staticTexts.containing(UITestSupport.texts("==", "Turn off the background service?"))
                 .firstMatch.waitForExistence(timeout: 5))
         SettingsUITestSupport.confirm("Cancel", in: app)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !self.app.sheets.firstMatch.exists })
-        XCTAssertTrue(app.staticTexts["Running"].exists)
+        XCTAssertEqual(UITestSupport.text(of: element("settings.service.status")), "On")
         XCTAssertTrue(try UITestSupport.osmates("status").contains("pid \(pid),"), "osmatesd still runs")
     }
 

@@ -368,8 +368,9 @@ window buttons, and Settings… and View's Back, Forward and Show Sidebar in the
   `open -a <app> "osmates://machine/<id>/settings?pane=<raw value>"`, naming the build, since `open` alone hands the
   link to the copy Launch Services picks.
 - Machine Settings shows its panes only when osmatesd is the same build as the app; another build's osmatesd answers
-  that it is another build, and the window says OSMates isn't running. Register the build's osmatesd first, as
-  [Troubleshooting](troubleshooting.md#the-daemon-runs-another-copy) says, and the one it replaced again after.
+  that it is another build, and the window says the background service isn't responding. Register the build's osmatesd
+  first, as [Troubleshooting](troubleshooting.md#the-daemon-runs-another-copy) says, and the one it replaced again
+  after.
 - Find the window's id among the windows `CGWindowListCopyWindowInfo` lists for the app's process, capture it with
   `screencapture -o -l <id>`, and read frames, roles and menu items from the accessibility tree.
 - A Debug app launched with `-TestAppearance dark` draws its windows in Dark without changing the Mac's appearance,

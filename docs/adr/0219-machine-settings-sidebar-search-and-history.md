@@ -185,3 +185,9 @@ date: 2026-12-03
 - A copy of Settings' pieces for Machine Settings: two copies drift.
 - The `TabView` in `.sidebarAdaptable`: its rows are its tabs, so results can't replace them, its search is a tab of
   its own, and it answers View > Hide Sidebar (ADR-0218).
+
+## Amendments
+
+- Point 1 is amended on 2026-12-05 by [ADR-0232](0232-shared-service-report-and-creation-words.md): before the first
+  load the window shows "Background Service Isn't Responding" in place of "OSMates Isn't Running", and the notice above
+  a pane says the background service isn't responding.

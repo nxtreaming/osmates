@@ -53,7 +53,7 @@ extension MachineStatus.Phase {
         case .preparing: String(localized: "Preparing", bundle: .module)
         case .downloading: String(localized: "Downloading", bundle: .module)
         case .verifying: String(localized: "Verifying", bundle: .module)
-        case .unpacking: String(localized: "Unpacking", bundle: .module)
+        case .unpacking: String(localized: "Expanding", bundle: .module)
         case .copying: String(localized: "Copying", bundle: .module)
         case .waitingForMacOS, .waitingForMachine: String(localized: "Waiting", bundle: .module)
         case .installing:
@@ -62,11 +62,11 @@ extension MachineStatus.Phase {
             case .macOS: String(localized: "Installing macOS", bundle: .module)
             case .linux, .freeBSD, nil: String(localized: "Installing", bundle: .module)
             }
-        case .installingDesktop: String(localized: "Setting Up the Desktop", bundle: .module)
+        case .installingDesktop: String(localized: "Installing the Desktop", bundle: .module)
         case .installingLinux(let installer): String(localized: "Installing \(installer.title)", bundle: .module)
         case .settingUpTemplate: String(localized: "Setting Up the Template", bundle: .module)
-        case .startingMacOS: String(localized: "First Start", bundle: .module)
-        case .installingGuestAgent: String(localized: "Installing the Agent", bundle: .module)
+        case .startingMacOS: String(localized: "Starting macOS", bundle: .module)
+        case .installingGuestAgent: String(localized: "Installing OSMates Agent", bundle: .module)
         case .copyingXcode: String(localized: "Copying Xcode", bundle: .module)
         case .settingUpXcode: String(localized: "Setting Up Xcode", bundle: .module)
         case .downloadingSimulator: String(localized: "Downloading the iOS Simulator", bundle: .module)

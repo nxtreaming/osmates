@@ -31,6 +31,8 @@ extension IntegrationTests {
         static let volume = "/Volumes/OSMates"
         static let moveMessage = "Move OSMates to the Applications folder"
         static let welcome = "Welcome to OSMates"
+        // The library's and the welcome's title for a service that is off (ADR-0232).
+        static let off = "Background Service Is Off"
 
         let environment = IntegrationEnvironment.current
 
@@ -428,6 +430,7 @@ extension IntegrationTests {
                 try await guest.screen.shows(timeout: .seconds(90)) { lines in
                     asked = lines.contains { $0.text.contains("downloaded from the Internet") }
                     return asked || lines.contains { $0.text.contains("OSMates Is Not Running") }
+                        || lines.contains { $0.text.contains(Self.off) }
                         || lines.contains { $0.text.contains(Self.welcome) }
                         || lines.contains { $0.text.contains(Self.moveMessage) }
                 }, "the second launch from Downloads: \(guest.screen.textOrError())")
@@ -762,6 +765,7 @@ extension IntegrationTests {
                 try await screen.shows(timeout: .seconds(90)) { lines in
                     lines.contains { $0.text.contains(ReleaseInstall.welcome) }
                         || lines.contains { $0.text.contains("OSMates Is Not Running") }
+                        || lines.contains { $0.text.contains(ReleaseInstall.off) }
                         || (orTheMoveMessage && lines.contains { $0.text.contains(ReleaseInstall.moveMessage) })
                 }
             }
@@ -807,10 +811,11 @@ extension IntegrationTests {
                 return status
             }
 
-            // Register's description, which a copy on a read-only volume replaces with the move message.
+            // Register's description before ADR-0232, or the turned-off state's title since, which a copy on a read-only
+            // volume replaces with the move message.
             func offersRegister() throws -> Bool {
                 let lines = try screen.lines()
-                return lines.contains { $0.text.contains("Register OSMates") }
+                return lines.contains { $0.text.contains("Register OSMates") || $0.text.contains(ReleaseInstall.off) }
                     && !lines.contains { $0.text.contains(ReleaseInstall.moveMessage) }
             }
 
@@ -818,7 +823,7 @@ extension IntegrationTests {
             @discardableResult
             func registers() async throws -> String {
                 if try offersRegister() {
-                    try screen.clicks("Register")
+                    try screen.clicks(try screen.lines().contains { $0.text == "Turn On" } ? "Turn On" : "Register")
                 }
                 let version = try version()
                 var status = ""

@@ -15,21 +15,3 @@ struct DaemonServices {
 extension EnvironmentValues {
     @Entry var daemon: DaemonServices?
 }
-
-// A machine's window retries on its own, so it passes no retry; the Agents sections offer Try Again (ADR-0107).
-struct DaemonUnavailableView: View {
-    let problem: any Error
-    var retry: (() async -> Void)?
-
-    var body: some View {
-        ContentUnavailableView {
-            Label("OSMates Is Not Running", systemImage: "exclamationmark.triangle")
-        } description: {
-            Text(Explanation(problem).description)
-        } actions: {
-            if let retry {
-                Button("Try Again") { Task { await retry() } }
-            }
-        }
-    }
-}

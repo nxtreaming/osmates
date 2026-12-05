@@ -4,8 +4,8 @@ import OSMatesDomain
 import Observation
 
 // osmatesd's LaunchAgent as the app registers it, which runs the machines also after the app quits (ADR-0005). The
-// first run registers by itself; after it, Register is the person's choice (ADR-0106). The login job and Remote's
-// helper follow it: each registration that succeeded or waits for approval registers them after it, and Unregister
+// first run registers by itself; after it, Turn On is the person's choice (ADR-0106). The login job and Remote's
+// helper follow it: each registration that succeeded or waits for approval registers them after it, and Turn Off
 // removes all three (ADR-0123 point 7, ADR-0093 point 4).
 @MainActor
 @Observable
@@ -79,11 +79,6 @@ public final class ServiceRegistration {
         }
     }
 
-    // Only macOS's own failure: the other problems say what to do instead.
-    public var offersTryAgain: Bool {
-        if case .failed? = problem { true } else { false }
-    }
-
     // Only for an account that never recorded a registering build: an Unregister keeps the record, so it stays.
     @discardableResult
     public func registerOnFirstRun() async -> Bool {
@@ -95,7 +90,7 @@ public final class ServiceRegistration {
         return true
     }
 
-    // Register and Try Again, which may come right after an Unregister.
+    // Turn On and Try Again, which may come right after a Turn Off.
     public func register() async {
         guard !isRegistering else { return }
         isRegistering = true

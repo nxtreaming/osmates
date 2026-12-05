@@ -19,6 +19,7 @@ struct SettingsIndexTests {
         for status in [LaunchAgentStatus.enabled, .notRegistered, .requiresApproval] {
             states.append(AnyView(try await SettingsFixtures(service: status).general()))
         }
+        states.append(AnyView(try await SettingsFixtures(answers: false).general()))
         let fixture = try await SettingsFixtures()
         states.append(AnyView(fixture.general(showsDetails: true)))
         states.append(AnyView(fixture.general(notificationsAreOff: true)))

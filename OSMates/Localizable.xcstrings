@@ -206,9 +206,6 @@
     "OSMates Help" : {
 
     },
-    "OSMates Is Not Running" : {
-
-    },
     "OSMates couldn’t read this Mac’s edition, which decides the updates it gets. Settings > Account says why." : {
 
     },
@@ -228,12 +225,6 @@
 
     },
     "Reading the library…" : {
-
-    },
-    "Register" : {
-
-    },
-    "Register OSMates’ background service, which runs your machines while this window is closed." : {
 
     },
     "Remote Machine" : {
@@ -314,9 +305,6 @@
     "The agent's session on %@ could not be undone" : {
 
     },
-    "The background service does not answer yet." : {
-
-    },
     "The creation of %@ could not resume" : {
 
     },
@@ -342,9 +330,6 @@
 
     },
     "To run a copy of a machine, clone it in OSMates. You can delete this copy in Finder." : {
-
-    },
-    "Try Again" : {
 
     },
     "Turns a machine off at once, as a computer that loses power. It always asks first." : {

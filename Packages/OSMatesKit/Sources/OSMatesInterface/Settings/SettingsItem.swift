@@ -96,6 +96,8 @@ public enum SettingsItem: String, SettingsIndexEntry {
             [
                 LocalizedStringResource("osmatesd", bundle: Self.bundle),
                 LocalizedStringResource("service", bundle: Self.bundle),
+                LocalizedStringResource("turn on", bundle: Self.bundle),
+                LocalizedStringResource("turn off", bundle: Self.bundle),
                 LocalizedStringResource("register", bundle: Self.bundle),
                 LocalizedStringResource("unregister", bundle: Self.bundle),
                 LocalizedStringResource("Login Items", bundle: Self.bundle),

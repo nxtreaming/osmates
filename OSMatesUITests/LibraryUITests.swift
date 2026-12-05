@@ -47,15 +47,16 @@ final class LibraryUITests: UITestCase {
     }
 
     @MainActor
-    func testShowsRegisterWhenTheServiceIsNotRegistered() throws {
+    func testShowsTurnOnWhenTheServiceIsOff() throws {
         app.terminate()
         try UITestSupport.run(
             UITestSupport.products.appending(path: "OSMates.app/Contents/MacOS/OSMates"), ["--unregister-daemon"])
         app.launch()
 
-        let register = app.buttons["library.register"]
-        XCTAssertTrue(register.waitForExistence(timeout: 10))
-        register.click()
+        XCTAssertTrue(app.staticTexts["Background Service Is Off"].waitForExistence(timeout: 10))
+        let turnOn = app.buttons["service.turnOn"]
+        XCTAssertTrue(turnOn.waitForExistence(timeout: 10))
+        turnOn.click()
         XCTAssertTrue(app.buttons["toolbar.newMachine"].waitForExistence(timeout: 30))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { (try? UITestSupport.listing()) != nil })
     }

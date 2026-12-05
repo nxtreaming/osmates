@@ -3,9 +3,9 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// A machine being made: its step and how far it is, the live screen while a system installs, what it was asked for,
-// and Stop Creating…, Resume and Delete (ADR-0155 point 9). The source's row takes only the file the creation needs
-// (ADR-0122).
+// A machine being made: its step and how far it is in the welcome's words (ADR-0232), the live screen while a system
+// installs, what it was asked for, and Stop Creating…, Resume and Delete (ADR-0155 point 9). The source's row takes
+// only the file the creation needs (ADR-0122).
 public struct CreationDetail: View {
     @Environment(\.libraryHandlers) private var handlers
     @Environment(\.overviewHandlers) private var overview
@@ -44,10 +44,10 @@ public struct CreationDetail: View {
                 }
                 if let progress = entry.progress {
                     ProgressView(value: progress.fraction) {
-                        Text(verbatim: OverviewWords.step(progress, system: entry.system))
+                        Text(verbatim: CreationWords.phase(progress, system: entry.system))
                     } currentValueLabel: {
                         if let started = entry.creation?.startedAt {
-                            Text("Started \(Formats.relative(started))", bundle: .module)
+                            Text(verbatim: CreationWords.started(started))
                         }
                     }
                     .accessibilityIdentifier("creation.progress")

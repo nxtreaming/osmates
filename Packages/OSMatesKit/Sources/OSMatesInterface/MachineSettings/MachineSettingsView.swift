@@ -27,16 +27,8 @@ public struct MachineSettingsView: View {
 
     @ViewBuilder private var placeholder: some View {
         if let problem = model?.connectionProblem {
-            ContentUnavailableView {
-                Label {
-                    Text("OSMates Isn’t Running", bundle: .module)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle")
-                }
-            } description: {
-                Text(verbatim: Explanation(problem).description)
-            }
-            .accessibilityIdentifier("settings.unavailable")
+            BackgroundServiceUnavailableView(.notResponding(Explanation(problem))) {}
+                .accessibilityIdentifier("settings.unavailable")
         } else {
             ProgressView {
                 Text("Loading Settings", bundle: .module)
@@ -149,7 +141,7 @@ private struct UnreachableNotice: View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
                 Text(
-                    "OSMates isn’t running, so these settings are the last it gave, and they can’t change until it answers again.",
+                    "OSMates’ background service isn’t responding, so these settings are the last it gave, and they can’t change until it answers again.",
                     bundle: .module)
                 Text(verbatim: Explanation(problem).description)
             }

@@ -404,3 +404,6 @@ What the trail and recordings cost:
   thread's waits for a core.
 - Point 12 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 a recording's
   screen reaches ImageIO only after its PNG signature, as ImageIO's per-call allow list is macOS 27's.
+- Point 15 is amended on 2026-12-05 by [ADR-0232](0232-shared-service-report-and-creation-words.md): a section or a
+  machine's Snapshots that can't load shows the shared not-responding state, "Background Service Isn't Responding"
+  with the Explanation under it; `DaemonUnavailableView` and "OSMates Is Not Running" go.

@@ -249,3 +249,6 @@ date: 2026-11-01
   the two switches on a page of its own, Help Improve OSMates, shown while the person can change them, with Settings >
   Privacy's words and the links to the privacy policy and the terms of service. The update switch is no longer there:
   the page says that OSMates checks for updates once a day, and Settings > Updates has the switch.
+- Amended on 2026-12-05 by [ADR-0232](0232-shared-service-report-and-creation-words.md): the welcome and Settings >
+  Privacy take each switch's title and what it sends, what reports never hold, the beta's request and the managed and
+  unavailable lines from one `ReportWords`.

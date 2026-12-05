@@ -99,7 +99,7 @@ final class OnboardingUITests: UITestCase {
 
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.daemonProcess() != nil }, "osmatesd without a click")
-        XCTAssertFalse(app.buttons["library.register"].exists)
+        XCTAssertFalse(app.buttons["service.turnOn"].exists)
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { !self.element("welcome.service").exists },
             "a registered service shows no part of its own")
@@ -107,7 +107,10 @@ final class OnboardingUITests: UITestCase {
         XCTAssertNotNil(recordedBuild())
 
         SettingsUITestSupport.open("General", in: app)
-        XCTAssertTrue(app.staticTexts["Running"].waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                UITestSupport.text(of: self.element("settings.service.status")) == "On"
+            })
         app.typeKey("w", modifierFlags: .command)
 
         closeTheWelcome()
