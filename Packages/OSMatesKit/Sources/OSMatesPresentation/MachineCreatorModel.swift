@@ -1698,4 +1698,9 @@ public final class MachineCreatorModel {
     public var system: GuestOperatingSystem? {
         chosenTemplate?.operatingSystem ?? (chosenImage != nil ? .linux : nil) ?? formTemplate?.system
     }
+
+    // Windows set up from an ISO, which takes the host name as its computer name.
+    public var namesWindowsPC: Bool {
+        chosenTemplate == nil && chosenImage == nil && formTemplate?.namesWindowsPC == true
+    }
 }

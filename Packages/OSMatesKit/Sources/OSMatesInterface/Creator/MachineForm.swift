@@ -151,7 +151,9 @@ private struct NameSection: View {
                 Text(verbatim: CreatorWords.formTitle(of: choice))
             }
         } footer: {
-            Text(verbatim: CreatorWords.hostNameFooter(system: creator.system, hostName: creator.hostName))
+            Text(
+                verbatim: CreatorWords.hostNameFooter(
+                    system: creator.system, hostName: creator.hostName, namesWindowsPC: creator.namesWindowsPC))
                 .foregroundStyle(.primary)
         }
     }

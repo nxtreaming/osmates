@@ -70,15 +70,16 @@ public enum CreatorWords {
         String(localized: "“\(problem.repository)” can’t be listed: \(problem.problem)", bundle: .module)
     }
 
-    // What the host name is to the system the form makes (ADR-0235).
-    static func hostNameFooter(system: GuestOperatingSystem?, hostName: String) -> String {
+    // What the host name is to the system the form makes; only Windows set up from an ISO takes it as its computer
+    // name, and an imported or cloned one keeps its own (ADR-0235).
+    static func hostNameFooter(system: GuestOperatingSystem?, hostName: String, namesWindowsPC: Bool) -> String {
         switch system {
-        case .windows:
+        case .windows where namesWindowsPC:
             String(
                 localized:
                     "The host name is the machine’s name in ssh, and Windows takes it as its computer name, \(hostName.uppercased()).",
                 bundle: .module)
-        case .macOS: String(localized: "The host name is the machine’s name in ssh.", bundle: .module)
+        case .windows, .macOS: String(localized: "The host name is the machine’s name in ssh.", bundle: .module)
         case .freeBSD: String(localized: "The host name is the machine’s name on the network.", bundle: .module)
         case .linux, nil:
             String(localized: "The host name is the machine’s name on the network and in ssh.", bundle: .module)
