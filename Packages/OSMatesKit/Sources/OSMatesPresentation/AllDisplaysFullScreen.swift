@@ -2,11 +2,13 @@ import Foundation
 import OSMatesDomain
 
 // View > Enter Full Screen on All Displays (ADR-0226): a display for each of the Mac's screens in `ScreenOrder`, each
-// window placed on its screen and taken to full screen, one transition at a time, as AppKit runs one. Once a window is
-// in full screen the Mac's arrangement goes to the guest. While it lasts, a screen plugged in connects the lowest free
-// port and a screen unplugged takes its display's window out of full screen and disconnects the port; the menu bar
-// moving to another screen takes every window out and back in, in the new order. A window that leaves full screen by
-// itself leaves alone; the last one out, or the command, ends it, and the ports go back to the machine's count.
+// window placed on its screen and taken to full screen, one transition at a time, as AppKit runs one. A window the
+// person closed opens again for its screen, and one already in full screen on another screen leaves it and enters on
+// its own. Once a window is in full screen the Mac's arrangement goes to the guest. While it lasts, a screen plugged in
+// connects the lowest free port and a screen unplugged takes its display's window out of full screen and disconnects
+// the port; the menu bar moving to another screen takes every window out and back in, in the new order. A window that
+// leaves full screen by itself leaves alone; the last one out, or the command, ends it, and the ports go back to the
+// machine's count.
 public struct AllDisplaysFullScreen: Equatable, Sendable {
     public enum Phase: Equatable, Sendable {
         case off
@@ -26,6 +28,8 @@ public struct AllDisplaysFullScreen: Equatable, Sendable {
         case explainSeparateSpaces
         // The ports with monitors while it lasts, port 0 among them.
         case connect(Set<Int>)
+        // The windows of these displays that the person closed open again, as every screen shows its display.
+        case reopenWindows(Set<Int>)
         // The ports go back to the machine's count, and the guest arranges its displays again.
         case restoreConnections
         // The display's window goes inside the screen's visible frame, then into full screen.
@@ -63,6 +67,8 @@ public struct AllDisplaysFullScreen: Equatable, Sendable {
     private var screens: [MacScreen] = []
     // The menu bar moved to another screen: once every window is out, they all enter again.
     private var reenters = false
+    // Windows in full screen on another screen than their own, which enter again once they are out.
+    private var relocating: Set<Int> = []
 
     public init() {}
 
@@ -129,15 +135,30 @@ public struct AllDisplaysFullScreen: Equatable, Sendable {
 
     public mutating func windowFailedToEnter(_ display: Int) -> [Action] {
         if moving == display { moving = nil }
+        relocating.remove(display)
         guard phase != .off, windows[display] != nil else { return [] }
         windows[display] = .windowed
         return disconnectIfRemoved(display) + next() + endIfDone()
     }
 
-    // Out of full screen: the mode's exit, a screen that went, or the person's own.
+    // The window to take to full screen was in full screen already, on another screen than its own: it leaves first.
+    public mutating func windowOnAnotherScreen(_ display: Int) -> [Action] {
+        guard phase == .entering || phase == .on, moving == display, windows[display] == .entering else { return [] }
+        relocating.insert(display)
+        windows[display] = .leaving
+        return [.exitFullScreen(display: display)]
+    }
+
+    // Out of full screen: the mode's exit, a screen that went, the person's own, or a window on its way to its screen.
     public mutating func windowExited(_ display: Int) -> [Action] {
         if moving == display { moving = nil }
+        let relocates = relocating.remove(display) != nil
         guard phase != .off, windows[display] != nil else { return [] }
+        if relocates, phase != .leaving, !removing.contains(display), assignment[display] != nil {
+            windows[display] = shown.contains(display) ? .queued : .waiting
+            phase = .entering
+            return next()
+        }
         windows[display] = .windowed
         return disconnectIfRemoved(display) + next() + endIfDone()
     }
@@ -172,20 +193,27 @@ public struct AllDisplaysFullScreen: Equatable, Sendable {
             }
         }
         let assigned = Set(assignment.values.map(\.id))
+        var added: Set<Int> = []
         for screen in ScreenOrder.sorted(screens) where !assigned.contains(screen.id) {
             guard let port = DisplaySpec.indices.first(where: { assignment[$0] == nil }) else { break }
             assignment[port] = screen
             windows[port] = shown.contains(port) ? .queued : .waiting
             ports.insert(port)
+            added.insert(port)
             phase = .entering
         }
         let connect: [Action] = ports == before ? [] : [.connect(ports)]
-        return connect + next() + [.arrange(arrangement)]
+        return connect + reopen(added) + next() + [.arrange(arrangement)]
     }
 
     // The machine stopped, and its windows went with it.
     public mutating func machineStopped() {
         self = AllDisplaysFullScreen()
+    }
+
+    private func reopen(_ displays: Set<Int>) -> [Action] {
+        let hidden = displays.subtracting(shown)
+        return hidden.isEmpty ? [] : [.reopenWindows(hidden)]
     }
 
     // The screens of the displays the mode keeps.
@@ -197,12 +225,13 @@ public struct AllDisplaysFullScreen: Equatable, Sendable {
         self.screens = screens
         reenters = false
         removing = []
+        relocating = []
         phase = .entering
         assignment = Dictionary(uniqueKeysWithValues: ScreenOrder.order(screens).enumerated().map { ($0, $1) })
         windows = assignment.keys.reduce(into: [:]) { windows, display in
             windows[display] = shown.contains(display) ? .queued : .waiting
         }
-        return [.connect(Set(assignment.keys))] + next()
+        return [.connect(Set(assignment.keys))] + reopen(Set(assignment.keys)) + next()
     }
 
     private mutating func leave() -> [Action] {

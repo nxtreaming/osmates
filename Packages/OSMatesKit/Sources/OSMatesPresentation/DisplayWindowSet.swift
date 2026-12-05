@@ -5,7 +5,8 @@ import Foundation
 // the machine runs and the port stays connected: a mode change or a restart turns the scanout off for a moment, and the
 // window shows it dark meanwhile. A port that loses its monitor hides its window, and the guest's setting it up after
 // the next connection opens it again (ADR-0226). The person's close hides it until the Dock icon brings every window
-// back; a stop closes them all, and the next run opens each again when the guest sets it up.
+// back, or Full Screen on All Displays the ones of the screens it fills; a stop closes them all, and the next run opens
+// each again when the guest sets it up.
 public struct DisplayWindowSet: Equatable, Sendable {
     public enum Window: Equatable, Sendable {
         // The guest has not set the display up since its port was connected in this run.
@@ -54,9 +55,10 @@ public struct DisplayWindowSet: Equatable, Sendable {
         return [.hide(index)]
     }
 
-    // A click on the Dock icon, which shows the machine's window too.
-    public mutating func personReopened() -> [Change] {
-        windows.indices.filter { windows[$0] == .closed }.map { index in
+    // A click on the Dock icon, which shows the machine's window too, or Full Screen on All Displays for the displays
+    // of the screens it fills.
+    public mutating func personReopened(_ displays: Set<Int>? = nil) -> [Change] {
+        windows.indices.filter { windows[$0] == .closed && displays?.contains($0) != false }.map { index in
             windows[index] = .shown
             return .show(index)
         }
