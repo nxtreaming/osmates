@@ -41,12 +41,11 @@ Most Info.plist values come from `INFOPLIST_KEY_*` build settings. These entries
 - `OSMates/Info.plist` holds the URL scheme and document types for ISO images and IPSW files
   ([ADR-0122](../adr/0122-file-opening-selects-machine-creator.md)).
   It also holds Sparkle's feed, key and checks. The feed is the same public appcast in every build
-  ([ADR-0216](../adr/0216-one-public-appcast-for-both-channels.md)). Only `make release` sets the key through
+  ([ADR-0216](../adr/0216-one-public-appcast-for-both-channels.md)). Only the release sets the key through
   `SPARKLE_PUBLIC_ED_KEY`, so no other build checks for updates
   ([ADR-0083](../adr/0083-notarized-releases-and-sparkle-updates.md)).
-- The app and worker plists both hold `OSMatesReleaseChannel`, from `OSMATES_RELEASE_CHANNEL`.
-  `make release CHANNEL=beta` sets that value
-  ([ADR-0092](../adr/0092-publishing-docs-with-each-release.md)).
+- The app and worker plists both hold `OSMatesReleaseChannel`, from `OSMATES_RELEASE_CHANNEL`, which the release sets
+  to `beta` for a beta tag ([ADR-0092](../adr/0092-publishing-docs-with-each-release.md)).
 
 See [Releasing](releasing.md#version-and-notes) for version settings.
 Executables have lowercase Unix names (`osmates`, `osmatesd`). Targets and modules use the `OSMates` prefix
