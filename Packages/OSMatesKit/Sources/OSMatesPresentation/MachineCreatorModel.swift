@@ -160,6 +160,9 @@ public final class MachineCreatorModel {
     public var password = "" { didSet { refresh() } }
     public var passwordConfirmation = "" { didSet { refresh() } }
     public var enablesRemoteLogin = false
+    // osmatesd starts the machine once it is made, also after OSMates quits; a template's clone, made at once, the
+    // library starts (ADR-0232).
+    public var startsWhenReady = true
     public private(set) var keyChoices: [PublicKey] = []
     public private(set) var chosenKeys: Set<PublicKey.ID> = []
 
@@ -685,6 +688,11 @@ public final class MachineCreatorModel {
         template?.source == .otherApp
     }
 
+    // A creation that ends as a template doesn't start; its clones do.
+    public var offersStartWhenReady: Bool {
+        chosenTemplate != nil || chosenImage != nil || formTemplate?.becomesTemplate == false
+    }
+
     // The import's choice, as the creator shows it.
     public var importChoice: Choice? {
         choices.first { $0.template.source == .otherApp }
@@ -730,6 +738,7 @@ public final class MachineCreatorModel {
         request.authorizedKeys = template.takesAuthorizedKeys ? authorizedKeys : []
         request.password = takesPassword && !password.isEmpty ? password : nil
         request.enablesRemoteLogin = template.system == .macOS && enablesRemoteLogin
+        request.start = startsWhenReady && !template.becomesTemplate ? CreationStart() : nil
         request.installationFileName = installationFile?.name
         // The drive opens the ISO by the path the disc check gave, or osmatesd's copy of it (ADR-0204).
         if template.needsDisc {
@@ -943,6 +952,7 @@ public final class MachineCreatorModel {
         request.importIdentity = importIdentity
         request.importOtherDisks = bringsOtherDisks ? nil : false
         request.volume = volume
+        request.start = startsWhenReady ? CreationStart() : nil
         return request
     }
 

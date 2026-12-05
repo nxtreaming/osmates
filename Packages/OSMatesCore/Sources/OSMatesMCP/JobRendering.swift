@@ -27,6 +27,13 @@ extension VirtualMachineToolbox {
                 return try await renderProcess(exit, of: status, budget: &budget)
             case .run(let run):
                 return try await renderRun(run, of: status, budget: &budget)
+            case .machine(let machine) where status.kind == .createMachine || status.kind == .resumeCreation:
+                // The machine's state once its creation ended says what became of the start it asked for (ADR-0232).
+                let start = await CreationStartReport.read(machine.id, in: service)
+                var rendered = Self.created(machine, start: start)
+                rendered.structuredContent = (rendered.structuredContent ?? [:]).merging(
+                    ["job": .string(status.id.description)])
+                return rendered
             default:
                 // Every result names its job, a deletion's too (ADR-0130).
                 var rendered = Self.render(result, of: status.machine)
@@ -73,19 +80,25 @@ extension VirtualMachineToolbox {
         return MCPToolResult(content: content, structuredContent: process.structuredContent?.merging(.object(fields)))
     }
 
+    // `start` is what became of the start the creation asked for; nil when it asked for none.
+    static func created(_ configuration: MachineDetails, start: CreationStartReport?) -> MCPToolResult {
+        let imported = configuration.imported
+        let next = start.map { " " + GuestData.text($0.sentence(showing: "vm_info")) } ?? " Start it with vm_start."
+        let ready =
+            "\(configuration.name) is ready: \(configuration.cpuCount) CPUs, "
+            + "\(configuration.memorySize >> 30) GiB memory, \(configuration.diskSize >> 30) GiB disk"
+            + (configuration.tookTheImageSize ? ", the size of its disk image" : "") + "."
+            + (imported.map { " " + $0.convertedLine } ?? "") + next
+        let staysBehind = imported.map { LeftBehind.listed($0.leftBehindLines) } ?? []
+        return MCPToolResult(
+            content: [.text(([ready] + staysBehind).joined(separator: "\n"))],
+            structuredContent: (try? GuestData.json(configuration, marking: GuestFields.configuration)) ?? [:])
+    }
+
     static func render(_ result: JobResult, of machine: String) -> MCPToolResult {
         switch result {
         case .machine(let configuration):
-            let imported = configuration.imported
-            let ready =
-                "\(configuration.name) is ready: \(configuration.cpuCount) CPUs, "
-                + "\(configuration.memorySize >> 30) GiB memory, \(configuration.diskSize >> 30) GiB disk"
-                + (configuration.tookTheImageSize ? ", the size of its disk image" : "") + "."
-                + (imported.map { " " + $0.convertedLine } ?? "") + " Start it with vm_start."
-            let staysBehind = imported.map { LeftBehind.listed($0.leftBehindLines) } ?? []
-            return MCPToolResult(
-                content: [.text(([ready] + staysBehind).joined(separator: "\n"))],
-                structuredContent: (try? GuestData.json(configuration, marking: GuestFields.configuration)) ?? [:])
+            return created(configuration, start: nil)
         case .deleted(let creation):
             return MCPToolResult(
                 content: [

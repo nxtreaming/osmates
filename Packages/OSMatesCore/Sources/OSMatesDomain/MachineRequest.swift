@@ -55,6 +55,9 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     // Folders of the Mac the machine shares from its first start; the person's alone, as a share added later is
     // (ADR-0043, ADR-0201).
     public var shares: [SharedFolder]?
+    // osmatesd starts the machine once it joins the library, also with no client open; nil leaves it stopped
+    // (ADR-0232).
+    public var start: CreationStart?
 
     public init(
         name: String,
@@ -85,7 +88,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         xcode: XcodeRequest? = nil,
         engine: VirtualMachineEngineKind? = nil,
         disc: URL? = nil,
-        shares: [SharedFolder]? = nil
+        shares: [SharedFolder]? = nil,
+        start: CreationStart? = nil
     ) {
         self.name = name
         self.image = image
@@ -116,11 +120,23 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.engine = engine
         self.disc = disc
         self.shares = shares
+        self.start = start
     }
 
     // An engine the template does not run on keeps the template's, which `problems` refuses.
     public func template(from template: MachineTemplate) -> MachineTemplate {
         engine.flatMap(template.on) ?? template
+    }
+}
+
+// The start a creation asks for once its machine is ready, which its record keeps across restarts of osmatesd
+// (ADR-0232).
+public struct CreationStart: Codable, Hashable, Sendable {
+    // Without a window, the machine's window waits for the Dock icon or Show Window (ADR-0071).
+    public var opensWindow: Bool
+
+    public init(opensWindow: Bool = true) {
+        self.opensWindow = opensWindow
     }
 }
 

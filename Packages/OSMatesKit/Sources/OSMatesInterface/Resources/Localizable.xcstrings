@@ -704,6 +704,9 @@
     "A system UUID is Windows'; this machine keeps its identity or takes a new one." : {
 
     },
+    "A template doesn’t start; its clones do." : {
+
+    },
     "A template never changes. Turn it back into a machine first." : {
 
     },
@@ -4091,6 +4094,9 @@
     "Not started at login" : {
 
     },
+    "Not started once made" : {
+
+    },
     "Not yet" : {
 
     },
@@ -5945,6 +5951,9 @@
     "Start the machines set to start at login" : {
 
     },
+    "Start when ready" : {
+
+    },
     "Start with Basic Display" : {
 
     },
@@ -5984,7 +5993,10 @@
     "Starts at this Mac's settings. User data that sets locale, timezone or keyboard wins over these." : {
 
     },
-    "Starts when it’s ready, while OSMates is open." : {
+    "Starts the machine once it’s made, even if you quit OSMates." : {
+
+    },
+    "Starts when it’s ready, even if you quit OSMates." : {
 
     },
     "State" : {

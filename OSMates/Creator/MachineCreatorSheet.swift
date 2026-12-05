@@ -30,7 +30,8 @@ struct MachineCreatorSheet: View {
                 } cancel: {
                     dismiss()
                 } madeFromTemplate: { machine in
-                    Task { await library.madeFromTemplate(machine) }
+                    let starts = creator.startsWhenReady
+                    Task { await library.madeFromTemplate(machine, starts: starts) }
                     dismiss()
                 }
                 .interactiveDismissDisabled(creator.isCreating)

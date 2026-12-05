@@ -61,6 +61,8 @@ import Testing
     let images = FakeImageProvider()
     let restoreImages = FakeRestoreImageCatalog()
     let launcher = FakeWorkerLauncher()
+    let machineControl = FakeMachineControl(display: DisplaySpec(width: 1280, height: 800))
+    let activation = ActivationRecorder()
     let supervisor: VirtualMachineSupervisor
     let jobs: JobQueue
     let service: ForwardingService
@@ -91,7 +93,8 @@ import Testing
             service: service, jobs: jobs, reconnections: AsyncStream { _ in }, ssh: SSHRecorder().setup(),
             timing: LibraryModel.Timing(
                 eventWait: .milliseconds(200), creationPoll: .milliseconds(20), thumbnailPoll: .milliseconds(20),
-                retry: .milliseconds(20)))
+                retry: .milliseconds(20)),
+            activation: activation.activation)
         self.library = library
         let outside = outside
         library.asksToNotify = { outside.notificationAsks += 1 }
@@ -840,7 +843,8 @@ import Testing
 
     // MARK: - Leaving
 
-    @Test func doneHandsTheDesktopsStartToTheLibraryAndFinishes() async throws {
+    // The desktop's request asks osmatesd to start it once made, so a quit before then loses nothing (ADR-0232).
+    @Test func doneFinishesAndTheDesktopsRequestCarriesItsStart() async throws {
         defer { removeSuite() }
         let journey = journey()
         await toTheMachinePage(journey, goal: .desktop)
@@ -848,35 +852,48 @@ import Testing
         journey.machine.desktopForm?.passwordConfirmation = "secret"
         await journey.primary()
         #expect(!WelcomeRecord(suite: suite).isFinished)
+        try await eventually(timeout: .seconds(3)) { item("debian")?.isCreation == true }
+        #expect(item("debian")?.creation?.request.start == CreationStart())
 
         let exit = await journey.primary()
 
         #expect(exit == WelcomeJourney.Exit(selection: "debian"))
-        #expect(WelcomeRecord(suite: suite).isFinished && library.startsWhenCreated("debian"))
+        #expect(WelcomeRecord(suite: suite).isFinished)
     }
 
-    // A ready machine starts at once when the window goes; closing is finishing later.
-    @Test func closingStartsAReadyMachineAtOnce() async throws {
+    // osmatesd starts a desktop once made, also while the welcome shows; its window stays behind the welcome's page
+    // until the window goes, which is finishing later.
+    @Test func aDesktopStartsOnceReadyAndItsWindowWaitsForTheClose() async throws {
         defer { removeSuite() }
+        activation.isActive = true
         let running = Task { await library.run() }
         let journey = journey()
         await toTheMachinePage(journey, goal: .desktop)
         let creator = try #require(library.makeCreator(defaultUser: "me", availableKeys: []))
         creator.choose(id: "debian-13")
         await creator.estimateNow()
-        await journey.machine.adopt(try #require(await creator.create()), from: creator)
-        try await eventually(timeout: .seconds(3)) { item("debian")?.state == .stopped }
-        #expect(journey.finish == .ready("debian") && launcher.launched.isEmpty, "nothing starts before Done")
-        let following = Task { await journey.run() }
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
-        clock.advance(by: .seconds(1))
-        try await eventually(timeout: .seconds(3)) { journey.notice?.announcement == .machineReady("debian") }
-        following.cancel()
+        var request = try #require(creator.request)
+        request.display = DisplaySpec(width: 1280, height: 800)
+        #expect(request.start == CreationStart())
+        await images.holdRequests()
+        await journey.machine.adopt(try await jobs.startJob(.createMachine(request)), from: creator)
+        try await eventually(timeout: .seconds(3)) { item("debian")?.isCreation == true }
+        await images.release()
+        try await eventually(timeout: .seconds(3)) { launcher.launched.count == 1 }
+        let debian = try #require(item("debian"))
+        _ = try await supervisor.checkIn(debian.id, worker: 7, control: machineControl)
+        try await supervisor.report(.running, detail: nil, for: debian.id)
+        try await eventually(timeout: .seconds(3)) { item("debian")?.state == .running }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(journey.finish == .ready("debian"))
+        #expect(activation.broughtForward.isEmpty, "nothing covers the welcome's page")
 
         let exit = await journey.closed()
 
         #expect(exit.selection == "debian" && WelcomeRecord(suite: suite).isFinished)
-        try await eventually(timeout: .seconds(3)) { launcher.launched.count == 1 }
+        try await eventually(timeout: .seconds(3)) {
+            activation.broughtForward == [LibraryModel.WindowRequest(machine: debian.id, worker: 7)]
+        }
         running.cancel()
     }
 

@@ -126,9 +126,9 @@ public final class WelcomeModel {
         set { updates?.set(newValue) }
     }
 
-    // New Machine…'s rules, defaults and room check for the default image; the library starts the machine once it is
-    // made. Without room or with a problem, nothing starts and the sheet stays. A close while the room is measured
-    // ends the click.
+    // New Machine…'s rules, defaults and room check for the default image, with its start once ready, which osmatesd
+    // makes (ADR-0232). Without room or with a problem, nothing starts and the sheet stays. A close while the room is
+    // measured ends the click.
     @discardableResult
     public func createFirstMachine() async -> Bool {
         guard !isCreating, case .offer(_, let template) = firstMachine,
@@ -149,7 +149,6 @@ public final class WelcomeModel {
             refusal = creator.failure.map(Explanation.init)
             return false
         }
-        library.startWhenCreated(job.machine)
         close()
         await library.handOff(job, from: creator)
         return true

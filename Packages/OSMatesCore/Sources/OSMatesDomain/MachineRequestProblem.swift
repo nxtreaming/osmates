@@ -18,6 +18,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case engine
         // The folders a new machine shares (ADR-0201).
         case shares
+        // The start once the machine is ready (ADR-0232).
+        case start
     }
 
     // Why a macOS machine cannot take a keyboard layout (ADR-0125).
@@ -145,6 +147,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         // whose folder the person has not chosen.
         case shareRefused(String)
         case shareNeedsFolder(String)
+        // A creation that ends as a template, which no start runs (ADR-0232).
+        case startNotForTemplate
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)
         case diskLargerThanFreeSpace(available: UInt64)
@@ -353,6 +357,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "An imported machine keeps its system UUID, takes the one you paste, or gets a new identity."
         case .identityNotForTemplate:
             "Only a machine from another app takes an identity."
+        case .startNotForTemplate:
+            "This creation ends as a template, which doesn’t start: its clones do."
         case .systemUUIDNotUsable:
             "A system UUID of all zeros or all ones is none."
         case .identityNotForSystem:
@@ -497,6 +503,9 @@ extension MachineRequest {
             } catch let error as SharedFolderError {
                 problems.append(MachineRequestProblem(.shares, .shareRefused(error.description)))
             } catch {}
+        }
+        if start != nil, template.becomesTemplate {
+            problems.append(MachineRequestProblem(.start, .startNotForTemplate))
         }
         if secureBoot != nil, !template.takesSecureBoot {
             problems.append(MachineRequestProblem(.secureBoot, .secureBootNotForSystem))

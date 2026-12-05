@@ -22,12 +22,13 @@ extension VirtualMachineCommand {
                 Linux server takes one if you give it.
 
                 Control-C deletes the unfinished machine and keeps the download. A creation that failed or stopped \
-                with osmatesd goes on with --resume, or goes with `osmates vm delete`.
+                with osmatesd goes on with --resume, or goes with `osmates vm delete`. With --start, osmatesd \
+                starts the machine once it is made, also when osmatesd restarted during the creation.
 
                 Each system's options: https://osmates.com/docs/create-machine
 
                 Examples:
-                $ osmates vm create dev
+                $ osmates vm create dev --start
                 $ osmates vm create web --image ubuntu-26.04 --memory 8G
                 $ printf '%s\\n' "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin
                 $ printf '%s\\n' "$PASSWORD" | osmates vm create desk --image debian-13-desktop --password-stdin
@@ -233,6 +234,22 @@ extension VirtualMachineCommand {
         )
         var resume = false
 
+        @Flag(
+            help: ArgumentHelp(
+                "Start the machine once it is made.",
+                discussion: """
+                    It waits for a place as `osmates vm start --queue` does. A creation that ends as a template, as \
+                    agent-linux and macos-xcode do, doesn't start.
+                    """))
+        var start = false
+
+        @Flag(
+            name: .customLong("no-window"),
+            help: ArgumentHelp(
+                "With --start, start the machine with its window closed.",
+                discussion: "The Dock icon opens the window. The screen and input still work."))
+        var noWindow = false
+
         @OptionGroup var output: OutputOptions<MachineDetails>
 
         func validate() throws {
@@ -264,6 +281,13 @@ extension VirtualMachineCommand {
             }
             if xcode != nil || agreeToXcodeLicense, image != MachineTemplate.macOSXcodeID {
                 throw ValidationError("--xcode and --agree-to-xcode-license are for \(MachineTemplate.macOSXcodeID).")
+            }
+            if noWindow, !start {
+                throw ValidationError("--no-window goes with --start.")
+            }
+            if start, resume {
+                throw ValidationError(
+                    "A resumed creation starts its machine as its first command asked; leave out --start.")
             }
         }
 
@@ -303,11 +327,17 @@ extension VirtualMachineCommand {
                 return
             }
             let raised = machine.tookTheImageSize ? ", the size of its disk image" : ""
+            // The machine's state once its creation ended says what became of the start it asked for (ADR-0232).
+            let started = await CreationStartReport.read(machine.id, in: service)
             let next =
-                machine.isTemplate
-                ? "It is a template: run a program in a throwaway clone of it with `osmates run \(machine.name) -- "
-                    + "<program>`, or make a machine from it with `osmates vm clone \(machine.name) <name>`."
-                : "Start it with `osmates vm start \(machine.name)`."
+                if machine.isTemplate {
+                    "It is a template: run a program in a throwaway clone of it with `osmates run \(machine.name) -- "
+                        + "<program>`, or make a machine from it with `osmates vm clone \(machine.name) <name>`."
+                } else if let started {
+                    started.sentence(showing: "`osmates vm info \(machine.name)`").description
+                } else {
+                    "Start it with `osmates vm start \(machine.name)`."
+                }
             print(
                 "Created \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
                     + "\(ByteCount(machine.diskSize)) disk\(raised). \(next)")
@@ -411,6 +441,7 @@ extension VirtualMachineCommand {
             request.productKey = productKeyStdin ? readLine(strippingNewline: true) ?? "" : nil
             request.enablesRemoteLogin = remoteLogin
             request.clipboard = clipboard?.sharing
+            request.start = start ? CreationStart(opensWindow: !noWindow) : nil
             request.windows = edition.map { WindowsChoices(edition: $0) }
             request.locale = LocaleChoices.parse(
                 language: language, region: region, keyboard: keyboard, timeZone: timeZone)
