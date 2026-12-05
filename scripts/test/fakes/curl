@@ -5,6 +5,11 @@ set -euo pipefail
 # FAKE_CURL_FOLDER and the answer is FAKE_CURL_ANSWER. Otherwise a download or a HEAD request of an https URL, answered
 # from FAKE_CURL_FILES/<host>/<path>, each URL a line in its .requests; a missing file is curl --fail's 404.
 
+[[ -z "${SPARKLE_PRIVATE_KEY+set}" ]] || {
+    echo "fake curl: Sparkle's private key is in its environment" >&2
+    exit 2
+}
+
 if [[ " $* " == *" --config "* ]]; then
     folder="${FAKE_CURL_FOLDER:?set FAKE_CURL_FOLDER}"
     : >"$folder/headers"

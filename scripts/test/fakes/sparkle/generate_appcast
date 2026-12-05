@@ -26,13 +26,16 @@ def fail(message):
     sys.exit(2)
 
 
+if "SPARKLE_PRIVATE_KEY" in os.environ:
+    fail("the key is in its environment, not only on standard input")
+
 arguments = sys.argv[1:]
 prefix = channel = folder = None
 while arguments:
     option = arguments.pop(0)
     if option == "--ed-key-file":
-        if arguments.pop(0) == "-":
-            sys.stdin.read()
+        if arguments.pop(0) == "-" and not sys.stdin.read().strip():
+            fail("no key on standard input")
     elif option == "--account":
         arguments.pop(0)
     elif option == "--download-url-prefix":

@@ -21,6 +21,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REMOTE="${OSMATES_APPCAST_REMOTE:-origin}"
 ACCOUNT=osmates
 NAMESPACE='local-name()'
+# Sparkle's tools get the key on standard input; curl and the rest never see it in their environment.
+SPARKLE_KEY="${SPARKLE_PRIVATE_KEY:-}"
+unset SPARKLE_PRIVATE_KEY
 
 die() {
     echo "error: $*" >&2
@@ -160,8 +163,8 @@ point_at_releases() {
 with_key() {
     local tool="$1"
     shift
-    if [[ -n "${SPARKLE_PRIVATE_KEY:-}" ]]; then
-        printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$SPARKLE_BIN/$tool" --ed-key-file - "$@"
+    if [[ -n "$SPARKLE_KEY" ]]; then
+        printf '%s\n' "$SPARKLE_KEY" | "$SPARKLE_BIN/$tool" --ed-key-file - "$@"
     else
         "$SPARKLE_BIN/$tool" --account "$ACCOUNT" "$@"
     fi

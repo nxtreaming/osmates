@@ -5,11 +5,19 @@ set -euo pipefail
 # over the bytes before it, in place of any earlier one; --verify takes every archive but FAKE_SPARKLE_BAD, and a feed
 # with one block whose length is the bytes before it.
 
+[[ -z "${SPARKLE_PRIVATE_KEY+set}" ]] || {
+    echo "fake sign_update: the key is in its environment, not only on standard input" >&2
+    exit 2
+}
+
 verify=false file="" signature=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
     --ed-key-file)
-        [[ "$2" != - ]] || cat >/dev/null
+        [[ "$2" != - || -n "$(cat)" ]] || {
+            echo "fake sign_update: no key on standard input" >&2
+            exit 2
+        }
         shift 2
         ;;
     --account) shift 2 ;;
