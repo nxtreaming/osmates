@@ -445,13 +445,27 @@ then run `make fuzz FUZZ_TARGETS=<target>`.
 
 ## CI checks
 
-On every pull request, CI runs `make lint`, `make api-baseline`, `make test` with `ReferenceTests` and
-`APIBaselineTests`, an unsigned `make build`, `make docs-reference` and a check that `docs/reference` is committed,
-and `make build-tests`. It runs `make cask-check` when the cask's files change.
+CI runs on GitHub-hosted runners for every pull request and every push to `main`, and by hand from the repository's
+Actions tab. Its jobs read the repository and nothing else, and use no secrets
+([ADR-0229](../adr/0229-public-repository-under-mit.md)):
 
-`make lint` also checks the published schemas with `scripts/check/check-schemas.sh`, which installs the `jsonschema`
-that `scripts/check/jsonschema-requirements.txt` pins into `.build/schemas`, and local Markdown links and anchors with
-`scripts/check/check-links.sh`, which runs lychee offline and skips without it. CI also runs both in jobs of their own.
-osmates/docs checks the user guide against `docs/reference` ([Write and update docs](docs.md)).
+| Job | What it checks |
+| --- | --- |
+| Lint, unit tests and build | `make lint`, `make api-baseline`, `make test` with `ReferenceTests` and `APIBaselineTests`, an unsigned `make build`, `make docs-reference` and that `docs/reference` is committed, and `make build-tests`. |
+| Schemas | The published schemas against JSON Schema 2020-12. |
+| Docs links | Local Markdown links and anchors, with lychee offline. |
+| Sign-off | Pull requests only: every commit that isn't a merge has a `Signed-off-by:` line with its author's name and email. |
+| brew style, audit and livecheck | `make cask-check`, when the cask's files change. |
+
+The first job restores libtpms and the GPU renderer from GitHub's cache, and saves each as soon as it's built when the
+cache doesn't have it. A run without them builds ANGLE first.
+
+`make lint` checks the schemas with `scripts/check/check-schemas.sh`, which installs the `jsonschema` that
+`scripts/check/jsonschema-requirements.txt` pins into `.build/schemas`, and the links with
+`scripts/check/check-links.sh`, which runs lychee offline and skips without it. The Schemas and Docs links jobs run the
+same checks on Linux. osmates/docs checks the user guide against `docs/reference` ([Write and update docs](docs.md)).
+
+Every action CI uses is pinned to a commit, with its version in a comment beside it.
+`.github/dependabot.yml` proposes the next version each week.
 
 See also: [Development docs](index.md), [Guest tests](guest-tests.md), [Guest agent development](guest-agent.md).
