@@ -69,7 +69,7 @@ import Testing
         #expect(await !registration.registerOnFirstRun())
 
         #expect(control.calls.isEmpty && control.registeredBuild == nil)
-        #expect(registration.problem == .readOnlyVolume && !registration.offersTryAgain)
+        #expect(registration.problem == .readOnlyVolume)
     }
 
     @Test func registersNothingWithoutItsOwnBuild() async {
@@ -88,8 +88,9 @@ import Testing
         #expect(await registration.registerOnFirstRun())
 
         #expect(control.registeredBuild == "build-1")
-        #expect(registration.problem == .waitingForApproval && !registration.offersTryAgain)
+        #expect(registration.problem == .waitingForApproval)
         #expect(registration.problem?.explanation.actions == [.openLoginItems])
+        #expect(registration.state(connectionProblem: nil) == .waitingForApproval)
         #expect(app.reloads == 0, "osmatesd does not run")
         registration.perform(.openLoginItems)
         #expect(app.openedLoginItems == 1)
@@ -123,7 +124,8 @@ import Testing
         await registration.register()
 
         #expect(registration.problem == .failed("macOS still had osmatesd's earlier registration."))
-        #expect(registration.offersTryAgain && !registration.isRegistering)
+        #expect(registration.state(connectionProblem: nil) == .didNotStart(.alreadyRegistered))
+        #expect(!registration.isRegistering)
         #expect(control.registeredBuild == nil && app.reloads == 0)
     }
 
@@ -134,7 +136,8 @@ import Testing
 
         await registration.register()
 
-        #expect(registration.problem == .missingFromApp && !registration.offersTryAgain)
+        #expect(registration.problem == .missingFromApp)
+        #expect(registration.state(connectionProblem: nil) == .missingFromApp)
         #expect(registration.problem?.explanation.suggestion == "Download OSMates again.")
         #expect(control.registeredBuild == nil)
     }
@@ -146,10 +149,12 @@ import Testing
 
         await registration.register()
         #expect(registration.problem == .failed("The operation couldn't be completed."))
-        #expect(registration.offersTryAgain)
+        #expect(
+            registration.state(connectionProblem: nil) == .didNotStart(.failed("The operation couldn't be completed.")))
 
         await registration.register()
-        #expect(registration.problem == nil && registration.isEnabled && !registration.offersTryAgain)
+        #expect(registration.problem == nil && registration.isEnabled)
+        #expect(registration.state(connectionProblem: nil) == .running)
         #expect(app.reloads == 1)
     }
 

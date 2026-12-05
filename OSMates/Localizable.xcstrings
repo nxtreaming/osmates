@@ -230,12 +230,6 @@
     "Reading the library…" : {
 
     },
-    "Register" : {
-
-    },
-    "Register OSMates’ background service, which runs your machines while this window is closed." : {
-
-    },
     "Remote Machine" : {
 
     },
@@ -312,9 +306,6 @@
 
     },
     "The agent's session on %@ could not be undone" : {
-
-    },
-    "The background service does not answer yet." : {
 
     },
     "The creation of %@ could not resume" : {

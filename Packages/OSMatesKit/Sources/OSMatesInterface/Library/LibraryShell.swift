@@ -2,8 +2,9 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// The app gives the views it keeps: its destinations, the update's pending view and the service's buttons (ADR-0155).
-public struct LibraryShell<Destination: View, UpdatePending: View, ServiceActions: View>: View {
+// The app gives the views it keeps, its destinations and the update's pending view (ADR-0155), and performs the
+// background service's buttons through `BackgroundServiceHandlers` (ADR-0232).
+public struct LibraryShell<Destination: View, UpdatePending: View>: View {
     @Environment(\.libraryHandlers) private var handlers
     @Binding private var selection: SidebarItem?
     @Binding private var machineView: LibraryNavigation.MachineView
@@ -16,7 +17,6 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
     private let unavailable: LibraryUnavailable
     private let destination: (LibraryDetail) -> Destination
     private let updatePending: () -> UpdatePending
-    private let serviceActions: () -> ServiceActions
 
     public init(
         selection: Binding<SidebarItem?>, machineView: Binding<LibraryNavigation.MachineView>,
@@ -24,8 +24,7 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
         columns: Binding<NavigationSplitViewVisibility> = .constant(.automatic),
         sections: LibrarySections, detail: LibraryDetail, search: Binding<String>, unavailable: LibraryUnavailable,
         @ViewBuilder destination: @escaping (LibraryDetail) -> Destination,
-        @ViewBuilder updatePending: @escaping () -> UpdatePending,
-        @ViewBuilder serviceActions: @escaping () -> ServiceActions
+        @ViewBuilder updatePending: @escaping () -> UpdatePending
     ) {
         _selection = selection
         _machineView = machineView
@@ -37,7 +36,6 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
         self.unavailable = unavailable
         self.destination = destination
         self.updatePending = updatePending
-        self.serviceActions = serviceActions
     }
 
     public var body: some View {
@@ -61,7 +59,8 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
         case .updatePending:
             updatePending()
         case .unavailable:
-            LibraryUnavailableView(unavailable, actions: serviceActions)
+            BackgroundServiceUnavailableView(
+                unavailable.state, note: unavailable.waitingFile.map(LibraryWords.waitingFile))
         case .loading:
             ProgressView(LibraryWords.loading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -188,36 +187,13 @@ private struct LibraryToolbarActions: ToolbarContent {
     }
 }
 
+// Why the library can't show machines, and the file that opens in the creator once it can (ADR-0122).
 public struct LibraryUnavailable: Hashable, Sendable {
-    public var explanation: String
+    public var state: BackgroundServiceState
     public var waitingFile: String?
 
-    public init(explanation: String, waitingFile: String? = nil) {
-        self.explanation = explanation
+    public init(_ state: BackgroundServiceState, waitingFile: String? = nil) {
+        self.state = state
         self.waitingFile = waitingFile
-    }
-}
-
-struct LibraryUnavailableView<Actions: View>: View {
-    let unavailable: LibraryUnavailable
-    let actions: () -> Actions
-
-    init(_ unavailable: LibraryUnavailable, @ViewBuilder actions: @escaping () -> Actions) {
-        self.unavailable = unavailable
-        self.actions = actions
-    }
-
-    var body: some View {
-        ContentUnavailableView {
-            Label(LibraryWords.notRunning, systemImage: "exclamationmark.triangle")
-        } description: {
-            Text(verbatim: unavailable.explanation)
-            if let file = unavailable.waitingFile {
-                Text(verbatim: LibraryWords.waitingFile(file))
-                    .accessibilityIdentifier("library.waitingFile")
-            }
-        } actions: {
-            actions()
-        }
     }
 }

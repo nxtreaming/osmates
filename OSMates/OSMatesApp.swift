@@ -555,6 +555,7 @@ struct OSMatesApp: App {
                 .environment(library)
                 .environment(navigation)
                 .environment(settings)
+                .environment(requests)
                 .environment(registration)
                 .environment(Self.updater)
                 .environment(commandLine)

@@ -2,6 +2,7 @@ import OSMatesApplication
 import OSMatesPresentation
 import SwiftUI
 
+// The two report switches and what was sent, in the welcome's words (ADR-0126, ADR-0232).
 public struct PrivacySettingsView: View {
     @Environment(ReportsModel.self) private var reports
     @State private var showsReports = false
@@ -16,14 +17,14 @@ public struct PrivacySettingsView: View {
             Section {
                 if !reports.isAvailable {
                     Label {
-                        Text("This build doesn’t send reports.", bundle: .module)
+                        Text(verbatim: ReportWords.unavailable)
                     } icon: {
                         Image(systemName: "info.circle")
                     }
                     .accessibilityIdentifier("settings.reports.unavailable")
                 } else if reports.isManagedOff {
                     Label {
-                        Text("Your organization turned reports off for this Mac.", bundle: .module)
+                        Text(verbatim: ReportWords.managedOff)
                     } icon: {
                         Image(systemName: "lock")
                     }
@@ -34,8 +35,8 @@ public struct PrivacySettingsView: View {
                         get: { reports.sendsCrashReports },
                         set: { on in Task { await reports.setCrashReports(on) } })
                 ) {
-                    Text(SettingsItem.crashReports.title)
-                    Text("When an OSMates program crashes or the app stops responding.", bundle: .module)
+                    Text(verbatim: ReportWords.crashReports)
+                    Text(verbatim: ReportWords.crashReportsDetail)
                         .foregroundStyle(.primary)
                 }
                 .disabled(!reports.canChange)
@@ -46,22 +47,16 @@ public struct PrivacySettingsView: View {
                         get: { reports.sendsUsageStatistics },
                         set: { on in Task { await reports.setUsageStatistics(on) } })
                 ) {
-                    Text(SettingsItem.usageStatistics.title)
-                    Text(
-                        "Once a day: versions, the Mac’s model and memory, and counts of machines, starts and crashes.",
-                        bundle: .module
-                    )
-                    .foregroundStyle(.primary)
+                    Text(verbatim: ReportWords.usageStatistics)
+                    Text(verbatim: ReportWords.usageStatisticsDetail)
+                        .foregroundStyle(.primary)
                 }
                 .disabled(!reports.canChange)
                 .accessibilityIdentifier("settings.reports.usage")
                 .settingsItem(.usageStatistics)
             } footer: {
-                Text(
-                    "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier. Turning a switch off deletes what wasn’t sent.",
-                    bundle: .module
-                )
-                .foregroundStyle(.primary)
+                Text(verbatim: ReportWords.privacyFooter)
+                    .foregroundStyle(.primary)
             }
             Section {
                 LabeledContent {

@@ -4,23 +4,17 @@ import OSMatesPresentation
 import SwiftUI
 
 // How OSMates runs on this Mac: the menu bar extra, a machine's Quit, notifications macOS turned off, and the background
-// service that runs the machines, whose problems are the welcome's and the library's words (ADR-0106). The app gives
-// its service buttons, which the welcome and the library share.
-public struct GeneralSettingsView<ServiceActions: View>: View {
+// service that runs the machines, in the library's words and with its buttons (ADR-0232).
+public struct GeneralSettingsView: View {
     @Environment(ServiceRegistration.self) private var registration
     @Environment(LibraryModel.self) private var library
     @State private var showsDetails: Bool
-    @State private var asksToUnregister = false
+    @State private var asksToTurnOff = false
     let notificationsAreOff: Bool
-    let serviceActions: () -> ServiceActions
 
-    public init(
-        notificationsAreOff: Bool, showsDetails: Bool = false,
-        @ViewBuilder serviceActions: @escaping () -> ServiceActions
-    ) {
+    public init(notificationsAreOff: Bool, showsDetails: Bool = false) {
         self.notificationsAreOff = notificationsAreOff
         _showsDetails = State(initialValue: showsDetails)
-        self.serviceActions = serviceActions
     }
 
     public var body: some View {
@@ -47,41 +41,40 @@ public struct GeneralSettingsView<ServiceActions: View>: View {
         .onAppear { registration.refresh() }
     }
 
+    private var state: BackgroundServiceState {
+        registration.state(connectionProblem: library.connectionProblem)
+    }
+
     private var service: some View {
         Section {
-            ValueRow(SettingsWords.service(registration.status)) { Text("Status", bundle: .module) }
-            if let status = library.status, registration.isEnabled {
+            ValueRow(BackgroundServiceWords.status(state), identifier: "settings.service.status") {
+                Text("Status", bundle: .module)
+            }
+            if let status = library.status, state == .running {
                 ValueRow(status.version, identifier: "settings.service.version") {
                     Text("Version", bundle: .module)
                 }
             }
-            if let problem = registration.problem {
-                ExplanationView(problem.explanation)
-                    .accessibilityIdentifier("settings.service.problem")
+            if state != .running {
+                BackgroundServiceExplanation(state)
             } else if let failure = registration.unregisterFailure {
                 Label {
-                    Text("macOS didn’t unregister it: \(failure)", bundle: .module)
+                    Text(verbatim: BackgroundServiceWords.turnOffFailure(failure))
                 } icon: {
                     Image(systemName: "xmark.octagon.fill")
                         .symbolRenderingMode(.multicolor)
                         .accessibilityHidden(true)
                 }
-                .accessibilityIdentifier("settings.service.unregisterFailure")
+                .accessibilityIdentifier("settings.service.turnOffFailure")
             }
-            HStack {
-                Spacer()
+            ButtonRow(alignment: .trailing) {
                 if registration.isEnabled {
-                    Button {
-                        asksToUnregister = true
-                    } label: {
-                        Text("Unregister…", bundle: .module)
-                    }
-                    .accessibilityIdentifier("settings.service.unregister")
-                } else {
-                    serviceActions()
+                    Button(BackgroundServiceWords.turnOff) { asksToTurnOff = true }
+                        .accessibilityIdentifier("settings.service.turnOff")
                 }
+                BackgroundServiceButtons(state)
             }
-            if let status = library.status, registration.isEnabled {
+            if let status = library.status, state == .running {
                 DisclosureGroup(isExpanded: $showsDetails) {
                     ValueRow(String(status.processIdentifier), identifier: "settings.service.process") {
                         Text("Process ID", bundle: .module)
@@ -97,23 +90,19 @@ public struct GeneralSettingsView<ServiceActions: View>: View {
         } header: {
             Text(SettingsItem.backgroundService.title)
         } footer: {
-            Text("It runs your machines, also after you quit OSMates.", bundle: .module)
+            Text(verbatim: BackgroundServiceWords.purpose)
                 .foregroundStyle(.primary)
         }
         .settingsItem(.backgroundService)
         .confirmationDialog(
-            Text("Unregister the background service?", bundle: .module), isPresented: $asksToUnregister,
+            Text(verbatim: BackgroundServiceWords.turnOffQuestion), isPresented: $asksToTurnOff,
             titleVisibility: .visible
         ) {
-            Button(role: .destructive) {
+            Button(BackgroundServiceWords.turnOffConfirmation, role: .destructive) {
                 Task { await registration.unregister() }
-            } label: {
-                Text("Unregister", bundle: .module)
             }
         } message: {
-            Text(
-                "No machine can start until you register it again here. OSMates doesn’t register it by itself.",
-                bundle: .module)
+            Text(verbatim: BackgroundServiceWords.turnOffMessage)
         }
     }
 }

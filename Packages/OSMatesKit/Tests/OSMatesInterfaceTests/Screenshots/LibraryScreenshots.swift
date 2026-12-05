@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Metal
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesInterface
 import OSMatesTesting
@@ -25,7 +26,6 @@ struct LibraryScreenshots {
             ("machines", shell(library, detail: .noSelection)),
             ("temporary-and-not-in-library", shell(items, detail: .noSelection)),
             ("empty", shell([], detail: .noMachines)),
-            ("unavailable", shell(items, detail: .unavailable)),
             ("loading", shell(items, detail: .loading)),
             ("no-results", shell([], detail: .noResults, search: "zzz")),
             ("remote-mac", shell(items, detail: .remoteMac(macs[0]), macs: macs, selection: .remoteMac(macs[0].id))),
@@ -36,6 +36,27 @@ struct LibraryScreenshots {
         ]
         let shots = LibraryShots(screenshots: screenshots)
         for (state, view) in states {
+            try await shots.expect(view, state)
+            try await shots.expect(view, state, small: true)
+        }
+    }
+
+    // ADR-0232: each problem with its own title, words and next step.
+    @Test func backgroundService() async throws {
+        let items = LibraryFixtures.items().filter { $0.isInLibrary && !$0.isTemporary }
+        let notResponding = Explanation(
+            problem: "The connection to osmatesd was interrupted.", suggestion: "Try again, or restart this Mac.")
+        let states: [(String, BackgroundServiceState, String?)] = [
+            ("service-off", .off, nil),
+            ("service-approval", .waitingForApproval, nil),
+            ("service-did-not-start", .didNotStart(.failed("The operation couldn’t be completed.")), nil),
+            ("service-missing", .missingFromApp, nil),
+            ("service-not-responding", .notResponding(notResponding), nil),
+            ("service-off-file-waiting", .off, "debian-13.iso"),
+        ]
+        let shots = LibraryShots(screenshots: screenshots)
+        for (state, service, file) in states {
+            let view = shell(items, detail: .unavailable, unavailable: LibraryUnavailable(service, waitingFile: file))
             try await shots.expect(view, state)
             try await shots.expect(view, state, small: true)
         }
@@ -55,18 +76,14 @@ struct LibraryScreenshots {
 
     private func shell(
         _ entries: [LibraryEntry], detail: LibraryDetail, search: String = "", macs: [RemoteMacsModel.Mac] = [],
-        selection: SidebarItem? = nil
+        selection: SidebarItem? = nil, unavailable: LibraryUnavailable = LibraryUnavailable(.off)
     ) -> AnyView {
         AnyView(
             LibraryShell(
                 selection: .constant(selection), machineView: .constant(.overview),
                 sections: LibrarySections(entries: entries, remoteMacs: macs),
-                detail: detail, search: .constant(search),
-                unavailable: LibraryUnavailable(
-                    explanation: "The background service doesn’t answer. Register it again, or restart this Mac.",
-                    waitingFile: nil),
-                destination: { _ in EmptyView() }, updatePending: { EmptyView() },
-                serviceActions: { Button("Register") {} }))
+                detail: detail, search: .constant(search), unavailable: unavailable,
+                destination: { _ in EmptyView() }, updatePending: { EmptyView() }))
     }
 }
 

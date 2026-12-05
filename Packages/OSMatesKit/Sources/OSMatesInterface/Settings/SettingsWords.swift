@@ -24,14 +24,6 @@ enum SettingsWords {
         }
     }
 
-    static func service(_ status: LaunchAgentStatus) -> String {
-        switch status {
-        case .enabled: String(localized: "Running", bundle: .module)
-        case .requiresApproval: String(localized: "Waiting for approval in Login Items", bundle: .module)
-        case .notRegistered: String(localized: "Not registered", bundle: .module)
-        }
-    }
-
     static func networks(_ networks: [NetworkSpec]) -> String {
         networks.isEmpty
             ? String(localized: "None", bundle: .module)

@@ -5,8 +5,8 @@ import OSMatesPresentation
 import SwiftUI
 import UserNotifications
 
-// The app's Settings: OSMatesInterface's window, with the service's buttons the welcome and the library share and the
-// site's terms (ADR-0155, ADR-0217).
+// The app's Settings: OSMatesInterface's window, with the site's terms and the service's buttons the welcome and the
+// library share (ADR-0155, ADR-0217, ADR-0232).
 struct SettingsView: View {
     // `osmates://account` and its sign-in.
     static let links = AccountLink.settings.url.absoluteString
@@ -20,9 +20,7 @@ struct SettingsView: View {
         SettingsWindowView(
             notificationsAreOff: notificationsAreOff, licenseAgreement: HelpCommands.termsOfService,
             privacyPolicy: HelpCommands.privacyPolicy
-        ) {
-            ServiceRegistrationButtons()
-        }
+        )
         .task { await readNotifications() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await readNotifications() }
@@ -34,6 +32,7 @@ struct SettingsView: View {
                 settings.open(link, account: account, with: openWindow)
             }
         }
+        .performsBackgroundServiceActions()
     }
 
     // Only the state macOS keeps: the person turns notifications on in System Settings, which no link opens.

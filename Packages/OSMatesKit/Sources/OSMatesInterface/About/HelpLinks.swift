@@ -6,4 +6,6 @@ public enum HelpLinks {
     // Help > Report a Problem…: the guide's page, which says where to report today, so a new place needs no app change
     // (ADR-0216).
     public static let reportProblem = URL(string: "https://osmates.com/docs/report-a-problem") ?? URL(filePath: "/")
+    // The newest release, or the newest beta while there is none (ADR-0230 point 13).
+    public static let download = URL(string: "https://osmates.com/download") ?? URL(filePath: "/")
 }

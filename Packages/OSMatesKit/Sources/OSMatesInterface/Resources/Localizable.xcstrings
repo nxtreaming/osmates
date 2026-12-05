@@ -157,6 +157,7 @@
 
     },
     "%@ of %@" : {
+      "comment" : "Bytes a creation's step has done, of its total",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1001,6 +1002,9 @@
     "Allow OSMates Agent in the machine’s %@. Its clones keep it." : {
 
     },
+    "Allow OSMates in System Settings" : {
+
+    },
     "Allow OSMates in System Settings > General > Login Items & Extensions. Your machines come back once it runs." : {
 
     },
@@ -1253,6 +1257,18 @@
     "Background Service" : {
 
     },
+    "Background Service Didn’t Start" : {
+
+    },
+    "Background Service Is Off" : {
+
+    },
+    "Background Service Is On" : {
+
+    },
+    "Background Service Isn’t Responding" : {
+
+    },
     "Backups" : {
 
     },
@@ -1297,7 +1313,7 @@
     "Before the Value" : {
 
     },
-    "Beta testers: please turn on Send crash reports, so every crash you hit reaches us." : {
+    "Beta testers: please send crash reports, so every crash you run into can be fixed." : {
 
     },
     "Betas come before a release, to try what it changes." : {
@@ -1733,6 +1749,9 @@
     "Collect Diagnostics" : {
 
     },
+    "Collect Diagnostics…" : {
+
+    },
     "Command" : {
 
     },
@@ -1842,6 +1861,9 @@
     "Converting the Disk" : {
 
     },
+    "Converting the disk" : {
+
+    },
     "Copies in “%@”" : {
 
     },
@@ -1928,6 +1950,9 @@
     "Copying Xcode" : {
 
     },
+    "Copying the installation file" : {
+
+    },
     "Copying to the Mac" : {
 
     },
@@ -1983,6 +2008,9 @@
 
     },
     "Creating" : {
+
+    },
+    "Creating “%@”" : {
 
     },
     "Creation Stopped" : {
@@ -2129,6 +2157,9 @@
       }
     },
     "Didn’t Work" : {
+
+    },
+    "Didn’t start" : {
 
     },
     "Digest" : {
@@ -2360,6 +2391,9 @@
 
     },
     "Exit Full Screen on All Displays" : {
+
+    },
+    "Expanding the image" : {
 
     },
     "Expired %@" : {
@@ -2925,6 +2959,9 @@
     "Installing %@" : {
 
     },
+    "Installing OSMates Agent" : {
+
+    },
     "Installing Updates" : {
 
     },
@@ -2944,6 +2981,12 @@
 
     },
     "Installing the Agent" : {
+
+    },
+    "Installing the desktop" : {
+
+    },
+    "Installing the system" : {
 
     },
     "Intel" : {
@@ -3060,9 +3103,6 @@
 
     },
     "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay. A renewal gives Pro to releases dated from the day you pay." : {
-
-    },
-    "It runs your machines, also after you quit OSMates." : {
 
     },
     "It sends its codes only to a computer’s own address, which any program there can take. Allow it only if you started this on that computer." : {
@@ -3677,6 +3717,9 @@
     "Microphone changed" : {
 
     },
+    "Missing from this copy" : {
+
+    },
     "Mission Control" : {
 
     },
@@ -3964,7 +4007,7 @@
         }
       }
     },
-    "No machine can start until you register it again here. OSMates doesn’t register it by itself." : {
+    "No machine can start until you turn it on again here. OSMates doesn’t turn it on by itself." : {
 
     },
     "No refusals are recorded in the machine’s recent traffic." : {
@@ -4024,7 +4067,7 @@
     "Not listening: %@" : {
 
     },
-    "Not registered" : {
+    "Not responding" : {
 
     },
     "Not sent yet: osmates.com can’t be reached. OSMates tries again tomorrow." : {
@@ -4168,7 +4211,7 @@
     "OSMates Free runs every system with snapshots, clones, shares, networks and the egress allowlist. Agents get the command line, MCP and every tool. Team gives Pro to each named seat." : {
 
     },
-    "OSMates Isn’t Running" : {
+    "OSMates Is Missing a Part" : {
 
     },
     "OSMates Needs Your Approval" : {
@@ -4269,7 +4312,7 @@
     "OSMates found none of these apps on this Mac." : {
 
     },
-    "OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
+    "OSMates goes online for updates and for the systems you install." : {
 
     },
     "OSMates hasn’t reached the account service since %@." : {
@@ -4289,9 +4332,6 @@
 
     },
     "OSMates is open from a disk image or a temporary copy, so it can’t run its background service or install updates. Quit OSMates, drag it to the Applications folder in Finder, and open it from there." : {
-
-    },
-    "OSMates isn’t running, so these settings are the last it gave, and they can’t change until it answers again." : {
 
     },
     "OSMates keeps it in your Keychain, creates your account with it and uses it once to install its guest agent. An IPSW older than macOS 27 runs Setup Assistant instead." : {
@@ -4318,6 +4358,12 @@
     "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected." : {
 
     },
+    "OSMates runs in the background." : {
+
+    },
+    "OSMates runs machines in its background service. Turn it on to use them." : {
+
+    },
     "OSMates saves a snapshot, then starts Windows without a window to suspend BitLocker for one start. It replaces the firmware and starts Windows again to resume BitLocker. This takes about 5 minutes. Until BitLocker resumes, the drive’s key is unprotected on its disk." : {
 
     },
@@ -4334,6 +4380,9 @@
 
     },
     "OSMates sees this machine’s traffic only while its network access is limited." : {
+
+    },
+    "OSMates sends reports only if you turn them on." : {
 
     },
     "OSMates sets no such layout on Linux." : {
@@ -4361,6 +4410,9 @@
 
     },
     "OSMates’ Process" : {
+
+    },
+    "OSMates’ background service isn’t responding, so these settings are the last it gave, and they can’t change until it answers again." : {
 
     },
     "OSMates’ login item isn’t registered, so “%@” won’t start at login." : {
@@ -4459,7 +4511,13 @@
     "Open Download Page" : {
 
     },
+    "Open Download Page…" : {
+
+    },
     "Open Login Items Settings" : {
+
+    },
+    "Open Login Items Settings…" : {
 
     },
     "Open Machine Settings…" : {
@@ -4890,6 +4948,9 @@
     "Reading the guest logs of “%@”…" : {
 
     },
+    "Reading the machine" : {
+
+    },
     "Reading the machines…" : {
 
     },
@@ -4976,12 +5037,6 @@
 
     },
     "Register" : {
-
-    },
-    "Register OSMates’ background service, which runs your machines while OSMates is closed." : {
-
-    },
-    "Register the background service to create a machine." : {
 
     },
     "Relaunch" : {
@@ -5105,7 +5160,7 @@
     "Reports itself as %@." : {
 
     },
-    "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier. Turning a switch off deletes what wasn’t sent." : {
+    "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier." : {
 
     },
     "Request %@" : {
@@ -5572,6 +5627,12 @@
     "Setting Up the Template" : {
 
     },
+    "Setting up Xcode" : {
+
+    },
+    "Setting up the template" : {
+
+    },
     "Settings" : {
 
     },
@@ -5903,6 +5964,9 @@
 
     },
     "Starting" : {
+
+    },
+    "Starting macOS for the first time" : {
 
     },
     "Starting the background service…" : {
@@ -6868,6 +6932,9 @@
     "This copy is built from source, so it runs Free with no account. OSMates Pro comes with the app from osmates.com." : {
 
     },
+    "This copy lacks its background service. Download OSMates again." : {
+
+    },
     "This copy of OSMates was replaced while it ran. Relaunch to use the new one." : {
 
     },
@@ -7075,7 +7142,16 @@
     "Turn Back into Machine" : {
 
     },
+    "Turn Off" : {
+
+    },
     "Turn Off and Erase" : {
+
+    },
+    "Turn Off…" : {
+
+    },
+    "Turn On" : {
 
     },
     "Turn On…" : {
@@ -7085,6 +7161,9 @@
 
     },
     "Turn off a browser’s notifications" : {
+
+    },
+    "Turn off the background service?" : {
 
     },
     "Turn off the security key of “%@”?" : {
@@ -7102,10 +7181,16 @@
     "Turn on a browser’s notifications" : {
 
     },
+    "Turn on the background service to create a machine." : {
+
+    },
     "Turn on “Displays have separate Spaces” to use full screen on every display." : {
 
     },
     "Turn the machine off at once, as a power cut does" : {
+
+    },
+    "Turning a switch off deletes what wasn’t sent." : {
 
     },
     "Turning this on adds a funnel from port %@ of this Mac’s tailnet name to OSMates, which anyone on the internet can reach. Turning it off removes that funnel. It needs the tailnet browser and Funnel in your tailnet’s access controls." : {
@@ -7221,15 +7306,6 @@
 
     },
     "Unreadable" : {
-
-    },
-    "Unregister" : {
-
-    },
-    "Unregister the background service?" : {
-
-    },
-    "Unregister…" : {
 
     },
     "Until %@" : {
@@ -7418,6 +7494,9 @@
     "Verifying" : {
 
     },
+    "Verifying the image" : {
+
+    },
     "Version" : {
 
     },
@@ -7466,10 +7545,13 @@
     "Waiting for You" : {
 
     },
-    "Waiting for an administrator" : {
+    "Waiting for a macOS machine to stop" : {
 
     },
-    "Waiting for approval in Login Items" : {
+    "Waiting for a machine to stop" : {
+
+    },
+    "Waiting for an administrator" : {
 
     },
     "Waiting for someone to sign in" : {
@@ -7490,10 +7572,16 @@
     "Waiting for the machine" : {
 
     },
+    "Waiting for the network" : {
+
+    },
     "Waiting for this Mac’s key" : {
 
     },
     "Waiting for your answer to macOS" : {
+
+    },
+    "Waiting for your approval" : {
 
     },
     "Waiting to Start" : {
@@ -7817,6 +7905,9 @@
         }
       }
     },
+    "Your machines run in OSMates’ background service, so they keep running when you close OSMates’ windows or quit it." : {
+
+    },
     "Your organization turned reports off for this Mac." : {
 
     },
@@ -7846,6 +7937,9 @@
     },
     "a security key" : {
 
+    },
+    "about %@ left" : {
+      "comment" : "A creation's time left"
     },
     "access" : {
 
@@ -8119,6 +8213,9 @@
     "launch" : {
 
     },
+    "less than a minute left" : {
+
+    },
     "license" : {
 
     },
@@ -8186,7 +8283,7 @@
     "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {
 
     },
-    "macOS didn’t unregister it: %@" : {
+    "macOS didn’t turn it off: %@" : {
 
     },
     "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
@@ -8213,10 +8310,16 @@
     "macOS has no such time zone." : {
 
     },
+    "macOS keeps OSMates’ background service off until you allow it. In Login Items & Extensions, turn on OSMates under App Background Activity, then come back to this window." : {
+
+    },
     "macOS needs Remote Login, in System Settings > General > Sharing in the machine, and, where its IPSW or this Mac was older than macOS 27, the guest agent from My Shared Files." : {
 
     },
     "macOS version changed" : {
+
+    },
+    "macOS was still turning it off. Try again in a moment." : {
 
     },
     "machines at once" : {
@@ -8455,6 +8558,9 @@
     "ssh, scp and editors then reach it as %@." : {
 
     },
+    "started %@" : {
+      "comment" : "After a creation's step that can't tell how far it is, as started 4 minutes ago"
+    },
     "status" : {
 
     },
@@ -8486,6 +8592,12 @@
 
     },
     "trajectory" : {
+
+    },
+    "turn off" : {
+
+    },
+    "turn on" : {
 
     },
     "type and click" : {
@@ -8641,6 +8753,9 @@
     "“%@” continued where it was suspended." : {
 
     },
+    "“%@” couldn’t be created." : {
+
+    },
     "“%@” did not shut down" : {
 
     },
@@ -8731,6 +8846,9 @@
       }
     },
     "“%@” is paused." : {
+
+    },
+    "“%@” is ready." : {
 
     },
     "“%@” is running, and its guest agent answers." : {
@@ -8960,6 +9078,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "“%1$@”, snapshot “%2$@”"
+          }
+        }
+      }
+    },
+    "“%@”: %@" : {
+      "comment" : "A creation's name, then its phase",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@”: %2$@"
           }
         }
       }

@@ -110,12 +110,9 @@ public struct CredentialsView: View {
     @ViewBuilder private var content: some View {
         if !model.isLoaded {
             if let problem = model.problem {
-                ContentUnavailableView {
-                    Label(LibraryWords.notRunning, systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(verbatim: Explanation(problem).description)
-                } actions: {
-                    Button(String(localized: "Try Again", bundle: .module)) { Task { await model.load() } }
+                BackgroundServiceUnavailableView(.notResponding(Explanation(problem))) {
+                    Button(BackgroundServiceWords.title(of: .reconnect)) { Task { await model.load() } }
+                        .buttonStyle(.glassProminent)
                 }
             } else {
                 ProgressView(String(localized: "Loading Credentials", bundle: .module))

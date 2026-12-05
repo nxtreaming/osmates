@@ -21,23 +21,18 @@ extension View {
 }
 
 // The Settings window's content, the pane's title in the toolbar (ADR-0217, ADR-0218). The app gives what only it
-// has: the service's buttons, its terms and whether macOS turned notifications off.
-public struct SettingsWindowView<ServiceActions: View>: View {
+// has: its terms and whether macOS turned notifications off, and it performs the service's buttons (ADR-0232).
+public struct SettingsWindowView: View {
     @Environment(SettingsNavigation.self) private var navigation
     @Environment(AgentAppsModel.self) private var agentApps: AgentAppsModel?
     private let notificationsAreOff: Bool
     private let licenseAgreement: URL
     private let privacyPolicy: URL
-    private let serviceActions: () -> ServiceActions
 
-    public init(
-        notificationsAreOff: Bool, licenseAgreement: URL, privacyPolicy: URL,
-        @ViewBuilder serviceActions: @escaping () -> ServiceActions
-    ) {
+    public init(notificationsAreOff: Bool, licenseAgreement: URL, privacyPolicy: URL) {
         self.notificationsAreOff = notificationsAreOff
         self.licenseAgreement = licenseAgreement
         self.privacyPolicy = privacyPolicy
-        self.serviceActions = serviceActions
     }
 
     public var body: some View {
@@ -59,7 +54,7 @@ public struct SettingsWindowView<ServiceActions: View>: View {
 
     @ViewBuilder private func pane(_ pane: SettingsPane) -> some View {
         switch pane {
-        case .general: GeneralSettingsView(notificationsAreOff: notificationsAreOff, serviceActions: serviceActions)
+        case .general: GeneralSettingsView(notificationsAreOff: notificationsAreOff)
         case .account: AccountSettingsView(licenseAgreement: licenseAgreement)
         case .agents: AgentsSettingsView()
         case .commandLine: CommandLineSettingsView()

@@ -52,7 +52,7 @@ public struct UpdatePendingView: View {
             Button {
                 registration.perform(.openLoginItems)
             } label: {
-                Text(verbatim: RecoveryAction.openLoginItems.title())
+                Text(verbatim: BackgroundServiceWords.title(of: .openLoginItems))
             }
             .accessibilityIdentifier("update.openLoginItems")
         case .failed:

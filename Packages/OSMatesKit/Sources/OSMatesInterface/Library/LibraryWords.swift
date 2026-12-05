@@ -137,7 +137,6 @@ public enum LibraryWords {
     public static var open: String { String(localized: "Open…", bundle: .module) }
     public static var noMachineSelected: String { String(localized: "No Machine Selected", bundle: .module) }
     public static var loading: String { String(localized: "Loading Machines", bundle: .module) }
-    public static var notRunning: String { String(localized: "OSMates Isn’t Running", bundle: .module) }
 
     public static func waitingFile(_ name: String) -> String {
         String(localized: "“\(name)” opens in the creator once OSMates answers.", bundle: .module)

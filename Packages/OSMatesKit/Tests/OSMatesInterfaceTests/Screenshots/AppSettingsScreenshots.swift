@@ -16,14 +16,22 @@ import Testing
 struct AppSettingsScreenshots {
     let screenshots = Screenshots()
 
+    // ADR-0232: the library's states, each with its buttons, under the Status row.
     @Test func general() async throws {
-        for (state, status) in [
-            ("running", LaunchAgentStatus.enabled), ("not-registered", .notRegistered),
-            ("requires-approval", .requiresApproval),
+        for (state, status, failure) in [
+            ("running", LaunchAgentStatus.enabled, nil), ("off", .notRegistered, nil),
+            ("requires-approval", .requiresApproval, nil),
+            ("did-not-start", .notRegistered, LaunchAgentError.failed("The operation couldn’t be completed.")),
+            ("missing", .notRegistered, .missingFromApp),
         ] {
             let fixture = try await SettingsFixtures(service: status)
+            if let failure {
+                await fixture.failRegistration(failure)
+            }
             try await shoot(fixture.general(), "settings-general", state)
         }
+        let silent = try await SettingsFixtures(answers: false)
+        try await shoot(silent.general(), "settings-general", "not-responding")
         let fixture = try await SettingsFixtures()
         try await shoot(fixture.general(showsDetails: true), "settings-general", "details")
         try await shoot(fixture.general(notificationsAreOff: true), "settings-general", "notifications-off")
@@ -243,18 +251,21 @@ struct SettingsFixtures {
 
     static let gib: UInt64 = 1 << 30
 
+    let control: FakeLaunchAgentControl
     let registration: ServiceRegistration
     let library: LibraryModel
     let commandLineModel: CommandLineModel
 
+    // `answers` false: osmatesd is on and doesn't answer the library.
     init(
-        service: LaunchAgentStatus = .enabled, commandLine: CommandLine = .off, ssh: Bool = false,
+        service: LaunchAgentStatus = .enabled, answers: Bool = true, commandLine: CommandLine = .off, ssh: Bool = false,
         patterns: [String] = [], imageCacheAttached: Bool = true
     ) async throws {
+        control = FakeLaunchAgentControl(status: service)
         registration = ServiceRegistration(
-            control: FakeLaunchAgentControl(status: service), loginJob: FakeLaunchAgentControl(status: service),
+            control: control, loginJob: FakeLaunchAgentControl(status: service),
             remoteHelper: FakeLaunchAgentControl(), isOnReadOnlyVolume: false, build: "build-1", openLoginItems: {},
-            whenRegistered: {})
+            whenRegistered: {}, registerRetry: (.milliseconds(1), .milliseconds(1)))
         let store = FakeMachineStore()
         let supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(),
@@ -269,8 +280,12 @@ struct SettingsFixtures {
                     name: name, image: "debian-13", cpuCount: 2, memorySize: 4 * Self.gib, diskSize: 32 * Self.gib))
         }
         let (reconnections, _) = AsyncStream.makeStream(of: Void.self)
+        let traced = TracedService(supervisor)
+        if !answers {
+            traced.statusScript = .fails(.serviceUnreachable("The connection to OSMates' background service was lost."))
+        }
         library = LibraryModel(
-            service: TracedService(supervisor),
+            service: traced,
             jobs: JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
             reconnections: reconnections, ssh: Self.ssh(installed: ssh))
         if service == .enabled {
@@ -279,19 +294,16 @@ struct SettingsFixtures {
         commandLineModel = CommandLineModel(setup: Self.commandLine(commandLine), situation: { .current })
     }
 
-    // The app's service buttons, drawn here as the same controls.
     func general(notificationsAreOff: Bool = false, showsDetails: Bool = false) -> some View {
-        GeneralSettingsView(notificationsAreOff: notificationsAreOff, showsDetails: showsDetails) {
-            if registration.offersTryAgain {
-                Button("Try Again") {}
-            } else if registration.problem != nil {
-                Button("Open Login Items Settings") {}
-            } else {
-                Button("Register") {}
-            }
-        }
-        .environment(registration)
-        .environment(library)
+        GeneralSettingsView(notificationsAreOff: notificationsAreOff, showsDetails: showsDetails)
+            .environment(registration)
+            .environment(library)
+    }
+
+    // A Turn On or Try Again that macOS refused.
+    func failRegistration(_ failure: LaunchAgentError) async {
+        control.answer(failure)
+        await registration.register()
     }
 
     func storage() -> some View {

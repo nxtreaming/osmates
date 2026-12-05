@@ -8,7 +8,7 @@ import SwiftUI
 // background service only when it needs the person. Nothing to accept; the first machine goes online only at Create
 // Debian Machine (ADR-0106), and reports go only once the person turns their switches on (ADR-0126). A beta asks its
 // testers for crash reports (ADR-0216).
-public struct WelcomeView<ServiceActions: View>: View {
+public struct WelcomeView: View {
     // The content scrolls in a smaller sheet.
     public static var minimumSize: CGSize { CGSize(width: 480, height: 420) }
     public static var idealSize: CGSize { CGSize(width: 540, height: 760) }
@@ -21,18 +21,16 @@ public struct WelcomeView<ServiceActions: View>: View {
     private let links: WelcomeLinks
     private let chooseAnotherSystem: () -> Void
     private let connectAgent: () -> Void
-    private let serviceActions: () -> ServiceActions
 
-    // `icon` at the size the system gives it; the service's buttons and Settings > Agents are the app's.
+    // `icon` at the size the system gives it; Settings > Agents and the service's buttons are the app's (ADR-0232).
     public init(
         icon: NSImage, links: WelcomeLinks, chooseAnotherSystem: @escaping () -> Void,
-        connectAgent: @escaping () -> Void, @ViewBuilder serviceActions: @escaping () -> ServiceActions
+        connectAgent: @escaping () -> Void
     ) {
         self.icon = icon
         self.links = links
         self.chooseAnotherSystem = chooseAnotherSystem
         self.connectAgent = connectAgent
-        self.serviceActions = serviceActions
     }
 
     public var body: some View {
@@ -86,22 +84,16 @@ public struct WelcomeView<ServiceActions: View>: View {
         }
     }
 
-    // The problem before its buttons, as VoiceOver reads it.
+    // The registration's state before its buttons, as VoiceOver reads it, in the library's words (ADR-0232).
     private var service: some View {
-        Section {
-            if let problem = registration.problem {
-                ExplanationView(problem.explanation)
-                if !problem.explanation.actions.isEmpty || registration.offersTryAgain {
-                    HStack { serviceActions() }
-                }
-            } else {
-                Text(
-                    "Register OSMates’ background service, which runs your machines while OSMates is closed.",
-                    bundle: .module)
-                HStack { serviceActions() }
+        let state = registration.state(connectionProblem: nil)
+        return Section {
+            BackgroundServiceExplanation(state)
+            ButtonRow(alignment: .trailing) {
+                BackgroundServiceButtons(state)
             }
         } header: {
-            Text("Background Service", bundle: .module)
+            Text(verbatim: BackgroundServiceWords.title(state))
         }
         .accessibilityIdentifier("welcome.service")
     }
@@ -118,7 +110,7 @@ public struct WelcomeView<ServiceActions: View>: View {
                     }
                     .accessibilityElement(children: .combine)
                 } else {
-                    Text("Register the background service to create a machine.", bundle: .module)
+                    Text("Turn on the background service to create a machine.", bundle: .module)
                 }
             case .serviceProblem:
                 Text("The machine needs the background service.", bundle: .module)
@@ -211,24 +203,23 @@ public struct WelcomeView<ServiceActions: View>: View {
     private var privacy: some View {
         Section {
             if !reports.isAvailable {
-                Text("This build doesn’t send reports.", bundle: .module)
+                Text(verbatim: ReportWords.unavailable)
                     .accessibilityIdentifier("welcome.noReports")
             } else if reports.isManagedOff {
-                Text("Your organization turned reports off for this Mac.", bundle: .module)
+                Text(verbatim: ReportWords.managedOff)
                     .accessibilityIdentifier("welcome.reportsManaged")
             } else {
                 if updater.isBeta {
-                    Text(
-                        "Beta testers: please turn on Send crash reports, so every crash you hit reaches us.",
-                        bundle: .module
-                    )
-                    .accessibilityIdentifier("welcome.betaCrashReports")
+                    Text(verbatim: ReportWords.betaRequest)
+                        .accessibilityIdentifier("welcome.betaCrashReports")
                 }
                 Toggle(
                     isOn: Binding(
                         get: { reports.sendsCrashReports }, set: { on in Task { await reports.setCrashReports(on) } })
                 ) {
-                    Text("Send crash reports", bundle: .module)
+                    Text(verbatim: ReportWords.crashReports)
+                    Text(verbatim: ReportWords.crashReportsDetail)
+                        .foregroundStyle(.primary)
                 }
                 .accessibilityIdentifier("welcome.crashReports")
                 Toggle(
@@ -236,7 +227,9 @@ public struct WelcomeView<ServiceActions: View>: View {
                         get: { reports.sendsUsageStatistics },
                         set: { on in Task { await reports.setUsageStatistics(on) } })
                 ) {
-                    Text("Send usage statistics", bundle: .module)
+                    Text(verbatim: ReportWords.usageStatistics)
+                    Text(verbatim: ReportWords.usageStatisticsDetail)
+                        .foregroundStyle(.primary)
                 }
                 .accessibilityIdentifier("welcome.usageStatistics")
             }
@@ -244,11 +237,8 @@ public struct WelcomeView<ServiceActions: View>: View {
             Text("Privacy", bundle: .module)
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
-                Text(
-                    "OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy.",
-                    bundle: .module
-                )
-                .foregroundStyle(.primary)
+                Text(verbatim: privacyFooter)
+                    .foregroundStyle(.primary)
                 HStack(spacing: 16) {
                     Link(destination: links.privacyPolicy) {
                         Text("Privacy Policy", bundle: .module)
@@ -261,6 +251,13 @@ public struct WelcomeView<ServiceActions: View>: View {
                 }
             }
         }
+    }
+
+    // What reports hold, in Settings > Privacy's words.
+    private var privacyFooter: String {
+        let online = String(
+            localized: "OSMates goes online for updates and for the systems you install.", bundle: .module)
+        return "\(online) \(ReportWords.optIn) \(ReportWords.contents)"
     }
 
     // Create Debian Machine is the default while the library is empty; otherwise Done is. Escape closes either way.

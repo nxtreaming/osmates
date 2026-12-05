@@ -235,11 +235,6 @@ public enum OverviewWords {
             bundle: .module)
     }
 
-    // A creation's step as its progress names it, with what it measured where that is a size.
-    public static func step(_ progress: CreationProgress, system: GuestOperatingSystem?) -> String {
-        MachineStatus.Phase.creating(progress).title(system: system)
-    }
-
     public static func interruption(_ interruption: CreationInterruption) -> String {
         switch interruption {
         case .installationFileNeeded(let name):

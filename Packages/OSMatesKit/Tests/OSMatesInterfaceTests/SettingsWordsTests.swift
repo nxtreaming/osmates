@@ -22,10 +22,7 @@ import Testing
         #expect(Set(SettingsPane.allCases.map(\.symbolName)).count == SettingsPane.allCases.count)
     }
 
-    @Test func theServiceSaysItsStateAndItsNetworks() {
-        #expect(SettingsWords.service(.enabled) == "Running")
-        #expect(SettingsWords.service(.requiresApproval) == "Waiting for approval in Login Items")
-        #expect(SettingsWords.service(.notRegistered) == "Not registered")
+    @Test func theServiceSaysItsNetworks() {
         #expect(SettingsWords.networks([]) == "None")
         #expect(
             SettingsWords.networks([NetworkSpec(name: "lab", mode: .hostOnly), NetworkSpec(name: "default")])
@@ -55,7 +52,6 @@ import Testing
         let words =
             SettingsPane.allCases.map(\.title)
             + SettingsItem.allCases.flatMap { [$0.title] + $0.keywords }.map { String(localized: $0) }
-            + [LaunchAgentStatus.enabled, .requiresApproval, .notRegistered].map(SettingsWords.service)
             + QuitChoice.allCases.map(SettingsWords.quit)
             + ReportProcess.allCases.map { SettingsWords.report(.crash($0)) }
             + Edition.allCases.map(EditionWords.edition) + EditionFeature.allCases.map(EditionWords.feature)

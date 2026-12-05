@@ -164,9 +164,7 @@ struct SettingsWindowFixture {
             notificationsAreOff: false,
             licenseAgreement: URL(string: "https://osmates.com/terms") ?? URL(filePath: "/"),
             privacyPolicy: URL(string: "https://osmates.com/privacy") ?? URL(filePath: "/")
-        ) {
-            Button("Register") {}
-        }
+        )
         .environment(navigation)
         .environment(settings.library)
         .environment(settings.registration)
