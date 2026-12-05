@@ -234,33 +234,15 @@ public struct KickstartAnswers: Hashable, Sendable {
         + #"chroot "$target" restorecon -F "$sshd_settings" > "$console" 2>&1 || fail selinux $?"# + "\n"
 
     static let gdmPath = "/etc/gdm/custom.conf"
-    static let dconfPath = "/etc/dconf/db/local.d/00-osmates"
 
-    // GDM signs the account in by itself, and GNOME locks only when the person locks it, never when idle, and never
-    // sleeps; toolkits turn their accessibility on for the agent's element tree, as on the other desktops (ADR-0136,
-    // ADR-0215).
-    static let dconfSettings = """
-        [org/gnome/desktop/screensaver]
-        lock-enabled=false
-
-        [org/gnome/desktop/session]
-        idle-delay=uint32 0
-
-        [org/gnome/settings-daemon/plugins/power]
-        sleep-inactive-ac-type='nothing'
-        sleep-inactive-battery-type='nothing'
-
-        [org/gnome/desktop/interface]
-        toolkit-accessibility=true
-
-        """
-
+    // GDM signs the account in by itself, and GNOME takes the defaults Ubuntu's desktop takes (ADR-0136, ADR-0215,
+    // ADR-0234).
     static let desktopSetUp = #"""
         gdm=\#(gdmPath)
-        dconf=\#(dconfPath)
+        dconf=\#(LinuxDesktop.gnomeDefaultsPath)
         printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=%s\n' "$user" > "$target$gdm" || fail autologin $?
         { mkdir -p "$target${dconf%/*}" && cat > "$target$dconf" << 'EOF'
-        \#(dconfSettings)EOF
+        \#(LinuxDesktop.gnomeDefaults)EOF
         } || fail settings $?
         profile=$target/etc/dconf/profile/user
         if [ ! -e "$profile" ]; then

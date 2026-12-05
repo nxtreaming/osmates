@@ -132,7 +132,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     // image's system is not known, or does not have one, as openSUSE's polkit asks for root (ADR-0215).
     public var adminGroup: String? {
         switch image {
-        case GuestImage.defaultID, "ubuntu-26.04", Self.ubuntuServerISOID: "sudo"
+        case GuestImage.defaultID, Self.ubuntuImageID, Self.ubuntuServerISOID: "sudo"
         case "fedora-44", "omarchy", Self.fedoraServerISOID, Self.fedoraWorkstationISOID, Self.centOSStreamISOID:
             "wheel"
         default: nil
@@ -232,27 +232,47 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     // size, and the image's own size, which a root disk cannot be smaller than.
     private static let cloudImageFigures: [String: (download: UInt64, unpacked: UInt64, minimumDisk: UInt64)] = [
         "debian-13": (289 << 20, 1120 << 20, 4 << 30),
-        "ubuntu-26.04": (650 << 20, 2560 << 20, 4 << 30),
+        ubuntuImageID: (885 << 20, 2560 << 20, 4 << 30),
         "fedora-44": (600 << 20, 720 << 20, 5 << 30),
     ]
 
-    // Debian's cloud image with a desktop installed in the creation. A 16:10 display inside screen_capture's default
-    // long edge, so agents get its pixels one to one; installedSize is the set-up's growth with its packages, 1.72 GB
-    // at its peak when measured (ADR-0136). Desktops run on the OSMates engine, which has 3D on every macOS OSMates
-    // runs on (ADR-0223).
+    static let ubuntuImageID = "ubuntu-26.04"
+
+    public static let ubuntuDesktopID = "ubuntu-26.04-desktop"
+
+    // A cloud image with a desktop installed in the creation. A 16:10 display inside screen_capture's default long
+    // edge, so agents get its pixels one to one; installedSize is the set-up's growth with its packages at its peak
+    // when measured, 1.72 GB for Debian's (ADR-0136). Ubuntu's has Fedora Workstation's resources, as Ubuntu Desktop
+    // asks 4 GB of memory and 25 GB of disk (ADR-0234). Desktops run on the OSMates engine, which has 3D on every macOS
+    // OSMates runs on (ADR-0223).
     static func desktopTemplates(images: [GuestImage]) -> [MachineTemplate] {
-        guard let debian = images.first(where: { $0.id == GuestImage.defaultID }) else { return [] }
-        let base = cloudImage(debian)
-        return [
-            MachineTemplate(
-                id: "debian-13-desktop", title: "Debian 13 Desktop", system: .linux, engine: .hypervisor,
-                source: .cloudImage, defaults: base.defaults,
-                minimums: MachineResources(
-                    cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 16 << 30),
-                display: DisplaySpec(width: 1280, height: 800), downloadSize: base.downloadSize,
-                unpackedSize: base.unpackedSize, installedSize: 3 << 30, image: debian.id, desktop: .xfce,
-                acceleratedGraphics: true, sound: true)
-        ]
+        var templates: [MachineTemplate] = []
+        if let ubuntu = images.first(where: { $0.id == ubuntuImageID }) {
+            let base = cloudImage(ubuntu)
+            templates.append(
+                MachineTemplate(
+                    id: ubuntuDesktopID, title: "Ubuntu 26.04 LTS Desktop", system: .linux, engine: .hypervisor,
+                    source: .cloudImage,
+                    defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
+                    minimums: MachineResources(
+                        cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 25 << 30),
+                    display: DisplaySpec(width: 1280, height: 800), downloadSize: base.downloadSize,
+                    unpackedSize: base.unpackedSize, installedSize: 6 << 30, image: ubuntu.id, desktop: .gnome,
+                    acceleratedGraphics: true, sound: true))
+        }
+        if let debian = images.first(where: { $0.id == GuestImage.defaultID }) {
+            let base = cloudImage(debian)
+            templates.append(
+                MachineTemplate(
+                    id: "debian-13-desktop", title: "Debian 13 Desktop", system: .linux, engine: .hypervisor,
+                    source: .cloudImage, defaults: base.defaults,
+                    minimums: MachineResources(
+                        cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 16 << 30),
+                    display: DisplaySpec(width: 1280, height: 800), downloadSize: base.downloadSize,
+                    unpackedSize: base.unpackedSize, installedSize: 3 << 30, image: debian.id, desktop: .xfce,
+                    acceleratedGraphics: true, sound: true))
+        }
+        return templates
     }
 
     public static let agentLinuxID = "agent-linux"

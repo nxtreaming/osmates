@@ -268,3 +268,7 @@ date: 2026-11-13
   - The creations: each one from an ISO with an answer disc ends once the installed system booted from its disk,
     through its agent's first answer or, for Omarchy, its console's sign-in, so none finishes without a boot loader.
     Linux from an ISO finishes with an empty disk, as point 7 decided.
+- Point 6 is amended by [ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md) on 2026-12-06: Ubuntu's desktop
+  ISO stays out of the catalog for the reason given, and Ubuntu's desktop comes from its cloud image with
+  `ubuntu-desktop-minimal`, as `ubuntu-26.04-desktop`. Fedora Workstation's dconf defaults are the constant that
+  desktop's set-up writes too.

@@ -34,7 +34,7 @@
     "LinuxDesktop": {
       "properties": {
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/LinuxDesktop.Kind"
         },
         "packages": {
           "items": {
@@ -48,6 +48,9 @@
         },
         "session": {
           "type": "string"
+        },
+        "setUpTime": {
+          "$ref": "#/$defs/Milliseconds"
         },
         "title": {
           "type": "string"
@@ -64,10 +67,18 @@
         "packages",
         "packagesDownload",
         "session",
+        "setUpTime",
         "title",
         "withoutPackages"
       ],
       "type": "object"
+    },
+    "LinuxDesktop.Kind": {
+      "enum": [
+        "xfce",
+        "gnome"
+      ],
+      "type": "string"
     },
     "LinuxInstaller": {
       "enum": [
@@ -196,6 +207,9 @@
         "unpackedSize"
       ],
       "type": "object"
+    },
+    "Milliseconds": {
+      "type": "integer"
     },
     "VirtualMachineEngineKind": {
       "enum": [

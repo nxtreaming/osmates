@@ -390,9 +390,10 @@ restart `osmatesd` at the end. Write down what fails, and fix it or name it in t
    macOS, and the command line's and MCP's refusals of `--3d` on Apple Virtualization, `--secure-boot` there,
    `macos-xcode` and a USB attach each say it needs macOS 27 or later. Usage's Guest CPU reads "Needs macOS 27 or
    later".
-2. **Linux desktops.** Create Debian 13 Desktop and Omarchy from New Machine. Each runs on the OSMates engine with 3D
-   on: `eglinfo -B` names `virgl`, the window draws at its size, sound plays and the microphone records, and suspend
-   is refused. With Apple Virtualization chosen, the 3D switch is off with the reason and "The OSMates engine has it."
+2. **Linux desktops.** Create Ubuntu 26.04 LTS Desktop, Debian 13 Desktop and Omarchy from New Machine. Each runs on
+   the OSMates engine with 3D on: `eglinfo -B` names `virgl`, the window draws at its size, sound plays and the
+   microphone records, and suspend is refused. With Apple Virtualization chosen, the 3D switch is off with the reason
+   and "The OSMates engine has it."
 3. **Linux on Apple Virtualization.** Create Debian 13. Check the network, shares, saving and restoring memory with
    shares, suspend and resume, a snapshot with memory, a clone, Rosetta for Linux, and nested virtualization on an M3
    or later.

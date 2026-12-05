@@ -31,7 +31,7 @@ extension VirtualMachineCommand {
                 $ osmates vm create dev --start
                 $ osmates vm create web --image ubuntu-26.04 --memory 8G
                 $ printf '%s\\n' "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin
-                $ printf '%s\\n' "$PASSWORD" | osmates vm create desk --image debian-13-desktop --password-stdin
+                $ printf '%s\\n' "$PASSWORD" | osmates vm create desk --image ubuntu-26.04-desktop --password-stdin
                 """
         )
 
@@ -78,8 +78,8 @@ extension VirtualMachineCommand {
         @Flag(
             name: .customLong("3d"), inversion: .prefixedNo,
             help: ArgumentHelp(
-                "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for debian-13-desktop, "
-                    + "omarchy and fedora-44-workstation-iso.",
+                "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for ubuntu-26.04-desktop, "
+                    + "debian-13-desktop, omarchy and fedora-44-workstation-iso.",
                 discussion: "A machine with 3D can't be suspended or keep its memory in a snapshot."))
         var graphics3D: Bool?
 

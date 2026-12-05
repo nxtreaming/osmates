@@ -256,8 +256,8 @@ import Testing
         let choosing = Set(catalog.filter(\.takesEngineChoice).map(\.id))
         #expect(
             choosing == [
-                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy",
-                MachineTemplate.fedoraWorkstationISOID, MachineTemplate.linuxISOID,
+                "debian-13", "ubuntu-26.04", "fedora-44", MachineTemplate.ubuntuDesktopID, "debian-13-desktop",
+                "omarchy", MachineTemplate.fedoraWorkstationISOID, MachineTemplate.linuxISOID,
             ])
         let debian = try #require(MachineTemplate.named("debian-13"))
         #expect(debian.engines == [.virtualization, .hypervisor])

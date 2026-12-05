@@ -13,24 +13,24 @@ struct MachineTemplateTests {
         #expect(
             catalog.map(\.id)
                 == GuestImage.catalog.filter { !$0.isInstaller && $0.system == .linux }.map(\.id) + [
-                    "debian-13-desktop", "agent-linux", "omarchy", "ubuntu-26.04-server-iso", "fedora-44-server-iso",
-                    "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso", "freebsd-15.1",
-                    "linux", "linux-iso", "macos", "macos-xcode", "windows", "windows-import", "linux-import",
-                    "macos-import",
+                    "ubuntu-26.04-desktop", "debian-13-desktop", "agent-linux", "omarchy", "ubuntu-26.04-server-iso",
+                    "fedora-44-server-iso", "fedora-44-workstation-iso", "centos-stream-10-iso",
+                    "opensuse-leap-16.0-iso", "freebsd-15.1", "linux", "linux-iso", "macos", "macos-xcode", "windows",
+                    "windows-import", "linux-import", "macos-import",
                 ])
         #expect(
             catalog.map(\.system)
-                == Array(repeating: .linux, count: 11) + [.freeBSD, .linux, .linux]
+                == Array(repeating: .linux, count: 12) + [.freeBSD, .linux, .linux]
                 + [.macOS, .macOS, .windows, .windows, .linux, .macOS])
         #expect(
             catalog.map(\.source)
-                == Array(repeating: .cloudImage, count: 12) + [
+                == Array(repeating: .cloudImage, count: 13) + [
                     .diskImage, .installerDisc, .restoreImage, .restoreImage, .installationMedia, .otherApp,
                     .otherApp, .otherApp,
                 ])
         #expect(
             catalog.map(\.takesUserData)
-                == [true, true, true, true, false] + Array(repeating: false, count: 7) + [true]
+                == [true, true, true, true, true, false] + Array(repeating: false, count: 7) + [true]
                 + Array(repeating: false, count: 7))
         #expect(MachineTemplate.named(MachineTemplate.importID, in: catalog) == nil)
         #expect(MachineTemplate.isImport("import") && MachineTemplate.isImport("macos-import"))
@@ -44,15 +44,16 @@ struct MachineTemplateTests {
     }
 
     // The values `vm create` and `vm_create` had of their own before the catalog; the template for agents is smaller
-    // (ADR-0162), and a desktop an installer sets up is as large as macOS and Windows (ADR-0156, ADR-0173). FreeBSD's
-    // cloud image takes a Linux cloud image's (ADR-0207).
+    // (ADR-0162), and a desktop an installer sets up or GNOME's is as large as macOS and Windows (ADR-0156, ADR-0173,
+    // ADR-0234). FreeBSD's cloud image takes a Linux cloud image's (ADR-0207).
     @Test func defaultsMatchTheFormerCLIAndMCPValues() {
         for template in catalog where !template.becomesTemplate {
             let cloudImage = template.system == .linux || template.system == .freeBSD
-            let installs = !cloudImage || template.installer?.desktop != nil || template.needsDisc
+            let large =
+                !cloudImage || template.installer?.desktop != nil || template.needsDisc || template.desktop == .gnome
             #expect(template.defaults.cpuCount == 4)
-            #expect(template.defaults.memorySize == (installs ? 8 << 30 : 4 << 30))
-            #expect(template.defaults.diskSize == (installs ? 64 << 30 : 32 << 30))
+            #expect(template.defaults.memorySize == (large ? 8 << 30 : 4 << 30), "\(template.id)")
+            #expect(template.defaults.diskSize == (large ? 64 << 30 : 32 << 30), "\(template.id)")
         }
         #expect(MachineTemplate.windows.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         #expect(MachineTemplate.macOS.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
@@ -64,14 +65,18 @@ struct MachineTemplateTests {
     }
 
     // Among Linux templates only the desktops whose kernel loads virtio_snd have sound: Debian 13's server, Ubuntu
-    // 26.04's and the agents' template have the driver but no use for it, Fedora 44's image leaves kernel-modules out,
-    // Fedora Workstation installs them with PipeWire, and a disk image's or an import's kernel is unknown (ADR-0144
-    // point 10, ADR-0204). Linux from an ISO has OSMates Audio on the engine, its own (ADR-0223).
+    // 26.04's and the agents' template have the driver but no use for it, Ubuntu's desktop plays through PipeWire,
+    // Fedora 44's image leaves kernel-modules out, Fedora Workstation installs them with PipeWire, and a disk image's
+    // or an import's kernel is unknown (ADR-0144 point 10, ADR-0204, ADR-0234). Linux from an ISO has OSMates Audio on
+    // the engine, its own (ADR-0223).
     @Test func onlyTheLinuxDesktopsHaveSound() {
         let catalog = MachineTemplate.catalog()
         #expect(
             Set(catalog.filter { $0.system == .linux && $0.sound }.map(\.id))
-                == ["debian-13-desktop", "omarchy", "fedora-44-workstation-iso", MachineTemplate.linuxISOID])
+                == [
+                    "ubuntu-26.04-desktop", "debian-13-desktop", "omarchy", "fedora-44-workstation-iso",
+                    MachineTemplate.linuxISOID,
+                ])
         for template in catalog where template.system != .linux {
             #expect(template.sound, "\(template.id)")
         }
@@ -101,12 +106,41 @@ struct MachineTemplateTests {
         #expect(desktop.acceleratedGraphics, "a desktop has 3D acceleration (ADR-0157)")
         #expect(
             MachineTemplate.catalog().filter(\.acceleratedGraphics).map(\.id) == [
-                "debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID,
+                MachineTemplate.ubuntuDesktopID, "debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID,
             ])
         #expect(!GuestImage.catalog.contains { $0.id == desktop.id })
         #expect(GuestImage.defaultID == "debian-13")
         #expect(MachineTemplate.catalog(images: []).allSatisfy { !$0.isDesktop }, "no desktop without its image")
         #expect(LinuxDesktop.xfce.packages.contains("firefox-esr") && LinuxDesktop.xfce.packagesDownload == 331_225_732)
+        #expect(LinuxDesktop.xfce.id == .xfce && LinuxDesktop.xfce.setUpTime == .milliseconds(537_000))
+    }
+
+    // Ubuntu's cloud image with Ubuntu Desktop's default selection, GNOME on Wayland, the same creation as Debian's
+    // (ADR-0234).
+    @Test func theUbuntuDesktopTemplateDownloadsUbuntusImage() throws {
+        let desktop = try #require(MachineTemplate.named(MachineTemplate.ubuntuDesktopID))
+        #expect(desktop.id == "ubuntu-26.04-desktop" && desktop.title == "Ubuntu 26.04 LTS Desktop")
+        #expect(desktop.image == "ubuntu-26.04" && desktop.desktop == .gnome && desktop.desktopTitle == "GNOME")
+        #expect(desktop.source == .cloudImage && desktop.engine == .hypervisor && desktop.takesUserData)
+        #expect(desktop.installer == nil && desktop.takesLocale && desktop.needsPassword && desktop.takesEngineChoice)
+        #expect(desktop.engines == [.hypervisor, .virtualization])
+        #expect(desktop.display == DisplaySpec(width: 1280, height: 800, scale: 1))
+        #expect(desktop.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
+        #expect(desktop.minimums == MachineResources(cpuCount: 1, memorySize: 4 << 30, diskSize: 25 << 30))
+        let ubuntu = try #require(MachineTemplate.named("ubuntu-26.04"))
+        #expect(desktop.downloadSize == ubuntu.downloadSize && desktop.unpackedSize == ubuntu.unpackedSize)
+        #expect(ubuntu.desktop == nil && !ubuntu.isDesktop)
+        #expect(desktop.installedSize == 6 << 30)
+        #expect(desktop.acceleratedGraphics && desktop.sound)
+        #expect(desktop.on(.virtualization)?.sound == true, "its kernel loads virtio_snd on Apple Virtualization too")
+        #expect(desktop.adminGroup == "sudo" && desktop.localeLanguages == nil)
+        #expect(!GuestImage.catalog.contains { $0.id == desktop.id })
+
+        let gnome = LinuxDesktop.gnome
+        #expect(gnome.id == .gnome && gnome.title == "GNOME" && gnome.session == "ubuntu")
+        #expect(gnome.packages == ["ubuntu-desktop-minimal", "wl-clipboard"])
+        #expect(gnome.withoutPackages == ["gnome-initial-setup"])
+        #expect(gnome.packagesDownload == 1_735_681_770 && gnome.setUpTime == .milliseconds(1_283_000))
     }
 
     // Omarchy's signed ISO, kept in the image cache, installs itself and signs in to Hyprland (ADR-0156).
@@ -336,19 +370,20 @@ struct MachineTemplateTests {
         let taking = catalog.filter(\.takesPassword).map(\.id)
         #expect(
             taking == [
-                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy", "ubuntu-26.04-server-iso",
-                "fedora-44-server-iso", "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso",
-                "linux", "macos", "macos-xcode", "windows", "windows-import", "macos-import",
+                "debian-13", "ubuntu-26.04", "fedora-44", "ubuntu-26.04-desktop", "debian-13-desktop", "omarchy",
+                "ubuntu-26.04-server-iso", "fedora-44-server-iso", "fedora-44-workstation-iso", "centos-stream-10-iso",
+                "opensuse-leap-16.0-iso", "linux", "macos", "macos-xcode", "windows", "windows-import", "macos-import",
             ])
         #expect(
             catalog.filter(\.needsPassword).map(\.id) == [
-                "debian-13-desktop", "omarchy", "fedora-44-workstation-iso", "windows",
+                "ubuntu-26.04-desktop", "debian-13-desktop", "omarchy", "fedora-44-workstation-iso", "windows",
             ])
         #expect(catalog.filter { $0.system == .linux && $0.needsPassword }.allSatisfy { $0.isDesktop })
         #expect(catalog.filter { $0.system == .linux && $0.isDesktop }.allSatisfy { $0.needsPassword })
         let groups = Dictionary(uniqueKeysWithValues: catalog.map { ($0.id, $0.adminGroup) })
         #expect(groups["debian-13"] == "sudo" && groups["debian-13-desktop"] == "sudo")
         #expect(groups["ubuntu-26.04"] == "sudo" && groups["ubuntu-26.04-server-iso"] == "sudo")
+        #expect(groups["ubuntu-26.04-desktop"] == "sudo")
         #expect(groups["fedora-44"] == "wheel" && groups["omarchy"] == "wheel")
         #expect(groups["fedora-44-workstation-iso"] == "wheel" && groups["centos-stream-10-iso"] == "wheel")
         #expect(groups["opensuse-leap-16.0-iso"] == .some(nil) && groups["linux"] == .some(nil))
@@ -377,7 +412,8 @@ struct MachineTemplateTests {
         #expect(MachineTemplate.named(GuestImage.freeBSDID)?.engine == .hypervisor)
         let onTheEngine: Set<GuestOperatingSystem> = [.windows, .freeBSD]
         let desktops: Set<String> = [
-            "debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID, MachineTemplate.linuxISOID,
+            MachineTemplate.ubuntuDesktopID, "debian-13-desktop", "omarchy", MachineTemplate.fedoraWorkstationISOID,
+            MachineTemplate.linuxISOID,
         ]
         #expect(Set(catalog.filter { $0.system == .linux && $0.engine == .hypervisor }.map(\.id)) == desktops)
         #expect(

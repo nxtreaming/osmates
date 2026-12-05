@@ -156,6 +156,11 @@ struct CreatorScreenshots {
         try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-linux-desktop", "default", full: 1000)
 
+        // GNOME on Ubuntu, with its own resources and packages (ADR-0234).
+        try choose(MachineTemplate.ubuntuDesktopID, in: model)
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
+        try await shoot(model, "creator-linux-desktop", "ubuntu", full: 1000)
+
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 3 << 30, free: 3 << 30))
         try choose("debian-13", in: model)
         try await eventually(timeout: .seconds(5)) { model.estimate != nil }
