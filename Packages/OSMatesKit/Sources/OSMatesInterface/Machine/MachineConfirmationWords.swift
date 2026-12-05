@@ -96,14 +96,19 @@ extension ConfirmationWords {
             savedFirst: info.flatMap(SnapshotsModel.savedFirst(by:)))
     }
 
-    // A start from the disk discards the saved memory, with what was open in the guest (ADR-0104).
-    public static func startFromDisk(machine: String) -> ConfirmationWords {
+    // A start from the disk discards the saved memory, with what was open in the guest (ADR-0104), also one in macOS
+    // Recovery (ADR-0237).
+    public static func startFromDisk(machine: String, inRecovery: Bool = false) -> ConfirmationWords {
         ConfirmationWords(
-            title: String(localized: "Start “\(machine)” from its disk?", bundle: .module),
+            title: inRecovery
+                ? String(localized: "Start “\(machine)” in macOS Recovery from its disk?", bundle: .module)
+                : String(localized: "Start “\(machine)” from its disk?", bundle: .module),
             message: String(
                 localized: "Its saved memory is discarded, with what was open in it. You can’t undo this.",
                 bundle: .module),
-            action: String(localized: "Start From Disk", bundle: .module))
+            action: inRecovery
+                ? String(localized: "Start in Recovery", bundle: .module)
+                : String(localized: "Start From Disk", bundle: .module))
     }
 
     // Stopping a download loses nothing kept; stopping an installation or a set-up loses the machine, which the person

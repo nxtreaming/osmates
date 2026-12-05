@@ -149,9 +149,6 @@
     "Insert" : {
 
     },
-    "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
-
-    },
     "Keyboard Shortcuts" : {
 
     },
@@ -267,12 +264,6 @@
 
     },
     "Sound" : {
-
-    },
-    "Start From Disk" : {
-
-    },
-    "Start “%@” from its disk?" : {
 
     },
     "Suspend or shut down “%@”?" : {

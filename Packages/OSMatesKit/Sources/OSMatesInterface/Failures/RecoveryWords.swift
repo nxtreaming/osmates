@@ -9,7 +9,8 @@ extension RecoveryAction {
         case .start(_, true, _): String(localized: "Start Without Network", bundle: .module)
         case .start(_, _, true): String(localized: "Wait to Start", bundle: .module)
         case .start: String(localized: "Start", bundle: .module)
-        case .startFromDisk: String(localized: "Start From Disk…", bundle: .module)
+        case .startFromDisk(_, false): String(localized: "Start From Disk…", bundle: .module)
+        case .startFromDisk(_, true): String(localized: "Start in Recovery From Disk…", bundle: .module)
         case .shutDown: String(localized: "Shut Down", bundle: .module)
         case .resumeCreation(_, let file):
             file != nil && needsFile

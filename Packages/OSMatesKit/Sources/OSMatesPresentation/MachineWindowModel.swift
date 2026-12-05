@@ -499,20 +499,21 @@ public final class MachineWindowModel {
         return switch action {
         case .start(_, let withoutNetwork, let queue):
             try await start(forThePerson: forThePerson, withoutNetwork: withoutNetwork, queue: queue)
-        case .startFromDisk:
-            try await start(forThePerson: forThePerson, fromDisk: true)
+        case .startFromDisk(_, let inRecovery):
+            try await start(forThePerson: forThePerson, fromDisk: true, inRecovery: inRecovery)
         default:
             nil
         }
     }
 
     // Starts the stopped machine in a new worker and returns that worker once the machine runs in it; without its
-    // network for that run only (ADR-0078), after a wait in line (ADR-0104), or from its disk once its saved memory is
-    // discarded. For a window the person came to, osmatesd shows the new worker's window for them; one it does not
-    // reach waits for a click (ADR-0074). A wait that ends without a start, as Cancel Start, throws CancellationError.
+    // network for that run only (ADR-0078), after a wait in line (ADR-0104), from its disk once its saved memory is
+    // discarded, or in macOS Recovery (ADR-0237). For a window the person came to, osmatesd shows the new worker's
+    // window for them; one it does not reach waits for a click (ADR-0074). A wait that ends without a start, as Cancel
+    // Start, throws CancellationError.
     public func start(
         forThePerson: Bool, withoutNetwork: Bool = false, queue: Bool = false, fromDisk: Bool = false,
-        basicDisplay: Bool = false
+        basicDisplay: Bool = false, inRecovery: Bool = false
     ) async throws -> Int32 {
         isStarting = true
         defer {
@@ -527,7 +528,8 @@ public final class MachineWindowModel {
         case .library(isEphemeral: false):
             let status = try await service.startMachine(
                 named: spec.id.description,
-                options: StartOptions(withoutNetwork: withoutNetwork, queue: queue, basicDisplay: basicDisplay))
+                options: StartOptions(
+                    withoutNetwork: withoutNetwork, queue: queue, basicDisplay: basicDisplay, inRecovery: inRecovery))
             startWait = status.startWait
         case .library(isEphemeral: true):
             throw ServiceError.noSuchMachine(spec.name)

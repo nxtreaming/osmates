@@ -57,6 +57,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let pausedTime = PausedClock()
     private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
     private let provisioning: GuestProvisioning?
+    private let startsInRecovery: Bool
     // The framework's view, which takes the person's and agents' input; an accelerated run has none.
     private let machineView: VZVirtualMachineView?
     // What the window shows: the framework's view, or the accelerated GPU's display over the view of the person's
@@ -124,6 +125,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         diskImages: any DiskImageCopier,
         guestAgent: VirtualizationEngine.GuestAgentEndpoint? = nil,
         provisioning: GuestProvisioning? = nil,
+        startsInRecovery: Bool = false,
         keyboard: FrameworkKeyboard,
         pointer: FrameworkPointer,
         checkShareFolder: @escaping VirtualizationEngine.ShareFolderCheck,
@@ -175,6 +177,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         self.diskImages = diskImages
         self.guestAgent = guestAgent
         self.provisioning = provisioning
+        self.startsInRecovery = startsInRecovery
         virtualMachine = VZVirtualMachine(configuration: configuration)
         memorySaving = Self.memorySaving(of: configuration, accelerated: accelerated != nil)
         diskChanges = DiskImageChanges(
@@ -511,14 +514,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     // With a limit: a machine still starting cannot be stopped, so one past it ends with its worker (ADR-0078).
     func start() async throws {
-        var options: VZMacOSVirtualMachineStartOptions?
-        if let provisioning {
-            // The engine refused the spec already on a Mac without it (ADR-0221).
-            guard #available(macOS 27.0, *) else {
-                throw VirtualizationError.startFailed(HostMacOS.unavailable(.macGuestProvisioning))
-            }
-            options = try Self.startOptions(provisioning)
-        }
+        let options = try startOptions()
         let clock = ContinuousClock()
         let started = clock.now
         let name = name
@@ -1399,7 +1395,22 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         try? await controller.detach(device: device)
     }
 
-    // The account and the agent a macOS guest makes on its first boot (ADR-0080).
+    // The account and the agent a macOS guest makes on its first boot (ADR-0080), or a boot in macOS Recovery, which
+    // the spec never asks of the same start (ADR-0237).
+    private func startOptions() throws -> VZMacOSVirtualMachineStartOptions? {
+        if let provisioning {
+            // The engine refused the spec already on a Mac without it (ADR-0221).
+            guard #available(macOS 27.0, *) else {
+                throw VirtualizationError.startFailed(HostMacOS.unavailable(.macGuestProvisioning))
+            }
+            return try Self.startOptions(provisioning)
+        }
+        guard startsInRecovery else { return nil }
+        let options = VZMacOSVirtualMachineStartOptions()
+        options.startUpFromMacOSRecovery = true
+        return options
+    }
+
     @available(macOS 27.0, *)
     private static func startOptions(_ provisioning: GuestProvisioning) throws -> VZMacOSVirtualMachineStartOptions {
         let account = VZMacGuestProvisioningOptions()

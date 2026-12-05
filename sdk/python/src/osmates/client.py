@@ -278,6 +278,7 @@ class Machine:
         wait_for: str | None = None,
         queue: bool | None = None,
         network: bool | None = None,
+        recovery: bool | None = None,
     ) -> MachineStatus:
         content = self.client.call(
             "vm_start",
@@ -288,6 +289,7 @@ class Machine:
                     "wait_for": wait_for,
                     "queue": queue,
                     "network": network,
+                    "recovery": recovery,
                     "wait_seconds": LONG_WAIT,
                 }
             ),

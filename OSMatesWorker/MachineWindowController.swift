@@ -995,7 +995,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         if action == .cancelStart { return model.startWait != nil }
         guard model.commands.actions.allows(action) else { return false }
         switch action {
-        case .start, .startWithBasicDisplay: return isStopped
+        case .start, .startWithBasicDisplay, .startInRecovery: return isStopped
         // A suspended machine's window starts it once it stopped; a paused one's resumes it.
         case .resume: return model.report.state == .suspended ? isStopped : true
         case .forceStop, .takeSnapshot, .undoAgentSession, .insertDisc: return machineWindow.attachedSheet == nil
@@ -1008,8 +1008,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard allows(action) else { return }
         switch action {
         case .start: start()
-        // Start's Option alternate: once without the virtio GPU (ADR-0114).
+        // Start's Option alternates: once without the virtio GPU (ADR-0114), or in macOS Recovery (ADR-0237).
         case .startWithBasicDisplay: start(basicDisplay: true)
+        case .startInRecovery: start(inRecovery: true)
         // A suspended machine resumes through Start, from its saved memory (ADR-0064).
         case .resume: isStopped ? start() : resume()
         case .pause: pause()
@@ -1423,7 +1424,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // Start, or a failure's action: a start once without its network (ADR-0078), one that waits in line, or one from
     // the disk (ADR-0104). A wait that Cancel Start ended says nothing.
-    private func start(_ action: RecoveryAction? = nil, basicDisplay: Bool = false) {
+    private func start(_ action: RecoveryAction? = nil, basicDisplay: Bool = false, inRecovery: Bool = false) {
         guard isStopped, !model.isStarting else { return }
         machineWindow.saveFrame(usingName: "OSMates machine \(model.spec.id)")
         let model = model
@@ -1434,7 +1435,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                     if let action {
                         try await model.perform(action, forThePerson: forThePerson)
                     } else {
-                        try await model.start(forThePerson: forThePerson, basicDisplay: basicDisplay)
+                        try await model.start(
+                            forThePerson: forThePerson, basicDisplay: basicDisplay, inRecovery: inRecovery)
                     }
                 if let worker { handOver(worker) }
             } catch is CancellationError {
@@ -1469,13 +1471,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         default:
             break
         }
-        guard action.isDestructive else { return start(action) }
+        guard case .startFromDisk(_, let inRecovery) = action else { return start(action) }
+        let words = ConfirmationWords.startFromDisk(machine: model.name, inRecovery: inRecovery)
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = String(localized: "Start “\(model.name)” from its disk?")
-        alert.informativeText = String(
-            localized: "Its saved memory is discarded, with what was open in it. You can’t undo this.")
-        let button = alert.addButton(withTitle: String(localized: "Start From Disk"))
+        alert.messageText = words.title
+        alert.informativeText = words.message
+        let button = alert.addButton(withTitle: words.action)
         button.hasDestructiveAction = true
         button.keyEquivalent = ""
         alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"

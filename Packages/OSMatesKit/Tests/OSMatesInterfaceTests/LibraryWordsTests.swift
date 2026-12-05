@@ -79,6 +79,7 @@ import Testing
         #expect(MachineAction.resume.menuShortcut == KeyboardShortcut("r"))
         #expect(
             MachineAction.startWithBasicDisplay.menuShortcut == KeyboardShortcut("r", modifiers: [.command, .option]))
+        #expect(MachineAction.startInRecovery.menuShortcut == KeyboardShortcut("r", modifiers: [.command, .option]))
         #expect(MachineAction.shutDown.menuShortcut == KeyboardShortcut("r", modifiers: [.command, .shift]))
         #expect(MachineAction.openSettings.menuShortcut == KeyboardShortcut(",", modifiers: [.command, .option]))
         #expect(MachineAction.delete.menuShortcut == KeyboardShortcut(.delete))

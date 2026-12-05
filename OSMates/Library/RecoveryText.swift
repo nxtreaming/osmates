@@ -34,8 +34,8 @@ enum LibraryActions {
         case .delete(let name):
             guard let item = model.items.first(where: { $0.name == name }) else { return }
             Task { await Confirmation.delete(item, in: model) }
-        case .startFromDisk(let name):
-            Task { await Confirmation.startFromDisk(name, in: model) }
+        case .startFromDisk(let name, let inRecovery):
+            Task { await Confirmation.startFromDisk(name, inRecovery: inRecovery, in: model) }
         case .insertDisc(let name):
             guard let item = model.items.first(where: { $0.name == name }) else { return }
             DiscPanel.choose(for: item.name, changing: item.disc != nil) { file in

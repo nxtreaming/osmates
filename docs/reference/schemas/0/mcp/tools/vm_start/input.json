@@ -19,6 +19,10 @@
       "description": "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.",
       "type": "boolean"
     },
+    "recovery": {
+      "description": "Once in macOS Recovery, for a shut-down macOS machine.",
+      "type": "boolean"
+    },
     "wait_for": {
       "description": "Default running.",
       "enum": [

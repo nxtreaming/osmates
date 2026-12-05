@@ -204,13 +204,18 @@ extension VirtualMachineSupervisor {
         await waitForTurn(turn)
         defer { endTurn(turn) }
         var machine = try await library.machine(named: name)
+        if options.inRecovery, machine.operatingSystem != .macOS {
+            throw ServiceError.recoveryRefused(machine: machine.name, .notMacOS(system: machine.operatingSystem))
+        }
         if !handedOn, firmwareUpdate == nil, let waiting = waitingStatus(of: machine) {
+            if options.inRecovery { throw ServiceError.recoveryRefused(machine: machine.name, .running) }
             return waiting
         }
         try refuseWhileBusy(machine.id, name: machine.name, except: firmwareUpdate)
         try Self.refuseTemplate(machine)
         try library.checkLimits(of: machine)
         if isActive(machine.id) {
+            if options.inRecovery { throw ServiceError.recoveryRefused(machine: machine.name, .running) }
             throw ServiceError.alreadyRunning(machine.id)
         }
         try Self.refuse(options, of: machine)
@@ -276,13 +281,16 @@ extension VirtualMachineSupervisor {
     }
 
     // What the start does with a suspension, with its refusals, before anything changes: memory the person saved that
-    // cannot be read, and a run without the network the machine was suspended with.
+    // cannot be read, a run without the network the machine was suspended with, and a start in macOS Recovery, which
+    // discards no saved memory by itself, an update's included (ADR-0237).
     private func startPlan(_ machine: MachineConfiguration, options: StartOptions, marked: AfterUpdate?) async throws
         -> StartPlan
     {
         switch await library.suspension(of: machine) {
         case nil:
             return .boot
+        case .some where options.inRecovery:
+            throw ServiceError.recoveryRefused(machine: machine.name, .suspended)
         case .saved(let suspension) where machine.engine == .virtualization && suspension.discController == nil:
             if marked?.action == .resume {
                 return .discardUpdatesMemory(reason: Self.noDiscController)
@@ -450,7 +458,8 @@ extension VirtualMachineSupervisor {
     // share only after a run whose agent never answered (ADR-0093 point 13). A Windows machine may run on its basic
     // display, and its worker installs the driver set a start's snapshot came before (ADR-0114). A machine whose disk
     // has no boot loader has only its disc to boot: without it the firmware finds nothing and the guest stops, so the
-    // start is refused with the disc it lacks (ADR-0204).
+    // start is refused with the disc it lacks (ADR-0204). A start in macOS Recovery is no run of the agent's: the
+    // answer of the run before it stands (ADR-0237).
     func coldStart(
         _ machine: MachineConfiguration, options: StartOptions, startNote: String? = nil, marked: AfterUpdate? = nil,
         savedFirst: String? = nil, drivers: WindowsDriverPass? = nil, firmwareUpdate: JobID? = nil
@@ -475,8 +484,11 @@ extension VirtualMachineSupervisor {
         if options.basicDisplay {
             spec.basicDisplay = true
         }
+        spec.startsInRecovery = options.inRecovery
         spec.windowsDriverPass = drivers
-        await resetAnswerInRun(of: machine)
+        if !options.inRecovery {
+            await resetAnswerInRun(of: machine)
+        }
         return try await launch(
             spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
             startNote: startNote, afterUpdate: marked, savedFirst: savedFirst, firmwareUpdate: firmwareUpdate,

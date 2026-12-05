@@ -356,10 +356,9 @@ extension VirtualMachineToolbox {
             description: """
                 Starts a machine by name, or from a spec file, as a job; a suspended machine resumes where it was, \
                 with its clock set. wait_for agent also waits for the guest agent, which vm_exec uses, and returns \
-                the guest's addresses and whether it reaches the internet, resolves names and has its clock set. A \
-                machine whose network did not start fails with why. open_window false starts it with its window \
-                closed; its screen and input still work. A macOS machine waits while two run, and the job's progress \
-                says for which.
+                the guest's addresses, network and clock. A machine whose network did not start fails with why. \
+                open_window false starts it with its window closed, its screen and input working. A macOS machine \
+                waits while two run, and the job's progress says for which.
                 """,
             inputSchema: object(
                 [
@@ -369,6 +368,7 @@ extension VirtualMachineToolbox {
                     "network": boolean(
                         "false starts the machine once without its network device, as after a network failure; "
                             + "default true."),
+                    "recovery": boolean("Once in macOS Recovery, for a shut-down macOS machine."),
                     "queue": queue,
                     "wait_seconds": waitSeconds,
                 ], required: ["name"]),

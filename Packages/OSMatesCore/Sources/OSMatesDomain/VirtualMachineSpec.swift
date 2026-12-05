@@ -216,6 +216,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             throw VirtualMachineSpecError.invalidDiscDrives(error)
         }
         try provisioning?.validate()
+        try validateRecovery()
         try consoleInput?.validate()
         if consoleInput != nil, serialConsoleLog == nil {
             throw VirtualMachineSpecError.invalidConsoleInput("console")
@@ -302,6 +303,25 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             case .macOS, .firmware: throw VirtualMachineSpecError.nvmeNotHere
             }
         }
+    }
+
+    // A macOS machine's run in macOS Recovery, which boots its disk: no saved memory, installation or set-up boot
+    // (ADR-0237).
+    public var startsInRecovery: Bool {
+        get {
+            if case .macOS(let boot) = boot { boot.startsInRecovery == true } else { false }
+        }
+        set {
+            guard case .macOS(var macOS) = boot else { return }
+            macOS.startsInRecovery = newValue ? true : nil
+            boot = .macOS(macOS)
+        }
+    }
+
+    private func validateRecovery() throws {
+        guard case .macOS(let boot) = boot, boot.startsInRecovery == true else { return }
+        guard boot.restoreImage == nil, provisioning == nil else { throw VirtualMachineSpecError.recoveryOnSetUp }
+        guard savedState == nil else { throw VirtualMachineSpecError.recoveryFromSavedMemory }
     }
 
     private var isLinuxOnUEFI: Bool {
@@ -648,11 +668,14 @@ public struct MacOSBoot: Codable, Hashable, Sendable {
     public var auxiliaryStorage: URL
     // Set only to install macOS: the worker installs from it into an empty machine and then stops.
     public var restoreImage: URL?
+    // This run starts in macOS Recovery; a spec file may leave it out, which starts macOS (ADR-0237).
+    public var startsInRecovery: Bool?
 
-    public init(hardwareModel: URL, auxiliaryStorage: URL, restoreImage: URL? = nil) {
+    public init(hardwareModel: URL, auxiliaryStorage: URL, restoreImage: URL? = nil, startsInRecovery: Bool? = nil) {
         self.hardwareModel = hardwareModel
         self.auxiliaryStorage = auxiliaryStorage
         self.restoreImage = restoreImage
+        self.startsInRecovery = startsInRecovery
     }
 }
 
@@ -750,6 +773,8 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidNestedVirtualization(NestedVirtualizationError)
     case guestToolsDiscNotHere
     case nvmeNotHere
+    case recoveryOnSetUp
+    case recoveryFromSavedMemory
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -812,6 +837,10 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             "Only a machine on the OSMates engine, or Linux on Apple Virtualization, carries the guest tools' disc."
         case .nvmeNotHere:
             "Apple Virtualization's NVMe controller is for Linux machines only."
+        case .recoveryOnSetUp:
+            "Installing macOS and its set-up boot don't start in macOS Recovery."
+        case .recoveryFromSavedMemory:
+            "A start in macOS Recovery boots from the disk, so it resumes no saved memory."
         }
     }
 }

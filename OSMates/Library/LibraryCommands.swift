@@ -91,7 +91,8 @@ struct LibraryPerformer {
 
     func perform(_ action: MachineAction, on entry: LibraryEntry) {
         switch action {
-        case .start, .startWithBasicDisplay, .resume, .pause, .suspend, .shutDown, .restart, .cancelStart,
+        case .start, .startWithBasicDisplay, .startInRecovery, .resume, .pause, .suspend, .shutDown, .restart,
+            .cancelStart,
             .showWindow, .openTerminal, .openVSCode, .takeControl, .resumeAgent, .endAgentSession:
             Task { await run(action, on: entry) }
         case .forceStop: Task { await Confirmation.forceStop(entry, in: model) }
@@ -136,6 +137,7 @@ struct LibraryPerformer {
         switch action {
         case .start: await model.start(entry)
         case .startWithBasicDisplay: await model.startWithBasicDisplay(entry)
+        case .startInRecovery: await model.startInRecovery(entry)
         // A suspended machine resumes from its saved memory as a start does (ADR-0064).
         case .resume where entry.isSuspended: await model.start(entry)
         case .resume: await model.resumeMachine(entry)

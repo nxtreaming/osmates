@@ -21,7 +21,7 @@ import OSMatesPresentation
 public enum MachineMenus {
     // The placement's groups between separators, each item titled by its action, with Start's Option alternate where
     // the engine gives one. The Machine menu keeps today's keys: ⌘R for Start or Resume, never Pause, ⌥⌘R for Start
-    // with Basic Display, ⇧⌘R for Shut Down and ⌥⌘, for Machine Settings….
+    // with Basic Display or Start in Recovery, ⇧⌘R for Shut Down and ⌥⌘, for Machine Settings….
     public static func fill(
         _ menu: NSMenu, from actions: MachineActions, placement: ActionPlacement, target: AnyObject?
     ) {
@@ -61,7 +61,7 @@ public enum MachineMenus {
     static func keyEquivalent(of action: MachineAction) -> (String, NSEvent.ModifierFlags)? {
         switch action {
         case .start, .resume: ("r", [.command])
-        case .startWithBasicDisplay: ("r", [.command, .option])
+        case .startWithBasicDisplay, .startInRecovery: ("r", [.command, .option])
         case .shutDown: ("r", [.command, .shift])
         case .openSettings: (",", [.command, .option])
         default: nil

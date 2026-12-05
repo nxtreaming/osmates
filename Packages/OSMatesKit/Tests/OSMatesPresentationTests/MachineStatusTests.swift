@@ -52,6 +52,15 @@ import Testing
             ])
     }
 
+    // ADR-0237: the window's run started in macOS Recovery, which its subtitle names in place of Running.
+    @Test func aRunInRecovery() {
+        var report = MachineReport(state: .running, isInRecovery: true)
+        #expect(MachineStatus(MachineCondition(report)).overlays == [.recovery])
+        report.isInRecovery = false
+        #expect(MachineStatus(MachineCondition(report)).overlays.isEmpty)
+        #expect(MachineStatus(MachineCondition(MachineReport(state: .stopped, isInRecovery: true))).overlays.isEmpty)
+    }
+
     @Test func aStopSavesMemoryOrWaitsForUpdates() {
         var condition = M(state: .stopping).windowCondition
         condition.isSuspending = true

@@ -15,7 +15,7 @@ struct MachineStatusWordsTests {
     static let overlays: [MachineStatus.Overlay] = [
         .otherBuild("0.4.0"), .installationPaused, .savingMemory, .installingUpdates(percent: 40),
         .installingUpdates(percent: nil), .shuttingDown, .didNotShutDown, .takingSnapshot, .installingDrivers,
-        .basicDisplay, .network(.off), .network(.detached), .network(.restricted(mode: .blocked)),
+        .basicDisplay, .recovery, .network(.off), .network(.detached), .network(.restricted(mode: .blocked)),
         .network(.noAddress), .agent(name: "Claude Code", isPaused: false), .agent(name: "Claude Code", isPaused: true),
         .recorded, .microphone,
     ]

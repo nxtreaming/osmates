@@ -400,6 +400,7 @@ export class Machine {
             waitFor?: 'running' | 'agent' | undefined;
             queue?: boolean | undefined;
             network?: boolean | undefined;
+            recovery?: boolean | undefined;
         } = {},
     ): Promise<MachineStatus> {
         const content = await this.client.call(
@@ -410,6 +411,7 @@ export class Machine {
                 wait_for: options.waitFor,
                 queue: options.queue,
                 network: options.network,
+                recovery: options.recovery,
                 wait_seconds: LONG_WAIT,
             }),
             options,

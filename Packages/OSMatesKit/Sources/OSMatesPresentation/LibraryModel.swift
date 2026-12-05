@@ -696,6 +696,12 @@ public final class LibraryModel {
         await start(item, options: StartOptions(basicDisplay: true))
     }
 
+    // Once in macOS Recovery (ADR-0237).
+    public func startInRecovery(_ item: LibraryEntry) async {
+        guard item.canStartInRecovery else { return }
+        await start(item, options: StartOptions(inRecovery: true))
+    }
+
     // A start that waits in line opens its window in the background, when its turn comes (ADR-0074, ADR-0104). By ID:
     // the listing may still have a name the machine gave up since.
     private func start(_ item: LibraryEntry, options: StartOptions) async {
@@ -722,8 +728,9 @@ public final class LibraryModel {
         }
     }
 
-    // Start From Disk…, confirmed first: the saved memory goes, then the machine boots from its disk.
-    private func startFromDisk(_ item: LibraryEntry) async {
+    // Start From Disk…, confirmed first: the saved memory goes, then the machine boots from its disk, in macOS Recovery
+    // when asked (ADR-0237).
+    private func startFromDisk(_ item: LibraryEntry, inRecovery: Bool) async {
         do {
             _ = try await service.stop(item.id, force: false, workspace: .take, discardingMemory: true)
             try await reloadListing()
@@ -731,7 +738,7 @@ public final class LibraryModel {
             return fail(.start, item, error)
         }
         guard let stopped = self.item(item.id) else { return }
-        await start(stopped, options: StartOptions())
+        await start(stopped, options: StartOptions(inRecovery: inRecovery))
     }
 
     // What the library does for a failure's action; a page to open comes back for the view, which confirms a
@@ -753,8 +760,8 @@ public final class LibraryModel {
             if let item {
                 await start(item, options: StartOptions(withoutNetwork: withoutNetwork, queue: queue))
             }
-        case .startFromDisk:
-            if let item { await startFromDisk(item) }
+        case .startFromDisk(_, let inRecovery):
+            if let item { await startFromDisk(item, inRecovery: inRecovery) }
         case .resumeCreation(_, let file):
             guard let item else { return nil }
             if file != nil, item.neededFileKind == .machine {

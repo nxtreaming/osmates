@@ -47,6 +47,9 @@ import Testing
                 == "To start debian from its disk, discarding its saved memory, call vm_stop with "
                 + #"{"discard_memory":true,"vm":"debian"}, then vm_start with {"name":"debian"}, which discards "#
                 + "debian's saved memory.")
+        let recovery = MCPRecovery.calls(for: .startFromDisk(machine: "mac", inRecovery: true)).calls
+        #expect(
+            recovery.map(\.arguments) == [["vm": "mac", "discard_memory": true], ["name": "mac", "recovery": true]])
         #expect(MCPRecovery.calls(for: .pushWorkspace(machine: "debian")).needs == ["host_path"])
         #expect(
             MCPRecovery.calls(for: .signIn(machine: "mac", locked: true)).calls.map(\.arguments) == [

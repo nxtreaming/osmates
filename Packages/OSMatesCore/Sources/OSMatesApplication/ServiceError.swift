@@ -15,6 +15,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case notPaused(VirtualMachineID)
     // Its memory is saved in its bundle: a start resumes it, a stop that discards the memory turns it off (ADR-0064).
     case machineSuspended(String)
+    // A start in macOS Recovery that the machine doesn't take now, and why (ADR-0237).
+    case recoveryRefused(machine: String, RecoveryRefusal)
     // Why the machine cannot save its memory and turn off now (ADR-0064).
     case cannotSuspend(String, reason: String)
     // Its suspension's record cannot be read, so it does not resume; a stop that discards the memory ends it.
@@ -629,6 +631,30 @@ extension ServiceError: CustomStringConvertible {
         }
     }
 
+    private static func recoveryRefused(_ machine: String, _ reason: RecoveryRefusal) -> Explanation {
+        switch reason {
+        case .notMacOS(let system):
+            Explanation(
+                problem: "\(machine) runs \(system.spoken), and only a macOS machine starts in macOS Recovery.",
+                kind: .wrongInput)
+        case .running:
+            Explanation(
+                problem: "\(machine) runs, and only a shut-down machine starts in macOS Recovery.",
+                suggestion: "Shut it down first.", actions: [.shutDown(machine: machine)])
+        case .suspended:
+            Explanation(
+                problem: "\(machine) is suspended, with its memory saved, and only a shut-down machine starts in macOS "
+                    + "Recovery.",
+                suggestion: "Start it in macOS Recovery from its disk, which discards the saved memory.",
+                actions: [.startFromDisk(machine: machine, inRecovery: true)])
+        case .waitsForAgent:
+            Explanation(
+                problem: "\(machine)'s guest agent doesn't run in macOS Recovery, so a start there waits only until "
+                    + "the machine runs.",
+                kind: .wrongInput)
+        }
+    }
+
     // The guest's words in it stay guest pieces (ADR-0133).
     private static func explain(_ problem: MacOSUpdateProblem, of machine: String) -> Explanation {
         switch problem {
@@ -1221,6 +1247,8 @@ extension ServiceError: CustomStringConvertible {
                 problem: "\(name) is suspended, with its memory saved.",
                 suggestion: "A start resumes it; a start from its disk discards the saved memory.",
                 actions: [.start(machine: name, withoutNetwork: false, queue: false), .startFromDisk(machine: name)])
+        case .recoveryRefused(let name, let reason):
+            Self.recoveryRefused(name, reason)
         case .cannotSuspend(let name, let reason):
             Self.said("\(name) cannot be suspended: \(reason).")
         case .suspensionUnreadable(let name, let reason):

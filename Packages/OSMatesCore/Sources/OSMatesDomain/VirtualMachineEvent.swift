@@ -462,6 +462,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     // Why a running Windows machine shows its basic display: a run without the virtio GPU, or a fall back its worker
     // recorded in this boot (ADR-0114).
     public var basicDisplay: BasicDisplayCause?
+    // A run started in macOS Recovery, where the guest agent doesn't run (ADR-0237).
+    public var startedInRecovery: Bool?
     // A Linux machine on Virtualization.framework's, whatever its setting (ADR-0134).
     public var rosetta: RosettaStatus?
     // Whether programs in a library machine may ask for its snapshots, reverts and restarts (ADR-0131).

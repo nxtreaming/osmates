@@ -146,6 +146,7 @@ ERROR_CODES: frozenset[str] = frozenset(
         "nothingToStartFrom",
         "otherBuild",
         "previousWorkerRunning",
+        "recoveryRefused",
         "remoteTokenRefused",
         "remoteUnavailable",
         "remoteViewUnavailable",

@@ -126,20 +126,30 @@ import Testing
         #expect(try actions(M(state: .running, agent: .paused), .machineMenu)[2].first == .resumeAgent)
     }
 
-    // Start with Basic Display, the Option alternate of a Windows machine's Start, in the menus only (ADR-0114).
-    @Test func basicDisplayIsStartsOptionAlternateInTheMenus() throws {
-        let windows = MachineActions(try #require(M(state: .stopped, system: .windows).libraryCondition))
-        let start = try #require(windows.items(in: .machineMenu).first?.first)
-        #expect(start.action == .start && start.alternates.map(\.action) == [.startWithBasicDisplay])
-        #expect(start.alternates.allSatisfy { $0.isEnabled })
-        let window = MachineActions(M(state: .stopped, system: .windows).windowCondition)
-        #expect(window.items(in: .machineWindowMenu).first?.first?.alternates.map(\.action) == [.startWithBasicDisplay])
-        let running = MachineActions(M(state: .running, system: .windows).windowCondition)
+    // Start's Option alternate in the menus: Start with Basic Display for a Windows machine on the engine (ADR-0114),
+    // Start in Recovery for a macOS machine (ADR-0237). The context menu hides one that is off, as it hides the rest.
+    @Test(arguments: [(GuestOperatingSystem.windows, MachineAction.startWithBasicDisplay), (.macOS, .startInRecovery)])
+    func startsOptionAlternateInTheMenus(_ system: GuestOperatingSystem, _ alternate: MachineAction) throws {
+        let library = MachineActions(try #require(M(state: .stopped, system: system).libraryCondition))
+        for placement in [ActionPlacement.machineMenu, .libraryContextMenu] {
+            let start = try #require(library.items(in: placement).first?.first)
+            #expect(start.action == .start && start.alternates.map(\.action) == [alternate], "\(placement)")
+            #expect(start.alternates.allSatisfy { $0.isEnabled }, "\(placement)")
+        }
+        let window = MachineActions(M(state: .stopped, system: system).windowCondition)
+        #expect(window.items(in: .machineWindowMenu).first?.first?.alternates.map(\.action) == [alternate])
+        let running = MachineActions(M(state: .running, system: system).windowCondition)
         let pause = try #require(running.items(in: .machineWindowMenu).first?.first)
         #expect(pause.action == .pause && pause.alternates.isEmpty)
-        for placement in [ActionPlacement.libraryContextMenu, .libraryToolbar, .dockMenu, .machineWindowToolbar] {
-            #expect(windows.items(in: placement).joined().allSatisfy { $0.alternates.isEmpty }, "\(placement)")
+        for placement in [
+            ActionPlacement.libraryToolbar, .dockMenu, .machineWindowToolbar, .menuBarExtra, .stoppedPage,
+        ] {
+            #expect(library.items(in: placement).joined().allSatisfy { $0.alternates.isEmpty }, "\(placement)")
         }
+        let suspended = MachineActions(try #require(M(state: .suspended, system: system).libraryCondition))
+        let resume = try #require(suspended.items(in: .machineMenu).first?.first)
+        #expect(resume.action == .resume && resume.alternates.map(\.isEnabled) == [false])
+        #expect(suspended.items(in: .libraryContextMenu).first?.first?.alternates.isEmpty == true)
         let linux = MachineActions(try #require(M(state: .stopped).libraryCondition))
         #expect(linux.items(in: .machineMenu).joined().allSatisfy { $0.alternates.isEmpty })
     }

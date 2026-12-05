@@ -608,6 +608,7 @@ public actor VirtualMachineRunner {
             $0.display = assignment.spec.display
             $0.shortcuts = ShortcutProfile.effective(assignment.spec.shortcuts, for: assignment.spec.system)
             $0.isBasicDisplay = assignment.spec.basicDisplay == true
+            $0.isInRecovery = assignment.spec.startsInRecovery
         }
         await startClipboard(assignment.spec.clipboard ?? .off)
         defer { finishReports() }
@@ -2052,6 +2053,7 @@ public actor VirtualMachineRunner {
     private func adopt(_ connection: GuestAgentConnection, on machine: any RunningMachine) async -> Bool {
         restarts.agentAnswered()
         agentAnsweredInRun = true
+        publish { $0.isInRecovery = false }
         let identity = connection.identity
         let package: GuestAgentPackage
         switch packageToInstall(for: identity) {

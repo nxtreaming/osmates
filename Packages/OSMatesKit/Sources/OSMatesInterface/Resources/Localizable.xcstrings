@@ -5972,6 +5972,12 @@
     "Start at Login" : {
 
     },
+    "Start in Recovery" : {
+
+    },
+    "Start in Recovery From Disk…" : {
+
+    },
     "Start it first." : {
 
     },
@@ -5979,6 +5985,9 @@
 
     },
     "Start it to reach it with ssh." : {
+
+    },
+    "Start once in macOS Recovery, to repair the disk or reinstall macOS" : {
 
     },
     "Start once with the firmware’s display, without Windows’ display driver" : {
@@ -6003,6 +6012,9 @@
 
     },
     "Start “%@” from its disk?" : {
+
+    },
+    "Start “%@” in macOS Recovery from its disk?" : {
 
     },
     "Start, stop, clone, rename and delete it, and grow its disk" : {
@@ -8347,6 +8359,9 @@
 
     },
     "macOS %@ is offered as an upgrade. Install it from System Settings in the machine." : {
+
+    },
+    "macOS Recovery" : {
 
     },
     "macOS Update" : {

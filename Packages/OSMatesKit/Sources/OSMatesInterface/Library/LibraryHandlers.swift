@@ -102,11 +102,12 @@ extension FocusedValues {
 }
 
 extension MachineAction {
-    // The library's Machine menu keeps the shortcuts the app had: ⌘R, ⌥⌘R, ⇧⌘R, ⌥⌘, and ⌘⌫.
+    // The library's Machine menu keeps the shortcuts the app had: ⌘R, ⌥⌘R, ⇧⌘R, ⌥⌘, and ⌘⌫. A machine has one of
+    // Start's two alternates, which share ⌥⌘R.
     public var menuShortcut: KeyboardShortcut? {
         switch self {
         case .start, .resume: KeyboardShortcut("r")
-        case .startWithBasicDisplay: KeyboardShortcut("r", modifiers: [.command, .option])
+        case .startWithBasicDisplay, .startInRecovery: KeyboardShortcut("r", modifiers: [.command, .option])
         case .shutDown: KeyboardShortcut("r", modifiers: [.command, .shift])
         case .openSettings: KeyboardShortcut(",", modifiers: [.command, .option])
         case .delete: KeyboardShortcut(.delete)
@@ -118,6 +119,7 @@ extension MachineAction {
         switch self {
         case .start, .resume, .resumeCreation: "play.fill"
         case .startWithBasicDisplay: "play"
+        case .startInRecovery: "lifepreserver"
         case .pause: "pause.fill"
         case .suspend: "moon.zzz"
         case .shutDown: "power"

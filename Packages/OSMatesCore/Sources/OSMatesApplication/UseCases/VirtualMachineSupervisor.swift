@@ -1554,6 +1554,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             } else if record.displayFellBack {
                 info.basicDisplay = .fellBack
             }
+            if record.spec.startsInRecovery {
+                info.startedInRecovery = true
+            }
             do {
                 info.agent = try await answered(by: id, call: "the agent's status", within: quick) {
                     await control.agentStatus()
@@ -1800,9 +1803,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // A Linux machine, or an imported Windows machine, whose agent never answered, once a wait for it ended or it has
-    // run a start's timeout without it in this osmatesd's run (ADR-0090, ADR-0117).
+    // run a start's timeout without it in this osmatesd's run (ADR-0090, ADR-0117). No agent runs in macOS Recovery
+    // (ADR-0237).
     private func neverAnswered(_ machine: MachineConfiguration) -> Bool {
-        guard Self.isToldOfTheAgent(machine), machine.firstAgentAnswer == nil else { return false }
+        guard Self.isToldOfTheAgent(machine), machine.firstAgentAnswer == nil, !isInRecovery(machine.id) else {
+            return false
+        }
         if agentWaitsEnded.contains(machine.id) { return true }
         guard let record = records[machine.id], record.status.state == .running, record.control != nil else {
             return false
@@ -1814,13 +1820,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // never answered is told how to install it.
     public func agentWaitEnded(_ id: VirtualMachineID, _ error: ServiceError) async -> ServiceError {
         // A machine that stopped or failed meanwhile keeps the error that says so.
-        guard records[id]?.status.state == .running, let machine = await library.machine(id: id),
+        guard records[id]?.status.state == .running, !isInRecovery(id), let machine = await library.machine(id: id),
             Self.isToldOfTheAgent(machine), machine.firstAgentAnswer == nil
         else { return error }
         agentWaitsEnded.insert(id)
         // Linux installed by hand takes its agent from its OSMATES disc, as an imported machine does (ADR-0204).
         return .guestAgentNeverAnswered(
             machine: machine.name, system: machine.operatingSystem, imported: machine.takesAgentFromDisc)
+    }
+
+    private func isInRecovery(_ id: VirtualMachineID) -> Bool {
+        records[id].map { !$0.status.state.isFinal && $0.spec.startsInRecovery } ?? false
     }
 
     // Its agent comes from its seed, its disc or the macOS share, which the person may need to run (ADR-0147 points 3

@@ -1727,10 +1727,29 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "install-drivers"
+              },
+              {
+                "abstract": "Start a shut-down macOS machine once in macOS Recovery.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "recovery"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "recovery"
+                },
+                "shouldDisplay": true,
+                "valueName": "recovery"
               }
             ],
             "commandName": "start",
-            "discussion": "A macOS machine is refused while two macOS machines run, and any machine while OSMates Free runs two. The command then exits 75, unless --queue makes it wait.\n\nA machine whose network doesn't start stops and says why. --no-network starts it once without its network device.\n\nA cold start of Windows installs the app's Windows drivers once per set, after a snapshot, before its agent serves.\n\nStart, stop and suspend: https://osmates.com/docs/power\n\nExamples:\n$ osmates vm start dev --wait agent\n$ osmates vm start win --no-window",
+            "discussion": "A macOS machine is refused while two macOS machines run, and any machine while OSMates Free runs two. The command then exits 75, unless --queue makes it wait.\n\nA machine whose network doesn't start stops and says why. --no-network starts it once without its network device.\n\nA cold start of Windows installs the app's Windows drivers once per set, after a snapshot, before its agent serves.\n\n--recovery starts a shut-down macOS machine once in macOS Recovery. Its guest agent doesn't run there, and its next start boots macOS.\n\nStart, stop and suspend: https://osmates.com/docs/power\n\nExamples:\n$ osmates vm start dev --wait agent\n$ osmates vm start win --no-window\n$ osmates vm start mac --recovery",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

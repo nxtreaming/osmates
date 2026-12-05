@@ -364,6 +364,9 @@ extension VirtualMachineToolbox {
         if info.basicDisplay == .startedWithoutGPU {
             lines.append("Basic display: this run has no virtio GPU.")
         }
+        if info.startedInRecovery == true {
+            lines.append("This run started in macOS Recovery, where the guest agent doesn't run.")
+        }
         if let allowed = info.guestRequests {
             lines.append(HostText(host: describe(guestRequests: allowed)))
         }
@@ -1457,7 +1460,8 @@ extension VirtualMachineToolbox {
         // An agent's macOS machine waits for one of the two that run to stop, unless it asks to be refused (ADR-0104).
         let options = StartOptions(
             opensWindow: arguments["open_window"]?.boolValue ?? true,
-            withoutNetwork: arguments["network"]?.boolValue == false, queue: arguments["queue"]?.boolValue ?? true)
+            withoutNetwork: arguments["network"]?.boolValue == false, queue: arguments["queue"]?.boolValue ?? true,
+            inRecovery: arguments["recovery"]?.boolValue ?? false)
         return .startMachine(name: try Self.string(arguments, "name"), readiness: readiness, options: options)
     }
 

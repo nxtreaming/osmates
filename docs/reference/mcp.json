@@ -21067,6 +21067,9 @@
           "space": {
             "$ref": "#/$defs/MachineSpace"
           },
+          "startedInRecovery": {
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/$defs/VirtualMachineStatus"
           },
@@ -29000,7 +29003,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Starts a machine by name, or from a spec file, as a job; a suspended machine resumes where it was, with its clock set. wait_for agent also waits for the guest agent, which vm_exec uses, and returns the guest's addresses and whether it reaches the internet, resolves names and has its clock set. A machine whose network did not start fails with why. open_window false starts it with its window closed; its screen and input still work. A macOS machine waits while two run, and the job's progress says for which.",
+      "description": "Starts a machine by name, or from a spec file, as a job; a suspended machine resumes where it was, with its clock set. wait_for agent also waits for the guest agent, which vm_exec uses, and returns the guest's addresses, network and clock. A machine whose network did not start fails with why. open_window false starts it with its window closed, its screen and input working. A macOS machine waits while two run, and the job's progress says for which.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -29018,6 +29021,10 @@
           },
           "queue": {
             "description": "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.",
+            "type": "boolean"
+          },
+          "recovery": {
+            "description": "Once in macOS Recovery, for a shut-down macOS machine.",
             "type": "boolean"
           },
           "wait_for": {
