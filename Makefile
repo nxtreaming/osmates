@@ -46,6 +46,8 @@ XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 # setting on the command line is the one that reaches the packages' targets: OSMatesCore.framework ships arm64 and
 # arm64e alone (ADR-0220). It replaces Configs/Shared.xcconfig's, so it keeps x86_64 out too (ADR-0221).
 XCODEBUILD_SETTINGS := EXCLUDED_ARCHS="x86_64 arm64e.x1"
+# Packages resolve to Package.resolved's pins alone, the official app's among them, so no build moves or drops one.
+XCODEBUILD_PACKAGES := -onlyUsePackageVersionsFromResolvedFile
 
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
 CLIENTS       ?= claude,codex,gemini,cursor,hermes
@@ -132,7 +134,7 @@ all: build ## Build the app.
 build: $(LIBTPMS) $(VIRGL) ## Build the app and sync string catalogs.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
-		$(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build
+		$(XCODEBUILD_PACKAGES) $(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build
 	scripts/build/sync-strings.sh $(DERIVED_DATA) $(CONFIGURATION)
 
 ## The official app: the build above with the private package in Packages/OSMatesEdition/Pro, which only the official
@@ -153,10 +155,10 @@ edition: ## Build the official app with its private package.
 build-tests: $(LIBTPMS) $(VIRGL) ## Build the unit and UI tests.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
-		$(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build-for-testing
+		$(XCODEBUILD_PACKAGES) $(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build-for-testing
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
-		$(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build-for-testing
+		$(XCODEBUILD_PACKAGES) $(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build-for-testing
 
 ## docs/reference from the build's osmates, api.json and schemas/ included; CI checks it is committed (ADR-0130).
 docs-reference: build ## Generate the CLI, MCP and schema reference.
@@ -180,7 +182,7 @@ update-variant: $(LIBTPMS) $(VIRGL) ## Build an app variant for update tests.
 	version="$$(sed -n 's/^MARKETING_VERSION *= *//p' Configs/Shared.xcconfig)" && \
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(UPDATE_VARIANT) -destination "platform=macOS,arch=arm64" \
-		$(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet MARKETING_VERSION="$${version%.*}.99" \
+		$(XCODEBUILD_PACKAGES) $(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet MARKETING_VERSION="$${version%.*}.99" \
 		OSMATES_AGENT_FEATURES=build-variant build
 
 ## libtpms and OpenSSL's libcrypto, which the TPM of the Hypervisor.framework engine links (ADR-0022).

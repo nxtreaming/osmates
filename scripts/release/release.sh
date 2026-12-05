@@ -475,7 +475,7 @@ archive() {
     fi
     xcodebuild archive -project "$ROOT/OSMates.xcodeproj" -scheme OSMates -configuration Release \
         -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" -archivePath "$OUT/OSMates.xcarchive" \
-        CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
+        -onlyUsePackageVersionsFromResolvedFile CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
         OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
         OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_RELEASE_DATE="$RELEASE_DATE" OSMATES_REPORTS_URL="$REPORTS_URL" \
         OSMATES_WORKER_PROFILE="$WORKER_PROFILE" EXCLUDED_ARCHS="$EXCLUDED_ARCHS" ${signing[@]+"${signing[@]}"} -quiet

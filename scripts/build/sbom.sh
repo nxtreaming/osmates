@@ -26,7 +26,8 @@ field() {
 # as the archive builds them (ADR-0220, ADR-0221).
 build_tool() {
     xcodebuild -project "$ROOT/OSMates.xcodeproj" -target OSMatesSBOMTool -configuration Release \
-        SYMROOT="$WORK" OBJROOT="$WORK/objects" CODE_SIGNING_ALLOWED=NO EXCLUDED_ARCHS="x86_64 arm64e.x1" -quiet build
+        -onlyUsePackageVersionsFromResolvedFile SYMROOT="$WORK" OBJROOT="$WORK/objects" CODE_SIGNING_ALLOWED=NO \
+        EXCLUDED_ARCHS="x86_64 arm64e.x1" -quiet build
 }
 
 commit_of() {

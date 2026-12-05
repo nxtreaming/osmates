@@ -20,8 +20,8 @@ names=$(for config in "${LIBRARY}"/*.osmate/config.json; do \
 	echo "$names start at login, and registering osmatesd here can start them. Turn Start at Login off for this run."; \
 	exit 1; fi
 xcodebuild -project ${PROJECT} -scheme ${SCHEME} -testPlan UITests -configuration ${CONFIGURATION} \
-	-derivedDataPath ${DERIVED_DATA} -destination "platform=macOS,arch=arm64" "$@" -quiet \
-	build-for-testing
+	-derivedDataPath ${DERIVED_DATA} -destination "platform=macOS,arch=arm64" -onlyUsePackageVersionsFromResolvedFile \
+	"$@" -quiet build-for-testing
 entitlements=$(codesign -d --entitlements - --xml "${RUNNER}" 2>/dev/null) || { \
 	echo "No signed UI test runner at ${RUNNER}."; exit 1; }; \
 	if printf '%s' "$entitlements" | plutil -convert xml1 -o - - | \
@@ -38,6 +38,6 @@ TEST_RUNNER_OSMATES_WINDOWS_ISO="${OSMATES_WINDOWS_ISO}" TEST_RUNNER_OSMATES_MAC
 	TEST_RUNNER_OSMATES_UITEST_MACOS_MACHINE="${OSMATES_UITEST_MACOS_MACHINE}" \
 	TEST_RUNNER_OSMATES_UITEST_WINDOWS_MACHINE="${OSMATES_UITEST_WINDOWS_MACHINE}" \
 	xcodebuild -project ${PROJECT} -scheme ${SCHEME} -testPlan UITests -configuration ${CONFIGURATION} \
-	-derivedDataPath ${DERIVED_DATA} -destination "platform=macOS,arch=arm64" "$@" \
-	${tests} test-without-building; \
+	-derivedDataPath ${DERIVED_DATA} -destination "platform=macOS,arch=arm64" -onlyUsePackageVersionsFromResolvedFile \
+	"$@" ${tests} test-without-building; \
 	status=$?; "${APP}/Contents/MacOS/OSMates" --unregister-daemon; exit $status
