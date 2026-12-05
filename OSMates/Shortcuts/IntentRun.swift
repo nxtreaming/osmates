@@ -59,7 +59,7 @@ nonisolated enum IntentRun {
             open: { action in await open(action) })
     }
 
-    // As Finder opens it, so the library shows its welcome, its Register or the update's sheet.
+    // As Finder opens it, so the welcome, the library's Turn On or the update's sheet shows.
     @MainActor private static func openOSMates() async {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true

@@ -5,8 +5,8 @@ import OSMatesPresentation
 import SwiftUI
 import UserNotifications
 
-// The app's Settings: OSMatesInterface's window, with the site's terms and the service's buttons the welcome and the
-// library share (ADR-0155, ADR-0217, ADR-0232).
+// The app's Settings: OSMatesInterface's window, with the site's terms and the service's buttons the library shares
+// (ADR-0155, ADR-0217, ADR-0232).
 struct SettingsView: View {
     // `osmates://account` and its sign-in.
     static let links = AccountLink.settings.url.absoluteString

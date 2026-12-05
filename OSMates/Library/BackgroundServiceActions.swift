@@ -3,8 +3,8 @@ import OSMatesPresentation
 import SwiftUI
 
 extension View {
-    // The background service's buttons in the library, the welcome on it and Settings: the registration turns it on,
-    // the library reconnects, and Collect Diagnostics… opens on the library as Help's does (ADR-0232).
+    // The background service's buttons in the library and Settings: the registration turns it on, the library
+    // reconnects, and Collect Diagnostics… opens on the library as Help's does (ADR-0232).
     func performsBackgroundServiceActions() -> some View {
         modifier(BackgroundServiceActions())
     }

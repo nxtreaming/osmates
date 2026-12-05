@@ -3,10 +3,10 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// osmatesd's LaunchAgent as the app registers it, which runs the machines also after the app quits (ADR-0005). The
-// first run registers by itself; after it, Turn On is the person's choice (ADR-0106). The login job and Remote's
-// helper follow it: each registration that succeeded or waits for approval registers them after it, and Turn Off
-// removes all three (ADR-0123 point 7, ADR-0093 point 4).
+// osmatesd's LaunchAgent as the app registers it, which runs the machines also after the app quits (ADR-0005). It
+// registers only when the person asks: the welcome's page 2 Continue, or Turn On (ADR-0236 point 5). The login job and
+// Remote's helper follow it: each registration that succeeded or waits for approval registers them after it, and Turn
+// Off removes all three (ADR-0123 point 7, ADR-0093 point 4).
 @MainActor
 @Observable
 public final class ServiceRegistration {
@@ -79,18 +79,7 @@ public final class ServiceRegistration {
         }
     }
 
-    // Only for an account that never recorded a registering build: an Unregister keeps the record, so it stays.
-    @discardableResult
-    public func registerOnFirstRun() async -> Bool {
-        refresh()
-        guard control.registeredBuild == nil, status == .notRegistered, !isOnReadOnlyVolume, build != nil else {
-            return false
-        }
-        await register()
-        return true
-    }
-
-    // Turn On and Try Again, which may come right after a Turn Off.
+    // The welcome's Continue, Turn On and Try Again, which may come right after a Turn Off (ADR-0236 point 5).
     public func register() async {
         guard !isRegistering else { return }
         isRegistering = true

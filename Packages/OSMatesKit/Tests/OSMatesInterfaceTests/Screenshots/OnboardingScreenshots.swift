@@ -10,28 +10,330 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 
-// The welcome, Finish Updating with the library's pending view, and Collect Diagnostics, over fakes. The sheets'
-// presentation, the library's toolbar and the save panel do not draw here.
+// The Welcome window's pages, Finish Updating with the library's pending view, and Collect Diagnostics, over fakes.
+// The window's title bar and glass, the sheets' presentation, the library's toolbar and the save panel do not draw here.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5)))
 struct OnboardingScreenshots {
-    typealias Welcome = WelcomeView
-
     let screenshots = Screenshots()
 
     // MARK: - Welcome
 
-    @Test func welcome() async throws {
-        for (state, fixture) in [
-            ("empty-library", try await OnboardingFixtures.Welcome()),
-            ("with-machines", try await OnboardingFixtures.Welcome(machines: ["debian"])),
-            ("beta-build", try await OnboardingFixtures.Welcome(beta: true)),
-            ("service-problem", try await OnboardingFixtures.Welcome(service: .requiresApproval)),
-            ("service-off", try await OnboardingFixtures.Welcome(service: .notRegistered)),
-        ] {
-            try await shoot(
-                fixture.view(), "welcome", state, size: Welcome.idealSize, smallest: Welcome.minimumSize)
+    // Page 1, with no agent app and with one, which makes Both the default.
+    @Test func welcomeStart() async throws {
+        let fixture = WelcomeFixture()
+        let desktop = fixture.journey()
+        await desktop.begin()
+        try await shootWelcome(fixture, desktop, "start-desktop")
+
+        let found = WelcomeFixture()
+        found.clients.install("claude-code", name: "Claude Code")
+        let both = found.journey()
+        await both.begin()
+        try #require(both.goal == .both)
+        try await shootWelcome(found, both, "start-both-agent-found")
+    }
+
+    // Page 2: asking, waiting for Login Items, macOS's failure, a copy without its service, and on from Help.
+    @Test func welcomeService() async throws {
+        let answers: [(String, LaunchAgentError?)] = [
+            ("service-asking", nil), ("service-approval", .requiresApproval),
+            ("service-failed", .failed("The operation couldn’t be completed. Operation not permitted")),
+            ("service-missing", .missingFromApp),
+        ]
+        for (state, answer) in answers {
+            let fixture = WelcomeFixture(service: .notRegistered)
+            let journey = fixture.journey()
+            await journey.begin()
+            await journey.primary()
+            if let answer {
+                if answer == .requiresApproval {
+                    fixture.control.requireApproval()
+                } else {
+                    fixture.control.answer(answer)
+                }
+                await journey.primary()
+            }
+            try #require(journey.page == .service)
+            try await shootWelcome(fixture, journey, state)
         }
+
+        let help = WelcomeFixture()
+        let journey = help.journey(.help)
+        await journey.begin()
+        await journey.primary()
+        try #require(journey.page == .service && journey.service.isDone)
+        try await shootWelcome(help, journey, "service-on-help")
+    }
+
+    // Page 3 for each goal and system, and what stops a creation before it starts.
+    @Test func welcomeMachine() async throws {
+        let choices: [(String, WelcomeGoal, String?)] = [
+            ("machine-desktop-ubuntu", .desktop, MachineTemplate.ubuntuDesktopID),
+            ("machine-desktop-fedora", .desktop, MachineTemplate.fedoraWorkstationISOID),
+            ("machine-desktop-windows-no-iso", .desktop, "windows"),
+            ("machine-desktop-macos", .desktop, RestoreImage.catalogID),
+            ("machine-both-debian", .both, "debian-13-desktop"),
+            ("machine-agents", .agents, nil),
+        ]
+        for (state, goal, choice) in choices {
+            let fixture = WelcomeFixture()
+            let journey = fixture.journey()
+            await fixture.toTheMachinePage(journey, goal: goal)
+            if let choice, let offer = journey.machine.offers.first(where: { $0.template.id == choice }) {
+                await journey.machine.choose(offer)
+            }
+            try #require(journey.machine.phase == .choosing, "\(state): \(journey.machine.phase)")
+            try await shootWelcome(fixture, journey, state)
+        }
+
+        let floor = WelcomeFixture(host: .fakeOnTheFloor)
+        let older = floor.journey()
+        await floor.toTheMachinePage(older, goal: .desktop)
+        await older.machine.choose(try #require(older.machine.offers.first { $0.id == RestoreImage.catalogID }))
+        try await shootWelcome(floor, older, "machine-desktop-macos-on-26-4")
+
+        let silent = WelcomeFixture()
+        silent.restoreImages.refuseLatest("The network is down.")
+        let unanswered = silent.journey()
+        await silent.toTheMachinePage(unanswered, goal: .desktop)
+        await unanswered.machine.choose(
+            try #require(unanswered.machine.offers.first { $0.id == RestoreImage.catalogID }))
+        try #require(unanswered.machine.appleDidNotAnswer)
+        try await shootWelcome(silent, unanswered, "machine-desktop-macos-apple-no-answer")
+
+        let full = WelcomeFixture()
+        await full.store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20, free: 1 << 20))
+        let refused = full.journey()
+        await full.toTheMachinePage(refused, goal: .agents)
+        await refused.primary()
+        guard case .refused = refused.machine.phase else {
+            Issue.record("\(refused.machine.phase)")
+            return
+        }
+        try await shootWelcome(full, refused, "machine-refused-room")
+
+        let none = WelcomeFixture(
+            host: HostCapacity(
+                processorCount: 10, memorySize: 32 << 30, virtualization: HostCapacity.fake.virtualization,
+                virtualizationIsSupported: false))
+        let unavailable = none.journey()
+        await none.toTheMachinePage(unavailable, goal: .desktop)
+        try await shootWelcome(none, unavailable, "machine-unavailable")
+
+        let library = WelcomeFixture()
+        _ = try await library.supervisor.createMachine(
+            MachineRequest(name: "ubuntu", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let help = library.journey(.help)
+        await help.begin()
+        await help.primary()
+        await help.primary()
+        try #require(help.page == .machine && help.machine.inLibrary == ["ubuntu"])
+        try await shootWelcome(library, help, "machine-another-from-help")
+    }
+
+    // osmatesd registered and silent for 20 seconds of the welcome's clock.
+    @Test func welcomeMachineNotAnswering() async throws {
+        let fixture = WelcomeFixture()
+        fixture.service.statusScript = .fails(ServiceError.launchFailed("osmatesd"))
+        let journey = fixture.journey()
+        let beginning = Task { await journey.begin() }
+        try await eventually(timeout: .seconds(5)) { fixture.clock.sleepers == 1 }
+        fixture.clock.advance(by: .seconds(20))
+        await beginning.value
+        let moving = Task { _ = await journey.primary() }
+        try await eventually(timeout: .seconds(5)) { fixture.clock.sleepers == 1 }
+        fixture.clock.advance(by: .seconds(20))
+        await moving.value
+        guard case .notAnswering = journey.machine.phase else {
+            Issue.record("\(journey.machine.phase)")
+            return
+        }
+        try await shootWelcome(fixture, journey, "machine-not-answering")
+    }
+
+    // The creations on the bar from page 4 on, and on the last page at full width.
+    @Test func welcomeCreations() async throws {
+        let single = WelcomeFixture()
+        single.follow()
+        defer { single.stop() }
+        await single.holdDownloads(at: .downloading(received: 312 << 20, total: 928 << 20))
+        let account = single.journey(account: single.account(), reports: single.reports(beta: true))
+        await single.toTheMachinePage(account, goal: .desktop)
+        single.typePassword(account)
+        await account.primary()
+        try await eventually(timeout: .seconds(5)) { Self.downloading(account) }
+        try #require(account.page == .account)
+        try await shootWelcome(single, account, "account-asking")
+        await account.secondary()
+        try #require(account.page == .reports)
+        try await shootWelcome(single, account, "reports-beta", beta: true)
+        await account.primary()
+        try #require(account.page == .finish)
+        try await shootWelcome(single, account, "finish-creating")
+        await single.releaseDownloads()
+
+        let both = WelcomeFixture()
+        both.follow()
+        defer { both.stop() }
+        both.clients.install("claude-code", name: "Claude Code")
+        both.clients.install("codex", name: "Codex")
+        await both.holdDownloads(at: .downloading(received: 120 << 20, total: 303 << 20))
+        let two = both.journey(account: both.account())
+        await both.toTheMachinePage(two, goal: .both)
+        await two.machine.choose(try #require(two.machine.offers.first { $0.id == "debian-13-desktop" }))
+        both.typePassword(two)
+        await two.primary()
+        try await eventually(timeout: .seconds(5)) { Self.downloading(two) && two.machine.creations.count == 2 }
+        try #require(two.page == .account)
+        try await shootWelcome(both, two, "account-two-creations")
+        await two.secondary()
+        try #require(two.page == .agents)
+        try await shootWelcome(both, two, "agents-found")
+        await two.agents.connect(try #require(two.agents.found.first))
+        await two.agents.apps.apply()
+        try await shootWelcome(both, two, "agents-connected")
+        await two.primary()
+        try #require(two.page == .finish && two.tryIt != nil)
+        try await shootWelcome(both, two, "finish-both-try-it")
+        await both.releaseDownloads()
+
+        let agents = WelcomeFixture()
+        agents.follow()
+        defer { agents.stop() }
+        await agents.holdDownloads(at: .settingUpTemplate)
+        let template = agents.journey()
+        await agents.toTheMachinePage(template, goal: .agents)
+        await template.primary()
+        try await eventually(timeout: .seconds(5)) { template.machine.creations.first?.isUnderWay == true }
+        if template.page == .agents {
+            await template.secondary()
+        }
+        try #require(template.page == .finish && template.finish == .agentsCreating)
+        try await shootWelcome(agents, template, "finish-agents")
+        await agents.releaseDownloads()
+    }
+
+    // Sign-in's answers: Pro with early access, Free with the account's Macs all in use, and a failure.
+    @Test func welcomeAccount() async throws {
+        let answers: [(String, FakeAccountService, FakeWebAuthentication.Answer?)] = [
+            ("account-signed-in-pro", FakeAccountService(signedInEntitlement: .pro(updatesFrom: "1.0.0")), nil),
+            (
+                "account-signed-in-free-macs-full",
+                FakeAccountService(
+                    signedInEntitlement: .free(.account, lapse: .macLimit(holders: ["Studio", "Attic", "Mac mini"]))),
+                nil
+            ),
+            ("account-failed", FakeAccountService(), .failure(.failed("The page didn’t open."))),
+        ]
+        for (state, fake, answer) in answers {
+            let fixture = WelcomeFixture()
+            let journey = fixture.journey(account: fixture.account(fake, answer: answer))
+            await journey.begin()
+            await journey.primary()
+            await journey.secondary()
+            try #require(journey.page == .account)
+            await journey.primary()
+            try await shootWelcome(fixture, journey, state)
+        }
+    }
+
+    // Reports in a release build with both switches on; agents with none found.
+    @Test func welcomeReportsAndAgents() async throws {
+        let fixture = WelcomeFixture()
+        let reports = fixture.reports()
+        await reports.setCrashReports(true)
+        await reports.setUsageStatistics(true)
+        let journey = fixture.journey(reports: reports)
+        await journey.begin()
+        await journey.primary()
+        await journey.secondary()
+        try #require(journey.page == .reports)
+        try await shootWelcome(fixture, journey, "reports-release-both-on")
+
+        let none = WelcomeFixture()
+        let agents = none.journey()
+        await agents.begin()
+        agents.goal = .agents
+        await agents.primary()
+        await agents.secondary()
+        try #require(agents.page == .agents && agents.agents.found.isEmpty)
+        try await shootWelcome(none, agents, "agents-none-found")
+    }
+
+    // The last page: ready, nothing made, and a creation that stopped.
+    @Test func welcomeFinish() async throws {
+        let ready = WelcomeFixture()
+        ready.follow()
+        defer { ready.stop() }
+        let made = ready.journey()
+        await ready.toTheMachinePage(made, goal: .desktop)
+        let creator = try #require(ready.library.makeCreator(defaultUser: "alex", availableKeys: []))
+        creator.choose(id: "debian-13")
+        await creator.estimateNow()
+        let job = try #require(await creator.create())
+        await made.machine.adopt(job, from: creator)
+        try await eventually(timeout: .seconds(5)) { made.machine.creations.first?.state == .ready }
+        await made.primary()
+        guard case .ready = made.finish, made.page == .finish else {
+            Issue.record("\(made.page): \(made.finish)")
+            return
+        }
+        try await shootWelcome(ready, made, "finish-ready")
+
+        let later = WelcomeFixture()
+        let nothing = later.journey()
+        await later.toTheMachinePage(nothing, goal: .desktop)
+        await nothing.secondary()
+        try #require(nothing.page == .finish && nothing.finish == .noMachine)
+        try await shootWelcome(later, nothing, "finish-no-machine")
+
+        let stopped = WelcomeFixture()
+        stopped.follow()
+        defer { stopped.stop() }
+        await stopped.images.setFailure(URLError(.networkConnectionLost))
+        let failing = stopped.journey()
+        await stopped.toTheMachinePage(failing, goal: .agents)
+        await failing.primary()
+        try await eventually(timeout: .seconds(5)) {
+            if case .failed = failing.machine.creations.first?.state { true } else { false }
+        }
+        if failing.page == .agents {
+            await failing.secondary()
+        }
+        try #require(failing.page == .finish)
+        try await shootWelcome(stopped, failing, "finish-failed")
+        await failing.showFirstMachine()
+        try #require(failing.page == .machine)
+        try await shootWelcome(stopped, failing, "machine-failed")
+    }
+
+    private static func downloading(_ journey: WelcomeJourney) -> Bool {
+        journey.machine.creations.allSatisfy {
+            if case .creating(let progress?) = $0.state { progress.phase == .downloading } else { false }
+        } && !journey.machine.creations.isEmpty
+    }
+
+    // As tall as the page and its bar, 640 points wide; symbol effects show their end.
+    private func shootWelcome(
+        _ fixture: WelcomeFixture, _ journey: WelcomeJourney, _ state: String, beta: Bool = false
+    ) async throws {
+        let view = WelcomeWindowView(journey: journey, handlers: fixture.handlers(screenshots, beta: beta))
+            .symbolEffectsRemoved()
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: WelcomeWindowView.width, height: 400), styleMask: [.borderless],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        for _ in 0..<8 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let size = CGSize(width: WelcomeWindowView.width, height: host.fittingSize.height.rounded(.up))
+        try #require(size.height > 100, "\(state): \(size)")
+        try expectDrawn(await screenshots.shoot(view, surface: "welcome", state: state, size: size))
     }
 
     // MARK: - Finish Updating
@@ -205,78 +507,11 @@ struct OnboardingScreenshots {
 // Synthetic accounts and machines keep personal data out of screenshots.
 @MainActor
 enum OnboardingFixtures {
-    static let links = WelcomeLinks(privacyPolicy: URL(filePath: "/"), termsOfService: URL(filePath: "/"))
-
     static func ssh() -> SSHSetup {
         SSHSetup(
             backup: "", command: "osmates", includeStatus: { .installed },
             install: {}, uninstall: {}, openTerminal: { _ in }, openVSCode: { _, _ in }, vsCodeAvailable: { false },
             macNetworks: { SSHSetup.Networks(subnets: [], addresses: []) })
-    }
-
-    @MainActor
-    final class Checks {
-        var isOn = true
-    }
-
-    // The library and osmatesd as a first launch finds them, with the person's choices off.
-    @MainActor
-    struct Welcome {
-        let library: LibraryModel
-        let registration: ServiceRegistration
-        let welcome: WelcomeModel
-        let reports: ReportsModel
-        let updater: SoftwareUpdater
-
-        init(machines: [String] = [], beta: Bool = false, service: LaunchAgentStatus = .enabled) async throws {
-            let store = FakeMachineStore()
-            let supervisor = VirtualMachineSupervisor(
-                networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(store: store),
-                hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
-            for name in machines {
-                _ = try await supervisor.createMachine(
-                    MachineRequest(
-                        name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 16 << 30))
-            }
-            let jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
-            library = LibraryModel(
-                service: supervisor, jobs: jobs, reconnections: AsyncStream { _ in }, ssh: OnboardingFixtures.ssh())
-            _ = await library.load()
-            registration = ServiceRegistration(
-                control: FakeLaunchAgentControl(status: service, registeredBuild: "aaaa1111"),
-                loginJob: FakeLaunchAgentControl(), remoteHelper: FakeLaunchAgentControl(),
-                isOnReadOnlyVolume: false, build: "aaaa1111", openLoginItems: {}, whenRegistered: {})
-            let suite = "com.osmates.tests.onboarding.\(UUID().uuidString)"
-            UserDefaults().removePersistentDomain(forName: suite)
-            let checks = Checks()
-            welcome = WelcomeModel(
-                library: library, registration: registration, preference: WelcomePreference(suite: suite),
-                defaultUser: "alex", availableKeys: { [] },
-                updates: WelcomeModel.UpdateChecks(
-                    isOn: { checks.isOn }, set: { checks.isOn = $0 }, isUnchosen: { false }))
-            reports = ReportsModel(switches: FakeReportSwitches(), reporter: Self.reporter())
-            updater = SoftwareUpdater(sparkle: nil, channel: beta ? "beta" : nil)
-        }
-
-        static func reporter() -> Reporter {
-            Reporter(
-                switches: FakeReportSwitches(), outbox: FakeReportOutbox(), transport: FakeReportTransport(),
-                reports: FakeDiagnosticReports(), host: FakeHostFacts(), library: { LibraryListing() },
-                audit: FakeAuditService(), hangs: FakeHangReports(),
-                app: ReportApp(version: "0.1.0", channel: .release), clock: ManualClock(), now: { .now })
-        }
-
-        func view() -> some View {
-            WelcomeView(
-                icon: NSWorkspace.shared.icon(for: .applicationBundle), links: OnboardingFixtures.links,
-                chooseAnotherSystem: {}, connectAgent: {}
-            )
-            .environment(welcome)
-            .environment(registration)
-            .environment(library)
-            .environment(reports)
-            .environment(updater)
-        }
     }
 
     // An earlier osmatesd that still runs a machine, one that is still starting, one on an engine this update changes,

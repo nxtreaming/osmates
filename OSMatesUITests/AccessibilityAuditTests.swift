@@ -362,17 +362,18 @@ final class AccessibilityAuditTests: UITestCase {
         XCTAssertTrue(try session.reply(to: call, of: "vm_info").isError)
     }
 
-    // Help's windows and sheets: Welcome, Collect Diagnostics and Acknowledgments, then About.
+    // Help's windows and sheets: the Welcome window, Collect Diagnostics and Acknowledgments, then About.
     @MainActor
     func testWelcomeDiagnosticsAcknowledgmentsAndAbout() throws {
         app.launch()
         let library = UITestSupport.library(of: app)
 
         UITestSupport.choose("Help", "Welcome to OSMates", in: app)
-        XCTAssertTrue(element("welcome.sheet").waitForExistence(timeout: 10))
-        try UITestSupport.audit(app, window: library, surface: "Welcome")
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(element("welcome.sheet").waitForNonExistence(timeout: 5))
+        let welcome = app.windows.containing(.any, identifier: "welcome.window").firstMatch
+        XCTAssertTrue(element("welcome.page.start").waitForExistence(timeout: 10))
+        try UITestSupport.audit(app, window: welcome, surface: "Welcome")
+        welcome.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(welcome.waitForNonExistence(timeout: 5))
 
         UITestSupport.choose("Help", "Collect Diagnostics…", in: app)
         XCTAssertTrue(element("diagnostics.sheet").waitForExistence(timeout: 20))

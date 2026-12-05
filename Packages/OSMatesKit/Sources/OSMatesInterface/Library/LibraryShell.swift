@@ -80,9 +80,14 @@ public struct LibraryShell<Destination: View, UpdatePending: View>: View {
             } description: {
                 Text(verbatim: LibraryWords.noMachinesDescription)
             } actions: {
+                Button(LibraryWords.getStarted) { handlers.getStarted() }
+                    .buttonStyle(.glassProminent)
+                    .accessibilityIdentifier("library.getStarted")
                 Button(LibraryWords.newMachine) { handlers.newMachine() }
+                    .buttonStyle(.glass)
                     .accessibilityIdentifier("library.emptyNewMachine")
             }
+            .controlSize(.extraLarge)
         case .noResults:
             ContentUnavailableView.search(text: search)
         case .noSelection:

@@ -36,14 +36,14 @@ enum UITestSupport {
     }
 
     // The app past its welcome, through the argument domain, which writes nothing to the person's defaults;
-    // OnboardingUITests and OpenedFileUITests' welcome and quarantine cases launch without it (ADR-0106). Restored
+    // OnboardingUITests and OpenedFileUITests' welcome and quarantine cases launch without it (ADR-0236). Restored
     // windows are off: after a quit with the library closed, the next launch showed none. The library starts with
     // nothing selected, whatever an earlier test left.
     @MainActor
     static func application() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
-            "-\(WelcomePreference.key)", "YES", "-ApplePersistenceIgnoreState", "YES", "-TestDropLog", dropLog.path,
+            "-\(WelcomeRecord.finishedKey)", "YES", "-ApplePersistenceIgnoreState", "YES", "-TestDropLog", dropLog.path,
             "-\(LibraryNavigation.selectionKey)", "", "-\(LibraryNavigation.machineViewKey)", "overview",
         ]
         return app

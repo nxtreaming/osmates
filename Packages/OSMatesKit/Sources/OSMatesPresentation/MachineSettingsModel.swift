@@ -1408,18 +1408,6 @@ public final class WindowRequests {
         return diagnostics
     }
 
-    // Help > Welcome to OSMates, which the library window takes as its sheet (ADR-0106).
-    public private(set) var welcome = false
-
-    public func requestWelcome() {
-        welcome = true
-    }
-
-    public func takeWelcome() -> Bool {
-        defer { welcome = false }
-        return welcome
-    }
-
     // New Machine from Template…, which the creator opens at the template's form (ADR-0161).
     public private(set) var creatorTemplate: VirtualMachineID?
 

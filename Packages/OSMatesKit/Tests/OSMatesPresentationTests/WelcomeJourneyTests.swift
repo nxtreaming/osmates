@@ -269,16 +269,18 @@ import Testing
         #expect(journey.page == .start && journey.goal == .agents)
     }
 
+    // Get Started… is about a machine: sign-in and reports, which the first run asked, stay in Settings.
     @Test func getStartedOpensAtTheFirstMachineWithTheRememberedGoal() async {
         defer { removeSuite() }
         control.set(.enabled)
         WelcomeRecord(suite: suite).remember(.desktop)
-        let journey = journey(.emptyLibrary)
+        let journey = journey(.emptyLibrary, account: account(), reports: reports())
 
         await journey.begin()
 
         #expect(journey.page == .machine && journey.machine.phase == .choosing)
         #expect(journey.machine.desktop?.id == MachineTemplate.ubuntuDesktopID)
+        #expect(journey.pages == [.machine, .finish])
     }
 
     // MARK: - The background service

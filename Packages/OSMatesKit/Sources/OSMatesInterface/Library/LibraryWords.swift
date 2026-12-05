@@ -131,8 +131,12 @@ public enum LibraryWords {
 
     public static var noMachines: String { String(localized: "No Machines", bundle: .module) }
     public static var noMachinesDescription: String {
-        String(localized: "Create a machine, or drop an ISO or IPSW file here.", bundle: .module)
+        String(
+            localized:
+                "Create a desktop for yourself or machines for your AI agents, or drop an ISO or IPSW file here.",
+            bundle: .module)
     }
+    public static var getStarted: String { String(localized: "Get Started…", bundle: .module) }
     public static var newMachine: String { String(localized: "New Machine…", bundle: .module) }
     public static var open: String { String(localized: "Open…", bundle: .module) }
     public static var noMachineSelected: String { String(localized: "No Machine Selected", bundle: .module) }
