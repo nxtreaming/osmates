@@ -158,6 +158,7 @@ private struct MachineNameField: View {
             Text("Name", bundle: .module)
         }
         .labelsHidden()
+        .textFieldStyle(.roundedBorder)
         .focused($focused)
         .onSubmit { handlers.rename(entry, text) }
         .onExitCommand { handlers.cancelRename() }

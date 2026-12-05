@@ -140,7 +140,6 @@ private struct NameSection: View {
             ) {
                 Text("Host Name", bundle: .module)
             }
-            .monospaced()
             .accessibilityIdentifier("creator.hostName")
             ProblemLabels(creator.problems(for: .hostName))
         } header: {

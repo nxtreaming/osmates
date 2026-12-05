@@ -128,7 +128,6 @@ struct HostNameSheet: View {
                     Text(MachineSettingsItem.hostName.title)
                 }
                 .focused($focused)
-                .monospaced()
                 .onSubmit(change)
                 .accessibilityIdentifier("settings.hostName.field")
                 if let shown {
