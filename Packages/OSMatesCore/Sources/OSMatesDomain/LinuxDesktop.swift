@@ -1,22 +1,33 @@
 import Foundation
 
 // A desktop OSMates installs on a cloud image in the machine's creation, signed in by itself, for computer use
-// (ADR-0136); its screen locks when the person locks it, never when idle (ADR-0215).
+// (ADR-0136, ADR-0234); its screen locks when the person locks it, never when idle (ADR-0215).
 public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
-    public var id: String
+    // The desktop, which names its display manager's sign-in and its settings.
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
+        // Xfce on X11 under LightDM, on Debian.
+        case xfce
+        // GNOME on Wayland under GDM, on Ubuntu.
+        case gnome
+    }
+
+    public var id: Kind
     public var title: String
     // The display manager's session.
     public var session: String
     // Installed with the distribution's recommends.
     public var packages: [String]
-    // Pinned out at priority -1: the lockers the session recommends after the one it takes.
+    // Pinned out at priority -1: recommends the desktop must not take, such as a locker that locks when idle or a
+    // first-login set-up that asks for what the seed set.
     public var withoutPackages: [String]
-    // What the packages downloaded when measured; the distribution's point releases move it.
+    // What the set-up downloaded when measured, packages and snaps; the distribution's point releases move it.
     public var packagesDownload: UInt64
+    // From the set-up boot's start to its `installed` line when measured, its downloads included.
+    public var setUpTime: Milliseconds
 
     public init(
-        id: String, title: String, session: String, packages: [String], withoutPackages: [String],
-        packagesDownload: UInt64
+        id: Kind, title: String, session: String, packages: [String], withoutPackages: [String],
+        packagesDownload: UInt64, setUpTime: Milliseconds
     ) {
         self.id = id
         self.title = title
@@ -24,21 +35,30 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
         self.packages = packages
         self.withoutPackages = withoutPackages
         self.packagesDownload = packagesDownload
+        self.setUpTime = setUpTime
     }
 
     // Xfce 4.20 on X11 under LightDM, with Firefox ESR for the web, and light-locker, the first locker xfce4-session
     // recommends, which locks through LightDM's greeter.
     public static let xfce = LinuxDesktop(
-        id: "xfce", title: "Xfce", session: "xfce",
+        id: .xfce, title: "Xfce", session: "xfce",
         packages: ["xfce4", "xfce4-terminal", "lightdm", "at-spi2-core", "dbus-user-session", "firefox-esr", "xclip"],
         withoutPackages: ["xfce4-screensaver", "xscreensaver", "mate-screensaver"],
-        packagesDownload: 331_225_732)
+        packagesDownload: 331_225_732, setUpTime: .milliseconds(537_000))
+
+    // Ubuntu Desktop's default selection on Wayland under GDM, with Firefox from its snap as Ubuntu ships it, and
+    // wl-clipboard for the agent's clipboard. GNOME's first-login set-up would ask for what the seed set. The download
+    // is 611,882,730 bytes of packages and 1,123,799,040 of snaps (ADR-0234).
+    public static let gnome = LinuxDesktop(
+        id: .gnome, title: "GNOME", session: "ubuntu", packages: ["ubuntu-desktop-minimal", "wl-clipboard"],
+        withoutPackages: ["gnome-initial-setup"], packagesDownload: 1_735_681_770, setUpTime: .milliseconds(1_283_000))
 
     public static let marker = "/var/lib/osmates/desktop-installed"
     public static let consolePrefix = "OSMATES-DESKTOP "
 
     static let aptPinPath = "/etc/apt/preferences.d/osmates-desktop"
     static let lightDMPath = "/etc/lightdm/lightdm.conf.d/50-osmates.conf"
+    static let gdmPath = "/etc/gdm3/custom.conf"
     static let autostartPath = "/etc/xdg/autostart/osmates-desktop-session.desktop"
     static let sessionScriptPath = "/usr/local/lib/osmates/desktop-session"
     static let setUpScriptPath = "/usr/local/lib/osmates/desktop-setup"
@@ -49,15 +69,28 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
     // What OSMates' part of the seed writes, in order, with each file's mode. Account names are shell- and INI-safe
     // by the request's rule.
     func files(user: String) -> [(path: String, permissions: String, content: String)] {
-        [
-            (Self.aptPinPath, "0644", aptPin),
-            (Self.lightDMPath, "0644", lightDMConfiguration(user: user)),
+        [(Self.aptPinPath, "0644", aptPin)] + signIn(user: user) + [
             (Self.autostartPath, "0644", Self.autostartEntry),
             (Self.sessionScriptPath, "0755", Self.sessionScript),
             (Self.setUpScriptPath, "0755", setUpScript),
             (Self.setUpUnitPath, "0644", Self.setUpUnit),
             (Self.enableScriptPath, "0755", Self.enableScript),
         ]
+    }
+
+    // GDM's file is gdm3's conffile, which dpkg's --force-confold keeps as the seed wrote it; dconf's profile and
+    // database belong to no package.
+    private func signIn(user: String) -> [(path: String, permissions: String, content: String)] {
+        switch id {
+        case .xfce:
+            [(Self.lightDMPath, "0644", lightDMConfiguration(user: user))]
+        case .gnome:
+            [
+                (Self.gdmPath, "0644", Self.gdmConfiguration(user: user)),
+                (Self.dconfProfilePath, "0644", Self.dconfProfile),
+                (Self.gnomeDefaultsPath, "0644", Self.gnomeDefaults),
+            ]
+        }
     }
 
     var aptPin: String {
@@ -79,6 +112,44 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
         """
     }
 
+    static func gdmConfiguration(user: String) -> String {
+        """
+        [daemon]
+        AutomaticLoginEnable=true
+        AutomaticLogin=\(user)
+
+        """
+    }
+
+    // GNOME's documented way to set defaults for every account: a system database the user profile reads under its own.
+    static let dconfProfilePath = "/etc/dconf/profile/user"
+    static let dconfProfile = """
+        user-db:user
+        system-db:local
+
+        """
+
+    static let gnomeDefaultsPath = "/etc/dconf/db/local.d/00-osmates"
+
+    // GNOME locks only when the person locks it, never when idle, and never sleeps; toolkits turn their accessibility
+    // on for the agent's element tree, as on the other desktops (ADR-0136, ADR-0215). Fedora Workstation's kickstart
+    // writes the same.
+    static let gnomeDefaults = """
+        [org/gnome/desktop/screensaver]
+        lock-enabled=false
+
+        [org/gnome/desktop/session]
+        idle-delay=uint32 0
+
+        [org/gnome/settings-daemon/plugins/power]
+        sleep-inactive-ac-type='nothing'
+        sleep-inactive-battery-type='nothing'
+
+        [org/gnome/desktop/interface]
+        toolkit-accessibility=true
+
+        """
+
     static let autostartEntry = """
         [Desktop Entry]
         Type=Application
@@ -98,6 +169,29 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
         busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true
 
         """
+
+    // Xfce's panel asks at its first start whether to take its defaults; dconf compiles GNOME's database once its
+    // command is installed. From the next start NetworkManager, netplan's renderer through ubuntu-settings, has the
+    // network, and systemd-networkd would take it too through the default network the cloud image's initramfs leaves.
+    private var settingsStep: String {
+        switch id {
+        case .xfce:
+            #"""
+            panel=/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+            if [ ! -e "$panel" ]; then
+                { mkdir -p "${panel%/*}" && cp /etc/xdg/xfce4/panel/default.xml "$panel"; } || fail panel $?
+            fi
+
+            """#
+        case .gnome:
+            #"""
+            dconf update > "$console" 2>&1 || fail settings $?
+            systemctl disable systemd-networkd.service systemd-networkd.socket systemd-networkd-wait-online.service \
+                > "$console" 2>&1 || fail network $?
+
+            """#
+        }
+    }
 
     // Each step names itself in its failure line, and the guest stays up after one.
     var setUpScript: String {
@@ -187,11 +281,7 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
 
         systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target \
             > "$console" 2>&1 || fail sleep $?
-        panel=/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
-        if [ ! -e "$panel" ]; then
-            { mkdir -p "${panel%/*}" && cp /etc/xdg/xfce4/panel/default.xml "$panel"; } || fail panel $?
-        fi
-        systemctl set-default graphical.target > "$console" 2>&1 || fail target $?
+        \#(settingsStep)systemctl set-default graphical.target > "$console" 2>&1 || fail target $?
         apt-get clean
         fstrim / > "$console" 2>&1
         { mkdir -p "${marker%/*}" && touch "$marker"; } || fail marker $?
@@ -203,8 +293,9 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
         """#
     }
 
-    // After cloud-final, so after the person's runcmd. Debian's cloud-final is after multi-user.target, which wants the
-    // unit and would order itself after it too: without its own After= on the target every later boot has a cycle.
+    // After cloud-final, so after the person's runcmd. Debian's and Ubuntu's cloud-final are after multi-user.target,
+    // which wants the unit and would order itself after it too: without its own After= on the target every later boot
+    // has a cycle.
     static let setUpUnit = """
         [Unit]
         Description=OSMates desktop set-up

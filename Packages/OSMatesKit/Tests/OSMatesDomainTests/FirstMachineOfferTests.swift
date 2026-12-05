@@ -14,20 +14,9 @@ import Testing
         url: URL(filePath: "/fake/UniversalMac_26.6_Restore.ipsw"), build: "25G100", version: "26.6",
         minimumCPUCount: 2, minimumMemorySize: 4 << 30)
 
-    // An Ubuntu desktop as its catalog item will add one, on Ubuntu's cloud image with a desktop installed.
-    static let ubuntu: MachineTemplate = {
-        let debian = MachineTemplate.named("debian-13-desktop", in: catalog)
-        return MachineTemplate(
-            id: "ubuntu-26.04-desktop", title: "Ubuntu 26.04 Desktop", system: .linux, engine: .hypervisor,
-            source: .cloudImage, defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
-            minimums: MachineResources(cpuCount: 2, memorySize: 2 << 30, diskSize: 16 << 30),
-            display: debian?.display, downloadSize: 650 << 20, unpackedSize: 2560 << 20, installedSize: 4 << 30,
-            image: "ubuntu-26.04",
-            desktop: LinuxDesktop(
-                id: "gnome", title: "GNOME", session: "ubuntu", packages: ["ubuntu-desktop-minimal"],
-                withoutPackages: [], packagesDownload: 900 << 20),
-            acceleratedGraphics: true, sound: true)
-    }()
+    // The catalog of a host whose image list lacks Ubuntu's cloud image, and so its desktop.
+    static let catalogWithoutUbuntu = MachineTemplate.catalog(
+        images: GuestImage.catalog.filter { $0.id != "ubuntu-26.04" })
 
     static func host(_ version: MacOSVersion) -> HostCapacity {
         var host = HostCapacity.fake
@@ -44,28 +33,29 @@ import Testing
         FirstMachineOffer.offers(goal: goal, host: host, templates: templates, restoreImage: restoreImage)
     }
 
-    @Test(arguments: hosts) func aDesktopOffersDebianFirstThenTheOtherDesktopsWindowsAndMacOS(host: HostCapacity) {
+    @Test(arguments: hosts) func aDesktopOffersUbuntuFirstThenTheOtherDesktopsWindowsAndMacOS(host: HostCapacity) {
         let offers = offers(.desktop, on: host)
 
         #expect(
             offers.map(\.id) == [
-                "debian-13-desktop", MachineTemplate.fedoraWorkstationISOID, "omarchy", "windows", "macos",
+                MachineTemplate.ubuntuDesktopID, "debian-13-desktop", MachineTemplate.fedoraWorkstationISOID, "omarchy",
+                "windows", "macos",
             ])
         #expect(offers.allSatisfy { $0.role == .desktop })
-        let debian = offers[0]
-        #expect(debian.availability == .ready && debian.setup == .fewMinutes && debian.asksPassword)
-        #expect(debian.download == (289 << 20) + LinuxDesktop.xfce.packagesDownload)
-        #expect(offers[1].setup == .upToAnHour && offers[2].setup == .shortlyAfterDownload)
-        #expect(offers[3].availability == .needsFile(.iso) && offers[3].download == nil)
-        #expect(offers[3].setup == .about20Minutes && offers[3].asksPassword)
+        let ubuntu = offers[0]
+        #expect(ubuntu.availability == .ready && ubuntu.setup == .fewMinutes && ubuntu.asksPassword)
+        #expect(ubuntu.download == (885 << 20) + LinuxDesktop.gnome.packagesDownload)
+        #expect(offers[1].download == (289 << 20) + LinuxDesktop.xfce.packagesDownload)
+        #expect(offers[2].setup == .upToAnHour && offers[3].setup == .shortlyAfterDownload)
+        #expect(offers[4].availability == .needsFile(.iso) && offers[4].download == nil)
+        #expect(offers[4].setup == .about20Minutes && offers[4].asksPassword)
     }
 
-    @Test func ubuntusDesktopLeadsOnceTheCatalogHasIt() {
-        let offers = offers(.desktop, templates: Self.catalog + [Self.ubuntu])
+    @Test func debiansDesktopLeadsWithoutUbuntusImage() {
+        let offers = offers(.desktop, templates: Self.catalogWithoutUbuntu)
 
-        #expect(offers.first?.id == Self.ubuntu.id)
-        #expect(offers.first?.download == (650 << 20) + (900 << 20) && offers.first?.setup == .fewMinutes)
-        #expect(offers.dropFirst().first?.id == "debian-13-desktop")
+        #expect(offers.first?.id == "debian-13-desktop" && offers.first?.setup == .fewMinutes)
+        #expect(!offers.contains { $0.id == MachineTemplate.ubuntuDesktopID })
     }
 
     @Test func agentsGetTheTemplateForAgentsAlone() {
@@ -82,8 +72,10 @@ import Testing
 
         #expect(agents.role == .agents && offers.dropLast().allSatisfy { $0.role == .desktop })
         #expect(agents.id == MachineTemplate.agentLinuxID && !agents.asksPassword)
-        let withUbuntu = self.offers(.both, templates: Self.catalog + [Self.ubuntu])
-        #expect(withUbuntu.first?.id == Self.ubuntu.id && withUbuntu.last?.id == MachineTemplate.agentLinuxID)
+        #expect(offers.first?.id == MachineTemplate.ubuntuDesktopID)
+        let withoutUbuntu = self.offers(.both, templates: Self.catalogWithoutUbuntu)
+        #expect(withoutUbuntu.first?.id == "debian-13-desktop")
+        #expect(withoutUbuntu.last?.id == MachineTemplate.agentLinuxID)
     }
 
     // Before Apple answers nothing says which macOS it offers: the page asks once the person picks macOS.

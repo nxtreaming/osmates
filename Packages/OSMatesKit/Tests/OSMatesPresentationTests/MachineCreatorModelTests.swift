@@ -50,9 +50,10 @@ import Testing
 
         #expect(
             model.choices.map(\.id) == [
-                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy", "ubuntu-26.04-server-iso",
-                "fedora-44-server-iso", "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso",
-                "freebsd-15.1", "linux", "linux-iso", "macos", "macos-file", "windows", "import",
+                "debian-13", "ubuntu-26.04", "fedora-44", "ubuntu-26.04-desktop", "debian-13-desktop", "omarchy",
+                "ubuntu-26.04-server-iso", "fedora-44-server-iso", "fedora-44-workstation-iso", "centos-stream-10-iso",
+                "opensuse-leap-16.0-iso", "freebsd-15.1", "linux", "linux-iso", "macos", "macos-file", "windows",
+                "import",
             ])
         #expect(model.choices.filter(\.takesFile).map(\.template.id) == ["linux-iso", "macos", "windows"])
         #expect(model.latestRestoreImage == FakeRestoreImageCatalog.latest)
@@ -60,7 +61,7 @@ import Testing
             model.downloadSizes.keys.sorted() == [
                 "centos-stream-10-iso", "debian-13", "debian-13-desktop", "fedora-44", "fedora-44-server-iso",
                 "fedora-44-workstation-iso", "freebsd-15.1", "omarchy", "opensuse-leap-16.0-iso", "ubuntu-26.04",
-                "ubuntu-26.04-server-iso",
+                "ubuntu-26.04-desktop", "ubuntu-26.04-server-iso",
             ])
     }
 

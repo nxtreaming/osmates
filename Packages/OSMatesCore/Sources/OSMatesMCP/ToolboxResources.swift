@@ -173,8 +173,9 @@ extension VirtualMachineToolbox {
         agent OSMates sets up.
         - For desktop apps on Linux, `vm_create` with image `debian-13-desktop` and a `password`: Xfce on X11 with \
         Firefox ESR, set up in a few minutes, signed in by itself at each start, never asleep and locked only by the \
-        person; a clone of one takes seconds. Image `omarchy` is Arch Linux with Hyprland on Wayland, installed from \
-        its 6 GB ISO in a minute or two after the download, signed in the same way; its controls have no screen \
+        person; a clone of one takes seconds. Image `ubuntu-26.04-desktop` is Ubuntu's GNOME on Wayland with Firefox, \
+        set up in about 20 minutes, and image `omarchy` is Arch Linux with Hyprland on Wayland, installed from its 6 GB \
+        ISO in a minute or two after the download; both sign in the same way, and their controls have no screen \
         positions.
         - Image `freebsd-15.1` is FreeBSD on the OSMates engine, without a guest agent: `vm_exec`, files and the \
         clipboard refuse it, so drive its console with the screen and input tools.

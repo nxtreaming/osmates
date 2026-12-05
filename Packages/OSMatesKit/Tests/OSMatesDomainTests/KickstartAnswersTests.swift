@@ -198,7 +198,7 @@ import Testing
             "idle-delay=uint32 0", "sleep-inactive-ac-type='nothing'", "sleep-inactive-battery-type='nothing'",
             "[org/gnome/desktop/interface]\ntoolkit-accessibility=true",
         ] {
-            #expect(KickstartAnswers.dconfSettings.contains(setting), "\(setting)")
+            #expect(LinuxDesktop.gnomeDefaults.contains(setting), "\(setting)")
         }
         #expect(!answers.setUpScript.contains("gdm") && !answers.setUpScript.contains("dconf"), "a server has none")
     }

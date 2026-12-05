@@ -282,9 +282,10 @@ extension VirtualMachineCommand {
                 "Mute the machine on the Mac; --no-mute plays its sound.",
                 discussion: """
                     Muted, the guest still plays. macOS machines and machines on the OSMates engine have sound. On \
-                    Apple Virtualization, a Linux machine has it only as debian-13-desktop or omarchy, or a clone of \
-                    one. On the OSMates engine it applies at once, on Apple Virtualization from the next start. \
-                    Machines that agents make or clone, and throwaway runs, start muted.
+                    Apple Virtualization, a Linux machine has it only as a desktop from the catalog, such as \
+                    ubuntu-26.04-desktop, or a clone of one. On the OSMates engine it applies at once, on Apple \
+                    Virtualization from the next start. Machines that agents make or clone, and throwaway runs, start \
+                    muted.
                     """))
         var mute: Bool?
 
@@ -364,8 +365,8 @@ extension VirtualMachineCommand {
                 "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
                 discussion: """
                     --no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its \
-                    memory in a snapshot. debian-13-desktop, omarchy and fedora-44-workstation-iso machines have it \
-                    from their creation.
+                    memory in a snapshot. ubuntu-26.04-desktop, debian-13-desktop, omarchy and \
+                    fedora-44-workstation-iso machines have it from their creation.
                     """))
         var graphics3D: Bool?
 

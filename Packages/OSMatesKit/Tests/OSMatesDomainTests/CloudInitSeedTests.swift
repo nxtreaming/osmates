@@ -599,6 +599,74 @@ import Testing
         #expect(try decoded(parts[2]).contains("/etc/systemd/system/osmates-desktop-setup.service"))
     }
 
+    // GDM signs the account in from gdm3's own file, which --force-confold keeps; dconf's system database keeps GNOME
+    // from locking by itself or sleeping, and the set-up compiles it once dconf's command is installed, then leaves the
+    // network to NetworkManager from the next start (ADR-0234).
+    @Test func aGNOMESeedSetsUpUbuntusDesktop() throws {
+        var gnomeSeed = seed
+        gnomeSeed.desktop = .gnome
+        let files = Self.writtenFiles(gnomeSeed.userData)
+        #expect(
+            files.map(\.path) == [
+                "/var/lib/cloud/scripts/per-boot/osmates-agent", "/var/lib/cloud/scripts/per-instance/osmates-console",
+                "/etc/udev/rules.d/61-osmates-seed.rules", "/etc/apt/preferences.d/osmates-desktop",
+                "/etc/gdm3/custom.conf", "/etc/dconf/profile/user", "/etc/dconf/db/local.d/00-osmates",
+                "/etc/xdg/autostart/osmates-desktop-session.desktop", "/usr/local/lib/osmates/desktop-session",
+                "/usr/local/lib/osmates/desktop-setup", "/etc/systemd/system/osmates-desktop-setup.service",
+                "/var/lib/cloud/scripts/per-instance/osmates-desktop",
+            ])
+        #expect(
+            files.map(\.permissions) == [
+                "0755", "0755", "0644", "0644", "0644", "0644", "0644", "0644", "0755", "0755", "0644", "0755",
+            ])
+        #expect(
+            LinuxDesktop.gdmConfiguration(user: "me") == "[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=me\n")
+        #expect(gnomeSeed.userData.contains(YAML.render(.string(LinuxDesktop.gdmConfiguration(user: "me"))).dropLast()))
+        #expect(LinuxDesktop.dconfProfile == "user-db:user\nsystem-db:local\n")
+        for setting in [
+            "[org/gnome/desktop/screensaver]\nlock-enabled=false", "[org/gnome/desktop/session]\nidle-delay=uint32 0",
+            "sleep-inactive-ac-type='nothing'", "sleep-inactive-battery-type='nothing'",
+            "[org/gnome/desktop/interface]\ntoolkit-accessibility=true",
+        ] {
+            #expect(LinuxDesktop.gnomeDefaults.contains(setting), "\(setting)")
+        }
+        #expect(LinuxDesktop.gnome.aptPin == "Package: gnome-initial-setup\nPin: version *\nPin-Priority: -1\n")
+        #expect(!gnomeSeed.userData.contains("lightdm"))
+
+        let script = LinuxDesktop.gnome.setUpScript
+        #expect(script.contains("packages='ubuntu-desktop-minimal wl-clipboard'"))
+        #expect(script.contains("-o Dpkg::Options::=--force-confold"), "gdm3 keeps the seed's custom.conf")
+        let installed = try #require(script.range(of: "retry install install_packages"))
+        let settings = try #require(script.range(of: "\ndconf update > \"$console\" 2>&1 || fail settings $?\n"))
+        let network = try #require(
+            script.range(
+                of: "systemctl disable systemd-networkd.service systemd-networkd.socket "
+                    + "systemd-networkd-wait-online.service \\\n    > \"$console\" 2>&1 || fail network $?\n"))
+        let target = try #require(script.range(of: "systemctl set-default graphical.target"))
+        #expect(installed.lowerBound < settings.lowerBound && settings.lowerBound < network.lowerBound)
+        #expect(network.lowerBound < target.lowerBound)
+        #expect(!script.contains("xfce4") && !LinuxDesktop.xfce.setUpScript.contains("dconf"))
+        #expect(!LinuxDesktop.xfce.setUpScript.contains("networkd"), "Xfce brings no NetworkManager")
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: LinuxDesktop.Kind.allCases)
+    func theDesktopsScriptsAreValidShell(_ kind: LinuxDesktop.Kind) throws {
+        let desktop = try #require([LinuxDesktop.xfce, .gnome].first { $0.id == kind })
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-desktop-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for file in desktop.files(user: "me") where file.permissions == "0755" {
+            let script = folder.appending(path: URL(filePath: file.path).lastPathComponent)
+            try Data(file.content.utf8).write(to: script)
+            let shell = Process()
+            shell.executableURL = URL(filePath: "/bin/sh")
+            shell.arguments = ["-n", script.path]
+            try shell.run()
+            shell.waitUntilExit()
+            #expect(shell.terminationStatus == 0, "\(kind) \(file.path)")
+        }
+    }
+
     // multi-user.target wants the unit; without its own After= on the target, Debian's cloud-final (after the target)
     // and the unit (after cloud-final) close a cycle on every later boot.
     @Test func theSetUpUnitAvoidsTheBootCycle() {

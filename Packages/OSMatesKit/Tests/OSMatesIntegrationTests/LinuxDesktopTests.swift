@@ -6,10 +6,10 @@ import OSMatesDomain
 import Synchronization
 import Testing
 
-// Desktop machines for computer use, one guest at a time, each deleted at its end (ADR-0136). Xfce on X11 is the
-// product row, made from the catalog with no step by hand; GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both on
-// Wayland, are made through the user-data fixtures, and a desktop there that keeps its mode is a known issue with what
-// was measured. Omarchy installs from its ISO, also from the catalog with no step by hand (ADR-0156). Both catalog
+// Desktop machines for computer use, one guest at a time, each deleted at its end (ADR-0136). Xfce on X11 and GNOME on
+// Ubuntu 26.04 are product rows, made from the catalog with no step by hand (ADR-0234); KDE Plasma on Fedora 44, on
+// Wayland, is made through its user-data fixture, and a Wayland desktop that keeps its mode is a known issue with what
+// was measured. Omarchy installs from its ISO, also from the catalog with no step by hand (ADR-0156). The catalog's
 // desktops play and record from their first start (ADR-0144). The MCP rows read the screen and click and type in the
 // guest only, never on the Mac.
 extension IntegrationTests {
@@ -610,14 +610,47 @@ extension IntegrationTests {
         enum WaylandRow: String, CaseIterable, Sendable {
             case gnome, kde
 
-            var image: String { self == .gnome ? "ubuntu-26.04" : "fedora-44" }
-            var fixture: String { "desktop-\(rawValue).yaml" }
+            // GNOME is the catalog's Ubuntu desktop, set up in its creation; KDE Plasma's fixture installs it at the
+            // first start.
+            var arguments: [String] {
+                switch self {
+                case .gnome: ["--image", MachineTemplate.ubuntuDesktopID]
+                case .kde:
+                    [
+                        "--image", "fedora-44", "--memory", "6G", "--user-data",
+                        LinuxDesktop.fixtures.appending(path: "desktop-kde.yaml").path,
+                    ]
+                }
+            }
+
+            var password: String? { self == .gnome ? LinuxDesktop.password : nil }
 
             // Run one desktop at a time with OSMATES_LINUX_DESKTOP_ROWS=gnome or kde to limit VM resource use.
             static var selected: [WaylandRow] {
                 let named = ProcessInfo.processInfo.environment["OSMATES_LINUX_DESKTOP_ROWS"]?.split(separator: ",")
                 return named.map { names in allCases.filter { names.contains(Substring($0.rawValue)) } } ?? allCases
             }
+        }
+
+        // Ubuntu's desktop as its set-up leaves it: GDM's sign-in, no first-login set-up, GNOME never locking or sleeping
+        // by itself, 3D through virgl, and NetworkManager alone on the network (ADR-0234).
+        func checkUbuntusDesktop(_ name: String, in environment: IntegrationEnvironment) throws {
+            #expect(try guest(name, "systemctl get-default", in: environment) == "graphical.target")
+            #expect(try guest(name, "systemctl is-enabled sleep.target || true", in: environment) == "masked")
+            #expect(
+                try guest(name, "[ -e /usr/libexec/gnome-initial-setup ] && echo present || echo none", in: environment)
+                    == "none")
+            let settings =
+                "dconf read /org/gnome/desktop/screensaver/lock-enabled; dconf read /org/gnome/desktop/session/idle-delay"
+            #expect(try guest(name, settings, in: environment) == "false\nuint32 0")
+            #expect(
+                try guest(name, "grep -x 'AutomaticLogin=\(Self.account)' /etc/gdm3/custom.conf", in: environment)
+                    == "AutomaticLogin=\(Self.account)")
+            let features = try guest(name, "dmesg | grep -F '[drm] features'", in: environment)
+            #expect(features.contains("+virgl"), "\(features)")
+            let network = try guest(name, "nmcli -t -f TYPE,STATE device", in: environment)
+            #expect(network.contains("ethernet:connected"), "\(network)")
+            #expect(try guest(name, "systemctl is-active systemd-networkd || true", in: environment) == "inactive")
         }
 
         // What a desktop row without its session did, read while the machine runs: a stop ends the worker's log, and the
@@ -651,14 +684,20 @@ extension IntegrationTests {
             let name = "desktop-\(row.rawValue)-\(UUID().uuidString.prefix(6).lowercased())"
             defer { release(name, row: row.rawValue, in: environment) }
             let created = try await create(
-                [
-                    "--image", row.image, "--user", Self.account, "--memory", "6G", "--display", "1280x800",
-                    "--user-data", Self.fixtures.appending(path: row.fixture).path,
-                ], name: name, timeout: .seconds(600), in: environment)
-            print("Linux desktop \(row.rawValue) creation: \(created.seconds) s")
+                row.arguments + ["--user", Self.account, "--display", "1280x800"]
+                    + (row == .gnome ? IntegrationEnvironment.linuxDesktopEngineArguments : []), name: name,
+                password: row.password, timeout: .seconds(2700), in: environment)
+            print(
+                "Linux desktop \(row.rawValue) creation: \(created.seconds) s, steps \(created.steps.map(\.description))"
+            )
+            if row == .gnome {
+                #expect(created.machine.source?.image == MachineTemplate.ubuntuDesktopID)
+                #expect(created.setUpWorkerFound && created.windows == 0, "the set-up's worker, with no window")
+                #expect(created.steps.contains(.installingDesktop(fraction: 1)), "\(created.steps)")
+            }
             let started = ContinuousClock.now
             let startedAt = Date.now
-            // The fixture installs the desktop before cloud-final installs the agent, then reboots.
+            // KDE's fixture installs the desktop before cloud-final installs the agent, then reboots.
             try environment.run(environment.cli, "vm", "start", name, "--no-window")
             let signedIn = try await environment.eventually(timeout: .seconds(2400), every: .seconds(10)) {
                 try environment.info(of: name).agent?.session?.user == Self.account
@@ -682,6 +721,9 @@ extension IntegrationTests {
             print("Linux desktop \(row.rawValue) session: \(seat)")
             print("Linux desktop \(row.rawValue) first screen: \(try environment.screenText(of: name))")
             #expect(try desktop(name, "echo $WAYLAND_DISPLAY", in: environment).isEmpty == false)
+            if row == .gnome {
+                try checkUbuntusDesktop(name, in: environment)
+            }
 
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }

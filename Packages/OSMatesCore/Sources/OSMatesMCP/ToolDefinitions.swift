@@ -172,11 +172,11 @@ extension VirtualMachineToolbox {
             description: """
                 Creates a virtual machine from an image: a Linux image such as debian-13, an arm64 Linux disk image by \
                 https URL with checksum or by path, macos for the newest macOS this Mac runs or one from an IPSW file, \
-                or windows for Windows 11 from an ISO image. debian-13-desktop (Debian with Xfce), omarchy (Arch Linux \
-                with Hyprland) and fedora-44-workstation-iso (GNOME) are desktops that sign in by themselves and need \
-                a password. Other images ending in -iso install from the distribution's official ISO; linux-iso is the \
-                person's to install by hand. Resources left out take the image's defaults. The first machine from an \
-                image downloads it; macos downloads tens of GB, installs for minutes and boots once to set up its \
+                or windows for Windows 11 from an ISO image. ubuntu-26.04-desktop (GNOME), debian-13-desktop (Xfce), \
+                omarchy (Hyprland) and fedora-44-workstation-iso (GNOME) are desktops that sign in by themselves and \
+                need a password. Other images ending in -iso install from the distribution's official ISO; linux-iso is \
+                the person's to install by hand. Resources left out take the image's defaults. The first machine from \
+                an image downloads it; macos downloads tens of GB, installs for minutes and boots once to set up its \
                 account, agent, locale and U.S. keyboard; windows installs for about 20 minutes. start starts it once \
                 made, waiting for a place. An interrupted creation, which vm_list shows, goes on with resume or goes \
                 with vm_delete.

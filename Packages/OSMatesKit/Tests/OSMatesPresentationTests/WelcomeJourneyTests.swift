@@ -278,7 +278,7 @@ import Testing
         await journey.begin()
 
         #expect(journey.page == .machine && journey.machine.phase == .choosing)
-        #expect(journey.machine.desktop?.id == "debian-13-desktop")
+        #expect(journey.machine.desktop?.id == MachineTemplate.ubuntuDesktopID)
     }
 
     // MARK: - The background service
@@ -411,13 +411,13 @@ import Testing
 
     // MARK: - The first machine
 
-    @Test func aDesktopNeedsAPasswordThenCreatesDebiansDesktop() async throws {
+    @Test func aDesktopNeedsAPasswordThenCreatesUbuntusDesktop() async throws {
         defer { removeSuite() }
         let journey = journey()
         await toTheMachinePage(journey, goal: .desktop)
         let form = try #require(journey.machine.desktopForm)
 
-        #expect(journey.machine.desktop?.id == "debian-13-desktop" && form.name == "debian")
+        #expect(journey.machine.desktop?.id == MachineTemplate.ubuntuDesktopID && form.name == "ubuntu")
         #expect(journey.machine.offers.map(\.id).contains("windows"))
         #expect(
             !journey.machine.canCreate && journey.buttons.primary == WelcomeButton(.createMachines(1), isEnabled: false)
@@ -431,11 +431,12 @@ import Testing
 
         #expect(journey.machine.phase == .created && journey.page == .finish)
         #expect(service.calls("storageEstimate") >= 1)
-        try await eventually(timeout: .seconds(3)) { item("debian")?.isCreation == true }
-        let request = try #require(item("debian")?.creation?.request)
-        #expect(request.image == "debian-13-desktop" && request.user == "me" && request.authorizedKeys == Self.keys)
-        #expect(journey.machine.creations.map(\.name) == ["debian"])
-        #expect(journey.finish == .creating("debian"))
+        try await eventually(timeout: .seconds(3)) { item("ubuntu")?.isCreation == true }
+        let request = try #require(item("ubuntu")?.creation?.request)
+        #expect(request.image == MachineTemplate.ubuntuDesktopID && request.user == "me")
+        #expect(request.authorizedKeys == Self.keys)
+        #expect(journey.machine.creations.map(\.name) == ["ubuntu"])
+        #expect(journey.finish == .creating("ubuntu"))
         #expect(outside.notificationAsks == 0, "a Linux creation asks nothing")
     }
 
@@ -472,8 +473,8 @@ import Testing
         #expect(journey.finish == .agentsCreating)
     }
 
-    // Debian's desktop and the template for agents share one image, whose download the image cache shares: both start
-    // at once.
+    // The desktop and the template for agents start at once; Debian's desktop would share the template's image and its
+    // download.
     @Test func bothMakesTheDesktopAndTheTemplateForAgentsAtOnce() async throws {
         defer { removeSuite() }
         let journey = journey()
@@ -484,10 +485,10 @@ import Testing
 
         await journey.primary()
 
-        #expect(journey.machine.creations.map(\.name) == ["debian", "agent"])
+        #expect(journey.machine.creations.map(\.name) == ["ubuntu", "agent"])
         let started = try await jobs.jobs().filter { $0.kind == .createMachine }.map(\.machine)
-        #expect(Set(started) == ["debian", "agent"])
-        #expect(journey.page == .agents && journey.finish == .creating("debian"))
+        #expect(Set(started) == ["ubuntu", "agent"])
+        #expect(journey.page == .agents && journey.finish == .creating("ubuntu"))
     }
 
     @Test func noRoomRefusesWithTheReasonAndStartsNothing() async throws {
@@ -736,12 +737,12 @@ import Testing
 
         await journey.secondary()
         try await eventually(timeout: .seconds(3)) { item("windows") == nil }
-        #expect(journey.machine.desktop?.id == "debian-13-desktop" && journey.machine.count == 1)
+        #expect(journey.machine.desktop?.id == MachineTemplate.ubuntuDesktopID && journey.machine.count == 1)
         journey.machine.desktopForm?.password = "secret"
         journey.machine.desktopForm?.passwordConfirmation = "secret"
         await journey.primary()
 
-        #expect(journey.machine.creations.map(\.name) == ["debian", "agent"])
+        #expect(journey.machine.creations.map(\.name) == ["ubuntu", "agent"])
         for job in try await jobs.jobs() {
             try? await jobs.cancelJob(job.id)
         }
@@ -852,12 +853,12 @@ import Testing
         journey.machine.desktopForm?.passwordConfirmation = "secret"
         await journey.primary()
         #expect(!WelcomeRecord(suite: suite).isFinished)
-        try await eventually(timeout: .seconds(3)) { item("debian")?.isCreation == true }
-        #expect(item("debian")?.creation?.request.start == CreationStart())
+        try await eventually(timeout: .seconds(3)) { item("ubuntu")?.isCreation == true }
+        #expect(item("ubuntu")?.creation?.request.start == CreationStart())
 
         let exit = await journey.primary()
 
-        #expect(exit == WelcomeJourney.Exit(selection: "debian"))
+        #expect(exit == WelcomeJourney.Exit(selection: "ubuntu"))
         #expect(WelcomeRecord(suite: suite).isFinished)
     }
 
