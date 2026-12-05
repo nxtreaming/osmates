@@ -186,6 +186,15 @@ ms later. With the machine's window in front under the pointer, a text field the
 I-beam after the arrow, and `screencapture -C` shows it on the Mac's pointer while the window's own capture leaves it
 out ([ADR-0226](../adr/0226-displays-extend-one-desktop.md)).
 
+View > Enter Full Screen on All Displays is a hand check on real windows, through an accessibility action on the menu
+item. A Debug worker takes `TestScreens`, keyed by machine, the Mac's screens as `x,y,WxH@scale` in points with the menu
+bar screen first, such as `0,0,1512x982@2 1512,0,2560x1440@1`, and `TestSeparateSpaces`, keyed by machine, a boolean.
+The fake screens decide the ports, the sizes, the scales and the layout the guest gets, while the windows go full
+screen on the real screens; a change of `TestScreens` is a change of the Mac's screens, and one an earlier run left does
+nothing until it changes. Deleting the key gives the real screens back. Two real screens, such as a second Mac by
+AirPlay, check where each window lands. A Debug worker started with `TestAppearance`, `dark` or `light`, draws its
+windows and menus in that appearance, for images of both.
+
 ### Saved processor state
 
 `make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with

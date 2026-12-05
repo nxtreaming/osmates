@@ -83,6 +83,15 @@ import Testing
                 == "The machine has 2 displays, 0 to 1; there is no display 4.")
     }
 
+    // Full screen on all displays connects ports past the machine's count, which the running machine checks.
+    @Test func aMachineWithPortsTakesEachPort() throws {
+        var spec = Self.windows(displayCount: 2)
+        spec.guestSystem = .linux
+        #expect(spec.hasDisplayPorts)
+        try spec.checkDisplay(3)
+        #expect(throws: DisplayError.noSuchDisplay(index: 4, count: 2)) { try spec.checkDisplay(4) }
+    }
+
     // A machine with display ports connects them while it runs, as monitors plug in (ADR-0226).
     @Test func changesWhileStoppedOrOnPortsWhileRunning() throws {
         let change = MachineSettingChange.displayCount(3)

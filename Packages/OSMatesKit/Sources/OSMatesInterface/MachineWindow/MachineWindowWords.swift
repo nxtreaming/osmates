@@ -104,6 +104,56 @@ public enum MachineWindowWords {
             bundle: .module)
     }
 
+    // View > Enter Full Screen on All Displays and its toolbar item (ADR-0226).
+    public static var enterFullScreenOnAllDisplays: String {
+        String(localized: "Enter Full Screen on All Displays", bundle: .module)
+    }
+
+    public static var exitFullScreenOnAllDisplays: String {
+        String(localized: "Exit Full Screen on All Displays", bundle: .module)
+    }
+
+    public static var allDisplaysLabel: String {
+        String(
+            localized: "All Displays", bundle: .module, comment: "A toolbar item's label: full screen on every screen")
+    }
+
+    public static var enterFullScreenOnAllDisplaysHelp: String {
+        String(
+            localized:
+                "Show a display of the machine in full screen on each screen, arranged as your Mac’s screens are.",
+            bundle: .module)
+    }
+
+    public static var exitFullScreenOnAllDisplaysHelp: String {
+        String(
+            localized: "Leave full screen on every screen and go back to the machine’s number of displays.",
+            bundle: .module)
+    }
+
+    public static var allDisplaysNeedsScreens: String {
+        String(
+            localized: "Your Mac shows one screen. Connect another to use full screen on all displays.",
+            bundle: .module)
+    }
+
+    // Asked when "Displays have separate Spaces" is off, as one full-screen window then covers every screen.
+    public static var separateSpacesTitle: String {
+        String(
+            localized: "Turn on “Displays have separate Spaces” to use full screen on every display.", bundle: .module)
+    }
+
+    public static var separateSpacesMessage: String {
+        String(
+            localized:
+                "With it off, one full-screen window covers your other displays. The change takes effect after you log out.",
+            bundle: .module)
+    }
+
+    public static var openDesktopAndDockSettings: String {
+        String(localized: "Open Desktop & Dock Settings", bundle: .module)
+    }
+
     // The display's help, which names the menu while VoiceOver keeps Control-Option for itself.
     public static func displayHelp(releasesWithChord: Bool, offersCapturePointer: Bool) -> String {
         let help =

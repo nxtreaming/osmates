@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-04
+status: accepted
+date: 2026-12-05
 ---
 
 # ADR-0226: A Linux machine's displays extend one desktop across their windows and the Mac's screens, with the pointer on each through the layout its agent reports
@@ -107,13 +107,32 @@ date: 2026-12-04
    `NSScreen.cgDirectDisplayID`) beside its frame, opens there when the screen is there, and goes back to it when the
    screen returns, unless the person moved it since; a move AppKit makes while the screens differ from those of the last
    settled change is not the person's. A screen removed in window mode moves windows and asks the guest for nothing.
-10. **Full Screen on All Displays.** A View menu command, Enter Full Screen on All Displays, then Exit Full Screen on
-    All Displays. It connects one display per screen, up to 4: Display 1 on the menu bar screen, the others left to
-    right, then top to bottom. Each window is placed on its screen and calls `toggleFullScreen(_:)`. While on, a
-    screen added connects the next port and a screen removed disconnects its display. A window that leaves full
-    screen leaves alone; the last one out, or the command, ends the mode, and the ports return to the window-mode
-    count. Dimmed for a machine of one display or a Mac of one screen; with separate Spaces off, choosing it explains
-    and opens Desktop & Dock settings. ⌃⌘F stays per window. The next start opens in windows.
+10. **Full Screen on All Displays.** View > Enter Full Screen on All Displays follows Enter Full Screen and reads Exit
+    Full Screen on All Displays while it lasts. It has no key equivalent: ⌃⌘F, the green button and Enter Full Screen
+    stay per window. Customize Toolbar offers an All Displays item, not in the default set, on a machine that shows
+    more than one display. Both are dimmed, with the reason as their help, for a machine of one display (point 1's
+    words) or a Mac of one screen. With "Displays have separate Spaces" off (`NSScreen.screensHaveSeparateSpaces`),
+    choosing it shows an alert that the setting takes effect after a log out, with Open Desktop & Dock Settings.
+    `HostScreens` gives each screen's UUID, frame, visible frame, camera housing inset and backing scale, the menu bar
+    screen first (`SystemHostScreens` from `NSScreen`), and whether screens have separate Spaces. `ScreenOrder` puts
+    Display 1 on the menu bar screen and the others left to right, then top to bottom, up to 4; the screens past them
+    stay the Mac's. `AllDisplaysFullScreen` connects a port for each screen through the runner, which keeps that set
+    while `vm set --displays` waits for the mode's end, places each window inside its screen's visible frame and calls
+    `toggleFullScreen(_:)`, one window at a time, as AppKit runs one transition at a time; a display the guest has yet
+    to set up enters when its window opens. Each window asks for its size in full screen at its screen's scale (point
+    9). Once those requests settled, the guest takes the Mac's arrangement through `display/arrange` with Display 1
+    primary: `MacArrangement` puts each display at its screen's place below the camera housing, y down, the layout's
+    top left at the origin, in points on Wayland and in points times the machine's scale on X11, so that every edge
+    still meets. A display smaller than its screen, as a 5K screen's at 2 is past Linux's 4088 pixels, starts where
+    the display of the screen it touches on the left or above ends, at the sizes the desktop reports. A report that
+    differs gets it once more. A desktop that refuses it, as X11 does past its 8192 pixels, gets its displays in rows
+    from display 0 at the origin, a row below where X11's screen would end, so that none covers another. While the mode lasts, a settled change of the screens
+    connects the lowest free port for a screen plugged in, takes the window of a screen unplugged out of full screen
+    and then disconnects its port, and pushes the arrangement again; the menu bar moving to another screen takes every
+    window out and back in, in the new order. A window that leaves full screen by itself leaves alone. The last one
+    out, or the command, ends the mode: the ports go back to the window-mode count, the guest arranges its displays
+    again from the layout it has, and each window gets back the frame the mode moved it from unless the person moved
+    it since. The next start opens in windows.
 11. **The cursor.** The Mac pointer wears the guest's cursor: `GuestCursorShapes` keeps the latest shape set on any
     port while one shows, and none while none does. The 2D GPU makes the shape's image at `UPDATE_CURSOR`, with a
     format's padding byte as the alpha, since Linux fills a B8G8R8X8 cursor buffer with ARGB, as QEMU reads it; the
@@ -144,8 +163,10 @@ date: 2026-12-04
     `vm resize` and `vm_resize` a display; `vm info` and `vm_info` list each display's connection, size, scale, place,
     primary and the guest's cursor on it, and the layout's source. Remote views and session videos stay on display 0.
     No command for full screen.
-14. **Tests.** Unit tests through `HostScreens` (`TestScreens` and `TestSeparateSpaces` in a Debug worker), a fake
-    agent and the devices; a Debug worker's `TestCursorLog` writes each shape a view puts on the Mac's pointer. Guest
+14. **Tests.** Unit tests through `HostScreens`, a fake agent and the devices. A Debug worker takes `TestScreens`, a
+    machine's fake screens as `x,y,WxH@scale` in points with the menu bar screen first, which decide the ports, the
+    sizes, the scales and the layout while the windows go full screen on the real screens, and `TestSeparateSpaces`;
+    its `TestCursorLog` writes each shape a view puts on the Mac's pointer. Guest
     checks run Xfce, GNOME, Plasma and Hyprland on the engine and two desktops on Apple Virtualization at 2 and 4
     displays, and full screen on two real screens. Fuzz targets `display-layout` and `agent_display_layout`.
 
@@ -155,6 +176,10 @@ date: 2026-12-04
   lands right on an extended desktop.
 - Before the agent, at a greeter the agent can't read, or on another desktop, only display 1 takes the pointer.
 - A layout change made in the guest during full screen on all displays is pushed back once.
+- A display shorter or narrower than its screen, under the toolbar in full screen or past Linux's 4088 pixels, still
+  touches the displays beside it, so the guest's layout is the Mac's arrangement squeezed to the displays' sizes.
+- An X11 desktop at Retina on three screens or more passes its 8192 pixels in the Mac's arrangement and gets its
+  displays in rows instead.
 - Xfce keeps one scale, so a display on a screen of another scale shows scaled. Display 1 keeps the machine's scale on
   a screen of another, as before this decision.
 - A display window after the first with a frame of its own asks the guest for that size at each start, since the

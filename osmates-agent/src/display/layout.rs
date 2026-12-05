@@ -87,6 +87,11 @@ static GENERATIONS: Mutex<Generations> = Mutex::new(Generations {
     last: None,
 });
 
+#[cfg(target_os = "linux")]
+// One change of the desktop's displays at a time: each reads the layout it changes, and a change made over another
+// one's makes xrandr fail, as when every display window asks for its size at once.
+static CHANGES: Mutex<()> = Mutex::new(());
+
 fn noted(mut layout: Layout) -> Layout {
     let mut generations = GENERATIONS
         .lock()
@@ -263,6 +268,9 @@ pub fn watch(params: WatchParams) -> Result<Layout, RpcError> {
 // once it settled, within 2 seconds.
 pub fn arrange(params: ArrangeParams) -> Result<Layout, RpcError> {
     let params = params.checked().map_err(RpcError::invalid_params)?;
+    let _change = CHANGES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let context = context(Instant::now() + STEP)?;
     let current = context.layout(&context.read(Duration::ZERO)?);
     if params.units != current.units {
@@ -320,6 +328,9 @@ pub fn arrange(params: ArrangeParams) -> Result<Layout, RpcError> {
 // output, and the outputs beside it move with its new size. Display 0 of a GPU without ports is the desktop's primary
 // output, or its first.
 pub fn set(params: super::Params, deadline: Instant) -> Result<super::Shown, RpcError> {
+    let _change = CHANGES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let context = context(deadline).map_err(|error| {
         if error.code == RpcError::UNAVAILABLE && error.message == READS {
             RpcError::unavailable(super::SETS)

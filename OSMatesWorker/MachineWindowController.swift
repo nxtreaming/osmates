@@ -60,15 +60,19 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     var openLink: (AppLink) -> Void = { _ in }
     // Opens Settings > Account in that app (ADR-0164 point 18).
     var openAccountSettings: () -> Void = {}
+    // View > Enter Full Screen on All Displays, which the worker runs over every window of the machine (ADR-0226).
+    weak var allDisplays: AllDisplaysController?
+    private let offersAllDisplays: Bool
 
     // Unattended, the window opened without the person's request: the display area has the focus, not the display, and
     // keys go nowhere until the person comes to it (ADR-0074).
     init(
         model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard,
         systemShortcuts: SystemShortcuts, attended: Bool, screens: any HostScreenChanges,
-        feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil }
+        feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil }, offersAllDisplays: Bool = false
     ) {
         self.model = model
+        self.offersAllDisplays = offersAllDisplays
         self.pasteboard = pasteboard
         self.input = input
         self.systemShortcuts = systemShortcuts
@@ -89,7 +93,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
                 + (traits.hasSound ? [SoundToolbarItem.identifier] : [])
                 + (traits.hasCamera ? [CameraToolbarItem.identifier] : []),
-            keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
+            offersAllDisplays: offersAllDisplays, keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
         super.init(window: window)
         window.title = spec.name
         window.isReleasedWhenClosed = false
@@ -333,7 +337,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
                 + (traits.hasSound ? [SoundToolbarItem.identifier] : [])
                 + (traits.hasCamera ? [CameraToolbarItem.identifier] : []),
-            keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
+            offersAllDisplays: offersAllDisplays, keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
         delegate.target = self
         delegate.makeItem = { [weak self] identifier in self?.toolbarItem(identifier) }
         let toolbar = NSToolbar(identifier: traits.toolbarIdentifier)
@@ -455,13 +459,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         machineKeyChanged(isKey)
     }
 
+    // The key window in full screen sets the app's presentation; out of every full screen, the windowed one.
     func displayWindowFullScreenChanged() {
         applySystemShortcuts()
         if keyMachineWindow?.styleMask.contains(.fullScreen) == true {
             applyPresentation()
-        } else {
+        } else if !machineWindows.contains(where: { $0.styleMask.contains(.fullScreen) }) {
             let windowed = Self.options(FullScreenPresentation(isFullScreen: false, isCaptured: false))
-            if NSApp.presentationOptions != windowed, !machineWindow.styleMask.contains(.fullScreen) {
+            if NSApp.presentationOptions != windowed {
                 NSApp.presentationOptions = windowed
             }
         }
@@ -493,8 +498,51 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         return targets
     }
 
+    private var machineWindows: [NSWindow] {
+        [machineWindow] + displayWindows.values.compactMap { $0.controller.value?.window }
+    }
+
     private var keyMachineWindow: NSWindow? {
-        ([machineWindow] + displayWindows.values.compactMap { $0.controller.value?.window }).first { $0.isKeyWindow }
+        machineWindows.first { $0.isKeyWindow }
+    }
+
+    // Display 0's, for Full Screen on All Displays.
+    var displaySizer: DisplayWindowSizer {
+        sizer
+    }
+
+    // MARK: - Full Screen on All Displays (ADR-0226)
+
+    @objc func toggleFullScreenOnAllDisplays(_ sender: Any?) {
+        allDisplays?.choose()
+    }
+
+    // The setting takes effect after a log out, which the alert says; the button opens Desktop & Dock.
+    func explainSeparateSpaces() {
+        let alert = NSAlert()
+        alert.messageText = MachineWindowWords.separateSpacesTitle
+        alert.informativeText = MachineWindowWords.separateSpacesMessage
+        alert.addButton(withTitle: MachineWindowWords.openDesktopAndDockSettings)
+        alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
+        let respond: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .alertFirstButtonReturn else { return }
+            Self.openDesktopAndDockSettings()
+        }
+        let window = keyMachineWindow ?? machineWindow
+        if window.isVisible, window.attachedSheet == nil {
+            alert.beginSheetModal(for: window, completionHandler: respond)
+        } else {
+            respond(alert.runModal())
+        }
+    }
+
+    private static func openDesktopAndDockSettings() {
+        if let pane = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension"),
+            NSWorkspace.shared.open(pane)
+        {
+            return
+        }
+        NSWorkspace.shared.open(URL(filePath: "/System/Applications/System Settings.app"))
     }
 
     // A key that moves between the machine's windows resigns one before the other becomes key, so a resign is judged
@@ -844,20 +892,21 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         applySystemShortcuts()
         applyPresentation()
         followAgentPointer()
+        sizer.fullScreenChanged()
+        allDisplays?.windowEntered(0)
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        let windowed = Self.options(FullScreenPresentation(isFullScreen: false, isCaptured: false))
-        if NSApp.presentationOptions != windowed {
-            NSApp.presentationOptions = windowed
-        }
         restoreToolbar()
-        applySystemShortcuts()
+        displayWindowFullScreenChanged()
         followAgentPointer()
+        sizer.fullScreenChanged()
+        allDisplays?.windowExited(0)
     }
 
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
         restoreToolbar()
+        allDisplays?.windowFailedToEnter(0)
     }
 
     private func restoreToolbar() {
@@ -1212,7 +1261,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        validate(item.action, menuItem: nil)
+        if item.action == #selector(toggleFullScreenOnAllDisplays(_:)) {
+            item.toolTip = allDisplays?.help ?? MachineWindowWords.enterFullScreenOnAllDisplaysHelp
+            item.paletteLabel = allDisplays?.title ?? MachineWindowWords.enterFullScreenOnAllDisplays
+        }
+        return validate(item.action, menuItem: nil)
     }
 
     private func validate(_ action: Selector?, menuItem: NSMenuItem?) -> Bool {
@@ -1260,6 +1313,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case #selector(toggleToolbarInFullScreen(_:)):
             menuItem?.state = FullScreenToolbarPreference().isOn ? .on : .off
             return true
+        // Dimmed with its reason for a machine of one display or a Mac of one screen (ADR-0226).
+        case #selector(toggleFullScreenOnAllDisplays(_:)):
+            menuItem?.title = allDisplays?.title ?? MachineWindowWords.enterFullScreenOnAllDisplays
+            menuItem?.toolTip = allDisplays?.help
+            return container != nil && allDisplays?.isEnabled == true
         case #selector(allowSystemShortcuts(_:)):
             let offersAllow = systemShortcuts.offersAllow
             if let menuItem, let menu = menuItem.menu {

@@ -13,6 +13,7 @@ public final class MachineToolbar: NSObject, NSToolbarDelegate {
     public static let restart = NSToolbarItem.Identifier("com.osmates.OSMates.machine.restart")
     public static let keys = NSToolbarItem.Identifier("com.osmates.OSMates.machine.keys")
     public static let capture = NSToolbarItem.Identifier("com.osmates.OSMates.machine.capture")
+    public static let allDisplays = NSToolbarItem.Identifier("com.osmates.OSMates.machine.allDisplays")
 
     // Start, Pause or Resume, Shut Down and Take Snapshot show by default; the rest of the placement is in the palette.
     private static let shownByDefault: Set<ActionPlacement.Choice> = [
@@ -24,13 +25,18 @@ public final class MachineToolbar: NSObject, NSToolbarDelegate {
     public var makeItem: (NSToolbarItem.Identifier) -> NSToolbarItem? = { _ in nil }
     private let trailing: [NSToolbarItem.Identifier]
     private let keysMenu: () -> NSMenu
+    // Full Screen on All Displays, in the palette of a machine that shows more than one display (ADR-0226).
+    private let offersAllDisplays: Bool
     private var primaryItem: NSToolbarItem?
     private var captureItem: NSToolbarItem?
     private var primary: MachineAction = .pause
     private var captureHelp = MachineWindowWords.captureHelp(releasesWithChord: true, staysWithMac: .nothing)
 
-    public init(trailing: [NSToolbarItem.Identifier], keysMenu: @escaping () -> NSMenu) {
+    public init(
+        trailing: [NSToolbarItem.Identifier], offersAllDisplays: Bool = false, keysMenu: @escaping () -> NSMenu
+    ) {
         self.trailing = trailing
+        self.offersAllDisplays = offersAllDisplays
         self.keysMenu = keysMenu
     }
 
@@ -57,7 +63,8 @@ public final class MachineToolbar: NSObject, NSToolbarDelegate {
     }
 
     public func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        Self.actions.map(\.identifier) + [Self.capture, Self.keys] + trailing + [.flexibleSpace, .space]
+        Self.actions.map(\.identifier) + [Self.capture, Self.keys] + (offersAllDisplays ? [Self.allDisplays] : [])
+            + trailing + [.flexibleSpace, .space]
     }
 
     public func toolbar(
@@ -93,6 +100,14 @@ public final class MachineToolbar: NSObject, NSToolbarDelegate {
             item.image = NSImage(systemSymbolName: "command", accessibilityDescription: label)
             item.toolTip = captureHelp
             captureItem = item
+            return item
+        case Self.allDisplays:
+            let item = button(
+                itemIdentifier, action: #selector(MachineWindowActions.toggleFullScreenOnAllDisplays(_:)))
+            item.label = MachineWindowWords.allDisplaysLabel
+            item.paletteLabel = MachineWindowWords.enterFullScreenOnAllDisplays
+            item.toolTip = MachineWindowWords.enterFullScreenOnAllDisplaysHelp
+            item.image = NSImage(systemSymbolName: "display.2", accessibilityDescription: item.paletteLabel)
             return item
         case Self.keys:
             let item = NSMenuToolbarItem(itemIdentifier: itemIdentifier)

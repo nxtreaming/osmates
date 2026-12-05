@@ -23,6 +23,11 @@ final class DisplayWindowSizer {
     // The Mac's displays began to change, and settled with the window at its frame for them.
     var screensBegan: () -> Void = {}
     var screensSettled: () -> Void = {}
+    // The size and scale of the screen a Debug worker's TestScreens gives the window in full screen, which it asks for
+    // there in place of its own (ADR-0226).
+    var feignedFullScreen: (size: DisplayWindowSizing.Size, scale: Int)?
+    // Requests the runner has yet to answer.
+    private var asking = 0
 
     init(
         window: NSWindow, sizing: DisplayWindowSizing, screens: any HostScreenChanges,
@@ -39,8 +44,23 @@ final class DisplayWindowSizer {
     }
 
     var contentSize: DisplayWindowSizing.Size {
+        if let feigned = feignedFullScreen, window.styleMask.contains(.fullScreen) {
+            return feigned.size
+        }
         let size = window.contentRect(forFrameRect: window.frame).size
         return DisplayWindowSizing.Size(width: size.width, height: size.height)
+    }
+
+    private var backingScale: Int {
+        if let feigned = feignedFullScreen, window.styleMask.contains(.fullScreen) {
+            return feigned.scale
+        }
+        return Int(window.backingScaleFactor)
+    }
+
+    // No change waits to settle and the runner answered every request: the display took the window's size.
+    var isQuiet: Bool {
+        settleTimer == nil && asking == 0
     }
 
     var screenSize: DisplayWindowSizing.Size? {
@@ -109,7 +129,9 @@ final class DisplayWindowSizer {
         settleTimer = Timer.scheduledTimer(withTimeInterval: Self.seconds(deadline - .now), repeats: false) {
             [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.showsDisplay() else { return }
+                guard let self else { return }
+                self.settleTimer = nil
+                guard self.showsDisplay() else { return }
                 self.perform(self.sizing.settle(at: max(deadline, .now)))
             }
         }
@@ -117,7 +139,14 @@ final class DisplayWindowSizer {
 
     func backingChanged() {
         guard showsDisplay() else { return }
-        perform(sizing.screenScaleChanged(to: Int(window.backingScaleFactor), content: contentSize))
+        perform(sizing.screenScaleChanged(to: backingScale, content: contentSize))
+    }
+
+    // In or out of full screen, where a feigned screen gives its own size and scale.
+    func fullScreenChanged() {
+        guard feignedFullScreen != nil else { return }
+        backingChanged()
+        contentChanged()
     }
 
     // A display came or went, or the lid closed with another attached: AppKit moves the window, and outside full
@@ -141,8 +170,11 @@ final class DisplayWindowSizer {
         for action in actions {
             switch action {
             case .request(let display):
+                asking += 1
                 Task {
-                    guard case .failed? = await ask(display)?.outcome, showsDisplay() else { return }
+                    let result = await ask(display)
+                    asking -= 1
+                    guard case .failed? = result?.outcome, showsDisplay() else { return }
                     perform(sizing.requestFailed(content: contentSize, screen: screenSize))
                 }
             case .resizeWindow(let size):

@@ -27,8 +27,11 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     private var hasSavedFrame = false
     private var hasShown = false
     // While the Mac's displays change, AppKit's moves are not the person's; nor are the ones it makes before the change's
-    // notice comes, while the screens differ from those of the last settled change.
+    // notice comes, while the screens differ from those of the last settled change, nor Full Screen on All Displays'.
     private var screensChanging = false
+    private var placing = false
+    // A window hidden in full screen while the machine runs leaves it first, so that its Space goes with it.
+    private var hidesOutOfFullScreen = false
     private var settledScreens = ScreenMemory.screens
     // The person closed the window.
     var closed: (Int) -> Void = { _ in }
@@ -106,13 +109,30 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func show() {
+        hidesOutOfFullScreen = false
         window?.orderFront(nil)
         machine?.displayWindowMoved(self)
     }
 
-    func hide() {
+    func hide(leavingFullScreen: Bool = true) {
+        if leavingFullScreen, displayWindow.styleMask.contains(.fullScreen) {
+            hidesOutOfFullScreen = true
+            displayWindow.toggleFullScreen(nil)
+            return
+        }
         window?.orderOut(nil)
         machine?.displayWindowMoved(self)
+    }
+
+    var displaySizer: DisplayWindowSizer {
+        sizer
+    }
+
+    // Full Screen on All Displays puts the window on its screen, and back at its end (ADR-0226).
+    func place(_ frame: NSRect) {
+        placing = true
+        defer { placing = false }
+        displayWindow.setFrame(frame, display: true)
     }
 
     // The picture's frame on the screens, which a drag that leaves another of the machine's windows lands in while
@@ -159,8 +179,11 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         return super.supplementalTarget(forAction: action, sender: sender)
     }
 
+    // The window set hides it, out of full screen first.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        sender.orderOut(nil)
+        if !sender.styleMask.contains(.fullScreen) {
+            sender.orderOut(nil)
+        }
         closed(index)
         machine?.displayWindowMoved(self)
         return false
@@ -183,16 +206,25 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     func windowDidEnterFullScreen(_ notification: Notification) {
         machine?.displayWindowFullScreenChanged()
         machine?.displayWindowMoved(self)
+        sizer.fullScreenChanged()
+        machine?.allDisplays?.windowEntered(index)
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
         isFullScreen = false
         machine?.displayWindowFullScreenChanged()
         machine?.displayWindowMoved(self)
+        sizer.fullScreenChanged()
+        machine?.allDisplays?.windowExited(index)
+        if hidesOutOfFullScreen {
+            hidesOutOfFullScreen = false
+            hide()
+        }
     }
 
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
         isFullScreen = false
+        machine?.allDisplays?.windowFailedToEnter(index)
     }
 
     func window(
@@ -242,7 +274,7 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
     // The person's changes only: not the window following a size the guest shows, nor what AppKit does while the Mac's
     // displays change or in full screen.
     private func rememberFrame() {
-        guard !sizer.isResizing, !screensChanging, ScreenMemory.screens == settledScreens, !isFullScreen,
+        guard !sizer.isResizing, !placing, !screensChanging, ScreenMemory.screens == settledScreens, !isFullScreen,
             displayWindow.isVisible, !displayWindow.styleMask.contains(.fullScreen)
         else { return }
         displayWindow.saveFrame(usingName: frameName)

@@ -4,7 +4,8 @@ import OSMatesDomain
 // The guest's desktop layout as the host maps the pointer by (ADR-0226): one display/watch long poll at a time for each
 // agent connection of a machine with display ports. Each report is checked against the connected ports, and a bad one
 // keeps the last good layout. A greeter or a desktop still starting is asked again after a while; a desktop the agent
-// can't read stops the watch for the run, with the agent's words.
+// can't read stops the watch for the run, with the agent's words. While the displays fill the Mac's screens, the Mac
+// arranges them: its arrangement goes to the desktop, and once more after a report that differs.
 public actor DisplayLayoutWatch {
     public struct Timing: Sendable {
         // How long one watch waits in the guest, and how long after a refusal or a failure the next starts.
@@ -39,6 +40,11 @@ public actor DisplayLayoutWatch {
     // A new connection's first answer reaches the machine even when it equals the last: a guest restart dropped the
     // machine to its guess, and an agent that starts again at a greeter leaves the session's layout behind.
     private var appliesNext = false
+    private var agent: (any GuestAgent)?
+    // The Mac's arrangement in Full Screen on All Displays, the machine's scale for a desktop in pixels, whether it
+    // went to this desktop, and whether its one push after a report that differs did.
+    private var arrangement: (mac: MacArrangement, scale: Int, pushed: Bool, pushedAgain: Bool)?
+    private var loggedKeptLayout = false
 
     public init(
         apply: @escaping Apply, connected: @escaping Connected, log: @escaping @Sendable (String) -> Void,
@@ -54,6 +60,9 @@ public actor DisplayLayoutWatch {
     public func follow(_ agent: any GuestAgent) {
         task?.cancel()
         appliesNext = true
+        self.agent = agent
+        arrangement?.pushed = false
+        arrangement?.pushedAgain = false
         task = Task { await self.watch(agent) }
     }
 
@@ -67,6 +76,18 @@ public actor DisplayLayoutWatch {
         placement.connectionsChanged(to: ports)
     }
 
+    // The Mac's arrangement goes to the desktop now, or with its first report; nil gives the arranging back to the
+    // guest, which keeps the layout it has.
+    public func arrange(_ mac: MacArrangement?, scale: Int) async {
+        guard let mac else {
+            arrangement = nil
+            return
+        }
+        arrangement = (mac, scale, false, false)
+        loggedKeptLayout = false
+        await pushArrangement()
+    }
+
     private func watch(_ agent: any GuestAgent) async {
         var after: UInt64?
         while !Task.isCancelled, agent.isConnected {
@@ -77,6 +98,8 @@ public actor DisplayLayoutWatch {
                 await take(report, from: agent)
             } catch ServiceError.guestNotSignedIn {
                 after = nil
+                arrangement?.pushed = false
+                arrangement?.pushedAgain = false
                 await use(nil, .device)
                 try? await Task.sleep(for: timing.notSignedIn)
             } catch ServiceError.guestFeatureUnavailable(let reason) {
@@ -111,6 +134,11 @@ public actor DisplayLayoutWatch {
         }
         loggedBadReport = false
         await use(checked, .agent)
+        guard arrangement == nil else {
+            placement.saw(checked)
+            await followArrangement(checked)
+            return
+        }
         guard let places = placement.places(for: checked) else { return }
         do {
             let arranged = try await agent.arrangeDisplays(places, primary: nil, units: checked.units)
@@ -119,6 +147,51 @@ public actor DisplayLayoutWatch {
             }
         } catch {
             log("The guest agent did not place a new display beside the others: \(error)")
+        }
+    }
+
+    // A report that differs from the arrangement takes it once more; a desktop that keeps its own after that is logged,
+    // and the pointer maps by what it reports.
+    private func followArrangement(_ report: DesktopLayout) async {
+        guard let arrangement else { return }
+        guard arrangement.pushed else { return await pushArrangement() }
+        guard !arrangement.mac.isApplied(in: report, scale: arrangement.scale) else { return }
+        guard arrangement.pushedAgain else {
+            self.arrangement?.pushedAgain = true
+            return await pushArrangement()
+        }
+        if !loggedKeptLayout {
+            loggedKeptLayout = true
+            log("The guest's desktop keeps a layout of its own, not the Mac's arrangement of its screens.")
+        }
+    }
+
+    private func pushArrangement() async {
+        guard let arrangement, let agent, agent.isConnected, let layout, source == .agent else { return }
+        self.arrangement?.pushed = true
+        let places = arrangement.mac.places(units: layout.units, scale: arrangement.scale, sizes: layout.sizes)
+        do {
+            let arranged = try await agent.arrangeDisplays(places, primary: 0, units: layout.units)
+            if let applied = try? arranged.checked(connected: await connected()) {
+                await use(applied, .agent)
+            }
+        } catch {
+            log("The guest agent did not arrange the displays as the Mac's screens are: \(error)")
+            await placeApart(layout, with: agent)
+        }
+    }
+
+    // A desktop that can't take the Mac's arrangement, as X11 past its 8192 pixels, gets its displays in rows, so that
+    // none covers another.
+    private func placeApart(_ layout: DesktopLayout, with agent: any GuestAgent) async {
+        let places = FirstSightPlacement.rows(for: layout)
+        do {
+            let arranged = try await agent.arrangeDisplays(places, primary: 0, units: layout.units)
+            if let applied = try? arranged.checked(connected: await connected()) {
+                await use(applied, .agent)
+            }
+        } catch {
+            log("The guest agent did not place the displays beside each other either: \(error)")
         }
     }
 
@@ -147,6 +220,27 @@ public struct FirstSightPlacement: Sendable {
     // A port that leaves is a new sight when it comes back.
     public mutating func connectionsChanged(to ports: Set<Int>) {
         seen.formIntersection(ports)
+    }
+
+    // Displays the Mac placed, which keep their places in window mode.
+    public mutating func saw(_ layout: DesktopLayout) {
+        seen.formUnion(layout.displays.map(\.display))
+    }
+
+    // Every display in a row from display 0 at the origin, top-aligned, and in pixels a row below where X11's screen
+    // would end: for a desktop that refuses the Mac's arrangement.
+    public static func rows(for layout: DesktopLayout) -> [DesktopPlace] {
+        var places: [DesktopPlace] = []
+        var (x, y, rowHeight) = (0, 0, 0)
+        for display in layout.displays.sorted(by: { $0.display < $1.display }) {
+            if layout.units == .pixels, x > 0, x + display.width > screenLimit {
+                (x, y, rowHeight) = (0, y + rowHeight, 0)
+            }
+            places.append(DesktopPlace(display: display.display, x: x, y: y))
+            x += display.width
+            rowHeight = max(rowHeight, display.height)
+        }
+        return places
     }
 
     // The places to ask for, nil when the report needs none; each display is judged at its first report alone.

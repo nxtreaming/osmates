@@ -133,3 +133,36 @@ extension VirtualMachineRunnerDisplayTests {
         await stop(run)
     }
 }
+
+// Full Screen on All Displays connects a port for each screen, keeps them while `vm set --displays` waits, and goes back
+// to the machine's count at its end (ADR-0226).
+extension VirtualMachineRunnerDisplayTests {
+    @Test func fullScreenOnAllDisplaysKeepsItsPortsUntilItEnds() async throws {
+        var spec = Self.spec(system: .linux)
+        spec.displayCount = 2
+        let (runner, coordinator, run) = try await running(spec)
+        try await settled(coordinator)
+
+        try await runner.connectFullScreenDisplays([1, 2, 3])
+        #expect(try await runner.machineDisplays()?.connected == [0, 1, 2, 3])
+        try await runner.apply(.displayCount(3))
+        #expect(try await runner.machineDisplays()?.connected == [0, 1, 2, 3], "the count waits")
+        try await runner.connectFullScreenDisplays([2])
+        #expect(try await runner.machineDisplays()?.connected == [0, 2], "a screen unplugged in the middle")
+
+        try await runner.connectFullScreenDisplays(nil)
+        #expect(try await runner.machineDisplays()?.connected == [0, 1, 2], "the count it waited with")
+        await stop(run)
+    }
+
+    @Test func aMachineOfOneDisplayTakesNoFullScreenPorts() async throws {
+        let (runner, _, run) = try await running(Self.spec(system: .windows))
+        do {
+            try await runner.connectFullScreenDisplays([1])
+            Issue.record("the ports were taken")
+        } catch ServiceError.invalidInput(let reason) {
+            #expect(reason == "Windows' display driver draws one display.")
+        }
+        await stop(run)
+    }
+}

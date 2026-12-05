@@ -181,6 +181,16 @@ public final class MachineWindowModel {
         await runner.windowAsksForDisplay(display, display: index)
     }
 
+    // Full Screen on All Displays: a port for each screen it fills, or nil to go back to the machine's count, and the
+    // Mac's arrangement of them (ADR-0226).
+    public func connectFullScreenDisplays(_ ports: Set<Int>?) async throws {
+        try await runner.connectFullScreenDisplays(ports)
+    }
+
+    public func arrangeDisplays(_ arrangement: MacArrangement?) async {
+        await runner.arrangeDisplays(arrangement)
+    }
+
     // The clipboard carries the guest's changes to the Mac while the window is key (ADR-0045).
     public func windowBecameKey() async {
         await runner.windowBecameKey()
