@@ -105,13 +105,20 @@ public struct BackgroundServiceExplanation: View {
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: symbolName)
-                .symbolRenderingMode(.multicolor)
+                .symbolRenderingMode(isFailure ? .multicolor : .monochrome)
                 .accessibilityHidden(true)
         }
         .accessibilityIdentifier("service.problem")
     }
 
-    // Turned off is the person's choice, not a failure.
+    // Turned off is the person's choice, not a failure, and takes no color.
+    private var isFailure: Bool {
+        switch state {
+        case .running, .off: false
+        case .waitingForApproval, .didNotStart, .missingFromApp, .notResponding: true
+        }
+    }
+
     private var symbolName: String {
         switch state {
         case .running, .off: "info.circle"
