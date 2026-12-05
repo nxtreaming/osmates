@@ -145,7 +145,8 @@ extension VirtualMachineSupervisor {
         if let shareWatch, let added = try? await writableShare(after: change, of: name) {
             _ = await shareWatch.repositoryShares(among: [added], waiting: Self.repositoryRead, fresh: true)
         }
-        var info = try await info(of: name)
+        // By its identifier: a rename made the caller's name stale (ADR-0235).
+        var info = try await info(of: id.description)
         if let applied {
             info.egress?.applied = applied
         }
@@ -218,6 +219,11 @@ extension VirtualMachineSupervisor {
         // A growth writes the configuration too (ADR-0088).
         if let configuration, let job = growing[configuration.id] {
             throw ServiceError.diskBeingGrown(configuration.name, job: job)
+        }
+        // A template, a temporary machine and an agent's sandbox take a new name too (ADR-0235).
+        if case .rename(let newName, let hostName) = change {
+            try await rename(configuration, name: newName, hostName: hostName)
+            return nil
         }
         if let configuration {
             try Self.refuseTemplate(configuration)
@@ -417,6 +423,42 @@ extension VirtualMachineSupervisor {
             append(.settingsChanged, for: id, name: configuration?.name ?? record?.status.name ?? name)
         }
         return nil
+    }
+
+    // A name at any time; a host name while the machine is shut down, which ssh reaches at once and a Linux guest takes
+    // at its next start. A running machine's record takes the new name, and its worker, once it checked in, retitles
+    // its windows; one that checks in later reads it in its assignment (ADR-0235 points 8 and 9).
+    private func rename(_ configuration: MachineConfiguration?, name: String?, hostName: String?) async throws {
+        guard let configuration else {
+            throw ServiceError.invalidSpecification("A machine from a spec file takes its name from the file.")
+        }
+        guard name != nil || hostName != nil else {
+            throw ServiceError.invalidInput("Give a new name, a new host name, or both.")
+        }
+        let id = configuration.id
+        if let hostName, hostName != configuration.hostName {
+            if isActive(id) { throw ServiceError.settingNeedsStoppedMachine(configuration.name) }
+            if let refusal = await suspendedRefusal(of: configuration) { throw refusal }
+            if reverting.contains(id) { throw ServiceError.machineBeingReverted(configuration.name) }
+        }
+        let recorded = try await library.record(.rename(name: name, hostName: hostName), for: configuration)
+        if recorded.name != configuration.name {
+            records[id]?.spec.name = recorded.name
+            records[id]?.status.name = recorded.name
+            if let record = records[id], !record.status.state.isFinal, let control = record.control {
+                // The name is recorded; a window that keeps the old title until its next start is all a lost answer
+                // costs.
+                _ = try? await answered(by: id, call: "the new name", within: timing.quickAnswer) {
+                    try await control.apply(.rename(name: recorded.name, hostName: nil))
+                }
+            }
+            append(.renamed(from: configuration.name, to: recorded.name), for: id, name: recorded.name)
+        }
+        if recorded.hostName != configuration.hostName {
+            records[id]?.status.hostName = recorded.hostName
+            append(.hostNameChanged(from: configuration.hostName, to: recorded.hostName), for: id, name: recorded.name)
+        }
+        append(.settingsChanged, for: id, name: recorded.name)
     }
 
     // A running machine's worker changes the disc, waiting for its guest, then osmatesd records it; a shut-down library

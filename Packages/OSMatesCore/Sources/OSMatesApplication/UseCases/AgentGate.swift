@@ -127,13 +127,23 @@ extension AgentGate: VirtualMachineService {
         return info
     }
 
-    // The one setting an agent changes is the network access, and only to narrow it, with scope network and the lease
-    // (ADR-0086 decision 13).
+    // The settings an agent changes are the network access, only to narrow it, with scope network and the lease
+    // (ADR-0086 decision 13), and a machine's name with scope lifecycle; its host name is the person's (ADR-0235).
     public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
-        guard case .egress = change else { throw Self.personOnly("Changing a machine's settings or shares") }
-        let facts = try await lookUp(machine)
-        try await authorize(.egress(facts), facts)
-        return try await supervisor.change(change, of: machine, narrowingOnly: true)
+        switch change {
+        case .egress:
+            let facts = try await lookUp(machine)
+            try await authorize(.egress(facts), facts)
+            return try await supervisor.change(change, of: machine, narrowingOnly: true)
+        case .rename(_, _?):
+            throw Self.personOnly("Changing a machine's host name")
+        case .rename(_?, nil):
+            let facts = try await lookUp(machine)
+            try await authorize(.rename(facts), facts)
+            return try await supervisor.change(change, of: machine)
+        default:
+            throw Self.personOnly("Changing a machine's settings or shares")
+        }
     }
 
     public func restartMachine(named name: String) async throws -> VirtualMachineStatus {

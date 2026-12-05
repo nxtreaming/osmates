@@ -1001,9 +1001,14 @@ import Testing
         var withoutFile = windowsRequest()
         withoutFile.installationFileName = nil
         await #expect(throws: ServiceError.self) { try await library.beginCreation(withoutFile, file: nil) }
+        // Windows takes the host name as its computer name (ADR-0235).
+        var tooLong = windowsRequest()
+        tooLong.hostName = "a-name-too-long1"
+        var digits = windowsRequest()
+        digits.hostName = "2026"
         for request in [
-            windowsRequest(password: nil), windowsRequest(password: ""), windowsRequest(memory: 2 << 30),
-            windowsRequest(name: "a-name-too-long1"), windowsRequest(name: "2026"),
+            windowsRequest(password: nil), windowsRequest(password: ""), windowsRequest(memory: 2 << 30), tooLong,
+            digits,
         ] {
             let media = try Self.media()
             await #expect(throws: ServiceError.self) { try await library.beginCreation(request, file: media) }
@@ -1016,7 +1021,7 @@ import Testing
 
     @Test func refusesUnknownImagesAndInvalidRequests() async throws {
         await #expect(throws: ServiceError.unknownImage("plan9")) { try await create(request(image: "plan9")) }
-        await #expect(throws: ServiceError.self) { try await create(request("Not A Hostname")) }
+        await #expect(throws: ServiceError.self) { try await create(request("Not/A Name")) }
         await #expect(throws: ServiceError.self) { try await create(request(user: "Root User")) }
         #expect(await images.requests.isEmpty)
     }

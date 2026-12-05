@@ -87,14 +87,16 @@ public struct DiagnosticsCollector: Sendable {
         var machines: [DiagnosticsPlan.Machine] = []
         // Status alone names no machine, so hiding could not take their names out.
         var listed = false
+        var statuses: [VirtualMachineStatus] = []
         if answer.answered, let listing = try? await ask({ [service] in try await service.library() }) {
             listed = true
-            machines = Self.libraryMachines(listing).map {
-                DiagnosticsPlan.Machine(id: $0.id, name: $0.status.name, runs: $0.status.state == .running)
+            statuses = Self.libraryMachines(listing).map(\.status)
+            machines = statuses.map {
+                DiagnosticsPlan.Machine(id: $0.id, name: $0.name, runs: $0.state == .running)
             }
         }
         let chosen = request.machine.flatMap { name in
-            machines.first { $0.name == name || $0.id.description == name }
+            MachineReference(name).resolve(statuses).flatMap { status in machines.first { $0.id == status.id } }
         }
         let since = reportsStart(request)
         let listing = reports.list(changedSince: since)
@@ -438,7 +440,8 @@ public struct DiagnosticsCollector: Sendable {
 
     private func chosen(_ request: DiagnosticsRequest, in gathered: Gathered) -> ListedMachine? {
         guard let name = request.machine, let listing = gathered.listing else { return nil }
-        return Self.libraryMachines(listing).first { $0.status.name == name || $0.id.description == name }
+        return MachineReference(name).resolve(
+            Self.libraryMachines(listing), id: \.id, name: \.status.name, hostName: \.status.hostName)
     }
 
     // Diagnostics carry no egress records (ADR-0100 point 9): a refusal keeps its reason and count, not where the
@@ -652,9 +655,10 @@ public struct DiagnosticsCollector: Sendable {
                 known.insert(machine.id)
                 let info = gathered.infos[machine.id]
                 let trailNames = gathered.trail.first { $0.id == machine.id }?.names ?? []
+                let names = [machine.status.name] + [machine.status.hostName].compactMap(\.self)
                 machines.append(
                     RedactionTerms.Machine(
-                        names: [machine.status.name] + trailNames.filter { $0 != machine.status.name },
+                        names: names + trailNames.filter { !names.contains($0) },
                         hostNames: [info?.agent?.guest?.hostname].compactMap(\.self)))
                 if let configuration = machine.configuration {
                     guestUsers.append(configuration.account.user)
@@ -665,7 +669,8 @@ public struct DiagnosticsCollector: Sendable {
             }
             for creation in listing.creations where !known.contains(creation.id) {
                 known.insert(creation.id)
-                machines.append(RedactionTerms.Machine(names: [creation.name]))
+                machines.append(
+                    RedactionTerms.Machine(names: Array(Set([creation.name, creation.hostName])).sorted()))
             }
         }
         for machine in gathered.trail where !known.contains(machine.id) {

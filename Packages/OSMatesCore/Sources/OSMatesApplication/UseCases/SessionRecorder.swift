@@ -342,7 +342,7 @@ public actor SessionRecorder: SessionRecording {
         }
         if let name = machine.name,
             let known = machines.values.first(where: {
-                $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
+                MachineReference(name).names(id: $0.id, name: $0.name, hostName: nil)
             })
         {
             return known

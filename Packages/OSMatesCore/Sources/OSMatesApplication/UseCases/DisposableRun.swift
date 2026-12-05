@@ -49,12 +49,17 @@ public struct DisposableRun: Sendable {
             throw ServiceError.workspaceRefused("osmatesd has no workspaces.")
         }
         let source: String
+        let sourceHostName: String
         if let named = request.source {
             source = named
+            sourceHostName = (try? await service.library.machine(named: named).hostName) ?? HostName.base(from: named)
         } else {
-            source = try await service.agentTemplate().name
+            let template = try await service.agentTemplate()
+            source = template.name
+            sourceHostName = template.hostName
         }
-        let name = given ?? "\(source.prefix(40))-run-\(UUID().uuidString.prefix(8).lowercased())"
+        // A host name too, from the source's (ADR-0235).
+        let name = given ?? "\(sourceHostName.prefix(40))-run-\(UUID().uuidString.prefix(8).lowercased())"
         await steps.begin(.clone)
         await progress(JobProgress(message: "Cloning \(host: source) as \(host: name)"))
         let clone = try await service.cloneMachine(

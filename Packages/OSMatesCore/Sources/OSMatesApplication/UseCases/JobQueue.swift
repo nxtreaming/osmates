@@ -186,9 +186,9 @@ public actor JobQueue {
             return .machine(try await service.cloneMachine(clone))
         case .deleteMachine(let name):
             await progress(JobProgress(message: "Deleting \(host: name)"))
-            let creation = try await service.creations().contains {
-                $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
-            }
+            let creation =
+                MachineReference(name).resolve(
+                    try await service.creations(), id: \.id, name: \.name, hostName: { $0.hostName }) != nil
             try await service.deleteMachine(named: name)
             return .deleted(creation: creation)
         case .startMachine(let name, let readiness, let options):
@@ -541,10 +541,7 @@ public actor JobQueue {
     }
 
     private func running(_ machine: String) async throws -> VirtualMachineStatus {
-        let found = try await service.virtualMachines().first { status in
-            !status.state.isFinal
-                && (status.name == machine || status.id.description.caseInsensitiveCompare(machine) == .orderedSame)
-        }
+        let found = MachineReference(machine).resolve(try await service.virtualMachines().filter { !$0.state.isFinal })
         guard let found else { throw ServiceError.noSuchMachine(machine) }
         return found
     }

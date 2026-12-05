@@ -7,10 +7,9 @@ extension MachineLibrary {
         try await storing { try await store.creations() }
     }
 
+    // By identifier, host name or name (ADR-0235 point 7).
     public func creation(named name: String) async throws -> MachineCreation? {
-        try await creations().first {
-            $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
-        }
+        MachineReference(name).resolve(try await creations(), id: \.id, name: \.name, hostName: { $0.hostName })
     }
 
     // Checks the request, its name and the space it needs, then records the creation, with a macOS or Windows password
@@ -67,8 +66,13 @@ extension MachineLibrary {
         let linuxLocale =
             template.system == .linux && template.takesLocale
             ? try await resolveLinuxLocale(request, languages: template.localeLanguages) : nil
-        try await reserve(request.name)
-        defer { reservedNames.remove(request.name) }
+        // The record holds the host name osmatesd made, so a resume and the machine take the same (ADR-0235).
+        let names = try await self.names(
+            request.name, hostName: request.hostName, system: template.system, windowsFromISO: template.namesWindowsPC)
+        request.name = names.name
+        request.hostName = names.hostName
+        try await reserve(names)
+        defer { releaseNames(names) }
         var info: InstallationFileInfo?
         if let file {
             info = InstallationFileInfo(name: file.name, size: try await examining { try await store.size(of: file) })
@@ -371,11 +375,11 @@ extension MachineLibrary {
             let rootPassword = OmarchyAnswers.newPassword()
             answers = .omarchy(
                 OmarchyAnswers(
-                    hostname: machine.name, user: machine.account.user, uid: hostUserID,
+                    hostname: machine.hostName, user: machine.account.user, uid: hostUserID,
                     authorizedKeys: machine.account.authorizedKeys, diskSize: machine.diskSize,
                     rootPasswordHash: SHA512Crypt.hash(rootPassword), userPasswordHash: passwordHash,
                     disk: disk.path))
-            input = .signIn(OmarchyAnswers.signIn(hostname: machine.name, rootPassword: rootPassword))
+            input = .signIn(OmarchyAnswers.signIn(hostname: machine.hostName, rootPassword: rootPassword))
         case .ubuntuServer:
             answers = .subiquity(AutoinstallAnswers(seed: answering, disk: disk.path))
             input = .answer(AutoinstallAnswers.confirmation)
@@ -760,7 +764,7 @@ extension MachineLibrary {
         machine.windowsDrivers = .setup(of: .current)
         machine.firmware = try await firmwareRecord(of: firmware)
         let answers = WindowsAnswerFile(
-            computerName: machine.name.uppercased(), user: machine.account.user, password: password,
+            computerName: machine.hostName.uppercased(), user: machine.account.user, password: password,
             scale: machine.display?.scale ?? 1, setup: setup, productKey: productKey)
         // Local time in the zone the answer file installs, at staging, daylight saving included (ADR-0065).
         let clock = setup.clockOffset(at: .now) ?? RealTimeClockOffset(seconds: 0)
@@ -1158,6 +1162,7 @@ extension MachineLibrary {
         var machine = MachineConfiguration(
             id: creation.id,
             name: request.name,
+            hostName: creation.hostName,
             operatingSystem: template.system,
             cpuCount: request.cpuCount,
             memorySize: request.memorySize,
@@ -1201,17 +1206,16 @@ extension MachineLibrary {
         SoundSettings(muted: muted, microphone: false)
     }
 
-    // A name belongs to a machine, to a creation, or to one being checked or cloned.
-    // An offline machine keeps its name, so that it finds it free when its volume is back (ADR-0159).
-    func reserve(_ name: String) async throws {
-        guard !reservedNames.contains(name), try await !machines().contains(where: { $0.name == name }),
-            await !store.offlineMachines().contains(where: { $0.configuration.name == name })
-        else {
-            throw ServiceError.machineExists(name)
+    // A name belongs to a machine, to a creation, or to one being checked, cloned, pulled or renamed, in either form
+    // (ADR-0235 point 4). An offline machine keeps its names, so that it finds them free when its volume is back
+    // (ADR-0159). The index is read whole before the names are held, with no wait in between.
+    func reserve(_ names: MachineNames) async throws {
+        let index = try await nameIndex()
+        if let (field, entry) = index.conflict(with: names) {
+            let text = field == .name ? names.name : names.hostName
+            if case .creation = entry.holder { throw ServiceError.creationExists(text, interrupted: true) }
+            throw ServiceError.machineExists(text)
         }
-        guard try await !creations().contains(where: { $0.name == name }) else {
-            throw ServiceError.creationExists(name, interrupted: true)
-        }
-        reservedNames.insert(name)
+        reservedNames.append(names)
     }
 }

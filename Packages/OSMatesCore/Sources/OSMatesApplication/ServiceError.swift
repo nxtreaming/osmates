@@ -31,7 +31,12 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case controlFailed(String)
     case unknownImage(String)
     case noSuchMachine(String)
+    // Another machine has the name or host name, in either form (ADR-0235 point 4).
     case machineExists(String)
+    // A name or a host name with a problem of its shape, for the field it is in (ADR-0235).
+    case invalidMachineName(MachineRequestProblem)
+    // A reference that names more than one run from a spec file, each listed with its identifier (ADR-0235 point 7).
+    case ambiguousMachine(reference: String, matches: [MachineMatch])
     case machineRunning(String)
     // The machine exists and is stopped, where the request needs it running.
     case machineNotRunning(String)
@@ -781,9 +786,19 @@ extension ServiceError: CustomStringConvertible {
                 suggestion: "Give one of OSMates' images, the path of an arm64 disk image, or its https URL.",
                 actions: [.listImages])
         case .noSuchMachine(let name):
-            Self.said("There is no machine named \"\(name)\".")
+            Self.said("There is no machine with the name, host name or identifier \"\(name)\".")
         case .machineExists(let name):
-            Self.said("A machine named \"\(name)\" already exists.")
+            Explanation(
+                problem: "Another machine is named \"\(name)\".", suggestion: "Choose a different name.",
+                kind: .wrongInput)
+        case .invalidMachineName(let problem):
+            Explanation(problem: problem.description, kind: .wrongInput)
+        case .ambiguousMachine(let reference, let matches):
+            Explanation(
+                problem: "\"\(reference)\" names \(matches.count) machines: "
+                    + matches.map { "\($0.name) (\($0.id)\($0.fromSpecFile ? ", from a spec file" : ""))" }
+                    .joined(separator: " and ") + ".",
+                suggestion: "Name one by its identifier.", kind: .wrongInput)
         case .machineRunning(let name):
             Explanation(problem: "\(name) is running.", suggestion: "Stop it first.")
         case .machineNotRunning(let name):

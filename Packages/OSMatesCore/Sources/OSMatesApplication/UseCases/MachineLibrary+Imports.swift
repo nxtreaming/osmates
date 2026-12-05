@@ -41,10 +41,15 @@ extension MachineLibrary {
         request.image = template.id
         request.installationFileName = source.name
         request.volume = try await resolvedVolume(of: request)
-        if request.name.isEmpty {
-            let taken = try await Set(machines().map(\.name) + creations().map(\.name)).union(reservedNames)
-            request.name = MachineImportName.unique(survey.suggestedName, taken: taken)
-        }
+        // The other app's name, numbered past the names in use with its host name (ADR-0235 point 6).
+        let names =
+            request.name.isEmpty && request.hostName == nil
+            ? try await nameIndex().suggestion(for: survey.suggestedName, system: survey.system)
+            : try await self.names(
+                request.name.isEmpty ? survey.suggestedName : request.name, hostName: request.hostName,
+                system: survey.system)
+        request.name = names.name
+        request.hostName = names.hostName
         let limits = ResourceLimits(of: template, host: host)
         if request.cpuCount == 0 {
             request.cpuCount = Self.clamp(survey.cpuCount ?? template.defaults.cpuCount, to: limits.cpuCounts)
@@ -70,8 +75,8 @@ extension MachineLibrary {
         if survey.system == .windows {
             try await refuseIdentityInUse(id)
         }
-        try await reserve(request.name)
-        defer { reservedNames.remove(request.name) }
+        try await reserve(names)
+        defer { releaseNames(names) }
         try await checkImportRoom(survey, otherDisks: request.importOtherDisks != false, volume: request.volume)
         let creation = MachineCreation(
             id: id, request: request, phase: .copy,

@@ -27,7 +27,7 @@ extension MachineLibraryTests {
         #expect(hosts(in: await store.writtenSSHConfigurations.last) == ["Host web web.osmates"])
 
         let names = try await library.writeSSHConfiguration()
-        #expect(names == [web.id: SSHNames(machine: "web")])
+        #expect(names == [web.id: SSHNames(hostName: "web")])
     }
 
     @Test func servesANameThePersonUsesQualifiedOnly() async throws {
@@ -39,7 +39,7 @@ extension MachineLibraryTests {
         #expect(hosts(in: await store.writtenSSHConfigurations.last) == ["Host dev1.osmates"])
         #expect(
             try await library.writeSSHConfiguration()
-                == [machine.id: SSHNames(machine: "dev1", withheld: .pattern("dev*"))])
+                == [machine.id: SSHNames(hostName: "dev1", withheld: .pattern("dev*"))])
     }
 
     @Test func givesAnInstalledMachineItsKeyAndHost() async throws {
@@ -68,11 +68,11 @@ extension MachineLibraryTests {
         let dev = try await library.finishLinuxCreation(library.beginCreation(request(), file: nil)) { _ in }
         let writes = await store.writtenSSHConfigurations.count
 
-        #expect(await library.sshNames(of: [dev]) == [dev.id: SSHNames(machine: "dev")])
+        #expect(await library.sshNames(of: [dev]) == [dev.id: SSHNames(hostName: "dev")])
         #expect(await store.writtenSSHConfigurations.count == writes, "the same names are not written again")
 
         person.patterns = ["dev"]
-        #expect(await library.sshNames(of: [dev]) == [dev.id: SSHNames(machine: "dev", withheld: .pattern("dev"))])
+        #expect(await library.sshNames(of: [dev]) == [dev.id: SSHNames(hostName: "dev", withheld: .pattern("dev"))])
         #expect(hosts(in: await store.writtenSSHConfigurations.last) == ["Host dev.osmates"])
     }
 

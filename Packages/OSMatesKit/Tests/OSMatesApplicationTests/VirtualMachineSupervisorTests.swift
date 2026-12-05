@@ -1091,11 +1091,8 @@ extension VirtualMachineSupervisorTests {
         let source = try await libraryMachine(supervisor)
         try await run(source, in: supervisor)
 
-        await #expect(
-            throws: ServiceError.invalidSpecification(
-                MachineConfigurationError.invalidName("clone-A1").description)
-        ) {
-            try await supervisor.clone(CloneRequest(source: "dev", name: "clone-A1"))
+        await #expect(throws: ServiceError.invalidMachineName(MachineRequestProblem(.name, .name(.separator)))) {
+            try await supervisor.clone(CloneRequest(source: "dev", name: "clone/A1"))
         }
         await #expect(throws: ServiceError.machineExists("dev")) {
             try await supervisor.clone(CloneRequest(source: "dev", name: "dev"))

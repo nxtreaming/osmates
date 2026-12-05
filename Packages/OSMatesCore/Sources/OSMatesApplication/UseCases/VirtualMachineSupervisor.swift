@@ -1058,7 +1058,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             spec.discController = spec.hasFrameworkUSBController
         }
-        let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
+        // A library machine's run carries its host name; a spec file's has none (ADR-0235).
+        let status = VirtualMachineStatus(
+            id: spec.id, name: spec.name, hostName: await library.machine(id: spec.id)?.hostName, state: .starting,
+            display: spec.display)
         records[spec.id] = Record(
             spec: spec, status: status, lock: lock, installation: installation, opensWindow: opensWindow,
             startNote: startNote, savedFirst: savedFirst, afterUpdate: afterUpdate, rosettaAtStart: rosettaAtStart,
@@ -1246,7 +1249,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     try await Task.sleep(for: .milliseconds(250))
                 }
                 // A diff that ended meanwhile may have been a throwaway run's, which let the workspace go.
-                guard try await self.library.machine(named: machine.name).workspace != nil else { return nil }
+                guard await self.library.machine(id: machine.id)?.workspace != nil else { return nil }
                 do {
                     _ = try await withDeadline(wait) { try await self.guestInfo(of: machine.id) }
                 } catch is DeadlineExceeded {
@@ -1406,33 +1409,48 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return statuses.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    // A machine of the library with its own record, else one from a spec file whose record is kept, by name or id: the
-    // one that runs, else the one that ended last.
+    // A machine of the library with its own record by identifier, host name or name, else one from a spec file whose
+    // record is kept, by identifier or its spec's name: the one that runs, else the one that ended last; two that run
+    // are refused with both (ADR-0235 point 7).
     // A library machine whose volume is not attached is refused, unless its worker still runs it (ADR-0159).
     func lookUp(_ name: String) async throws -> (configuration: MachineConfiguration?, record: Record?) {
-        if let configuration = try await libraryMachines().first(where: { Self.names($0.id, $0.name, name) }) {
+        let reference = MachineReference(name)
+        if let configuration = reference.resolve(try await libraryMachines()) {
             return (configuration, records[configuration.id])
         }
-        let named = records.values.filter { Self.names($0.status.id, $0.status.name, name) }
-        let record =
-            named.first { !$0.status.state.isFinal } ?? named.max { $0.status.updatedAt < $1.status.updatedAt }
+        let named = records.values.filter { reference.names($0.status) }
+        let running = named.filter { !$0.status.state.isFinal }
+        if running.count > 1 {
+            throw ServiceError.ambiguousMachine(
+                reference: name,
+                matches: running.sorted { $0.status.id.description < $1.status.id.description }.map {
+                    MachineMatch(id: $0.status.id, name: $0.status.name, fromSpecFile: $0.status.hostName == nil)
+                })
+        }
+        let record = running.first ?? named.max { $0.status.updatedAt < $1.status.updatedAt }
         if record.map({ $0.status.state.isFinal }) ?? true,
-            let offline = await library.offlineMachines().first(where: {
-                Self.names($0.configuration.id, $0.configuration.name, name)
-            })
+            let offline = await library.offlineMachines().first(where: { reference.names($0.configuration) })
         {
             throw ServiceError.machineOffline(machine: offline.configuration.name, volume: offline.volume)
         }
         return (nil, record)
     }
 
-    static func names(_ id: VirtualMachineID, _ machineName: String, _ name: String) -> Bool {
-        machineName == name || id.description.caseInsensitiveCompare(name) == .orderedSame
+    static func names(_ id: VirtualMachineID, _ machineName: String, _ hostName: String?, _ name: String) -> Bool {
+        MachineReference(name).names(id: id, name: machineName, hostName: hostName)
     }
 
     // A library machine that does not run is suspended while its bundle holds a suspension, which outlives osmatesd and
-    // the Mac's restart; a resume that failed says why (ADR-0064).
+    // the Mac's restart; a resume that failed says why (ADR-0064). It carries the machine's names as they are now
+    // (ADR-0235).
     func status(of machine: MachineConfiguration) async -> VirtualMachineStatus {
+        var status = await recordedStatus(of: machine)
+        status.name = machine.name
+        status.hostName = machine.hostName
+        return status
+    }
+
+    private func recordedStatus(of machine: MachineConfiguration) async -> VirtualMachineStatus {
         if let record = records[machine.id], !record.status.state.isFinal {
             return record.status
         }
@@ -1689,8 +1707,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         endTurn(turn)
     }
 
-    // A clone whose guest has no cloud-init takes its host name through its agent, in a task of its own; one that does
-    // not take it is asked again at the agent's next answer (ADR-0156).
+    // A Linux guest takes a host name it has yet to take, a clone's without cloud-init or one the person changed,
+    // through its agent, in a task of its own; one that does not take it is asked again at the agent's next answer
+    // (ADR-0156, ADR-0235).
     func nameGuest(of id: VirtualMachineID) async {
         guard let machine = await library.machine(id: id), let hostName = machine.guestHostName,
             namingGuests.insert(id).inserted
@@ -2204,10 +2223,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let configuration = try? await library.machine(named: name)
         let active =
             configuration.flatMap { records[$0.id] }.flatMap { $0.status.state.isFinal ? nil : $0 }
-            ?? records.values.first {
-                !$0.status.state.isFinal
-                    && ($0.status.name == name || $0.status.id.description.caseInsensitiveCompare(name) == .orderedSame)
-            }
+            ?? records.values.first { !$0.status.state.isFinal && MachineReference(name).names($0.status) }
         guard let spec = active?.spec ?? configuration.map(library.spec(for:)) else {
             throw ServiceError.noSuchMachine(name)
         }
@@ -2639,7 +2655,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             machine: machine.name, system: machine.operatingSystem, timing: timing.sshAccess,
             guest: { request in try await self.guest(request, in: id) },
             run: { command in try await self.run(command, in: id, machine: machine.name) })
-        let home = try await access.authorize("\(key.line) osmates \(machine.name)", as: user)
+        let home = try await access.authorize("\(key.line) osmates \(machine.hostName)", as: user)
         // A renewal replaces the pin whatever it holds, even one that cannot be read.
         let pinned = renewHostKey ? nil : try await library.pinnedHostKeys(of: machine)
         let keys = try await access.hostKeys(toPin: pinned == nil)
@@ -2653,7 +2669,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         let names = try await library.writeSSHConfiguration()
         return SSHEndpoint(
-            name: machine.name, hostName: names[id]?.hostName ?? SSHHostNames.qualified(machine.name),
+            name: machine.name, hostName: names[id]?.dialed ?? SSHHostNames.qualified(machine.hostName),
             system: machine.operatingSystem, home: home, addresses: addresses,
             configuration: library.sshConfiguration)
     }
@@ -2721,7 +2737,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         progress: @escaping WorkspaceSync.Progress
     ) async throws -> WorkspaceDiffResult {
         await progress(JobProgress(message: "Starting \(host: machine.name) to take its workspace's diff"))
-        let started = try await startMachine(named: machine.name, options: StartOptions(opensWindow: false))
+        let started = try await startMachine(
+            named: machine.id.description, options: StartOptions(opensWindow: false))
         let result: WorkspaceDiffResult
         do {
             var status = started
@@ -3062,14 +3079,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             return record.status
         }
         return VirtualMachineStatus(
-            id: configuration.id, name: configuration.name, state: .offline,
+            id: configuration.id, name: configuration.name, hostName: configuration.hostName, state: .offline,
             detail: "\(machine.volume) isn't attached", display: configuration.display)
     }
 
     private func offlineInfo(of name: String) async throws -> MachineInfo {
         guard
             let machine = await library.offlineMachines().first(where: {
-                Self.names($0.configuration.id, $0.configuration.name, name)
+                MachineReference(name).names($0.configuration)
             })
         else { throw ServiceError.noSuchMachine(name) }
         var info = MachineInfo(status: offlineStatus(of: machine), configuration: machine.configuration)
@@ -3242,7 +3259,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try await Task.sleep(for: Self.agentTemplatePoll)
                 continue
             }
-            let name = AgentTemplate.name(avoiding: Set(machines.map(\.name) + creations.map(\.name)))
+            let name = AgentTemplate.name(avoiding: try await library.nameIndex())
             do {
                 return try await createMachine(
                     MachineRequest(template: try library.template(named: AgentTemplate.image), name: name), job: job,
@@ -3473,7 +3490,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let creation = try await library.creation(named: name) {
             return creation.id
         }
-        guard let id = events.last(where: { Self.names($0.machine, $0.name, name) })?.machine ?? VirtualMachineID(name)
+        guard
+            let id = events.last(where: { Self.names($0.machine, $0.name, nil, name) })?.machine
+                ?? VirtualMachineID(name)
         else { throw ServiceError.noSuchMachine(name) }
         return id
     }

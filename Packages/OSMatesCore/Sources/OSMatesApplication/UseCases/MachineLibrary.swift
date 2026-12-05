@@ -39,8 +39,9 @@ public actor MachineLibrary {
     private var sshWrites = 0
     private var sshWriting: Task<Void, any Error>?
     private var servedSSH: (write: Int, names: [VirtualMachineID: SSHNames]) = (0, [:])
-    // A name from its check until a creation's record holds it, or while a clone is made.
-    var reservedNames: Set<String> = []
+    // Names from their check until a creation's record holds them, or while a clone, a pull or a rename is made
+    // (ADR-0235 point 4).
+    var reservedNames: [MachineNames] = []
     // An imported system UUID from its check until its creation's record holds it, with that import's name: two
     // imports of one machine started together would share a staging bundle (ADR-0117).
     var reservedIdentifiers: [VirtualMachineID: String] = [:]
@@ -137,21 +138,67 @@ public actor MachineLibrary {
         try? await store.machine(id)
     }
 
-    // A machine whose volume is not attached is named in the refusal, so that nothing of it is made again elsewhere
-    // (ADR-0159).
+    // By identifier, host name or name (ADR-0235 point 7). A machine whose volume is not attached is named in the
+    // refusal, so that nothing of it is made again elsewhere (ADR-0159).
     public func machine(named name: String) async throws -> MachineConfiguration {
-        let machines = try await machines()
-        guard let machine = machines.first(where: { Self.names($0, name) }) else {
-            if let offline = await store.offlineMachines().first(where: { Self.names($0.configuration, name) }) {
-                throw ServiceError.machineOffline(machine: offline.configuration.name, volume: offline.volume)
+        let reference = MachineReference(name)
+        guard let machine = reference.resolve(try await machines()) else {
+            if let offline = reference.resolve(await store.offlineMachines().map(\.configuration)) {
+                let volume = await store.offlineMachines().first { $0.configuration.id == offline.id }?.volume ?? ""
+                throw ServiceError.machineOffline(machine: offline.name, volume: volume)
             }
             throw ServiceError.noSuchMachine(name)
         }
         return machine
     }
 
-    private static func names(_ machine: MachineConfiguration, _ name: String) -> Bool {
-        machine.name == name || machine.id.description.caseInsensitiveCompare(name) == .orderedSame
+    // MARK: - Names (ADR-0235)
+
+    // Every name in use: the library's machines, online and offline, its creations, and the names a check, a clone, a
+    // pull or a rename holds.
+    public func nameIndex() async throws -> MachineNameIndex {
+        var entries = try await machines().map {
+            MachineNameIndex.Entry(.machine($0.id), name: $0.name, hostName: $0.hostName)
+        }
+        entries += await store.offlineMachines().map {
+            MachineNameIndex.Entry(
+                .machine($0.configuration.id), name: $0.configuration.name, hostName: $0.configuration.hostName)
+        }
+        entries += try await creations().map {
+            MachineNameIndex.Entry(.creation($0.id), name: $0.name, hostName: $0.hostName)
+        }
+        return MachineNameIndex(entries + reservedNames.map { MachineNameIndex.Entry(.reserved, $0) })
+    }
+
+    // A name normalized and checked, with a host name: the one given, checked, else one made from the name and numbered
+    // past the names in use.
+    func names(
+        _ name: String, hostName: String?, system: GuestOperatingSystem, windowsFromISO: Bool = false,
+        besides id: VirtualMachineID? = nil
+    ) async throws -> MachineNames {
+        let name = MachineName.normalized(name)
+        if let problem = MachineName.problem(of: name) {
+            throw ServiceError.invalidMachineName(MachineRequestProblem(.name, .name(problem)))
+        }
+        if let hostName {
+            try Self.checkHostName(hostName, windowsFromISO: windowsFromISO)
+            return MachineNames(name: name, hostName: hostName)
+        }
+        let index = try await nameIndex()
+        return MachineNames(
+            name: name,
+            hostName: HostName.derived(from: name, system: system, windowsFromISO: windowsFromISO) {
+                index.isTaken($0, besides: id)
+            })
+    }
+
+    static func checkHostName(_ hostName: String, windowsFromISO: Bool) throws {
+        guard HostName.isValid(hostName) else {
+            throw ServiceError.invalidMachineName(MachineRequestProblem(.hostName, .hostNameNotALabel))
+        }
+        if windowsFromISO, let reason = HostName.windowsProblem(of: hostName) {
+            throw ServiceError.invalidMachineName(MachineRequestProblem(.hostName, reason))
+        }
     }
 
     // MARK: - Volumes (ADR-0159)
@@ -405,7 +452,7 @@ public actor MachineLibrary {
         // The instance stays the same, so cloud-init does not set the machine up again.
         return CloudInitSeed(
             instanceID: machine.id.description.lowercased(),
-            hostname: machine.name,
+            hostname: machine.hostName,
             user: machine.account.user,
             uid: hostUserID,
             authorizedKeys: machine.account.authorizedKeys,
@@ -437,7 +484,7 @@ public actor MachineLibrary {
     func freeBSDSeed(for machine: MachineConfiguration) -> NuageinitSeed? {
         guard machine.operatingSystem == .freeBSD, machine.network != nil else { return nil }
         return NuageinitSeed(
-            instanceID: machine.id.description.lowercased(), hostname: machine.name, user: machine.account.user,
+            instanceID: machine.id.description.lowercased(), hostname: machine.hostName, user: machine.account.user,
             authorizedKeys: machine.account.authorizedKeys, nameservers: hostNetwork.nameservers())
     }
 
@@ -466,7 +513,7 @@ public actor MachineLibrary {
         try await storing { [current] in try await store.update(current) }
     }
 
-    // The guest took the host name its clone was left to take (ADR-0156).
+    // The guest took the host name it was left to take after a clone or a change (ADR-0156, ADR-0235).
     public func recordGuestHostName(_ hostName: String, of id: VirtualMachineID) async throws {
         guard var current = try await machines().first(where: { $0.id == id }), current.guestHostName == hostName
         else { return }
@@ -668,6 +715,9 @@ public actor MachineLibrary {
     public func record(_ change: MachineSettingChange, for machine: MachineConfiguration) async throws
         -> MachineConfiguration
     {
+        if case .rename(let name, let hostName) = change {
+            return try await rename(machine, name: name, hostName: hostName)
+        }
         guard var current = try await machines().first(where: { $0.id == machine.id }) else {
             throw ServiceError.noSuchMachine(machine.name)
         }
@@ -699,6 +749,50 @@ public actor MachineLibrary {
         // The copy is OSMates' own, so the disc that takes its place, or an eject, frees its room (ADR-0204).
         if let copied, current.disc != copied {
             await store.discardCopiedDisc(copied)
+        }
+        return current
+    }
+
+    // A new name, or host name, held while it is written so that no other rename or creation takes it meanwhile. A
+    // Linux guest takes a new host name at its next start, through its seed and its agent; ssh reaches it by the new
+    // one at once (ADR-0235 points 4, 8 and 9).
+    private func rename(_ machine: MachineConfiguration, name: String?, hostName: String?) async throws
+        -> MachineConfiguration
+    {
+        guard var current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        let names = MachineNames(
+            name: name.map(MachineName.normalized) ?? current.name, hostName: hostName ?? current.hostName)
+        if name != nil, let problem = MachineName.problem(of: names.name) {
+            throw ServiceError.invalidMachineName(MachineRequestProblem(.name, .name(problem)))
+        }
+        if hostName != nil {
+            try Self.checkHostName(names.hostName, windowsFromISO: false)
+        }
+        let index = try await nameIndex()
+        if let (field, entry) = index.conflict(with: names, besides: current.id) {
+            let text = field == .name ? names.name : names.hostName
+            if case .creation = entry.holder { throw ServiceError.creationExists(text, interrupted: false) }
+            throw ServiceError.machineExists(text)
+        }
+        reservedNames.append(names)
+        defer { releaseNames(names) }
+        let hostNameChanged = names.hostName != current.hostName
+        current.name = names.name
+        current.hostName = names.hostName
+        if hostNameChanged, current.operatingSystem == .linux {
+            current.guestHostName = names.hostName
+        }
+        do {
+            try current.validate()
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
+        }
+        try await storing { [current] in try await store.update(current) }
+        if hostNameChanged {
+            try? await refreshSeed(of: current)
+            _ = try? await writeSSHConfiguration()
         }
         return current
     }
@@ -758,7 +852,7 @@ public actor MachineLibrary {
     // held (ADR-0053).
     public func clone(
         _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: SnapshotRecord?, as name: String,
-        isEphemeral: Bool,
+        hostName: String? = nil, isEphemeral: Bool,
         owner: MachineOwner?, ownedByRun: Bool = false, clipboard: ClipboardSharing? = nil,
         shares: [SharedFolder]? = nil, creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
@@ -819,10 +913,12 @@ public actor MachineLibrary {
         }
         clone.seedHoldsPassword = nil
         clone.id = VirtualMachineID()
-        clone.name = name
+        let names = try await self.names(name, hostName: hostName, system: source.operatingSystem, besides: clone.id)
+        clone.name = names.name
+        clone.hostName = names.hostName
         // A guest without cloud-init keeps its source's host name until its agent sets the clone's (ADR-0156).
         let installer = source.source.flatMap { MachineTemplate.named($0.image, in: templates) }?.installer
-        clone.guestHostName = installer == nil ? nil : name
+        clone.guestHostName = installer == nil ? nil : names.hostName
         clone.createdAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
         clone.isEphemeral = isEphemeral
         // A throwaway clone takes no automatic snapshots; another keeps its source's policy (ADR-0079).
@@ -873,8 +969,8 @@ public actor MachineLibrary {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
         try checkLimits(of: clone)
-        try await reserve(name)
-        defer { reservedNames.remove(name) }
+        try await reserve(names)
+        defer { releaseNames(names) }
         try await staging?()
         // A clone is a new instance: the person's user-data, which its source ran, stays behind (ADR-0090).
         try await storing {
@@ -924,13 +1020,20 @@ public actor MachineLibrary {
 
     // MARK: - Pulled templates (ADR-0186)
 
-    // The name stays the pull's until it is released, so that no machine takes it while the image comes.
-    public func reserveName(_ name: String) async throws {
-        try await reserve(name)
+    // The names stay the pull's until they are released, so that no machine takes them while the image comes. A name
+    // without a host name takes one made from it.
+    public func reserveNames(_ name: String, hostName: String? = nil, system: GuestOperatingSystem) async throws
+        -> MachineNames
+    {
+        let names = try await self.names(name, hostName: hostName, system: system)
+        try await reserve(names)
+        return names
     }
 
-    public func releaseName(_ name: String) {
-        reservedNames.remove(name)
+    public func releaseNames(_ names: MachineNames) {
+        if let index = reservedNames.firstIndex(of: names) {
+            reservedNames.remove(at: index)
+        }
     }
 
     // The startup volume's library takes `needed` more bytes, once deletes under way gave their space back.
@@ -986,8 +1089,9 @@ public actor MachineLibrary {
         _ = try? await writeSSHConfiguration()
     }
 
+    // Its comment names the host name the machine had when it was made (ADR-0235).
     public func sshKey(of machine: MachineConfiguration) async throws -> SSHPublicKey {
-        try await storing { try await store.sshKey(for: machine.id, name: machine.name) }
+        try await storing { try await store.sshKey(for: machine.id, name: machine.hostName) }
     }
 
     // A pin that cannot be read refuses ssh until the person renews it.

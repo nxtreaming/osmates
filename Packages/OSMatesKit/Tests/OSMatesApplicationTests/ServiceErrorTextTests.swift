@@ -141,7 +141,7 @@ import Testing
         let errors: [any HostError] = [
             InputError.unsupportedClickCount(4), GuestRequestError.noProgram, SnapshotError.invalidName(" "),
             PortForwardError.privilegedPort(80), SharedFolderError.invalidName("osmcanary"),
-            DisplayError.unsupportedScale(3), MachineConfigurationError.invalidName("osmcanary"),
+            DisplayError.unsupportedScale(3), MachineConfigurationError.invalidName("osmcanary", .separator),
             NetworkSpecError.emptyName, ProcessorModelError.unknownClockSpeed, SnapshotPolicyError.keepOutOfRange(0),
             ShortcutProfileError.notOnMacOS, LeaseError.notHeld(VirtualMachineID()),
             AgentAccessError.unknownScope("osmcanary"), AgentOperationError.personOnly("a share"),

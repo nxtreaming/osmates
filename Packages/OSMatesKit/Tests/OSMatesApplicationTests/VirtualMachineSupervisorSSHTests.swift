@@ -104,11 +104,11 @@ extension VirtualMachineSupervisorTests {
             version: "1.0")
         let machine = try await createMachine(in: supervisor)
 
-        #expect(try await supervisor.library().machines.first?.ssh == SSHNames(machine: "dev"))
+        #expect(try await supervisor.library().machines.first?.ssh == SSHNames(hostName: "dev"))
 
         person.patterns = ["dev"]
         let listed = try await supervisor.library().machines.first { $0.id == machine.id }
-        #expect(listed?.ssh == SSHNames(machine: "dev", withheld: .pattern("dev")))
+        #expect(listed?.ssh == SSHNames(hostName: "dev", withheld: .pattern("dev")))
         #expect(await store.writtenSSHConfigurations.last?.contains("\nHost dev.osmates\n") == true)
     }
 

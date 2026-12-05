@@ -141,32 +141,32 @@ public struct MachineImages: Sendable {
         guard let name = request.name ?? reference.suggestedName else {
             throw ServiceError.invalidInput("\(reference.repository) gives no machine name: name the template.")
         }
-        do {
-            try MachineName.validate(name)
-        } catch {
-            throw ServiceError.invalidSpecification(String(describing: error))
-        }
+        let library = supervisor.library
+        // Held until the image is in, so that no machine takes either name meanwhile (ADR-0235).
+        let names = try await library.reserveNames(name, system: layout.config.machine.operatingSystem)
         let template = layout.config.machine.pulledTemplate(
-            named: name, from: reference, digest: fetched.digest, at: now(), signedBy: signer,
+            named: names, from: reference, digest: fetched.digest, at: now(), signedBy: signer,
             publisher: Self.publisher(of: manifest))
         do {
             try template.validate()
+            try supervisor.library.checkLimits(of: template)
+        } catch let error as ServiceError {
+            await library.releaseNames(names)
+            throw error
         } catch {
+            await library.releaseNames(names)
             throw ServiceError.invalidSpecification(String(describing: error))
         }
-        try supervisor.library.checkLimits(of: template)
-        let library = supervisor.library
-        try await library.reserveName(name)
         do {
             let result = try await receive(
                 layout, as: template, digest: fetched.digest, reference: shown, from: registry, progress: progress)
-            await library.releaseName(name)
+            await library.releaseNames(names)
             return ImagePullResult(
                 template: MachineDetails(template), reference: shown, digest: fetched.digest.description,
                 chunks: layout.chunks.count, downloadedChunks: result.chunks, downloadedBytes: result.bytes,
                 elapsed: Milliseconds(clock.now - started))
         } catch {
-            await library.releaseName(name)
+            await library.releaseNames(names)
             throw error
         }
     }
