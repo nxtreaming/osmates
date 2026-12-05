@@ -4,17 +4,19 @@ set -euo pipefail
 # Usage:
 #   cask.sh write <dmg> <folder>        writes <folder>/osmates.rb, the Homebrew cask of the disk image
 #   cask.sh check [--online] [<cask>]   brew style and brew audit --cask --strict in a throwaway tap, then livecheck
-# write fills scripts/release/homebrew/osmates.rb with the version, the disk image's SHA-256 and OSMATES_DOWNLOADS,
-# release.sh's DOWNLOADS. check without a cask takes the default render and runs livecheck against appcast-fixture.xml
-# on 127.0.0.1, which must answer its stable 0.3.0; with --online it audits the cask online and runs livecheck against
-# its own URL, which must answer its own version; a cask alone gets style and audit (ADR-0127 points 8, 9 and 11).
-# release.sh writes a cask for a release of the default channel only: a beta's would hand out the disk image past
-# osmates.com's gated beta page (ADR-0216).
+# write fills scripts/release/homebrew/osmates.rb with the version and the disk image's SHA-256; the cask downloads the
+# image from its GitHub release, v<version>, and its livecheck reads every build's feed. OSMATES_CASK_DOWNLOADS puts the
+# image in another folder, for the release install test. check without a cask takes the default render and runs
+# livecheck against appcast-fixture.xml on 127.0.0.1, which must answer its stable 0.3.0; with --online it audits the
+# cask online and runs livecheck against its own URL, which must answer its own version; a cask alone gets style and
+# audit (ADR-0127 points 8, 9 and 11). release.sh writes a cask for a release of the default channel only.
 
 HOMEBREW="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/homebrew"
 TEMPLATE="$HOMEBREW/osmates.rb"
 FIXTURE="$HOMEBREW/appcast-fixture.xml"
-DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
+# The template's folder of the disk image and its feed.
+RELEASE_FOLDER='https://github.com/osmates/osmates/releases/download/v#{version}/'
+FEED=https://downloads.osmates.com/appcast.xml
 FIXTURE_VERSION=0.3.0
 
 die() {
@@ -30,12 +32,16 @@ version_of() {
     echo "${BASH_REMATCH[1]}"
 }
 
-# render <version> <sha256> <downloads> <file>
+# render <version> <sha256> <file> [<feed>]
 render() {
-    [[ "$3" == */ ]] || die "the downloads URL $3 does not end with /"
-    sed -e "s|@VERSION@|$1|g" -e "s|@SHA256@|$2|g" -e "s|@DOWNLOADS@|$3|g" "$TEMPLATE" >"$4"
-    if grep -qE '@[A-Z0-9_]+@' "$4"; then
-        die "$4 keeps a placeholder: $(grep -oE '@[A-Z0-9_]+@' "$4" | head -1)"
+    local folder="${OSMATES_CASK_DOWNLOADS:-}" text
+    [[ -z "$folder" || "$folder" == */ ]] || die "OSMATES_CASK_DOWNLOADS, $folder, does not end with /"
+    text="$(sed -e "s|@VERSION@|$1|g" -e "s|@SHA256@|$2|g" "$TEMPLATE")"
+    [[ -z "$folder" ]] || text="${text//"$RELEASE_FOLDER"/$folder}"
+    [[ -z "${4:-}" ]] || text="${text//"$FEED"/$4}"
+    printf '%s\n' "$text" >"$3"
+    if grep -qE '@[A-Z0-9_]+@' "$3"; then
+        die "$3 keeps a placeholder: $(grep -oE '@[A-Z0-9_]+@' "$3" | head -1)"
     fi
 }
 
@@ -46,7 +52,7 @@ write() {
     version="$(version_of "$dmg")"
     sha="$(shasum -a 256 "$dmg" | cut -d ' ' -f 1)"
     mkdir -p "$folder"
-    render "$version" "$sha" "$DOWNLOADS" "$folder/osmates.rb"
+    render "$version" "$sha" "$folder/osmates.rb"
     echo "$folder/osmates.rb"
 }
 
@@ -85,7 +91,7 @@ check() {
         [[ -f "$cask" ]] || die "$cask is missing"
         cp "$cask" "$casks/osmates.rb"
     else
-        render "$FIXTURE_VERSION" "$(shasum -a 256 "$FIXTURE" | cut -d ' ' -f 1)" "$DOWNLOADS" "$casks/osmates.rb"
+        render "$FIXTURE_VERSION" "$(shasum -a 256 "$FIXTURE" | cut -d ' ' -f 1)" "$casks/osmates.rb"
     fi
     brew style --cask "$name"
     if [[ "$online" == true ]]; then
@@ -112,8 +118,8 @@ check() {
         sleep 0.1
     done
     [[ -n "$port" ]] || die "the fixture's server did not start: $(cat "$WORK/server.log")"
-    render "$FIXTURE_VERSION" "$(shasum -a 256 "$FIXTURE" | cut -d ' ' -f 1)" "http://127.0.0.1:$port/" \
-        "$casks/osmates.rb"
+    render "$FIXTURE_VERSION" "$(shasum -a 256 "$FIXTURE" | cut -d ' ' -f 1)" "$casks/osmates.rb" \
+        "http://127.0.0.1:$port/appcast.xml"
     local answer
     answer="$(latest "$name")"
     [[ "$answer" == "$FIXTURE_VERSION" ]] || die "livecheck answered '$answer' for the fixture, not $FIXTURE_VERSION"

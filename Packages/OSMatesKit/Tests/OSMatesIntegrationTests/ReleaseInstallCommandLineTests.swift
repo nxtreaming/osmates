@@ -228,13 +228,13 @@ extension IntegrationTests.ReleaseInstall {
         return try Guest(machine: name, screen: screen, environment: environment, user: machine.account.user)
     }
 
-    // The cask on the host, by the release's own script; downloads nil keeps the release's URL.
+    // The cask on the host, by the release's own script; downloads nil keeps the disk image of its GitHub release.
     static func cask(of dmg: URL, downloads: String?, in environment: IntegrationEnvironment) throws -> URL {
         let folder = environment.workDirectory.appending(path: "cask-\(UUID().uuidString.prefix(8))")
         let script = IntegrationEnvironment.repository.appending(path: "scripts/release/cask.sh")
         let rendered = try IntegrationEnvironment.run(
             URL(filePath: "/usr/bin/env"),
-            (downloads.map { ["OSMATES_DOWNLOADS=\($0)"] } ?? []) + [script.path, "write", dmg.path, folder.path])
+            (downloads.map { ["OSMATES_CASK_DOWNLOADS=\($0)"] } ?? []) + [script.path, "write", dmg.path, folder.path])
         return URL(filePath: rendered.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }

@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Usage: release.sh <version> [beta]
-# Signs, notarizes and staples the DMG and writes the appcast in .build/release/<version> (ADR-0083), and puts the
-# release's SPDX document and the source archives beside the DMG in feed/ (ADR-0087). Sparkle shows the release's notes
-# in docs/releases, then the known issues of osmates/docs (ADR-0214), then the open-source links (ADR-0092), then the
-# release before on the channel (ADR-0094). A release on the default channel also gets its Homebrew cask, osmates.rb
-# (ADR-0127). OSMATES_DOCS is a checkout of osmates/docs to read them from instead of GitHub, and OSMATES_DOCS_COMMIT
-# the commit, by default its HEAD or GitHub's main.
-# OSMATES_DOWNLOADS is the URL the appcast and the notes name the files under, which `make release` sets, and the app's
-# SUFeedURL is the appcast there, on either channel; the R2_* values reach appcast.sh alone, which reads the published
-# appcast (ADR-0216).
+# Usage: release.sh tag <tag>                  on the release Mac: checks what needs no build, then pushes a signed tag
+#        release.sh check-tag <tag>            the release job: the pushed tag is one a release is built from
+#        release.sh build [--dry-run] <tag>    builds, signs and notarizes the release into .build/release/publish
+#        release.sh feed [--dry-run] <tag>     adds it to the appcast, with Sparkle's key alone
+#        release.sh dsyms <tag>                encrypts the dSYMs to DSYM_RECIPIENT
+# A tag v<version> is a release of the default channel, v<version>-beta.<n> a beta (ADR-0230). A dry run builds the
+# tree without the private package or a signature, signs the appcast with a throwaway key, and lists every check a
+# release would refuse. OSMATES_DOCS is a checkout of osmates/docs to read the known issues from instead of GitHub, and
+# OSMATES_DOCS_COMMIT their commit for make tag and a dry run. OSMATES_BUILD_LOG keeps xcodebuild's output in a file.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Beside this script, also when a test sources it with another ROOT.
-APPCAST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appcast.sh"
-CASK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cask.sh"
-DISK_IMAGE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/dmg.sh"
+SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APPCAST="$SCRIPTS/appcast.sh"
+CASK="$SCRIPTS/cask.sh"
+DISK_IMAGE="$SCRIPTS/dmg.sh"
+# shellcheck source=scripts/release/github.sh
+source "$SCRIPTS/github.sh"
 TEAM=D7HJ5TFYCU
 NOTARY_PROFILE=osmates-notary
 SPARKLE_ACCOUNT=osmates
@@ -42,9 +44,8 @@ PROFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 # archive leaves it out of the packages and so of the shared framework (ADR-0220). It replaces
 # Configs/Shared.xcconfig's, so it keeps x86_64 out too (ADR-0221).
 EXCLUDED_ARCHS="x86_64 arm64e.x1"
+# The tag's release on GitHub; another value is a test's.
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
-# The bucket's R2_* values, which main takes out of the environment for appcast.sh alone.
-R2_ENV=()
 # Where the app sends the crash reports and usage statistics the person turns on; only a release's build has it
 # (ADR-0126).
 REPORTS_URL=https://osmates.com/api/reports/v1
@@ -85,9 +86,9 @@ GUIDES=https://osmates.com/docs
 WINDOWS_AGENT_GUIDE=$GUIDES/windows-guest-agent
 DOCS_REPOSITORY=osmates/docs
 # What the archive and the notes read, which a release takes from the commit alone; other files at the root are left
-# alone. The code inputs are what a soak's record vouches for (ADR-0118).
+# alone. The code inputs are what a soak's record vouches for; the soak never runs the release scripts (ADR-0118).
 CODE_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool Icon OSMates.xcodeproj
-    Packages osmates-agent Configs scripts ThirdParty)
+    Packages osmates-agent Configs scripts ThirdParty ':(exclude)scripts/release')
 BUILD_INPUTS=("${CODE_INPUTS[@]}" docs/releases)
 # The official app's private package, which only the official build's checkout has (ADR-0164). A build with it keeps
 # derived data of its own, as Xcode keeps a package graph per folder.
@@ -97,6 +98,11 @@ if [[ -f "$PRIVATE_EDITION/Package.swift" ]]; then
     DERIVED="$ROOT/.build/release/xcode-official"
 fi
 export SPARKLE_BIN="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin"
+# What the release job uploads and publishes: the release's assets, its notes, the appcast and release.json.
+STAGE="$ROOT/.build/release/publish"
+# Set by a dry run, which lists in REFUSALS what a release would refuse and goes on.
+DRY_RUN=""
+REFUSALS=()
 
 die() {
     echo "error: $*" >&2
@@ -217,59 +223,69 @@ notary_credentials() {
     fi
 }
 
-# The downloads are https and hold the appcast the app's literal SUFeedURL and the Homebrew cask's livecheck read
-# (ADR-0127, ADR-0216), checked before the build so another address never costs one.
+# The files are named in the tag's release, and every build's SUFeedURL is the one feed both channels share and the
+# Homebrew cask's livecheck reads (ADR-0127, ADR-0216), checked before the build so another address never costs one.
 check_addresses() {
-    [[ "$DOWNLOADS" =~ ^https://[^/?#]+/([^?#]*/)?$ ]] ||
-        die "set OSMATES_DOWNLOADS to the https URL the appcast names its files under, ending in /"
+    [[ "$DOWNLOADS" =~ ^(https|file)://[^?#]*/$ ]] ||
+        die "set OSMATES_DOWNLOADS to the URL the release's files are under, ending in /"
+    if [[ -n "${TAG:-}" && -z "$DRY_RUN" && "$DOWNLOADS" != "$(downloads_of "$TAG")" ]]; then
+        die "a release names its files in its GitHub release, $(downloads_of "$TAG"), not $DOWNLOADS"
+    fi
     local feed
     feed="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist" 2>/dev/null)" || feed=""
-    [[ "$feed" == "${DOWNLOADS}appcast.xml" ]] ||
-        die "OSMates/Info.plist's SUFeedURL is '$feed', not the appcast at OSMATES_DOWNLOADS, ${DOWNLOADS}appcast.xml"
+    [[ "$feed" == "$FEED" ]] || die "OSMates/Info.plist's SUFeedURL is '$feed', not every build's feed, $FEED"
 }
 
-# Bash 3.2 takes an empty array for an unset one.
 appcast() {
-    env ${R2_ENV[@]+"${R2_ENV[@]}"} "$APPCAST" "$@"
+    "$APPCAST" "$@"
 }
 
-preflight() {
-    check_addresses
-    # The notes say the Windows agent is the build's own, unsigned.
-    [[ -z "${OSMATES_WINDOWS_AGENT:-}" ]] ||
-        die "a release ships the Windows agent it builds; unset OSMATES_WINDOWS_AGENT"
+# gate <step> [<argument>...]: a check that stops a release, which a dry run lists in REFUSALS and goes past, setting
+# REFUSED.
+gate() {
+    REFUSED=""
+    if [[ -z "$DRY_RUN" ]]; then
+        "$@"
+        return
+    fi
+    local output
+    if ! output="$( ("$@") 2>&1)"; then
+        REFUSED=1
+        output="$(sed -n 's/^error: //p' <<<"$output" | head -1)"
+        REFUSALS+=("${output:-$1 failed}")
+        echo "A release would refuse: ${output:-$1 failed}" >&2
+    fi
+}
+
+# The release has its notes, and the tag's version is MARKETING_VERSION.
+check_version() {
     [[ -f "$ROOT/docs/releases/$VERSION.md" ]] || die "docs/releases/$VERSION.md is missing: every release has notes"
     [[ "$(setting MARKETING_VERSION)" == "$VERSION" ]] ||
         die "MARKETING_VERSION in Configs/Shared.xcconfig is $(setting MARKETING_VERSION), not $VERSION"
-    # Before the tree's check, which would take a private package at another commit for a change of the tree.
-    check_edition
-    check_aggregate_sources
-    check_association
-    check_pricing
+}
+
+check_tree() {
     git -C "$ROOT" diff --quiet HEAD -- || die "the tree has changes: a release builds a commit"
     local untracked
     untracked="$(git -C "$ROOT" ls-files --others --exclude-standard -- "${BUILD_INPUTS[@]}")"
     [[ -z "$untracked" ]] || die "the build would take files no commit has: $(tr '\n' ' ' <<<"$untracked")"
-    soak_passed
-    local missing=()
+}
+
+# Every credential a signed release needs, named when missing. The release job checks its secrets by name before it
+# builds, and maps Sparkle's key into the appcast's step alone.
+check_credentials() {
+    local missing=() profile
     APPLICATION="$(identity "Developer ID Application")"
     INSTALLER="$(identity "Developer ID Installer")"
     [[ -n "$APPLICATION" ]] || missing+=("the Developer ID Application identity of team $TEAM in a keychain")
     [[ -n "$INSTALLER" ]] || missing+=("the Developer ID Installer identity of team $TEAM in a keychain")
-    local profile
     while IFS= read -r profile; do
         missing+=("$profile")
     done < <(missing_profiles)
-    if [[ -z "$SPARKLE_KEY" ]] &&
+    if [[ "${GITHUB_ACTIONS:-}" != true && -z "$SPARKLE_KEY" ]] &&
         ! security find-generic-password -s https://sparkle-project.org -a "$SPARKLE_ACCOUNT" >/dev/null 2>&1; then
         missing+=("Sparkle's private key: SPARKLE_PRIVATE_KEY, or generate_keys --account $SPARKLE_ACCOUNT in the login keychain")
     fi
-    local entry
-    for entry in ${R2_ENV[@]+"${R2_ENV[@]}"}; do
-        [[ -n "${entry#*=}" ]] ||
-            missing+=("${entry%%=*} of the R2 API token for the bucket, which holds the published appcast")
-    done
-    command -v aws >/dev/null || missing+=("the AWS CLI, which reads the bucket: brew install awscli")
     notary_credentials
     if ! xcrun notarytool history "${NOTARY[@]}" >/dev/null 2>&1; then
         if [[ -n "${NOTARY_API_KEY_ID:-}" ]]; then
@@ -282,8 +298,26 @@ preflight() {
         printf 'error: the release needs %s\n' "${missing[@]}" >&2
         exit 1
     fi
+}
+
+preflight() {
+    gate check_addresses
+    # The notes say the Windows agent is the build's own, unsigned.
+    [[ -z "${OSMATES_WINDOWS_AGENT:-}" ]] ||
+        die "a release ships the Windows agent it builds; unset OSMATES_WINDOWS_AGENT"
+    gate check_version
+    # Before the tree's check, which would take a private package at another commit for a change of the tree.
+    gate check_edition
+    gate check_aggregate_sources
+    # A dry run builds without the private package, and checks what the official app needs all the same.
+    EDITION="${DRY_RUN:+official}" gate check_association
+    EDITION="${DRY_RUN:+official}" gate check_pricing
+    gate check_tree
+    gate soak_passed
+    [[ -n "$DRY_RUN" ]] || check_credentials
     known_issues
-    appcast fetch "$OUT/feed" "$VERSION"
+    gate appcast fetch "$OUT/feed" "$VERSION" "$TAG"
+    [[ -z "$REFUSED" ]] || touch "$OUT/no-feed"
     # dmgbuild, the SBOM's tool, the source archives and the validator, before the archive.
     "$DISK_IMAGE" prepare
     "$ROOT/scripts/build/sbom.sh" prepare
@@ -318,8 +352,13 @@ known_issues() {
 }
 
 # The official app carries the account client and follows the editions on any version and channel. Only a beta before
-# 1.0.0 may leave the private package out, and then runs everything (ADR-0164 point 5).
+# 1.0.0 may leave the private package out, and then runs everything (ADR-0164 point 5). EDITION official is what the
+# release job builds, with the private package; open is a dry run's build, without it.
 official_app() {
+    case "${EDITION:-}" in
+    official) return 0 ;;
+    open) return 1 ;;
+    esac
     [[ -z "${CHANNEL:-}" || -f "$PRIVATE_EDITION/Package.swift" ]] || ((10#${VERSION%%.*} >= 1))
 }
 
@@ -409,21 +448,23 @@ record_field() {
     plutil -extract "$2" raw -o - "$ROOT/$1" 2>/dev/null
 }
 
-# This Mac's macOS, the current one a release is made on.
-this_macos() {
-    sw_vers -productVersion
+# The macOS SDK the release builds with, whose major is the current macOS (ADR-0221).
+sdk_version() {
+    xcrun --sdk macosx --show-sdk-version
 }
 
-# The major a release soaks on: this Mac's. No Mac on the floor's major is kept (ADR-0221).
+# The major a release soaks on: its SDK's, whatever macOS the machine that builds runs. No Mac on the floor's major is
+# kept (ADR-0221).
 soak_majors() {
-    local current
-    current="$(this_macos)"
-    printf '%s\n' "${current%%.*}"
+    local sdk
+    sdk="$(sdk_version)" || die "xcrun names no macOS SDK"
+    printf '%s\n' "${sdk%%.*}"
 }
 
 # A record's commit may differ from HEAD only outside the code inputs (ADR-0118).
 soak_passed() {
-    local file record commit changed system major passed=" " missing=() reasons=()
+    local file record commit changed system major majors passed=" " missing=() reasons=()
+    majors="$(soak_majors)" || die "xcrun names no macOS SDK"
     for file in "$ROOT/docs/soak/$VERSION"/*.json; do
         [[ -f "$file" ]] || continue
         record="docs/soak/$VERSION/$(basename "$file")"
@@ -450,7 +491,7 @@ soak_passed() {
             passed+="${system%%.*} "
         fi
     done
-    for major in $(soak_majors); do
+    for major in $majors; do
         [[ "$passed" == *" $major "* ]] || missing+=("$major")
     done
     [[ ${#missing[@]} -gt 0 ]] || return 0
@@ -468,21 +509,57 @@ export_options() {
     fi
 }
 
+# xcodebuild, whose output goes to OSMATES_BUILD_LOG when it is set: the log then shows its error lines alone, a file of
+# the private package by its path and line, so that package's source stays out of a public log (ADR-0230).
+logged_xcodebuild() {
+    if [[ -z "${OSMATES_BUILD_LOG:-}" ]]; then
+        xcodebuild "$@"
+        return
+    fi
+    local status=0
+    xcodebuild "$@" >>"$OSMATES_BUILD_LOG" 2>&1 || status=$?
+    { grep -E '(^|: )(fatal )?error: ' "$OSMATES_BUILD_LOG" || true; } |
+        sed -E 's#^.*(Packages/OSMatesEdition/Pro/[^:]*:[0-9]+):.*$#\1: error in the private package#' |
+        awk '!seen[$0]++' | head -100 >&2
+    return "$status"
+}
+
+# Packages resolve from the committed Package.resolved alone, so a release never takes a version no commit names. A
+# dry run builds unsigned, without the private package.
 archive() {
     local signing=()
-    if official_app; then
-        signing=(OSMATES_APP_PROFILE="$APP_PROFILE" OSMATES_APP_ENTITLEMENTS="$APP_ENTITLEMENTS")
+    if [[ -n "$DRY_RUN" ]]; then
+        signing=(CODE_SIGNING_ALLOWED=NO)
+    else
+        signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM"
+            OSMATES_INSTALLER_IDENTITY="$INSTALLER" OSMATES_WORKER_PROFILE="$WORKER_PROFILE")
+        if official_app; then
+            signing+=(OSMATES_APP_PROFILE="$APP_PROFILE" OSMATES_APP_ENTITLEMENTS="$APP_ENTITLEMENTS")
+        fi
     fi
-    xcodebuild archive -project "$ROOT/OSMates.xcodeproj" -scheme OSMates -configuration Release \
+    logged_xcodebuild archive -project "$ROOT/OSMates.xcodeproj" -scheme OSMates -configuration Release \
         -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" -archivePath "$OUT/OSMates.xcarchive" \
-        -onlyUsePackageVersionsFromResolvedFile CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
-        OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
+        -onlyUsePackageVersionsFromResolvedFile SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
         OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_RELEASE_DATE="$RELEASE_DATE" OSMATES_REPORTS_URL="$REPORTS_URL" \
-        OSMATES_WORKER_PROFILE="$WORKER_PROFILE" EXCLUDED_ARCHS="$EXCLUDED_ARCHS" ${signing[@]+"${signing[@]}"} -quiet
-    export_options "$OUT/ExportOptions.plist"
-    xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
-        -exportOptionsPlist "$OUT/ExportOptions.plist" -exportPath "$OUT/export" -quiet
+        EXCLUDED_ARCHS="$EXCLUDED_ARCHS" "${signing[@]}" -quiet
+    if [[ -n "$DRY_RUN" ]]; then
+        mkdir -p "$OUT/export"
+        ditto "$OUT/OSMates.xcarchive/Products/Applications/OSMates.app" "$OUT/export/OSMates.app"
+        # generate_appcast skips an app whose signature does not verify.
+        codesign --force --deep --sign - "$OUT/export/OSMates.app"
+    else
+        export_options "$OUT/ExportOptions.plist"
+        logged_xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
+            -exportOptionsPlist "$OUT/ExportOptions.plist" -exportPath "$OUT/export" -quiet
+    fi
     ditto -c -k --keepParent "$OUT/OSMates.xcarchive/dSYMs" "$OUT/OSMates-$VERSION-dSYMs.zip"
+}
+
+# A committed file the build changed, Package.resolved among them, is in no commit; what it adds is ignored or its own.
+check_built_tree() {
+    local changed
+    changed="$(git -C "$ROOT" status --porcelain --untracked-files=no --ignore-submodules=untracked)"
+    [[ -z "$changed" ]] || die "the build changed the tree, which no commit has: $(head -1 <<<"$changed")"
 }
 
 # What notarization asks of every executable: Developer ID, a secure timestamp, the hardened runtime and no
@@ -689,7 +766,7 @@ check_enhanced_security() {
     local app="$1" entry program slices found
     for entry in "${PROGRAMS[@]}"; do
         IFS='|' read -r program slices _ <<<"$entry"
-        check_hardened_process "$app/Contents/$program"
+        [[ -n "$DRY_RUN" ]] || check_hardened_process "$app/Contents/$program"
         found="$(architectures_of "$app/Contents/$program")"
         [[ "$found" == "$slices" ]] || die "$program's slices are $found, not $slices (ADR-0181)"
     done
@@ -894,24 +971,27 @@ check_bootstrap() {
     done
 }
 
-# Sparkle's key, which only a release's build carries, its checks, and its feed, the appcast beside the files on either
-# channel (ADR-0083, ADR-0216).
+# Sparkle's key, which only a release's build carries, its checks, and the one feed of both channels (ADR-0083,
+# ADR-0216).
 check_sparkle() {
     local info="$1/Contents/Info.plist"
     plist_is "$info" SUPublicEDKey "$SPARKLE_PUBLIC_ED_KEY"
-    plist_is "$info" SUFeedURL "${DOWNLOADS}appcast.xml"
+    plist_is "$info" SUFeedURL "$FEED"
     plist_is "$info" SUVerifyUpdateBeforeExtraction true
     plist_is "$info" SURequireSignedFeed true
 }
 
+# A dry run's build is unsigned, so it skips what reads a signature.
 verify_app() {
     local app="$1" info="$1/Contents/Info.plist" resources="$1/Contents/Resources" file
-    codesign --verify --deep --strict --verbose=2 "$app"
-    while IFS= read -r -d '' file; do
-        if file -b "$file" | grep -q '^Mach-O'; then
-            check_code "$file"
-        fi
-    done < <(find "$app/Contents" -type f -perm +111 -print0)
+    if [[ -z "$DRY_RUN" ]]; then
+        codesign --verify --deep --strict --verbose=2 "$app"
+        while IFS= read -r -d '' file; do
+            if file -b "$file" | grep -q '^Mach-O'; then
+                check_code "$file"
+            fi
+        done < <(find "$app/Contents" -type f -perm +111 -print0)
+    fi
     for key in CFBundleShortVersionString CFBundleVersion; do
         plist_is "$info" "$key" "$VERSION"
     done
@@ -924,20 +1004,22 @@ verify_app() {
     check_app_intents "$app"
     check_enhanced_security "$app"
     check_shared_framework "$app"
-    check_profiles "$app"
+    [[ -n "$DRY_RUN" ]] || check_profiles "$app"
     check_reports_reach "$app"
     check_remote_reach "$app"
     check_debug_switches "$app"
-    check_bootstrap "$app"
+    [[ -n "$DRY_RUN" ]] || check_bootstrap "$app"
 
     local package="$resources/MacGuestTools/OSMates Agent.pkg" expanded="$OUT/agent-package"
-    check_package "$package"
+    [[ -n "$DRY_RUN" ]] || check_package "$package"
     rm -rf "$expanded"
     pkgutil --expand-full "$package" "$expanded"
     local bundle="$expanded/Payload/Library/Application Support/OSMates/OSMates Agent.app"
     local agent="$bundle/Contents/MacOS/osmates-agent"
-    codesign --verify --deep --strict --verbose=2 "$bundle"
-    check_code "$bundle"
+    if [[ -z "$DRY_RUN" ]]; then
+        codesign --verify --deep --strict --verbose=2 "$bundle"
+        check_code "$bundle"
+    fi
     # The worker hands guests the files GuestAgents.json names, by these digests (ADR-0040).
     local system path digest inner
     while IFS=$'\t' read -r system path digest inner; do
@@ -953,7 +1035,7 @@ verify_app() {
 
 make_dmg() {
     "$DISK_IMAGE" make "$OUT/export/OSMates.app" "$DMG"
-    codesign --sign "$APPLICATION" --timestamp "$DMG"
+    [[ -n "$DRY_RUN" ]] || codesign --sign "$APPLICATION" --timestamp "$DMG"
     hdiutil verify "$DMG"
 }
 
@@ -987,18 +1069,18 @@ verify_dmg() {
     grep -q "source=Notarized Developer ID" <<<"$assessment" || die "the app in $DMG is not notarized: $assessment"
 }
 
-# Homebrew's cask, beside feed/ and not in it, which goes to the tap osmates/homebrew-tap by hand; a beta gets none
-# (ADR-0127 point 9).
+# Homebrew's cask, which goes to the tap osmates/homebrew-tap by hand; a beta gets none (ADR-0127 point 9).
 write_cask() {
-    [[ -n "$CHANNEL" ]] || OSMATES_DOWNLOADS="$DOWNLOADS" "$CASK" write "$DMG" "$OUT" >/dev/null
+    [[ -n "$CHANNEL" ]] || "$CASK" write "$DMG" "$OUT" >/dev/null
 }
 
 # The release's text, its known issues one heading down with their links to guide pages made absolute, then the SBOM
-# and the source archives, then the release before on the channel, from the fetched appcast, and the way back to it
-# (ADR-0094).
+# and the source archives, then the release before on the channel, from the fetched appcast, in its own GitHub release,
+# and the way back to it (ADR-0094).
 notes() {
-    local notes="$OUT/feed/OSMates-$VERSION.md" archive earlier
+    local notes="$OUT/feed/OSMates-$VERSION.md" archive earlier earlier_url=""
     earlier="$(appcast earlier "$OUT/feed" ${CHANNEL:+"$CHANNEL"})"
+    [[ -z "$earlier" ]] || earlier_url="$(appcast url "$OUT/feed" "$earlier")"
     {
         cat "$ROOT/docs/releases/$VERSION.md"
         printf '\n## Known issues\n\n'
@@ -1015,7 +1097,7 @@ notes() {
         done
         if [[ -n "$earlier" ]]; then
             printf '\n## Earlier version\n\n'
-            printf -- '- [OSMates %s](%sOSMates-%s.dmg), the release before this one\n' "$earlier" "$DOWNLOADS" "$earlier"
+            printf -- '- [OSMates %s](%s), the release before this one\n' "$earlier" "$earlier_url"
             printf -- '- [Go back to an earlier version](%s/snapshots#go-back-to-an-earlier-version)\n' "$GUIDES"
         fi
     } >"$notes"
@@ -1026,50 +1108,257 @@ notes() {
     [[ -z "$relative" ]] || die "the notes keep a relative link: $(head -1 <<<"$relative")"
 }
 
-main() {
-    [[ $# -eq 1 || ($# -eq 2 && "$2" == beta) ]] || {
-        echo "usage: $0 <version> [beta]" >&2
-        exit 64
-    }
-    VERSION="$1"
-    CHANNEL="${2:-}"
-    [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$VERSION is not three integers, such as 0.2.0"
-    # Only Sparkle's tools get the private key, and appcast.sh the bucket's, not the build and the build scripts of the
-    # agent's dependencies.
-    SPARKLE_KEY="${SPARKLE_PRIVATE_KEY:-}"
-    unset SPARKLE_PRIVATE_KEY
-    R2_ENV=()
-    local variable
-    for variable in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
-        R2_ENV+=("$variable=${!variable:-}")
-        unset "$variable"
-    done
+# The commit of osmates/docs whose known issues the tag's message names.
+tag_docs_commit() {
+    git -C "$ROOT" tag -l --format='%(contents)' "$1" |
+        sed -n "s|^Known issues: $DOCS_REPOSITORY@\([0-9a-f]\{40\}\)$|\1|p" | head -1
+}
+
+docs_on_main() {
+    local status
+    status="$(gh api "repos/$DOCS_REPOSITORY/compare/$1...main" --jq .status)" ||
+        die "gh cannot compare $DOCS_REPOSITORY's $1 with its main branch"
+    [[ "$status" == ahead || "$status" == identical ]] || die "$1 isn't on the main branch of $DOCS_REPOSITORY"
+}
+
+# The pushed tag a release is built from: annotated, signed as GitHub verifies, of main's commit, naming known issues on
+# main of osmates/docs, and of no published release (ADR-0230).
+check_tag() {
+    local object commit docs verified
+    parse_tag "$TAG"
+    check_tag_channel "$TAG"
+    # actions/checkout leaves an annotated tag lightweight.
+    git -C "$ROOT" fetch --quiet --force origin "refs/tags/$TAG:refs/tags/$TAG" || die "origin has no tag $TAG"
+    [[ "$(git -C "$ROOT" cat-file -t "refs/tags/$TAG")" == tag ]] ||
+        die "$TAG is a lightweight tag: make tag makes a signed, annotated one"
+    object="$(git -C "$ROOT" rev-parse "refs/tags/$TAG")"
+    verified="$(gh api "repos/$REPOSITORY/git/tags/$object" --jq .verification.verified)" ||
+        die "gh cannot read the tag $TAG"
+    [[ "$verified" == true ]] ||
+        die "GitHub does not verify $TAG's signature: sign it with a key of your GitHub account (git tag -s)"
+    commit="$(git -C "$ROOT" rev-parse "$TAG^{commit}")"
+    [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$commit" ]] || die "the checkout is not $TAG's commit"
+    check_version
+    git -C "$ROOT" fetch --quiet origin refs/heads/main || die "cannot fetch main from origin"
+    git -C "$ROOT" merge-base --is-ancestor "$commit" FETCH_HEAD || die "$TAG's commit is not on main"
+    docs="$(tag_docs_commit "$TAG")"
+    [[ -n "$docs" ]] || die "$TAG's message names no known issues, a line Known issues: $DOCS_REPOSITORY@<commit>"
+    docs_on_main "$docs"
+    ! release_published "$TAG" ||
+        die "a published release has $TAG: OSMates $VERSION is released, and the next release needs a new" \
+            "MARKETING_VERSION"
+    echo "$TAG is $commit, with the known issues of $DOCS_REPOSITORY@$docs."
+}
+
+# make tag on the release Mac: what needs no build, then a signed, annotated tag of main's commit, pushed, which starts
+# the release job. The job builds the official app.
+make_tag() {
+    local commit docs
+    parse_tag "$TAG"
+    check_tag_channel "$TAG"
+    EDITION=official
+    git -C "$ROOT" fetch --quiet origin refs/heads/main || die "cannot fetch main from origin"
+    commit="$(git -C "$ROOT" rev-parse HEAD)"
+    [[ "$commit" == "$(git -C "$ROOT" rev-parse FETCH_HEAD)" ]] ||
+        die "HEAD is not origin's main: a release tags main's commit, so check out main at origin/main"
+    ! git -C "$ROOT" rev-parse --quiet --verify "refs/tags/$TAG" >/dev/null ||
+        die "$TAG exists already: a version is released once"
+    check_version
+    check_tree
+    check_aggregate_sources
+    check_association
+    check_pricing
+    soak_passed
+    OUT="$(mktemp -d)"
+    appcast fetch "$OUT/feed" "$VERSION" "$TAG"
+    known_issues
+    docs="$(jq -r .commit "$OUT/docs.json")"
+    rm -rf "$OUT"
+    docs_on_main "$docs"
+    git -C "$ROOT" tag -s -m "OSMates $VERSION" -m "Known issues: $DOCS_REPOSITORY@$docs" "$TAG" "$commit"
+    git -C "$ROOT" push origin "refs/tags/$TAG"
+    echo "Pushed $TAG, which the release job builds: follow it with gh run watch -R $REPOSITORY," \
+        "https://github.com/$REPOSITORY/actions/workflows/release.yml"
+}
+
+# A dry run's Ed25519 key: Sparkle's tools take its 32-byte seed, base64, and the archive its public half.
+throwaway_key() {
+    mkdir -p "$OUT/dry-run"
+    xcrun swift - >"$OUT/dry-run/sparkle-key" <<'SWIFT'
+import CryptoKit
+import Foundation
+
+let key = Curve25519.Signing.PrivateKey()
+print(key.rawRepresentation.base64EncodedString())
+print(key.publicKey.rawRepresentation.base64EncodedString())
+SWIFT
+    SPARKLE_PUBLIC_ED_KEY="$(sed -n 2p "$OUT/dry-run/sparkle-key")"
+    [[ -n "$SPARKLE_PUBLIC_ED_KEY" ]] || die "swift made no throwaway key"
+}
+
+prepare_release() {
+    TAG="$1"
+    parse_tag "$TAG"
     OUT="$ROOT/.build/release/$VERSION"
     DMG="$OUT/OSMates-$VERSION.dmg"
+    [[ -n "$DOWNLOADS" ]] || DOWNLOADS="$(downloads_of "$TAG")"
+}
+
+# What the release job publishes, in STAGE: the assets, the notes, the appcast and release.json.
+stage() {
+    local file blob=""
+    rm -rf "$STAGE"
+    mkdir -p "$STAGE/assets"
+    cp "$DMG" "$OUT/beside"/* "$STAGE/assets/"
+    for file in "$OUT/notary-log.json" "$OUT/osmates.rb"; do
+        [[ ! -f "$file" ]] || cp "$file" "$STAGE/"
+    done
+    [[ ! -f "$OUT/feed/OSMates-$VERSION.md" ]] || cp "$OUT/feed/OSMates-$VERSION.md" "$STAGE/notes.md"
+    [[ ! -f "$OUT/feed/appcast.blob" ]] || blob="$(cat "$OUT/feed/appcast.blob")"
+    jq -n --arg tag "$TAG" --arg version "$VERSION" --arg channel "$CHANNEL" --arg blob "$blob" \
+        --arg docs "$(jq -r .commit "$OUT/docs.json")" \
+        '{tag: $tag, version: $version, channel: $channel, prerelease: ($channel != ""), latest: ($channel == ""),
+          docs: $docs, appcastBlob: $blob}' >"$STAGE/release.json"
+}
+
+# A dry run's refusals go from build to feed in a file; the dry run fails at its end when there is any.
+keep_refusals() {
+    [[ ${#REFUSALS[@]} -eq 0 ]] || printf '%s\n' "${REFUSALS[@]}" >"$OUT/dry-run/refusals"
+}
+
+report() {
+    local refusal earlier=()
+    if [[ -f "$OUT/dry-run/refusals" ]]; then
+        while IFS= read -r refusal; do
+            earlier+=("$refusal")
+        done <"$OUT/dry-run/refusals"
+    fi
+    REFUSALS=(${earlier[@]+"${earlier[@]}"} ${REFUSALS[@]+"${REFUSALS[@]}"})
+    if [[ ${#REFUSALS[@]} -eq 0 ]]; then
+        echo "A release of $TAG passes every check the dry run made." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+        return 0
+    fi
+    {
+        echo "A release of $TAG would refuse:"
+        printf -- '- %s\n' "${REFUSALS[@]}"
+    } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    exit 1
+}
+
+# release.sh build: the checks, the archive, the disk image, notarization, the SBOM and the notes, staged.
+build_release() {
+    prepare_release "$1"
     RELEASE_DATE="$(release_date)"
     rm -rf "$OUT"
     mkdir -p "$OUT"
+    if [[ -n "$DRY_RUN" ]]; then
+        EDITION=open
+        gate check_tag_channel "$TAG"
+        throwaway_key
+    else
+        check_tag_channel "$TAG"
+        [[ "$(git -C "$ROOT" rev-parse --quiet --verify "$TAG^{commit}")" == "$(git -C "$ROOT" rev-parse HEAD)" ]] ||
+            die "the checkout is not $TAG's commit: a release builds its tag"
+        OSMATES_DOCS_COMMIT="$(tag_docs_commit "$TAG")"
+        [[ -n "$OSMATES_DOCS_COMMIT" ]] ||
+            die "$TAG's message names no known issues, a line Known issues: $DOCS_REPOSITORY@<commit>"
+    fi
     preflight
     archive
+    gate check_built_tree
     verify_app "$OUT/export/OSMates.app"
     make_dmg
-    notarize
-    verify_dmg
+    if [[ -z "$DRY_RUN" ]]; then
+        notarize
+        verify_dmg
+    fi
     write_cask
     OSMATES_DOWNLOADS="$DOWNLOADS" "$ROOT/scripts/build/sbom.sh" write "$DMG" "$OUT/beside"
-    notes
-    SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" OSMATES_DOWNLOADS="$DOWNLOADS" OSMATES_RELEASE_DATE="$RELEASE_DATE" \
-        appcast write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
-    # Only now: generate_appcast takes any .tar.gz in its folder for an update.
-    cp "$OUT/beside"/* "$OUT/feed/"
-    echo "OSMates $VERSION is in $OUT; make publish uploads feed/. Its known issues are" \
-        "$DOCS_REPOSITORY@$(jq -r .commit "$OUT/docs.json"), which its tag's message names."
-    if [[ -n "$CHANNEL" ]]; then
-        echo "A beta has no Homebrew cask."
-    else
-        echo "$OUT/osmates.rb is its Homebrew cask: after make publish, commit it to osmates/homebrew-tap by hand," \
-            "as docs/development/releasing.md says."
+    if [[ -f "$ROOT/docs/releases/$VERSION.md" ]]; then
+        gate notes
     fi
+    stage
+    echo "OSMates $VERSION is staged in $STAGE, with the known issues of" \
+        "$DOCS_REPOSITORY@$(jq -r .commit "$OUT/docs.json")."
+    [[ -z "$DRY_RUN" ]] || keep_refusals
+}
+
+# release.sh feed: the appcast with the release, signed with Sparkle's key, the only step that has it.
+write_feed() {
+    prepare_release "$1"
+    RELEASE_DATE="$(release_date)"
+    [[ -f "$DMG" ]] || die "$DMG is missing: run release.sh build $TAG first"
+    local key="$SPARKLE_KEY" delta
+    [[ -z "$DRY_RUN" ]] || key="$(sed -n 1p "$OUT/dry-run/sparkle-key")"
+    if [[ -f "$OUT/no-feed" ]]; then
+        echo "No appcast: the release would stop at the published one."
+    else
+        SPARKLE_PRIVATE_KEY="$key" OSMATES_DOWNLOADS="$DOWNLOADS" OSMATES_RELEASE_DATE="$RELEASE_DATE" \
+            OSMATES_APPCAST_DRY_RUN="$DRY_RUN" gate appcast write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
+        if [[ -z "$REFUSED" ]]; then
+            cp "$OUT/feed/appcast.xml" "$STAGE/appcast.xml"
+            for delta in "$OUT/feed/OSMates$VERSION-"*.delta; do
+                [[ ! -f "$delta" ]] || cp "$delta" "$STAGE/assets/"
+            done
+            echo "The appcast with OSMates $VERSION is $STAGE/appcast.xml."
+        fi
+    fi
+    if [[ -n "$DRY_RUN" ]]; then
+        report
+    elif [[ -z "$CHANNEL" ]]; then
+        echo "$STAGE/osmates.rb is its Homebrew cask: once the release is published, commit it to" \
+            "osmates/homebrew-tap as docs/development/releasing.md says."
+    fi
+}
+
+# release.sh dsyms: osmatesd's dSYM carries the private package's debug information, so the release keeps the dSYMs
+# encrypted to a key whose private half stays on the release Mac.
+encrypt_dsyms() {
+    prepare_release "$1"
+    local recipient="${DSYM_RECIPIENT:-}" zip="$OUT/OSMates-$VERSION-dSYMs.zip"
+    [[ "$recipient" =~ ^age1[02-9ac-hj-np-z]{58}$ ]] ||
+        die "DSYM_RECIPIENT is '$recipient', not the public key of age the dSYMs are encrypted to, age1..."
+    [[ -f "$zip" ]] || die "$zip is missing: run release.sh build $TAG first"
+    command -v age >/dev/null || die "age is not on the PATH: brew install age"
+    age --encrypt --recipient "$recipient" --output "$STAGE/assets/OSMates-$VERSION-dSYMs.zip.age" "$zip"
+    echo "The dSYMs are $STAGE/assets/OSMates-$VERSION-dSYMs.zip.age."
+}
+
+usage() {
+    echo "usage: $0 tag <tag> | check-tag <tag> | build [--dry-run] <tag> | feed [--dry-run] <tag> | dsyms <tag>" >&2
+    exit 64
+}
+
+main() {
+    local command="${1:-}"
+    [[ $# -eq 0 ]] || shift
+    case "$command" in
+    build | feed)
+        if [[ "${1:-}" == --dry-run ]]; then
+            DRY_RUN=1
+            shift
+        fi
+        ;;
+    tag | check-tag | dsyms) ;;
+    *) usage ;;
+    esac
+    [[ $# -eq 1 ]] || usage
+    # Only Sparkle's tools get the private key, not the build and the build scripts of the agent's dependencies.
+    SPARKLE_KEY="${SPARKLE_PRIVATE_KEY:-}"
+    unset SPARKLE_PRIVATE_KEY
+    case "$command" in
+    tag)
+        TAG="$1"
+        make_tag
+        ;;
+    check-tag)
+        TAG="$1"
+        check_tag
+        ;;
+    build) build_release "$1" ;;
+    feed) write_feed "$1" ;;
+    dsyms) encrypt_dsyms "$1" ;;
+    esac
 }
 
 # Sourced, it only defines the steps, for trying one of them.

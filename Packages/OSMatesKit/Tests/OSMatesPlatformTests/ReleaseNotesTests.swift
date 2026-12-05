@@ -8,8 +8,9 @@ import Testing
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     static let guide = "https://osmates.com/docs/windows-guest-agent"
-    // What `make release` passes, for a release of either channel (ADR-0216).
-    static let downloads = ["OSMATES_DOWNLOADS": "https://downloads.osmates.com/"]
+    // Where a release of the tag v9.8.7-beta.1 names its files, its GitHub release (ADR-0230).
+    static let downloads = ["OSMATES_DOWNLOADS": "https://github.com/osmates/osmates/releases/download/v9.8.7-beta.1/"]
+    static let releases = "https://github.com/osmates/osmates/releases/download"
 
     struct Outcome {
         var status: Int32
@@ -47,7 +48,7 @@ import Testing
     }
 
     // The notes of 9.8.7 with these known issues, as known_issues leaves them in OUT, in a scratch root, after the fetch
-    // of `appcast` on `channel`.
+    // of `appcast` and the published releases on `channel`.
     static func notes(
         knownIssues: String, environment: [String: String] = [:], appcast: String? = nil, channel: String = ""
     ) throws -> (outcome: Outcome, notes: String?) {
@@ -58,6 +59,7 @@ import Testing
         try Data("## Fixed\n\n- A thing.\n".utf8).write(to: root.appending(path: "docs/releases/9.8.7.md"))
         if let appcast {
             try Data(appcast.utf8).write(to: folder.appending(path: "feed/appcast.xml"))
+            try Data(Self.published.utf8).write(to: folder.appending(path: "feed/releases.json"))
         }
 
         let outcome = try release(
@@ -120,6 +122,12 @@ import Testing
         </rss>
         """
 
+    // The releases with 0.2.0's and 0.3.0's disk images, as appcast.sh fetch lists them.
+    static let published = """
+        [{"tag_name": "v0.2.0", "assets": [{"name": "OSMates-0.2.0.dmg"}]},
+         {"tag_name": "v0.3.0-beta.1", "assets": [{"name": "OSMates-0.3.0.dmg"}]}]
+        """
+
     static let wayBack =
         "[Go back to an earlier version](https://osmates.com/docs/snapshots#go-back-to-an-earlier-version)"
 
@@ -134,7 +142,7 @@ import Testing
         #expect(software.upperBound < earlier.lowerBound)
         #expect(
             notes[earlier.upperBound...].contains(
-                "- [OSMates 0.2.0](https://downloads.osmates.com/OSMates-0.2.0.dmg), the release before this one\n"
+                "- [OSMates 0.2.0](\(Self.releases)/v0.2.0/OSMates-0.2.0.dmg), the release before this one\n"
                     + "- \(Self.wayBack)\n"), "\(notes)")
         #expect(notes.hasSuffix("- \(Self.wayBack)\n"), "\(notes)")
     }
@@ -144,7 +152,7 @@ import Testing
         let notes = try #require(written, "\(outcome.error)")
 
         #expect(outcome.status == 0, "\(outcome.error)")
-        #expect(notes.contains("- [OSMates 0.3.0](https://downloads.osmates.com/OSMates-0.3.0.dmg)"), "\(notes)")
+        #expect(notes.contains("- [OSMates 0.3.0](\(Self.releases)/v0.3.0-beta.1/OSMates-0.3.0.dmg)"), "\(notes)")
     }
 
     @Test func aFirstReleaseLinksNoEarlierVersion() throws {
@@ -314,15 +322,15 @@ import Testing
                 """)
         }
 
-        // A release soaks on the macOS the release Mac runs, 27 here; no Mac on 26 is kept (ADR-0221).
+        // A release soaks on the macOS whose SDK it builds with, 27 here; no Mac on 26 is kept (ADR-0221).
         func records(of commit: String) throws {
             try record(of: commit)
         }
 
-        // On a Mac on macOS 27.2, whatever this one runs.
+        // With the macOS 27.2 SDK, whatever macOS this Mac runs.
         func soakPassed() throws -> Outcome {
             try ReleaseNotesTests.release(
-                "VERSION=9.8.7; this_macos() { echo 27.2; }; soak_passed", in: folder, root: root,
+                "VERSION=9.8.7; sdk_version() { echo 27.2; }; soak_passed", in: folder, root: root,
                 environment: Self.environment)
         }
     }
@@ -404,8 +412,8 @@ import Testing
         }
     }
 
-    // A record from macOS 26 is neither needed nor enough on a Mac on 27 (ADR-0221).
-    @Test func refusesAReleaseWithoutASoakOnThisMacsMacOS() throws {
+    // A record from macOS 26 is neither needed nor enough for a release built with macOS 27's SDK (ADR-0221).
+    @Test func refusesAReleaseWithoutASoakOnItsSDKsMacOS() throws {
         let repository = try Repository()
         defer { repository.remove() }
         try repository.record(of: try repository.git("rev-parse", "HEAD"), macOS: "26.7.3 (25H123)")
@@ -440,6 +448,19 @@ import Testing
         try repository.git("merge", "-q", "--no-ff", "-m", "Merge the release", "release")
         let merged = try repository.soakPassed()
         #expect(merged.status == 0, "\(merged.error)")
+    }
+
+    // The soak never runs the release scripts.
+    @Test func acceptsAFixToTheReleaseScriptsAfterTheSoak() throws {
+        let repository = try Repository()
+        defer { repository.remove() }
+        try repository.records(of: try repository.git("rev-parse", "HEAD"))
+        try repository.write("scripts/release/release.sh", "# fixed after the soak\n")
+        try repository.commit("The record and a fix to the release scripts")
+
+        let outcome = try repository.soakPassed()
+
+        #expect(outcome.status == 0, "\(outcome.error)")
     }
 
     @Test func acceptsNotesWrittenAfterTheSoak() throws {

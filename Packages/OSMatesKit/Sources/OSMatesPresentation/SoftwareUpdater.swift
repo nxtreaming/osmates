@@ -12,7 +12,7 @@ public final class SoftwareUpdater {
     public static let automaticChecksKey = "SUEnableAutomaticChecks"
 
     public let isAvailable: Bool
-    // `make release CHANNEL=beta` built it: Include beta versions is on until the person turns it off (ADR-0216).
+    // A beta's release built it: Include beta versions is on until the person turns it off (ADR-0216).
     public let isBeta: Bool
     // Sparkle's reason, in a release built wrong.
     public private(set) var startFailure: String?

@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Nothing is built, signed or uploaded (ADR-0083, ADR-0216).
+# Nothing is built, signed, uploaded or tagged: scripts/test/fakes/gh and scripts/test/fakes/curl stand in for GitHub
+# (ADR-0083, ADR-0230).
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPTS/../.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export PATH="$SCRIPTS/fakes:$PATH"
-unset OSMATES_DOWNLOADS R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET OSMATES_DOCS OSMATES_DOCS_COMMIT
-DOWNLOADS=https://downloads.osmates.com/
-# Another https place, which the app's literal feed rules out.
+unset OSMATES_DOWNLOADS OSMATES_DOCS OSMATES_DOCS_COMMIT OSMATES_BUILD_LOG DSYM_RECIPIENT FAKE_GH FAKE_CURL_FILES
+RELEASES=https://github.com/osmates/osmates/releases/download
+DOWNLOADS=$RELEASES/v0.3.0-beta.1/
+FEED=https://downloads.osmates.com/appcast.xml
+# Another https place, which a release's tag rules out.
 ELSEWHERE=https://files.example.test/osmates/
 failures=0
 
@@ -28,7 +31,6 @@ step() {
         # shellcheck source=release.sh
         source "$SCRIPTS/../release/release.sh"
         CHANNEL="$channel"
-        R2_ENV=(R2_BUCKET=unused)
         "$@"
     )
 }
@@ -49,43 +51,61 @@ refuses() {
     fi
 }
 
-make_value() {
-    sed -n "s/^$1 *?= *//p" "$ROOT/Makefile"
+# Every build's SUFeedURL is the one feed, whatever the release (ADR-0216).
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist")" == "$FEED" ]] ||
+    fail "Info.plist's SUFeedURL is not $FEED"
+[[ "$(sed -n 's/^FEED=//p' "$SCRIPTS/../release/github.sh")" == "$FEED" ]] || fail "github.sh's feed is not $FEED"
+
+# A tag is v<version> or v<version>-beta.<n>, and before 1.0.0 only a beta's.
+tagged() {
+    check_tag_channel "$1"
+    [[ "$VERSION|$CHANNEL" == "$2" ]] || die "$1 is $VERSION|$CHANNEL"
 }
+takes "" "" tagged v0.3.0-beta.1 "0.3.0|beta"
+takes "" "" tagged v0.10.2-beta.12 "0.10.2|beta"
+takes "" "" tagged v1.0.0 "1.0.0|"
+takes "" "" tagged v1.2.0-beta.3 "1.2.0|beta"
+refuses "v0.3.0 is a release of the default channel before 1.0.0" "" "" tagged v0.3.0 x
+for tag in 0.3.0 v0.3 v0.3.0-beta v0.3.0-beta.0 v0.3.0-rc.1 v01.0.0 v1.0.0-beta.1x "v1.0.0 "; do
+    refuses "is not a release's tag" "" "" tagged "$tag" x
+done
 
-# make release's downloads are the bucket's root, and the app's literal SUFeedURL the appcast there (ADR-0216).
-[[ "$(make_value OSMATES_DOWNLOADS)" == "$DOWNLOADS" ]] || fail "make release sets $(make_value OSMATES_DOWNLOADS)"
-feed="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist")"
-[[ "$feed" == "$(make_value OSMATES_DOWNLOADS)appcast.xml" ]] ||
-    fail "Info.plist's SUFeedURL is $feed, not the appcast at make release's downloads"
+# The files are in the tag's GitHub release, and every build's SUFeedURL is the one feed, before anything is built.
+addressed() {
+    TAG=v0.3.0-beta.1
+    DRY_RUN="${1:-}"
+    check_addresses
+}
+takes "$DOWNLOADS" beta addressed
+refuses "a release names its files in its GitHub release, $DOWNLOADS, not $ELSEWHERE" "$ELSEWHERE" beta addressed
+takes "$ELSEWHERE" beta addressed dry
+takes "file:///tmp/osmates-trial/" beta addressed dry
+for downloads in "" "$RELEASES/v0.3.0-beta.1" "http://downloads.osmates.com/" "$RELEASES/v0.3.0-beta.1/?x=/"; do
+    refuses "set OSMATES_DOWNLOADS" "$downloads" beta addressed
+done
+mkdir -p "$WORK/elsewhere/OSMates"
+cp "$ROOT/OSMates/Info.plist" "$WORK/elsewhere/OSMates/"
+/usr/libexec/PlistBuddy -c "Set :SUFeedURL https://osmates.com/beta/appcast.xml" "$WORK/elsewhere/OSMates/Info.plist"
+fed_elsewhere() {
+    ROOT="$WORK/elsewhere"
+    addressed
+}
+refuses "SUFeedURL is 'https://osmates.com/beta/appcast.xml', not every build's feed, $FEED" "$DOWNLOADS" beta \
+    fed_elsewhere
 
-# Both channels take the same https downloads, ending in /, where the app's SUFeedURL is, before anything is built.
-takes "$DOWNLOADS" "" check_addresses
-takes "$DOWNLOADS" beta check_addresses
-refuses "SUFeedURL is '${DOWNLOADS}appcast.xml', not the appcast at OSMATES_DOWNLOADS, ${ELSEWHERE}appcast.xml" \
-    "$ELSEWHERE" "" check_addresses
-refuses "SUFeedURL is '${DOWNLOADS}appcast.xml', not the appcast at OSMATES_DOWNLOADS" "$ELSEWHERE" beta check_addresses
-refuses "set OSMATES_DOWNLOADS" "" beta check_addresses
-refuses "set OSMATES_DOWNLOADS" https://downloads.osmates.com "" check_addresses
-refuses "set OSMATES_DOWNLOADS" http://downloads.osmates.com/ beta check_addresses
-refuses "set OSMATES_DOWNLOADS" file:///tmp/files/ "" check_addresses
-refuses "set OSMATES_DOWNLOADS" "https://downloads.osmates.com/?x=/" beta check_addresses
-
-# check_sparkle reads the app's SUFeedURL against the appcast at OSMATES_DOWNLOADS, on either channel.
+# check_sparkle reads the app's SUFeedURL, the one feed on either channel.
 app="$WORK/OSMates.app"
 mkdir -p "$app/Contents"
 key="$(sed -n 's/^SPARKLE_PUBLIC_ED_KEY=//p' "$SCRIPTS/../release/release.sh")"
-for setting in "SUPublicEDKey string $key" "SUFeedURL string ${DOWNLOADS}appcast.xml" \
+for setting in "SUPublicEDKey string $key" "SUFeedURL string $FEED" \
     "SUVerifyUpdateBeforeExtraction bool true" "SURequireSignedFeed bool true"; do
     read -r name type value <<<"$setting"
     /usr/libexec/PlistBuddy -c "Add :$name $type $value" "$app/Contents/Info.plist" >/dev/null
 done
 takes "$DOWNLOADS" "" check_sparkle "$app"
 takes "$DOWNLOADS" beta check_sparkle "$app"
-refuses "SUFeedURL is '${DOWNLOADS}appcast.xml', not '${ELSEWHERE}appcast.xml'" "$ELSEWHERE" "" check_sparkle "$app"
 /usr/libexec/PlistBuddy -c "Set :SUFeedURL https://osmates.com/beta/appcast.xml" "$app/Contents/Info.plist"
-refuses "SUFeedURL is 'https://osmates.com/beta/appcast.xml', not '${DOWNLOADS}appcast.xml'" "$DOWNLOADS" beta \
-    check_sparkle "$app"
+refuses "SUFeedURL is 'https://osmates.com/beta/appcast.xml', not '$FEED'" "$DOWNLOADS" beta check_sparkle "$app"
 
 # check_app_intents reads the metadata Xcode writes into the app (ADR-0180).
 intents="$WORK/Intents.app/Contents/Resources/Metadata.appintents/extract.actionsdata"
@@ -500,11 +520,13 @@ rm "$WORK/pricing.json"
 # xcodebuild writes its arguments to <out>/xcodebuild.
 archived() {
     before_one
-    OUT="$WORK/archive/${CHANNEL:-official}"
+    DRY_RUN="${1:-}"
+    OUT="$WORK/archive/${DRY_RUN:+dry-}${CHANNEL:-official}"
     DERIVED="$WORK/derived" APPLICATION=application INSTALLER=installer RELEASE_DATE=2026-11-29T00:00:00Z
     mkdir -p "$OUT"
     xcodebuild() { printf '%s\n' "$@" >>"$OUT/xcodebuild"; }
     ditto() { :; }
+    codesign() { echo "codesign $*" >>"$OUT/xcodebuild"; }
     archive
 }
 mapped() {
@@ -528,6 +550,61 @@ if grep -q '^OSMATES_APP_' "$WORK/archive/beta/xcodebuild"; then
 fi
 [[ "$(mapped beta)" == "{\"com.osmates.OSMates.Worker\":\"$worker_profile\"}" ]] ||
     fail "a beta from source's export maps $(mapped beta)"
+# Every archive resolves packages from Package.resolved alone; a dry run's is unsigned, without an identity or a profile.
+for archive in official beta; do
+    grep -qxF -- -onlyUsePackageVersionsFromResolvedFile "$WORK/archive/$archive/xcodebuild" ||
+        fail "the $archive archive may resolve packages anew"
+done
+takes "" beta archived dry
+grep -qxF CODE_SIGNING_ALLOWED=NO "$WORK/archive/dry-beta/xcodebuild" || fail "a dry run's archive is signed"
+grep -qxF "codesign --force --deep --sign - $WORK/archive/dry-beta/export/OSMates.app" \
+    "$WORK/archive/dry-beta/xcodebuild" || fail "a dry run's app is not signed ad hoc, which generate_appcast needs"
+if grep -qE '^(CODE_SIGN_IDENTITY|OSMATES_INSTALLER_IDENTITY|OSMATES_WORKER_PROFILE|OSMATES_APP_PROFILE)=' \
+    "$WORK/archive/dry-beta/xcodebuild" || grep -qx -- -exportArchive "$WORK/archive/dry-beta/xcodebuild"; then
+    fail "a dry run's archive names a credential or exports: $(cat "$WORK/archive/dry-beta/xcodebuild")"
+fi
+grep -qxF -- -onlyUsePackageVersionsFromResolvedFile "$WORK/archive/dry-beta/xcodebuild" ||
+    fail "a dry run's archive may resolve packages anew"
+# The Makefile's builds too, which CI runs with its own XCODEBUILD_FLAGS.
+[[ "$(grep -c '$(XCODEBUILD_PACKAGES) $(XCODEBUILD_FLAGS)' "$ROOT/Makefile")" -ge 4 ]] ||
+    fail "a build of the Makefile may resolve packages anew"
+
+# The archive leaves the committed files as they were; what it adds is ignored or its own.
+BUILT="$WORK/built"
+mkdir -p "$BUILT"
+git -C "$BUILT" init -q
+echo '{"pins": []}' >"$BUILT/Package.resolved"
+git -C "$BUILT" -c user.name=OSMates -c user.email=tests@osmates.invalid -c commit.gpgsign=false add -A
+git -C "$BUILT" -c user.name=OSMates -c user.email=tests@osmates.invalid -c commit.gpgsign=false commit -q -m tree
+built() {
+    ROOT="$BUILT"
+    check_built_tree
+}
+echo "a product" >"$BUILT/product"
+takes "" "" built
+echo '{"pins": ["another"]}' >"$BUILT/Package.resolved"
+refuses "the build changed the tree, which no commit has:  M Package.resolved" "" "" built
+
+# With OSMATES_BUILD_LOG, xcodebuild's output stays in the file, and the log shows its errors alone, a file of the
+# private package by its path and line.
+logged() {
+    OSMATES_BUILD_LOG="$WORK/build.log"
+    xcodebuild() {
+        echo "CompileSwift normal arm64 /work/Packages/OSMatesEdition/Pro/Sources/OSMatesPro/License.swift"
+        echo "/work/Packages/OSMatesEdition/Pro/Sources/OSMatesPro/License.swift:12:5: error: cannot find 'secret' in scope"
+        echo "    let key = secret"
+        echo "/work/OSMates/App.swift:3:1: error: expected declaration"
+        echo "error: the archive failed"
+        return 65
+    }
+    logged_xcodebuild archive
+}
+rm -f "$WORK/build.log"
+shown="$(step "" "" logged 2>&1 >/dev/null || true)"
+[[ "$shown" == "Packages/OSMatesEdition/Pro/Sources/OSMatesPro/License.swift:12: error in the private package
+/work/OSMates/App.swift:3:1: error: expected declaration
+error: the archive failed" ]] || fail "the build log shows $shown"
+grep -q "let key = secret" "$WORK/build.log" || fail "the build's own log lost the private package's line"
 
 # Profiles as the developer portal signs them, here with a throwaway key; security cms reads them as it reads the
 # portal's.
@@ -766,13 +843,16 @@ dated() {
 }
 takes "" "" dated
 
-# soak_passed in a checkout at $SOAKED: a committed passing soak of this commit's code made on this Mac's major is the
-# one a release needs; one from macOS 26, where no Mac is kept, is neither needed nor enough (ADR-0118, ADR-0221).
+# soak_passed in a checkout at $SOAKED: a committed passing soak of this commit's code made on the major of the SDK the
+# release builds with is the one a release needs, whatever the machine that builds runs; one from macOS 26, where no
+# Mac is kept, is neither needed nor enough (ADR-0118, ADR-0221).
 SOAKED="$WORK/soaked"
-mkdir -p "$SOAKED/docs/soak/0.2.0" "$SOAKED/Configs"
+mkdir -p "$SOAKED/docs/soak/0.2.0" "$SOAKED/Configs" "$SOAKED/scripts/release" "$SOAKED/scripts/build"
 cp "$ROOT/Configs/Shared.xcconfig" "$SOAKED/Configs/"
+echo true >"$SOAKED/scripts/release/release.sh"
+echo true >"$SOAKED/scripts/build/sbom.sh"
 repo "$SOAKED" init -q
-repo "$SOAKED" add Configs
+repo "$SOAKED" add Configs scripts
 repo "$SOAKED" commit -q -m code
 soaked_commit="$(repo "$SOAKED" rev-parse HEAD)"
 soak_record() {
@@ -785,8 +865,9 @@ soak_record() {
 soaked_on() {
     VERSION=0.2.0
     ROOT="$SOAKED"
-    THIS_MACOS="$1"
-    this_macos() { echo "$THIS_MACOS"; }
+    SDK="$1"
+    sdk_version() { echo "$SDK"; }
+    sw_vers() { echo 26.4; }
     soak_passed
 }
 refuses "docs/soak/0.2.0 has no committed passing soak of this commit's code on macOS 27: run" "" "" soaked_on 27.1
@@ -797,8 +878,15 @@ takes "" "" soaked_on 27.1
 repo "$SOAKED" rm -q docs/soak/0.2.0/apple-m4-pro-macos-26.json
 repo "$SOAKED" commit -q -m "no record from macOS 26"
 takes "" "" soaked_on 27.1
-takes "" "" soaked_on 27.0.1
+takes "" "" soaked_on 27.0
 refuses "on macOS 28: run" "" "" soaked_on 28.0
+# The soak never runs the release scripts, so a fix to them needs no new soak; a change to the build's scripts does.
+echo "true # fixed" >"$SOAKED/scripts/release/release.sh"
+repo "$SOAKED" commit -q -am "fix the release scripts"
+takes "" "" soaked_on 27.1
+echo "true # changed" >"$SOAKED/scripts/build/sbom.sh"
+repo "$SOAKED" commit -q -am "change a build script"
+refuses "soaked $soaked_commit, and scripts/build/sbom.sh changed since" "" "" soaked_on 27.1
 
 # check_edition <version> in a checkout at $EDITION: the official app, every release but a beta before 1.0.0 without the
 # private package, needs the private package at the commit HEAD records.
@@ -914,7 +1002,7 @@ echo TestMacOSVersion >>"$reach/Contents/Helpers/osmatesd"
 refuses "reads the TestMacOSVersion default" "$DOWNLOADS" beta reach_of 0.4.0 "$from_source"
 echo osmatesd >"$reach/Contents/Helpers/osmatesd"
 
-# The notes link the SBOM, the source archive and the release before under OSMATES_DOWNLOADS.
+# The notes link the SBOM and the source archive in the tag's release, and the release before in its own.
 notes_in() {
     ROOT="$WORK/root"
     OUT="$WORK/out"
@@ -933,15 +1021,18 @@ cat >"$WORK/out/feed/appcast.xml" <<'EOF'
     </channel>
 </rss>
 EOF
-takes "$ELSEWHERE" beta notes_in
-for link in "(${ELSEWHERE}OSMates-0.3.0.spdx.json)" "(${ELSEWHERE}winfsp-2.1-source.tar.gz)" \
-    "(${ELSEWHERE}OSMates-0.2.0.dmg)"; do
+echo '[{"tag_name": "v0.2.0-beta.1", "assets": [{"name": "OSMates-0.2.0.dmg"}]}]' >"$WORK/out/feed/releases.json"
+takes "$DOWNLOADS" beta notes_in
+for link in "(${DOWNLOADS}OSMates-0.3.0.spdx.json)" "(${DOWNLOADS}winfsp-2.1-source.tar.gz)" \
+    "($RELEASES/v0.2.0-beta.1/OSMates-0.2.0.dmg)"; do
     grep -qF "$link" "$WORK/out/feed/OSMates-0.3.0.md" || fail "the notes do not link $link"
 done
 if grep -q downloads.osmates.com "$WORK/out/feed/OSMates-0.3.0.md"; then
-    fail "the notes link downloads.osmates.com, not OSMATES_DOWNLOADS"
+    fail "the notes link downloads.osmates.com, not the releases on GitHub"
 fi
 grep -qF '### Windows' "$WORK/out/feed/OSMates-0.3.0.md" || fail "the notes leave out the known issue"
+echo '[]' >"$WORK/out/feed/releases.json"
+refuses "no single published GitHub release has OSMates-0.2.0.dmg" "$DOWNLOADS" beta notes_in
 
 # The known issues of osmates/docs at one commit, from a checkout or through gh, and docs.json naming it (ADR-0214).
 docs_in() {
@@ -1009,66 +1100,245 @@ refuses "guide/known-issues.md at $FAKE_GH_COMMIT doesn't start with its title" 
 rm "$FAKE_GH_DOCS/guide/known-issues.md"
 refuses "osmates/docs has no guide/known-issues.md at $FAKE_GH_COMMIT" "" "" docs_in
 
-# publish.sh <folder> against the fake bucket.
-BUCKET="$WORK/bucket"
-FEED="$WORK/feed"
-mkdir -p "$BUCKET" "$FEED"
-export FAKE_R2_BUCKET="$BUCKET"
+# A dry run lists what a release would refuse and goes on; a release stops at it.
+gated() {
+    DRY_RUN="${1:-}"
+    refused() { die "the soak is missing"; }
+    passed() { :; }
+    gate refused
+    gate passed
+    [[ "${REFUSALS[*]:-}" == "the soak is missing" ]] || die "the dry run lists '${REFUSALS[*]:-}'"
+}
+takes "" "" gated dry
+refuses "the soak is missing" "" "" gated
+
+# The tag the release job builds: make tag on the release Mac checks what needs no build, then pushes a signed,
+# annotated tag of main's commit naming the known issues; check-tag in the job takes only such a tag. Git reads no
+# configuration of the person's, and signs with a throwaway SSH key.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+ORIGIN="$WORK/origin.git"
+TAGGED="$WORK/tagged"
+FEEDS="$WORK/feeds"
+ssh-keygen -q -t ed25519 -N '' -C 'OSMates tests' -f "$WORK/signing-key"
+signed() {
+    git -C "$1" config user.name OSMates
+    git -C "$1" config user.email tests@osmates.invalid
+    git -C "$1" config gpg.format ssh
+    git -C "$1" config user.signingkey "$WORK/signing-key"
+    git -C "$1" config commit.gpgsign false
+}
+git init -q --bare -b main "$ORIGIN"
+git init -q -b main "$TAGGED"
+signed "$TAGGED"
+git -C "$TAGGED" remote add origin "$ORIGIN"
+mkdir -p "$TAGGED/Configs" "$TAGGED/docs/releases" "$TAGGED/Packages"
+printf 'MARKETING_VERSION = 0.3.0\nMACOSX_DEPLOYMENT_TARGET = 26.4\n' >"$TAGGED/Configs/Shared.xcconfig"
+printf '## Added\n\n- Things.\n' >"$TAGGED/docs/releases/0.3.0.md"
+echo code >"$TAGGED/Packages/code"
+git -C "$TAGGED" add -A
+git -C "$TAGGED" commit -q -m code
+code_commit="$(git -C "$TAGGED" rev-parse HEAD)"
+mkdir -p "$TAGGED/docs/soak/0.3.0"
+jq -n --arg commit "$code_commit" '{macOS: "27.1", result: "passed", partial: false, build: "release", clean: true,
+    commit: $commit}' >"$TAGGED/docs/soak/0.3.0/apple-m4-pro-macos-27.json"
+git -C "$TAGGED" add -A
+git -C "$TAGGED" commit -q -m "the soak's record"
+git -C "$TAGGED" push -q origin main
+git init -q -b main "$FEEDS"
+signed "$FEEDS"
+git -C "$FEEDS" switch -q --orphan appcast
+cat >"$FEEDS/appcast.xml" <<'EOF'
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <item><title>0.2.0</title><sparkle:version>0.2.0</sparkle:version><sparkle:channel>beta</sparkle:channel></item>
+    </channel>
+</rss>
+EOF
+git -C "$FEEDS" add appcast.xml
+git -C "$FEEDS" commit -q -m "the published feed"
+export FAKE_GH="$WORK/gh" OSMATES_APPCAST_REMOTE="$FEEDS" FAKE_GH_DOCS="$WORK/known-issues"
+export FAKE_GH_COMMIT=89abcdef0123456789abcdef0123456789abcdef FAKE_GH_DOCS_MAIN=89abcdef0123456789abcdef0123456789abcdef
+mkdir -p "$FAKE_GH" "$FAKE_GH_DOCS/guide"
+echo '# Known issues' >"$FAKE_GH_DOCS/guide/known-issues.md"
+echo '[]' >"$FAKE_GH/releases.json"
+: >"$FAKE_GH/verified-tags"
+
+# make_tag <tag> in $TAGGED, whose official checks pass, on macOS 27's SDK.
+tagging() {
+    ROOT="$TAGGED"
+    TAG="$1"
+    check_aggregate_sources() { :; }
+    check_association() { :; }
+    check_pricing() { :; }
+    sdk_version() { echo 27.1; }
+    make_tag
+}
+refuses "v0.3.0 is a release of the default channel before 1.0.0" "" "" tagging v0.3.0
+refuses "docs/releases/0.4.0.md is missing" "" "" tagging v0.4.0-beta.1
+printf '## Added\n\n- More.\n' >"$TAGGED/docs/releases/0.4.0.md"
+refuses "MARKETING_VERSION in Configs/Shared.xcconfig is 0.3.0, not 0.4.0" "" "" tagging v0.4.0-beta.1
+rm "$TAGGED/docs/releases/0.4.0.md"
+echo "not committed" >"$TAGGED/Packages/new"
+refuses "the build would take files no commit has: Packages/new" "" "" tagging v0.3.0-beta.1
+rm "$TAGGED/Packages/new"
+git -C "$TAGGED" commit -q --allow-empty -m "not pushed"
+refuses "HEAD is not origin's main" "" "" tagging v0.3.0-beta.1
+git -C "$TAGGED" reset -q --hard origin/main
+sed -i '' 's/<item><title>0.2.0/<item><title>0.3.0/; s/>0.2.0</>0.3.0</' "$FEEDS/appcast.xml"
+git -C "$FEEDS" commit -q -am "0.3.0 is published"
+refuses "0.3.0 is not newer than 0.3.0" "" "" tagging v0.3.0-beta.1
+git -C "$FEEDS" reset -q --hard HEAD~1
+takes "" "" tagging v0.3.0-beta.1
+message="$(git -C "$ORIGIN" tag -l --format='%(contents)' v0.3.0-beta.1)"
+[[ "$(git -C "$ORIGIN" cat-file -t v0.3.0-beta.1)" == tag ]] || fail "make tag pushed no annotated tag"
+[[ "$message" == "OSMates 0.3.0"$'\n\n'"Known issues: osmates/docs@$FAKE_GH_COMMIT"$'\n'"-----BEGIN SSH SIGNATURE-----"* ]] ||
+    fail "make tag's tag says $message"
+[[ "$(git -C "$ORIGIN" rev-parse 'v0.3.0-beta.1^{commit}')" == "$(git -C "$TAGGED" rev-parse HEAD)" ]] ||
+    fail "make tag did not tag main's commit"
+refuses "v0.3.0-beta.1 exists already" "" "" tagging v0.3.0-beta.1
+
+# checked <tag> in a checkout of the tag's commit, as actions/checkout leaves it.
+JOB="$WORK/job"
+git clone -q "$ORIGIN" "$JOB"
+signed "$JOB"
+checked() {
+    ROOT="$JOB"
+    TAG="$1"
+    git -C "$JOB" checkout -q --detach "$TAG^{commit}"
+    check_tag
+}
+refuses "GitHub does not verify v0.3.0-beta.1's signature" "" "" checked v0.3.0-beta.1
+git -C "$ORIGIN" rev-parse v0.3.0-beta.1 >>"$FAKE_GH/verified-tags"
+takes "" "" checked v0.3.0-beta.1
+FAKE_GH_DOCS_MAIN="" refuses "$FAKE_GH_COMMIT isn't on the main branch of osmates/docs" "" "" checked v0.3.0-beta.1
+echo '[{"id": 1, "tag_name": "v0.3.0-beta.1", "draft": false, "assets": []}]' >"$FAKE_GH/releases.json"
+refuses "a published release has v0.3.0-beta.1: OSMates 0.3.0 is released" "" "" checked v0.3.0-beta.1
+echo '[{"id": 1, "tag_name": "v0.3.0-beta.1", "draft": true, "assets": []}]' >"$FAKE_GH/releases.json"
+takes "" "" checked v0.3.0-beta.1
+echo '[]' >"$FAKE_GH/releases.json"
+git -C "$TAGGED" tag v0.3.0-beta.2
+git -C "$TAGGED" push -q origin v0.3.0-beta.2
+git -C "$JOB" fetch -q origin
+refuses "v0.3.0-beta.2 is a lightweight tag" "" "" checked v0.3.0-beta.2
+git -C "$TAGGED" switch -q -c elsewhere
+git -C "$TAGGED" commit -q --allow-empty -m "off main"
+git -C "$TAGGED" tag -s -m "OSMates 0.3.0" -m "Known issues: osmates/docs@$FAKE_GH_COMMIT" v0.3.0-beta.3
+git -C "$TAGGED" push -q origin elsewhere v0.3.0-beta.3
+git -C "$ORIGIN" rev-parse v0.3.0-beta.3 >>"$FAKE_GH/verified-tags"
+git -C "$JOB" fetch -q origin
+refuses "v0.3.0-beta.3's commit is not on main" "" "" checked v0.3.0-beta.3
+git -C "$TAGGED" switch -q main
+git -C "$TAGGED" tag -s -m "OSMates 0.3.0" v0.3.0-beta.4
+git -C "$TAGGED" push -q origin v0.3.0-beta.4
+git -C "$ORIGIN" rev-parse v0.3.0-beta.4 >>"$FAKE_GH/verified-tags"
+git -C "$JOB" fetch -q origin
+refuses "v0.3.0-beta.4's message names no known issues" "" "" checked v0.3.0-beta.4
+unset GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
+
+# publish.sh against scripts/test/fakes/gh and the files the published release serves through scripts/test/fakes/curl.
+export FAKE_CURL_FILES="$WORK/served"
+STAGED="$WORK/staged"
+reset_github() {
+    rm -rf "$FAKE_GH" "$FAKE_CURL_FILES" "$STAGED"
+    mkdir -p "$FAKE_GH/commits" "$FAKE_CURL_FILES" "$STAGED/assets"
+    echo '[]' >"$FAKE_GH/releases.json"
+    echo 0123456789abcdef0123456789abcdef01234567 >"$FAKE_GH/commits/v0.3.0-beta.1"
+    echo fedcba9876543210fedcba9876543210fedcba98 >"$FAKE_GH/site"
+    echo '<rss>0.2.0</rss>' >"$FAKE_GH/appcast.xml"
+    echo dmg >"$STAGED/assets/OSMates-0.3.0.dmg"
+    echo spdx >"$STAGED/assets/OSMates-0.3.0.spdx.json"
+    echo delta >"$STAGED/assets/OSMates0.3.0-0.2.0.delta"
+    echo '## Added' >"$STAGED/notes.md"
+    echo '<rss>0.3.0</rss>' >"$STAGED/appcast.xml"
+    jq -n --arg blob "$(git hash-object "$FAKE_GH/appcast.xml")" \
+        '{tag: "v0.3.0-beta.1", version: "0.3.0", channel: "beta", appcastBlob: $blob}' >"$STAGED/release.json"
+}
+
 publish() {
-    env R2_ACCOUNT_ID=account R2_ACCESS_KEY_ID=key R2_SECRET_ACCESS_KEY=secret R2_BUCKET=osmates-downloads \
-        OSMATES_DOWNLOADS="$DOWNLOADS" "$@" "$SCRIPTS/../release/publish.sh" "$FEED" 2>&1
+    env OSMATES_PUBLISH_WAIT=1 OSMATES_PUBLISH_INTERVAL=0 "$@" 2>&1
 }
 
 publishes() {
     local output
-    output="$(publish "$@")" || fail "publish $* was refused: $output"
+    output="$(publish "$SCRIPTS/../release/publish.sh" "$@")" || fail "publish.sh $* was refused: $output"
+    echo "$output"
 }
 
 stops() {
     local reason="$1" output
     shift
-    if output="$(publish "$@")"; then
-        fail "publish $* was taken"
+    if output="$(publish "$SCRIPTS/../release/publish.sh" "$@")"; then
+        fail "publish.sh $* was taken"
     elif [[ "$output" != *"$reason"* ]]; then
-        fail "publish $* was refused for another reason: $output"
+        fail "publish.sh $* was refused for another reason: $output"
     fi
 }
 
-feed_naming() {
-    cat >"$FEED/appcast.xml" <<EOF
-<?xml version="1.0" standalone="yes"?>
-<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
-    <channel>
-        <item>
-            <sparkle:version>0.3.0</sparkle:version>
-            <enclosure url="$1" length="4" type="application/octet-stream"/>
-        </item>
-    </channel>
-</rss>
-EOF
-}
-
-echo dmg >"$FEED/OSMates-0.3.0.dmg"
-echo spdx >"$FEED/OSMates-0.3.0.spdx.json"
-feed_naming "${ELSEWHERE}OSMates-0.3.0.dmg"
-stops "names files outside $DOWNLOADS"
-stops "set OSMATES_DOWNLOADS" OSMATES_DOWNLOADS=
-feed_naming "${DOWNLOADS}OSMates-0.3.0.dmg"
-stops "set R2_SECRET_ACCESS_KEY" R2_SECRET_ACCESS_KEY=
-[[ ! -f "$BUCKET/.calls" ]] || fail "a refused publish called the bucket"
-publishes
-for name in OSMates-0.3.0.dmg OSMates-0.3.0.spdx.json appcast.xml; do
-    cmp -s "$FEED/$name" "$BUCKET/$name" || fail "the bucket's root does not have $name"
+reset_github
+stops "v0.3.0-beta.1 is not published, and the appcast names its files" appcast v0.3.0-beta.1 "$STAGED"
+stops "$STAGED is the release of v0.3.0-beta.1, not v0.3.0-beta.2" release v0.3.0-beta.2 "$STAGED"
+echo '[{"id": 7, "tag_name": "v0.3.0-beta.1", "draft": true, "assets": []}]' >"$FAKE_GH/releases.json"
+publishes release v0.3.0-beta.1 "$STAGED" >/dev/null
+[[ "$(jq -c '[.[] | {id, tag_name, draft, prerelease, latest}]' "$FAKE_GH/releases.json")" == \
+    '[{"id":1,"tag_name":"v0.3.0-beta.1","draft":false,"prerelease":true,"latest":false}]' ]] ||
+    fail "publish.sh left $(jq -c . "$FAKE_GH/releases.json")"
+for name in OSMates-0.3.0.dmg OSMates-0.3.0.spdx.json OSMates0.3.0-0.2.0.delta; do
+    grep -qx "HEAD $RELEASES/v0.3.0-beta.1/$name" "$FAKE_CURL_FILES/.requests" ||
+        fail "publish.sh did not download $name back"
 done
-[[ -z "$(find "$BUCKET" -mindepth 1 -type d)" ]] || fail "the release went into a folder of the bucket"
-[[ "$(grep put-object "$BUCKET/.calls" | tail -1)" == "put-object osmates-downloads appcast.xml" ]] ||
-    fail "the appcast was not uploaded last: $(cat "$BUCKET/.calls")"
-: >"$BUCKET/.calls"
-publishes
-[[ "$(grep -c put-object "$BUCKET/.calls")" == 1 ]] || fail "a second publish uploaded more than the appcast"
-echo other >"$BUCKET/OSMates-0.3.0.dmg"
-echo 0000 >"$BUCKET/OSMates-0.3.0.dmg.sha256"
-stops "osmates-downloads has another OSMates-0.3.0.dmg"
+[[ "$(publishes release v0.3.0-beta.1 "$STAGED")" == "The release v0.3.0-beta.1 is published with these files already." ]] ||
+    fail "a second publish.sh release did not pass"
+echo "another build" >"$STAGED/assets/OSMates-0.3.0.dmg"
+stops "the published release v0.3.0-beta.1 has other files than this build" release v0.3.0-beta.1 "$STAGED"
+
+reset_github
+FAKE_GH_CORRUPT=OSMates-0.3.0.dmg stops "the draft of v0.3.0-beta.1 does not have the build's files and digests" \
+    release v0.3.0-beta.1 "$STAGED"
+[[ "$(jq -r '.[0].draft' "$FAKE_GH/releases.json")" == true ]] || fail "a release whose digests differ was published"
+publishes release v0.3.0-beta.1 "$STAGED" >/dev/null
+[[ "$(jq '[.[] | select(.tag_name == "v0.3.0-beta.1")] | length' "$FAKE_GH/releases.json")" == 1 ]] ||
+    fail "the earlier draft is still there"
+
+publishes appcast v0.3.0-beta.1 "$STAGED" >/dev/null
+cmp -s "$FAKE_GH/appcast.xml" "$STAGED/appcast.xml" || fail "the branch appcast does not have the new feed"
+[[ "$(cat "$FAKE_GH/commit-messages")" == "OSMates 0.3.0" ]] || fail "the appcast's commit is $(cat "$FAKE_GH/commit-messages")"
+grep -qx "GET https://osmates.github.io/osmates/appcast.xml" "$FAKE_CURL_FILES/.requests" ||
+    fail "publish.sh did not wait for GitHub Pages"
+[[ "$(publishes appcast v0.3.0-beta.1 "$STAGED" | head -1)" == "The branch appcast has this appcast already." ]] ||
+    fail "a second publish.sh appcast committed again"
+echo '<rss>another</rss>' >"$FAKE_GH/appcast.xml"
+stops "the branch appcast changed since the build read its appcast" appcast v0.3.0-beta.1 "$STAGED"
+cp "$STAGED/appcast.xml" "$FAKE_GH/appcast.xml"
+rm "$FAKE_CURL_FILES/downloads.osmates.com/appcast.xml"
+FAKE_GH_PAGES_ONLY=1 stops "https://downloads.osmates.com/appcast.xml does not serve the new appcast" \
+    appcast v0.3.0-beta.1 "$STAGED"
+
+publishes site v0.3.0-beta.1 >/dev/null
+[[ "$(cat "$FAKE_GH/site")" == 0123456789abcdef0123456789abcdef01234567 ]] || fail "site is at $(cat "$FAKE_GH/site")"
+[[ "$(publishes site v0.3.0-beta.1)" == "The branch site is at v0.3.0-beta.1 already." ]] || fail "site moved again"
+echo fedcba9876543210fedcba9876543210fedcba98 >"$FAKE_GH/site"
+touch "$FAKE_GH/site-refused"
+stops 'git push --force origin v0.3.0-beta.1^{commit}:refs/heads/site' site v0.3.0-beta.1
+
+# The dSYMs go encrypted to a recipient of age, never the placeholder release.yml starts with.
+encrypted() {
+    DSYM_RECIPIENT="$1"
+    ROOT="$WORK/dsyms/root"
+    STAGE="$WORK/dsyms/stage"
+    mkdir -p "$STAGE/assets" "$ROOT/.build/release/0.3.0"
+    echo dsyms >"$ROOT/.build/release/0.3.0/OSMates-0.3.0-dSYMs.zip"
+    encrypt_dsyms v0.3.0-beta.1
+}
+for recipient in "" age1replacewiththepublickeyofstepc1 not-a-key; do
+    refuses "DSYM_RECIPIENT is '$recipient', not the public key of age" "" "" encrypted "$recipient"
+done
+if command -v age-keygen >/dev/null; then
+    age-keygen -o "$WORK/dsym.agekey" 2>/dev/null
+    takes "" "" encrypted "$(age-keygen -y "$WORK/dsym.agekey")"
+    [[ "$(age --decrypt --identity "$WORK/dsym.agekey" "$WORK/dsyms/stage/assets/OSMates-0.3.0-dSYMs.zip.age")" == dsyms ]] ||
+        fail "the encrypted dSYMs do not decrypt to the build's"
+fi
 
 # dmgbuild joins the disk image's background renders with tiffutil -cathidpicheck, which only warns when the second is
 # not the first at twice its size (ADR-0213).
@@ -1083,6 +1353,6 @@ rendered="$(sips -g pixelWidth -g pixelHeight "$layout/background.png" | awk '/p
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "release.sh's feed and downloads, its edition, date and soak records, the programs' slices and shared framework, the worker's and" \
-    "the official app's profiles, the notes' links and known issues, publish.sh and the disk image's background: all" \
-    "cases passed."
+echo "release.sh's tags, feed and downloads, its edition, date and soak records, the programs' slices and shared" \
+    "framework, the worker's and the official app's profiles, the notes' links and known issues, make tag, check-tag," \
+    "the dSYMs, publish.sh and the disk image's background: all cases passed."

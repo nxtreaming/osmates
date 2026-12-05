@@ -266,7 +266,7 @@ import Testing
         try Data("a disk image".utf8).write(to: dmg)
         let release = try Self.builder.release(
             of: document, diskImage: dmg, sources: [],
-            downloads: try #require(URL(string: "https://downloads.osmates.com/")))
+            downloads: try #require(URL(string: "https://github.com/osmates/osmates/releases/download/v1.0.0/")))
         #expect(release.package(OSMatesElement.diskImage)?.licenseDeclared == declared)
 
         inputs.app.agreement = folder.appending(path: "missing.md")
@@ -388,19 +388,23 @@ import Testing
 
         let release = try later.release(
             of: bundle, diskImage: dmg, sources: [(winFsp, source)],
-            downloads: try #require(URL(string: "https://downloads.osmates.com/")))
+            downloads: try #require(URL(string: "https://github.com/osmates/osmates/releases/download/v0.1.0-beta.1/")))
 
         let image = try #require(release.package(OSMatesElement.diskImage))
         #expect(
             image.checksum("SHA256")
                 == SHA256.hash(data: Data("a disk image".utf8)).map { String(format: "%02x", $0) }.joined())
-        #expect(image.downloadLocation == "https://downloads.osmates.com/OSMates-0.1.0.dmg")
+        #expect(
+            image.downloadLocation
+                == "https://github.com/osmates/osmates/releases/download/v0.1.0-beta.1/OSMates-0.1.0.dmg")
         #expect(Self.related(release, SPDXDocument.identifier, .describes) == [OSMatesElement.diskImage])
         #expect(Self.related(release, OSMatesElement.diskImage, .contains) == [OSMatesElement.app])
         #expect(Self.related(release, "SPDXRef-Component-winfsp", .distributionArtifact) == ["SPDXRef-Source-winfsp"])
         let archive = try #require(release.package("SPDXRef-Source-winfsp"))
         #expect(archive.packageFileName == "winfsp-2.1-source.tar.gz")
-        #expect(archive.downloadLocation == "https://downloads.osmates.com/winfsp-2.1-source.tar.gz")
+        #expect(
+            archive.downloadLocation
+                == "https://github.com/osmates/osmates/releases/download/v0.1.0-beta.1/winfsp-2.1-source.tar.gz")
         #expect(archive.comment?.contains("ddca7bd5481857a65ba552f643b8776fd070836f") == true)
         #expect(release.documentNamespace != bundle.documentNamespace)
         #expect(release.creationInfo.created == Self.created.addingTimeInterval(60))
@@ -420,7 +424,8 @@ import Testing
         #expect(throws: ThirdPartyError.self) {
             try Self.builder.release(
                 of: Self.bundle().document, diskImage: dmg, sources: [(winFsp, source)],
-                downloads: try #require(URL(string: "https://downloads.osmates.com/")))
+                downloads: try #require(
+                    URL(string: "https://github.com/osmates/osmates/releases/download/v0.1.0-beta.1/")))
         }
     }
 }

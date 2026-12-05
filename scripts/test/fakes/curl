@@ -1,30 +1,74 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Keeps announce.sh's request in FAKE_CURL_FOLDER and answers FAKE_CURL_ANSWER; it reaches no network.
+# curl as the release scripts call it, reaching no network. With --config, announce.sh's post: the request goes to
+# FAKE_CURL_FOLDER and the answer is FAKE_CURL_ANSWER. Otherwise a download or a HEAD request of an https URL, answered
+# from FAKE_CURL_FILES/<host>/<path>, each URL a line in its .requests; a missing file is curl --fail's 404.
 
-folder="${FAKE_CURL_FOLDER:?set FAKE_CURL_FOLDER}"
-: >"$folder/headers"
-echo "$*" >"$folder/arguments"
+if [[ " $* " == *" --config "* ]]; then
+    folder="${FAKE_CURL_FOLDER:?set FAKE_CURL_FOLDER}"
+    : >"$folder/headers"
+    echo "$*" >"$folder/arguments"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+        --config) sed -n 's/^url = "\(.*\)"$/\1/p' "$2" >"$folder/url" && shift 2 ;;
+        --header) echo "$2" >>"$folder/headers" && shift 2 ;;
+        --data-binary)
+            [[ "$2" == @- ]] || {
+                echo "fake curl: the body is not stdin" >&2
+                exit 2
+            }
+            cat >"$folder/body"
+            shift 2
+            ;;
+        --retry | --max-time) shift 2 ;;
+        --silent | --show-error | --fail-with-body) shift ;;
+        *)
+            echo "fake curl: $1 is not an option announce.sh uses" >&2
+            exit 2
+            ;;
+        esac
+    done
+    printf '%s' "${FAKE_CURL_ANSWER:-}"
+    exit "${FAKE_CURL_EXIT:-0}"
+fi
+
+files="${FAKE_CURL_FILES:?set FAKE_CURL_FILES}"
+head=false output="" url=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
-    --config) sed -n 's/^url = "\(.*\)"$/\1/p' "$2" >"$folder/url" && shift 2 ;;
-    --header) echo "$2" >>"$folder/headers" && shift 2 ;;
-    --data-binary)
-        [[ "$2" == @- ]] || {
-            echo "fake curl: the body is not stdin" >&2
+    --head) head=true && shift ;;
+    --output) output="$2" && shift 2 ;;
+    --proto | --proto-redir)
+        [[ "$2" == =https ]] || {
+            echo "fake curl: $1 $2 allows more than https" >&2
             exit 2
         }
-        cat >"$folder/body"
         shift 2
         ;;
     --retry | --max-time) shift 2 ;;
-    --silent | --show-error | --fail-with-body) shift ;;
+    --fail | --silent | --show-error | --location) shift ;;
+    https://*) url="$1" && shift ;;
     *)
-        echo "fake curl: $1 is not an option announce.sh uses" >&2
+        echo "fake curl: $1 is not an option the release scripts use" >&2
         exit 2
         ;;
     esac
 done
-printf '%s' "${FAKE_CURL_ANSWER:-}"
-exit "${FAKE_CURL_EXIT:-0}"
+[[ -n "$url" ]] || {
+    echo "fake curl: no https URL" >&2
+    exit 2
+}
+echo "$([[ "$head" == true ]] && echo HEAD || echo GET) $url" >>"$files/.requests"
+file="$files/${url#https://}"
+if [[ ! -f "$file" ]]; then
+    echo "curl: (22) The requested URL returned error: 404" >&2
+    exit 22
+fi
+if [[ "$head" == true ]]; then
+    printf 'HTTP/2 200\r\ncontent-length: %s\r\n\r\n' "$(stat -f %z "$file")"
+elif [[ -n "$output" ]]; then
+    cp "$file" "$output"
+else
+    cat "$file"
+fi

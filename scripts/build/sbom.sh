@@ -4,7 +4,8 @@ set -euo pipefail
 # Usage: sbom.sh prepare
 #        sbom.sh write <disk image> <folder>
 # A release's SPDX document and the source archives the manifests name, beside its disk image (ADR-0087), whose
-# download locations are under OSMATES_DOWNLOADS, which `make release` and `make sbom` set (ADR-0216).
+# download locations are under OSMATES_DOWNLOADS, the tag's GitHub release, which the release and `make sbom` set
+# (ADR-0230).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
