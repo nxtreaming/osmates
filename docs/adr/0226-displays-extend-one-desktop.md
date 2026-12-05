@@ -176,9 +176,10 @@ date: 2026-12-05
   lands right on an extended desktop.
 - Before the agent, at a greeter the agent can't read, or on another desktop, only display 1 takes the pointer.
 - A layout change made in the guest during full screen on all displays is pushed back once.
-- With the toolbar shown in full screen (View > Always Show Toolbar in Full Screen), each display is the toolbar's
-  height shorter than its screen, so displays on screens one above another leave that gap between them in the guest's
-  layout, and GNOME, which wants every monitor to touch another, keeps a layout of its own there.
+- A display shorter or narrower than its screen, under the toolbar in full screen or past Linux's 4088 pixels, still
+  touches the displays beside it, so the guest's layout is the Mac's arrangement squeezed to the displays' sizes.
+- An X11 desktop at Retina on three screens or more passes its 8192 pixels in the Mac's arrangement and gets its
+  displays in rows instead.
 - Xfce keeps one scale, so a display on a screen of another scale shows scaled. Display 1 keeps the machine's scale on
   a screen of another, as before this decision.
 - A display window after the first with a frame of its own asks the guest for that size at each start, since the
