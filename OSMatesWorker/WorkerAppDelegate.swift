@@ -225,6 +225,11 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if DEBUG
             // The app window spike of ADR-0202.
             let spikeAgent = SpikeAgent()
+            // A check's images of the worker's windows and menus in one appearance, with `defaults write
+            // com.osmates.OSMates.Worker TestAppearance dark` or `light`, read as the worker starts.
+            if let look = UserDefaults.standard.string(forKey: "TestAppearance") {
+                NSApp.appearance = NSAppearance(named: look == "dark" ? .darkAqua : .aqua)
+            }
         #endif
         // The security key asks on the machine's window, which comes forward for it (ADR-0199).
         let securityKeyQuestions = SecurityKeyQuestions { [weak self] in

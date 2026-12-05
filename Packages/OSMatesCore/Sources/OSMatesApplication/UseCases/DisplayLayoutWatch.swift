@@ -177,6 +177,22 @@ public actor DisplayLayoutWatch {
             }
         } catch {
             log("The guest agent did not arrange the displays as the Mac's screens are: \(error)")
+            await placeApart(layout, with: agent)
+        }
+    }
+
+    // A desktop that can't take the Mac's arrangement, as X11 past its 8192 pixels, gets each display that covers
+    // another placed beside the others, as at first sight, so that none mirrors another.
+    private func placeApart(_ layout: DesktopLayout, with agent: any GuestAgent) async {
+        var placement = FirstSightPlacement()
+        guard let places = placement.places(for: layout) else { return }
+        do {
+            let arranged = try await agent.arrangeDisplays(places, primary: 0, units: layout.units)
+            if let applied = try? arranged.checked(connected: await connected()) {
+                await use(applied, .agent)
+            }
+        } catch {
+            log("The guest agent did not place the displays beside each other either: \(error)")
         }
     }
 

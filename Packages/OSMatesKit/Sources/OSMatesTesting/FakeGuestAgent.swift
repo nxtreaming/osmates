@@ -155,6 +155,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var desktopLayoutRefusal: ServiceError?
         var arrangements: [[DesktopPlace]] = []
         var keepsItsLayout = false
+        var widestLayout: Int?
         var layoutWatches = 0
         var shownDisplay: (width: Int, height: Int)?
         // What display/set had each display after the first show.
@@ -558,6 +559,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var keepsItsLayout: Bool {
         get { state.withLock { $0.keepsItsLayout } }
         set { state.withLock { $0.keepsItsLayout = newValue } }
+    }
+
+    // display/arrange refuses a layout wider than this, as X11's screen of at most 8192 pixels does.
+    public var widestLayout: Int? {
+        get { state.withLock { $0.widestLayout } }
+        set { state.withLock { $0.widestLayout = newValue } }
     }
 
     public var layoutWatches: Int {
@@ -1859,15 +1866,18 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         -> DesktopLayout
     {
         try checkConnected()
-        let keeps = state.withLock { state in
+        let (keeps, widest) = state.withLock { state in
             state.arrangements.append(places)
-            return state.keepsItsLayout
+            return (state.keepsItsLayout, state.widestLayout)
         }
         guard !keeps, var layout = try? currentLayout() else { return try currentLayout() }
         for place in places {
             guard let index = layout.displays.firstIndex(where: { $0.display == place.display }) else { continue }
             layout.displays[index].x = place.x
             layout.displays[index].y = place.y
+        }
+        if let widest, let bounds = layout.bounds, bounds.width > widest {
+            throw ServiceError.guestRequestFailed("xrandr failed: exit status: 1")
         }
         desktopLayout = layout
         return try currentLayout()

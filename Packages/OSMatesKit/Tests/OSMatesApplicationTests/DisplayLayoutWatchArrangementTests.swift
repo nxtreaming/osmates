@@ -65,6 +65,29 @@ extension DisplayLayoutWatchTests {
         await watch.stop()
     }
 
+    // A desktop that refuses the Mac's arrangement, as X11 does past 8192 pixels, gets a display that covers another
+    // placed beside it, as at first sight.
+    @Test func aDesktopThatRefusesTheArrangementGetsItsDisplaysApart() async {
+        let apart = MacArrangement(screens: [
+            0: MacScreen(id: "menu", frame: MacRect(x: 0, y: 0, width: 1920, height: 1200)),
+            1: MacScreen(id: "far", frame: MacRect(x: -3000, y: 0, width: 1280, height: 800)),
+        ])
+        let watch = watch()
+        await watch.arrange(apart, scale: 1)
+        agent.desktopLayout = Self.layout((0, 0))
+        agent.widestLayout = 4000
+        await watch.follow(agent)
+        await eventually { self.agent.arrangements.count >= 2 }
+        #expect(
+            agent.arrangements.prefix(2) == [
+                [DesktopPlace(display: 0, x: 3000, y: 0), DesktopPlace(display: 1, x: 0, y: 0)],
+                [DesktopPlace(display: 1, x: 1920, y: 0)],
+            ])
+        await eventually { self.applied.last?.0?.display(1)?.x == 1920 }
+        #expect(applied.last?.0?.display(1).map { [$0.x, $0.y] } == [1920, 0])
+        await watch.stop()
+    }
+
     // X11 lays out in pixels: the Mac's points times the machine's one scale, each display after its neighbour on the
     // left at the size the desktop shows it.
     @Test func aDesktopInPixelsTakesPointsTimesTheMachinesScale() async {
