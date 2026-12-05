@@ -89,9 +89,14 @@ final class AllDisplaysController {
         perform(state.windowEntered(display))
     }
 
+    // AppKit finishes a window's exit after its notice, so a window that enters again on its own screen does so on the
+    // next turn of the main loop.
     func windowExited(_ display: Int) {
         endTransitionWait()
-        perform(state.windowExited(display))
+        Task { [weak self] in
+            guard let self else { return }
+            perform(state.windowExited(display))
+        }
     }
 
     func windowFailedToEnter(_ display: Int) {
