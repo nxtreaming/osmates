@@ -67,7 +67,7 @@ import Testing
 
     // The library's row and its creation detail side by side: the row's shorter word starts the detail's sentence.
     @Test func theRowsWordStartsTheDetailsSentence() {
-        let steps: [(CreationStep, GuestOperatingSystem)] = [
+        var steps: [(CreationStep, GuestOperatingSystem)] = [
             (.preparing, .linux), (.downloading(received: 1, total: nil), .linux), (.verifying, .linux),
             (.unpacking, .linux), (.copyingInstallationFile(copied: 1, total: 2), .windows), (.waitingForMacOS, .macOS),
             (.waitingForMachine, .linux), (.installingMacOS(fraction: 0.5), .macOS), (.installingWindows, .windows),
@@ -75,7 +75,8 @@ import Testing
             (.installingGuestAgent, .macOS), (.copyingXcode, .macOS), (.settingUpXcode, .macOS),
             (.downloadingSimulator, .macOS), (.readingMachine, .linux), (.convertingDisk(written: 1, total: 2), .linux),
             (.finishing, .linux), (.stopping, .linux),
-        ] + LinuxInstaller.allCases.map { (.installingLinux(installer: $0), .linux) }
+        ]
+        steps += LinuxInstaller.allCases.map { (.installingLinux(installer: $0), .linux) }
         for (step, system) in steps {
             let progress = CreationProgress(step)
             let row = MachineStatus.Phase.creating(progress).title(system: system)
