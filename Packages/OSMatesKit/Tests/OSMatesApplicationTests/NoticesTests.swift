@@ -121,6 +121,35 @@ import Testing
         #expect(seen.isEmpty)
     }
 
+    // ADR-0233: a machine osmatesd starts once made has its window in the ready notice's place; one it could not start
+    // tells why however quick its creation was, and an agent's does not.
+    @Test func aCreationThatStartsItsMachineTellsOnlyAStartItCouldNotMake() async throws {
+        let (started, refused, agents) = (VirtualMachineID(), VirtualMachineID(), VirtualMachineID())
+        var starting = [creation(started), creation(refused), creation(agents, creator: "claude")]
+        for index in starting.indices {
+            starting[index].startsMachine = true
+        }
+        source.set(starting)
+        let (notices, running) = makeNotices()
+        defer { running.cancel() }
+        let why = Explanation(problem: "There isn’t enough room on Macintosh HD.")
+
+        for (id, name) in [(started, "desk"), (refused, "web"), (agents, "agents")] {
+            note(notices, .creationStarted, id, name)
+            note(notices, .created, id, name, after: 600)
+        }
+        note(notices, .state(.starting, detail: nil), started, "desk", after: 600)
+        note(notices, .notStartedWhenReady(why), refused, "web", after: 5)
+        note(notices, .notStartedWhenReady(why), agents, "agents", after: 600)
+        try await settle(notices)
+
+        #expect(seen.map(\.subject) == [.notStartedWhenReady(machine: refused, name: "web", explanation: why)])
+        #expect(seen.map(\.id) == [.ready(refused)])
+        note(notices, .state(.starting, detail: nil), refused, "web", after: 700)
+        try await settle(notices)
+        #expect(try await current(notices).filter { !$0.isWithdrawn }.isEmpty, "a later start withdraws it")
+    }
+
     // A worker that rejoined a restarted osmatesd: no creationStarted, the record's start.
     @Test func aCreationTakenBackAfterARestartCountsFromItsStartedAt() async throws {
         let id = VirtualMachineID()

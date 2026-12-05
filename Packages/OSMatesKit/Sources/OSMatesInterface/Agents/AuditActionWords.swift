@@ -202,6 +202,7 @@ public enum AuditActionWords {
         case "microphone": String(localized: "Microphone changed", bundle: .module)
         case "suspendable": String(localized: "Can suspend changed", bundle: .module)
         case "notStartedAtLogin": String(localized: "Not started at login", bundle: .module)
+        case "notStartedWhenReady": String(localized: "Not started once made", bundle: .module)
         case "windowsDriversInstalling": String(localized: "Installing Windows drivers", bundle: .module)
         case "windowsDriversInstalled": String(localized: "Windows drivers installed", bundle: .module)
         case "guestRequest": String(localized: "A program in the machine asked", bundle: .module)

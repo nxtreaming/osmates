@@ -108,6 +108,8 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case suspendable(Bool)
         // osmatesd left the machine out of the person's login, or it did not run after a second try (ADR-0123).
         case notStartedAtLogin(Explanation)
+        // osmatesd did not start the machine its creation asked it to start once ready, and why (ADR-0233).
+        case notStartedWhenReady(Explanation)
         // Windows shows its basic display on the firmware framebuffer while its agent answers, and the virtio GPU
         // again after it (ADR-0114).
         case displayFellBack(reason: String)
@@ -220,6 +222,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
         case .guestKernelFault(let fault): fault.text
         case .notStartedAtLogin(let explanation): "not started at login: \(explanation)"
+        case .notStartedWhenReady(let explanation): "not started once created: \(explanation)"
         case .watchdogLeftStopped(let explanation): "its watchdog left it stopped: \(explanation)"
         case .watchdogRefused(let explanation):
             "its guest agent did not answer for 3 minutes; its watchdog could not act and tries again in 3 minutes: "
@@ -279,6 +282,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .agentConnected, .agentUpdating, .agentUpdateFailed, .signedIn, .partitionGrown, .partitionGrowthWaits,
             .partitionGrowthFailed, .clockChanged, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayOff,
             .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault, .notStartedAtLogin,
+            .notStartedWhenReady,
             .watchdogLeftStopped, .watchdogRefused, .windowsDriversInstalled, .windowsDriversNotInstalled,
             .rosettaNotRegistered, .screenNotKeptOn, .screenKeptOn(account: .some), .returnPathsChanged:
             text.description
@@ -621,6 +625,8 @@ extension VirtualMachineEvent.Kind {
         case .suspendable(let can): ("suspendable", ["can": AuditValue(can)])
         case .notStartedAtLogin(let explanation):
             ("notStartedAtLogin", ["reason": AuditValue(explanation.description)])
+        case .notStartedWhenReady(let explanation):
+            ("notStartedWhenReady", ["reason": AuditValue(explanation.description)])
         // A change OSMates makes to the guest, by the set's name and the snapshot that undoes it (ADR-0114).
         case .windowsDriversInstalling(let set, let snapshot):
             ("windowsDriversInstalling", ["set": AuditValue(set), "snapshot": AuditValue(snapshot)])
@@ -754,7 +760,8 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case controlResumed, controlEnded, personTookControl, keptCloneUnseen, networkChanged, clockChanged
         case forwardUnavailable, forwardRefused, sharesMounted, sharesNotMounted, shareReplayCollapsed, shareReplayOff
         case workspacePushed, workspaceDiffTaken, workspaceKept, workspaceForgotten, guestKernelFault, microphone
-        case soundUnavailable, suspendable, notStartedAtLogin, displayFellBack, displayRecovered, camera
+        case soundUnavailable, suspendable, notStartedAtLogin, notStartedWhenReady, displayFellBack, displayRecovered
+        case camera
         case windowsDriversInstalling, windowsDriversInstalled, windowsDriversNotInstalled, rosettaUnavailable
         case rosettaRegistered, rosettaNotRegistered, guestRequest, guestRequestsRefused, guestRequestsLimited
         case memoryOverBudget, memoryWithinBudget
@@ -834,6 +841,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .camera: .camera
         case .suspendable: .suspendable
         case .notStartedAtLogin: .notStartedAtLogin
+        case .notStartedWhenReady: .notStartedWhenReady
         case .displayFellBack: .displayFellBack
         case .displayRecovered: .displayRecovered
         case .windowsDriversInstalling: .windowsDriversInstalling
@@ -950,6 +958,7 @@ extension VirtualMachineEvent.Kind {
         case .camera: self = .camera(try coded.value("state"))
         case .suspendable: self = .suspendable(try coded.value("canSuspend"))
         case .notStartedAtLogin: self = .notStartedAtLogin(try coded.value("error"))
+        case .notStartedWhenReady: self = .notStartedWhenReady(try coded.value("error"))
         case .displayFellBack: self = .displayFellBack(reason: try coded.value("reason"))
         case .displayRecovered: self = .displayRecovered
         case .windowsDriversInstalling:
@@ -1170,7 +1179,7 @@ extension VirtualMachineEvent.Kind {
         case .suspendable(let canSuspend):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(canSuspend, "canSuspend")
-        case .notStartedAtLogin(let error):
+        case .notStartedAtLogin(let error), .notStartedWhenReady(let error):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(error, "error")
         case .displayFellBack(let reason):

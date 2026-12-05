@@ -33,7 +33,6 @@ import Testing
     final class Looks {
         var appIsActive = false
         var frontmost: Int32?
-        var startsItself: Set<String> = []
     }
 
     let service = FakeNoticeService()
@@ -50,8 +49,7 @@ import Testing
                 withdraw: { center.withdrawn.append($0) }, delivered: { center.delivered },
                 delivering: { center.isDelivering }),
             context: NoticeModel.Context(
-                appIsActive: { looks.appIsActive }, frontmostProcess: { looks.frontmost },
-                startsItself: { looks.startsItself.contains($1) }),
+                appIsActive: { looks.appIsActive }, frontmostProcess: { looks.frontmost }),
             timing: NoticeModel.Timing(poll: .milliseconds(50), retry: .milliseconds(20)))
     }
 
@@ -103,17 +101,6 @@ import Testing
         try await eventually(timeout: .seconds(5)) {
             await service.handled == [.ready(Self.machine), .creation(Self.machine)]
         }
-    }
-
-    @Test func skipsReadyOfAMachineTheLibraryStartsItself() async throws {
-        looks.startsItself = ["win11"]
-        let model = makeModel()
-        let running = Task { await model.run() }
-        defer { running.cancel() }
-
-        await service.add([Self.ready])
-        try await eventually(timeout: .seconds(5)) { center.skipped == [.ready(Self.machine)] }
-        #expect(center.posted.isEmpty)
     }
 
     @Test func skipsAHangWhileItsWorkerIsInFront() async throws {

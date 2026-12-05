@@ -170,6 +170,17 @@
       ],
       "type": "string"
     },
+    "CreationStart": {
+      "properties": {
+        "opensWindow": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "opensWindow"
+      ],
+      "type": "object"
+    },
     "CreationState": {
       "oneOf": [
         {
@@ -1964,6 +1975,9 @@
             "$ref": "#/$defs/SharedFolder"
           },
           "type": "array"
+        },
+        "start": {
+          "$ref": "#/$defs/CreationStart"
         },
         "user": {
           "type": "string"

@@ -134,7 +134,7 @@ struct OSMatesApp: App {
             alerts: ApprovalModel.Alerts(
                 announce: notifications.approvals.announce, withdraw: notifications.approvals.withdraw))
         _approvals = State(initialValue: approvals)
-        let notices = Self.notices(service: service, notifications: notifications, library: library)
+        let notices = Self.notices(service: service, notifications: notifications)
         // From the start, not from a window, which a hidden launch may never show (ADR-0110 point 13).
         if !Self.endsBeforeWindows {
             Task { await notices.run() }
@@ -264,12 +264,9 @@ struct OSMatesApp: App {
         return service
     }
 
-    // A notice is not posted while the person looks at what it says: OSMates in front for a creation, the machine the
-    // library starts itself, a hung machine's window in front (ADR-0110 point 9). A Debug app replays TestNoticeFixture
-    // in place of osmatesd.
-    private static func notices(
-        service: XPCVirtualMachineService, notifications: AppNotifications, library: LibraryModel
-    ) -> NoticeModel {
+    // A notice is not posted while the person looks at what it says: OSMates in front for a creation, a hung machine's
+    // window in front (ADR-0110 point 9). A Debug app replays TestNoticeFixture in place of osmatesd.
+    private static func notices(service: XPCVirtualMachineService, notifications: AppNotifications) -> NoticeModel {
         let posting = notifications.notices
         var source: any NoticeService = service
         #if DEBUG
@@ -285,8 +282,7 @@ struct OSMatesApp: App {
                 delivering: { await notifications.authorization.delivering() }),
             context: NoticeModel.Context(
                 appIsActive: { NSApp.isActive },
-                frontmostProcess: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
-                startsItself: { library.startsItself($0, named: $1) }))
+                frontmostProcess: { NSWorkspace.shared.frontmostApplication?.processIdentifier }))
     }
 
     // Sparkle's setting, as Settings > Updates writes it; nil in a build without Sparkle (ADR-0106).

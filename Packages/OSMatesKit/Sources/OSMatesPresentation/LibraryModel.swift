@@ -217,19 +217,21 @@ public final class LibraryModel {
     private var microphonesAsked: Set<VirtualMachineID> = []
     // A window the person asked for while macOS kept OSMates back, until their click or the wait's end (ADR-0111).
     private var personWindow: (machine: VirtualMachineID, until: ContinuousClock.Instant)?
-    // Machines started from here, whose window shows once they run.
+    // Machines started from here, and those osmatesd started once their creation ended, whose window shows once they
+    // run (ADR-0233).
     private var windowsToShow: Set<VirtualMachineID> = []
+    // Creations whose machine osmatesd starts with its window once they end, true once the machine joined; their
+    // installers' own starts come before (ADR-0233).
+    private var windowsWhenReady: [VirtualMachineID: Bool] = [:]
     // A creation started from here, selected once it is listed.
     private var pendingSelection: String?
     private let importSources: (any ImportSources)?
     // An import's source by its creation's name, kept by its identifier once the creation is listed (ADR-0117).
     private var pendingImportSources: [String: URL] = [:]
-    // The welcome's first machines, started once they join the library, by name, with whether each creation was listed
-    // (ADR-0236).
-    private var startsOnceCreated: [String: Bool] = [:]
-    // Those it started, whose ready notice their window takes the place of (ADR-0110 point 9). By id: another machine
-    // may take the name later.
-    private var startedOnceCreated: Set<VirtualMachineID> = []
+    // The welcome's machines by name, and those osmatesd started, whose window waits behind the welcome's page until
+    // the person leaves it (ADR-0236).
+    private var windowsAfterWelcome: Set<String> = []
+    private var heldWindows: Set<VirtualMachineID> = []
     private var thumbnailsShown: [VirtualMachineID: LibraryEntry.State] = [:]
     private var infoRequest: Task<Void, Never>?
     // A request that counts the space is left to answer by the poll, which would replace it with one that does not.
@@ -487,6 +489,9 @@ public final class LibraryModel {
             {
                 thumbnailsShown[item.id] = nil
             }
+            if item.creation?.request.start?.opensWindow == true, item.hasDisplay, windowsWhenReady[item.id] == nil {
+                windowsWhenReady[item.id] = false
+            }
             if windowsToShow.contains(item.id), item.canShowWindow, item.worker != nil {
                 windowsToShow.remove(item.id)
                 // Apart from the listing, which a worker slow to answer would hold up.
@@ -500,7 +505,6 @@ public final class LibraryModel {
             pendingSelection = nil
         }
         keepImportSources()
-        startCreatedMachines()
         let ids = Set(items.map(\.id))
         thumbnails = thumbnails.filter { ids.contains($0.key) }
         if let selection, !ids.contains(selection) {
@@ -523,6 +527,7 @@ public final class LibraryModel {
                 guard try await service.status().startedAt == status?.startedAt else { return }
                 noteNetworks(in: events)
                 noteMicrophones(in: events)
+                noteStartsWhenReady(in: events)
                 if !events.isEmpty {
                     try await reloadListing()
                 }
@@ -532,6 +537,27 @@ public final class LibraryModel {
                 }
             } catch {
                 return
+            }
+        }
+    }
+
+    // A machine osmatesd started once its creation ended comes forward as one started from here does (ADR-0233).
+    private func noteStartsWhenReady(in events: [VirtualMachineEvent]) {
+        for event in events where windowsWhenReady[event.machine] != nil {
+            switch event.kind {
+            case .created:
+                windowsWhenReady[event.machine] = true
+            case .state(.starting, _) where windowsWhenReady[event.machine] == true:
+                windowsWhenReady[event.machine] = nil
+                if windowsAfterWelcome.contains(event.name) {
+                    heldWindows.insert(event.machine)
+                } else {
+                    windowsToShow.insert(event.machine)
+                }
+            case .notStartedWhenReady, .deleted:
+                windowsWhenReady[event.machine] = nil
+            default:
+                break
             }
         }
     }
@@ -900,10 +926,14 @@ public final class LibraryModel {
         }
     }
 
-    // The creator's clone of a template, selected once listed.
-    public func madeFromTemplate(_ machine: MachineDetails) async {
+    // The creator's clone of a template, selected once listed, and started from here when the creator asked: a clone is
+    // ready at once (ADR-0233).
+    public func madeFromTemplate(_ machine: MachineDetails, starts: Bool = false) async {
         pendingSelection = machine.name
         try? await reloadListing()
+        if starts, let item = item(machine.id) {
+            await start(item)
+        }
     }
 
     // The templates as the listing has them, which the creator offers beside the images.
@@ -1314,39 +1344,20 @@ public final class LibraryModel {
             job, importedFrom: creator.isImport ? creator.importLocation : nil, selecting: selecting)
     }
 
-    // Starts the machine once its creation joins the library stopped, while this app runs: the welcome's first
-    // machines when the person leaves it.
-    public func startWhenCreated(_ name: String) {
-        startsOnceCreated[name] = startsOnceCreated[name] ?? false
+    // A creation the welcome made: a window osmatesd's start opens stays behind the welcome's page, and comes forward
+    // once the welcome ends (ADR-0236).
+    public func holdWindowUntilTheWelcomeEnds(_ name: String) {
+        windowsAfterWelcome.insert(name)
     }
 
-    public func startsWhenCreated(_ name: String) -> Bool {
-        startsOnceCreated[name] != nil
-    }
-
-    public func startsItself(_ id: VirtualMachineID, named name: String) -> Bool {
-        startsWhenCreated(name) || startedOnceCreated.contains(id)
-    }
-
-    // Once: a creation that failed, was interrupted or went, and a machine the person started or deleted first, are
-    // forgotten.
-    private func startCreatedMachines() {
-        for (name, listed) in startsOnceCreated {
-            guard let item = items.first(where: { $0.name == name }) else {
-                if listed { startsOnceCreated[name] = nil }
-                continue
-            }
-            if item.isCreation {
-                startsOnceCreated[name] = item.canResume ? nil : true
-                continue
-            }
-            startsOnceCreated[name] = nil
-            if item.state == .stopped, item.canStart {
-                startedOnceCreated.insert(item.id)
-                // Its own task: the start reloads the listing that called this.
-                Task { await start(item) }
-            }
-        }
+    // The welcome's end: a held machine that runs comes forward now, one still creating or waiting for a place once it
+    // runs.
+    public func welcomeEnded() async {
+        windowsAfterWelcome = []
+        guard !heldWindows.isEmpty else { return }
+        windowsToShow.formUnion(heldWindows)
+        heldWindows = []
+        try? await reloadListing()
     }
 
     // Selects a creation the creator started, once it is listed, and keeps an import's source for its resume.
@@ -1389,7 +1400,6 @@ public final class LibraryModel {
                     if pendingSelection == name {
                         pendingSelection = nil
                     }
-                    startsOnceCreated[name] = nil
                     pendingImportSources[name] = nil
                 }
                 return

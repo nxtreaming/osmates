@@ -13,19 +13,16 @@ public struct CreationDetail: View {
     private let entry: LibraryEntry
     private let thumbnail: MachineThumbnail?
     private let refusal: Explanation?
-    private let startsWhenReady: Bool
     private let layoutNames: [String: String]
 
-    // `refusal` says why a dropped file is not the one the creation needs; `startsWhenReady`, the welcome's first
-    // machine, which starts once it is made while OSMates is open (ADR-0106).
+    // `refusal` says why a dropped file is not the one the creation needs.
     public init(
         _ entry: LibraryEntry, thumbnail: MachineThumbnail? = nil, refusal: Explanation? = nil,
-        startsWhenReady: Bool = false, layoutNames: [String: String] = [:]
+        layoutNames: [String: String] = [:]
     ) {
         self.entry = entry
         self.thumbnail = thumbnail
         self.refusal = refusal
-        self.startsWhenReady = startsWhenReady
         self.layoutNames = layoutNames
     }
 
@@ -59,9 +56,10 @@ public struct CreationDetail: View {
                         Image(systemName: "pause.circle")
                     }
                 }
-                if startsWhenReady, entry.canCancel {
+                // osmatesd starts it once it is made (ADR-0233).
+                if entry.creation?.request.start != nil, entry.canCancel {
                     Label {
-                        Text("Starts when it’s ready, while OSMates is open.", bundle: .module)
+                        Text("Starts when it’s ready, even if you quit OSMates.", bundle: .module)
                     } icon: {
                         Image(systemName: "play.circle")
                     }

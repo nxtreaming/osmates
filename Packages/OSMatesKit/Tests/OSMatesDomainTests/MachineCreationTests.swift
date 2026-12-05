@@ -38,6 +38,20 @@ struct MachineCreationTests {
         #expect(creation.request.password == nil)
     }
 
+    // ADR-0233: the start once ready is the record's, so a restarted osmatesd still makes it.
+    @Test func recordKeepsTheStartOnceReady() throws {
+        var request = MachineRequest(template: .linuxImage, name: "desk")
+        request.start = CreationStart(opensWindow: false)
+        let creation = MachineCreation(request: request)
+
+        let decoded = try MachineCreation.decode(try creation.encoded())
+
+        #expect(decoded.request.start == CreationStart(opensWindow: false))
+        #expect(decoded.forClients.request.start == CreationStart(opensWindow: false))
+        let without = MachineCreation(request: MachineRequest(template: .linuxImage, name: "web"))
+        #expect(try MachineCreation.decode(try without.encoded()).request.start == nil)
+    }
+
     @Test func stepsEncodeTheirBytesAndFractions() throws {
         let steps: [CreationStep] = [
             .preparing, .downloading(received: 50, total: 200), .downloading(received: 10, total: nil), .verifying,

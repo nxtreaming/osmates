@@ -46,17 +46,13 @@ public final class NoticeModel {
     public struct Context {
         public var appIsActive: @MainActor () -> Bool
         public var frontmostProcess: @MainActor () -> Int32?
-        // The library starts the machine itself once it is made, and its window is the news (ADR-0106).
-        public var startsItself: @MainActor (VirtualMachineID, String) -> Bool
 
         public init(
             appIsActive: @escaping @MainActor () -> Bool = { false },
-            frontmostProcess: @escaping @MainActor () -> Int32? = { nil },
-            startsItself: @escaping @MainActor (VirtualMachineID, String) -> Bool = { _, _ in false }
+            frontmostProcess: @escaping @MainActor () -> Int32? = { nil }
         ) {
             self.appIsActive = appIsActive
             self.frontmostProcess = frontmostProcess
-            self.startsItself = startsItself
         }
     }
 
@@ -150,18 +146,18 @@ public final class NoticeModel {
         )
     }
 
-    // A creation while OSMates is the active app, a machine the library starts itself, a hang while its window is in
-    // front. Room, the Mac's memory, diffs, a share's changed return paths, a machine left out at login or left stopped
-    // by its watchdog, and a macOS update with no save always post.
+    // A creation while OSMates is the active app, a hang while its window is in front. Room, the Mac's memory, diffs, a
+    // share's changed return paths, a machine left out at login, not started once made or left stopped by its
+    // watchdog, and a macOS update with no save always post. osmatesd tells no ready notice of a machine it starts once
+    // made, whose window is the news (ADR-0233).
     private func isLookedAt(_ notice: Notice) -> Bool {
         switch notice.subject {
-        case .ready(let machine, let name, _):
-            context.appIsActive() || context.startsItself(machine, name)
-        case .creationStopped:
+        case .ready, .creationStopped:
             context.appIsActive()
         case .notResponding(_, _, _, let worker):
             worker != nil && context.frontmostProcess() == worker
-        case .roomRunningLow, .pausedForRoom, .diffTaken, .notStartedAtLogin, .overMemoryBudget, .stoppedByWatchdog,
+        case .roomRunningLow, .pausedForRoom, .diffTaken, .notStartedAtLogin, .notStartedWhenReady, .overMemoryBudget,
+            .stoppedByWatchdog,
             .macOSUpdateNotSaved, .returnPathsChanged, .macLowOnMemory:
             false
         }

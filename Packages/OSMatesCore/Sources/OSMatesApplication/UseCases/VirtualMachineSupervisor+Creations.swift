@@ -373,9 +373,26 @@ extension VirtualMachineSupervisor {
             await settleSteps(of: id)
             activeCreations[id] = nil
             append(.created, for: id, name: machine.name, configuration: machine)
+            if let start = creation.request.start {
+                await startWhenReady(machine, start)
+            }
             return machine
         } catch {
             try await end(creation, after: error)
+        }
+    }
+
+    // The creation's own start, before its job ends: from osmatesd, so the machine starts with no client open. It
+    // waits in line for a place, as the creation's set-up boot does. One someone started first is left as it is, and a
+    // refusal is the event that tells the person and the creation's client (ADR-0233).
+    private func startWhenReady(_ machine: MachineConfiguration, _ start: CreationStart) async {
+        do {
+            _ = try await startMachine(
+                named: machine.id.description, options: StartOptions(opensWindow: start.opensWindow, queue: true))
+        } catch ServiceError.alreadyRunning, ServiceError.machineBeingDeleted, ServiceError.noSuchMachine {
+        } catch is CancellationError {
+        } catch {
+            append(.notStartedWhenReady(Explanation(error)), for: machine.id, name: machine.name)
         }
     }
 

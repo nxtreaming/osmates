@@ -53,22 +53,25 @@ public struct NoticeMachine: Hashable, Sendable {
 }
 
 // A recorded creation, with what its template says: the system a ready notice names and the file its Resume takes.
+// `startsMachine` is a creation osmatesd starts the machine of once it is ready (ADR-0233).
 public struct NoticeCreation: Hashable, Sendable {
     public var id: VirtualMachineID
     public var startedAt: Date
     public var creator: String?
     public var system: GuestOperatingSystem
     public var file: InstallationFileKind?
+    public var startsMachine: Bool
 
     public init(
         id: VirtualMachineID, startedAt: Date, creator: String? = nil, system: GuestOperatingSystem = .linux,
-        file: InstallationFileKind? = nil
+        file: InstallationFileKind? = nil, startsMachine: Bool = false
     ) {
         self.id = id
         self.startedAt = startedAt
         self.creator = creator
         self.system = system
         self.file = file
+        self.startsMachine = startsMachine
     }
 
     public var kind: CreationKind {

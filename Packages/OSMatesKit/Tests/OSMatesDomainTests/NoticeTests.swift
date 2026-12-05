@@ -175,6 +175,20 @@ import Testing
         #expect(notice(.notStartedAtLogin(machine: Self.machine, name: "dev", explanation: deleting)).actions.isEmpty)
     }
 
+    // ADR-0233: a person's machine osmatesd could not start once made, in the ready notice's place.
+    @Test func aMachineThatDidNotStartOnceMade() {
+        let explanation = Explanation(
+            problem: "dev cannot start.", suggestion: "Start it later.",
+            actions: [.start(machine: "dev", withoutNetwork: false, queue: false)])
+        let subject = NoticeSubject.notStartedWhenReady(machine: Self.machine, name: "dev", explanation: explanation)
+        let ready = notice(subject, id: .ready(Self.machine))
+        #expect(ready.isWithdrawable && !ready.makesSound && ready.machine == Self.machine)
+        #expect(ready.title == "dev is ready but didn’t start")
+        #expect(ready.body == "dev cannot start. Start it later.")
+        #expect(ready.actions == [.start(machine: "dev", withoutNetwork: false, queue: false)])
+        #expect(ready.category == "notice.start")
+    }
+
     static let overMemory = MachineMemory(
         footprint: (7 << 30) + (200 << 20), peak: (7 << 30) + (300 << 20),
         budget: MemoryBudget(for: MachineMemoryTests.spec(.hypervisor, memory: 6 << 30)), isOverBudget: true)

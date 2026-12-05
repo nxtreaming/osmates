@@ -56,6 +56,16 @@ public struct MachineCreatorView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("creator.nextFile")
                 }
+                // osmatesd starts it, so it starts even if OSMates quits first (ADR-0233).
+                if creator.step == .configure, creator.offersStartWhenReady {
+                    Toggle(isOn: $creator.startsWhenReady) {
+                        Text("Start when ready", bundle: .module)
+                    }
+                    .toggleStyle(.checkbox)
+                    .disabled(creator.isCreating)
+                    .help(Text("Starts the machine once it’s made, even if you quit OSMates.", bundle: .module))
+                    .accessibilityIdentifier("creator.startsWhenReady")
+                }
                 buttons
             }
             .padding()

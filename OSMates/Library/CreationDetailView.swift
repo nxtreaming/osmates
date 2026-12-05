@@ -15,7 +15,7 @@ struct LibraryCreationDetail: View {
     var body: some View {
         CreationDetail(
             item, thumbnail: model.thumbnails[item.id], refusal: model.droppedFileRefusal(of: item),
-            startsWhenReady: model.startsWhenCreated(item.name), layoutNames: model.keyboardLayoutNames
+            layoutNames: model.keyboardLayoutNames
         )
         .environment(\.overviewHandlers, handlers)
         .task(id: item.id) { await model.loadKeyboardLayoutNames() }

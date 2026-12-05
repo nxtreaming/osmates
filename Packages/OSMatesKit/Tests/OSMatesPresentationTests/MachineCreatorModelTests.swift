@@ -129,6 +129,17 @@ import Testing
         #expect(model.step == .chooseSystem)
     }
 
+    // ADR-0233: osmatesd starts the machine once it is made, unless the person unchecks Start when ready.
+    @Test func asksForTheStartOnceReadyUnlessUnchecked() async throws {
+        let model = try await makeModel()
+        try choose("debian-13-desktop", in: model)
+
+        #expect(model.offersStartWhenReady && model.startsWhenReady)
+        #expect(model.request?.start == CreationStart())
+        model.startsWhenReady = false
+        #expect(model.request?.start == nil)
+    }
+
     @Test func showsFieldProblemsAsFieldsChange() async throws {
         let model = try await makeModel(taken: ["web"])
         try choose("debian-13", in: model)

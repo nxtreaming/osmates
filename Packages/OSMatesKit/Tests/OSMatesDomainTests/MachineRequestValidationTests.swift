@@ -104,6 +104,19 @@ struct MachineRequestValidationTests {
         #expect(request.problems(template: .linuxImage, host: host, imageSize: 3 << 30).isEmpty)
     }
 
+    // ADR-0233: a creation that ends as a template never starts; any other may ask to.
+    @Test func refusesAStartForACreationThatEndsAsATemplate() throws {
+        var agents = MachineRequest(template: try #require(MachineTemplate.named(AgentTemplate.image)), name: "agents")
+        agents.start = CreationStart()
+        #expect(
+            problems(agents, template: try #require(MachineTemplate.named(AgentTemplate.image)))
+                .contains(MachineRequestProblem(.start, .startNotForTemplate)))
+        var dev = linux()
+        dev.start = CreationStart()
+        let debian = try #require(MachineTemplate.named("debian-13"))
+        #expect(!problems(dev, template: debian).contains { $0.field == .start })
+    }
+
     @Test func acceptsTheTemplateDefaults() {
         #expect(problems(windows()).isEmpty)
         #expect(problems(linux(), template: MachineTemplate.named("debian-13")!).isEmpty)

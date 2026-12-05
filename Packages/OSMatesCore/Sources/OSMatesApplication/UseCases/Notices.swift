@@ -40,6 +40,7 @@ public actor Notices: MachineEventSink, NoticeService {
         var creator: String?
         var kind: CreationKind
         var file: InstallationFileKind?
+        var startsMachine: Bool
         // It ran in this osmatesd: one found interrupted at osmatesd's start is not told again at each start.
         var ran: Bool
 
@@ -48,6 +49,7 @@ public actor Notices: MachineEventSink, NoticeService {
             creator = creation.creator
             kind = creation.kind
             file = creation.file
+            startsMachine = creation.startsMachine
             self.ran = ran
         }
     }
@@ -66,6 +68,8 @@ public actor Notices: MachineEventSink, NoticeService {
     private var lastSequence: UInt64 = 0
     private var lastAlerts: [String: ContinuousClock.Instant] = [:]
     private var creations: [VirtualMachineID: Creation] = [:]
+    // The person's machines osmatesd starts now that their creations ended, until the start launches or is refused.
+    private var startingWhenReady: Set<VirtualMachineID> = []
     private var hangs: [VirtualMachineID: (token: UUID, wait: Task<Void, Never>)] = [:]
     // Reported unresponsive in the running state, and machines whose watchdog could not act in the agent's silence.
     private var unresponsive: Set<VirtualMachineID> = []
@@ -141,6 +145,7 @@ public actor Notices: MachineEventSink, NoticeService {
             interrupted(event, interruption)
         case .deleted:
             creations[id] = nil
+            startingWhenReady.remove(id)
             unresponsive.remove(id)
             refusedWatchdogs.remove(id)
             disarm(id)
@@ -168,6 +173,7 @@ public actor Notices: MachineEventSink, NoticeService {
             refusedWatchdogs.remove(id)
         case .state(let state, _):
             if state == .starting {
+                startingWhenReady.remove(id)
                 withdraw(.ready(id))
                 withdraw(.watchdog(id))
             }
@@ -197,6 +203,10 @@ public actor Notices: MachineEventSink, NoticeService {
         where states[id] != .running && states[id] != .paused
             && explanation.code != ServiceError.EncodedCase.editionRequired.rawValue:
             publish(.login(id), .notStartedAtLogin(machine: id, name: event.name, explanation: explanation))
+        case .notStartedWhenReady(let explanation):
+            if startingWhenReady.remove(id) != nil {
+                publish(.ready(id), .notStartedWhenReady(machine: id, name: event.name, explanation: explanation))
+            }
         case .watchdogLeftStopped(let explanation) where states[id] != .running && states[id] != .paused:
             publish(.watchdog(id), .stoppedByWatchdog(machine: id, name: event.name, explanation: explanation))
         case .memoryOverBudget(let memory):
@@ -229,11 +239,16 @@ public actor Notices: MachineEventSink, NoticeService {
 
     // MARK: - Creations
 
-    // A clone has no creation; an agent's and a quick one say nothing.
+    // A clone has no creation; an agent's and a quick one say nothing. A machine osmatesd starts once ready has its
+    // window in the notice's place, and a start it could not make tells why, however long the creation took
+    // (ADR-0233).
     private func created(_ event: VirtualMachineEvent) {
-        guard let creation = creations.removeValue(forKey: event.machine), creation.creator == nil,
-            event.date.timeIntervalSince(creation.startedAt) >= timing.longCreation.timeInterval
-        else { return }
+        guard let creation = creations.removeValue(forKey: event.machine), creation.creator == nil else { return }
+        if creation.startsMachine {
+            startingWhenReady.insert(event.machine)
+            return
+        }
+        guard event.date.timeIntervalSince(creation.startedAt) >= timing.longCreation.timeInterval else { return }
         publish(.ready(event.machine), .ready(machine: event.machine, name: event.name, kind: creation.kind))
     }
 

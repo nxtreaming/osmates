@@ -158,7 +158,7 @@ final class KeyboardAccessUITests: UITestCase {
     }
 
     // Create a Linux machine: ⌘N, the arrows to Debian 13, Return to Continue, the name typed, each resource's control
-    // changed by the keyboard, Return to Create.
+    // changed by the keyboard, Space on Start when ready, Return to Create.
     @MainActor
     func testCreatesALinuxMachineByKeyboard() throws {
         app.launch()
@@ -173,6 +173,9 @@ final class KeyboardAccessUITests: UITestCase {
         field.typeKey("a", modifierFlags: .command)
         field.typeText(name)
         walkResources()
+        // The machine stays stopped (ADR-0233).
+        tab(to: "creator.startsWhenReady")
+        app.typeKey(" ", modifierFlags: [])
         tab(to: "creator.create")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.element("creator.create").isEnabled })
         app.typeKey(.return, modifierFlags: [])

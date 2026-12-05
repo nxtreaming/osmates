@@ -264,6 +264,8 @@ public enum CreatorWords {
                 bundle: .module)
         case .identityNotForTemplate:
             String(localized: "Only a machine from another app takes an identity.", bundle: .module)
+        case .startNotForTemplate:
+            String(localized: "A template doesn’t start; its clones do.", bundle: .module)
         case .systemUUIDNotUsable:
             String(localized: "Paste a UUID such as B6D43842-9000-753E-9406-B310EAFA2B1E.", bundle: .module)
         case .identityNotForSystem:

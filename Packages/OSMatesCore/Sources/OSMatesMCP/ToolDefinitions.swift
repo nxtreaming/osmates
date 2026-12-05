@@ -170,24 +170,23 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_create", title: "Create a virtual machine",
             description: """
-                Creates a virtual machine from an image without starting it: a Linux image such as debian-13, an arm64 \
-                Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one \
-                from an IPSW file, or windows for Windows 11 from an ISO image. debian-13-desktop (Debian with Xfce), \
-                omarchy (Arch Linux with Hyprland) and fedora-44-workstation-iso (GNOME) are desktops that sign in by \
-                themselves and need a password. Other images ending in -iso install from the distribution's official \
-                ISO; linux-iso is the person's to install by hand. Resources \
-                left out take the image's defaults. The first machine from an image downloads it; macos downloads \
-                tens of GB, installs for several minutes and boots once to set up its account, agent, locale and U.S. \
-                keyboard; windows installs for about 20 minutes. An interrupted creation, which vm_list shows, goes \
-                on with resume or goes with vm_delete.
+                Creates a virtual machine from an image: a Linux image such as debian-13, an arm64 Linux disk image by \
+                https URL with checksum or by path, macos for the newest macOS this Mac runs or one from an IPSW file, \
+                or windows for Windows 11 from an ISO image. debian-13-desktop (Debian with Xfce), omarchy (Arch Linux \
+                with Hyprland) and fedora-44-workstation-iso (GNOME) are desktops that sign in by themselves and need \
+                a password. Other images ending in -iso install from the distribution's official ISO; linux-iso is the \
+                person's to install by hand. Resources left out take the image's defaults. The first machine from an \
+                image downloads it; macos downloads tens of GB, installs for minutes and boots once to set up its \
+                account, agent, locale and U.S. keyboard; windows installs for about 20 minutes. start starts it once \
+                made, waiting for a place. An interrupted creation, which vm_list shows, goes on with resume or goes \
+                with vm_delete.
                 """,
             inputSchema: object(
                 [
                     "name": string("Lowercase letters, digits and hyphens; also the guest's host name."),
                     "image": string(
-                        "A catalog image (default debian-13; debian-13-desktop or omarchy for desktop apps), the https "
-                            + "URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this "
-                            + "Mac, which asks the person."),
+                        "A catalog image (default debian-13), the https URL of an arm64 Linux disk image (qcow2, RAW, "
+                            + "xz or ASIF), or its absolute path on this Mac, which asks the person."),
                     "checksum": string(
                         "With an image URL: sha256:<hex>, sha512:<hex>, or the https URL of the vendor's checksum file. "
                             + "Required; a missing one's error names the file found beside the image."),
@@ -223,7 +222,8 @@ extension VirtualMachineToolbox {
                             + "keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr)."),
                     "time_zone": string(
                         "An IANA time zone, such as Europe/Berlin, or for windows a Windows one; default the Mac's."),
-                    "resume": boolean("Run the interrupted creation of this name again; default false."),
+                    "resume": boolean("Go on with the interrupted creation of this name."),
+                    "start": boolean("Default false."),
                     "engine": string(
                         "Linux: hypervisor for the OSMates engine or virtualization for Apple Virtualization. Default: "
                             + "hypervisor for a desktop or an ISO installed by hand, virtualization otherwise. The "

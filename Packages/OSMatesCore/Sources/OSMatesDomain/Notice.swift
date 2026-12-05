@@ -67,6 +67,8 @@ public enum NoticeSubject: Codable, Hashable, Sendable {
     case diffTaken(machine: VirtualMachineID, name: String, path: String, changes: Int, returnPaths: Int)
     // A machine set to start at login that osmatesd left out or that did not run (ADR-0123).
     case notStartedAtLogin(machine: VirtualMachineID, name: String, explanation: Explanation)
+    // A person's creation that asked to start its machine once ready, which osmatesd could not start (ADR-0233).
+    case notStartedWhenReady(machine: VirtualMachineID, name: String, explanation: Explanation)
     // A running machine's worker stayed over its memory budget (ADR-0149).
     case overMemoryBudget(machine: VirtualMachineID, name: String, memory: MachineMemory)
     // macOS stayed critically short of memory while these library machines ran, largest first (ADR-0170).
@@ -137,6 +139,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         switch subject {
         case .ready(let machine, _, _), .creationStopped(let machine, _, _), .notResponding(let machine, _, _, _),
             .diffTaken(let machine, _, _, _, _), .notStartedAtLogin(let machine, _, _),
+            .notStartedWhenReady(let machine, _, _),
             .overMemoryBudget(let machine, _, _), .stoppedByWatchdog(let machine, _, _),
             .macOSUpdateNotSaved(let machine, _, _, _),
             .returnPathsChanged(let machine, _, _, _):
@@ -174,6 +177,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
             names.count == 1 ? "\(names[0]) paused for disk space" : "\(names.count) machines paused for disk space"
         case .diffTaken(_, let name, _, _, _): name
         case .notStartedAtLogin(_, let name, _): "\(name) didn’t start at login"
+        case .notStartedWhenReady(_, let name, _): "\(name) is ready but didn’t start"
         case .overMemoryBudget(_, let name, _): "\(name) uses too much memory"
         case .macLowOnMemory: "Your Mac is low on memory"
         case .stoppedByWatchdog(_, let name, _): "\(name) stopped responding"
@@ -203,7 +207,8 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
             (changes == 1 ? "1 file changed, " : "\(changes) files changed, ")
                 + (returnPaths == 1 ? "1 of them a return path." : "\(returnPaths) of them return paths.")
                 + " The diff was taken as the machine stopped."
-        case .notStartedAtLogin(_, _, let explanation): explanation.description
+        case .notStartedAtLogin(_, _, let explanation), .notStartedWhenReady(_, _, let explanation):
+            explanation.description
         case .overMemoryBudget(_, _, let memory): memory.noticeBody
         case .macLowOnMemory(let machines): Self.lowOnMemory(machines)
         case .stoppedByWatchdog(_, _, let explanation): explanation.description
@@ -269,6 +274,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
             switch subject {
             case .ready(_, let name, _): [.start(machine: name, withoutNetwork: false, queue: false)]
             case .creationStopped(_, _, let explanation), .notStartedAtLogin(_, _, let explanation),
+                .notStartedWhenReady(_, _, let explanation),
                 .stoppedByWatchdog(_, _, let explanation):
                 explanation.actions
             default: []

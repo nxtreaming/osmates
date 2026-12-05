@@ -50,7 +50,7 @@ public struct SupervisorNoticeSource: NoticeSource {
             NoticeCreation(
                 id: creation.id, startedAt: creation.startedAt, creator: creation.request.creator,
                 system: (try? library.template(named: creation.request.image))?.system ?? .linux,
-                file: library.installationFileKind(of: creation))
+                file: library.installationFileKind(of: creation), startsMachine: creation.request.start != nil)
         }
     }
 

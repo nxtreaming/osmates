@@ -1993,6 +1993,25 @@
           },
           {
             "properties": {
+              "notStartedWhenReady": {
+                "properties": {
+                  "error": {
+                    "$ref": "#/$defs/Explanation"
+                  }
+                },
+                "required": [
+                  "error"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "notStartedWhenReady"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
               "displayFellBack": {
                 "properties": {
                   "reason": {

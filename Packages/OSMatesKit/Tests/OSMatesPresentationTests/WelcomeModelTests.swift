@@ -200,7 +200,6 @@ import Testing
 
         #expect(service.calls("storageEstimate") == 1, "one size request, without the form's rest")
         #expect(!welcome.isPresented(blocked: false) && !WelcomePreference(suite: suite).isPending)
-        #expect(library.startsWhenCreated("debian"))
         let created = try await jobs.jobs().filter { $0.kind == .createMachine }
         #expect(created.map(\.machine) == ["debian"])
         try await eventually(timeout: .seconds(3)) { library.items.first { $0.name == "debian" }?.isCreation == true }
@@ -208,6 +207,7 @@ import Testing
         #expect(request.image == "debian-13" && request.display == nil)
         #expect(request.cpuCount == 4 && request.memorySize == 4 << 30 && request.diskSize == 32 << 30)
         #expect(request.user == "me" && request.authorizedKeys == keys)
+        #expect(request.start == CreationStart(), "osmatesd starts it once ready (ADR-0233)")
         #expect(library.selectedItem?.name == "debian")
         await images.release()
         running.cancel()
@@ -225,7 +225,6 @@ import Testing
         #expect(welcome.isPresented(blocked: false) && WelcomePreference(suite: suite).isPending)
         #expect(welcome.refusal?.code == "insufficientSpace")
         #expect(welcome.refusal?.problem.description.contains("Macintosh HD") == true)
-        #expect(!library.startsWhenCreated("debian"))
     }
 
     // ⌘N or Collect Diagnostics… while the room is measured: the person's close ends the click before any job.
@@ -243,7 +242,7 @@ import Testing
 
         #expect(await !click.value)
         #expect(try await jobs.jobs().isEmpty)
-        #expect(!library.startsWhenCreated("debian") && library.selection == nil)
+        #expect(library.selection == nil)
         #expect(welcome.refusal == nil && !welcome.isCreating && !welcome.isPresented(blocked: false))
     }
 

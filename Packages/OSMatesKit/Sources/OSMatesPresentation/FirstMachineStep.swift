@@ -297,6 +297,7 @@ public final class FirstMachineStep {
     // Both, the template for agents follows it.
     public func adopt(_ job: JobStatus, from creator: MachineCreatorModel) async {
         guard let template = creator.template else { return }
+        library.holdWindowUntilTheWelcomeEnds(job.machine)
         await library.handOff(job, from: creator)
         started.removeAll { $0.role == .desktop }
         started.insert(Started(name: job.machine, role: .desktop, system: template.system), at: 0)
@@ -332,7 +333,8 @@ public final class FirstMachineStep {
         var listed = entry
         listed.name = job.machine
         started.insert(listed, at: min(index, started.endIndex))
-        // The library selects the first machine only; the welcome's end selects again.
+        // The library selects the first machine only; the welcome's end selects again and brings its window forward.
+        library.holdWindowUntilTheWelcomeEnds(job.machine)
         await library.handOff(job, from: form, selecting: started.count == 1)
     }
 

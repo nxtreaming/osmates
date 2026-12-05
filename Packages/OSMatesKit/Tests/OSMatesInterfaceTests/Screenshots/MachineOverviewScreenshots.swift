@@ -42,9 +42,7 @@ struct MachineOverviewScreenshots {
 
     @Test func creation() async throws {
         for (state, creation) in OverviewFixtures.creations() {
-            let view = CreationDetail(
-                creation.entry, thumbnail: creation.thumbnail, refusal: creation.refusal,
-                startsWhenReady: creation.startsWhenReady)
+            let view = CreationDetail(creation.entry, thumbnail: creation.thumbnail, refusal: creation.refusal)
             try expectDrawn(
                 await screenshots.shoot(view, surface: "creation", state: state, size: OverviewFixtures.size))
             try expectDrawn(
@@ -73,7 +71,6 @@ enum OverviewFixtures {
         var entry: LibraryEntry
         var thumbnail: MachineThumbnail?
         var refusal: Explanation?
-        var startsWhenReady = false
     }
 
     static func configuration(
@@ -300,7 +297,7 @@ enum OverviewFixtures {
         let installing = MachineCreation(
             request: MachineRequest(
                 name: "macos", image: "macos", cpuCount: 4, memorySize: 8 * gib, diskSize: 64 * gib,
-                display: DisplaySpec(width: 1920, height: 1200, scale: 2)),
+                display: DisplaySpec(width: 1920, height: 1200, scale: 2), start: CreationStart()),
             startedAt: now, macOSLocale: macOSLocale)
         var windowsRequest = MachineRequest(
             name: "windows-11", image: "windows", cpuCount: 4, memorySize: 8 * gib, diskSize: 64 * gib,
@@ -322,7 +319,7 @@ enum OverviewFixtures {
         let entries = LibraryEntry.items(from: listing, templates: MachineTemplate.catalog())
         let refusal = OpenedFileProblem.wrongKind(.iso).explanation(file: "notes.txt")
         return [
-            ("in-progress", Creation(entry: entries[0], thumbnail: thumbnail(), startsWhenReady: true)),
+            ("in-progress", Creation(entry: entries[0], thumbnail: thumbnail())),
             ("interrupted", Creation(entry: entries[1], refusal: refusal)),
         ]
     }

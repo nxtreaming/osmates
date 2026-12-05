@@ -65,6 +65,26 @@ import Testing
 
     // MARK: - The limit and Wait
 
+    // ADR-0233: a creation's start waits in line as Wait does, and its client reads the wait.
+    @Test func aCreationsStartWaitsForAPlaceAndItsClientSaysSo() async throws {
+        try await running("dev1", "dev2")
+        var request = MachineRequest(
+            name: "dev3", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
+        request.start = CreationStart(opensWindow: false)
+
+        let dev3 = try await world.supervisor.createMachine(request)
+
+        #expect(launches(of: dev3) == 0)
+        let report = await CreationStartReport.read(dev3.id, in: world.supervisor)
+        #expect(
+            report?.sentence(showing: "vm_info").description
+                == "It starts once it can: waiting for dev1 or dev2 to stop.")
+        let refused = try await world.supervisor.events(after: nil, of: "dev3", waiting: .zero).filter {
+            $0.kind.encodedCase == .notStartedWhenReady
+        }
+        #expect(refused.isEmpty)
+    }
+
     @Test func aThirdMachineIsRefusedBeforeItLaunchesWithWaitAndThePlans() async throws {
         try await running("dev1", "dev2")
         let dev3 = try await world.createMachine("dev3")

@@ -11,7 +11,8 @@ import Testing
             .suspensionDiscarded, .controlStarted(holder: "claude"), .controlEnded(holder: "claude", reason: .released),
             .personTookControl, .keptCloneUnseen, .workspacePushed(folder: "/Users/me/p", guestPath: "/home/p"),
             .workspaceKept(reason: "stopped"), .workspaceForgotten(reason: "deleted"), .networkChanged(.connected),
-            .notStartedAtLogin(Explanation(problem: "p")), .egressBlocked(Self.refused),
+            .notStartedAtLogin(Explanation(problem: "p")), .notStartedWhenReady(Explanation(problem: "p")),
+            .egressBlocked(Self.refused),
             .egressChanged(EgressChange(mode: .blocked)),
         ]
         for kind in audited {
@@ -124,6 +125,19 @@ import Testing
         let audited = event.kind.audited
         #expect(audited?.op == "notStartedAtLogin")
         #expect(audited?.detail["reason"] == AuditValue(explanation.description))
+    }
+
+    // ADR-0233: a start osmatesd could not make once a creation ended, with why, which the audit trail keeps.
+    @Test func saysWhyAMachineDidNotStartOnceMade() throws {
+        let explanation = Explanation(problem: "There isn’t enough room on Macintosh HD.", suggestion: "Free some.")
+        let event = VirtualMachineEvent(
+            sequence: 4, machine: VirtualMachineID(), name: "dev", date: Date(timeIntervalSince1970: 1_790_000_000),
+            kind: .notStartedWhenReady(explanation))
+        #expect(try JSONDecoder().decode(VirtualMachineEvent.self, from: JSONEncoder().encode(event)) == event)
+        #expect(
+            event.kind.description == "not started once created: There isn’t enough room on Macintosh HD. Free some.")
+        #expect(event.kind.audited?.op == "notStartedWhenReady")
+        #expect(event.kind.audited?.detail["reason"] == AuditValue(explanation.description))
     }
 
     // ADR-0114: a pass names its set and the snapshot that undoes it; a failed tool's output stays the guest's words.
