@@ -6539,6 +6539,9 @@
     "The pointer works on Display 1 until the guest agent runs." : {
 
     },
+    "The pointer works once the guest agent runs." : {
+
+    },
     "The program in the machine names the user, and sends the placeholder as its password." : {
 
     },

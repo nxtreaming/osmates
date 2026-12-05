@@ -146,6 +146,7 @@ final class DisplayWindowController: NSWindowController, NSWindowDelegate {
         switch access {
         case .takes: ""
         case .waitsForAgent: MachineWindowWords.pointerWaitsForAgent
+        case .everyDisplayWaitsForAgent: MachineWindowWords.pointerWaitsForAgentOnEveryDisplay
         case .desktopUnreadable: MachineWindowWords.pointerOnFirstDisplayOnly
         }
     }

@@ -51,7 +51,7 @@ public final class AcceleratedInputView: NSView {
     }
     private var pressed: Set<MouseButton> = []
     // Whether the guest takes the pointer through this display, and why not.
-    private(set) var access = DisplayPointerAccess.waitsForAgent
+    private(set) var access = DisplayPointerAccess.everyDisplayWaitsForAgent
     // The guest's cursor shape the machine's displays share, and the Mac's cursor made from it at the view's scale.
     private let cursorShapes: GuestCursorShapes?
     private var cursorWatch: Int?

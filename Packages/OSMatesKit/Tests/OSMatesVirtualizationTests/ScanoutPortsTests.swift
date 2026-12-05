@@ -147,7 +147,7 @@ import Virtualization
         let display0 = AcceleratedInputView(shown: Self.display) { _ in }
         let later = try #require(ports.port(1)?.view.input)
         ports.followPointerAccess(display0: display0, tabletOpen: false)
-        #expect(display0.access == .waitsForAgent && later.access == .waitsForAgent)
+        #expect(display0.access == .everyDisplayWaitsForAgent && later.access == .everyDisplayWaitsForAgent)
         ports.followPointerAccess(display0: display0, tabletOpen: true)
         #expect(display0.access == .takes && later.access == .waitsForAgent)
 
@@ -173,5 +173,9 @@ import Virtualization
         ports.setDesktopLayout(nil, source: .unreadable("another desktop"))
         ports.followPointerAccess(display0: display0, tabletOpen: true)
         #expect(later.access == .desktopUnreadable && display0.access == .takes)
+        ports.followPointerAccess(display0: display0, tabletOpen: false)
+        #expect(
+            later.access == .everyDisplayWaitsForAgent && display0.access == .everyDisplayWaitsForAgent,
+            "a tablet that closed takes no pointer on any display")
     }
 }

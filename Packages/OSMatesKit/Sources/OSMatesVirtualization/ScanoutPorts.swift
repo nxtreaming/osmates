@@ -146,11 +146,12 @@ final class ScanoutPorts {
     // Each display's view shows the Mac's arrow where the guest takes no pointer through it: none before the agent
     // opened its tablet, and after the first none before it reported the layout (ADR-0175).
     func followPointerAccess(display0: AcceleratedInputView?, tabletOpen: Bool) {
-        display0?.setPointerAccess(tabletOpen ? .takes : .waitsForAgent)
+        display0?.setPointerAccess(tabletOpen ? .takes : .everyDisplayWaitsForAgent)
         for (index, port) in ports {
             let access: DisplayPointerAccess =
                 switch source {
-                case .agent where tabletOpen && connected.contains(index) && reported?.display(index) != nil: .takes
+                case _ where !tabletOpen: .everyDisplayWaitsForAgent
+                case .agent where connected.contains(index) && reported?.display(index) != nil: .takes
                 case .agent, .device: .waitsForAgent
                 case .unreadable: .desktopUnreadable
                 }

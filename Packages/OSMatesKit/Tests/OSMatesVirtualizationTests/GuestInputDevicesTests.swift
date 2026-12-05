@@ -371,10 +371,11 @@ import Virtualization
                     with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: 0,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         }
-        #expect(!view.takesPointer && view.access == .waitsForAgent)
+        #expect(!view.takesPointer && view.access == .everyDisplayWaitsForAgent)
         view.mouseMoved(with: try event(.mouseMoved, 320, 200))
+        view.setPointerAccess(.waitsForAgent)
         view.mouseDown(with: try event(.leftMouseDown, 320, 200))
-        #expect(inputs.received.isEmpty && refusals.seen == [.waitsForAgent, .waitsForAgent])
+        #expect(inputs.received.isEmpty && refusals.seen == [.everyDisplayWaitsForAgent, .waitsForAgent])
 
         view.setPointerAccess(.takes)
         view.hooks.siblingPoint = { _ in DisplayPoint(x: 5, y: 6, display: 1) }
