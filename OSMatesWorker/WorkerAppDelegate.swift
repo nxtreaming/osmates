@@ -879,7 +879,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let window = windowController?.prepareForQuestion(activating: activating)
         attract(activating: activating, hasWindow: window != nil)
         let alert = QuitQuestionAlert(
-            question, machine: model.spec.name, memory: model.spec.memorySize, traits: model.traits,
+            question, machine: model.name, memory: model.spec.memorySize, traits: model.traits,
             hasWindow: window != nil)
         self.question = alert
         let asks =
@@ -934,7 +934,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let window = windowController?.prepareForQuestion(activating: activating)
         attract(activating: activating, hasWindow: window != nil)
         let alert = QuitQuestionAlert(
-            failure: MachineText.suspendFailed(machine: model.spec.name), Explanation(error).description)
+            failure: MachineText.suspendFailed(machine: model.name), Explanation(error).description)
         failure = alert
         alert.begin(on: window) { [weak self] _, _ in self?.failure = nil }
     }

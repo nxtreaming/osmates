@@ -52,6 +52,12 @@ public final class MachineWindowModel {
             acceleratedGraphics: spec.hasAcceleratedGraphics)
     }
 
+    // What every title and sentence of the window names the machine by: the run's name until osmatesd gives it another
+    // (ADR-0235).
+    public var name: String {
+        report.name ?? spec.name
+    }
+
     public var commands: MachineCommands {
         MachineCommands(condition)
     }

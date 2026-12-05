@@ -14,10 +14,10 @@ enum NetworkActivityWindow {
             shown.makeKeyAndOrderFront(nil)
             return
         }
-        let view = NetworkActivityView(model: model.networkActivity(), machine: model.spec.name)
+        let view = NetworkActivityView(model: model.networkActivity(), machine: model.name)
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
         window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-        window.title = NetworkActivityWords.title(machine: model.spec.name)
+        window.title = NetworkActivityWords.title(machine: model.name)
         window.isReleasedWhenClosed = false
         window.setContentSize(NetworkActivityView.defaultSize)
         let frameName = "OSMates network activity \(model.spec.id)"
@@ -27,5 +27,10 @@ enum NetworkActivityWindow {
         window.setFrameAutosaveName(frameName)
         shown = window
         window.makeKeyAndOrderFront(nil)
+    }
+
+    // A rename while it shows (ADR-0235).
+    static func retitle(for model: MachineWindowModel) {
+        shown?.title = NetworkActivityWords.title(machine: model.name)
     }
 }

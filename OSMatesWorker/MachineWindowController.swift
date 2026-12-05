@@ -95,7 +95,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 + (traits.hasCamera ? [CameraToolbarItem.identifier] : []),
             offersAllDisplays: offersAllDisplays, keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
         super.init(window: window)
-        window.title = spec.name
+        window.title = model.name
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
@@ -113,7 +113,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
         let container = DisplayContainerView(
             displaying: view, focusing: input.focusView, width: display.width, height: display.height,
-            machineName: spec.name)
+            machineName: model.name)
         self.container = container
         window.contentView = container
         let frameName = "OSMates machine \(spec.id)"
@@ -194,7 +194,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // subtitle does.
     func becameActive() -> Bool {
         guard (capture?.state ?? stoppedKeys?.state)?.dropsKeys == true else { return false }
-        announce(MachineWindowWords.clickToType(machine: model.spec.name))
+        announce(MachineWindowWords.clickToType(machine: model.name))
         return true
     }
 
@@ -218,6 +218,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private func modelChanged() {
         let report = model.report
+        followName()
         updateSubtitle()
         capture?.machineChanged(takesInput: model.commands.takesInput)
         capture?.pasteIsTheMacs = model.clipboard?.takesMacPaste ?? false
@@ -400,7 +401,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
             if let control, machineWindow.isVisible, !machineWindow.isMiniaturized {
                 if drives {
-                    announce(MachineWindowWords.watching(control, machine: model.spec.name))
+                    announce(MachineWindowWords.watching(control, machine: model.name))
                 } else if control.isPaused {
                     announce(MachineWindowWords.control(control))
                 }
@@ -610,7 +611,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 guard let way = try await model.sessionUndo() else {
                     alert(
                         failure,
-                        String(localized: "“\(model.spec.name)” has no snapshot of an agent’s session to return to."))
+                        String(localized: "“\(model.name)” has no snapshot of an agent’s session to return to."))
                     return
                 }
                 try await model.undoAgentSession(from: way) { await self.confirmUndo($0) }
@@ -629,7 +630,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let words = ConfirmationWords.undoAgentSession(
             agent: snapshot.session?.clientName ?? model.report.control?.lease.holder.name
                 ?? String(localized: "the agent"),
-            machine: model.spec.name, returnsTo: snapshot.createdAt,
+            machine: model.name, returnsTo: snapshot.createdAt,
             isRunning: state == .running || state == .paused || state == .stopping, savedFirst: way.savedFirst)
         let alert = NSAlert()
         alert.messageText = words.title
@@ -642,6 +643,18 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 continuation.resume(returning: response == .alertFirstButtonReturn)
             }
         }
+    }
+
+    // A rename while the machine runs retitles its windows at once, which the Window menu, Mission Control and the
+    // Dock's menu follow (ADR-0235).
+    private func followName() {
+        guard machineWindow.title != model.name else { return }
+        machineWindow.title = model.name
+        container?.machineName = model.name
+        for entry in displayWindows.values {
+            entry.controller.value?.machineRenamed(model.name)
+        }
+        NetworkActivityWindow.retitle(for: model)
     }
 
     // In the title bar, so it shows in full screen too while the machine holds the keyboard.
@@ -665,7 +678,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func followPage() {
         guard isStopped || model.report.state == .paused,
             let content = MachineStatePage.Content(
-                model.report, traits: model.traits, machine: model.spec.name, isStarting: model.isStarting,
+                model.report, traits: model.traits, machine: model.name, isStarting: model.isStarting,
                 wait: model.startWait)
         else { return hidePage() }
         let shown = MachineStatePage(content) { [weak self] action in self?.perform(action) }
@@ -1003,12 +1016,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .cancelStart: cancelStart()
         // The window stays, and Resume starts the machine again (ADR-0064).
         case .suspend:
-            run(failure: String(localized: "\(model.spec.name) could not be suspended")) { try await $0.suspend() }
+            run(failure: String(localized: "\(model.name) could not be suspended")) { try await $0.suspend() }
         case .shutDown:
-            run(failure: String(localized: "\(model.spec.name) could not shut down")) { try await $0.shutDown() }
+            run(failure: String(localized: "\(model.name) could not shut down")) { try await $0.shutDown() }
         // osmatesd stops the machine and starts it again with its window; this worker ends with the stop (ADR-0086).
         case .restart:
-            run(failure: String(localized: "\(model.spec.name) could not restart")) { try await $0.restart() }
+            run(failure: String(localized: "\(model.name) could not restart")) { try await $0.restart() }
         case .forceStop: confirmForceStop()
         case .takeControl: takeControl(nil)
         case .resumeAgent: resumeAgent(nil)
@@ -1017,7 +1030,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .takeSnapshot: showSnapshotSheet()
         case .insertDisc: chooseDisc()
         case .ejectDisc:
-            run(failure: String(localized: "The disc did not come out of \(model.spec.name)")) {
+            run(failure: String(localized: "The disc did not come out of \(model.name)")) {
                 try await $0.ejectDisc()
             }
         // The app's views of the machine, opened by link; a link never changes the machine (ADR-0079, ADR-0107).
@@ -1029,7 +1042,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .askAgent: openLink(AppLink(machine: model.spec.id, destination: .agent))
         // A template never runs, so its window never offers what the library does with one (ADR-0161).
         case .showWindow, .openTerminal, .openVSCode, .compactDisk, .exportDisk, .stopCreating, .resumeCreation,
-            .delete, .moveToVolume, .showInFinder, .makeTemplate, .removeTemplate, .newFromTemplate, .updateMacOS:
+            .delete, .moveToVolume, .showInFinder, .rename, .makeTemplate, .removeTemplate, .newFromTemplate,
+            .updateMacOS:
             break
         }
     }
@@ -1041,14 +1055,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             mode != model.egressMode
         else { return }
         let model = model
-        let failure = String(localized: "\(model.spec.name)’s network access did not change")
+        let failure = String(localized: "\(model.name)’s network access did not change")
         guard model.asksBeforeLimiting(to: mode) else {
             run(failure: failure) { _ = try await $0.setEgress(.mode(mode)) }
             return
         }
         guard machineWindow.attachedSheet == nil else { return NSSound.beep() }
         show(activating: true)
-        RestartQuestion.ask(machine: model.spec.name, on: machineWindow) { [weak self] answer in
+        RestartQuestion.ask(machine: model.name, on: machineWindow) { [weak self] answer in
             switch answer {
             case .restart:
                 self?.run(failure: failure) {
@@ -1075,7 +1089,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // cancels it.
     private func confirmForceStop() {
         let words = ConfirmationWords.forceStop(
-            machine: model.spec.name, warning: StopPolicy.forceStopWarning(model.report))
+            machine: model.name, warning: StopPolicy.forceStopWarning(model.report))
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = words.title
@@ -1096,7 +1110,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard snapshotSheet == nil else { return }
         let model = model
         let sheet = SnapshotSheet(
-            model: model.snapshotSheet(), machine: model.spec.name, memorySize: model.spec.memorySize)
+            model: model.snapshotSheet(), machine: model.name, memorySize: model.spec.memorySize)
         snapshotSheet = sheet
         show(activating: true)
         sheet.begin(on: machineWindow) { [weak self] outcome in
@@ -1104,7 +1118,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             if case .failed(let error) = outcome {
                 self?.present(
                     model.recoverable(
-                        title: String(localized: "The snapshot of \(model.spec.name) was not taken"), error))
+                        title: String(localized: "The snapshot of \(model.name) was not taken"), error))
             }
         }
     }
@@ -1118,12 +1132,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = false
         panel.allowedContentTypes = Self.discTypes
-        panel.message = MachineText.discPanelMessage(machine: model.spec.name)
+        panel.message = MachineText.discPanelMessage(machine: model.name)
         panel.prompt = model.disc == nil ? String(localized: "Insert") : String(localized: "Change")
         show(activating: true)
         panel.beginSheetModal(for: machineWindow) { [weak self] response in
             guard response == .OK, let file = panel.url, let self else { return }
-            self.run(failure: String(localized: "The disc did not go in \(self.model.spec.name)")) {
+            self.run(failure: String(localized: "The disc did not go in \(self.model.name)")) {
                 try await $0.insertDisc(file)
             }
         }
@@ -1135,7 +1149,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // Takes the machine from an agent that drives it first, as the person's keys do (ADR-0085).
     @objc func sendKeys(_ sender: NSMenuItem) {
         guard let keys = sender.representedObject as? SendKeys else { return }
-        run(failure: String(localized: "The keys did not reach \(model.spec.name)")) { model in
+        run(failure: String(localized: "The keys did not reach \(model.name)")) { model in
             await model.personUsedWindow()
             try await model.send(keys)
         }
@@ -1188,7 +1202,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return
         }
         let alert = NSAlert()
-        alert.messageText = String(localized: "Attach “\(entry.label)” to “\(model.spec.name)”?")
+        alert.messageText = String(localized: "Attach “\(entry.label)” to “\(model.name)”?")
         alert.informativeText = warning.sentence
         alert.addButton(withTitle: String(localized: "Attach"))
         let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
@@ -1238,11 +1252,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     private func pause() {
-        run(failure: String(localized: "\(model.spec.name) could not pause")) { try await $0.pause() }
+        run(failure: String(localized: "\(model.name) could not pause")) { try await $0.pause() }
     }
 
     private func resume() {
-        run(failure: String(localized: "\(model.spec.name) could not resume")) { try await $0.resume() }
+        run(failure: String(localized: "\(model.name) could not resume")) { try await $0.resume() }
     }
 
     private func run(failure message: String, _ body: @escaping (MachineWindowModel) async throws -> Void) {
@@ -1294,7 +1308,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             menuItem?.state = chosen == model.egressMode ? .on : .off
             // A limited run on Virtualization.framework goes through the worker's relay (ADR-0086).
             if chosen == .allowlist, model.spec.boot.engine == .virtualization {
-                menuItem?.toolTip = ConfirmationWords.relaySpeed(machine: model.spec.name)
+                menuItem?.toolTip = ConfirmationWords.relaySpeed(machine: model.name)
             }
             let changes = model.hasLibraryWindows || model.report.state == .running || model.report.state == .paused
             let asks = chosen.map(model.asksBeforeLimiting(to:)) ?? false
@@ -1425,13 +1439,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 if let worker { handOver(worker) }
             } catch is CancellationError {
             } catch {
-                present(model.recoverable(title: String(localized: "\(model.spec.name) did not start"), error))
+                present(model.recoverable(title: String(localized: "\(model.name) did not start"), error))
             }
         }
     }
 
     private func cancelStart() {
-        run(failure: String(localized: "The start of \(model.spec.name) was not cancelled")) {
+        run(failure: String(localized: "The start of \(model.name) was not cancelled")) {
             try await $0.cancelStart()
         }
     }
@@ -1442,7 +1456,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         switch action {
         // Eject Anyway and Change Anyway throw nothing away, and work on a running machine too (ADR-0152).
         case .changeDiscAnyway(_, let change):
-            return run(failure: String(localized: "The disc of \(model.spec.name) did not change")) {
+            return run(failure: String(localized: "The disc of \(model.name) did not change")) {
                 try await $0.changeDisc(change)
             }
         case .insertDisc:
@@ -1458,7 +1472,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard action.isDestructive else { return start(action) }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = String(localized: "Start “\(model.spec.name)” from its disk?")
+        alert.messageText = String(localized: "Start “\(model.name)” from its disk?")
         alert.informativeText = String(
             localized: "Its saved memory is discarded, with what was open in it. You can’t undo this.")
         let button = alert.addButton(withTitle: String(localized: "Start From Disk"))
