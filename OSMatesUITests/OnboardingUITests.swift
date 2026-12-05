@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import OSMatesPresentation
+import OSMatesStorage
 import XCTest
 
 // The first launch: osmatesd registered without a click, one welcome sheet whose background service part shows only a
@@ -157,12 +158,13 @@ final class OnboardingUITests: UITestCase {
     @MainActor
     func testAsksToMoveFromADiskImage() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "onboarding-\(UUID().uuidString)")
-        let mount = folder.appending(path: "mount")
-        defer {
-            _ = try? UITestSupport.run(URL(filePath: "/usr/sbin/diskutil"), ["eject", mount.path], timeout: 60)
-            try? FileManager.default.removeItem(at: folder)
-        }
+        defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder.appending(path: "source"), withIntermediateDirectories: true)
+        let mount = try PrivateMountPoint(in: folder)
+        defer {
+            _ = try? UITestSupport.run(URL(filePath: "/usr/sbin/diskutil"), ["eject", mount.url.path], timeout: 60)
+            try? mount.remove()
+        }
         try UITestSupport.run(
             URL(filePath: "/usr/bin/ditto"), [Self.appURL.path, folder.appending(path: "source/OSMates.app").path])
         let image = folder.appending(path: "OSMates.dmg")
@@ -175,12 +177,12 @@ final class OnboardingUITests: UITestCase {
             timeout: 300)
         try UITestSupport.run(
             URL(filePath: "/usr/sbin/diskutil"),
-            ["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount.path, image.path], timeout: 120)
+            ["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount.url.path, image.path], timeout: 120)
         try UITestSupport.run(Self.executable, ["--unregister-daemon"])
         _ = try? UITestSupport.run(Self.defaults, ["delete", "com.osmates.OSMates", "RegisteredDaemonBuild"])
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.hasTheJob() }, "launchd kept the unregistered job")
 
-        let copy = XCUIApplication(url: mount.appending(path: "OSMates.app"))
+        let copy = XCUIApplication(url: mount.url.appending(path: "OSMates.app"))
         copy.launch()
         defer { copy.terminate() }
 

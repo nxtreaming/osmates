@@ -31,14 +31,16 @@ import Testing
         "OSMatesSecurityKey": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesSignatureProbe": ["OSMatesPlatform"],
         "OSMatesStateProbe": ["OSMatesDomain"],
-        "OSMatesTesting": ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"],
+        // Storage for PrivateMountPoint, which AttachedVolume mounts its image on.
+        "OSMatesTesting": ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesStorage"],
         "OSMatesThirdParty": ["OSMatesDomain"],
         "OSMatesVideo": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesVirtualization": ["OSMatesApplication", "OSMatesDomain"],
     ]
 
     // The shared modules each program, the UI tests and the edition may import, by their sources' folder: the ones
-    // their targets linked one by one, and the UI tests' Application, which OSMatesTesting's API names.
+    // their targets linked one by one, the UI tests' Application, which OSMatesTesting's API names, and their Storage,
+    // for PrivateMountPoint.
     static let programs: [String: Set<String>] = [
         "OSMates": [
             "OSMatesApplication", "OSMatesClients", "OSMatesContracts", "OSMatesDomain", "OSMatesPlatform",
@@ -63,7 +65,7 @@ import Testing
             "OSMatesXPC",
         ],
         "OSMatesSBOMTool": ["OSMatesDomain"],
-        "OSMatesUITests": ["OSMatesApplication", "OSMatesDomain"],
+        "OSMatesUITests": ["OSMatesApplication", "OSMatesDomain", "OSMatesStorage"],
         "Packages/OSMatesEdition/Sources/OSMatesEdition": ["OSMatesApplication", "OSMatesDomain"],
     ]
 

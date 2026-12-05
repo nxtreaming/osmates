@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesApplication
+import OSMatesStorage
 import ServiceManagement
 import Testing
 
@@ -105,14 +106,17 @@ import Testing
             defer { try? FileManager.default.removeItem(at: folder) }
             try Data("OSMates".utf8).write(to: contents.appending(path: "PkgInfo"))
             let image = folder.appending(path: "image.dmg")
-            let mount = folder.appending(path: "mount")
             try diskutil([
                 "image", "create", "from", "--volumeName", "OSMatesTest", folder.appending(path: "source").path,
                 image.path,
             ])
-            try diskutil(["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount.path, image.path])
-            defer { try? diskutil(["eject", mount.path]) }
-            try body(mount.appending(path: "OSMates.app"))
+            let mount = try PrivateMountPoint(in: folder)
+            try diskutil(["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount.url.path, image.path])
+            defer {
+                try? diskutil(["eject", mount.url.path])
+                try? mount.remove()
+            }
+            try body(mount.url.appending(path: "OSMates.app"))
         }
 
         // The suite's time limit cannot end a call that blocks, and DiskArbitration can stall an attach or an eject.

@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import OSMatesDomain
+import OSMatesStorage
 import OSMatesTesting
 import Testing
 
@@ -222,15 +223,17 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "delete", mac)
 
             // Windows media in Downloads, and on another volume.
-            let volume = environment.workDirectory.appending(path: "canary-\(UUID().uuidString.prefix(8))")
-            let image = volume.appendingPathExtension("dmg")
+            let image = environment.workDirectory.appending(path: "canary-\(UUID().uuidString.prefix(8)).dmg")
             let diskutil = URL(filePath: "/usr/sbin/diskutil")
             try environment.run(
                 diskutil, "image", "create", "blank", "--size", "128m", "--fs", "APFS", "--volumeName", "Canary",
                 image.path)
+            let mountPoint = try PrivateMountPoint(in: environment.workDirectory)
+            let volume = mountPoint.url
             try environment.run(diskutil, "image", "attach", "--nobrowse", "--mountPoint", volume.path, image.path)
             defer {
                 _ = try? environment.run(diskutil, "eject", volume.path)
+                try? mountPoint.remove()
                 try? FileManager.default.removeItem(at: image)
             }
             for folder in [Self.downloads, volume] {

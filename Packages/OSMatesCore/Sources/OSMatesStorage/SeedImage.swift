@@ -31,10 +31,13 @@ struct DiscImageError: Error {
     // What a tool that ran and failed printed; nil when it did not run.
     var said: String?
 
-    // diskutil(8)'s word that it cannot mount or recognize the file; nothing else says the file is wrong (ADR-0104).
+    // What diskutil(8) and hdiutil(1) say of a file they mount no volume from or do not recognize; nothing else says the
+    // file is wrong (ADR-0104). A mount point they cannot use, a busy device or a denied permission is not the file's.
+    static let refusals = ["failed to mount", "no mountable file system", "not recognized"]
+
     var refusesImage: Bool {
         guard let said = said?.lowercased() else { return false }
-        return said.contains("mount") || said.contains("recogni")
+        return Self.refusals.contains { said.contains($0) }
     }
 }
 
@@ -79,22 +82,29 @@ enum DiscImage {
 // Files of a disc image, read from the volume macOS mounts read-only and keeps out of the Finder. An image macOS
 // mounts no volume from, or that lacks an item, is the wrong file (ADR-0104).
 enum MountedImage {
+    static let diskutil = "/usr/sbin/diskutil"
+
     // Copies `items`, files or folders, from the image into `folder` under the same paths.
-    static func copy(_ items: [String], from image: URL, to folder: URL) async throws {
-        let mountPoint = FileManager.default.temporaryDirectory.appending(
-            path: "osmates-media-\(UUID().uuidString)", directoryHint: .isDirectory)
+    static func copy(_ items: [String], from image: URL, to folder: URL, diskutil: String = diskutil) async throws {
+        // A fresh folder of this user's, so a failed mount is the image's.
+        let mountPoint = try PrivateMountPoint()
+        defer { try? mountPoint.remove() }
         let output: Data
         do {
             output = try await Tool.run(
-                "/usr/sbin/diskutil",
-                ["image", "attach", "--plist", "--readOnly", "--nobrowse", "--mountPoint", mountPoint.path, image.path])
+                diskutil,
+                [
+                    "image", "attach", "--plist", "--readOnly", "--nobrowse", "--mountPoint", mountPoint.url.path,
+                    image.path,
+                ])
         } catch let error as DiscImageError where error.refusesImage {
             throw WindowsMediaProblem.notUDF
         }
         let entities =
             (try? PropertyListSerialization.propertyList(from: output, format: nil) as? [String: Any])?[
                 "system-entities"] as? [[String: Any]] ?? []
-        let disk = entities.compactMap { $0["dev-entry"] as? String }.min { $0.count < $1.count } ?? mountPoint.path
+        let disk =
+            entities.compactMap { $0["dev-entry"] as? String }.min { $0.count < $1.count } ?? mountPoint.url.path
         let copied = Result {
             guard let volume = entities.lazy.compactMap({ $0["mount-point"] as? String }).first else {
                 throw WindowsMediaProblem.notUDF
@@ -105,7 +115,7 @@ enum MountedImage {
                     to: folder.appending(path: item), named: item)
             }
         }
-        _ = try? await Tool.run("/usr/sbin/diskutil", ["eject", disk])
+        _ = try? await Tool.run(diskutil, ["eject", disk])
         try copied.get()
     }
 

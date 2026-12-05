@@ -737,10 +737,11 @@ sides the same SPDX representation ([ADR-0087](adr/0087-open-source-notices-and-
 
 ### `OSMatesTesting`
 
-Testing provides port fakes and shared test utilities such as `Screenshots`, `HostileGuest` and `GuestMarkupScan`. It
-depends on API, Application, Domain, GPU and Scanout, for the GPU's fakes. Unit tests can exercise application
-decisions without launching a VM, while integration tests compose real adapters. Shared hostile-input helpers check that
-guest strings stay bounded and marked through the same results a client receives
+Testing provides port fakes and shared test utilities such as `Screenshots`, `HostileGuest`, `GuestMarkupScan` and
+`AttachedVolume`. It depends on API, Application, Domain, GPU and Scanout, for the GPU's fakes, and on Storage for
+`PrivateMountPoint`, the folder `AttachedVolume` mounts its image on. Unit tests can exercise application decisions
+without launching a VM, while integration tests compose real adapters. Shared hostile-input helpers check that guest
+strings stay bounded and marked through the same results a client receives
 ([ADR-0004](adr/0004-layered-architecture.md), [ADR-0038](adr/0038-xcode-test-plan.md),
 [ADR-0102](adr/0102-guest-content-is-marked-and-bounded.md)).
 

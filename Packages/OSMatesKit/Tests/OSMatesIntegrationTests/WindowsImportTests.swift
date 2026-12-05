@@ -400,8 +400,8 @@ struct ImportCase {
     func movesOut(_ name: String, prepares: Bool, probes: Bool = false) async throws {
         let disc = folder.appending(path: "preparation.iso")
         try environment.run(environment.cli, "vm", "import", "--preparation-disc", disc.path)
-        let mounted = folder.appending(path: "disc", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: mounted, withIntermediateDirectories: true)
+        let mountPoint = try PrivateMountPoint(in: folder)
+        let mounted = mountPoint.url
         let hdiutil = URL(filePath: "/usr/bin/hdiutil")
         try environment.run(hdiutil, "attach", "-readonly", "-nobrowse", "-mountpoint", mounted.path, disc.path)
         let files = folder.appending(path: "move", directoryHint: .isDirectory)
@@ -414,9 +414,11 @@ struct ImportCase {
             }
         } catch {
             _ = try? environment.run(hdiutil, "detach", mounted.path)
+            try? mountPoint.remove()
             throw error
         }
         try environment.run(hdiutil, "detach", mounted.path)
+        try? mountPoint.remove()
         try Data(Suite.moveOutScript.utf8).write(to: files.appending(path: "move-out.ps1"))
         try Data(Suite.probeScript.utf8).write(to: files.appending(path: "probe.ps1"))
         _ = try environment.guestOutput(name, "cmd.exe", "/c", "mkdir", Suite.moveFolder)

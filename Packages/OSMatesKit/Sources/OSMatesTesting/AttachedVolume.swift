@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesStorage
 import Synchronization
 
 // An APFS disk image attached for a test: another volume than the library's, and one whose space nothing else
@@ -7,10 +8,12 @@ public struct AttachedVolume: Sendable {
     public static let name = "OSMatesTest"
 
     public let image: URL
-    public let mountPoint: URL
+    private let point: PrivateMountPoint
     // The image's whole disk, which an eject takes with its volume: an eject that unmounted the volume and did not
-    // detach the image leaves the disk to the retry, where the mount point is gone.
+    // detach the image leaves the disk to the retry, with nothing mounted on the mount point.
     public let disk: String
+
+    public var mountPoint: URL { point.url }
 
     // hdiutil once failed beside other disk image tools in the unit plan, so these run one at a time, with one retry.
     private static let tools = Mutex(())
@@ -18,20 +21,28 @@ public struct AttachedVolume: Sendable {
     // ExFAT for a volume that clones nothing and allocates a file's whole size when it is set.
     public init(in folder: URL, size: String = "32m", fileSystem: String = "APFS") throws {
         image = folder.appending(path: "volume-\(UUID().uuidString).dmg")
-        mountPoint = folder.appending(path: "volume-\(UUID().uuidString)", directoryHint: .isDirectory)
         try Self.diskutil([
             "image", "create", "blank", "--size", size, "--fs", fileSystem, "--volumeName", Self.name, image.path,
         ])
-        let attached = try Self.diskutil(["image", "attach", "--nobrowse", "--mountPoint", mountPoint.path, image.path])
+        let point = try PrivateMountPoint(in: folder)
+        let attached: String
+        do {
+            attached = try Self.diskutil(["image", "attach", "--nobrowse", "--mountPoint", point.url.path, image.path])
+        } catch {
+            try? point.remove()
+            throw error
+        }
         guard let disk = attached.split(whereSeparator: \.isWhitespace).first(where: { $0.hasPrefix("/dev/disk") })
         else {
             throw ToolFailure(command: "diskutil image attach \(image.path)", status: 0, output: attached)
         }
+        self.point = point
         self.disk = String(disk)
     }
 
     public func detach() throws {
         try Self.diskutil(["eject", disk])
+        try point.remove()
     }
 
     @discardableResult
