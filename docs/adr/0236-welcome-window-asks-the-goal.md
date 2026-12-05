@@ -79,9 +79,10 @@ date: 2026-12-05
 8. **Progress.** The status line shows each creation's step in the library's words. Time left comes from the bytes of
    the last 30 seconds, only after 10 seconds of data and not while the rate swings by more than half; 30 seconds
    without a byte reads as waiting for the network. The library's creation detail keeps Stop, Resume and Delete.
-9. **The start.** Done, or the window's close, hands each desktop the welcome made to `startWhenCreated`: one still
-   creating starts once made, a ready one at once. The start waits for the end of the welcome so that a machine's
-   window never covers a page the person is answering.
+9. **The start.** Each desktop's request asks osmatesd to start it once made, as New Machine's Start when ready does
+   ([ADR-0232](0232-creations-start-their-machine-when-ready.md)), so it starts also when OSMates quits first. Its
+   window opens behind the welcome's, and the library brings it forward at Done or the window's close, or once it runs
+   if it is still creating then, so that a machine's window never covers a page the person is answering.
 10. **Sign-in.** In a build with the account, page 4 signs in with `AccountModel`, after the service that holds the
     tokens. A closed page asks again without a failure. The rest of the account stays in Settings > Account.
 11. **Reports and updates.** Page 5 has the two report switches of
@@ -121,11 +122,12 @@ date: 2026-12-05
 ## Consequences
 
 - The whole journey runs in unit tests with fakes and a manual clock: pages per goal and build, the service's states,
-  the first machine on macOS 26.4, 26.6 and 27 with and without Apple's answer, the start at Done and the close.
+  the first machine on macOS 26.4, 26.6 and 27 with and without Apple's answer, the desktop's start and its window at
+  Done and the close.
 - A first run takes one more click than before: page 2's Continue.
 - Testers who passed the old welcome meet it once more, which the release's notes say.
 - With both, the desktop's set-up and the template's set-up boot can run at once on a first run.
-- A desktop the welcome made starts only while OSMates runs; one still creating when OSMates quits stays stopped.
+- A desktop the welcome made starts once made whether or not OSMates still runs.
 - The creator offers the template for agents to the welcome by its id while New Machine's list still leaves it out.
 
 ## Alternatives

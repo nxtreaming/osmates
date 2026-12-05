@@ -7,14 +7,15 @@ date: 2026-12-05
 
 ## Context
 
-- The welcome's first machine started from the app's memory: `LibraryModel.startWhenCreated` started it once its
+- The welcome's first machines started from the app's memory: `LibraryModel.startWhenCreated` started each once its
   creation joined the library stopped, and forgot it when the library closed or the app quit
-  ([ADR-0106](0106-first-launch-setup-and-machine-creation.md) point 5). Closing the library's last window quits the
-  app. New Machine never started its machine, and the guides told people to start it by hand. ADR-0106 kept the start
-  out of osmatesd, since one click did not need a contract change.
-- The redesigned first run creates the first machine on its third page, and the person answers four more pages while
-  it downloads and sets up. Debian with Xfce takes a few minutes, Windows about 20 and macOS longer. Dat chose on
-  2026-12-05 that a created machine starts when it is ready, even if the app quit.
+  ([ADR-0106](0106-first-launch-setup-and-machine-creation.md) point 5, then
+  [ADR-0236](0236-welcome-window-asks-the-goal.md) point 9 at the welcome's end). Closing the library's last window
+  quits the app. New Machine never started its machine, and the guides told people to start it by hand. ADR-0106 kept
+  the start out of osmatesd, since one click did not need a contract change.
+- The Welcome window creates the first machine on its third page, and the person answers up to four more pages while
+  it downloads and sets up (ADR-0236). Debian with Xfce takes a few minutes, Windows about 20 and macOS longer. Dat
+  chose on 2026-12-05 that a created machine starts when it is ready, even if the app quit.
 - osmatesd records a creation in its staging bundle's `creation.json` before anything is downloaded or copied
   ([ADR-0047](0047-library-window-and-machine-creator.md)). A restarted osmatesd goes on with the downloads its
   predecessor left, each as a job, and a worker that installs rejoins it
@@ -59,11 +60,15 @@ date: 2026-12-05
 5. **The app.** New Machine has the checkbox "Start when ready", on, at the sheet's foot above its buttons, with the
    help tag "Starts the machine once it’s made, even if you quit OSMates." It is there for every choice but a creation
    that ends as a template. A template's clone, made at once without a job, the library starts itself when the
-   checkbox is on. The welcome's first machine goes through the same model. A creation's detail says "Starts when it’s
-   ready, even if you quit OSMates." The library brings the window of a machine osmatesd started this way forward,
-   while OSMates is active, as it does for a start of its own. `LibraryModel.startWhenCreated` and the app's own start
-   of the first machine go, and with them the app's skip of a ready notice for a machine the library starts.
-6. **Layers.** Domain: `CreationStart`, `MachineRequest.start`, the problem, the event and the notice subject.
+   checkbox is on. A creation's detail says "Starts when it’s ready, even if you quit OSMates." The library brings the
+   window of a machine osmatesd started this way forward, while OSMates is active, as it does for a start of its own.
+   `LibraryModel.startWhenCreated` goes, and with it the app's skip of a ready notice for a machine the library starts.
+6. **The welcome.** The Welcome window's machines go through New Machine's model, so each desktop asks for the start
+   and the template for agents does not. osmatesd starts a desktop once made, also while the welcome shows; the worker
+   opens its window behind the welcome's key window, and the library holds it there until Done or the window's close,
+   then brings it forward. One still creating then comes forward once it runs. A desktop made through Customize… with
+   the checkbox off stays stopped.
+7. **Layers.** Domain: `CreationStart`, `MachineRequest.start`, the problem, the event and the notice subject.
    Application: the supervisor's start after a creation, `NoticeCreation.startsMachine`, `Notices` and
    `CreationStartReport`. The command line, `OSMatesMCP`, `OSMatesPresentation` and `OSMatesInterface` for the clients.
 
@@ -79,7 +84,8 @@ date: 2026-12-05
 
 ## Alternatives
 
-- **The app's memory** (ADR-0106 point 5): lost when the app quits, which is when it matters.
+- **The app's memory** (ADR-0106 point 5, ADR-0236 point 9): lost when the app quits, which is when it matters.
+- **The welcome asking for the start only at its end**: a quit during the welcome would leave its desktop stopped.
 - **A job of its own for the start**: a client following a creation would follow two jobs, and nothing would follow
   the second once the app quit.
 - **Failing the creation's job when the start is refused**: the machine exists, and a client would read it as a failed
