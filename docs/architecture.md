@@ -689,7 +689,7 @@ here so library controls, machine windows, menus and the app's App Intents agree
 Interface contains shared views, words and symbols, including `MachineCreatorView` and `MachineStatusLabel`. It depends
 on Application, Domain, Presentation and SBOM and uses SwiftUI and AppKit. The app and worker link it and receive its
 String Catalog resources. Their composition roots keep scenes, delegates and window controllers, while shared interface
-code renders the presentation models and receives host-specific actions through supplied interfaces
+code renders the presentation models and receives host-specific actions through interfaces the host passes in
 ([ADR-0047](adr/0047-library-window-and-machine-creator.md), [ADR-0155](adr/0155-library-window-and-shared-engine.md)).
 
 ### `OSMatesSSH`

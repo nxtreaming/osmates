@@ -1,0 +1,27 @@
+# gitleaks' own rules, less what the audit of 2026-12-05 found to hold no credential (ADR-0229).
+[extend]
+useDefault = true
+
+# Tests, fuzz corpora and test doubles: published test vectors (RFC 6455, 7636, 8037, 8291), crash reports with
+# made-up keys, and fake tokens.
+[[allowlists]]
+description = "Test fixtures and fakes"
+paths = [
+  '''(^|/)Tests/''',
+  '''(^|/)Fuzz/''',
+  '''^OSMatesUITests/Fixtures/''',
+  '''^OSMates/TestBeta\.swift$''',
+  '''^Packages/[^/]+/Sources/OSMatesTesting/''',
+]
+
+# Public keys, register and key code names, and Microsoft's published Windows setup keys.
+[[allowlists]]
+description = "Public values"
+regexTarget = "line"
+regexes = [
+  '''SPARKLE_PUBLIC_ED_KEY=''',
+  '''TEST_LICENSE_KEY=''',
+  '''HV_SYS_REG_''',
+  '''kVK_ANSI_Keypad''',
+  '''W269N-WFGWX-YVC9B-4J6C9-T83GX|NW6C2-QMPVW-D7KKK-3GKT6-VCFB2''',
+]

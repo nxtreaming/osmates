@@ -4,6 +4,9 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 
 | Path | Contents |
 |---|---|
+| `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` | the project's front page, how to contribute, how to report a vulnerability and the code of conduct |
+| `LICENSE`, `TRADEMARKS.md` | the MIT License of the code, and the trademark policy for the OSMates name and icon, which osmates.com publishes too |
+| `.gitleaks.toml`, `.mailmap` | gitleaks' rules without the test fixtures and public values it would flag, and one name for the author's spellings in `git shortlog` |
 | `OSMates.xcodeproj/` | Committed project, with synchronized target folders and the local packages in a Packages group; one scheme. |
 | `UnitTests.xctestplan`, `UITests.xctestplan` | The scheme's unit and UI test plans; see [Testing](testing.md). |
 | `Makefile` | Task entry points; see [Building](building.md#make-targets) and [Testing](testing.md#test-targets). |
@@ -25,8 +28,8 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 | `ThirdParty/` | one folder per component from another project: its license and notices, and `component.json` with its facts |
 | `Configs/` | build settings shared by every target, and a release's export options |
 | `scripts/` | `build/` for build inputs, `check/` for checks, `test/` for test tools, `release/` for publishing and `probes/` for platform diagnostics |
-| `docs/` | architecture, threat model, decisions and development docs; `reference/`, the generated CLI and MCP reference with `api.json`, `schemas/<major>/` and `requirements.json`; `releases/`, release notes; `soak/`, release soak records by chip; `legal/`, the official app's license agreement and the trademark policy, which osmates.com publishes |
-| `.github/workflows/` | `ci.yml` and `cask.yml`, the [CI checks](testing.md#ci-checks) |
+| `docs/` | architecture, threat model, decisions and development docs; `reference/`, the generated CLI and MCP reference with `api.json`, `schemas/<major>/` and `requirements.json`; `releases/`, release notes; `soak/`, release soak records by chip; `legal/`, the official app's license agreement, which osmates.com publishes |
+| `.github/` | `workflows/ci.yml` and `workflows/cask.yml`, the [CI checks](testing.md#ci-checks); `dependabot.yml`, which proposes new versions of the actions they pin; the issue forms and the pull request template |
 
 ## Target metadata
 

@@ -4,12 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,11 +20,13 @@ jobs:
     # It is a public preview as of 2026-10; see https://github.com/actions/runner-images/issues/14404.
     runs-on: xcode-27
     # A run whose GPU renderer is not cached builds ANGLE first.
-    timeout-minutes: 120
+    timeout-minutes: 240
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The toolchain, components and target that osmates-agent/rust-toolchain.toml pins, for the guest agent.
       - name: Install Rust
@@ -31,28 +34,38 @@ jobs:
         run: rustup toolchain install
 
       # libtpms and OpenSSL's libcrypto change only with the script that builds them and their manifests.
-      - name: Cache libtpms
+      - name: Restore libtpms
         id: libtpms
-        uses: actions/cache@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
           key: libtpms-${{ hashFiles('scripts/build/build-libtpms.sh', 'ThirdParty/openssl/component.json', 'ThirdParty/libtpms/component.json') }}
 
       # A restored framework is older than the checked-out script, which make would rebuild it for.
       - name: Build libtpms
+        env:
+          CACHE_HIT: ${{ steps.libtpms.outputs.cache-hit }}
         run: |
-          if [ "${{ steps.libtpms.outputs.cache-hit }}" = true ]; then
+          if [ "$CACHE_HIT" = true ]; then
             touch Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
           else
             brew install autoconf automake libtool
             make libtpms
           fi
 
+      # Saved now, not when the job ends, so a run that fails later keeps it.
+      - name: Save libtpms
+        if: steps.libtpms.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
+          key: ${{ steps.libtpms.outputs.cache-primary-key }}
+
       # The renderer of accelerated Linux guests changes only with its script and manifests. Without the
       # cache the build fetches and builds ANGLE, up to 30 GB and the longest step; CVirgl goes last, as make wants it.
-      - name: Cache the GPU renderer
+      - name: Restore the GPU renderer
         id: virgl
-        uses: actions/cache@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             Packages/OSMatesKit/Frameworks/CVirgl.xcframework
@@ -64,8 +77,10 @@ jobs:
           key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'scripts/build/virgl-requirements.txt', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/venus-protocol/component.json', 'ThirdParty/mesa/component.json', 'ThirdParty/vulkan-loader/component.json') }}
 
       - name: Build the GPU renderer
+        env:
+          CACHE_HIT: ${{ steps.virgl.outputs.cache-hit }}
         run: |
-          if [ "${{ steps.virgl.outputs.cache-hit }}" = true ]; then
+          if [ "$CACHE_HIT" = true ]; then
             touch Packages/OSMatesKit/Frameworks/libEGL.xcframework Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
             touch Packages/OSMatesKit/Frameworks/libvulkan.xcframework \
               Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework Packages/OSMatesKit/Frameworks/RenderServer
@@ -76,9 +91,22 @@ jobs:
             make virgl
           fi
 
+      - name: Save the GPU renderer
+        if: steps.virgl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            Packages/OSMatesKit/Frameworks/CVirgl.xcframework
+            Packages/OSMatesKit/Frameworks/libEGL.xcframework
+            Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
+            Packages/OSMatesKit/Frameworks/libvulkan.xcframework
+            Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework
+            Packages/OSMatesKit/Frameworks/RenderServer
+          key: ${{ steps.virgl.outputs.cache-primary-key }}
+
       # llvm-mingw links the guest agent for Windows; the build fetches it unless the cache has it.
       - name: Cache llvm-mingw
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/llvm-mingw
           key: llvm-mingw-${{ hashFiles('scripts/build/fetch-llvm-mingw.sh') }}
@@ -128,7 +156,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Check the schemas
         run: |
@@ -144,7 +174,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: List Markdown files
         shell: bash
@@ -156,7 +188,36 @@ jobs:
               fi
             done > "$RUNNER_TEMP/markdown-files"
 
-      - uses: lycheeverse/lychee-action@v2
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           args: --offline --include-fragments --no-progress --files-from '${{ runner.temp }}/markdown-files'
           fail: true
+
+  # The Developer Certificate of Origin in CONTRIBUTING.md (ADR-0229). GitHub's bots sign off with another address than
+  # their author's.
+  sign-off:
+    name: Sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that every commit is signed off by its author
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          status=0
+          for commit in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            author="$(git show -s --format='%an <%ae>' "$commit")"
+            [[ "$author" == *'[bot]@users.noreply.github.com>' ]] && continue
+            if ! git show -s --format='%(trailers:key=Signed-off-by,valueonly)' "$commit" | grep -qixF -- "$author"; then
+              echo "::error::$(git show -s --format='%h %s' "$commit") has no Signed-off-by: $author"
+              status=1
+            fi
+          done
+          exit "$status"

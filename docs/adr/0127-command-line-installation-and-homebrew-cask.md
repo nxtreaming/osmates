@@ -243,7 +243,7 @@ date: 2026-10-31
   which clipped its last line. The startup files' markers name it: "# OSMates: Settings > Command Line removes these two
   lines.", "# OSMates made this file; Settings > Command Line removes these two lines and it." and fish's "# OSMates
   made this file; Settings > Command Line removes it.".
-- Points 9, 10 and 11 are amended on 2026-12-01: no workflow makes releases, so there is no `tap` job,
+- Points 9, 10 and 11 are amended on 2026-12-01: no GitHub Actions job makes releases, so there is no `tap` job,
   `TAP_DEPLOY_KEY` or `HOMEBREW_TAP`. After `make publish`, `scripts/release/cask.sh check --online` checks a
   default-channel release's `osmates.rb` against the published files, and it is committed to the tap by hand.
 - Points 8, 9 and 11 are amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: every release's feed, a beta's too, is the app's

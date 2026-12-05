@@ -32,13 +32,20 @@ check without lychee (`brew install lychee`).
 
 ## Signing
 
-Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
-`make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
+`Configs/Shared.xcconfig` sets the OSMates development team, and every target's bundle identifier starts with
+`com.osmates`. `make build` signs automatically with that team. The worker has the Claim USB Accessory capability,
+`com.apple.developer.accessory-access.usb`, which a provisioning profile must allow. Xcode makes it when it's signed in
+to an account of the team, which `make` lets it do with `-allowProvisioningUpdates`
+([ADR-0191](../adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)). A release signs with Developer ID
+instead: see [Signing credentials](releasing.md#signing-credentials).
 
-The worker has the Claim USB Accessory capability, `com.apple.developer.accessory-access.usb`, which a provisioning
-profile must authorize. Automatic signing makes one when Xcode is signed in to an account of that team, which `make`
-lets it do with `-allowProvisioningUpdates`. Another team's build needs the capability on its own worker identifier
-([ADR-0191](../adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)). A release signs the worker with a
-Developer ID profile instead: see [Signing credentials](releasing.md#signing-credentials).
+Without an account of that team, you can:
+
+- run `make check`, lint and the unit tests, which need no signing;
+- build every program with `make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
+
+That unsigned build can't run machines. Its programs carry only the linker's ad hoc signature, without the
+virtualization and hypervisor entitlements. Only the OSMates team can make the worker's profile for its `com.osmates`
+identifier, and the project has no setting yet for another team's identifiers or for a worker without USB devices.
 
 See also: [Development docs](index.md), [Troubleshooting](troubleshooting.md).

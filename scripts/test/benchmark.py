@@ -634,7 +634,8 @@ class Bench:
         if "run" in groups:
             self.attempt("run", self.first_commands)
 
-    # A group that fails keeps its samples so far and the next group runs; the run then ends failed, naming each one.
+    # A group that fails keeps its samples so far and the run goes on to the next group; the run then ends failed,
+    # naming each one.
     def attempt(self, group, measure):
         try:
             measure()

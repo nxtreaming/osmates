@@ -221,9 +221,9 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
   `docs/guide/navigation.json` orders the pages in six groups, "Get started", "Use machines", "Snapshots, files and
   network", "Windows, Linux and macOS", "Agents" and "Automation and help". The first sentence of `index.md` says that
   OSMates runs Windows, Linux and macOS machines on the Mac, and no longer names the engines or QEMU.
-- Point 6 is amended on 2026-12-01: no workflow makes releases or moves `site`. Once a release is published, its tag
-  is pushed and `site` moved to it by hand with `git push origin v<version>^{commit}:refs/heads/site`, with `--force`
-  when `site` has a docs fix cherry-picked since the last release. Nothing checks the tag's commit or skips a
+- Point 6 is amended on 2026-12-01: no GitHub Actions job makes releases or moves `site`. Once a release is
+  published, its tag is pushed and `site` moved to it by hand with `git push origin v<version>^{commit}:refs/heads/site`,
+  with `--force` when `site` has a docs fix cherry-picked since the last release. Nothing checks the tag's commit or skips a
   published version, and `appcast.sh` has no `published`.
 - Point 1 is amended on 2026-12-02, when the guide's long pages are split into pages of one task each:
   `docs/guide/navigation.json` orders the pages in 14 groups, "Get started", "Use machines", "Disks and devices",
@@ -238,3 +238,5 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
   issues of osmates/docs at one commit, which the release records in `docs.json` and its tag's message.
 - Point 8 is amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: every build's Help menu has Report a Problem… after Known Issues and
   before Collect Diagnostics…, which opens `https://osmates.com/docs/report-a-problem`.
+- Amended by [ADR-0229](0229-public-repository-under-mit.md) on 2026-12-05: the repository is public with its history
+  unchanged, so the consequence on a history rewrite no longer applies and the site's pin keeps its commit.

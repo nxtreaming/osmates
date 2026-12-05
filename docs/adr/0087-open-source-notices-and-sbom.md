@@ -115,7 +115,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
    `OSMatesPresentation` holds the search, the selection and the notices with the component they were read for, read off
    the main actor and dropped when the selection changes; the app target words the sections and usages.
 8. **The build's license and About.** Official builds are MIT, like the source, and carry nothing proprietary, which
-   meets WinFsp's conditions and binds the service terms. `NSHumanReadableCopyright` is "Copyright © 2026 Ngo Quoc Dat.
+   meets WinFsp's conditions and binds the service terms. `NSHumanReadableCopyright` is "Copyright © 2026 TablePro.
    Released under the MIT License.", and `Credits.rtf` says that OSMates includes open-source software and to choose
    Help > Acknowledgments.
 9. **`osmates --version`** prints `CFBundleShortVersionString` of the CLI's embedded Info.plist, which is
@@ -134,8 +134,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
     The release puts both beside the disk image in its feed only after `generate_appcast`, which would take a
     `.tar.gz` there for an update, and its notes end with links to both. `make publish` uploads them with the disk
     image and deltas, never writing a file the bucket has. The release automation attests the SBOM to the disk image and
-    the deltas with `actions/attest@v4`; the step runs once the repository is public, since GitHub stores no
-    attestation for a private repository on this plan.
+    the deltas with `actions/attest@v4`.
 
 ## Consequences
 
@@ -173,7 +172,10 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
 
 ## Amendments
 
-- [ADR-0087](0087-open-source-notices-and-sbom.md): Making the repository public is decided later, in its own ADR.
+- Publication is decided by [ADR-0229](0229-public-repository-under-mit.md) on 2026-12-05: the repository is public
+  under the MIT License. The context's line on a private repository, point 10's attestation, the consequence and the
+  alternative that wait for publication, and the amendment of ADR-0083 point 8 that attests once the repository is
+  public no longer apply: point 10's amendment of 2026-12-01 stands, and no release is attested.
 - [ADR-0006](0006-project-structure-and-tooling.md): a build tool target, `OSMatesSBOMTool`, which no bundle carries, and `make sbom`;
 - Amends point 5 of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): Sparkle's `LICENSE` is in the app's acknowledgments, not in `Resources/Licenses/Sparkle`;
   point 6: every release has notes, `docs/releases` ' text if there is any, then links to its SBOM and WinFsp's
@@ -221,7 +223,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
 - Point 2 is amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) on 2026-11-28: a manifest's
   `officialAppOnly` marks a component that only the official app's private package links. The document names it only
   in a build that carries the license agreement, so a build from source lists only what it links.
-- Point 10 is amended on 2026-12-01: no workflow makes releases, so nothing attests the SBOM. A release keeps its SBOM
-  and WinFsp's source beside the disk image; an attestation waits for a workflow that releases.
+- Point 10 is amended on 2026-12-01: no GitHub Actions job makes releases, so nothing attests the SBOM. A release
+  keeps its SBOM and WinFsp's source beside the disk image; an attestation waits for a release job on GitHub Actions.
 - Amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: the consequence's gated DMGs are public at `https://downloads.osmates.com/`,
   with their SBOMs and source archives; osmates.com's beta page gates where testers find them, not the files.

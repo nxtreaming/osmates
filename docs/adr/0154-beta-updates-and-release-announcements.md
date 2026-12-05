@@ -204,9 +204,9 @@ without a bot: `content` up to 2,000 characters, an embed's description up to 4,
   client still can't be revoked.
 - The amendment above is amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) point 19 on 2026-11-26:
   nothing is sold while the beta is private.
-- Points 3 and 13 are amended on 2026-12-01: no workflow makes releases, and `appcast.sh` has no `published`.
-  `make release`, `make publish` and `make announce` take the R2 values and `DISCORD_RELEASES_WEBHOOK` from the
-  environment of the Mac that releases.
+- Points 3 and 13 are amended on 2026-12-01: no GitHub Actions job makes releases, and `appcast.sh` has no
+  `published`. `make release`, `make publish` and `make announce` take the R2 values and `DISCORD_RELEASES_WEBHOOK`
+  from the environment of the Mac that releases.
   A post Discord refuses fails `make announce` and leaves the release published; `make announce` posts it again.
 - Superseded by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: one public appcast at
   `https://downloads.osmates.com/appcast.xml` carries both channels, with the files at the bucket's root; the app has no

@@ -30,27 +30,27 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         }
     }
 
-    // Supplied by the composition root: the network can come from vmnet or from the daemon, and a machine on NAT takes
+    // The composition root passes it in: the network can come from vmnet or from the daemon, and a machine on NAT takes
     // a network of its worker's own, which follows the Mac's uplink (ADR-0078); a filtered run's attachment is a file
     // handle through the worker's filter (ADR-0086). A network that does not start throws NetworkSetupError.
     public typealias NetworkBinder =
         @MainActor (NetworkAttachment, NetworkLease?, EgressPath) async throws -> NetworkBinding
 
-    // Supplied by the composition root, because windows belong to the app; with the person's way to the guest.
+    // The composition root passes it in, because windows belong to the app; with the person's way to the guest.
     public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, VirtualizationDisplayInput) -> Void
     // An accelerated Linux run's displays after the first, each for a window of its own, right after the first's
     // (ADR-0226).
     public typealias FurtherDisplayPresenter = @MainActor ([DisplayWindowSource]) -> Void
 
-    // Supplied by the composition root, because the agent's protocol belongs to another adapter: `input/open` on a
+    // The composition root passes it in, because the agent's protocol belongs to another adapter: `input/open` on a
     // connection to the agent's port, for an accelerated run's keyboard and tablet (ADR-0175).
     public typealias GuestInputOpener = @Sendable (FileHandle) async throws -> any GuestInputChannel
 
-    // Supplied by the composition root for the same reason: `dns/open` on a connection to the agent's port, for a Linux
-    // guest's DNS (ADR-0015, amended).
+    // The composition root passes it in for the same reason: `dns/open` on a connection to the agent's port, for a
+    // Linux guest's DNS (ADR-0015, amended).
     public typealias GuestDNSOpener = @Sendable (FileHandle) async throws -> any GuestDNSChannel
 
-    // Supplied by the composition root, because the agent's protocol belongs to another adapter (ADR-0016).
+    // The composition root passes it in, because the agent's protocol belongs to another adapter (ADR-0016).
     // `frozenTime` is how long the machine has been paused, which the agent's reply deadlines leave out (ADR-0053).
     public struct GuestAgentEndpoint: Sendable {
         public typealias Connect =
@@ -126,7 +126,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let openGuestDNS: GuestDNSOpener?
     // A macOS machine's display takes them.
     private let fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)?
-    // Supplied by the composition root, because the person's devices are AccessoryAccess's adapter's (ADR-0191).
+    // The composition root passes it in, because the person's devices are AccessoryAccess's adapter's (ADR-0191).
     private let usbDevices: FrameworkUSBDevices?
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the

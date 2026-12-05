@@ -163,7 +163,7 @@ What OSMates has already:
   must also allow Enhanced Security's entitlements, which Xcode asks of a profile for a target that claims them. The
   official app embeds its own profile, `OSMates Developer ID`, and no bundle other than the worker and the app may
   carry one.
-- On 2026-12-01 no workflow makes releases, so no release job installs the worker's profile from
+- On 2026-12-01 no GitHub Actions job makes releases, so no release job installs the worker's profile from
   `WORKER_PROVISIONING_PROFILE`: the Mac that releases has it installed.
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): AccessoryAccess and `VZUSBPassthroughDevice`
   are macOS 27's; on an older Mac no listener registers, every listing and attach says the Mac needs macOS 27 or later,

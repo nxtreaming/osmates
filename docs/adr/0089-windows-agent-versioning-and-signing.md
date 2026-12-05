@@ -50,7 +50,7 @@ alone, uses free options only, and applies to no programme.
      `Configs/Shared.xcconfig`, the release it ships with;
    - `FileVersion` and `FILEVERSION` from the crate's version;
    - `FileDescription` "OSMates guest agent", `OriginalFilename` `osmates-agent.exe`, `InternalName` `osmates-agent`,
-     `LegalCopyright` as in `LICENSE`, `CompanyName` Ngo Quoc Dat.
+     `LegalCopyright` as in `LICENSE`, `CompanyName` TablePro.
 
    `osmates-agent/build.rs` compiles `windows/osmates-agent.rc` for Windows targets only, with the `windres` of the
    llvm-mingw that `scripts/build/fetch-llvm-mingw.sh` pins, and links it into the executable. `windres` writes no time, so a
@@ -93,7 +93,7 @@ alone, uses free options only, and applies to no programme.
    certificate or root of its own in a guest, or check signatures in the agent.
 8. **The Windows suite.** The step `agent-file`, after `agent`, reads the installed agent:
    - its version resource is OSMates, the app's `CFBundleShortVersionString`, the version `GuestAgents.json` gives the
-     Windows agent, `osmates-agent.exe` and Ngo Quoc Dat;
+     Windows agent, `osmates-agent.exe` and TablePro;
    - its SHA-256 is the file `GuestAgents.json` names;
    - `Get-AuthenticodeSignature` gives `NotSigned`, or, with `OSMATES_WINDOWS_AGENT_PUBLISHER`, `Valid` with that
      publisher, a timestamp and a chain built for code signing;

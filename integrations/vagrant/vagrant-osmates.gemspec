@@ -13,6 +13,6 @@ Gem::Specification.new do |spec|
     "source_code_uri" => "https://github.com/osmates/osmates/tree/main/integrations/vagrant"
   }
   spec.required_ruby_version = ">= 2.6"
-  spec.files = Dir.chdir(__dir__) { Dir["lib/**/*.rb"] + ["README.md"] }
+  spec.files = Dir.chdir(__dir__) { Dir["lib/**/*.rb"] + ["LICENSE", "README.md"] }
   spec.require_paths = ["lib"]
 end
