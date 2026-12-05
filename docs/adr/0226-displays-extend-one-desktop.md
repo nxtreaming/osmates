@@ -136,8 +136,9 @@ date: 2026-12-04
     at; resizes reach its port, and `vm set --displays` connects ports at once while the machine runs. The agent's
     uinput tablet takes each display's points through `TabletMap`, which the engine's USB tablet shares, on the agent's
     layout or the device's guess. No display takes the pointer before the agent opened its tablet (ADR-0175), and
-    displays 2 to 4 take it once the agent also reported the layout. Videos and remote views stay on display 0. A run
-    without 3D, or on a Mac before macOS 27, has the framework's display, one of them.
+    displays 2 to 4 take it once the agent also reported the layout; until the tablet opens they say once a run "The
+    pointer works once the guest agent runs.", since Display 1 takes none either. Videos and remote views stay on
+    display 0. A run without 3D, or on a Mac before macOS 27, has the framework's display, one of them.
 13. **Surfaces.** `vm move`, `click`, `drag` and `scroll` and their `osmates agent` forms take `--display`, a drag
     `--to-display`; MCP `input_actions` takes `display` for the call and on each action, and `to_display` on a drag;
     `vm resize` and `vm_resize` a display; `vm info` and `vm_info` list each display's connection, size, scale, place,
