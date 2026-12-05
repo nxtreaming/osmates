@@ -178,6 +178,9 @@ public actor DisplayLayoutWatch {
             if let applied = try? arranged.checked(connected: await connected()) {
                 await use(applied, .agent)
             }
+        } catch is CancellationError {
+            // A newer arrangement took this one's place; the desktop refused nothing.
+            return
         } catch {
             log("The guest agent did not arrange the displays as the Mac's screens are: \(error)")
             await placeApart(layout, with: agent)
@@ -193,6 +196,8 @@ public actor DisplayLayoutWatch {
             if let applied = try? arranged.checked(connected: await connected()) {
                 await use(applied, .agent)
             }
+        } catch is CancellationError {
+            return
         } catch {
             log("The guest agent did not place the displays beside each other either: \(error)")
         }
