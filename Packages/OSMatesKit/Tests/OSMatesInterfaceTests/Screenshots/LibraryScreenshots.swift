@@ -237,7 +237,7 @@ enum LibraryFixtures {
             machine("Ubuntu", .linux, .running, display: false, control: agent),
             machine("Windows 11", .windows, .stopped),
             machine("macOS for Xcode", .macOS, .suspended),
-            machine("Máy ảo của Đạt", .linux, .failed),
+            machine("Máy ảo của tôi", .linux, .failed),
             machine("ubuntu-run-3f2a91c4", .linux, .running, display: false, ephemeral: true),
             machine("ci-runner", .linux, .running, display: false, inLibrary: false),
         ]

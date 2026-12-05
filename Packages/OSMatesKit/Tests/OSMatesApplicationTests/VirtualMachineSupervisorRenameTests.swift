@@ -115,9 +115,9 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let machine = try await supervisor.createMachine(
             MachineRequest(
-                name: "Máy ảo của Đạt", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+                name: "Máy ảo của tôi", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
 
-        #expect(machine.name == "Máy ảo của Đạt" && machine.hostName == "may-ao-cua-dat")
-        #expect(await store.seeds[machine.id]?.hostname == "may-ao-cua-dat")
+        #expect(machine.name == "Máy ảo của tôi" && machine.hostName == "may-ao-cua-toi")
+        #expect(await store.seeds[machine.id]?.hostname == "may-ao-cua-toi")
     }
 }

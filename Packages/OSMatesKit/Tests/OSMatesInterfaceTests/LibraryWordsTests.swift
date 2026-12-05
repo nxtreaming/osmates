@@ -21,7 +21,7 @@ import Testing
         #expect(LibraryWords.accessibilityStatus(of: ubuntu) == "Running, Claude Code is using it")
         #expect(LibraryWords.status(of: try entry("macOS for Xcode")) == "Suspended")
         #expect(LibraryWords.status(of: try entry("Fedora")) == "Downloading 34%")
-        #expect(LibraryWords.status(of: try entry("Máy ảo của Đạt")) == "Failed")
+        #expect(LibraryWords.status(of: try entry("Máy ảo của tôi")) == "Failed")
     }
 
     // The search matches "Unknown system", the word of a machine osmatesd does not describe.
@@ -35,7 +35,7 @@ import Testing
         #expect(try entry("Ubuntu").matches("claude", statusText: words.status, systemText: words.system))
         // And the host name (ADR-0235).
         #expect(
-            try entry("Máy ảo của Đạt").matches("may-ao", statusText: words.status, systemText: words.system))
+            try entry("Máy ảo của tôi").matches("may-ao", statusText: words.status, systemText: words.system))
     }
 
     @Test func theSearchFieldSaysWhatItFilters() {

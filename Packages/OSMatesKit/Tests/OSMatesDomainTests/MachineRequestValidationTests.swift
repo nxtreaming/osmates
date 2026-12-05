@@ -181,7 +181,7 @@ struct MachineRequestValidationTests {
             #expect(
                 problems(linux(name), template: debian) == [MachineRequestProblem(.name, .name(problem))], "\(name)")
         }
-        for name in ["Dev", "dev_1", "Máy ảo của Đạt", "開発マシン", String(repeating: "a", count: 64)] {
+        for name in ["Dev", "dev_1", "Máy ảo của tôi", "開発マシン", String(repeating: "a", count: 64)] {
             #expect(problems(linux(name), template: debian).isEmpty, "\(name)")
         }
     }
