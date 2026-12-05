@@ -64,6 +64,17 @@ import Testing
             ])
     }
 
+    // New Machine's list leaves the template for agents out; the welcome opens it by its id (ADR-0236).
+    @Test func theTemplateForAgentsOpensByItsIdAlone() async throws {
+        let model = try await makeModel()
+        #expect(!model.choices.contains { $0.template.id == MachineTemplate.agentLinuxID })
+
+        model.choose(id: MachineTemplate.agentLinuxID)
+
+        #expect(model.template?.id == MachineTemplate.agentLinuxID && model.step == .configure)
+        #expect(model.name == "agent" && !model.takesPassword && model.request?.display == nil)
+    }
+
     // A desktop needs its display, so the form offers no None (ADR-0136).
     @Test func theDesktopChoiceTakesItsDisplay() async throws {
         let model = try await makeModel()

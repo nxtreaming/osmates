@@ -52,6 +52,8 @@ public final class AgentAppsModel {
     public private(set) var apps: [AgentApp] = []
     public var sheet: Sheet?
     public private(set) var done: Done?
+    // What else follows an apply, as the welcome's request to notify after the first Connect (ADR-0236).
+    @ObservationIgnored public var whenApplied: (@MainActor (Done) -> Void)?
     @ObservationIgnored private let setup: AgentAppsSetup
     @ObservationIgnored private var applying: Task<Void, any Error>?
 
@@ -109,9 +111,11 @@ public final class AgentAppsModel {
             try await task.value
             applying = nil
             guard sheet?.id == current.id else { return }
-            done = Done(app: current.app, action: current.action)
+            let applied = Done(app: current.app, action: current.action)
+            done = applied
             sheet = nil
             await refresh()
+            whenApplied?(applied)
         } catch is CancellationError {
             applying = nil
         } catch is AgentAppsSetup.ChangedSincePlan {
