@@ -1635,8 +1635,14 @@ public actor VirtualMachineRunner {
         guard let resizing, let machine, let spec = assignment?.spec, hasDisplayPorts,
             let displays = await machine.machineDisplays(), displays.connected.contains(index)
         else {
-            let count = (try? await machineDisplays())?.connected.count ?? 1
-            throw ServiceError.invalidInput(String(describing: DisplayError.noSuchDisplay(index: index, count: count)))
+            let connected = (try? await machineDisplays())?.connected
+            let refusal =
+                if let connected, hasDisplayPorts, DisplaySpec.indices.contains(index) {
+                    DisplayError.notConnected(index: index, connected: Set(connected))
+                } else {
+                    DisplayError.noSuchDisplay(index: index, count: connected?.count ?? 1)
+                }
+            throw ServiceError.invalidInput(String(describing: refusal))
         }
         if let further = furtherResizing[index] { return further }
         let base = await resizing.target

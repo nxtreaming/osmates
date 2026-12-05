@@ -35,6 +35,18 @@ import Testing
         #expect(set.windows == [.shown, .shown, .waiting, .shown])
     }
 
+    // Full Screen on All Displays opens the closed windows of the displays it puts on screens, and no other.
+    @Test func fullScreenOnAllDisplaysReopensItsDisplaysOnly() {
+        var set = DisplayWindowSet(count: 4)
+        for display in 1...3 {
+            _ = set.displayShown(display)
+            _ = set.personClosed(display)
+        }
+        #expect(set.personReopened([0, 1, 3]) == [.show(1), .show(3)])
+        #expect(set.windows == [.shown, .shown, .closed, .shown])
+        #expect(set.personReopened([1]).isEmpty)
+    }
+
     // The next run opens each display's window again when its guest sets the display up.
     @Test func aStopClosesEveryWindowForTheNextRun() {
         var set = DisplayWindowSet(count: 3)

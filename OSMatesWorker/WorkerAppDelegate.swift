@@ -602,6 +602,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 place: { [weak display] frame in display?.place(frame) })
         }
         controller.explainSeparateSpaces = { [weak machine] in machine?.explainSeparateSpaces() }
+        controller.reopenWindows = { [weak self] displays in
+            guard let self else { return }
+            apply(displayWindows.personReopened(displays))
+        }
         machine.allDisplays = controller
         allDisplays = controller
     }

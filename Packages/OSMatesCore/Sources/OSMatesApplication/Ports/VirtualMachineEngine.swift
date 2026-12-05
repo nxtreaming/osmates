@@ -110,7 +110,8 @@ public protocol RunningMachine: Sendable {
     // A new attachment of the run's kind on a detached device, on its current network.
     func attachNetwork() async
     // Displays count from 0, the one every machine with a display has; a machine on the engine may have more, and an
-    // index past them throws `DisplayError.noSuchDisplay` (ADR-0188).
+    // index past them throws `DisplayError.noSuchDisplay` (ADR-0188), a port without a monitor
+    // `DisplayError.notConnected` (ADR-0226).
     func screenshot(display: Int, maxPixelSize: Int?) async throws -> Screenshot
     func displayState(display: Int) async throws -> DisplayState
     // Display 0's, read without a capture; nil while nothing counts frames, as on Virtualization.framework (ADR-0009).
@@ -133,7 +134,8 @@ public protocol RunningMachine: Sendable {
     // behind input that has yet to reach it.
     func releaseHeldInput() async
     // A new size and scale for a display of the running machine, from 0, of the display rule (ADR-0044); an index past
-    // the machine's displays throws `DisplayError.noSuchDisplay` (ADR-0226).
+    // the machine's displays throws `DisplayError.noSuchDisplay`, a port without a monitor `DisplayError.notConnected`
+    // (ADR-0226).
     func resizeDisplay(_ index: Int, to display: DisplaySpec) async throws -> DisplayDeviceResult
     // Which of the GPU's ports have a monitor, port 0 always among them, as monitors plug in and out while the guest
     // runs; throws on a machine without ports (ADR-0226).

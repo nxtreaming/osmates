@@ -27,6 +27,8 @@ final class AllDisplaysController {
     var feignsScreens: () -> Bool = { false }
     var window: (Int) -> Window? = { _ in nil }
     var explainSeparateSpaces: () -> Void = {}
+    // Opens the windows of these displays that the person closed.
+    var reopenWindows: (Set<Int>) -> Void = { _ in }
     private var follower: ScreenChangeFollower?
     private var arranging: Task<Void, Never>?
     private var transitionWait: Task<Void, Never>?
@@ -87,15 +89,24 @@ final class AllDisplaysController {
         perform(state.windowEntered(display))
     }
 
+    // AppKit finishes a window's exit after its notice, so a window that enters again on its own screen does so on the
+    // next turn of the main loop.
     func windowExited(_ display: Int) {
         endTransitionWait()
-        perform(state.windowExited(display))
+        Task { [weak self] in
+            guard let self else { return }
+            perform(state.windowExited(display))
+        }
     }
 
     func windowFailedToEnter(_ display: Int) {
         endTransitionWait()
         log("Display \(display + 1)'s window did not enter full screen")
         perform(state.windowFailedToEnter(display))
+    }
+
+    private func windowOnAnotherScreen(_ display: Int) {
+        perform(state.windowOnAnotherScreen(display))
     }
 
     // The machine stopped; its windows leave full screen with it.
@@ -122,6 +133,7 @@ final class AllDisplaysController {
             switch action {
             case .explainSeparateSpaces: explainSeparateSpaces()
             case .connect(let ports): connect(ports)
+            case .reopenWindows(let displays): reopenWindows(displays)
             case .restoreConnections: end()
             case .enterFullScreen(let display, let screen): enter(display, on: screen)
             case .exitFullScreen(let display): exit(display)
@@ -164,6 +176,10 @@ final class AllDisplaysController {
         } else if let target = NSScreen.screens.first(where: { SystemHostScreens.uuid(of: $0) == screen.id }),
             window.screen != target
         {
+            guard !window.styleMask.contains(.fullScreen) else {
+                Task { [weak self] in self?.windowOnAnotherScreen(display) }
+                return
+            }
             let visible = target.visibleFrame
             var frame = window.frame
             frame.size = NSSize(width: min(frame.width, visible.width), height: min(frame.height, visible.height))

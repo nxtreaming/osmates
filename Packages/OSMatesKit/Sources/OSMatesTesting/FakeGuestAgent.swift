@@ -1866,6 +1866,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         -> DesktopLayout
     {
         try checkConnected()
+        try Task.checkCancellation()
         let (keeps, widest) = state.withLock { state in
             state.arrangements.append(places)
             return (state.keepsItsLayout, state.widestLayout)

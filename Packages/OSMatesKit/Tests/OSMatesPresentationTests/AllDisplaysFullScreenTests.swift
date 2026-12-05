@@ -21,11 +21,12 @@ import Testing
         .arrange(MacArrangement(screens: screens))
     }
 
-    // Two screens: the machine's window goes first; display 2 waits for the guest to set it up on its new port.
+    // Two screens: the machine's window goes first; display 2 waits for the guest to set it up on its new port, or opens
+    // again if the person closed it.
     @Test func entersWithTwoScreens() {
         var state = AllDisplaysFullScreen()
         let actions = state.choose(screens: [Self.menu, Self.right], separateSpaces: true, oneDisplay: nil)
-        #expect(actions == [.connect([0, 1]), .enterFullScreen(display: 0, screen: Self.menu)])
+        #expect(actions == [.connect([0, 1]), .reopenWindows([1]), .enterFullScreen(display: 0, screen: Self.menu)])
         #expect(state.phase == .entering && state.isOn)
         #expect(state.windowEntered(0) == [Self.arrangement([0: Self.menu, 1: Self.right])])
         #expect(state.windowShown(1) == [.enterFullScreen(display: 1, screen: Self.right)])
@@ -70,7 +71,7 @@ import Testing
         let three = [0: Self.menu, 1: Self.right, 2: Self.above]
         #expect(
             state.screensChanged(to: [Self.menu, Self.right, Self.above]) == [
-                .connect([0, 1, 2]), Self.arrangement(three),
+                .connect([0, 1, 2]), .reopenWindows([2]), Self.arrangement(three),
             ])
         #expect(state.windowShown(2) == [.enterFullScreen(display: 2, screen: Self.above)])
         #expect(state.windowEntered(2) == [Self.arrangement(three)])
@@ -90,7 +91,8 @@ import Testing
         #expect(state.windowHidden(1).isEmpty)
         #expect(
             state.screensChanged(to: [Self.menu, Self.right, Self.above]) == [
-                .connect([0, 1, 2]), Self.arrangement([0: Self.menu, 1: Self.above, 2: Self.right]),
+                .connect([0, 1, 2]), .reopenWindows([1]),
+                Self.arrangement([0: Self.menu, 1: Self.above, 2: Self.right]),
             ], "plugged in again, it takes the free port")
     }
 
@@ -112,6 +114,43 @@ import Testing
         #expect(state.windowExited(0) == [.exitFullScreen(display: 1)])
         #expect(state.windowExited(1) == [.connect([0, 1]), .enterFullScreen(display: 0, screen: menu)])
         #expect(state.assignment == [0: menu, 1: old])
+    }
+
+    // A display window the person closed opens for its screen, and enters in its turn.
+    @Test func aWindowThePersonClosedOpensForItsScreen() {
+        var state = AllDisplaysFullScreen()
+        _ = state.windowShown(1)
+        #expect(state.windowHidden(1).isEmpty)
+        #expect(
+            state.choose(screens: [Self.menu, Self.right], separateSpaces: true, oneDisplay: nil) == [
+                .connect([0, 1]), .reopenWindows([1]), .enterFullScreen(display: 0, screen: Self.menu),
+            ])
+        #expect(state.windowShown(1).isEmpty, "it waits for the machine's window")
+        #expect(
+            state.windowEntered(0) == [
+                .enterFullScreen(display: 1, screen: Self.right), Self.arrangement([0: Self.menu, 1: Self.right]),
+            ])
+    }
+
+    // A window in full screen on another screen leaves it, then enters on its own; the command's exit meanwhile ends it.
+    @Test func aWindowInFullScreenOnAnotherScreenMovesToItsOwn() {
+        var state = AllDisplaysFullScreen()
+        _ = state.windowShown(1)
+        _ = state.choose(screens: [Self.menu, Self.right], separateSpaces: true, oneDisplay: nil)
+        #expect(state.windowOnAnotherScreen(0) == [.exitFullScreen(display: 0)])
+        #expect(state.windowOnAnotherScreen(1).isEmpty, "only the window on its way")
+        #expect(state.windowExited(0) == [.enterFullScreen(display: 0, screen: Self.menu)])
+        #expect(
+            state.windowEntered(0) == [
+                .enterFullScreen(display: 1, screen: Self.right), Self.arrangement([0: Self.menu, 1: Self.right]),
+            ])
+
+        var leaving = AllDisplaysFullScreen()
+        _ = leaving.choose(screens: [Self.menu, Self.right], separateSpaces: true, oneDisplay: nil)
+        _ = leaving.windowOnAnotherScreen(0)
+        #expect(leaving.choose(screens: [], separateSpaces: true, oneDisplay: nil) == [.stopArranging])
+        #expect(leaving.windowExited(0) == [.restoreConnections])
+        #expect(!leaving.isOn)
     }
 
     @Test func aWindowThatLeavesByItselfLeavesAlone() {

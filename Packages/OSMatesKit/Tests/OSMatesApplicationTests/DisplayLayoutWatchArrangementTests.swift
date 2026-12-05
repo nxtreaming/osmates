@@ -37,6 +37,55 @@ extension DisplayLayoutWatchTests {
         await watch.stop()
     }
 
+    // A display that takes another size, as a window that left full screen by itself, moves the places: those go as a
+    // first push does, with a push more of their own.
+    @Test func displaysOfOtherSizesTakeTheArrangementAgain() async {
+        agent.desktopLayout = Self.layout()
+        let watch = watch()
+        await watch.follow(agent)
+        await eventually { self.applied.last?.1 == .agent }
+        await watch.arrange(Self.mac, scale: 1)
+        agent.desktopLayout = Self.layout()
+        await eventually { self.agent.arrangements.count == 2 }
+
+        var smaller = Self.layout()
+        smaller.displays[1].width = 1024
+        smaller.displays[1].height = 768
+        agent.desktopLayout = smaller
+        await eventually { self.agent.arrangements.count == 3 }
+        let places = [DesktopPlace(display: 0, x: 1024, y: 0), DesktopPlace(display: 1, x: 0, y: 182)]
+        #expect(agent.arrangements.last == places, "display 0 starts where the smaller one ends")
+
+        agent.desktopLayout = smaller
+        await eventually { self.agent.arrangements.count == 4 }
+        #expect(agent.arrangements.last == places, "and once more")
+        agent.desktopLayout = smaller
+        await eventually { !self.applied.logs.withLock { $0.isEmpty } }
+        #expect(agent.arrangements.count == 4)
+        await watch.stop()
+    }
+
+    // A push that a newer arrangement cancels is no refusal: no rows and no word, and a later report takes it.
+    @Test func aCancelledPushPlacesNothingApart() async {
+        agent.desktopLayout = Self.layout()
+        let watch = watch()
+        await watch.follow(agent)
+        await eventually { self.applied.last?.1 == .agent }
+        let push = Task {
+            try? await Task.sleep(for: .seconds(10))
+            await watch.arrange(Self.mac, scale: 1)
+        }
+        push.cancel()
+        await push.value
+
+        agent.desktopLayout = Self.layout((1920, 10))
+        await eventually { self.agent.arrangements.contains(Self.macPlaces) }
+        #expect(agent.arrangements.contains(Self.macPlaces))
+        #expect(agent.arrangements.allSatisfy { $0 == Self.macPlaces }, "no rows")
+        #expect(applied.logs.withLock { $0 }.isEmpty, "no word of a refusal")
+        await watch.stop()
+    }
+
     @Test func theMacsArrangementWaitsForTheFirstReport() async {
         let watch = watch()
         await watch.arrange(Self.mac, scale: 1)

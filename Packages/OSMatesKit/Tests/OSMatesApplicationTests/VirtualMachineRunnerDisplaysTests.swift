@@ -155,6 +155,34 @@ extension VirtualMachineRunnerDisplayTests {
         await stop(run)
     }
 
+    // A port without a monitor shows nothing: screenshots, states, waits and sizes of it are refused with the displays
+    // the machine shows, as before full screen on all displays let the ports past the count be named.
+    @Test func aPortWithoutAMonitorIsRefused() async throws {
+        var spec = Self.spec(system: .linux)
+        spec.displayCount = 2
+        let (runner, coordinator, run) = try await running(spec)
+        try await settled(coordinator)
+        try await runner.connectFullScreenDisplays([2])
+        let expected = "Display 1 isn't connected now; the machine shows displays 0 and 2."
+        for call in 0..<4 {
+            do {
+                switch call {
+                case 0: _ = try await runner.screenshot(display: 1, maxPixelSize: nil)
+                case 1: _ = try await runner.displayState(display: 1)
+                case 2:
+                    _ = try await runner.waitForDisplay(
+                        .stable(quiet: .milliseconds(10)), timeout: .zero, display: 1)
+                default: _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800), on: 1)
+                }
+                Issue.record("call \(call) was not refused")
+            } catch {
+                #expect("\(error)".contains(expected), "call \(call): \(error)")
+            }
+        }
+        #expect(try await runner.screenshot(display: 2, maxPixelSize: nil).display == 2)
+        await stop(run)
+    }
+
     @Test func aMachineOfOneDisplayTakesNoFullScreenPorts() async throws {
         let (runner, _, run) = try await running(Self.spec(system: .windows))
         do {
