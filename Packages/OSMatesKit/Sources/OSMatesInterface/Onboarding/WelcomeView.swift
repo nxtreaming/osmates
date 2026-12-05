@@ -253,11 +253,12 @@ public struct WelcomeView: View {
         }
     }
 
-    // What reports hold, in Settings > Privacy's words.
+    // What reports hold, in Settings > Privacy's words, and where the switches stay.
     private var privacyFooter: String {
         let online = String(
             localized: "OSMates goes online for updates and for the systems you install.", bundle: .module)
-        return "\(online) \(ReportWords.optIn) \(ReportWords.contents)"
+        let later = String(localized: "Change these in Settings > Privacy.", bundle: .module)
+        return "\(online) \(ReportWords.optIn) \(ReportWords.contents) \(later)"
     }
 
     // Create Debian Machine is the default while the library is empty; otherwise Done is. Escape closes either way.
