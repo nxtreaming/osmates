@@ -38,7 +38,7 @@ struct MachineCreationTests {
         #expect(creation.request.password == nil)
     }
 
-    // ADR-0232: the start once ready is the record's, so a restarted osmatesd still makes it.
+    // ADR-0233: the start once ready is the record's, so a restarted osmatesd still makes it.
     @Test func recordKeepsTheStartOnceReady() throws {
         var request = MachineRequest(template: .linuxImage, name: "desk")
         request.start = CreationStart(opensWindow: false)

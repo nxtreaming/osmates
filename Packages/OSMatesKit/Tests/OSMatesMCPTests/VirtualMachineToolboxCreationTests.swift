@@ -213,7 +213,7 @@ import Testing
         #expect(try await harness.supervisor.creations().isEmpty)
     }
 
-    // ADR-0232: osmatesd starts the machine once it is made, and the result says so instead of asking for vm_start.
+    // ADR-0233: osmatesd starts the machine once it is made, and the result says so instead of asking for vm_start.
     @Test func vmCreateStartsTheMachineOnceMade() async throws {
         let result = try await harness.callTool("vm_create", ["name": "dev", "start": true, "wait_seconds": 10])
 

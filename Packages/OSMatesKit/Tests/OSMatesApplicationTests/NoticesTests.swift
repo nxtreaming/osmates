@@ -121,7 +121,7 @@ import Testing
         #expect(seen.isEmpty)
     }
 
-    // ADR-0232: a machine osmatesd starts once made has its window in the ready notice's place; one it could not start
+    // ADR-0233: a machine osmatesd starts once made has its window in the ready notice's place; one it could not start
     // tells why however quick its creation was, and an agent's does not.
     @Test func aCreationThatStartsItsMachineTellsOnlyAStartItCouldNotMake() async throws {
         let (started, refused, agents) = (VirtualMachineID(), VirtualMachineID(), VirtualMachineID())

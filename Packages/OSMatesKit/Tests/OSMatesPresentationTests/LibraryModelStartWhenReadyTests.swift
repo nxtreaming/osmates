@@ -6,7 +6,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// ADR-0232: osmatesd starts a creation's machine once it is made; the library selects it and brings its window forward
+// ADR-0233: osmatesd starts a creation's machine once it is made; the library selects it and brings its window forward
 // as for a start from here. A template's clone, made at once, starts from here.
 extension LibraryModelTests {
     func startingRequest(_ name: String, opensWindow: Bool = true) -> MachineRequest {

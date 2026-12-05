@@ -5,7 +5,7 @@ import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
-// ADR-0232: osmatesd starts a creation's machine once it joins the library, from the creation's record, so a restart of
+// ADR-0233: osmatesd starts a creation's machine once it joins the library, from the creation's record, so a restart of
 // osmatesd keeps it; a start it cannot make is an event with why.
 extension VirtualMachineSupervisorTests {
     func startingRequest(_ name: String = "dev", opensWindow: Bool = true) -> MachineRequest {

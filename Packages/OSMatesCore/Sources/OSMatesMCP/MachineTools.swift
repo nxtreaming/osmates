@@ -1359,7 +1359,7 @@ extension VirtualMachineToolbox {
         }
         // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
         request.clipboard = .off
-        // Its window opens, as vm_start's does by default (ADR-0232).
+        // Its window opens, as vm_start's does by default (ADR-0233).
         request.start = arguments["start"]?.boolValue == true ? CreationStart() : nil
         try await checkBeforeTheJob(request, template: template)
         return try await runJob(.createMachine(request), arguments, context, media: media.map(HandedSource.init))

@@ -129,7 +129,7 @@ import Testing
         #expect(model.step == .chooseSystem)
     }
 
-    // ADR-0232: osmatesd starts the machine once it is made, unless the person unchecks Start when ready.
+    // ADR-0233: osmatesd starts the machine once it is made, unless the person unchecks Start when ready.
     @Test func asksForTheStartOnceReadyUnlessUnchecked() async throws {
         let model = try await makeModel()
         try choose("debian-13-desktop", in: model)

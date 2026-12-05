@@ -384,7 +384,7 @@ extension VirtualMachineSupervisor {
 
     // The creation's own start, before its job ends: from osmatesd, so the machine starts with no client open. It
     // waits in line for a place, as the creation's set-up boot does. One someone started first is left as it is, and a
-    // refusal is the event that tells the person and the creation's client (ADR-0232).
+    // refusal is the event that tells the person and the creation's client (ADR-0233).
     private func startWhenReady(_ machine: MachineConfiguration, _ start: CreationStart) async {
         do {
             _ = try await startMachine(

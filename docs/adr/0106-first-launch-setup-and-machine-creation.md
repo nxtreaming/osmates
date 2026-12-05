@@ -255,7 +255,7 @@ date: 2026-10-29
   template for agents or both; page 2's Continue registers the background service; agents
   connect on a page of their own through Settings > Agents' sheet; reports keep their switches on a page of their own;
   update checks turn on when that page shows; `WelcomeFinished` replaces `WelcomeShown`. osmatesd starts each desktop
-  it made once made, also after OSMates quits ([ADR-0232](0232-creations-start-their-machine-when-ready.md)), and its
+  it made once made, also after OSMates quits ([ADR-0233](0233-creations-start-their-machine-when-ready.md)), and its
   window comes forward at Done or the window's close. `debian-13` stays the command line's and MCP's default image.
 - Point 3 is amended on 2026-12-05 by [ADR-0232](0232-shared-service-report-and-creation-words.md): the welcome, the
   library and Settings > General show `BackgroundServiceState` in `BackgroundServiceWords`, each problem with its own

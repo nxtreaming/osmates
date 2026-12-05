@@ -104,7 +104,7 @@ struct MachineRequestValidationTests {
         #expect(request.problems(template: .linuxImage, host: host, imageSize: 3 << 30).isEmpty)
     }
 
-    // ADR-0232: a creation that ends as a template never starts; any other may ask to.
+    // ADR-0233: a creation that ends as a template never starts; any other may ask to.
     @Test func refusesAStartForACreationThatEndsAsATemplate() throws {
         var agents = MachineRequest(template: try #require(MachineTemplate.named(AgentTemplate.image)), name: "agents")
         agents.start = CreationStart()

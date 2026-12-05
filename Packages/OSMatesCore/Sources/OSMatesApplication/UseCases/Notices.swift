@@ -241,7 +241,7 @@ public actor Notices: MachineEventSink, NoticeService {
 
     // A clone has no creation; an agent's and a quick one say nothing. A machine osmatesd starts once ready has its
     // window in the notice's place, and a start it could not make tells why, however long the creation took
-    // (ADR-0232).
+    // (ADR-0233).
     private func created(_ event: VirtualMachineEvent) {
         guard let creation = creations.removeValue(forKey: event.machine), creation.creator == nil else { return }
         if creation.startsMachine {

@@ -327,7 +327,7 @@ extension VirtualMachineCommand {
                 return
             }
             let raised = machine.tookTheImageSize ? ", the size of its disk image" : ""
-            // The machine's state once its creation ended says what became of the start it asked for (ADR-0232).
+            // The machine's state once its creation ended says what became of the start it asked for (ADR-0233).
             let started = await CreationStartReport.read(machine.id, in: service)
             let next =
                 if machine.isTemplate {

@@ -18,7 +18,7 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case engine
         // The folders a new machine shares (ADR-0201).
         case shares
-        // The start once the machine is ready (ADR-0232).
+        // The start once the machine is ready (ADR-0233).
         case start
     }
 
@@ -147,7 +147,7 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         // whose folder the person has not chosen.
         case shareRefused(String)
         case shareNeedsFolder(String)
-        // A creation that ends as a template, which no start runs (ADR-0232).
+        // A creation that ends as a template, which no start runs (ADR-0233).
         case startNotForTemplate
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)

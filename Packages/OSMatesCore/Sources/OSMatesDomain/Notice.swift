@@ -67,7 +67,7 @@ public enum NoticeSubject: Codable, Hashable, Sendable {
     case diffTaken(machine: VirtualMachineID, name: String, path: String, changes: Int, returnPaths: Int)
     // A machine set to start at login that osmatesd left out or that did not run (ADR-0123).
     case notStartedAtLogin(machine: VirtualMachineID, name: String, explanation: Explanation)
-    // A person's creation that asked to start its machine once ready, which osmatesd could not start (ADR-0232).
+    // A person's creation that asked to start its machine once ready, which osmatesd could not start (ADR-0233).
     case notStartedWhenReady(machine: VirtualMachineID, name: String, explanation: Explanation)
     // A running machine's worker stayed over its memory budget (ADR-0149).
     case overMemoryBudget(machine: VirtualMachineID, name: String, memory: MachineMemory)

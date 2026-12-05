@@ -175,7 +175,7 @@ import Testing
         #expect(notice(.notStartedAtLogin(machine: Self.machine, name: "dev", explanation: deleting)).actions.isEmpty)
     }
 
-    // ADR-0232: a person's machine osmatesd could not start once made, in the ready notice's place.
+    // ADR-0233: a person's machine osmatesd could not start once made, in the ready notice's place.
     @Test func aMachineThatDidNotStartOnceMade() {
         let explanation = Explanation(
             problem: "dev cannot start.", suggestion: "Start it later.",

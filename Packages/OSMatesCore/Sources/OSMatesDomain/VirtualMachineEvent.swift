@@ -108,7 +108,7 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case suspendable(Bool)
         // osmatesd left the machine out of the person's login, or it did not run after a second try (ADR-0123).
         case notStartedAtLogin(Explanation)
-        // osmatesd did not start the machine its creation asked it to start once ready, and why (ADR-0232).
+        // osmatesd did not start the machine its creation asked it to start once ready, and why (ADR-0233).
         case notStartedWhenReady(Explanation)
         // Windows shows its basic display on the firmware framebuffer while its agent answers, and the virtio GPU
         // again after it (ADR-0114).

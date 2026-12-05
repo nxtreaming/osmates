@@ -53,7 +53,7 @@ public struct NoticeMachine: Hashable, Sendable {
 }
 
 // A recorded creation, with what its template says: the system a ready notice names and the file its Resume takes.
-// `startsMachine` is a creation osmatesd starts the machine of once it is ready (ADR-0232).
+// `startsMachine` is a creation osmatesd starts the machine of once it is ready (ADR-0233).
 public struct NoticeCreation: Hashable, Sendable {
     public var id: VirtualMachineID
     public var startedAt: Date

@@ -56,7 +56,7 @@ public struct CreationDetail: View {
                         Image(systemName: "pause.circle")
                     }
                 }
-                // osmatesd starts it once it is made (ADR-0232).
+                // osmatesd starts it once it is made (ADR-0233).
                 if entry.creation?.request.start != nil, entry.canCancel {
                     Label {
                         Text("Starts when it’s ready, even if you quit OSMates.", bundle: .module)

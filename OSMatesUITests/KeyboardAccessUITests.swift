@@ -173,7 +173,7 @@ final class KeyboardAccessUITests: UITestCase {
         field.typeKey("a", modifierFlags: .command)
         field.typeText(name)
         walkResources()
-        // The machine stays stopped (ADR-0232).
+        // The machine stays stopped (ADR-0233).
         tab(to: "creator.startsWhenReady")
         app.typeKey(" ", modifierFlags: [])
         tab(to: "creator.create")

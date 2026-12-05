@@ -218,10 +218,10 @@ public final class LibraryModel {
     // A window the person asked for while macOS kept OSMates back, until their click or the wait's end (ADR-0111).
     private var personWindow: (machine: VirtualMachineID, until: ContinuousClock.Instant)?
     // Machines started from here, and those osmatesd started once their creation ended, whose window shows once they
-    // run (ADR-0232).
+    // run (ADR-0233).
     private var windowsToShow: Set<VirtualMachineID> = []
     // Creations whose machine osmatesd starts with its window once they end, true once the machine joined; their
-    // installers' own starts come before (ADR-0232).
+    // installers' own starts come before (ADR-0233).
     private var windowsWhenReady: [VirtualMachineID: Bool] = [:]
     // A creation started from here, selected once it is listed.
     private var pendingSelection: String?
@@ -541,7 +541,7 @@ public final class LibraryModel {
         }
     }
 
-    // A machine osmatesd started once its creation ended comes forward as one started from here does (ADR-0232).
+    // A machine osmatesd started once its creation ended comes forward as one started from here does (ADR-0233).
     private func noteStartsWhenReady(in events: [VirtualMachineEvent]) {
         for event in events where windowsWhenReady[event.machine] != nil {
             switch event.kind {
@@ -927,7 +927,7 @@ public final class LibraryModel {
     }
 
     // The creator's clone of a template, selected once listed, and started from here when the creator asked: a clone is
-    // ready at once (ADR-0232).
+    // ready at once (ADR-0233).
     public func madeFromTemplate(_ machine: MachineDetails, starts: Bool = false) async {
         pendingSelection = machine.name
         try? await reloadListing()

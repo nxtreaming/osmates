@@ -149,7 +149,7 @@ public final class NoticeModel {
     // A creation while OSMates is the active app, a hang while its window is in front. Room, the Mac's memory, diffs, a
     // share's changed return paths, a machine left out at login, not started once made or left stopped by its
     // watchdog, and a macOS update with no save always post. osmatesd tells no ready notice of a machine it starts once
-    // made, whose window is the news (ADR-0232).
+    // made, whose window is the news (ADR-0233).
     private func isLookedAt(_ notice: Notice) -> Bool {
         switch notice.subject {
         case .ready, .creationStopped:

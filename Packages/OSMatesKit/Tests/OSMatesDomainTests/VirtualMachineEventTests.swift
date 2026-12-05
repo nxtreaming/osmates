@@ -127,7 +127,7 @@ import Testing
         #expect(audited?.detail["reason"] == AuditValue(explanation.description))
     }
 
-    // ADR-0232: a start osmatesd could not make once a creation ended, with why, which the audit trail keeps.
+    // ADR-0233: a start osmatesd could not make once a creation ended, with why, which the audit trail keeps.
     @Test func saysWhyAMachineDidNotStartOnceMade() throws {
         let explanation = Explanation(problem: "There isn’t enough room on Macintosh HD.", suggestion: "Free some.")
         let event = VirtualMachineEvent(

@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-05
 ---
 
-# ADR-0232: A creation can ask osmatesd to start its machine once it is ready, also after OSMates quits
+# ADR-0233: A creation can ask osmatesd to start its machine once it is ready, also after OSMates quits
 
 ## Context
 

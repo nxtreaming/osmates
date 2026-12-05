@@ -161,7 +161,7 @@ public final class MachineCreatorModel {
     public var passwordConfirmation = "" { didSet { refresh() } }
     public var enablesRemoteLogin = false
     // osmatesd starts the machine once it is made, also after OSMates quits; a template's clone, made at once, the
-    // library starts (ADR-0232).
+    // library starts (ADR-0233).
     public var startsWhenReady = true
     public private(set) var keyChoices: [PublicKey] = []
     public private(set) var chosenKeys: Set<PublicKey.ID> = []

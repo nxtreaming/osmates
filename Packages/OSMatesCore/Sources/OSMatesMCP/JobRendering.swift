@@ -28,7 +28,7 @@ extension VirtualMachineToolbox {
             case .run(let run):
                 return try await renderRun(run, of: status, budget: &budget)
             case .machine(let machine) where status.kind == .createMachine || status.kind == .resumeCreation:
-                // The machine's state once its creation ended says what became of the start it asked for (ADR-0232).
+                // The machine's state once its creation ended says what became of the start it asked for (ADR-0233).
                 let start = await CreationStartReport.read(machine.id, in: service)
                 var rendered = Self.created(machine, start: start)
                 rendered.structuredContent = (rendered.structuredContent ?? [:]).merging(

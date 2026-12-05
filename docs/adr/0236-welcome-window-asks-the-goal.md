@@ -80,7 +80,7 @@ date: 2026-12-05
    the last 30 seconds, only after 10 seconds of data and not while the rate swings by more than half; 30 seconds
    without a byte reads as waiting for the network. The library's creation detail keeps Stop, Resume and Delete.
 9. **The start.** Each desktop's request asks osmatesd to start it once made, as New Machine's Start when ready does
-   ([ADR-0232](0232-creations-start-their-machine-when-ready.md)), so it starts also when OSMates quits first. Its
+   ([ADR-0233](0233-creations-start-their-machine-when-ready.md)), so it starts also when OSMates quits first. Its
    window opens behind the welcome's, and the library brings it forward at Done or the window's close, or once it runs
    if it is still creating then, so that a machine's window never covers a page the person is answering.
 10. **Sign-in.** In a build with the account, page 4 signs in with `AccountModel`, after the service that holds the

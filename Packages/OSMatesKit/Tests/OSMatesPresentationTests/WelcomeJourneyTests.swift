@@ -843,7 +843,7 @@ import Testing
 
     // MARK: - Leaving
 
-    // The desktop's request asks osmatesd to start it once made, so a quit before then loses nothing (ADR-0232).
+    // The desktop's request asks osmatesd to start it once made, so a quit before then loses nothing (ADR-0233).
     @Test func doneFinishesAndTheDesktopsRequestCarriesItsStart() async throws {
         defer { removeSuite() }
         let journey = journey()

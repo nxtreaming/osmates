@@ -127,7 +127,7 @@ public final class WelcomeModel {
     }
 
     // New Machine…'s rules, defaults and room check for the default image, with its start once ready, which osmatesd
-    // makes (ADR-0232). Without room or with a problem, nothing starts and the sheet stays. A close while the room is
+    // makes (ADR-0233). Without room or with a problem, nothing starts and the sheet stays. A close while the room is
     // measured ends the click.
     @discardableResult
     public func createFirstMachine() async -> Bool {

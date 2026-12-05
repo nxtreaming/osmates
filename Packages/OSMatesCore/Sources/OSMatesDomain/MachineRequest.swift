@@ -56,7 +56,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     // (ADR-0043, ADR-0201).
     public var shares: [SharedFolder]?
     // osmatesd starts the machine once it joins the library, also with no client open; nil leaves it stopped
-    // (ADR-0232).
+    // (ADR-0233).
     public var start: CreationStart?
 
     public init(
@@ -130,7 +130,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
 }
 
 // The start a creation asks for once its machine is ready, which its record keeps across restarts of osmatesd
-// (ADR-0232).
+// (ADR-0233).
 public struct CreationStart: Codable, Hashable, Sendable {
     // Without a window, the machine's window waits for the Dock icon or Show Window (ADR-0071).
     public var opensWindow: Bool

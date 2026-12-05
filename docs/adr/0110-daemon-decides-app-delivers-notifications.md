@@ -252,7 +252,7 @@ What the platforms give:
 - Point 14 is amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) on 2026-11-29: the official app's
   release embeds a provisioning profile, which doesn't allow the Time Sensitive entitlement. Point 14 stands on what
   Time Sensitive is for.
-- Points 4, 9 and 10 are amended by [ADR-0232](0232-creations-start-their-machine-when-ready.md) on 2026-12-05: a
+- Points 4, 9 and 10 are amended by [ADR-0233](0233-creations-start-their-machine-when-ready.md) on 2026-12-05: a
   person's creation that asks osmatesd to start its machine has no ready notice, and a start osmatesd could not make is
   `ready-<id>`, "<name> is ready but didn’t start", which always posts. The app no longer skips a ready notice for a
   machine the library starts.

@@ -56,7 +56,7 @@ public struct MachineCreatorView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("creator.nextFile")
                 }
-                // osmatesd starts it, so it starts even if OSMates quits first (ADR-0232).
+                // osmatesd starts it, so it starts even if OSMates quits first (ADR-0233).
                 if creator.step == .configure, creator.offersStartWhenReady {
                     Toggle(isOn: $creator.startsWhenReady) {
                         Text("Start when ready", bundle: .module)

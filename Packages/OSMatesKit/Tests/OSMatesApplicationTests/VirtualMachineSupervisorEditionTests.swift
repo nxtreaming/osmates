@@ -65,7 +65,7 @@ import Testing
 
     // MARK: - The limit and Wait
 
-    // ADR-0232: a creation's start waits in line as Wait does, and its client reads the wait.
+    // ADR-0233: a creation's start waits in line as Wait does, and its client reads the wait.
     @Test func aCreationsStartWaitsForAPlaceAndItsClientSaysSo() async throws {
         try await running("dev1", "dev2")
         var request = MachineRequest(

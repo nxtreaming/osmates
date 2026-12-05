@@ -207,7 +207,7 @@ import Testing
         #expect(request.image == "debian-13" && request.display == nil)
         #expect(request.cpuCount == 4 && request.memorySize == 4 << 30 && request.diskSize == 32 << 30)
         #expect(request.user == "me" && request.authorizedKeys == keys)
-        #expect(request.start == CreationStart(), "osmatesd starts it once ready (ADR-0232)")
+        #expect(request.start == CreationStart(), "osmatesd starts it once ready (ADR-0233)")
         #expect(library.selectedItem?.name == "debian")
         await images.release()
         running.cancel()

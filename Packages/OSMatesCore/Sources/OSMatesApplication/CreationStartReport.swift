@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 
 // What became of the start a creation asked for, as a client reads it once the creation's job ended: the machine's
-// status, or why osmatesd did not start it (ADR-0232).
+// status, or why osmatesd did not start it (ADR-0233).
 public enum CreationStartReport: Hashable, Sendable {
     case started(VirtualMachineStatus)
     case notStarted(Explanation)
