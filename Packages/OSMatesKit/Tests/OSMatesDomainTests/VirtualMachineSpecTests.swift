@@ -352,6 +352,30 @@ import Testing
         boot: .macOS(MacOSBoot(hardwareModel: URL(filePath: "/hw"), auxiliaryStorage: URL(filePath: "/aux"))),
         disks: [DiskSpec(image: URL(filePath: "/disk.img"))], display: DisplaySpec(width: 1920, height: 1200))
 
+    // ADR-0237: a macOS boot from its disk starts in macOS Recovery, which a spec file says in its macOS boot.
+    @Test func startsInRecoveryOnlyFromTheDisk() throws {
+        var mac = Self.macOS
+        mac.startsInRecovery = true
+        try mac.validate()
+        let encoded = try JSONEncoder().encode(mac)
+        #expect(String(decoding: encoded, as: UTF8.self).contains(#""startsInRecovery":true"#))
+        #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: encoded).startsInRecovery)
+
+        var resumed = mac
+        resumed.suspension = URL(filePath: "/suspension")
+        resumed.savedState = .suspension
+        #expect(throws: VirtualMachineSpecError.recoveryFromSavedMemory) { try resumed.validate() }
+        var setUp = mac
+        setUp.provisioning = GuestProvisioning(fullName: "Ana", user: "ana", password: "secret")
+        #expect(throws: VirtualMachineSpecError.recoveryOnSetUp) { try setUp.validate() }
+
+        var linux = spec()
+        linux.startsInRecovery = true
+        #expect(!linux.startsInRecovery)
+        mac.startsInRecovery = false
+        #expect(!String(decoding: try JSONEncoder().encode(mac), as: UTF8.self).contains("startsInRecovery"))
+    }
+
     @Test func aMacOSMachineOnVirtualizationTakesSound() throws {
         var spec = Self.macOS
         spec.sound = .standard

@@ -4,6 +4,8 @@ import OSMatesDomain
 // Everything a person does to one machine from the library, the menus, the menu bar extra or the machine's window.
 public enum MachineAction: String, Hashable, Sendable, CaseIterable {
     case start, startWithBasicDisplay
+    // A shut-down macOS machine, once in macOS Recovery (ADR-0237).
+    case startInRecovery
     // A suspended machine from its saved memory, or a pause the person may lift.
     case resume
     case pause, suspend, shutDown, forceStop, restart, cancelStart
@@ -60,7 +62,7 @@ public struct MachineActions: Hashable, Sendable {
     public struct Item: Hashable, Sendable, Identifiable {
         public var action: MachineAction
         public var refusal: MachineActionRefusal?
-        // Start with Basic Display, Start's Option alternate in the menus (ADR-0114).
+        // Start's Option alternate in the menus: Start with Basic Display (ADR-0114) or Start in Recovery (ADR-0237).
         public var alternates: [Item]
 
         public var id: MachineAction { action }
@@ -104,8 +106,9 @@ public struct MachineActions: Hashable, Sendable {
                 let action = resolve(slot.choice)
                 var item = self.item(action)
                 guard item.isEnabled || !slot.hidesWhenOff else { return nil }
-                if placement.hasBasicDisplayAlternate, action == .start || action == .resume, offersBasicDisplay {
-                    item.alternates = [self.item(.startWithBasicDisplay)]
+                if placement.hasStartAlternate, action == .start || action == .resume, let alternate = startAlternate {
+                    let alternate = self.item(alternate)
+                    item.alternates = alternate.isEnabled || !slot.hidesWhenOff ? [alternate] : []
                 }
                 return item
             }
@@ -139,7 +142,13 @@ public struct MachineActions: Hashable, Sendable {
         }
     }
 
-    // A Windows machine on the engine has Start's Option alternate in the menus (ADR-0114).
+    // A Windows machine on the engine starts on its basic display (ADR-0114), and a macOS machine in macOS Recovery
+    // (ADR-0237).
+    private var startAlternate: MachineAction? {
+        if offersBasicDisplay { return .startWithBasicDisplay }
+        return condition.system == .macOS ? .startInRecovery : nil
+    }
+
     private var offersBasicDisplay: Bool {
         condition.system == .windows && condition.engine == .hypervisor
     }
@@ -193,6 +202,7 @@ public struct MachineActions: Hashable, Sendable {
         return switch action {
         case .start: startRefusal
         case .startWithBasicDisplay: basicDisplayRefusal
+        case .startInRecovery: recoveryRefusal
         case .resume: resumeRefusal
         case .pause: first(phase(is: .running), worker)
         case .suspend: suspendRefusal
@@ -259,6 +269,11 @@ public struct MachineActions: Hashable, Sendable {
         first(
             startRefusal, offersBasicDisplay ? nil : .notWindowsOnTheEngine, origin(in: [.library, .temporary]),
             display)
+    }
+
+    // A shut-down library or temporary macOS machine; a spec file says itself where its machine starts (ADR-0237).
+    private var recoveryRefusal: MachineActionRefusal? {
+        first(startRefusal, condition.system == .macOS ? nil : .notMacOS, origin(in: [.library, .temporary]))
     }
 
     private var resumeRefusal: MachineActionRefusal? {
@@ -499,9 +514,10 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
         }
     }
 
-    // Start with Basic Display is Start's Option alternate in the app's and the window's Machine menus only (ADR-0114).
-    public var hasBasicDisplayAlternate: Bool {
-        self == .machineMenu || self == .machineWindowMenu
+    // Start's Option alternate is in the app's and the window's Machine menus and the library's context menu (ADR-0114,
+    // ADR-0237).
+    public var hasStartAlternate: Bool {
+        self == .machineMenu || self == .machineWindowMenu || self == .libraryContextMenu
     }
 
     private func shown(_ choices: Choice...) -> [Slot] {

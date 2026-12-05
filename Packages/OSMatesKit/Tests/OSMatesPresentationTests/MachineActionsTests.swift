@@ -117,6 +117,30 @@ import Testing
         Gate(
             "a Linux machine has no basic display", M(state: .stopped), .startWithBasicDisplay, library: false,
             window: false),
+        Gate(
+            "a stopped macOS machine starts in Recovery", M(state: .stopped, system: .macOS), .startInRecovery,
+            library: true, window: true),
+        Gate(
+            "a failed macOS machine starts in Recovery", M(state: .failed, system: .macOS), .startInRecovery,
+            library: true, window: true),
+        Gate(
+            "a suspended macOS machine keeps its memory", M(state: .suspended, system: .macOS), .startInRecovery,
+            library: false, window: false),
+        Gate(
+            "a running macOS machine does not start in Recovery", M(state: .running, system: .macOS),
+            .startInRecovery, library: false, window: false),
+        Gate(
+            "a macOS clone the library lists starts in Recovery",
+            M(state: .stopped, origin: temporary, system: .macOS), .startInRecovery, library: true, window: nil),
+        Gate(
+            "a macOS spec file says itself where it starts", M(state: .stopped, origin: .specFile, system: .macOS),
+            .startInRecovery, library: nil, window: false),
+        Gate(
+            "a Linux machine has no macOS Recovery", M(state: .stopped), .startInRecovery, library: false,
+            window: false),
+        Gate(
+            "a Windows machine has no macOS Recovery", M(state: .stopped, system: .windows), .startInRecovery,
+            library: false, window: false),
         Gate("a running machine pauses", M(state: .running), .pause, library: true, window: true),
         Gate(
             "a machine without its worker yet does not pause", M(state: .running, hasWorker: false), .pause,
@@ -433,6 +457,7 @@ import Testing
             let actions = MachineActions(entry.condition)
             #expect(entry.canStart == (actions.allows(.start) || (entry.isSuspended && actions.allows(.resume))))
             #expect(entry.canStartWithBasicDisplay == actions.allows(.startWithBasicDisplay))
+            #expect(entry.canStartInRecovery == actions.allows(.startInRecovery))
             #expect(entry.canPause == actions.allows(.pause))
             #expect(entry.canResumeMachine == (entry.isPaused && actions.allows(.resume)))
             #expect(entry.canSuspend == actions.allows(.suspend))
@@ -506,6 +531,8 @@ import Testing
         #expect(refusal(M(state: .running, agent: .driving), .resumeAgent) == .agentDriving)
         #expect(refusal(M(state: .running), .takeControl) == .noAgent)
         #expect(refusal(M(state: .stopped), .startWithBasicDisplay) == .notWindowsOnTheEngine)
+        #expect(refusal(M(state: .stopped, system: .windows), .startInRecovery) == .notMacOS)
+        #expect(refusal(M(state: .suspended, system: .macOS), .startInRecovery) == .phase(.suspended))
         #expect(refusal(M(state: .running, system: .macOS), .updateMacOS) == nil)
         #expect(refusal(M(state: .running), .updateMacOS) == .notMacOS)
         #expect(refusal(M(state: .stopped, system: .macOS), .updateMacOS) == .phase(.stopped))

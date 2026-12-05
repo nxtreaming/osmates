@@ -42,11 +42,15 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 A cold start of Windows installs the app's Windows drivers once per set, after a snapshot, before its \
                 agent serves.
 
+                --recovery starts a shut-down macOS machine once in macOS Recovery. Its guest agent doesn't run \
+                there, and its next start boots macOS.
+
                 Start, stop and suspend: https://osmates.com/docs/power
 
                 Examples:
                 $ osmates vm start dev --wait agent
                 $ osmates vm start win --no-window
+                $ osmates vm start mac --recovery
                 """)
 
         enum Readiness: String, ExpressibleByArgument, CaseIterable {
@@ -90,9 +94,16 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @Flag(help: "Install this app's Windows drivers at this start, after a snapshot, whatever it got before.")
         var installDrivers = false
 
+        @Flag(help: "Start a shut-down macOS machine once in macOS Recovery.")
+        var recovery = false
+
         func validate() throws {
             if basicDisplay, installDrivers {
                 throw ValidationError("A start on the basic display installs no drivers.")
+            }
+            if recovery, wait == .agent {
+                throw ValidationError(
+                    "--recovery waits until the machine runs: its guest agent doesn't run in macOS Recovery.")
             }
             guard machine.hasSuffix(".json") else { return }
             if basicDisplay {
@@ -102,6 +113,10 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             if installDrivers {
                 throw ValidationError(
                     "--install-drivers starts a library machine; a spec file's machine installs none.")
+            }
+            if recovery {
+                throw ValidationError(
+                    "--recovery starts a library machine; set the spec file's macOS boot startsInRecovery instead.")
             }
             if noWindow {
                 throw ValidationError("--no-window starts a machine by its name.")
@@ -114,11 +129,15 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             }
         }
 
+        private var inRecovery: String {
+            recovery ? " in macOS Recovery" : ""
+        }
+
         func run() async throws {
             let service = makeService()
             let options = StartOptions(
                 opensWindow: !noWindow, withoutNetwork: noNetwork, queue: queue, basicDisplay: basicDisplay,
-                installsDrivers: installDrivers)
+                installsDrivers: installDrivers, inRecovery: recovery)
             if machine.hasSuffix(".json") {
                 let spec = try JSONDecoder().decode(
                     VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: machine)))
@@ -126,8 +145,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 printNow("Starting \(started.name) (\(started.id)).")
                 return
             }
+            // osmatesd refuses a suspended machine's start in macOS Recovery.
             let suspended = try await service.virtualMachines().first {
-                $0.state == .suspended && MachineReference(machine).names($0)
+                $0.state == .suspended && !recovery && MachineReference(machine).names($0)
             }
             let starting = suspended.map { status in
                 "Resuming \(status.name) from memory " + (status.suspension.map { "\($0.summary)" } ?? "saved") + "."
@@ -137,7 +157,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 if let wait = started.startWait {
                     printNow("\(started.name) is \(wait.summary).")
                 } else {
-                    printNow(starting ?? "Starting \(started.name) (\(started.id)).")
+                    printNow(starting ?? "Starting \(started.name)\(inRecovery) (\(started.id)).")
                 }
                 return
             }
@@ -150,7 +170,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             guard case .started(let status, let guest, let readiness) = try result(of: finished) else {
                 return
             }
-            printNow("\(status.name) is \(VirtualMachineToolbox.state(of: status)).")
+            printNow("\(status.name) is \(VirtualMachineToolbox.state(of: status))\(inRecovery).")
             if let guest {
                 printNow("Its agent answers: \(guest.operatingSystem), \(addresses(of: guest)).")
             }

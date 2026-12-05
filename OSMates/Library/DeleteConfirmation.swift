@@ -51,9 +51,9 @@ enum Confirmation {
         await ask(words.title, detail: words.message, action: words.action, style: style, on: window)
     }
 
-    static func startFromDisk(_ name: String, in model: LibraryModel) async {
-        guard await ask(.startFromDisk(machine: name)) else { return }
-        _ = await model.perform(.startFromDisk(machine: name))
+    static func startFromDisk(_ name: String, inRecovery: Bool = false, in model: LibraryModel) async {
+        guard await ask(.startFromDisk(machine: name, inRecovery: inRecovery)) else { return }
+        _ = await model.perform(.startFromDisk(machine: name, inRecovery: inRecovery))
     }
 
     // osmatesd's count of its snapshots, or none when it does not answer: the alert then names them without one.

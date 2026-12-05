@@ -100,6 +100,20 @@ import Testing
             ])
     }
 
+    // ADR-0237: the next step is the start in Recovery from the disk, which discards the saved memory first.
+    @Test func aSuspendedMachineStartsInRecoveryFromItsDisk() {
+        let explanation = ServiceError.recoveryRefused(machine: "mac", .suspended).explanation
+        #expect(
+            CommandLineRecovery.lines(for: explanation) == [
+                "osmates: mac is suspended, with its memory saved, and only a shut-down machine starts in macOS "
+                    + "Recovery.",
+                "Start it in macOS Recovery from its disk, which discards the saved memory.",
+                "To start mac in macOS Recovery, discarding its saved memory: osmates vm stop mac --discard && "
+                    + "osmates vm start mac --recovery",
+            ])
+        #expect(CommandLineRecovery.render(.explained(explanation), json: false).status == 1)
+    }
+
     // ADR-0102: the command line is the person's, so the guest's words are escaped and cut, not marked.
     @Test func theGuestsWordsAreEscapedInTheProblem() {
         let lines = CommandLineRecovery.lines(

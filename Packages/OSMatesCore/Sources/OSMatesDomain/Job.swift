@@ -623,7 +623,8 @@ extension StartOptions {
             basicDisplay ? "its virtio GPU" : nil,
         ].compactMap(\.self)
         let drivers = installsDrivers ? ", installing Windows drivers," : ""
-        return drivers + (parts.isEmpty ? "" : " without " + parts.joined(separator: " and "))
+        let recovery = inRecovery ? " in macOS Recovery" : ""
+        return recovery + drivers + (parts.isEmpty ? "" : " without " + parts.joined(separator: " and "))
     }
 }
 

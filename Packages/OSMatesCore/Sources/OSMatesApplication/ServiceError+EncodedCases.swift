@@ -5,7 +5,8 @@ import OSMatesDomain
 extension ServiceError: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case invalidSpecification, alreadyRunning, unknownMachine, workerNotReady, machineStopping, machinePaused
-        case notPausedByPerson, notPaused, machineSuspended, cannotSuspend, suspensionUnreadable, networkUnavailable
+        case notPausedByPerson, notPaused, machineSuspended, recoveryRefused, cannotSuspend, suspensionUnreadable
+        case networkUnavailable
         case previousWorkerRunning, launchFailed, installationFailed, displayUnavailable, invalidInput, controlFailed
         case unknownImage, noSuchMachine, machineExists, machineRunning, machineNotRunning, imageUnavailable
         case invalidMachineName, ambiguousMachine
@@ -61,6 +62,7 @@ extension ServiceError: EncodedCases {
         case .notPausedByPerson: .notPausedByPerson
         case .notPaused: .notPaused
         case .machineSuspended: .machineSuspended
+        case .recoveryRefused: .recoveryRefused
         case .cannotSuspend: .cannotSuspend
         case .suspensionUnreadable: .suspensionUnreadable
         case .networkUnavailable: .networkUnavailable

@@ -267,7 +267,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 persistentFiles: persistentFiles,
                 identifierToKeep: VirtualMachineConfigurationBuilder.identifierToKeep(for: spec, in: configuration),
                 diskImages: diskImages, guestAgent: guestAgent,
-                provisioning: spec.provisioning, keyboard: FrameworkKeyboard(configuration.keyboards),
+                provisioning: spec.provisioning, startsInRecovery: spec.startsInRecovery,
+                keyboard: FrameworkKeyboard(configuration.keyboards),
                 pointer: FrameworkPointer(configuration.pointingDevices), checkShareFolder: checkShareFolder,
                 console: console.map { console in
                     (

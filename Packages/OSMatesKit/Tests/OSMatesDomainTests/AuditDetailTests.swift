@@ -189,6 +189,8 @@ import Testing
             ])
         #expect(AuditDetail.start(StartOptions()) == ["window": true, "network": true])
         #expect(
+            AuditDetail.start(StartOptions(inRecovery: true)) == ["window": true, "network": true, "inRecovery": true])
+        #expect(
             AuditDetail.job(.startMachine(name: "dev", readiness: .agent, options: options))
                 == AuditDetail.start(options).merging(["readiness": "agent"]) { _, new in new })
     }

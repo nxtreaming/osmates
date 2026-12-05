@@ -265,6 +265,24 @@ import Testing
         #expect(!assignment.opensWindow)
     }
 
+    // ADR-0237: recovery reaches osmatesd, whose refusals say the same as the command line's; a wait for the agent
+    // there is refused before anything starts.
+    @Test func startsInRecoveryOnlyAMacOSMachineAndWaitsForNoAgent() async throws {
+        _ = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+
+        let linux = try await harness.callTool("vm_start", ["name": "dev", "recovery": true, "wait_seconds": 1])
+        #expect(linux["isError"] == true)
+        #expect(
+            text(linux).contains("dev runs Linux, and only a macOS machine starts in macOS Recovery."), "\(text(linux))"
+        )
+        let agent = try await harness.callTool(
+            "vm_start", ["name": "dev", "recovery": true, "wait_for": "agent", "wait_seconds": 1])
+        #expect(agent["isError"] == true)
+        #expect(text(agent).contains("guest agent doesn't run in macOS Recovery"))
+        #expect(try await harness.supervisor.virtualMachines().allSatisfy { $0.state != .starting })
+    }
+
     @Test func saysWhenItCannotSeeTheScreen() async throws {
         try await startMachine()
         let reason = "macOS drew no frame of alpine's window for 9 s: the Mac's displays are asleep."

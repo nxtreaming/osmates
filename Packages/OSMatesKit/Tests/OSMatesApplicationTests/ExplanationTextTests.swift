@@ -127,6 +127,16 @@ import Testing
                     }
                 #expect(error.explanation.kind == kind, "\(availability)")
                 continue
+            // ADR-0237: another system and a wait for the agent are the wrong request; a machine that runs or keeps its
+            // memory needs its step first.
+            case .recoveryRefused(_, let reason):
+                let kind: ProblemKind =
+                    switch reason {
+                    case .notMacOS, .waitsForAgent: .wrongInput
+                    case .running, .suspended: .failed
+                    }
+                #expect(error.explanation.kind == kind, "\(reason)")
+                continue
             default:
                 break
             }

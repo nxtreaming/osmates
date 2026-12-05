@@ -314,3 +314,6 @@ date: 2026-10-31
   Windows test base changed again; the fixtures hold the answer files with that command.
 - Point 6 is amended on 2026-11-11 by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) point 12: a failed
   tool's words leave out what Windows PowerShell wrote as CLIXML, as the service's waits are its scripts.
+- Point 11 is amended on 2026-12-06 by [ADR-0237](0237-macos-machines-start-in-recovery.md) point 4: Start's Option
+  alternate is also in the library's context menu, which leaves it out while it is off, and a macOS machine has Start
+  in Recovery in its place.

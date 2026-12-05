@@ -29,6 +29,8 @@ public struct MachineStatus: Hashable, Sendable {
         case takingSnapshot
         case installingDrivers
         case basicDisplay
+        // A run started in macOS Recovery (ADR-0237).
+        case recovery
         case network(GuestNetwork)
         case agent(name: String, isPaused: Bool)
         case recorded
@@ -77,7 +79,7 @@ public struct MachineStatus: Hashable, Sendable {
             let activity: [(Bool, Overlay)] = [
                 (condition.isShutDownRequested, .shuttingDown), (condition.isShutDownUnanswered, .didNotShutDown),
                 (condition.isSnapshotPending, .takingSnapshot), (condition.isInstallingDrivers, .installingDrivers),
-                (condition.showsBasicDisplay, .basicDisplay),
+                (condition.showsBasicDisplay, .basicDisplay), (condition.isInRecovery, .recovery),
             ]
             overlays += activity.filter(\.0).map(\.1)
         }

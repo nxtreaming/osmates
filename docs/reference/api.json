@@ -984,6 +984,7 @@
     "nothingToStartFrom",
     "otherBuild",
     "previousWorkerRunning",
+    "recoveryRefused",
     "remoteTokenRefused",
     "remoteUnavailable",
     "remoteViewUnavailable",

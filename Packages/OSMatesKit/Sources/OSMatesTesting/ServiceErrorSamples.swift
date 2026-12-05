@@ -71,6 +71,12 @@ public enum ServiceErrorSamples {
         case .notPausedByPerson: [.notPausedByPerson(id, "the volume holding /Volumes/Data is full")]
         case .notPaused: [.notPaused(id)]
         case .machineSuspended: [.machineSuspended(machine)]
+        case .recoveryRefused:
+            [
+                .recoveryRefused(machine: machine, .notMacOS(system: .linux)),
+                .recoveryRefused(machine: machine, .running),
+                .recoveryRefused(machine: machine, .suspended), .recoveryRefused(machine: machine, .waitsForAgent),
+            ]
         case .cannotSuspend: [.cannotSuspend(machine, reason: "a temporary machine ends when it stops")]
         case .suspensionUnreadable: [.suspensionUnreadable(machine, reason: "its record is not JSON")]
         case .networkUnavailable: [.networkUnavailable(machine: machine, problem)]
@@ -657,6 +663,7 @@ public enum RecoveryActionSamples {
         .start(machine: "mac3", withoutNetwork: false, queue: false),
         .start(machine: "dev", withoutNetwork: true, queue: false),
         .start(machine: "mac3", withoutNetwork: false, queue: true),
+        .startFromDisk(machine: "mac3", inRecovery: true),
         .changeDiscAnyway(machine: "debian", .insert(URL(filePath: "/Users/me/osmdisc2.iso"), drive: 2, force: true)),
         .openPage(.plans),
     ]

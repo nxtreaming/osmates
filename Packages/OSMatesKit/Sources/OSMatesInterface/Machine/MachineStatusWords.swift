@@ -95,6 +95,7 @@ extension MachineStatus.Overlay {
         case .takingSnapshot: String(localized: "Taking Snapshot", bundle: .module)
         case .installingDrivers: String(localized: "Installing Windows Drivers", bundle: .module)
         case .basicDisplay: String(localized: "Basic Display", bundle: .module)
+        case .recovery: String(localized: "macOS Recovery", bundle: .module)
         case .network(let network): Self.title(of: network)
         case .agent(let name, isPaused: false): String(localized: "\(name) is using it", bundle: .module)
         case .agent(let name, isPaused: true): String(localized: "\(name) is paused", bundle: .module)
@@ -114,6 +115,7 @@ extension MachineStatus.Overlay {
         case .takingSnapshot: "camera"
         case .installingDrivers: "gearshape.2"
         case .basicDisplay: "display"
+        case .recovery: "lifepreserver"
         case .network: "network.slash"
         case .agent: "cursorarrow.rays"
         case .recorded: "record.circle"

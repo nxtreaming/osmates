@@ -91,11 +91,13 @@ public enum MCPRecovery {
             if withoutNetwork { arguments["network"] = false }
             if queue { arguments["queue"] = true }
             return ([Call(tool: "vm_start", arguments: arguments)], [])
-        case .startFromDisk(let machine):
+        case .startFromDisk(let machine, let inRecovery):
+            var start: [String: JSONValue] = ["name": .string(machine)]
+            if inRecovery { start["recovery"] = true }
             return (
                 [
                     Call(tool: "vm_stop", arguments: ["vm": .string(machine), "discard_memory": true]),
-                    Call(tool: "vm_start", arguments: ["name": .string(machine)]),
+                    Call(tool: "vm_start", arguments: start),
                 ], []
             )
         case .shutDown(let machine):

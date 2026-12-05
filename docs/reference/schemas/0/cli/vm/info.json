@@ -4471,6 +4471,9 @@
     "space": {
       "$ref": "#/$defs/MachineSpace"
     },
+    "startedInRecovery": {
+      "type": "boolean"
+    },
     "status": {
       "$ref": "#/$defs/VirtualMachineStatus"
     },

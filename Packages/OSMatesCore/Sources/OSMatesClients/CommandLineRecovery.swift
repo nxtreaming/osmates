@@ -76,8 +76,9 @@ public enum CommandLineRecovery {
         switch action {
         case .start(let machine, let withoutNetwork, let queue):
             "osmates vm start \(word(machine))" + (withoutNetwork ? " --no-network" : "") + (queue ? " --queue" : "")
-        case .startFromDisk(let machine):
+        case .startFromDisk(let machine, let inRecovery):
             "osmates vm stop \(word(machine)) --discard && osmates vm start \(word(machine))"
+                + (inRecovery ? " --recovery" : "")
         case .shutDown(let machine): "osmates vm stop \(word(machine))"
         case .resumeCreation(let name, .machine?):
             "osmates vm import --resume \(word(name)) <path>"

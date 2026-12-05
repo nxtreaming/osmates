@@ -105,8 +105,8 @@ public enum ProblemKind: String, CaseIterable, Codable, Hashable, Sendable {
 // A step OSMates can take for the reader of a failure (ADR-0104).
 public enum RecoveryAction: Codable, Hashable, Sendable {
     case start(machine: String, withoutNetwork: Bool, queue: Bool)
-    // Discards the saved memory, then starts the machine from its disk.
-    case startFromDisk(machine: String)
+    // Discards the saved memory, then starts the machine from its disk: in macOS Recovery when `inRecovery` (ADR-0237).
+    case startFromDisk(machine: String, inRecovery: Bool = false)
     case shutDown(machine: String)
     // With the kind of file to hand over, when the creation needs one.
     case resumeCreation(name: String, file: InstallationFileKind?)
@@ -171,7 +171,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
 
     public var machineName: String? {
         switch self {
-        case .start(let name, _, _), .startFromDisk(let name), .shutDown(let name), .signIn(let name, _),
+        case .start(let name, _, _), .startFromDisk(let name, _), .shutDown(let name), .signIn(let name, _),
             .setPassword(let name), .renewHostKey(let name), .snapshotWithoutMemory(let name),
             .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name), .captureScreen(let name),
             .changeDiscAnyway(let name, _), .insertDisc(let name), .updateFirmwareWithoutAgent(let name),
@@ -197,7 +197,8 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .start(let machine, true, _): "start \(machine) once without its network"
         case .start(let machine, _, true): "start \(machine) once a machine that runs stops"
         case .start(let machine, _, _): "start \(machine)"
-        case .startFromDisk(let machine): "start \(machine) from its disk, discarding its saved memory"
+        case .startFromDisk(let machine, false): "start \(machine) from its disk, discarding its saved memory"
+        case .startFromDisk(let machine, true): "start \(machine) in macOS Recovery, discarding its saved memory"
         case .shutDown(let machine): "shut down \(machine)"
         case .resumeCreation(let name, nil): "resume creating \(name)"
         case .resumeCreation(let name, let file?): "resume creating \(name) with \(file.article)"
@@ -223,7 +224,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
 
     public var discards: String? {
         switch self {
-        case .startFromDisk(let machine): "\(machine)'s saved memory"
+        case .startFromDisk(let machine, _): "\(machine)'s saved memory"
         case .delete(let name): "\(name) and everything it has"
         default: nil
         }

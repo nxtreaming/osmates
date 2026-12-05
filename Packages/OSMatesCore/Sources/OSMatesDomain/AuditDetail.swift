@@ -410,6 +410,7 @@ public enum AuditDetail {
         ]
         if options.basicDisplay { detail["basicDisplay"] = AuditValue(true) }
         if options.installsDrivers { detail["installsDrivers"] = AuditValue(true) }
+        if options.inRecovery { detail["inRecovery"] = AuditValue(true) }
         return detail
     }
 

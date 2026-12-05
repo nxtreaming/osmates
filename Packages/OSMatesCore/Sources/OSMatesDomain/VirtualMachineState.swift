@@ -199,16 +199,19 @@ public struct StartOptions: Codable, Hashable, Sendable {
     // Windows drivers at this cold start, after a snapshot, whatever its record says (ADR-0114).
     public var basicDisplay: Bool
     public var installsDrivers: Bool
+    // A shut-down macOS machine starts in macOS Recovery, where its guest agent doesn't run (ADR-0237).
+    public var inRecovery: Bool
 
     public init(
         opensWindow: Bool = true, withoutNetwork: Bool = false, queue: Bool = false, basicDisplay: Bool = false,
-        installsDrivers: Bool = false
+        installsDrivers: Bool = false, inRecovery: Bool = false
     ) {
         self.opensWindow = opensWindow
         self.withoutNetwork = withoutNetwork
         self.queue = queue
         self.basicDisplay = basicDisplay
         self.installsDrivers = installsDrivers
+        self.inRecovery = inRecovery
     }
 }
 

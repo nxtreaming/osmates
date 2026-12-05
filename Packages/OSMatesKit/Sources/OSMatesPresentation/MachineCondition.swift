@@ -129,6 +129,8 @@ public struct MachineCondition: Hashable, Sendable {
     public var isSuspending: Bool
     public var isInstallingDrivers: Bool
     public var showsBasicDisplay: Bool
+    // The window's run, started in macOS Recovery (ADR-0237).
+    public var isInRecovery: Bool
     // The version of the osmatesd of another build that runs it (ADR-0093 point 14).
     public var otherBuild: String?
     public var network: GuestNetwork?
@@ -148,7 +150,8 @@ public struct MachineCondition: Hashable, Sendable {
         isStartInFlight: Bool = false, isInstallationPaused: Bool = false,
         shutdownWait: ShutdownWait? = nil, isShutDownRequested: Bool = false, isShutDownUnanswered: Bool = false,
         isSuspending: Bool = false, isInstallingDrivers: Bool = false, showsBasicDisplay: Bool = false,
-        otherBuild: String? = nil, network: GuestNetwork? = nil, usesMicrophone: Bool = false, volume: String? = nil
+        isInRecovery: Bool = false, otherBuild: String? = nil, network: GuestNetwork? = nil,
+        usesMicrophone: Bool = false, volume: String? = nil
     ) {
         self.phase = phase
         self.pauseReason = pauseReason
@@ -179,6 +182,7 @@ public struct MachineCondition: Hashable, Sendable {
         self.isSuspending = isSuspending
         self.isInstallingDrivers = isInstallingDrivers
         self.showsBasicDisplay = showsBasicDisplay
+        self.isInRecovery = isInRecovery
         self.otherBuild = otherBuild
         self.network = network
         self.usesMicrophone = usesMicrophone
@@ -251,7 +255,8 @@ extension MachineCondition {
             isStartInFlight: isStarting, shutdownWait: report.shutdownWait,
             isShutDownRequested: report.isShutDownRequested, isShutDownUnanswered: report.isShutDownUnanswered,
             isSuspending: report.isSuspending, isInstallingDrivers: report.isInstallingDrivers,
-            showsBasicDisplay: report.showsBasicDisplay, otherBuild: report.otherBuild, network: report.network,
+            showsBasicDisplay: report.showsBasicDisplay, isInRecovery: report.isInRecovery,
+            otherBuild: report.otherBuild, network: report.network,
             usesMicrophone: report.sound?.microphone.reachesGuest == true)
     }
 

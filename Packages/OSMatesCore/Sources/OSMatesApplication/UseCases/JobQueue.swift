@@ -580,6 +580,10 @@ public actor JobQueue {
 extension JobQueue: JobService {
     public func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus {
         try await gate.allowJob()
+        // macOS Recovery runs no guest agent (ADR-0237).
+        if case .startMachine(let name, .agent, let options) = request, options.inRecovery {
+            throw ServiceError.recoveryRefused(machine: name, .waitsForAgent)
+        }
         switch request {
         case .createMachine, .resumeCreation: break
         // The file a disk is written into, which the client opened (ADR-0147 point 8).

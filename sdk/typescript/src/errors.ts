@@ -142,6 +142,7 @@ export const ERROR_CODES: ReadonlySet<string> = new Set([
     'nothingToStartFrom',
     'otherBuild',
     'previousWorkerRunning',
+    'recoveryRefused',
     'remoteTokenRefused',
     'remoteUnavailable',
     'remoteViewUnavailable',

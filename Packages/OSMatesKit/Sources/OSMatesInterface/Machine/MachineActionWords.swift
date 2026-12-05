@@ -7,6 +7,7 @@ extension MachineAction {
         switch self {
         case .start: String(localized: "Start", bundle: .module)
         case .startWithBasicDisplay: String(localized: "Start with Basic Display", bundle: .module)
+        case .startInRecovery: String(localized: "Start in Recovery", bundle: .module)
         case .resume: String(localized: "Resume", bundle: .module)
         case .pause: String(localized: "Pause", bundle: .module)
         case .suspend: String(localized: "Suspend", bundle: .module)
@@ -51,6 +52,8 @@ extension MachineAction {
         case .startWithBasicDisplay:
             String(
                 localized: "Start once with the firmware’s display, without Windows’ display driver", bundle: .module)
+        case .startInRecovery:
+            String(localized: "Start once in macOS Recovery, to repair the disk or reinstall macOS", bundle: .module)
         case .resume: String(localized: "Continue where the machine was", bundle: .module)
         case .pause: String(localized: "Stop the machine’s processors until you resume it", bundle: .module)
         case .suspend: String(localized: "Save the machine’s memory on this Mac and turn it off", bundle: .module)
