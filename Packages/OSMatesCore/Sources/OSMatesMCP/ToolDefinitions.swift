@@ -62,8 +62,8 @@ extension VirtualMachineToolbox {
             + "screenshot_width wide. normalized_1000: 0 to 999 across each side.", CoordinateSpace.Kind.names)
     private static let screenshotWidth = integer("The width of the screenshot the coordinates are in.", 1...8192)
     private static let display = integer(
-        "Which display, from 0 (default). A Linux machine can have up to 4, on Apple Virtualization with 3D "
-            + "acceleration.",
+        "Which display, from 0 (default). A Linux machine can have up to 4, and on Apple Virtualization that "
+            + "needs 3D acceleration.",
         0...(DisplaySpec.counts.upperBound - 1))
     private static let inputDisplay = integer(
         "The display the coordinates, frame_id and screenshot_after are of, from 0 (default). Displays after 0 take "

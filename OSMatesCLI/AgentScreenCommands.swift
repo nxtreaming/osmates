@@ -97,8 +97,8 @@ struct AgentHolding: ParsableArguments {
 struct AgentDisplay: ParsableArguments {
     @Option(
         help: ArgumentHelp(
-            "The display, counted from 0. Default: 0. A Linux machine can have up to 4, on Apple Virtualization with "
-                + "3D acceleration."))
+            "The display, counted from 0. Default: 0. A Linux machine can have up to 4, and on Apple Virtualization "
+                + "that needs 3D acceleration."))
     var display: Int?
 }
 
