@@ -129,7 +129,7 @@ public enum MCPRecovery {
                 []
             )
         // A disc is the person's, which no tool changes (ADR-0152), and so is a machine's firmware (ADR-0172).
-        case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems, .changeDiscAnyway,
+        case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems, .changeDiscAnyway, .insertDisc,
             .accountSettings, .updateFirmwareWithoutAgent:
             return ([], [])
         }
@@ -146,7 +146,7 @@ public enum MCPRecovery {
                 return "Ask the person to turn on OSMates in System Settings > General > Login Items & Extensions."
             case .accountSettings:
                 return "Ask the person to look at OSMates Settings > Account."
-            case .changeDiscAnyway:
+            case .changeDiscAnyway, .insertDisc:
                 return "Ask the person to \(action.purpose), in its window or the library."
             default: return "Ask the person to \(action.purpose)."
             }

@@ -16,6 +16,8 @@ public enum EFIBootCheck {
 
     // The largest loader whose file the check reads for its signatures (ADR-0167).
     public static let largestLoader = 64 << 20
+    // The folders of \EFI a start's check reads, one each, as a distribution's installer makes one or two.
+    static let searchedFolders = 32
 
     // Where the firmware finds the loader: its volume, described as "\EFI\BOOT\BOOTAA64.EFI on partition 1 (EFI
     // system)".
@@ -91,6 +93,43 @@ public enum EFIBootCheck {
             throw DiskImageProblem.noFATVolume
         }
         throw DiskImageProblem.noLoader
+    }
+
+    // Whether a machine's own disk gives its firmware a program to start, by a boot entry its installer wrote or by the
+    // removable path: true when a FAT volume holds a .efi file in its root, in \EFI or in a folder of \EFI; false when
+    // the disk has no partition table and no FAT volume, or no volume holds one. Nil when it cannot tell: an image
+    // format's header, a read that fails, a damaged table or volume, or folders deeper than it reads. It reads the
+    // tables, each volume's boot sector, and those directories (ADR-0204).
+    public static func holdsLoader(size: UInt64, read: @escaping Read) -> Bool? {
+        let reader = DiskReader(size: size, read: read)
+        do {
+            let head = try reader.read(0, Int(min(UInt64(GUIDPartitionTable.headLength), size)))
+            guard try DiskImageFormat.identify(head: head, tail: Data()) == nil else { return nil }
+        } catch {
+            return nil
+        }
+        let volumes: [Volume]
+        do {
+            volumes = try candidates(reader)
+        } catch DiskImageProblem.noPartitionTable {
+            return false
+        } catch {
+            return nil
+        }
+        var unsettled = false
+        for volume in volumes {
+            do {
+                guard let fat = try FATVolume(reader, volume) else { continue }
+                switch try fat.holdsProgram() {
+                case true?: return true
+                case false?: continue
+                case nil: unsettled = true
+                }
+            } catch {
+                unsettled = true
+            }
+        }
+        return unsettled ? nil : false
     }
 
     // Where Windows Boot Manager is for machine 0xAA64: the EFI system partition of a valid GPT that holds
@@ -573,6 +612,25 @@ struct FATVolume {
         return others.isEmpty ? .nothing : .bootEntries(others)
     }
 
+    // A .efi file in the root, in \EFI or in a folder of \EFI; nil when only a deeper folder, or more folders than
+    // the search reads, could hold one.
+    func holdsProgram() throws -> Bool? {
+        let root = try root()
+        if root.contains(where: \.isProgram) { return true }
+        guard let efi = root.first(where: { $0.isDirectory && $0.isNamed("EFI") }) else { return false }
+        let inEFI = try entries(of: efi.cluster)
+        if inEFI.contains(where: \.isProgram) { return true }
+        let folders = inEFI.filter { $0.isDirectory && !$0.isDot }
+        guard folders.count <= EFIBootCheck.searchedFolders else { return nil }
+        var deeper = false
+        for folder in folders {
+            let inside = try entries(of: folder.cluster)
+            if inside.contains(where: \.isProgram) { return true }
+            deeper = deeper || inside.contains { $0.isDirectory && !$0.isDot }
+        }
+        return deeper ? nil : false
+    }
+
     struct Entry {
         var shortName: [UInt8]
         var attributes: UInt8
@@ -589,6 +647,13 @@ struct FATVolume {
 
         var isDirectory: Bool { attributes & 0x10 != 0 }
         var isDot: Bool { shortName[0] == UInt8(ascii: ".") }
+
+        // A file with something in it whose name ends in .efi, in either name's case.
+        var isProgram: Bool {
+            guard !isDirectory, size > 0 else { return false }
+            return shortName[8..<11].map(Self.upper) == Array("EFI".utf8)
+                || longName?.lowercased().hasSuffix(".efi") == true
+        }
 
         // 8.3 names compare without regard to case.
         func matches(_ name: String) -> Bool {

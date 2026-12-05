@@ -89,11 +89,11 @@ extension VirtualMachineRunnerTests {
         #expect(await runner.assignment?.spec.discDrives == spec.discDrives)
     }
 
-    // A machine whose disk was never written has nothing else to boot: the disc fails the start, and its record stays
-    // for the next one (ADR-0204).
+    // A machine whose disk has no boot loader has nothing else to boot: the disc fails the start, which osmatesd words
+    // with the disc, and its record stays for the next one (ADR-0204).
     @Test(.timeLimit(.minutes(1))) func aDiscTheStartNeedsThatDoesNotOpenFailsTheStart() async throws {
         let images = FakeDiscImages()
-        images.refuse(Self.firstDisc, .otherVolume)
+        images.refuse(Self.firstDisc, .missing)
         var spec = spec
         spec.discDrives = [DiscDrive(disc: Self.firstDisc)]
         let assignment = MachineAssignment(spec: spec, startsFromDisc: true)
@@ -104,9 +104,9 @@ extension VirtualMachineRunnerTests {
         let made = engine.machines.count
         await runner.run(assignment)
         #expect(coordinator.reportedStates.last == .failed)
-        #expect(
-            coordinator.reports.last?.detail
-                == ServiceError.discUnavailable(disc: "osmdisc1.iso", reason: .otherVolume).description)
+        let failure = StartFailure.nothingToStartFrom(disc: "osmdisc1.iso", reason: .missing)
+        #expect(coordinator.workerReports.last?.startFailure == failure)
+        #expect(coordinator.reports.last?.detail == failure.description)
         #expect(engine.machines.count == made, "no machine was made")
         #expect(await runner.assignment?.spec.discDrives == spec.discDrives)
         #expect(!coordinator.events.contains { if case .discUnavailable = $0 { true } else { false } })

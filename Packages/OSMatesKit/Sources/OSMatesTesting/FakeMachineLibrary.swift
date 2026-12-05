@@ -884,6 +884,13 @@ public actor FakeMachineStore: MachineStore {
         diskUsages[id] = usage
     }
 
+    // What the boot check finds on a machine's root disk: a loader until a test sets otherwise.
+    public private(set) var rootDiskLoaders: [VirtualMachineID: Bool?] = [:]
+
+    public func setRootDiskHoldsLoader(_ holds: Bool?, of id: VirtualMachineID) {
+        rootDiskLoaders[id] = .some(holds)
+    }
+
     public func setLayout(_ layout: DiskLayout, of id: VirtualMachineID) {
         layouts[id] = layout
     }
@@ -916,6 +923,10 @@ public actor FakeMachineStore: MachineStore {
 
     public func diskUsage(of id: VirtualMachineID) async -> DiskUsage? {
         diskUsages[id]
+    }
+
+    public func rootDiskHoldsLoader(of id: VirtualMachineID) async -> Bool? {
+        rootDiskLoaders[id] ?? true
     }
 
     public func dataDiskUsage(of id: VirtualMachineID, _ disks: [DataDisk]) async -> [DataDiskUsage] {

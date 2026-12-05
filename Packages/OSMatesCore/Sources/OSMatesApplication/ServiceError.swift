@@ -251,8 +251,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case discUnavailable(disc: String, reason: DiscRefusal)
     case discNotNow(machine: String, DiscNotNow)
     case noDiscDrive(machine: String, drive: Int, required: Bool)
-    // Its disk was never written and its drive holds no disc, so the firmware would find nothing to boot (ADR-0204).
-    case nothingToStartFrom(machine: String)
+    // Its disk has no boot loader, so the firmware boots only its disc: its drive is empty, with `disc` the ISO a
+    // machine installed by hand was made from, or the disc there did not open for `reason` (ADR-0204).
+    case nothingToStartFrom(machine: String, disc: String?, reason: DiscRefusal?)
     // A USB device the machine does not take, and why; one the engine refused as it went in; one that is not given to
     // OSMates, with those that are; one whose ID several given devices share; a machine that takes none now
     // (ADR-0191).
@@ -551,6 +552,25 @@ extension ServiceError: CustomStringConvertible {
         case .unavailable, .needsMacOS:
             return Explanation(problem: problem)
         }
+    }
+
+    private static func nothingToStartFrom(_ machine: String, disc: String?, reason: DiscRefusal?) -> Explanation {
+        let insert: [RecoveryAction] = [.insertDisc(machine: machine)]
+        guard let disc, let reason else {
+            let madeFrom = disc.map { "Insert \($0), which it was made from, or another ISO to install from" }
+            return Explanation(
+                problem: "\(machine) has nothing to start from: its disk has no boot loader and its disc drive is "
+                    + "empty.",
+                suggestion: (madeFrom ?? "Insert the ISO to install from") + ", then start it.", actions: insert,
+                kind: .wrongInput)
+        }
+        return Explanation(
+            problem: "\(machine) has nothing to start from: its disk has no boot loader, and the disc in its drive did "
+                + "not open. \(reason.sentence(name: disc))",
+            suggestion: reason == .missing
+                ? "Put it back, or insert another ISO to install from, then start it."
+                : "Or insert another ISO to install from, then start it.",
+            actions: insert, kind: reason.isTemporary ? .temporary : .wrongInput)
     }
 
     private static func discNotNow(_ machine: String, _ reason: DiscNotNow) -> Explanation {
@@ -956,10 +976,8 @@ extension ServiceError: CustomStringConvertible {
                     ? "Drive \(drive) of \(machine) holds OSMates' own disc, which stays in."
                     : "\(machine) has no disc drive \(drive).",
                 kind: .wrongInput)
-        case .nothingToStartFrom(let machine):
-            Explanation(
-                problem: "\(machine) has nothing to start from: its disk is empty and its disc drive holds no disc.",
-                suggestion: "Insert the ISO to install from, then start it.", kind: .wrongInput)
+        case .nothingToStartFrom(let machine, let disc, let reason):
+            Self.nothingToStartFrom(machine, disc: disc, reason: reason)
         case .usbDeviceRefused(let machine, let device, let reason, let remembered):
             Explanation(
                 problem: "\(machine) does not take \(device): \(reason.reason).",

@@ -124,6 +124,8 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     case captureScreen(machine: String)
     // The same disc change, forced past a guest that holds its disc (ADR-0152).
     case changeDiscAnyway(machine: String, DiscChange)
+    // An ISO the reader chooses, into drive 1 of a machine that has nothing else to start from (ADR-0204).
+    case insertDisc(machine: String)
     // What this Mac runs and its account, in Settings > Account and `osmates account` (ADR-0164).
     case accountSettings
     // The firmware update again, without asking Windows to suspend BitLocker first (ADR-0172).
@@ -140,7 +142,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
         case start, startFromDisk, shutDown, resumeCreation, delete, signIn, setPassword, renewHostKey
         case snapshotWithoutMemory, pushWorkspace, listImages, openPage, openLoginItems, captureScreen
-        case changeDiscAnyway, accountSettings, updateFirmwareWithoutAgent, revert
+        case changeDiscAnyway, insertDisc, accountSettings, updateFirmwareWithoutAgent, revert
     }
 
     public var kind: Kind {
@@ -160,6 +162,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .openLoginItems: .openLoginItems
         case .captureScreen: .captureScreen
         case .changeDiscAnyway: .changeDiscAnyway
+        case .insertDisc: .insertDisc
         case .accountSettings: .accountSettings
         case .updateFirmwareWithoutAgent: .updateFirmwareWithoutAgent
         case .revert: .revert
@@ -171,7 +174,8 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .start(let name, _, _), .startFromDisk(let name), .shutDown(let name), .signIn(let name, _),
             .setPassword(let name), .renewHostKey(let name), .snapshotWithoutMemory(let name),
             .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name), .captureScreen(let name),
-            .changeDiscAnyway(let name, _), .updateFirmwareWithoutAgent(let name), .revert(let name, _):
+            .changeDiscAnyway(let name, _), .insertDisc(let name), .updateFirmwareWithoutAgent(let name),
+            .revert(let name, _):
             name
         case .listImages, .openPage, .openLoginItems, .accountSettings:
             nil
@@ -209,6 +213,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .captureScreen(let machine): "see what \(machine)'s display shows now"
         case .changeDiscAnyway(let machine, .eject): "eject the disc from \(machine) anyway"
         case .changeDiscAnyway(let machine, .insert): "change the disc in \(machine) anyway"
+        case .insertDisc(let machine): "insert an ISO into \(machine)'s disc drive"
         case .accountSettings: "see this Mac's edition and account"
         case .updateFirmwareWithoutAgent(let machine):
             "update \(machine)'s firmware without asking Windows to suspend BitLocker"

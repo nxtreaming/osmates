@@ -70,7 +70,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await libraryMachine(supervisor)
         await store.setDiskUsage(DiskUsage(size: 8 << 30, allocated: 0), of: machine.id)
 
-        await #expect(throws: ServiceError.nothingToStartFrom(machine: "dev")) {
+        await #expect(throws: ServiceError.nothingToStartFrom(machine: "dev", disc: nil, reason: nil)) {
             _ = try await supervisor.startMachine(named: "dev")
         }
         #expect(launcher.launched.isEmpty)
@@ -89,6 +89,61 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.startMachine(named: "dev")
         let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
         #expect(!assignment.startsFromDisc)
+    }
+
+    // An installation that stopped before its boot loader leaves a written disk the firmware finds nothing on: the
+    // start is refused with the ISO the machine was made from, and the worker hears that its disc is needed.
+    @Test func aLinuxMachineWhoseDiskHasNoBootLoaderStartsOnlyFromItsDisc() async throws {
+        let supervisor = makeSupervisor()
+        var machine = try await libraryMachine(supervisor)
+        machine.source = ImageSource(image: MachineTemplate.linuxISOID, location: "ubuntu-26.04.1-desktop-arm64.iso")
+        try await store.update(machine)
+        await store.setDiskUsage(DiskUsage(size: 64 << 30, allocated: 5 << 30), of: machine.id)
+        await store.setRootDiskHoldsLoader(false, of: machine.id)
+
+        let refusal = ServiceError.nothingToStartFrom(
+            machine: "dev", disc: "ubuntu-26.04.1-desktop-arm64.iso", reason: nil)
+        await #expect(throws: refusal) {
+            _ = try await supervisor.startMachine(named: "dev")
+        }
+        #expect(launcher.launched.isEmpty)
+        #expect(refusal.explanation.actions == [.insertDisc(machine: "dev")])
+
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: "dev")
+        _ = try await supervisor.startMachine(named: "dev")
+        let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        #expect(assignment.startsFromDisc)
+    }
+
+    // A disk the check cannot read starts as it did, and only a Linux machine's disk is searched.
+    @Test(arguments: [Bool?.none, true])
+    func aDiskWithALoaderOrNoAnswerStartsWithoutItsDisc(holds: Bool?) async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        await store.setDiskUsage(DiskUsage(size: 64 << 30, allocated: 5 << 30), of: machine.id)
+        await store.setRootDiskHoldsLoader(holds, of: machine.id)
+
+        _ = try await supervisor.startMachine(named: "dev")
+        let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        #expect(!assignment.startsFromDisc)
+    }
+
+    // The worker's report of a disc that did not open is worded as the refusal, with its action (ADR-0104).
+    @Test func wordsAStartWhoseNeededDiscDidNotOpen() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        await store.setDiskUsage(DiskUsage(size: 8 << 30, allocated: 0), of: machine.id)
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: "dev")
+        _ = try await supervisor.startMachine(named: "dev")
+        _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+
+        let failure = StartFailure.nothingToStartFrom(disc: "osmdisc1.iso", reason: .missing)
+        try await supervisor.report(.failed, detail: failure.description, startFailure: failure, for: machine.id)
+
+        let status = try await supervisor.info(of: "dev").status
+        let expected = ServiceError.nothingToStartFrom(machine: "dev", disc: "osmdisc1.iso", reason: .missing)
+        #expect(status.state == .failed && status.failure == expected.explanation)
+        #expect(try await library.machine(named: "dev").disc == Self.disc, "the record stays")
     }
 
     @Test func refusesADiscChangeWhileSuspended() async throws {

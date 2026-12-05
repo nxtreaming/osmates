@@ -449,8 +449,8 @@ extension VirtualMachineSupervisor {
     // A boot from the disk is a new run: a Linux machine's seed gets the current agent, and a macOS machine the tools
     // share only after a run whose agent never answered (ADR-0093 point 13). A Windows machine may run on its basic
     // display, and its worker installs the driver set a start's snapshot came before (ADR-0114). A machine whose disk
-    // was never written has only its disc to boot: without it the firmware finds nothing and the guest stops
-    // (ADR-0204).
+    // has no boot loader has only its disc to boot: without it the firmware finds nothing and the guest stops, so the
+    // start is refused with the disc it lacks (ADR-0204).
     func coldStart(
         _ machine: MachineConfiguration, options: StartOptions, startNote: String? = nil, marked: AfterUpdate? = nil,
         savedFirst: String? = nil, drivers: WindowsDriverPass? = nil, firmwareUpdate: JobID? = nil
@@ -460,9 +460,14 @@ extension VirtualMachineSupervisor {
         let startsFromDisc = await library.startsFromDisc(machine)
         if startsFromDisc {
             guard let disc = spec.discDrives?.first(where: { !$0.required })?.disc else {
-                throw ServiceError.nothingToStartFrom(machine: machine.name)
+                throw ServiceError.nothingToStartFrom(
+                    machine: machine.name, disc: library.installerName(of: machine), reason: nil)
             }
-            try await library.checkDiscVolume(disc, for: machine)
+            do {
+                try await library.checkDiscVolume(disc, for: machine)
+            } catch ServiceError.discUnavailable(let name, let reason) {
+                throw ServiceError.nothingToStartFrom(machine: machine.name, disc: name, reason: reason)
+            }
         }
         if options.withoutNetwork {
             spec.network = nil

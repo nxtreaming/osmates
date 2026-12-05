@@ -6,8 +6,8 @@ import OSMatesTesting
 // An imported disk's boot check and Linux's: a Windows disk with long names and BitLocker, one without the removable
 // loader, one whose long name crosses a cluster, and a Linux disk, all FAT12, their GPT, FAT and directory sectors
 // mutated (ADR-0103, ADR-0117); Linux disks on FAT16 and FAT32 as the unpacker checks them, each with regions of its
-// own (ADR-0090); and the import's whole detection order over each, with a macOS disk and a Linux disk whose loader is
-// only under \EFI\debian (ADR-0103 point 7 as ADR-0147 amends it).
+// own (ADR-0090); the import's whole detection order over each, with a macOS disk and a Linux disk whose loader is
+// only under \EFI\debian (ADR-0103 point 7 as ADR-0147 amends it); and a start's search for any loader (ADR-0204).
 enum EFIBootCheckFuzz {
     struct Built {
         var disk: [UInt8]
@@ -108,6 +108,7 @@ enum EFIBootCheckFuzz {
             }
         }
         _ = try? EFIBootCheck.check(size: UInt64(disk.count), read: read)
+        _ = EFIBootCheck.holdsLoader(size: UInt64(disk.count), read: read)
         if let found = try? EFIBootCheck.loader(size: UInt64(disk.count), read: read), let file = found.file {
             guard file.count <= EFIBootCheck.largestLoader, file.count <= disk.count else {
                 fatalError("efi-boot-check: a loader larger than its bound")

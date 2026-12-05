@@ -596,9 +596,20 @@ public actor MachineLibrary {
             disc, engine: machine.engine, machineOn: volume?.isStartup == false ? volume?.id : nil)
     }
 
-    // A machine whose disk was never written has nothing to boot but its disc (ADR-0204).
+    // A machine whose disk was never written has nothing to boot but its disc, and neither has a Linux machine whose
+    // disk gives the firmware no program to start, as an installation that stopped before its boot loader leaves it.
+    // A disk the check cannot read starts as before (ADR-0204).
     public func startsFromDisc(_ machine: MachineConfiguration) async -> Bool {
-        await store.diskUsage(of: machine.id)?.allocated == 0
+        guard let usage = await store.diskUsage(of: machine.id) else { return false }
+        if usage.allocated == 0 { return true }
+        guard machine.operatingSystem == .linux else { return false }
+        return await store.rootDiskHoldsLoader(of: machine.id) == false
+    }
+
+    // The ISO a machine installed by hand was made from, by its name (ADR-0204).
+    public nonisolated func installerName(of machine: MachineConfiguration) -> String? {
+        guard machine.source?.image == MachineTemplate.linuxISOID else { return nil }
+        return machine.source?.location
     }
 
     // Not beside the disc, where a share of its volume lets the guest swap the clone before Virtualization.framework

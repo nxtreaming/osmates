@@ -1436,8 +1436,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
-    // A page opens in the browser and Account Settings… in the app; a start from the disk asks first, with no default
-    // button: it discards the saved memory.
+    // A page opens in the browser, Account Settings… in the app and Insert Disc… the Open panel; a start from the disk
+    // asks first, with no default button: it discards the saved memory.
     private func confirm(_ action: RecoveryAction) {
         switch action {
         // Eject Anyway and Change Anyway throw nothing away, and work on a running machine too (ADR-0152).
@@ -1445,6 +1445,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return run(failure: String(localized: "The disc of \(model.spec.name) did not change")) {
                 try await $0.changeDisc(change)
             }
+        case .insertDisc:
+            return chooseDisc()
         case .openPage(let page):
             NSWorkspace.shared.open(page.url)
             return
