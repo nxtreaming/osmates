@@ -76,16 +76,14 @@ import Testing
         #expect(offers[0].download == 289 << 20)
     }
 
-    // One Debian image serves Debian's desktop and the template for agents; Ubuntu's desktop shares nothing with it.
     @Test func bothAddsTheTemplateForAgentsAfterTheDesktops() throws {
         let offers = offers(.both)
         let agents = try #require(offers.last)
 
         #expect(agents.role == .agents && offers.dropLast().allSatisfy { $0.role == .desktop })
-        #expect(offers[0].sharesImage(with: agents))
-        #expect(!(offers.first { $0.id == "windows" }?.sharesImage(with: agents) ?? true))
+        #expect(agents.id == MachineTemplate.agentLinuxID && !agents.asksPassword)
         let withUbuntu = self.offers(.both, templates: Self.catalog + [Self.ubuntu])
-        #expect(withUbuntu.first?.sharesImage(with: agents) == false)
+        #expect(withUbuntu.first?.id == Self.ubuntu.id && withUbuntu.last?.id == MachineTemplate.agentLinuxID)
     }
 
     // Before Apple answers nothing says which macOS it offers: the page asks once the person picks macOS.

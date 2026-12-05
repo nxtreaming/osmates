@@ -4,8 +4,8 @@ import OSMatesDomain
 import Observation
 
 // The welcome's first machines: the goal's offers, New Machine's form, rules and room check for each, and the
-// creations as the library lists them. Both makes a desktop and the template for agents, the second once the first is
-// made when they share an image, so the second finds it cached and two set-up boots never run at once (ADR-0236).
+// creations as the library lists them. Both makes a desktop and the template for agents at once: creations of one image
+// share its download, and a set-up boot past the edition's limit waits its turn (ADR-0236).
 @MainActor
 @Observable
 public final class FirstMachineStep {
@@ -24,7 +24,7 @@ public final class FirstMachineStep {
 
     public struct Creation: Hashable, Sendable, Identifiable {
         public enum State: Hashable, Sendable {
-            // Its job runs but the library lists it not yet, or it waits for the desktop's image.
+            // Its job runs but the library lists it not yet.
             case waiting
             case creating(CreationProgress?)
             case ready
@@ -40,6 +40,8 @@ public final class FirstMachineStep {
         // While it downloads, once its pace holds (DownloadPace).
         public var timeLeft: Duration?
         public var isStalled: Bool
+        // Try Again resumes it; one osmatesd refused before listing it has nothing to resume.
+        public var canResume: Bool
 
         public var id: String { name }
 
@@ -71,7 +73,6 @@ public final class FirstMachineStep {
         var role: FirstMachineOffer.Role
         var system: GuestOperatingSystem
         var listed = false
-        var awaitsImage = false
         // osmatesd refused its job before it began.
         var refusal: Explanation?
     }
@@ -84,7 +85,6 @@ public final class FirstMachineStep {
     // The window closed while the room was measured: no job starts.
     @ObservationIgnored private var isAbandoned = false
     @ObservationIgnored private var serviceWaitEnded = false
-    @ObservationIgnored private var pending: (offer: FirstMachineOffer, form: MachineCreatorModel)?
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private let defaultUser: String
     @ObservationIgnored private let availableKeys: @MainActor () -> [String]
@@ -102,6 +102,12 @@ public final class FirstMachineStep {
 
     public var creations: [Creation] {
         started.map(creation)
+    }
+
+    // A creation that stopped, the desktop's before the template's, as the last page names it.
+    public var failure: Creation? {
+        let failed = creations.filter { if case .failed = $0.state { true } else { false } }
+        return failed.first { $0.role == .desktop } ?? failed.first
     }
 
     // Create Machine, or Create Machines with Both's second.
@@ -272,17 +278,12 @@ public final class FirstMachineStep {
                 return
             }
         }
-        for (index, (offer, form)) in forms.enumerated() {
-            if index > 0, offer.sharesImage(with: forms[0].offer) {
-                wait(offer, form)
-            } else {
-                await start(offer, form)
-            }
+        for (offer, form) in forms {
+            await start(offer, form)
         }
         let refusals = started.compactMap(\.refusal)
         if refusals.count == started.count {
             started = []
-            pending = nil
             phase = refusals.first.map(Phase.refused) ?? .choosing
         } else {
             phase = .created
@@ -301,17 +302,15 @@ public final class FirstMachineStep {
             let agents = offers.first(where: { $0.role == .agents }), let agentsForm
         else { return }
         await agentsForm.estimateNow()
-        guard agentsForm.canCreate else { return }
-        if template.source == .cloudImage, template.image == agents.template.image {
-            wait(agents, agentsForm)
-        } else {
-            await start(agents, agentsForm)
+        guard agentsForm.canCreate else {
+            var refused = Started(name: agentsForm.name, role: .agents, system: agents.template.system)
+            refused.refusal = Self.refusal(of: agentsForm)
+            if refused.refusal != nil {
+                started.append(refused)
+            }
+            return
         }
-    }
-
-    private func wait(_ offer: FirstMachineOffer, _ form: MachineCreatorModel) {
-        pending = (offer, form)
-        started.append(Started(name: form.name, role: offer.role, system: offer.template.system, awaitsImage: true))
+        await start(agents, agentsForm)
     }
 
     private func start(_ offer: FirstMachineOffer, _ form: MachineCreatorModel) async {
@@ -334,25 +333,6 @@ public final class FirstMachineStep {
         await library.handOff(job, from: form, selecting: started.count == 1)
     }
 
-    private func startPendingIfFree() async {
-        guard let pending, !creations.contains(where: { $0.role == .desktop && $0.isUnderWay }) else { return }
-        self.pending = nil
-        await start(pending.offer, pending.form)
-    }
-
-    // The template for agents may still wait for the desktop's image once the window has gone: its start follows
-    // here.
-    func finishWithoutWindow() {
-        guard pending != nil else { return }
-        let clock = clock
-        Task { [self] in
-            while pending != nil {
-                guard (try? await clock.sleep(for: .seconds(1))) != nil else { return }
-                await startPendingIfFree()
-            }
-        }
-    }
-
     private static func refusal(of form: MachineCreatorModel) -> Explanation? {
         if let failure = form.estimateFailure {
             return Explanation(failure)
@@ -369,9 +349,8 @@ public final class FirstMachineStep {
 
     // MARK: - Following
 
-    // Each second the welcome follows its creations: each download's pace, a creation the library dropped, and the
-    // template for agents once the desktop whose image it shares is made.
-    func tick(by step: Duration) async {
+    // Each second the welcome follows its creations: each download's pace and a creation the library dropped.
+    func tick(by step: Duration) {
         elapsed += step
         for index in started.indices {
             let name = started[index].name
@@ -385,7 +364,6 @@ public final class FirstMachineStep {
                 paces[name] = nil
             }
         }
-        await startPendingIfFree()
     }
 
     // Try Again on a creation that stopped: its resume.
@@ -399,15 +377,14 @@ public final class FirstMachineStep {
         if let item = library.items.first(where: { $0.name == creation.name }) {
             await library.delete(item)
         }
-        started.removeAll { $0.name == creation.name || $0.awaitsImage }
-        pending = nil
+        started.removeAll { $0.name == creation.name }
         await load(goal: goal, listingLibrary: !inLibrary.isEmpty)
     }
 
     private func creation(_ started: Started) -> Creation {
         var creation = Creation(
             name: started.name, role: started.role, system: started.system, state: .waiting, timeLeft: nil,
-            isStalled: false)
+            isStalled: false, canResume: false)
         if let refusal = started.refusal {
             creation.state = .failed(refusal)
             return creation
@@ -433,6 +410,7 @@ public final class FirstMachineStep {
             }
         case .interrupted(let interruption):
             creation.state = .failed(item.failure ?? Self.explanation(of: interruption))
+            creation.canResume = item.canResume
         default:
             creation.state = .creating(nil)
         }

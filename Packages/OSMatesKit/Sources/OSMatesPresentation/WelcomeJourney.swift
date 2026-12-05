@@ -91,6 +91,9 @@ public final class WelcomeJourney {
     @ObservationIgnored private var goalAnswered = false
     @ObservationIgnored private var askedToNotify = false
     @ObservationIgnored private var turnedChecksOn = false
+    // Page 2 found the service off, so it goes on by itself once a read finds it on.
+    @ObservationIgnored private var awaitsService = false
+    @ObservationIgnored private var announcedStates: [String: FirstMachineStep.Creation.State] = [:]
     @ObservationIgnored private let record: WelcomeRecord
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private let updates: SoftwareUpdater?
@@ -181,6 +184,8 @@ public final class WelcomeJourney {
     private func arrive() async {
         visited.insert(page)
         switch page {
+        case .service:
+            awaitsService = !service.isDone
         case .machine:
             await machine.prepare(goal: goal, listingLibrary: opening != .firstLaunch)
         case .agents:
@@ -188,7 +193,7 @@ public final class WelcomeJourney {
         // Sparkle checks once the page that says so shows, or at the end without it (ADR-0083).
         case .reports, .finish:
             turnUpdateChecksOn()
-        case .start, .service, .account:
+        case .start, .account:
             break
         }
     }
@@ -232,6 +237,9 @@ public final class WelcomeJourney {
                 canGoBack: canGoBack, secondary: WelcomeButton(.setUpLater),
                 primary: WelcomeButton(.continue, isEnabled: agents.canContinue))
         case .finish:
+            if case .failed = finish, let failure = machine.failure {
+                return failureButtons(canGoBack: canGoBack, for: failure)
+            }
             return WelcomeButtons(canGoBack: canGoBack, primary: WelcomeButton(.done, isBusy: isWorking))
         }
     }
@@ -249,6 +257,16 @@ public final class WelcomeJourney {
     private var serviceSecondary: WelcomeButton? {
         guard case .failed = service.state else { return nil }
         return WelcomeButton(.reportProblem, isEnabled: !isBusy)
+    }
+
+    // A stopped creation: Try Again resumes it, Choose Another System deletes it and asks again.
+    private func failureButtons(canGoBack: Bool, for creation: FirstMachineStep.Creation) -> WelcomeButtons {
+        guard creation.canResume else {
+            return WelcomeButtons(canGoBack: canGoBack, primary: WelcomeButton(.chooseAnotherSystem, isBusy: isWorking))
+        }
+        return WelcomeButtons(
+            canGoBack: canGoBack, secondary: WelcomeButton(.chooseAnotherSystem, isEnabled: !isBusy),
+            primary: WelcomeButton(.tryAgain, isBusy: isWorking))
     }
 
     private func machineButtons(canGoBack: Bool) -> WelcomeButtons {
@@ -270,6 +288,9 @@ public final class WelcomeJourney {
         case .checkingRoom:
             return WelcomeButtons(canGoBack: canGoBack, secondary: later, primary: WelcomeButton(create, isBusy: true))
         case .created:
+            if let failure = machine.failure {
+                return failureButtons(canGoBack: canGoBack, for: failure)
+            }
             return WelcomeButtons(canGoBack: canGoBack, primary: WelcomeButton(.continue))
         }
     }
@@ -319,7 +340,7 @@ public final class WelcomeJourney {
         case .createMachines:
             await machine.create()
             if machine.phase == .created {
-                await advance()
+                await createdMachines()
             }
         case .createLater, .signInLater, .setUpLater:
             await advance()
@@ -331,6 +352,8 @@ public final class WelcomeJourney {
             open(.reportProblem)
         case .tryAgain:
             await tryAgain()
+        case .chooseAnotherSystem:
+            await chooseAnotherSystem()
         case .signIn:
             await signIn()
         case .done:
@@ -353,15 +376,38 @@ public final class WelcomeJourney {
         await advance()
     }
 
+    // A creation from page 3 again after the last page showed goes back there.
+    private func createdMachines() async {
+        guard visited.contains(.finish) else {
+            await advance()
+            return
+        }
+        if history.last == .finish {
+            history.removeLast()
+        } else {
+            history.append(page)
+        }
+        page = .finish
+        await arrive()
+    }
+
     private func registerService() async {
         await service.register()
         await serviceTurnedOn()
     }
 
-    // The account lives in osmatesd, so sign-in's page knows only now whether it has something to ask.
+    // The account lives in osmatesd, so sign-in's page knows only now whether it has something to ask, and the
+    // library whether the first machine's page has.
     private func serviceTurnedOn() async {
         guard service.isDone else { return }
+        awaitsService = false
         announce(.serviceOn)
+        if opening == .firstLaunch, !visited.contains(.machine) {
+            if !library.isLoaded {
+                _ = await library.load()
+            }
+            hadMachines = hadMachines || (library.isLoaded && !library.isEmpty)
+        }
         await account?.model.refresh()
         await advance()
     }
@@ -370,13 +416,26 @@ public final class WelcomeJourney {
         switch page {
         case .service:
             await registerService()
-        case .machine:
-            await machine.retry(goal: goal, listingLibrary: opening != .firstLaunch)
+        case .machine, .finish:
+            if machine.phase == .created, let failure = machine.failure {
+                await machine.resume(failure)
+            } else if page == .machine {
+                await machine.retry(goal: goal, listingLibrary: opening != .firstLaunch)
+            }
         case .account:
             await signIn()
-        case .start, .reports, .agents, .finish:
+        case .start, .reports, .agents:
             break
         }
+    }
+
+    private func chooseAnotherSystem() async {
+        guard let failure = machine.failure else { return }
+        await machine.chooseAnotherSystem(instead: failure)
+        guard page != .machine else { return }
+        history.append(page)
+        page = .machine
+        await arrive()
     }
 
     private func signIn() async {
@@ -390,25 +449,26 @@ public final class WelcomeJourney {
     // MARK: - Following
 
     // While the window is open: each creation's pace every second, and every 2 seconds while page 2 waits for it, the
-    // approval in Login Items, which no API announces.
+    // approval in Login Items, which no API announces. The app's own read as it becomes active counts too.
     public func run() async {
         var seconds = 0
         while !Task.isCancelled {
             guard (try? await clock.sleep(for: .seconds(1))) != nil else { return }
             seconds += 1
-            let before = machine.creations
-            await machine.tick(by: .seconds(1))
-            announceChanges(from: before)
-            if seconds.isMultiple(of: 2), page == .service, service.state == .waitingForApproval {
+            machine.tick(by: .seconds(1))
+            announceChanges()
+            if page == .service, awaitsService, !isWorking,
+                service.isDone || (seconds.isMultiple(of: 2) && service.state == .waitingForApproval)
+            {
                 await service.checkApproval()
                 await serviceTurnedOn()
             }
         }
     }
 
-    private func announceChanges(from before: [FirstMachineStep.Creation]) {
+    private func announceChanges() {
         for creation in machine.creations {
-            let earlier = before.first { $0.name == creation.name }?.state
+            let earlier = announcedStates.updateValue(creation.state, forKey: creation.name)
             switch creation.state {
             case .ready where earlier != .ready:
                 announce(.machineReady(creation.name))
@@ -497,7 +557,6 @@ public final class WelcomeJourney {
         if creations.contains(where: { $0.role == .desktop && $0.state == .ready }) {
             try? await library.reloadListing()
         }
-        machine.finishWithoutWindow()
         return Exit(selection: Self.selection(in: creations))
     }
 

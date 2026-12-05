@@ -53,11 +53,6 @@ public struct FirstMachineOffer: Hashable, Sendable, Identifiable {
 
     public var id: String { template.id }
 
-    // A second creation of a cached image downloads nothing, so the welcome makes the two in turn.
-    public func sharesImage(with other: FirstMachineOffer) -> Bool {
-        template.source == .cloudImage && other.template.source == .cloudImage && template.image == other.template.image
-    }
-
     // The desktops in the order the welcome offers them, the default first, then the template for agents.
     public static func offers(
         goal: WelcomeGoal, host: HostCapacity, templates: [MachineTemplate], restoreImage: RestoreImage?

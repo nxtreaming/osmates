@@ -10,6 +10,8 @@ public enum WelcomeAction: Hashable, Sendable {
     case openDownloadPage
     case reportProblem
     case tryAgain
+    // A creation that stopped goes, and page 3 asks again.
+    case chooseAnotherSystem
     case signIn
     case signInLater
     case setUpLater

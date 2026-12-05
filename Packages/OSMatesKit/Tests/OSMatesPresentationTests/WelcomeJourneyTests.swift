@@ -224,6 +224,21 @@ import Testing
         #expect(journey.page == .account && !journey.buttons.canGoBack)
     }
 
+    // With the service off the library can't be read; once it is on, the machines already there skip page 3.
+    @Test func machinesFoundOnceTheServiceIsOnSkipTheFirstMachine() async throws {
+        defer { removeSuite() }
+        _ = try await supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let journey = journey()
+        await journey.begin()
+        #expect(journey.page == .start)
+
+        await journey.primary()
+        await journey.primary()
+
+        #expect(journey.page == .finish && journey.finish == .noMachine)
+    }
+
     @Test func aSignedInTesterWithAConnectedAgentSeesReportsAndFinish() async throws {
         defer { removeSuite() }
         control.set(.enabled)
@@ -304,6 +319,28 @@ import Testing
 
         try await eventually(timeout: .seconds(3)) { journey.page == .machine }
         #expect(journey.notice?.announcement == .serviceOn)
+        running.cancel()
+    }
+
+    // The app reads the status again as it becomes active, which may find the approval before page 2's own read.
+    @Test func anApprovalTheAppReadsFirstStillContinues() async throws {
+        defer { removeSuite() }
+        control.requireApproval()
+        let journey = journey()
+        await journey.begin()
+        await journey.primary()
+        await journey.primary()
+        #expect(journey.service.state == .waitingForApproval)
+        let running = Task { await journey.run() }
+
+        control.set(.enabled)
+        registration.refresh()
+        #expect(journey.service.state == .done && journey.page == .service)
+        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        clock.advance(by: .seconds(1))
+
+        try await eventually(timeout: .seconds(3)) { journey.page == .machine }
+        #expect(journey.notice?.announcement == .serviceOn && library.isLoaded)
         running.cancel()
     }
 
@@ -432,11 +469,10 @@ import Testing
         #expect(journey.finish == .agentsCreating)
     }
 
-    // Debian's desktop and the template for agents share one image: the second starts once the first no longer runs.
-    @Test func bothMakesTheTemplateForAgentsAfterTheDesktopWhoseImageItShares() async throws {
+    // Debian's desktop and the template for agents share one image, whose download the image cache shares: both start
+    // at once.
+    @Test func bothMakesTheDesktopAndTheTemplateForAgentsAtOnce() async throws {
         defer { removeSuite() }
-        await images.holdRequests()
-        let running = Task { await library.run() }
         let journey = journey()
         await toTheMachinePage(journey, goal: .both)
         journey.machine.desktopForm?.password = "secret"
@@ -446,24 +482,9 @@ import Testing
         await journey.primary()
 
         #expect(journey.machine.creations.map(\.name) == ["debian", "agent"])
-        #expect(journey.machine.creations.last?.state == .waiting)
-        try await eventually(timeout: .seconds(3)) { item("debian")?.isCreation == true }
-        let following = Task { await journey.run() }
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
-        clock.advance(by: .seconds(1))
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
-        #expect(try await jobs.jobs().filter { $0.kind == .createMachine }.map(\.machine) == ["debian"])
-
-        await library.cancel(try #require(item("debian")))
-        await images.release()
-        try await eventually(timeout: .seconds(3)) { item("debian") == nil }
-        clock.advance(by: .seconds(1))
-
-        try await eventually(timeout: .seconds(3)) {
-            try await jobs.jobs().filter { $0.kind == .createMachine }.map(\.machine).contains("agent")
-        }
-        following.cancel()
-        running.cancel()
+        let started = try await jobs.jobs().filter { $0.kind == .createMachine }.map(\.machine)
+        #expect(Set(started) == ["debian", "agent"])
+        #expect(journey.page == .agents && journey.finish == .creating("debian"))
     }
 
     @Test func noRoomRefusesWithTheReasonAndStartsNothing() async throws {
@@ -564,6 +585,28 @@ import Testing
         #expect(journey.buttons.primary == WelcomeButton(.continue))
     }
 
+    // With Both, the template for agents follows an adopted creation, or the status line says why it could not.
+    @Test func bothSaysWhyTheTemplateForAgentsCouldNotFollowAnAdoptedCreation() async throws {
+        defer { removeSuite() }
+        let journey = journey()
+        await toTheMachinePage(journey, goal: .both)
+        let creator = try #require(library.makeCreator(defaultUser: "me", availableKeys: []))
+        creator.choose(id: "debian-13")
+        await creator.estimateNow()
+        let job = try #require(await creator.create())
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20, free: 1 << 20))
+
+        await journey.machine.adopt(job, from: creator)
+
+        #expect(journey.machine.creations.map(\.name) == ["debian", "agent"])
+        guard case .failed(let reason)? = journey.machine.creations.last?.state else {
+            Issue.record("\(journey.machine.creations)")
+            return
+        }
+        #expect(reason.code == "insufficientSpace" && journey.machine.failure?.canResume == false)
+        #expect(journey.buttons == WelcomeButtons(canGoBack: true, primary: WelcomeButton(.chooseAnotherSystem)))
+    }
+
     // A creation that stopped, with its reason.
     func failedAgents(_ journey: WelcomeJourney) async throws -> FirstMachineStep.Creation {
         await images.setFailure(ServiceError.invalidInput("The server is gone."))
@@ -576,33 +619,63 @@ import Testing
         return try #require(journey.machine.creations.first)
     }
 
+    // The last page says why, with Try Again and Choose Another System in the bar in place of Done.
     @Test func aCreationThatStopsSaysWhyAndResumes() async throws {
         defer { removeSuite() }
         let running = Task { await library.run() }
         let journey = journey()
-        let failed = try await failedAgents(journey)
+        _ = try await failedAgents(journey)
+        await journey.primary()
         guard case .failed("agent", _) = journey.finish else {
             Issue.record("\(journey.finish)")
             return
         }
+        #expect(journey.page == .finish && journey.machine.failure?.canResume == true)
+        #expect(journey.buttons.secondary == WelcomeButton(.chooseAnotherSystem))
+        #expect(journey.buttons.primary == WelcomeButton(.tryAgain))
 
-        await journey.machine.resume(failed)
+        await journey.primary()
 
         try await eventually(timeout: .seconds(3)) { journey.machine.creations.first?.isUnderWay == true }
+        #expect(journey.finish == .agentsCreating && journey.buttons.primary == WelcomeButton(.done))
         running.cancel()
     }
 
+    // VoiceOver hears of a creation's end that the person did not cause.
+    @Test func aCreationThatStopsIsAnnounced() async throws {
+        defer { removeSuite() }
+        let running = Task { await library.run() }
+        let journey = journey()
+        let following = Task { await journey.run() }
+        _ = try await failedAgents(journey)
+        #expect(journey.notice?.announcement == .serviceOn)
+
+        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        clock.advance(by: .seconds(1))
+
+        try await eventually(timeout: .seconds(3)) { journey.notice?.announcement == .creationFailed("agent") }
+        following.cancel()
+        running.cancel()
+    }
+
+    // From the last page, Choose Another System goes back to page 3, whose Create returns there.
     @Test func anotherSystemDeletesTheStoppedCreationAndAsksAgain() async throws {
         defer { removeSuite() }
         let running = Task { await library.run() }
         let journey = journey()
-        let failed = try await failedAgents(journey)
+        _ = try await failedAgents(journey)
+        await journey.primary()
+        #expect(journey.page == .finish)
 
-        await journey.machine.chooseAnotherSystem(instead: failed)
+        await journey.secondary()
 
         try await eventually(timeout: .seconds(3)) { item("agent") == nil }
-        #expect(journey.machine.creations.isEmpty && journey.machine.phase == .choosing)
+        #expect(journey.page == .machine && journey.machine.creations.isEmpty && journey.machine.phase == .choosing)
         #expect(journey.machine.agentsForm?.template?.id == MachineTemplate.agentLinuxID)
+        await journey.primary()
+        #expect(journey.page == .finish && journey.machine.creations.map(\.name) == ["agent"])
+        await journey.back()
+        #expect(journey.page == .agents)
         running.cancel()
     }
 
@@ -728,6 +801,11 @@ import Testing
         await journey.machine.adopt(try #require(await creator.create()), from: creator)
         try await eventually(timeout: .seconds(3)) { item("debian")?.state == .stopped }
         #expect(journey.finish == .ready("debian") && launcher.launched.isEmpty, "nothing starts before Done")
+        let following = Task { await journey.run() }
+        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        clock.advance(by: .seconds(1))
+        try await eventually(timeout: .seconds(3)) { journey.notice?.announcement == .machineReady("debian") }
+        following.cancel()
 
         let exit = await journey.closed()
 

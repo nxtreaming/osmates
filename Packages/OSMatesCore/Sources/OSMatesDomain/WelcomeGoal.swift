@@ -11,7 +11,7 @@ public enum WelcomeGoal: String, Codable, CaseIterable, Hashable, Sendable {
 
     public var includesAgents: Bool { self != .desktop }
 
-    // An agent app on this Mac says its owner likely wants both; the person changes it with one click.
+    // An agent app on this Mac says the person likely wants both; they change it with one click.
     public static func suggested(agentAppFound: Bool) -> WelcomeGoal {
         agentAppFound ? .both : .desktop
     }
