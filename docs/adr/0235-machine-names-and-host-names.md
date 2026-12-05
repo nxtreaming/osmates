@@ -21,7 +21,7 @@ date: 2026-12-05
     ([ADR-0056](0056-ssh.md));
   - what a command, a tool and a request name a machine by, beside its identifier.
 - Nothing renamed a machine: not the app, not `vm set`, not MCP. A creation, a clone or an import chose the name once.
-- People name machines as they speak of them: "Windows 11", "Build Server", "Máy ảo của Đạt". macOS keeps two names
+- People name machines as they speak of them: "Windows 11", "Build Server", "Máy ảo của tôi". macOS keeps two names
   for a Mac for the same reason: the Computer Name in Sharing settings, free text, and the Local Hostname, a DNS label
   made from it, which Sharing edits apart.
 - The app's Shortcuts and links sent identifiers, but several of its calls, the toolbox's lookups and a run's clone
@@ -45,22 +45,23 @@ date: 2026-12-05
    ([ADR-0169](0169-api-shapes-before-version-one.md) point 5). `VirtualMachineSpec.name` is the name: the worker's
    words and Virtualization.framework's `label`.
 2. **A name's shape.** `MachineName` (Domain) normalizes a name the same way in osmatesd and every client: NFC, each run
-   of white space one space, none at either end. Then it has 1 to 64 Unicode scalars, no control character and none
-   that `GuestText.isHidden` names, no `/` or `:`, and is not a machine identifier. Case, accents and scripts stay as
-   typed. So a name never needs escaping, `<machine>:<path>` still splits at its first colon, and an identifier never
-   reads as a name.
+   of white space one space, none at either end. Then it has 1 to 64 Unicode scalars, not only joiners and variation
+   selectors, no control character and none that `GuestText.isHidden` names, no `/` or `:`, and is not a machine
+   identifier. Case, accents and scripts stay as typed. So a name never needs escaping, `<machine>:<path>` still splits
+   at its first colon, and an identifier never reads as a name.
 3. **A host name's shape.** `HostName` keeps the rules the one name had. A Windows machine installed from an ISO has a
    host name of at most 15 characters and not only digits, since it becomes the computer name.
 4. **One name, one machine.** Among the library's machines, online and offline, its creations and the names a check, a
-   clone, a pull or a rename holds, no two machines share a name in either form. A name compares, after normalization
-   and without regard to case, with every other machine's name and host name; a machine may share its own two.
+   clone, a pull or a rename holds, no two machines share a name in either form. A name compares, after normalization,
+   without regard to case and without the joiners and variation selectors that show nothing, with every other
+   machine's name and host name; a machine may share its own two.
    `MachineNameIndex` holds the rule, and `MachineLibrary` reads it whole and holds the names it grants with no wait in
    between, as it reserves a creation's, a clone's or a pull's names and as it records a rename. Runs from a spec file
    are outside the library and hold no name.
 5. **A host name from a name.** A request without a host name gets one from its name (`HostName.derived`):
    - a name that is a host name once lowercased is that: "Ubuntu" gives `ubuntu`;
    - otherwise ICU's `Any-Latin; Latin-ASCII` through `StringTransform`, lowercased, each run of other characters one
-     hyphen, none at either end: "Windows 11" gives `windows-11`, "Máy ảo của Đạt" gives `may-ao-cua-dat`;
+     hyphen, none at either end: "Windows 11" gives `windows-11`, "Máy ảo của tôi" gives `may-ao-cua-toi`;
    - cut to 63 characters, or 15 for Windows from an ISO; nothing left gives `linux`, `macos`, `windows` or `freebsd`,
      and only digits on Windows takes `windows-` before them;
    - then `-2`, `-3` and on, the base cut to fit, past every name and host name in use.
@@ -88,10 +89,11 @@ date: 2026-12-05
 
    Point 4 leaves one library machine for steps 2 and 3. A reference two running spec-file runs share is refused with
    `ambiguousMachine`, which lists each with its identifier. The app, the worker, Shortcuts, links and paired Macs send
-   identifiers. Commands OSMates prints after a creation, a clone or an import, screenshots' default files and SSH key
-   comments take the host name. A command that grants an agent access ahead takes the identifier, since an agent may
-   choose a machine's name. Recovery actions name the machine as the error does, by its name, which the command line
-   quotes. Words for people take the name.
+   identifiers. Commands OSMates prints after a creation, a clone or an import, screenshots' and workspace diffs'
+   default files and SSH key comments take the host name. A command that grants an agent access ahead takes the
+   identifier, since an agent may choose a machine's name. Recovery actions and the other commands OSMates prints name
+   the machine as the words around them do, quoted as a shell reads it when it has a space. Words for people take the
+   name.
 8. **Renaming.** `MachineSettingChange.rename(name:hostName:)` changes either or both, in the machine's turn for
    settings.
    - A name changes at any time, also while the machine runs: a library machine's, a template's and a temporary
@@ -151,8 +153,8 @@ date: 2026-12-05
 - People name machines as they speak of them, in any script, and window titles read "Windows 11".
 - A rename changes a label: the identifier stays the address, and nothing that holds an identifier breaks.
 - ssh, the guest and scripts keep the host name until the person changes it with the machine shut down. A key's
-  `authorized_keys` line names the host name it was authorized under, and a new host name adds one line more for the
-  same key at the next ssh.
+  `authorized_keys` line keeps the host name it was authorized under in its comment: osmatesd finds the key by its
+  type and its bytes and adds no line for a new host name.
 - A Windows or macOS guest's own name can differ from the host name, as a Windows clone's already did; Machine
   Settings says so.
 - An earlier release doesn't list machines this one started; the release notes say so under Changed.
