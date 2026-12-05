@@ -44,8 +44,9 @@ date: 2026-12-05
    | Not responding | Background Service Isn't Responding | the connection's own words | Collect Diagnostics…, Try Again |
 
    Settings > General's Status row reads On, Off, Waiting for your approval, Didn't start, Missing from this copy or
-   Not responding. Its footer and the welcome's page say what the service is for: "Your machines run in OSMates'
-   background service, so they keep running when you close OSMates' windows or quit it."
+   Not responding. Its footer says what the service is for, in the words the welcome window's service page takes:
+   "Your machines run in OSMates' background service, so they keep running when you close OSMates' windows or quit
+   it."
 3. **The buttons.** `BackgroundServiceAction` lists each state's buttons, the next step last. The app performs them
    through `BackgroundServiceHandlers` in the environment, which `performsBackgroundServiceActions()` sets on the
    library window and the Settings window: Turn On and the first Try Again register, with the 10-second retry of
@@ -56,9 +57,9 @@ date: 2026-12-05
    app.
 4. **Where they show.**
    - The library's detail: a `ContentUnavailableView` with the state's title, symbol and words, the file waiting for
-     the creator under them ([ADR-0122](0122-file-opening-selects-machine-creator.md)), and its buttons at
-     `.controlSize(.extraLarge)`, the last `.glassProminent` and the others `.glass`
-     ([ADR-0231](0231-current-macos-design-language.md)).
+     the creator under them ("“debian-13.iso” opens in the creator once the background service answers.",
+     [ADR-0122](0122-file-opening-selects-machine-creator.md)), and its buttons at `.controlSize(.extraLarge)`, the
+     last `.glassProminent` and the others `.glass` ([ADR-0231](0231-current-macos-design-language.md)).
    - Permissions' and Credentials' failed load, a machine's Snapshots that can't load, and Machine Settings before
      its first load show the not-responding state; Permissions and Credentials keep their own Try Again, and Snapshots
      and Machine Settings, which read again by themselves, have no button. Machine Settings' notice says "OSMates'
