@@ -87,7 +87,7 @@
       "type": "string"
     },
     "image": {
-      "description": "A catalog image (default debian-13; debian-13-desktop or omarchy for desktop apps), the https URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which asks the person.",
+      "description": "A catalog image (default debian-13), the https URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which asks the person.",
       "type": "string"
     },
     "installation_media": {
@@ -129,7 +129,11 @@
       "type": "boolean"
     },
     "resume": {
-      "description": "Run the interrupted creation of this name again; default false.",
+      "description": "Go on with the interrupted creation of this name.",
+      "type": "boolean"
+    },
+    "start": {
+      "description": "Default false.",
       "type": "boolean"
     },
     "time_zone": {
