@@ -65,7 +65,8 @@ extension DisplayLayoutWatchTests {
         await watch.stop()
     }
 
-    // X11 lays out in pixels: the Mac's points times the machine's one scale.
+    // X11 lays out in pixels: the Mac's points times the machine's one scale, each display after its neighbour on the
+    // left at the size the desktop shows it.
     @Test func aDesktopInPixelsTakesPointsTimesTheMachinesScale() async {
         agent.desktopLayout = Self.layout()
         let watch = watch()
@@ -73,7 +74,7 @@ extension DisplayLayoutWatchTests {
         await eventually { self.applied.last?.1 == .agent }
         await watch.arrange(Self.mac, scale: 2)
         #expect(
-            agent.arrangements == [[DesktopPlace(display: 0, x: 2560, y: 0), DesktopPlace(display: 1, x: 0, y: 364)]])
+            agent.arrangements == [[DesktopPlace(display: 0, x: 1280, y: 0), DesktopPlace(display: 1, x: 0, y: 364)]])
         await watch.stop()
     }
 }

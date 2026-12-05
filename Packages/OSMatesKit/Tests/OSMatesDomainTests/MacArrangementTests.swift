@@ -48,6 +48,27 @@ import Testing
         #expect(Self.places(arrangement, .pixels, scale: 1) == Self.places(arrangement, .logical))
     }
 
+    // Two 5K screens at 2: a display takes at most 4088 pixels, 2044 points, so the right one starts where the left one
+    // ends; likewise one below a display shorter than its screen.
+    @Test func startsADisplaySmallerThanItsScreenAgainstItsNeighbour() {
+        let side = MacArrangement(screens: [
+            0: Self.screen(0, 0, 2560, 1388, scale: 2), 1: Self.screen(-2560, 0, 2560, 1388, scale: 2),
+        ])
+        let capped: [Int: MacArrangement.Size] = [0: (2044, 1108), 1: (2044, 1108)]
+        #expect(Self.places(side) == [[0, 2560, 0], [1, 0, 0]])
+        #expect(
+            side.places(units: .logical, scale: 2, sizes: capped).map { [$0.display, $0.x, $0.y] } == [
+                [0, 2044, 0], [1, 0, 0],
+            ])
+        let stacked = MacArrangement(screens: [
+            0: Self.screen(0, 0, 2560, 1388, scale: 2), 1: Self.screen(0, 1388, 2560, 1388, scale: 2),
+        ])
+        #expect(
+            stacked.places(units: .logical, scale: 2, sizes: capped).map { [$0.display, $0.x, $0.y] } == [
+                [0, 0, 1108], [1, 0, 0],
+            ])
+    }
+
     @Test func startsADisplayBelowTheCameraHousing() {
         let arrangement = MacArrangement(screens: [
             0: Self.screen(0, 0, 1512, 982, scale: 2, housing: 32), 1: Self.screen(1512, 0, 1512, 982),

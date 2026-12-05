@@ -169,7 +169,7 @@ public actor DisplayLayoutWatch {
     private func pushArrangement() async {
         guard let arrangement, let agent, agent.isConnected, let layout, source == .agent else { return }
         self.arrangement?.pushed = true
-        let places = arrangement.mac.places(units: layout.units, scale: arrangement.scale)
+        let places = arrangement.mac.places(units: layout.units, scale: arrangement.scale, sizes: layout.sizes)
         do {
             let arranged = try await agent.arrangeDisplays(places, primary: 0, units: layout.units)
             if let applied = try? arranged.checked(connected: await connected()) {
