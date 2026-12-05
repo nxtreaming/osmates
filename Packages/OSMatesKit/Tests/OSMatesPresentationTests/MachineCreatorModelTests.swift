@@ -73,7 +73,7 @@ import Testing
         model.choose(id: MachineTemplate.agentLinuxID)
 
         #expect(model.template?.id == MachineTemplate.agentLinuxID && model.step == .configure)
-        #expect(model.name == "agent" && !model.takesPassword && model.request?.display == nil)
+        #expect(model.name == "agent-linux" && !model.takesPassword && model.request?.display == nil)
     }
 
     // A desktop needs its display, so the form offers no None (ADR-0136).
