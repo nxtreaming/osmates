@@ -128,8 +128,8 @@ public actor VirtualMachineSupervisor {
         public var installTimeout: Duration
         // The worker's 15 minutes to the shutdown, and the stop, with room to spare, counted as installTimeout.
         public var setUpTimeout: Duration
-        // A desktop's set-up boot, counted as installTimeout: about 4 minutes when measured, the rest for slow mirrors
-        // (ADR-0136).
+        // A desktop's set-up boot, counted as installTimeout: 9 minutes for Debian's at 945 kB/s and 21 for Ubuntu's at
+        // 1.8 MB/s when measured, the rest for slower lines and mirrors (ADR-0136, ADR-0234).
         public var desktopSetUpTimeout: Duration
         // How long a desktop's guest has after `installed` to turn itself off, counted as installTimeout; then its
         // worker turns it off.

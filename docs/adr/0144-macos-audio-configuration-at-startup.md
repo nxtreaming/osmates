@@ -195,3 +195,7 @@ macOS 27's `VZCustomVirtioDevice` could carry a virtio-snd device of OSMates' ow
   stream each card's PCM 0 is its stream, so the default sink and the default source are the cards'. The cards take two
   PCI slots after the network device's. A Linux desktop's saved state from before has other hardware; nothing is
   released.
+- Point 10 is amended by [ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md) on 2026-12-06: `ubuntu-26.04-desktop`
+  gets the device too, with `virtio_snd` in `linux-modules` and PipeWire from `ubuntu-desktop-minimal`. The refusal
+  reads "This Linux machine has no sound device: only machines on the OSMates engine, and the catalog's desktops and
+  their clones, have one."

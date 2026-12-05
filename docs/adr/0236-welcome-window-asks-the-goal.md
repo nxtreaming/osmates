@@ -62,8 +62,9 @@ date: 2026-12-05
    when the app becomes active, and goes on by itself once approved. A failure offers Try Again and Report a Problem…,
    a copy without its service the download page. Without the service OSMates runs nothing, so the page has no skip.
 6. **The first machine from the goal.** `FirstMachineOffer` reads the catalog `osmatesd` lists and the Mac's macOS:
-   - a desktop: the Linux desktops, Ubuntu's first once the catalog has one, Debian 13 Desktop until then, then Fedora
-     Workstation and Omarchy; Windows 11 with the person's ISO; macOS from Apple, asked only once the person picks
+   - a desktop: the Linux desktops, Ubuntu 26.04 LTS Desktop first
+     ([ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md)), then Debian 13 Desktop, which leads where the image
+     list lacks Ubuntu's, Fedora Workstation and Omarchy; Windows 11 with the person's ISO; macOS from Apple, asked only once the person picks
      it, which on macOS 26.4 and 26.5 can be chosen and not created when Apple's newest is macOS 27, and whose account
      the person sets up in Setup Assistant before macOS 27 on the Mac;
    - agents: the template for agents, without a password;

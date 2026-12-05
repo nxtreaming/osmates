@@ -79,7 +79,7 @@ public struct FirstMachineOffer: Hashable, Sendable, Identifiable {
         return offers
     }
 
-    // Ubuntu's desktop leads once the catalog has one; until then Debian's does.
+    // Ubuntu's desktop leads, and Debian's where the image list lacks Ubuntu's.
     private static func linuxDesktops(in templates: [MachineTemplate]) -> [FirstMachineOffer] {
         templates.enumerated()
             .filter { _, template in

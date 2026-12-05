@@ -473,22 +473,23 @@ import Testing
         #expect(journey.finish == .agentsCreating)
     }
 
-    // The desktop and the template for agents start at once; Debian's desktop would share the template's image and its
-    // download.
-    @Test func bothMakesTheDesktopAndTheTemplateForAgentsAtOnce() async throws {
+    // Debian's desktop shares the template's image, whose download the image cache shares: both start at once there too.
+    @Test(arguments: [(MachineTemplate.ubuntuDesktopID, "ubuntu"), ("debian-13-desktop", "debian")])
+    func bothMakesTheDesktopAndTheTemplateForAgentsAtOnce(desktop: String, name: String) async throws {
         defer { removeSuite() }
         let journey = journey()
         await toTheMachinePage(journey, goal: .both)
+        await journey.machine.choose(try #require(journey.machine.offers.first { $0.id == desktop }))
         journey.machine.desktopForm?.password = "secret"
         journey.machine.desktopForm?.passwordConfirmation = "secret"
         #expect(journey.buttons.primary.action == .createMachines(2))
 
         await journey.primary()
 
-        #expect(journey.machine.creations.map(\.name) == ["ubuntu", "agent"])
+        #expect(journey.machine.creations.map(\.name) == [name, "agent"])
         let started = try await jobs.jobs().filter { $0.kind == .createMachine }.map(\.machine)
-        #expect(Set(started) == ["ubuntu", "agent"])
-        #expect(journey.page == .agents && journey.finish == .creating("ubuntu"))
+        #expect(Set(started) == [name, "agent"])
+        #expect(journey.page == .agents && journey.finish == .creating(name))
     }
 
     @Test func noRoomRefusesWithTheReasonAndStartsNothing() async throws {
