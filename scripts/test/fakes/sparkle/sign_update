@@ -1,21 +1,69 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Sparkle's sign_update --verify as appcast.sh runs it: every file verifies, and no key or keychain is read.
+# Sparkle's sign_update as appcast.sh runs it, with no key or keychain. Signing a feed ends it with one signature block
+# over the bytes before it, in place of any earlier one; --verify takes every archive but FAKE_SPARKLE_BAD, and a feed
+# with one block whose length is the bytes before it.
 
+[[ -z "${SPARKLE_PRIVATE_KEY+set}" ]] || {
+    echo "fake sign_update: the key is in its environment, not only on standard input" >&2
+    exit 2
+}
+
+verify=false file="" signature=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
     --ed-key-file)
-        [[ "$2" != - ]] || cat >/dev/null
+        [[ "$2" != - || -n "$(cat)" ]] || {
+            echo "fake sign_update: no key on standard input" >&2
+            exit 2
+        }
         shift 2
         ;;
     --account) shift 2 ;;
-    --verify) exit 0 ;;
-    *)
-        echo "fake sign_update: only --verify" >&2
+    --verify) verify=true && shift ;;
+    -*)
+        echo "fake sign_update: $1" >&2
         exit 2
+        ;;
+    *)
+        if [[ -z "$file" ]]; then
+            file="$1"
+        else
+            signature="$1"
+        fi
+        shift
         ;;
     esac
 done
-echo "fake sign_update: only --verify" >&2
-exit 2
+[[ -f "$file" ]] || {
+    echo "fake sign_update: no file $file" >&2
+    exit 2
+}
+
+# The bytes before the signature block, which Sparkle writes right after </rss>.
+body() {
+    awk '{ text = text $0 "\n" } END {
+        at = index(text, "<!-- sparkle-signatures:")
+        printf "%s", at ? substr(text, 1, at - 1) : text
+    }' "$1"
+}
+
+if [[ "$file" == *.xml ]]; then
+    if [[ "$verify" == true ]]; then
+        [[ "$(grep -o '<!-- sparkle-signatures:' "$file" | wc -l | tr -d ' ')" == 1 ]] || exit 1
+        [[ "$(sed -n 's/^length: //p' "$file")" == "$(body "$file" | wc -c | tr -d ' ')" ]]
+        exit
+    fi
+    body "$file" | sed -e '$s/[[:space:]]*$//' >"$file.body"
+    length="$(wc -c <"$file.body" | tr -d ' ')"
+    printf '<!-- sparkle-signatures:\nedSignature: fake-feed-signature\nlength: %s\n-->\n' "$length" >>"$file.body"
+    mv "$file.body" "$file"
+    echo "<!-- Updated signature inside $file -->"
+    exit 0
+fi
+[[ "$verify" == true && -n "$signature" ]] || {
+    echo "fake sign_update: only --verify for an archive" >&2
+    exit 2
+}
+[[ "$(basename "$file")" != "${FAKE_SPARKLE_BAD:-}" ]]

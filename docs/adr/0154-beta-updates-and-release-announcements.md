@@ -60,14 +60,11 @@ without a bot: `content` up to 2,000 characters, an embed's description up to 4,
    its feed at `<downloads>appcast.xml`, where its Homebrew cask's livecheck reads it. The built app's `SUFeedURL` must
    be `OSMATES_FEED_URL`. The appcast's enclosures, the notes' SBOM, source and earlier-version links, the SBOM's
    download locations and the cask all follow `OSMATES_DOWNLOADS`.
-3. **The bucket through R2's S3 API.** `scripts/release/r2.sh`, which `appcast.sh` and `publish.sh` source, checks
-   `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` and the AWS CLI, and asks the bucket with
-   `head-object`, or `get-object` into a file. A missing key is a missing object; any other error stops. `appcast.sh
-   fetch` refuses a version whose disk image the bucket has and reads `appcast.xml` from it; `published` does the same
-   for the release CI job; `write` takes the disk images for Sparkle's deltas from the bucket. `release.sh` takes the
-   four values out of the build's environment, as it takes `SPARKLE_PRIVATE_KEY`, hands them to `appcast.sh` alone,
-   and names any that is missing before it builds. The release CI's check job and Release step get the four
-   secrets; the runner images' AWS CLI, or Homebrew's on the Mac runner, reads the bucket.
+3. **The published state on GitHub.** `scripts/release/appcast.sh` reads the published appcast from the branch
+   `appcast` with git, and asks GitHub's releases API whether a release has the tag or the disk image's name. The
+   earlier disk images for Sparkle's deltas come from their enclosure URLs, with no credential. No release reads or
+   writes a bucket, and no credential but Sparkle's key reaches `appcast.sh`
+   ([ADR-0230](0230-releases-built-and-hosted-on-github.md)).
 4. **The link.** On a beta build, Connect… runs `BetaAccount.link()`:
    - `BetaLink.random()`: a `state` and a PKCE verifier of 32 random bytes each in base64url, 43 characters, and the
      verifier's SHA-256 in base64url as the challenge (RFC 7636 S256);
@@ -128,17 +125,17 @@ without a bot: `content` up to 2,000 characters, an embed's description up to 4,
     osmates.com is that folder (`TestBeta`): `me.json` is `/beta/api/me`'s answer, `token` the keychain's, `forgotten`
     takes each unlink, and `-TestBetaAnswer` says how the browser ends: `code`, the default, `access_denied`,
     `temporarily_unavailable` or `cancel`.
-13. **The release in Discord.** After Publish, the release CI job runs `make announce`, `scripts/release/announce.sh`, with
-    the secret `DISCORD_RELEASES_WEBHOOK`, and says it skips while that is unset. It posts to `#releases`:
+13. **The release in Discord.** After `publish`, the release job's `announce` job, in the environment `release`, runs
+    `scripts/release/announce.sh <tag>` with the secret `DISCORD_RELEASES_WEBHOOK`. It posts to `#osmates-releases`:
     - `content` "OSMates <version> is out.";
-    - one embed titled "OSMates <version>", linked to `https://osmates.com/beta`, whose description is
-      `docs/releases/<version>.md`, whole when it fits, else cut before the last heading outside a code block that
-      keeps it and "Full notes in the update window." within 4,096 bytes (never fewer characters), else at a line;
+    - one embed titled "OSMates <version>", linked to the tag's GitHub release,
+      `https://github.com/osmates/osmates/releases/tag/<tag>`, whose description is `docs/releases/<version>.md`, whole
+      when it fits, else cut before the last heading outside a code block that keeps it and "Full notes in the update
+      window." within 4,096 bytes (never fewer characters), else at a line;
     - `allowed_mentions` `{"parse": []}`, so `@everyone` in notes stays text.
     The webhook's URL must be a Discord webhook's, and reaches `curl` through a config on a pipe, never a command line
-    or the log; `?wait=true` makes Discord say why it refused. The step continues on error: a refused post leaves the
-    release published and `site` moved, and `make announce` posts it again. The first release, made on a Mac, is
-    announced there with `make announce` after its `make publish`: its tag skips the release job, Announce with it.
+    or the log; `?wait=true` makes Discord say why it refused. A post Discord refuses fails `announce` alone, with the
+    release published and `site` moved, and Re-run failed jobs posts it again.
 14. **A beta's update in the release suite.** `IntegrationTests.ReleaseInstall`'s `updatesThroughSparkle` and
     `anUpdateGoesOnWithADownload` read the gated feed when `OSMATES_RELEASE_PREVIOUS_DMG` is a beta. With
     `OSMATES_RELEASE_BETA_SIGN_IN` set, the suite clicks Connect… in the guest's Settings > Updates, prints that it
@@ -212,3 +209,7 @@ without a bot: `content` up to 2,000 characters, an embed's description up to 4,
   `https://downloads.osmates.com/appcast.xml` carries both channels, with the files at the bucket's root; the app has no
   beta link, token or header, and Include beta versions is always shown, on by default in a beta build; osmates.com
   gates the beta page alone, and its old feed and file addresses answer 301 there. Point 13 carries over.
+- Points 3 and 13 are rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: the
+  release reads the published feed from the branch `appcast` and GitHub's releases, with no bucket, and the release
+  job's `announce` job posts to `#osmates-releases` with a link to the tag's GitHub release. The amendment of
+  2026-12-01 on these points no longer applies.

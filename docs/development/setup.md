@@ -37,7 +37,7 @@ check without lychee (`brew install lychee`).
 `com.apple.developer.accessory-access.usb`, which a provisioning profile must allow. Xcode makes it when it's signed in
 to an account of the team, which `make` lets it do with `-allowProvisioningUpdates`
 ([ADR-0191](../adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)). A release signs with Developer ID
-instead: see [Signing credentials](releasing.md#signing-credentials).
+instead: see [Credentials](releasing.md#credentials).
 
 Without an account of that team, you can:
 

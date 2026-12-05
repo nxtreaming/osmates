@@ -1,14 +1,14 @@
 # OSMates License Agreement
 
-This agreement covers the official OSMates app: the copy you download from osmates.com, or get through its updates.
-It doesn't cover OSMates' source code.
+This agreement covers the official OSMates app: the copy you download from osmates.com or from the releases of
+github.com/osmates/osmates, or get through its updates. It doesn't cover OSMates' source code.
 
 ## Two licenses
 
 - OSMates' source code is under the [MIT License](../../LICENSE). An app you build from it is yours under that
   license, and this agreement doesn't apply to it.
-- The official app is that source plus a private part that only osmates.com ships. This agreement covers the official
-  app as a whole and that private part.
+- The official app is that source plus a private part that only official builds carry. This agreement covers the
+  official app as a whole and that private part.
 - The components from other projects keep their own licenses, which Help > Acknowledgments lists. WinFsp is handed on
   under GPLv3, with its source beside each release. Nothing here limits what those licenses let you do.
 

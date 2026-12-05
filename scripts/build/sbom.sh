@@ -4,7 +4,8 @@ set -euo pipefail
 # Usage: sbom.sh prepare
 #        sbom.sh write <disk image> <folder>
 # A release's SPDX document and the source archives the manifests name, beside its disk image (ADR-0087), whose
-# download locations are under OSMATES_DOWNLOADS, which `make release` and `make sbom` set (ADR-0216).
+# download locations are under OSMATES_DOWNLOADS, the tag's GitHub release, which the release and `make sbom` set
+# (ADR-0230).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
@@ -26,7 +27,8 @@ field() {
 # as the archive builds them (ADR-0220, ADR-0221).
 build_tool() {
     xcodebuild -project "$ROOT/OSMates.xcodeproj" -target OSMatesSBOMTool -configuration Release \
-        SYMROOT="$WORK" OBJROOT="$WORK/objects" CODE_SIGNING_ALLOWED=NO EXCLUDED_ARCHS="x86_64 arm64e.x1" -quiet build
+        -onlyUsePackageVersionsFromResolvedFile SYMROOT="$WORK" OBJROOT="$WORK/objects" CODE_SIGNING_ALLOWED=NO \
+        EXCLUDED_ARCHS="x86_64 arm64e.x1" -quiet build
 }
 
 commit_of() {

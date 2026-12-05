@@ -13,7 +13,7 @@ EXCLUDED_ARCHS = x86_64
 MARKETING_VERSION = 0.2.0
 // Sparkle compares CFBundleVersion, so it is the release version too.
 CURRENT_PROJECT_VERSION = $(MARKETING_VERSION)
-// Sparkle's channel of the release, empty for the default one; `make release CHANNEL=beta` sets it (ADR-0092).
+// Sparkle's channel of the release, empty for the default one; a beta's tag sets it (ADR-0092).
 OSMATES_RELEASE_CHANNEL =
 // The release commit's date in UTC, empty for no build but a release's: Pro's year of updates covers a release by it
 // (ADR-0164).

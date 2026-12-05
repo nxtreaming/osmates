@@ -23,7 +23,7 @@ extension Bundle {
         object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     }
 
-    // `make release CHANNEL=beta` writes the channel into the app's and the worker's Info.plist.
+    // A beta's release writes the channel into the app's and the worker's Info.plist.
     public var releaseStage: ReleaseStage {
         ReleaseStage(version: releaseVersion, channel: object(forInfoDictionaryKey: "OSMatesReleaseChannel") as? String)
     }

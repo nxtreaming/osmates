@@ -1,10 +1,11 @@
 #!/usr/bin/env -S python3 -I
 
 # Sparkle's generate_appcast as appcast.sh runs it, without a key or an archive's Info.plist. It adds an item for each
-# OSMates-<version>.dmg of the folder that the feed lacks, dated by the file's modification time, and names the folder's
-# archives under --download-url-prefix. Each item's minimum is the LSMinimumSystemVersion a build of this tree has, its
-# deployment target, or FAKE_SPARKLE_MINIMUM. FAKE_SPARKLE_DROPS leaves that version out, as Sparkle's own pruning
-# could.
+# OSMates-<version>.dmg of the folder that the feed lacks, dated by the file's modification time, with a delta from
+# each other disk image of the folder, and names the folder's archives and deltas under --download-url-prefix. Each
+# item's minimum is the LSMinimumSystemVersion a build of this tree has, its deployment target, or
+# FAKE_SPARKLE_MINIMUM. FAKE_SPARKLE_DROPS leaves that version out, as Sparkle's own pruning could, and
+# FAKE_SPARKLE_REMAKES makes an earlier release's delta again with other bytes.
 
 import os
 import re
@@ -25,13 +26,16 @@ def fail(message):
     sys.exit(2)
 
 
+if "SPARKLE_PRIVATE_KEY" in os.environ:
+    fail("the key is in its environment, not only on standard input")
+
 arguments = sys.argv[1:]
 prefix = channel = folder = None
 while arguments:
     option = arguments.pop(0)
     if option == "--ed-key-file":
-        if arguments.pop(0) == "-":
-            sys.stdin.read()
+        if arguments.pop(0) == "-" and not sys.stdin.read().strip():
+            fail("no key on standard input")
     elif option == "--account":
         arguments.pop(0)
     elif option == "--download-url-prefix":
@@ -65,6 +69,7 @@ items = rss.find("channel")
 listed = {}
 for item in items.findall("item"):
     listed[item.findtext(sparkle("version"))] = item
+images = sorted(name for name in os.listdir(folder) if re.fullmatch(r"OSMates-\d+\.\d+\.\d+\.dmg", name))
 
 for name in sorted(os.listdir(folder)):
     match = re.fullmatch(r"OSMates-(\d+\.\d+\.\d+)\.dmg", name)
@@ -74,6 +79,13 @@ for name in sorted(os.listdir(folder)):
     url = prefix + name
     if version in listed:
         listed[version].find("enclosure").set("url", url)
+        for delta in listed[version].iter("enclosure"):
+            delta_name = delta.get("url").rsplit("/", 1)[-1]
+            if os.path.exists(os.path.join(folder, delta_name)):
+                delta.set("url", prefix + delta_name)
+            if delta_name == os.environ.get("FAKE_SPARKLE_REMAKES"):
+                delta.set("length", str(int(delta.get("length")) + 1))
+                delta.set(sparkle("edSignature"), "another-signature")
         continue
     item = ET.Element("item")
     ET.SubElement(item, "title").text = version
@@ -92,10 +104,24 @@ for name in sorted(os.listdir(folder)):
         "url": url, "length": str(os.stat(path).st_size), "type": "application/octet-stream",
         sparkle("edSignature"): "fake-signature",
     })
+    earlier = [image for image in images if image != name]
+    if earlier:
+        deltas = ET.SubElement(item, sparkle("deltas"))
+        for image in earlier:
+            older = image[len("OSMates-"):-len(".dmg")]
+            delta_name = "OSMates%s-%s.delta" % (version, older)
+            with open(os.path.join(folder, delta_name), "w", encoding="utf-8") as delta:
+                delta.write("delta from %s to %s\n" % (older, version))
+            ET.SubElement(deltas, "enclosure", {
+                "url": prefix + delta_name, sparkle("deltaFrom"): older,
+                "length": str(os.stat(os.path.join(folder, delta_name)).st_size),
+                "type": "application/octet-stream", sparkle("edSignature"): "fake-signature",
+            })
     items.insert(next((at for at, child in enumerate(items) if child.tag == "item"), len(items)), item)
 
 dropped = os.environ.get("FAKE_SPARKLE_DROPS")
 for item in items.findall("item"):
     if item.findtext(sparkle("version")) == dropped:
         items.remove(item)
+ET.indent(tree, space="    ")
 tree.write(feed, encoding="utf-8", xml_declaration=True)

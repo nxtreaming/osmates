@@ -2,13 +2,13 @@ cask "osmates" do
   version "@VERSION@"
   sha256 "@SHA256@"
 
-  url "@DOWNLOADS@OSMates-#{version}.dmg"
+  url "https://github.com/osmates/osmates/releases/download/v#{version}/OSMates-#{version}.dmg"
   name "OSMates"
   desc "Linux, Windows and macOS virtual machines that AI agents can drive"
   homepage "https://osmates.com/"
 
   livecheck do
-    url "@DOWNLOADS@appcast.xml"
+    url "https://downloads.osmates.com/appcast.xml"
     strategy :sparkle do |items|
       items.find { |item| item.channel.nil? }&.short_version
     end

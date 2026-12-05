@@ -757,10 +757,11 @@ clone's base still there, and redoes the cut cycle; otherwise it starts again an
 `OSMATES_SOAK_ONLY=restarts-1:3,cold-boots-1:2`, or the script's `--only`, runs some phases, which never makes a record.
 The report, the record, diagnostics and any minidumps or Setup logs are in `.build/soak/<run>`. `scripts/release/release-soak.sh
 record <run folder>` copies a passed, full record of a tree with no uncommitted changes in its code to
-`docs/soak/<version>/<chip>-macos-<major>.json`. `make release` refuses a version without a committed passing record of
-a commit whose code is the release's, made on the macOS the release Mac runs. There is no soak on macOS 26
-([ADR-0221](../adr/0221-current-and-previous-macos.md)). Notes, known issues and records may change after the soak. On
-another Apple silicon Mac,
+`docs/soak/<version>/<chip>-macos-<major>.json`. The release, in the release job or with `make release`, refuses a
+version without a committed passing record of a commit whose code is the release's, made on the major of the macOS SDK
+it builds with; `scripts/release` is not part of that code. There is no soak on macOS 26
+([ADR-0221](../adr/0221-current-and-previous-macos.md)). Notes, known issues, records and the release scripts may change
+after the soak. On another Apple silicon Mac,
 `scripts/release/release-soak.sh --app <OSMates.app>` soaks a published release from the repository at its tag, which needs
 about 110 GB free with the base's install; its record says `installed` and documents that chip only.
 The official app's soak imports `OSMATES_SOAK_OFFLINE_FILE` first; see [The official build](testing.md#the-official-build).
@@ -798,15 +799,15 @@ in `.build/soak-week/<run>`.
 ## Release install tests
 
 `IntegrationTests.ReleaseInstall` checks a release on a clean Mac: with `OSMATES_MACOS_IPSW`, it installs a new macOS
-machine and opens `OSMATES_RELEASE_APP`, the app `make release` exported, for the first time with the system in
-German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, adds Gatekeeper's checks of a download
-dragged to Applications in Finder, offline too, Register, a machine's worker launched from that copy, and a second
-account that registers its own `osmatesd`. `OSMATES_RELEASE_PREVIOUS_DMG`, a release older than the feed's newest beta,
-runs `updatesThroughSparkle` and `anUpdateGoesOnWithADownload`, each on a machine of its own: that release installed,
-then updated through Sparkle from its feed, idle or with a creation's download going at 1 MB/s. With
-`OSMATES_RELEASE_PREVIOUS_DMG=OSMates-0.1.0.dmg`, whose feed is osmates.com's old address, the update comes through
-that address's 301 to the public appcast
-([ADR-0216](../adr/0216-one-public-appcast-for-both-channels.md)).
+machine and opens `OSMATES_RELEASE_APP`, a release's app, from its published disk image or from `make release`, for
+the first time with the system in German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, adds
+Gatekeeper's checks of a download dragged to Applications in Finder, offline too, Register, a machine's worker launched
+from that copy, and a second account that registers its own `osmatesd`. `OSMATES_RELEASE_PREVIOUS_DMG`, a release
+older than the feed's newest beta, runs `updatesThroughSparkle` and `anUpdateGoesOnWithADownload`, each on a machine of
+its own: that release installed, then updated through Sparkle from its feed, idle or with a creation's download going
+at 1 MB/s. With `OSMATES_RELEASE_PREVIOUS_DMG=OSMates-0.1.0.dmg`, whose feed is osmates.com's old address, the update
+comes through that address's 301, downloads.osmates.com's 302 to the appcast on GitHub Pages and the release's files on
+GitHub ([ADR-0216](../adr/0216-one-public-appcast-for-both-channels.md)).
 With `OSMATES_RELEASE_DMG` too, `updatesByDraggingOverTheOldCopy` drags the later release over the earlier one while it
 runs, and `copiesElsewhereLeaveTheDaemonAlone` opens a copy of the earlier one from another folder. With
 `OSMATES_RELEASE_DMG` and `OSMATES_MACOS_BASE`, `putsOsmatesOnThePath` installs the disk image on a clone of the macOS

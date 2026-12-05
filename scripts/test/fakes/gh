@@ -1,30 +1,211 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# gh api as release.sh reads osmates/docs: FAKE_GH_DOCS is a folder of its files at the commit FAKE_GH_COMMIT. It
-# reaches no network.
+# gh as the release scripts call it, reaching no network. osmates/docs: FAKE_GH_DOCS is a folder of its files at the
+# commit FAKE_GH_COMMIT, and FAKE_GH_DOCS_MAIN the commits on its main branch. osmates/osmates: the folder FAKE_GH holds
+# releases.json (drafts too), each release's files in assets/<id>, verified-tags (the tag objects GitHub verifies),
+# appcast.xml on the branch appcast, commits/<tag>, site, and calls, a line per call. A published release's files and
+# a Pages build's feed go to FAKE_CURL_FILES, which scripts/test/fakes/curl serves; FAKE_GH_PAGES_ONLY leaves the feed
+# off downloads.osmates.com, and FAKE_GH_CORRUPT names an upload whose digest is wrong.
 
-docs="${FAKE_GH_DOCS:?set FAKE_GH_DOCS}"
-commit="${FAKE_GH_COMMIT:?set FAKE_GH_COMMIT}"
-repository=repos/osmates/docs
+fail() {
+    echo "gh: $*" >&2
+    exit 1
+}
+
+fake="${FAKE_GH:-}"
+[[ -z "$fake" ]] || echo "$*" >>"$fake/calls"
+repository=repos/osmates/osmates
+docs=repos/osmates/docs
+
+state() {
+    [[ -n "$fake" ]] || {
+        echo "fake gh: set FAKE_GH for $repository" >&2
+        exit 2
+    }
+}
+
+releases() {
+    cat "$fake/releases.json" 2>/dev/null || echo '[]'
+}
+
+save() {
+    cat >"$fake/releases.json.new"
+    mv "$fake/releases.json.new" "$fake/releases.json"
+}
+
+# Filters the answer through --jq, as gh does.
+answer() {
+    if [[ -n "$filter" ]]; then
+        jq -r "$filter"
+    else
+        cat
+    fi
+}
+
+# What a published release serves without a credential.
+serve() {
+    local id="$1" tag file
+    [[ -n "${FAKE_CURL_FILES:-}" ]] || return 0
+    tag="$(releases | jq -r --argjson id "$id" '.[] | select(.id == $id) | .tag_name')"
+    mkdir -p "$FAKE_CURL_FILES/github.com/osmates/osmates/releases/download/$tag"
+    for file in "$fake/assets/$id"/*; do
+        [[ -f "$file" ]] && cp "$file" "$FAKE_CURL_FILES/github.com/osmates/osmates/releases/download/$tag/"
+    done
+}
+
+if [[ "${1:-}" == release && "${2:-}" == create ]]; then
+    state
+    shift 2
+    tag="$1"
+    shift
+    files=() draft=false prerelease=false title=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+        -R) shift 2 ;;
+        --draft) draft=true && shift ;;
+        --prerelease) prerelease=true && shift ;;
+        --verify-tag) shift ;;
+        --title) title="$2" && shift 2 ;;
+        --notes-file) shift 2 ;;
+        -*) echo "fake gh: release create $1" >&2 && exit 2 ;;
+        *) files+=("$1") && shift ;;
+        esac
+    done
+    [[ -f "$fake/commits/$tag" ]] || fail "tag $tag doesn't exist"
+    id="$(releases | jq '[.[].id] | max // 0 | . + 1')"
+    mkdir -p "$fake/assets/$id"
+    assets='[]'
+    for file in ${files[@]+"${files[@]}"}; do
+        name="$(basename "$file")"
+        cp "$file" "$fake/assets/$id/$name"
+        digest="sha256:$(shasum -a 256 "$file" | cut -d ' ' -f 1)"
+        # A corrupted upload, as a broken network could leave one.
+        [[ "$name" != "${FAKE_GH_CORRUPT:-}" ]] || digest="sha256:0000"
+        assets="$(jq -c --arg name "$name" --argjson size "$(stat -f %z "$file")" --arg digest "$digest" \
+            '. + [{name: $name, size: $size, digest: $digest}]' <<<"$assets")"
+    done
+    releases | jq --argjson id "$id" --arg tag "$tag" --arg title "$title" --argjson draft "$draft" \
+        --argjson prerelease "$prerelease" --argjson assets "$assets" \
+        '. + [{id: $id, tag_name: $tag, name: $title, draft: $draft, prerelease: $prerelease, assets: $assets}]' | save
+    exit 0
+fi
+
 [[ "${1:-}" == api ]] || {
-    echo "fake gh: $* is not a gh api call" >&2
+    echo "fake gh: $* is not a call the release scripts make" >&2
     exit 2
 }
 shift
-case "$*" in
-"$repository/commits/"*" --jq .sha")
-    echo "$commit"
+method=GET filter="" input="" paginate=false fields=() endpoint="" header=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+    -X) method="$2" && shift 2 ;;
+    --jq) filter="$2" && shift 2 ;;
+    --input) input="$2" && shift 2 ;;
+    --paginate) paginate=true && shift ;;
+    -H) header="$2" && shift 2 ;;
+    -f | -F) fields+=("$2") && shift 2 ;;
+    -*) echo "fake gh: api $1" >&2 && exit 2 ;;
+    *) endpoint="$1" && shift ;;
+    esac
+done
+
+case "$method $endpoint" in
+"GET $docs/commits/"*)
+    echo "${FAKE_GH_COMMIT:?set FAKE_GH_COMMIT}"
     ;;
-"-H Accept: application/vnd.github.raw+json $repository/contents/"*"?ref=$commit")
-    path="${3#"$repository/contents/"}"
-    if ! cat "$docs/${path%%\?*}" 2>/dev/null; then
-        echo "gh: Not Found (HTTP 404)" >&2
-        exit 1
+"GET $docs/contents/"*"?ref=${FAKE_GH_COMMIT:-}")
+    [[ "$header" == "Accept: application/vnd.github.raw+json" ]] || fail "not the raw file"
+    path="${endpoint#"$docs/contents/"}"
+    cat "${FAKE_GH_DOCS:?set FAKE_GH_DOCS}/${path%%\?*}" 2>/dev/null || fail "Not Found (HTTP 404)"
+    ;;
+"GET $docs/compare/"*"...main")
+    commit="${endpoint#"$docs/compare/"}"
+    commit="${commit%...main}"
+    if [[ " ${FAKE_GH_DOCS_MAIN:-} " == *" $commit "* ]]; then
+        echo '{"status": "ahead"}' | answer
+    else
+        echo '{"status": "diverged"}' | answer
     fi
     ;;
+"GET $repository/git/tags/"*)
+    state
+    object="${endpoint##*/}"
+    verified=false
+    ! grep -qx "$object" "$fake/verified-tags" 2>/dev/null || verified=true
+    jq -n --argjson verified "$verified" '{verification: {verified: $verified}}' | answer
+    ;;
+"GET $repository/releases")
+    state
+    [[ "$paginate" == true ]] || fail "the releases are listed in pages"
+    releases
+    ;;
+"GET $repository/releases/tags/"*)
+    state
+    tag="${endpoint##*/}"
+    found="$(releases | jq -c --arg tag "$tag" '[.[] | select(.tag_name == $tag and (.draft | not))][0] // empty')"
+    [[ -n "$found" ]] || fail "Not Found (HTTP 404)"
+    answer <<<"$found"
+    ;;
+"DELETE $repository/releases/"*)
+    state
+    releases | jq --argjson id "${endpoint##*/}" 'map(select(.id != $id))' | save
+    ;;
+"PATCH $repository/releases/"*)
+    state
+    id="${endpoint##*/}"
+    [[ " ${fields[*]} " == *" draft=false "* ]] || fail "only publishes a draft"
+    latest=false
+    [[ " ${fields[*]} " != *" make_latest=true "* ]] || latest=true
+    releases | jq --argjson id "$id" --argjson latest "$latest" \
+        'map(if .id == $id then .draft = false | .latest = $latest else . end)' | save
+    serve "$id"
+    ;;
+"GET $repository/contents/appcast.xml?ref=appcast")
+    state
+    jq -n --arg sha "$(git hash-object "$fake/appcast.xml")" '{sha: $sha}' | answer
+    ;;
+"PUT $repository/contents/appcast.xml")
+    state
+    [[ "$input" == - ]] || fail "the content is not on standard input"
+    body="$(cat)"
+    [[ "$(jq -r .branch <<<"$body")" == appcast ]] || fail "not the branch appcast"
+    [[ "$(jq -r .sha <<<"$body")" == "$(git hash-object "$fake/appcast.xml")" ]] ||
+        fail "appcast.xml does not match $(jq -r .sha <<<"$body") (HTTP 409)"
+    jq -r .content <<<"$body" | base64 --decode >"$fake/appcast.xml"
+    jq -r .message <<<"$body" >>"$fake/commit-messages"
+    echo '{}'
+    ;;
+"POST $repository/pages/builds")
+    state
+    if [[ -n "${FAKE_CURL_FILES:-}" ]]; then
+        mkdir -p "$FAKE_CURL_FILES/osmates.github.io/osmates" "$FAKE_CURL_FILES/downloads.osmates.com"
+        cp "$fake/appcast.xml" "$FAKE_CURL_FILES/osmates.github.io/osmates/appcast.xml"
+        # Without its redirect, downloads.osmates.com serves nothing new.
+        [[ -n "${FAKE_GH_PAGES_ONLY:-}" ]] ||
+            cp "$fake/appcast.xml" "$FAKE_CURL_FILES/downloads.osmates.com/appcast.xml"
+    fi
+    echo '{"status": "queued"}'
+    ;;
+"GET $repository/commits/"*)
+    state
+    cat "$fake/commits/${endpoint##*/}" 2>/dev/null || fail "No commit found for SHA (HTTP 422)"
+    ;;
+"GET $repository/git/ref/heads/site")
+    state
+    jq -n --arg sha "$(cat "$fake/site")" '{object: {sha: $sha}}' | answer
+    ;;
+"PATCH $repository/git/refs/heads/site")
+    state
+    [[ ! -f "$fake/site-refused" ]] ||
+        fail "the move crosses a change to .github (HTTP 422)"
+    [[ " ${fields[*]} " == *" force=true "* ]] || fail "Update is not a fast forward (HTTP 422)"
+    for field in "${fields[@]}"; do
+        [[ "$field" != sha=* ]] || echo "${field#sha=}" >"$fake/site"
+    done
+    ;;
 *)
-    echo "fake gh: api $* is not a call release.sh makes" >&2
+    echo "fake gh: api -X $method $endpoint is not a call the release scripts make" >&2
     exit 2
     ;;
 esac

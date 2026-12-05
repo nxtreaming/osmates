@@ -126,13 +126,13 @@ date: 2026-10-31
      version "@VERSION@"
      sha256 "@SHA256@"
 
-     url "@DOWNLOADS@OSMates-#{version}.dmg"
+     url "https://github.com/osmates/osmates/releases/download/v#{version}/OSMates-#{version}.dmg"
      name "OSMates"
      desc "Linux, Windows and macOS virtual machines that AI agents can drive"
      homepage "https://osmates.com/"
 
      livecheck do
-       url "@DOWNLOADS@appcast.xml"
+       url "https://downloads.osmates.com/appcast.xml"
        strategy :sparkle do |items|
          items.find { |item| item.channel.nil? }&.short_version
        end
@@ -162,9 +162,9 @@ date: 2026-10-31
    end
    ```
 
-   - `@DOWNLOADS@` is the `OSMATES_DOWNLOADS` `release.sh` passes; `cask.sh` alone defaults to
-     `https://downloads.osmates.com/`. A release of the default channel has its feed, the app's `SUFeedURL`, at
-     `@DOWNLOADS@appcast.xml`, which `release.sh` checks.
+   - The disk image is the release's asset on GitHub, under the tag `v<version>` a release of the default channel has.
+     Homebrew checks a URL whose host is not the homepage's on its own, and deprecates `verified:`, so the cask names
+     none. The livecheck reads every build's feed, the app's `SUFeedURL`.
    - `auto_updates`: Sparkle updates the app, so `brew upgrade` leaves it unless `--greedy`.
    - The livecheck leaves out beta items, which Homebrew's Sparkle strategy would take.
    - No `uninstall` stanza: `quit:` and `launchctl:` would also end `osmatesd` under running machines at an upgrade,
@@ -172,23 +172,22 @@ date: 2026-10-31
    - `zap` removes preferences (the stored license among them), saved windows, the caches of the app, `osmates` and
      the worker, Sparkle's, downloaded images and job output, and URL storage. Never the library, nor the link and lines
      of points 1 and 2.
-9. **The release step.** `scripts/release/cask.sh write <dmg> <folder>` fills the version, the disk image's SHA-256 and
-   `DOWNLOADS`. `release.sh` runs it after `verify_dmg` for a release on the default channel and writes
-   `.build/release/<version>/osmates.rb`, beside `feed/`, which `make publish` uploads; a beta writes none. The
-   CI job keeps the file with its artifacts.
-10. **The tap.** `osmates/homebrew-tap`, with `Casks/osmates.rb`: `brew install --cask osmates/tap/osmates`. The
-    release CI's `tap` job, for a release on the default channel and only when the repository variable
-    `HOMEBREW_TAP` is set, checks the release's `osmates.rb` against the published files, then commits it to the tap
-    with a deploy key of that repository alone, `TAP_DEPLOY_KEY`. The tap, the key, the secret and the variable are set
-    up with `gh` when the repository goes public; until then the job is skipped. The guide's Homebrew section
-    comes with the tap's first cask: the first releases are betas, which get none. No cask for the beta channel.
+9. **The release step.** `scripts/release/cask.sh write <dmg> <folder>` fills the version and the disk image's SHA-256.
+   `release.sh` runs it after `verify_dmg` for a release on the default channel, so a broken template stops the
+   release, and keeps `osmates.rb` in the job's artifact; a beta writes none. For the tap, the cask is written again
+   from the published disk image (point 10).
+10. **The tap.** `osmates/homebrew-tap`, with `Casks/osmates.rb`: `brew install --cask osmates/tap/osmates`. After a
+    release of the default channel is published, its disk image is downloaded from its GitHub release, `cask.sh write`
+    fills the cask from it, `cask.sh check --online` checks it against the published files, and it is committed to the
+    tap by hand. The guide's Homebrew section comes with the tap's first cask: the first releases are betas, which get
+    none. No cask for the beta channel.
 11. **Checks.** `scripts/test/test-cask.sh`, in `make test` with no Homebrew
     ([ADR-0006](0006-project-structure-and-tooling.md)): the rendered file has the version and checksum and no
-    placeholder, `ruby -c` takes it, its livecheck and disk image URLs are under the downloads `release.sh` passes it,
-    and no zap path names `Application Support`. `make cask-check`, in a CI job that runs when the cask's files
+    placeholder, `ruby -c` takes it, its disk image URL is the release's on GitHub and its livecheck URL every build's
+    feed, and no zap path names `Application Support`. `make cask-check`, in a CI job that runs when the cask's files
     change: the cask in a throwaway tap, `brew style` and `brew audit --cask --strict`, then `brew livecheck` against a
     fixture appcast with a stable 0.3.0 and a newer beta 0.4.0, served on 127.0.0.1, which must answer 0.3.0. A change
-    in Homebrew fails that CI job or the tap job, never a disk image's release.
+    in Homebrew fails that CI job, never a release.
 12. **Layers.** Domain: `CommandLineEntry`, `CommandLineLink`, `CommandLineScan` and `CommandLineState`.
     `OSMatesClients`: `CommandLineLinker`, `ShellPathEditor` and `CommandLineCopy`. Presentation: `CommandLineModel`
     over `CommandLineSetup` and the update's situation, one write at a time, and only its latest read shown. The app
@@ -252,3 +251,7 @@ date: 2026-10-31
   convention is `osmates@beta` in the tap, with a livecheck for the `beta` channel.
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the cask depends on `:tahoe`, macOS 26 or
   later, and LaunchServices refuses the app below 26.4.
+- Points 8, 9, 10 and 11 are rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on
+  2026-12-05: the cask's disk image is the release's on GitHub and its livecheck every build's feed, and the tap's cask
+  is written from the published disk image and committed by hand. The amendments of 2026-12-01 and ADR-0216's on these
+  points no longer apply.

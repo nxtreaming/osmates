@@ -1,0 +1,272 @@
+name: Release
+
+# A pushed v* tag builds, signs and notarizes the release, publishes it as a GitHub release, then its appcast, and
+# announces it (ADR-0230). Run by hand on main with a tag, it is a dry run: no secret, nothing signed or published.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag to build as, such as v0.3.0-beta.1. Nothing is signed or published."
+        required: true
+        type: string
+
+permissions: {}
+
+# One release at a time. A dry run never waits for a release, nor a release for a dry run.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'release' || format('release-dry-run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build, sign and notarize
+    if: github.event_name == 'push'
+    # The macOS 27 SDK, which the app needs; Xcode is named, so a new default on the image never changes a release.
+    runs-on: xcode-27
+    # Only v* tags reach the environment's secrets, and only the organization's admin may push one.
+    environment: release
+    permissions:
+      contents: read
+    timeout-minutes: 240
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      # The public half of the age key the dSYMs are encrypted to; its private half stays on the release Mac.
+      DSYM_RECIPIENT: ""
+    steps:
+      - name: Check the environment's secrets
+        env:
+          PRO_DEPLOY_KEY: ${{ secrets.PRO_DEPLOY_KEY != '' }}
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 != '' }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD != '' }}
+          NOTARY_API_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 != '' }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID != '' }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID != '' }}
+          APP_PROVISIONING_PROFILE: ${{ secrets.APP_PROVISIONING_PROFILE != '' }}
+          WORKER_PROVISIONING_PROFILE: ${{ secrets.WORKER_PROVISIONING_PROFILE != '' }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
+        run: |
+          missing=""
+          for name in PRO_DEPLOY_KEY DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD NOTARY_API_KEY_P8 NOTARY_API_KEY_ID \
+            NOTARY_API_ISSUER_ID APP_PROVISIONING_PROFILE WORKER_PROVISIONING_PROFILE SPARKLE_PRIVATE_KEY; do
+            [[ "${!name}" == true ]] || missing+=" $name"
+          done
+          [[ -z "$missing" ]] || { echo "::error::The environment release lacks$missing"; exit 1; }
+          [[ "$DSYM_RECIPIENT" =~ ^age1[02-9ac-hj-np-z]{58}$ ]] ||
+            { echo "::error::DSYM_RECIPIENT in release.yml is not the public key of age the dSYMs go to"; exit 1; }
+
+      # The soak gate compares the record's commit with the tag's, so the whole history.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag
+        run: scripts/release/release.sh check-tag "$TAG"
+
+      - name: Install tools
+        run: |
+          df -h .
+          brew install autoconf automake libtool age meson ninja pkgconf cmake python@3.14 llvm \
+            spirv-llvm-translator spirv-tools
+          xcodebuild -downloadComponent MetalToolchain
+          (cd osmates-agent && rustup toolchain install)
+
+      # Everything third-party that builds outside Xcode runs before the private package's source or any signing
+      # material is on the runner, and from source: a release takes no binary another run wrote.
+      - name: Build libtpms and the GPU renderer
+        run: |
+          make libtpms virgl
+          rm -rf .build/virgl
+          df -h .
+
+      - name: Read the private package's commit
+        id: pro
+        run: echo "commit=$(git rev-parse HEAD:Packages/OSMatesEdition/Pro)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: osmates/pro
+          ref: ${{ steps.pro.outputs.commit }}
+          path: Packages/OSMatesEdition/Pro
+          ssh-key: ${{ secrets.PRO_DEPLOY_KEY }}
+          persist-credentials: false
+
+      - name: Install the provisioning profiles
+        env:
+          APP_PROVISIONING_PROFILE: ${{ secrets.APP_PROVISIONING_PROFILE }}
+          WORKER_PROVISIONING_PROFILE: ${{ secrets.WORKER_PROVISIONING_PROFILE }}
+        run: |
+          folder="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$folder"
+          for name in APP_PROVISIONING_PROFILE WORKER_PROVISIONING_PROFILE; do
+            file="$RUNNER_TEMP/$name.provisionprofile"
+            printf '%s' "${!name}" | base64 --decode > "$file"
+            uuid="$(security cms -D -i "$file" | plutil -extract UUID raw -o - -)"
+            mv "$file" "$folder/$uuid.provisionprofile"
+          done
+
+      - name: Make the signing keychain
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -base64 32)"
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -f pkcs12 -P "$DEVELOPER_ID_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productsign
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          echo "KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Write the notary key
+        env:
+          NOTARY_API_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/notary"
+          printf '%s\n' "$NOTARY_API_KEY_P8" > "$RUNNER_TEMP/notary/AuthKey.p8"
+          echo "NOTARY_API_KEY_PATH=$RUNNER_TEMP/notary/AuthKey.p8" >> "$GITHUB_ENV"
+
+      # xcodebuild's output goes to a file the log never shows: the private package compiles in this job.
+      - name: Build, sign and notarize
+        env:
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+          OSMATES_BUILD_LOG: ${{ runner.temp }}/archive.log
+        run: scripts/release/release.sh build "$TAG"
+
+      - name: Write the appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: scripts/release/release.sh feed "$TAG"
+
+      - name: Encrypt the dSYMs
+        run: scripts/release/release.sh dsyms "$TAG"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: .build/release/publish/
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Remove the signing material
+        if: always()
+        run: |
+          [[ -z "${KEYCHAIN:-}" ]] || security delete-keychain "$KEYCHAIN" || true
+          rm -rf "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+
+  # No secret: the release, then the appcast, whose files are then published.
+  publish:
+    name: Publish
+    needs: build
+    runs-on: macos-26
+    permissions:
+      contents: write
+      pages: write
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Publish the release
+        run: scripts/release/publish.sh release "$TAG" "$RUNNER_TEMP/release"
+      - name: Publish the appcast
+        run: scripts/release/publish.sh appcast "$TAG" "$RUNNER_TEMP/release"
+
+  # GitHub refuses GITHUB_TOKEN a move across a change to .github/workflows; the job then prints the push to run.
+  site:
+    name: Move site to the tag
+    needs: publish
+    runs-on: macos-26
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Move site
+        run: scripts/release/publish.sh site "$TAG"
+
+  announce:
+    name: Post to Discord
+    needs: publish
+    runs-on: macos-26
+    environment: release
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Post the notes
+        env:
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+        run: scripts/release/announce.sh "$TAG"
+
+  # Builds as the tag would, in no environment: without the private package, unsigned, and the appcast signed with a
+  # throwaway key. It lists every check a release would refuse in the summary, and fails at its end if there is one.
+  dry-run:
+    name: Dry run
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    permissions:
+      contents: read
+    timeout-minutes: 240
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          df -h .
+          brew install autoconf automake libtool meson ninja pkgconf cmake python@3.14 llvm spirv-llvm-translator \
+            spirv-tools
+          xcodebuild -downloadComponent MetalToolchain
+          (cd osmates-agent && rustup toolchain install)
+      - name: Build libtpms and the GPU renderer
+        run: |
+          make libtpms virgl
+          rm -rf .build/virgl
+          df -h .
+      - name: Build as the release would
+        env:
+          OSMATES_BUILD_LOG: ${{ runner.temp }}/archive.log
+        run: scripts/release/release.sh build --dry-run "$TAG"
+      - name: Write the appcast with a throwaway key
+        run: scripts/release/release.sh feed --dry-run "$TAG"

@@ -119,13 +119,13 @@ date: 2026-12-03
    `label` and the Debug ASIF root disk are left out. The engine leaves out the time at WFI, records a pending SError
    as unknown, and leaves out the four ID registers; a saved state that holds a pending SError or a nonzero value in
    one of them is refused on a Mac without them, so the machine starts from its disk.
-6. **The release checks.** `make release` reads the floor from the xcconfig and checks both plists, that no Mach-O of
-   the app but the macOS guest's tools needs a later macOS (`vtool -show-build`), that none but Sparkle's universal
+6. **The release checks.** The release reads the floor from the xcconfig and checks both plists, that no Mach-O of the
+   app but the macOS guest's tools needs a later macOS (`vtool -show-build`), that none but Sparkle's universal
    framework has an x86_64 slice (`lipo`), and that every Mach-O that loads AccessoryAccess or DiskImageKit loads it
-   weakly (`otool -l`). The appcast item's `minimumSystemVersion` is the
-   floor. Each release passes the checklist "Check on the previous macOS" of `docs/development/releasing.md` on a
-   real Mac on 26, with a soak record of each supported major
-   ([ADR-0118](0118-windows-overnight-soak-before-release.md)).
+   weakly (`otool -l`). The appcast item's `minimumSystemVersion` is the floor. Each release passes the checklist "Check
+   on the previous macOS" of `docs/development/releasing.md` on the release Mac, and needs one passing soak record,
+   made on the macOS whose SDK it builds with, the current one
+   ([ADR-0118](0118-windows-overnight-soak-before-release.md) point 17).
 
 ## Consequences
 
@@ -172,3 +172,6 @@ date: 2026-12-03
   [ADR-0223](0223-linux-desktops-on-the-engine.md) on 2026-12-04: desktops run on the OSMates engine, which has 3D on
   26.4. A desktop someone puts on Apple Virtualization is made without 3D on 26, and one made there on 27 starts on the
   2D display on 26 with "Desktops made on the OSMates engine have it." after the sentence.
+- Point 6 is rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: it says what
+  the amendment of 2026-12-04 decided, the checklist on the release Mac and one soak record, and that record's macOS is
+  the major of the SDK the release builds with, since GitHub's runner builds it.

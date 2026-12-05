@@ -82,36 +82,40 @@ builds and publishes, with repository secrets while the repository is private.
    beta versions (the app's default `includesBetaVersions`, which adds `beta` to the allowed channels and resets
    Sparkle's cycle; a beta build allows `beta` without it), the last check and Check Now; in a build without a key it
    is disabled and says why. A beta's requests carry its Mac's token in `OSMates-Beta-Token` (ADR-0154).
-6. **Appcast.** `scripts/release/appcast.sh` fetches the published appcast from the bucket, through R2's S3 API, into the
-   folder `generate_appcast` works in, and refuses a version that is not newer or whose disk image the bucket has.
-   Without a published appcast it goes on only with `FIRST_RELEASE=1`, since a missing feed is also a bucket that is
-   not set up, whose one-item feed would replace the real one. `generate_appcast` signs again everything in its folder,
-   so before it runs the fetched appcast has to pass `sign_update --verify`, and each disk image its items name, taken
-   from the bucket for the deltas, has to match its item's EdDSA signature. The items name the files under
-   `OSMATES_DOWNLOADS`. Then it adds the release
-   with `generate_appcast`, `--channel beta` for a beta, the EdDSA key from the login keychain's account `osmates` or
-   `SPARKLE_PRIVATE_KEY` on standard input, and `docs/releases/<version>.md`, committed with the release, as its notes
-   when there is one. Then it checks the new item's URL, length, EdDSA signature, versions, `minimumSystemVersion` 27.0
-   and channel, that it is the newest of its channel, that the other channel's newest item is still there, and the
-   feed's signature with `sign_update --verify`. Sparkle writes no `hardwareRequirements` for macOS 27, which only Apple
-   silicon runs.
-7. **Hosting.** An R2 bucket holds `appcast.xml`, every `OSMates-<version>.dmg` and the deltas, in one folder. While the
-   beta is private they sit in its folder `beta/` (`R2_FOLDER`), which osmates.com's Worker serves at `https://osmates.com/beta/appcast.xml` and
-   `https://osmates.com/beta/files/` to a tester's Mac or browser alone (ADR-0154). `scripts/release/publish.sh` uploads with
-   the AWS CLI to R2's S3 API: the disk images and deltas the bucket does not have yet, each with its SHA-256 as
-   metadata and cached for a year, then `appcast.xml`, cached for five minutes, so no item names a file that is missing.
-   A published file is never written again: one the bucket has with another SHA-256 stops the publish, since the appcast
-   describes the local file, and the release needs a new version.
-8. **One way to release.** `make release VERSION=<version> [CHANNEL=beta]` runs `scripts/release/release.sh` and
-   `make publish VERSION=<version>` runs `scripts/release/publish.sh`, on a Mac with the identities in the login keychain, the
-   notarytool profile `osmates-notary` and the Sparkle key, or in `.github/workflows/release.yml`. That automation runs on
-   a `v*` tag of a commit on `main`, imports one `.p12` with both identities into a keychain of its own, writes the
-   notary API key to a file, runs the same two targets with repository secrets, then `make announce` (ADR-0154), keeps
-   the dSYMs, the notary log and the appcast as artifacts, and deletes the keychain. Before it builds, `release.sh`
-   checks that the tree is committed and that the folders the build reads contain no file outside the commit, and names
-   every credential that is missing: an identity, the private key, the notary credentials, the bucket's R2 values. It
-   takes `SPARKLE_PRIVATE_KEY` and the R2 values out of the environment of the build, whose scripts include the build
-   scripts of the agent's dependencies, and hands them to `appcast.sh` alone.
+6. **Appcast.** `scripts/release/appcast.sh fetch` reads `appcast.xml` from the branch `appcast` of this repository with
+   git, records its blob, and refuses a version that is not newer than every item, and a tag or disk image name that a
+   GitHub release already has. `generate_appcast` signs again everything in its folder, so before it runs the fetched
+   feed has to pass `sign_update --verify`, and each disk image its items name, downloaded from its enclosure with
+   `curl --fail --location --proto =https`, has to have its item's length and match its EdDSA signature. Then it adds
+   the release with `--download-url-prefix https://github.com/osmates/osmates/releases/download/<tag>/`,
+   `--channel beta` for a beta, the EdDSA key `SPARKLE_PRIVATE_KEY` gives on standard input or, on the release Mac, the
+   login keychain's account `osmates`, and the release's notes, `OSMates-<version>.md`. It makes the deltas from the
+   earlier disk images of each channel. `generate_appcast` gives its one prefix to every item whose disk image is in
+   its folder, so `appcast.sh` then points each item's enclosure and deltas at the GitHub release that holds that file,
+   found by its name among the published releases, and signs the feed again with `sign_update`. It checks the new
+   item's URL, length, EdDSA signature, versions, `minimumSystemVersion` (the deployment target), channel and date,
+   that it is the newest of its channel and that the other channel's newest item is still there, that every other
+   item's files keep the lengths and signatures of the published feed, are in its own release and answer with their
+   lengths, and the feed's signature with `sign_update --verify`.
+7. **Hosting.** Each release is a GitHub release of its tag on osmates/osmates
+   ([ADR-0230](0230-releases-built-and-hosted-on-github.md)): `OSMates-<version>.dmg`, its deltas, its SBOM and the
+   source archives its SBOM names are its assets, and its notes its text. Releases are immutable, so a published file is
+   never written again and stays at its URL. `appcast.xml` is the file of the branch `appcast`, which GitHub Pages
+   serves at `https://osmates.github.io/osmates/appcast.xml`; the release changes it with one commit, refused when the
+   branch has changed since the build read it, and only after every file it names is published. Every build's
+   `SUFeedURL`, `https://downloads.osmates.com/appcast.xml`, answers a 302 there.
+8. **One way to release.** A signed, annotated `v*` tag of `main`'s commit, which `make tag TAG=<tag>` makes and pushes,
+   runs `.github/workflows/release.yml` on GitHub's `xcode-27` runner. Its `build` job, in the environment `release`,
+   imports one `.p12` with both identities into a keychain file of its own, installs the two provisioning profiles,
+   writes the notary API key to a file, runs `scripts/release/release.sh build <tag>` and then `feed <tag>`, and
+   deletes the keychain, the key and the profiles at its end. Its `publish` job publishes the release and then the
+   appcast, `site` moves the branch `site`, and `announce` posts the notes
+   ([ADR-0154](0154-beta-updates-and-release-announcements.md) point 13). `make release TAG=<tag>` runs the same two
+   steps on a Mac with the identities in its login keychain, the notarytool profile `osmates-notary` and Sparkle's key,
+   and publishes nothing. Before it builds, `release.sh` checks the tag, that the tree is committed and that the
+   folders the build reads contain no file outside the commit, and names every credential that is missing: an
+   identity, a profile, the notary credentials, Sparkle's key. Sparkle's key reaches only the `feed` step, never the
+   build, whose scripts include the build scripts of the agent's dependencies.
 9. **Where the app runs from.** The app does not register `osmatesd` from a read-only volume, a disk image or a
    translocated copy, whose path goes away: Register is disabled with a message to move OSMates to Applications, and
    `--register-daemon` fails with the reason.
@@ -140,19 +144,21 @@ builds and publishes, with repository secrets while the repository is private.
 - A downloaded release opens with Gatekeeper's question once it is in Applications. Opened on the disk image, or as a
   copy Gatekeeper translocated, it asks to be moved first.
 - A release needs the team's Developer ID Application and Installer identities, a team API key for `notarytool`, the
-  EdDSA key and R2's keys. After a lost EdDSA key, Sparkle 2.10.0 refuses a feed signed with a new one for 20 days from
-  the first failed check (its default `SUSignedFeedFailureExpirationInterval`, which the app does not set). Then it
-  offers the update without automatic install or release notes, and takes the disk image only because it carries the
-  team's Developer ID signature (point 4), which `SUVerifyUpdateBeforeExtraction` falls back on for a full update.
-- A version is published once: after a publish that failed with a disk image uploaded, a release made again needs a
-  new `MARKETING_VERSION`. The first release needs `FIRST_RELEASE=1`.
+  EdDSA key and the two Developer ID provisioning profiles, as secrets of the environment `release`. After a lost EdDSA
+  key, Sparkle 2.10.0 refuses a feed signed with a new one for 20 days from the first failed check (its default
+  `SUSignedFeedFailureExpirationInterval`, which the app does not set). Then it offers the update without automatic
+  install or release notes, and takes the disk image only because it carries the team's Developer ID signature
+  (point 4), which `SUVerifyUpdateBeforeExtraction` falls back on for a full update.
+- A version is published once: once its GitHub release is published, a release made again needs a new
+  `MARKETING_VERSION`. A run that failed before publishing leaves at most a draft, which the tag's next run deletes.
 - Every release is built with the network: the timestamps, the notary service and the published appcast.
 - The macOS agent's signature carries its time, so a release built afresh, as in CI, changes the agent's build, and
   macOS guests replace their agent once per release (ADR-0040).
-- Only a build `make release` made checks for updates; any other's Updates pane says it does not.
+- Only a build `release.sh` made checks for updates; any other's Updates pane says it does not.
 - Updates are found only while the app runs.
 - Each release downloads the disk images of the appcast's items, at most three per channel, for the deltas.
-- The secrets are repository secrets with no environment protection while the repository is private.
+- The secrets are the environment `release`'s, which only a job on a `v*` tag reaches, and only the organization's
+  admin may push such a tag.
 - What an update does to running machines is the later ADR's. Until then, Sparkle replaces the bundle under a running
   `osmatesd`, which keeps the old build until it restarts, at logout or with Unregister and Register. Meanwhile the
   machines it starts run the new bundle's worker, and the relaunched app talks to the old daemon, so a release that
@@ -161,14 +167,15 @@ builds and publishes, with repository secrets while the repository is private.
 ## Alternatives
 
 - The tag's version, with the commit count as `CFBundleVersion`: two numbers, and betas of one version that look alike.
-- GitHub Pages and GitHub Releases: R2 keeps the earlier disk images that Sparkle's deltas are made from, and the
-  repository is private.
+- Cloudflare R2 for the files and the feed: a second host and its credential in every release, for files a GitHub
+  release keeps at their URLs ([ADR-0230](0230-releases-built-and-hosted-on-github.md)).
 - Notarizing the app, then the disk image, which Apple's guide does not ask for. It stays the fallback of point 4.
 - Stapling the agent's package, which changes the app's seal.
 - The key in every build, or in every Release build, Xcode's Profile action among them: either would offer releases to
   a build folder and ask Sparkle's question in UI tests.
 - Release notes from an environment variable, which a release by tag cannot set.
-- `wrangler` for the upload: the S3 API needs only R2's keys, the same on a Mac and in CI.
+- Building releases on the release Mac: the soak needs that Mac, the build doesn't, and a release from a tag runs the
+  same steps where anyone can read them.
 - Keeping every item in the appcast: a client needs only the newest, and deltas cover the three before it.
 - Xcode's upload at export: `notarytool` is Apple's tool for a scripted build.
 
@@ -251,3 +258,9 @@ builds and publishes, with repository secrets while the repository is private.
   repository secrets, the consequence on secrets without environment protection and the alternative's private
   repository no longer apply: the repository holds no secret, and a release job on GitHub Actions, if one comes back,
   reads its credentials from an environment with required reviewers.
+- Points 6, 7 and 8, four consequences and two alternatives are rewritten in place by
+  [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: a pushed `v*` tag builds the release on GitHub
+  Actions with the environment `release`'s secrets, its files are assets of its GitHub release, the appcast is the
+  branch `appcast` on GitHub Pages behind downloads.osmates.com's 302, each item names its own release, and R2,
+  `make publish`, `make announce` and `FIRST_RELEASE` are gone. The amendments of 2026-12-01 and of ADR-0229 on point 8
+  no longer apply.

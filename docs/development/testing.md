@@ -218,7 +218,7 @@ at a copy of the anonymized reports in `Packages/OSMatesKit/Tests/OSMatesDomainT
 `ReportsUITests` and `OnboardingUITests.testReportSwitchesStartOff` give a Debug app the `TestReportsFolder` default:
 its reports go into that folder's `posted/` in place of osmates.com, its outbox is that folder's `Reports/`, and
 `TestReportsAccepts` names the kinds the folder takes, or `none`. They delete the folder's defaults suite,
-`com.osmates.tests.<folder>`, after each test. A Debug build without the default says it doesn't send reports; only `make release` sets `OSMatesReportsURL`
+`com.osmates.tests.<folder>`, after each test. A Debug build without the default says it doesn't send reports; only the release sets `OSMatesReportsURL`
 ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
 
 `NotificationsUITests` replay notices from the file a Debug app's `TestNoticeFixture` default names, in place of

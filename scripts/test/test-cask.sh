@@ -2,14 +2,14 @@
 set -euo pipefail
 
 # Checks cask.sh write without Homebrew: a render of a small fake disk image has its version and checksum and no
-# placeholder, Ruby takes it, its URLs are the appcast and the disk image under the downloads release.sh passes, and
-# its zap never names Application Support (ADR-0127 point 11, ADR-0216).
+# placeholder, Ruby takes it, its disk image is the one in its GitHub release and its livecheck every build's feed, and
+# its zap never names Application Support (ADR-0127 point 11, ADR-0230).
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CASK="$SCRIPTS/../release/cask.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-unset OSMATES_DOWNLOADS
+unset OSMATES_CASK_DOWNLOADS OSMATES_DOWNLOADS
 failures=0
 
 fail() {
@@ -33,18 +33,16 @@ if [[ -x /usr/bin/ruby ]]; then
     /usr/bin/ruby -c "$RENDERED" >/dev/null || fail "Ruby refuses the cask"
 fi
 
-# The disk image and the feed under the downloads release.sh passes. Every release has its feed, the app's SUFeedURL, at
-# <downloads>appcast.xml, which test-release.sh checks, and cask.sh alone defaults to make release's (ADR-0216).
-grep -qF 'OSMATES_DOWNLOADS="$DOWNLOADS" "$CASK" write' "$SCRIPTS/../release/release.sh" ||
-    fail "release.sh does not write the cask with its downloads"
-downloads="$(sed -n 's/^DOWNLOADS="\${OSMATES_DOWNLOADS:-\(.*\)}"$/\1/p' "$CASK")"
-[[ -n "$downloads" ]] || fail "cask.sh has no DOWNLOADS default"
-[[ "$downloads" == "$(sed -n 's/^OSMATES_DOWNLOADS *?= *//p' "$SCRIPTS/../../Makefile")" ]] ||
-    fail "cask.sh's default downloads, $downloads, are not make release's"
-grep -qx "    url \"${downloads}appcast.xml\"" "$RENDERED" ||
-    fail "livecheck does not read ${downloads}appcast.xml: $(grep -A1 'livecheck do' "$RENDERED")"
-grep -qxF "  url \"${downloads}OSMates-#{version}.dmg\"" "$RENDERED" ||
-    fail "the disk image is not at ${downloads}OSMates-<version>.dmg: $(grep '^  url' "$RENDERED")"
+# The disk image is the release's on GitHub, whose tag a release of the default channel names v<version>, and the
+# livecheck reads every build's feed, the app's SUFeedURL; release.sh's downloads change neither.
+grep -qF '"$CASK" write "$DMG" "$OUT"' "$SCRIPTS/../release/release.sh" || fail "release.sh does not write the cask"
+grep -qxF '  url "https://github.com/osmates/osmates/releases/download/v#{version}/OSMates-#{version}.dmg"' "$RENDERED" ||
+    fail "the disk image is not the one in its GitHub release: $(grep '^  url' "$RENDERED")"
+feed="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$SCRIPTS/../../OSMates/Info.plist")"
+grep -qx "    url \"$feed\"" "$RENDERED" ||
+    fail "livecheck does not read the app's feed, $feed: $(grep -A1 'livecheck do' "$RENDERED")"
+OSMATES_DOWNLOADS=https://elsewhere.example.test/ "$CASK" write "$DMG" "$WORK/elsewhere" >/dev/null
+cmp -s "$RENDERED" "$WORK/elsewhere/osmates.rb" || fail "OSMATES_DOWNLOADS changes the cask"
 
 # The cask takes the floor's major, whose minor LaunchServices checks: the DSL names no minor version (ADR-0221).
 floor="$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *//p' "$SCRIPTS/../../Configs/Shared.xcconfig")"
@@ -67,9 +65,10 @@ if grep -qE '^ *(uninstall|uninstall_preflight|uninstall_postflight) ' "$RENDERE
     fail "the cask has an uninstall stanza, which brew upgrade runs too"
 fi
 
-OSMATES_DOWNLOADS="file:///Users/someone/Downloads/" "$CASK" write "$DMG" "$WORK/local" >/dev/null
+# The release install test downloads the disk image from a folder of its machine.
+OSMATES_CASK_DOWNLOADS="file:///Users/someone/Downloads/" "$CASK" write "$DMG" "$WORK/local" >/dev/null
 grep -qxF '  url "file:///Users/someone/Downloads/OSMates-#{version}.dmg"' "$WORK/local/osmates.rb" ||
-    fail "OSMATES_DOWNLOADS does not set the disk image's URL"
+    fail "OSMATES_CASK_DOWNLOADS does not set the disk image's folder"
 
 # refuses <part of the error> <command...>
 refuses() {
@@ -85,7 +84,7 @@ refuses() {
 cp "$DMG" "$WORK/image/OSMates.dmg"
 refuses "is not named OSMates-<version>.dmg" "$CASK" write "$WORK/image/OSMates.dmg" "$WORK/bad"
 refuses "is missing" "$CASK" write "$WORK/image/OSMates-9.9.9.dmg" "$WORK/bad"
-refuses "does not end with /" env OSMATES_DOWNLOADS=https://downloads.osmates.com "$CASK" write "$DMG" "$WORK/bad"
+refuses "does not end with /" env OSMATES_CASK_DOWNLOADS=file:///tmp "$CASK" write "$DMG" "$WORK/bad"
 refuses "usage" "$CASK" write "$DMG"
 
 if [[ $failures -gt 0 ]]; then

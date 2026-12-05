@@ -31,10 +31,9 @@ follow [Troubleshooting](troubleshooting.md).
 | `make docs-reference` | Generate `docs/reference`: CLI and MCP reference, `api.json`, schemas and feature codes. |
 | `make api-baseline` | Fetch the last release's API reference into `.build/api-baseline`. |
 | `make cask-check` | Run Homebrew style, audit and livecheck on the cask. Requires Homebrew. |
-| `make release VERSION=0.2.0 CHANNEL=beta` | Create a signed, notarized beta and appcast in `.build/release/0.2.0`. |
-| `make sbom DMG=<image>` | Write the disk image's SPDX document and WinFsp source beside it. |
-| `make publish VERSION=0.2.0` | Upload the prepared release to the bucket behind `OSMATES_DOWNLOADS`. |
-| `make announce VERSION=0.2.0` | Post its notes to `#osmates-releases` on Discord. |
+| `make tag TAG=v0.3.0-beta.1` | Check a release's tag and push it, which starts the release job. |
+| `make release TAG=v0.3.0-beta.1` | Build, sign and notarize that tag's release and appcast on this Mac in `.build/release/publish`, publishing nothing. |
+| `make sbom DMG=<image> TAG=<tag>` | Write the disk image's SPDX document and the source archives it names beside it. |
 | `make clean` | Remove `.build`, the package build folder, libtpms, the renderer and the agent's `target` folder. |
 
 ## Shared framework
@@ -120,7 +119,7 @@ Tests choose the account the same way, with an `AccountStatus` as JSON in the `T
 `com.osmates.OSMates.Daemon`. `osmatesd` then answers the account from that file, read at each request, and never
 reaches the account service or the keychain, even with the private package: Sign Out writes a signed-out status to the
 file, and sign-in and import are refused. The edition is then `TestEdition`'s, or the build's own without an account.
-`make release` stops if `osmatesd` reads `TestEdition` or `TestAccount`.
+The release stops if `osmatesd` reads `TestEdition` or `TestAccount`.
 
 ## Provisioning profiles
 
@@ -132,7 +131,7 @@ The app gets a profile only in the official app's release
 
 - `Configs/Shared.xcconfig` leaves `OSMATES_APP_PROFILE` empty and sets `OSMATES_APP_ENTITLEMENTS` to
   `OSMates/OSMates.entitlements`.
-- `make release` sets them to the Developer ID profile `OSMates Developer ID` and
+- The release sets them to the Developer ID profile `OSMates Developer ID` and
   `OSMates/OSMatesOfficial.entitlements`, which adds `webcredentials:account.tablepro.app`,
   `applinks:account.tablepro.app` and `applinks:osmates.com` as associated domains.
 - macOS refuses to launch an app that claims associated domains without a profile that allows them, so leave both
@@ -140,10 +139,10 @@ The app gets a profile only in the official app's release
 - Without the domains, sign-in in the browser comes back at `com.osmates:/oauth/callback`. The official release comes
   back at `https://account.tablepro.app/oauth/callback/osmates-macos`.
 - Without the domains, an agent's client gets a question's `osmates://approval/<id>` link. The official release gives
-  `https://osmates.com/approval/<id>`, and `make release` stops until osmates.com serves the association file for it
+  `https://osmates.com/approval/<id>`, and the release stops until osmates.com serves the association file for it
   ([ADR-0077](../adr/0077-agent-permissions-approvals-and-leases.md) point 8).
 
-[Signing credentials](releasing.md#signing-credentials) says how to make the profiles.
+[Credentials](releasing.md#credentials) says how to make the profiles.
 
 ## Renderer for accelerated Linux guests
 

@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-03
 ---
 
-# ADR-0216: Releases of both channels come from one public appcast at downloads.osmates.com, and the private beta is gated on the website alone
+# ADR-0216: Releases of both channels come from one public appcast at downloads.osmates.com, and the app carries no beta link
 
 ## Context
 
@@ -54,30 +54,29 @@ date: 2026-12-03
 
 ## Decision
 
-1. **One feed.** `https://downloads.osmates.com/appcast.xml`, the object `appcast.xml` at the root of
-   `osmates-downloads`, served by the bucket's custom domain. `OSMates/Info.plist` has it as a literal `SUFeedURL`:
-   every build carries the same feed, and no build setting sets it. The updater starts only with `SUPublicEDKey`,
-   which only `make release` sets, so Debug builds and builds from source never check. Moving the hosting later
-   repoints the `downloads` name; nothing in the app or the feed changes.
-2. **Files at the bucket's root.** One prefix serves Sparkle, the cask, the notes and the SBOM; channels live in the
-   feed, not in paths:
+1. **One feed.** `https://downloads.osmates.com/appcast.xml`, which `OSMates/Info.plist` has as a literal `SUFeedURL`:
+   every build carries the same feed, and no build setting sets it. The updater starts only with `SUPublicEDKey`, which
+   only the release sets, so Debug builds and builds from source never check. The name answers a 302 to where the feed
+   is hosted, `https://osmates.github.io/osmates/appcast.xml`
+   ([ADR-0230](0230-releases-built-and-hosted-on-github.md)); moving the hosting changes that redirect, and nothing in
+   the app or the feed.
+2. **Files in their release.** A release's files are assets of its GitHub release, and the feed, the notes and the SBOM
+   name them there, `https://github.com/osmates/osmates/releases/download/<tag>/<file>`; channels live in the feed, not
+   in paths:
 
-   | Key | Content type | Cache-Control |
-   | --- | --- | --- |
-   | `appcast.xml` | `application/xml` | `public, max-age=300` |
-   | `OSMates-<version>.dmg` | `application/x-apple-diskimage` | `public, max-age=31536000, immutable` |
-   | `OSMates<version>-<earlier>.delta` | `application/octet-stream` | the same |
-   | `OSMates-<version>.spdx.json` | `application/spdx+json` | the same |
-   | `<component>-source.tar.gz` | `application/gzip` | the same |
+   | File | Named by |
+   | --- | --- |
+   | `OSMates-<version>.dmg` | its item's enclosure, the next release's "Earlier version", its SBOM |
+   | `OSMates<version>-<earlier>.delta` | its item's deltas |
+   | `OSMates-<version>.spdx.json` | its notes |
+   | `<component>-source.tar.gz` | its notes and its SBOM |
 
-   `R2_FOLDER` is gone. The Makefile sets `OSMATES_DOWNLOADS ?= https://downloads.osmates.com/` once, and
-   `OSMATES_FEED_URL` is gone. `release.sh` checks that `OSMATES_DOWNLOADS` is https, has no query and ends in `/`,
-   and that `SUFeedURL` is `${OSMATES_DOWNLOADS}appcast.xml` on either channel, in `OSMates/Info.plist` before the
-   build and in the built app after it, so the literal and the Makefile can't drift. A published file is never
-   written again; only `appcast.xml` is ([ADR-0094](0094-snapshots-before-machine-version-changes.md)). The bucket's
-   r2.dev access is off, Always Use HTTPS stays on, and the feed has no cache rule: R2 answers every check.
-3. **Channels.** A beta's item carries `<sparkle:channel>beta</sparkle:channel>` (`make release CHANNEL=beta`); a
-   release of the default channel carries none, and there is none until 1.0.
+   `release.sh` takes the prefix from the tag, and checks before the build and in the built app that `SUFeedURL` is
+   `https://downloads.osmates.com/appcast.xml` on either channel. GitHub serves the assets with ranges and conditional
+   requests, and a published release never changes them
+   ([ADR-0094](0094-snapshots-before-machine-version-changes.md)).
+3. **Channels.** A beta's item, from a tag `v<version>-beta.<n>`, carries `<sparkle:channel>beta</sparkle:channel>`; a
+   release of the default channel, from a tag `v<version>`, carries none, and there is none until 1.0.
    - `SoftwareUpdater.includesBetaVersions` is the app's default `includesBetaVersions`, and without one `isBeta`, the
      build's `OSMatesReleaseChannel` being `beta`. `UpdateChannels.allowed(includesBetaVersions:)` is `["beta"]` while
      it is on and `[]` otherwise; the running channel no longer forces betas.
@@ -86,22 +85,23 @@ date: 2026-12-03
    - The default is read, never written: a tester who never touched the switch reads off once a stable build is
      installed.
    - A 0.1.0 Mac stays on betas: its own delegate allows `beta` by its running channel.
-4. **Release tooling.** `make release VERSION=<version> [CHANNEL=beta]`, `make publish` and `make announce` take both
-   kinds: no channel is refused, since both have public addresses. `scripts/release/{r2,publish,appcast}.sh` read and
-   write keys at the bucket's root. `appcast.sh` still refuses an enclosure outside `OSMATES_DOWNLOADS` and checks
-   that the other channel's newest item stays. `cask.sh` writes `osmates.rb` for a release of the default channel
-   only.
-5. **0.1.0's addresses answer 301, for good.**
+4. **Release tooling.** `make tag` takes both kinds of tag, `v<version>` and `v<version>-beta.<n>`, and the release job
+   builds either the same way. `appcast.sh` refuses an enclosure outside its item's release and checks that the other
+   channel's newest item stays. `cask.sh` writes `osmates.rb` for a release of the default channel only.
+5. **Old addresses answer for good.**
 
    | Request | Answer |
    | --- | --- |
-   | `GET` or `HEAD https://osmates.com/beta/appcast.xml` | `301 Location: https://downloads.osmates.com/appcast.xml` |
-   | `GET` or `HEAD https://osmates.com/beta/files/<name>` | `301 Location: https://downloads.osmates.com/<name>` |
+   | `https://osmates.com/beta/appcast.xml` | 301 to `https://downloads.osmates.com/appcast.xml` |
+   | `https://osmates.com/beta/files/<name>` | 301 to `https://downloads.osmates.com/<name>` |
+   | `https://downloads.osmates.com/OSMates-0.1.0.dmg` and `OSMates-0.1.0.spdx.json` | 301 to the same name in the release `v0.1.0-beta.1` |
+   | `https://downloads.osmates.com/OSMates-0.2.0.dmg`, `OSMates-0.2.0.spdx.json`, `OSMates0.2.0-0.1.0.delta`, `winfsp-2.1-source.tar.gz` and `kvm-guest-drivers-windows-mm322-source.tar.gz` | 301 to the same name in the release `v0.2.0-beta.1` |
+   | `https://downloads.osmates.com/appcast.xml` | 302 to `https://osmates.github.io/osmates/appcast.xml` |
+   | any other address on downloads.osmates.com | 302 to `https://osmates.com/download` |
 
-   osmates.com's static assets answer them from `public/_redirects`, before the Worker, with no token check. They stay
-   after the beta: a 0.1.0 Mac with automatic checks off may come back any time, and 0.1.0's notes link `/beta/files/`
-   for its SBOM and sources. The root feed and the root copies of 0.1.0's files exist before the site answers the
-   301s.
+   osmates.com's static assets answer the first two from `public/_redirects`, before the Worker, with no token check;
+   Cloudflare's redirect rules answer the rest for a name with no server. They stay after the beta: a Mac with
+   automatic checks off may come back any time, and the notes and SBOMs of 0.1.0 and 0.2.0 name these addresses.
 6. **No beta link in the app.** The token, `osmates://beta/linked`, the `OSMates-Beta-Token` header,
    `SparkleUpdater.httpHeaders`, `BetaService`, `BetaAccount`, the domain's beta types, `BetaModel`,
    `BetaConnectionView`, `URLSessionBetaService`, `TestBeta`, `FakeBetaService`, `FakeBetaSite`, the Beta Updates
@@ -112,40 +112,39 @@ date: 2026-12-03
    `updater.isBeta` and reports can be sent. Help has Report a Problem… after Known Issues and before Collect
    Diagnostics…, which opens `HelpLinks.reportProblem`, `https://osmates.com/docs/report-a-problem`. That page names
    where to report today, so moving that place after the beta is a guide edit.
-7. **The private beta is the website's.** osmates.com keeps the gated beta page (sign in with Discord, the Beta role,
-   the rules), the email waitlist, the batched invites and the Discord join, as a layer it can remove after the beta:
-   the download page then turns public and the Discord data goes, with no change to the app or the appcast. The page
-   links the public disk image.
-8. **Announcements.** [ADR-0154](0154-beta-updates-and-release-announcements.md) point 13, as amended on 2026-12-01,
-   carries over: `make announce` posts to `#osmates-releases`, linking `https://osmates.com/beta`, the beta layer's
-   page. It changes when the layer goes.
-9. **Homebrew.** No `osmates@beta`: it would hand the disk image out past the gated page. The stable cask `osmates` in
-   `osmates/homebrew-tap` comes with 1.0 ([ADR-0127](0127-command-line-installation-and-homebrew-cask.md)); its
-   livecheck reads this feed and skips channel items. If betas go public later, Homebrew's convention is
-   `osmates@beta` in the tap, with a livecheck for the `beta` channel.
+7. **The beta is public.** osmates.com's download page offers the newest release, or the newest beta while there is
+   none, to anyone, from the feed, and links its disk image on GitHub. The official build runs Free until its person
+   signs in to an account with Pro ([ADR-0164](0164-free-pro-and-team-editions.md)). The gated beta page, the email
+   waitlist, the batched invites and the site's Discord sign-in are gone, with no change to the app or the appcast.
+   Discord stays where releases are announced and testers report problems.
+8. **Announcements.** [ADR-0154](0154-beta-updates-and-release-announcements.md) point 13 carries over: the release
+   job's `announce` job posts to `#osmates-releases`, linking the tag's GitHub release.
+9. **Homebrew.** The stable cask `osmates` in `osmates/homebrew-tap` comes with 1.0
+   ([ADR-0127](0127-command-line-installation-and-homebrew-cask.md)): its disk image is the release's on GitHub, and
+   its livecheck reads this feed and skips channel items. Betas get no cask before then. A beta cask would follow
+   Homebrew's convention, `osmates@beta` in the tap, with a livecheck for the `beta` channel.
 10. **The release suite from 0.1.0.** `IntegrationTests.ReleaseInstall` has no `connectsABeta()` and no
     `OSMATES_RELEASE_BETA_SIGN_IN`. With `OSMATES_RELEASE_PREVIOUS_DMG=OSMates-0.1.0.dmg`, `updatesThroughSparkle` is
-    the end-to-end check that 0.1.0 updates through the 301.
+    the end-to-end check that 0.1.0 updates through osmates.com's 301, downloads.osmates.com's 302 and the release's
+    files on GitHub.
 11. **Not used now.** Phased rollout (betas want every tester at once, and a check the person asks for skips it),
     critical and informational updates and `minimumAutoupdateVersion` are each a `generate_appcast` flag when wanted;
     phased rollout is looked at again for 1.0. `SURequireFeedBundleIdentifier` waits for a stable Sparkle 2.11.
 
 ## Consequences
 
-- A disk image can be downloaded by anyone who has its URL; the gate covers the beta page, not the bytes.
+- Anyone can download any release, from osmates.com's download page or from GitHub.
 - Every build carries the feed, and only a release's build checks it.
-- Updates need no Worker run: the bucket's domain serves ranges, conditional requests and the edge cache itself, and
-  keeps serving whatever the site does.
-- The release reads the bucket through R2's S3 API as before, so `make release` and `make publish` still need the R2
-  values.
+- Updates need no Worker run: an update check is Cloudflare's 302 and GitHub Pages' feed, and a download GitHub's,
+  whatever the site does.
+- A release reads the feed from the branch `appcast` and needs no host's credential.
 - A 0.1.0 Mac that was linked says "Can't check your beta access right now." in Settings once the site drops the link's
   routes, and Connect… leads to a page that isn't there. Its updates keep coming through the 301. The guide's beta
   page says so, and the next release removes the section.
 - 0.1.0 Macs keep the keychain item `com.osmates.OSMates.beta`, worthless once the site's tokens are gone. No code
   removes it.
 - Testers who never touched Include beta versions read off once they install a stable build.
-- The five objects under `beta/` stay until the first release after 0.1.0 has passed its release suite from 0.1.0, then
-  go.
+- The bucket and its five objects under `beta/` are gone; 0.1.0's notes reach their files through the 301s of point 5.
 
 ## Alternatives
 
@@ -159,4 +158,10 @@ date: 2026-12-03
   launch they don't see; the switch is always there instead.
 - Removing 0.1.0's keychain item at launch: it would touch the login keychain in every Debug run and stay forever as a
   migration.
-- A cask for betas, or `osmates@beta` now: it hands the disk image out past the gated page.
+- `osmates@beta` now: a tap and a commit by hand for every beta, before the stable cask exists.
+
+## Amendments
+
+- Rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: the title, points 1 to
+  5 and 7 to 10, four consequences and one alternative. The feed's address answers a 302 to GitHub Pages, the
+  files are assets of GitHub releases, 0.1.0's and 0.2.0's files answer a 301 there, R2 is gone, and the beta is public.
