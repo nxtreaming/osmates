@@ -4,6 +4,8 @@
 
 Run Windows, Linux and macOS virtual machines on your Mac. Let an AI agent drive them.
 
+OSMates is open source under the [MIT License](LICENSE).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/images/showcase-dark.png">
   <img src=".github/images/showcase-light.png" alt="OSMates library with a macOS preview beside Ubuntu and Windows machine windows.">
@@ -38,13 +40,15 @@ macOS machines need macOS 27.
 See [system requirements](https://osmates.com/docs/requirements) for memory and disk space.
 Windows needs your own license.
 
-## Install
+## Get OSMates
 
-OSMates is in private beta. [Request an invite at osmates.com](https://osmates.com).
-It's early. Expect bugs.
+OSMates is in beta. It's early. Expect bugs.
 
-With an invite, follow the [installation guide](https://osmates.com/docs/install).
+During the beta, a tester's invite or [Pro early access](https://osmates.com/pricing) gets you the official app.
+Follow the [installation guide](https://osmates.com/docs/install).
 Read [what isn't there yet](https://osmates.com/docs/not-yet) and the [known issues](https://osmates.com/docs/known-issues) before you start.
+
+You can also [build OSMates from source](#build-from-source).
 
 ## Quick start
 
@@ -64,6 +68,38 @@ osmates vm stop dev
 To use the app instead, choose Create Debian Machine in the welcome window.
 [Connect an AI agent](https://osmates.com/docs/agents) when you're ready to give it work.
 
+## Free, Pro and Team
+
+This repository holds all of OSMates except one private package, `Packages/OSMatesEdition/Pro`.
+The official app from osmates.com adds it for the account that sets each Mac's edition: Free, Pro or Team.
+[Choose an edition](https://osmates.com/docs/editions) says what each one includes.
+
+A build from source has no account and sends nothing.
+Before OSMates 1.0, it runs everything. From 1.0, it runs as Free.
+Free runs every system, with snapshots, clones, shared folders, networks, remote connections, and agents over the
+command line and MCP.
+
+## Build from source
+
+You need an Apple silicon Mac with macOS 27, Xcode 27.1 or later, [rustup](https://rustup.rs) and Homebrew.
+The first build also makes libtpms and the renderer for accelerated Linux guests, which takes a while and up to 30 GB of
+free disk.
+
+```sh
+git clone https://github.com/osmates/osmates.git
+cd osmates
+brew install autoconf automake libtool meson ninja cmake pkgconf python@3.14 llvm spirv-llvm-translator spirv-tools
+xcodebuild -downloadComponent MetalToolchain
+make check
+make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
+```
+
+`make check` runs lint and the unit tests. The unsigned build compiles every program, as CI does, but can't run
+machines. A build that runs machines is signed by the OSMates team for now:
+[Setup](docs/development/setup.md#signing) explains what a build outside that team can do.
+[Building](docs/development/building.md) lists the make targets, and the [development docs](docs/development/index.md)
+cover testing and releases.
+
 ## Read the docs
 
 Read the [user guide at osmates.com/docs](https://osmates.com/docs).
@@ -72,19 +108,24 @@ The [command-line guide](https://osmates.com/docs/cli) covers scripting.
 The [architecture overview](docs/architecture.md) explains how the parts fit together.
 See the [threat model](docs/threat-model.md) for trust boundaries and limits.
 
-## Build from source
+## Report a problem
 
-Follow [setup](docs/development/setup.md) and [building](docs/development/building.md).
-Use the [development docs](docs/development/index.md) for testing and release instructions.
+Report a bug or ask for a feature in [GitHub issues](https://github.com/osmates/osmates/issues/new/choose).
+Beta testers can also [post in the feedback forum](https://osmates.com/docs/report-a-problem).
+
+Report a vulnerability privately, as [SECURITY.md](SECURITY.md) explains. Never in a public issue.
 
 ## Contribute
 
-Start with [Contributing](CONTRIBUTING.md) to report a bug or propose a change.
-Report security issues as described in [SECURITY.md](SECURITY.md).
+Read [Contributing](CONTRIBUTING.md) before you open a pull request.
+Every commit needs a sign-off under the Developer Certificate of Origin: `git commit -s` adds it.
+Follow the [Code of Conduct](CODE_OF_CONDUCT.md) in issues and reviews.
 
 ## License
 
-OSMates source uses the [MIT License](LICENSE). A build you make from it is yours under that license.
-The official app from osmates.com adds a private part under the [OSMates License Agreement](docs/legal/eula.md).
-The name and icon follow the [trademark policy](docs/legal/trademarks.md).
-See [third-party licenses and notices](ThirdParty/README.md#licenses-and-notices) for the components it includes and downloads.
+The code is under the [MIT License](LICENSE). A build you make from it is yours under that license.
+The official app from osmates.com adds a private package under the [OSMates License Agreement](docs/legal/eula.md).
+The MIT License doesn't cover the OSMates name and icon. [TRADEMARKS.md](TRADEMARKS.md) says how you may use them, and
+that a build you share needs a name and icon of its own.
+See [third-party licenses and notices](ThirdParty/README.md#licenses-and-notices) for the components OSMates includes
+and downloads.

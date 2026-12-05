@@ -155,8 +155,8 @@ Some facts shape the seam:
       build phase passes the agreement when `Pro/Package.swift` is there, the license policy leaves the app's own
       license to OSMates, and `verify_app` stops unless the document declares the agreement exactly when osmatesd
       carries `OSMatesPro`.
-    - `docs/legal/trademarks.md` keeps the name and icon for the official app: a rebuilt app may be shared under
-      another name and icon.
+    - The trademark policy, `TRADEMARKS.md` at the repository root, keeps the name and icon for the official app: a
+      rebuilt app may be shared under another name and icon.
     - WinFsp's exception for free and open source software doesn't cover a program distributed with proprietary
       software, so the official app hands on WinFsp's unmodified installer under plain GPLv3 (`GPL-3.0-only`) as an
       aggregate, with the source of its release beside each disk image, as before. The license policy allows
@@ -226,7 +226,7 @@ Some facts shape the seam:
   Free, so point 6's "Free outside a beta" reads "Free from 1.0.0". `make release` takes such a beta for the official
   app, so it needs the private package and viofs' source; a beta before 1.0.0 built with the private package needs
   viofs' source too. `SoftwareUpdater` lets Sparkle check before osmatesd answers only in a build before 1.0.0.
-  `eula.md` and `trademarks.md` name legal@osmates.com as the contact, and the agreement has no governing-law clause.
+  `docs/legal/eula.md` and `TRADEMARKS.md` name legal@osmates.com as the contact, and the agreement has no governing-law clause.
 - On 2026-11-11, the context's line on the beta, points 5, 6, 7, 10, 17, 18 and 19, the first consequence, the
   consequence on viofs' source, the last alternative and the amendment above are amended again: selling starts once the
   account service is ready, during the private beta too, so the official app's account comes before the beta's rule.

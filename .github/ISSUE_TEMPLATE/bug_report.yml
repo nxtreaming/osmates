@@ -15,7 +15,16 @@ body:
     attributes:
       label: OSMates version
       description: OSMates > About OSMates, or `osmates --version`.
-      placeholder: "0.1.0"
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build
+      options:
+        - The official app from osmates.com
+        - Built from source
     validations:
       required: true
   - type: input

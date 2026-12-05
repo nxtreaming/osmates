@@ -68,7 +68,7 @@ You may not:
 - work around the official app's edition or account checks, for example by changing, forging or copying an
   entitlement or an activation file, or by setting a Mac's clock back;
 - use one person's Pro, or one seat, on more Macs than this agreement allows;
-- ship a changed or rebuilt app under the OSMates name or icon, as the [trademark policy](trademarks.md) explains.
+- ship a changed or rebuilt app under the OSMates name or icon, as the [trademark policy](../../TRADEMARKS.md) explains.
 
 ## Your data
 
