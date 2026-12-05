@@ -417,9 +417,10 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         hasDisplayPorts ? DisplaySpec.counts.upperBound : displays
     }
 
-    // Displays are counted from 0.
+    // Displays are counted from 0. A machine with ports takes any of them, as full screen on all displays connects
+    // ports past its count; the running machine refuses one without a monitor (ADR-0226).
     public func checkDisplay(_ index: Int) throws {
-        guard (0..<max(displays, 1)).contains(index) else {
+        guard (0..<max(scanouts, 1)).contains(index) else {
             throw DisplayError.noSuchDisplay(index: index, count: max(displays, 1))
         }
     }
