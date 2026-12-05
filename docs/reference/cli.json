@@ -7667,7 +7667,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "Where the patch goes. Default: <machine>-<time>.patch in the current folder.",
+                "abstract": "Where the patch goes. Default: <host name>-<time>.patch in the current folder.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -11071,7 +11071,7 @@
             "abstract": "Show the trail, or a machine's records, oldest first, or newest first with --newest-first.",
             "arguments": [
               {
-                "abstract": "A machine's name or identifier, also once it is deleted.",
+                "abstract": "A machine's name, host name or identifier; a deleted one's name or identifier.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "positional",
@@ -11486,7 +11486,7 @@
             "abstract": "List recordings, oldest first, or a machine's.",
             "arguments": [
               {
-                "abstract": "A machine's name or identifier, also once it is deleted.",
+                "abstract": "A machine's name, host name or identifier; a deleted one's name or identifier.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "positional",
