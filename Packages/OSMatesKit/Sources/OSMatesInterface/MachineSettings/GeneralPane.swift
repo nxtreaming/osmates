@@ -42,6 +42,7 @@ struct GeneralPane: View {
                 .foregroundStyle(.primary)
             }
         }
+        .formStyle(.grouped)
         .sheet(isPresented: $isEditingHostName) {
             HostNameSheet(model: model)
         }
