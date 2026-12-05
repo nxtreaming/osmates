@@ -46,10 +46,9 @@ date: 2026-12-04
    cleared. Port 0 is always connected and keeps the ramfb and the machine's recorded size. In window mode ports 0 to
    `displayCount - 1` are connected, and a new count applies at once to a running machine
    (`RunningMachine.setConnectedDisplays`, `MachineSettingChange.timing(for:on:)`, which on Apple Virtualization needs
-   macOS 27). `pmodes` carry the place the host
-   wants, which no guest reads yet. The 2D GPU's pixels may take 64 MiB a port and 64 MiB more, 320 MiB. Its saved
-   state keeps each port's connection, place, size and cursor; a restore refuses another port count, and the run's
-   own connections apply once the guest runs again.
+   macOS 27). `pmodes` carry the place the host wants, which no guest reads yet. The 2D GPU's pixels may take 64 MiB a
+   port and 64 MiB more, 320 MiB. Its saved state keeps each port's connection, place, size and cursor; a restore
+   refuses another port count, and the run's own connections apply once the guest runs again.
 3. **Identity.** Each port's EDID has serial number `port + 1` and a display product serial descriptor of the same
    number in place of a dummy descriptor.
 4. **A cursor per port.** Each port keeps its cursor's shape, position and hot spot; resource 0 hides that port's
@@ -68,9 +67,11 @@ date: 2026-12-04
    engine's guess at a greeter, gives a new connection's first answer to the machine, and stops at -32007 with its
    words, which `vm info` shows.
 6. **Who arranges.** In window mode, the guest: the host only reads, except that a display it connected in this run
-   whose first rectangle overlaps another is placed once to the right of the rightmost (`FirstSightPlacement`). In
-   full screen on all displays, the Mac: the host pushes its arrangement on entry and at each change, and pushes again
-   once when a report differs. Input always maps by the report.
+   whose first rectangle overlaps another is placed once to the right of the rightmost, top-aligned
+   (`FirstSightPlacement`). X.Org's one screen holds every output and Linux's `virtio_gpu` allows it 8192 pixels each
+   way, so in pixels a display that would end past that starts a row below, from the left: four Retina displays of
+   2560 make a row of three and one below. In full screen on all displays, the Mac: the host pushes its arrangement
+   on entry and at each change, and pushes again once when a report differs. Input always maps by the report.
 7. **The pointer.** A point names its display (`DisplayPoint.display`, 0 to 3, absent for 0). `DesktopLayout` maps it
    onto the layout's bounding box, 0 to 32,767, for the engine's USB tablet and the agent's uinput tablet alike, and
    maps a desktop point back. Before a report, display 0 alone takes the pointer on the engine, through the device's
