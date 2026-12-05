@@ -33,6 +33,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // (ADR-0226).
     private var displayWindows = DisplayWindowSet(count: 1)
     private var displayControllers: [Int: DisplayWindowController] = [:]
+    // View > Enter Full Screen on All Displays over the machine's windows (ADR-0226).
+    private var allDisplays: AllDisplaysController?
+    // The Mac's macOS as osmatesd assigned the run, which says whether the machine shows more than one display.
+    private var hostMacOS: HostMacOS?
     private var machineKeys: (@Sendable (KeyTransition) -> Void)?
     // A display's window said once in this run why the guest takes no pointer through it.
     private var toldPointerAccess = false
@@ -341,6 +345,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     "Worker of \(assignment.spec.name, privacy: .public) (\(assignment.spec.id.description, privacy: .public)), OSMates \(build.description, privacy: .public), \(assignment.spec.boot.engine.rawValue, privacy: .public)"
                 )
                 opensWindow = assignment.opensWindow
+                hostMacOS = assignment.macOS
                 // An installation's window never stays: the worker ends with its creation (ADR-0063).
                 let model = MachineWindowModel(
                     spec: assignment.spec, runner: runner, service: service, worker: getpid(),
@@ -391,7 +396,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         await runner?.show(agentPointer: nil)
-        apply(displayWindows.machineStopped())
+        allDisplays?.stop()
+        allDisplays = nil
+        apply(displayWindows.machineStopped(), stopped: true)
         displayControllers = [:]
         toldPointerAccess = false
         windowController.showStopped()
@@ -534,10 +541,15 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let screens: any HostScreenChanges = ScreenParameterChanges()
             let feignedScreen: () -> DisplayWindowSizing.Size? = { nil }
         #endif
+        let oneDisplay = hostMacOS.flatMap { macOS in
+            model.spec.hasDisplayPorts(on: macOS) ? nil : model.spec.oneDisplayReason(on: macOS)
+        }
         let controller = MachineWindowController(
             model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts,
-            attended: attentionAsked, screens: screens, feignedScreen: feignedScreen)
+            attended: attentionAsked, screens: screens, feignedScreen: feignedScreen,
+            offersAllDisplays: hostMacOS != nil && oneDisplay == nil)
         controller.openLink = { link in Self.open(link) }
+        makeAllDisplays(model: model, machine: controller, oneDisplay: hostMacOS == nil ? .noDisplay : oneDisplay)
         controller.openAccountSettings = { AppLinkOpener.open(AccountLink.settings.url, in: Self.app) }
         if let window = controller.window, let runner {
             let pointer = AgentPointerOverlay(parent: window)
@@ -550,6 +562,43 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if opensWindow || attentionAsked {
             controller.show(activating: attentionAsked && NSApp.isActive)
         }
+    }
+
+    // The Mac's screens, which a Debug worker's TestScreens and TestSeparateSpaces feign for one machine (ADR-0226).
+    private func makeAllDisplays(
+        model: MachineWindowModel, machine: MachineWindowController, oneDisplay: OneDisplayReason?
+    ) {
+        #if DEBUG
+            let test = TestHostScreens(machine: model.spec.id)
+            let screens: any HostScreens = test
+        #else
+            let screens: any HostScreens = SystemHostScreens()
+        #endif
+        let logger = logger
+        let controller = AllDisplaysController(
+            screens: screens, model: model, oneDisplay: oneDisplay,
+            log: { logger.notice("\($0, privacy: .public)") })
+        #if DEBUG
+            controller.feignsScreens = { test.isFeigned }
+        #endif
+        controller.window = { [weak self, weak machine] display in
+            guard display != 0 else {
+                return machine.flatMap { machine in
+                    machine.window.map { window in
+                        AllDisplaysController.Window(
+                            window: window, sizer: machine.displaySizer,
+                            place: { [weak window] frame in window?.setFrame(frame, display: true) })
+                    }
+                }
+            }
+            guard let display = self?.displayControllers[display] else { return nil }
+            return AllDisplaysController.Window(
+                window: display.displayWindow, sizer: display.displaySizer,
+                place: { [weak display] frame in display?.place(frame) })
+        }
+        controller.explainSeparateSpaces = { [weak machine] in machine?.explainSeparateSpaces() }
+        machine.allDisplays = controller
+        allDisplays = controller
     }
 
     #if DEBUG
@@ -622,11 +671,16 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
     }
 
-    private func apply(_ changes: [DisplayWindowSet.Change]) {
+    // A stop closes the windows at once, as their displays go with the machine.
+    private func apply(_ changes: [DisplayWindowSet.Change], stopped: Bool = false) {
         for change in changes {
             switch change {
-            case .show(let index): displayControllers[index]?.show()
-            case .hide(let index): displayControllers[index]?.hide()
+            case .show(let index):
+                displayControllers[index]?.show()
+                allDisplays?.windowShown(index)
+            case .hide(let index):
+                displayControllers[index]?.hide(leavingFullScreen: !stopped)
+                allDisplays?.windowHidden(index)
             }
         }
     }
@@ -1078,6 +1132,80 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     extension UserDefaults {
         @objc(TestScreenSize) nonisolated dynamic fileprivate var testScreenSize: [String: Any]? {
             dictionary(forKey: "TestScreenSize")
+        }
+    }
+
+    // The Mac's screens that a check feigns for one machine with `defaults write com.osmates.OSMates.Worker TestScreens
+    // -dict-add <machine id> "0,0,1512x982@2 1512,0,2560x1440@1"`, each `x,y,WxH@scale` in points with the menu bar
+    // screen first, and ends by deleting it; and "Displays have separate Spaces" with `TestSeparateSpaces -dict-add
+    // <machine id> -bool false`. Each change of TestScreens is a change of the Mac's screens; a value left from an earlier
+    // run does nothing until it changes. The fake screens decide the ports, the sizes, the scales and the layout, and
+    // the windows go full screen on the real screens (ADR-0226).
+    nonisolated private final class TestHostScreens: NSObject, HostScreens, Sendable {
+        let changes: AsyncStream<Void>
+        private let system = SystemHostScreens()
+        private let machine: String
+        private let last = Mutex<String?>(nil)
+        private let taken = Mutex<[MacScreen]?>(nil)
+        nonisolated(unsafe) private var observation: NSKeyValueObservation?
+        nonisolated(unsafe) private var reader: Task<Void, Never>?
+
+        init(machine: VirtualMachineID) {
+            self.machine = machine.description
+            let (changes, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            self.changes = changes
+            super.init()
+            last.withLock { $0 = Self.value(for: self.machine) }
+            observation = UserDefaults.standard.observe(\.testScreens) { [weak self] _, _ in
+                guard let self, read() else { return }
+                continuation.yield()
+            }
+            reader = Task { [system] in
+                for await change in system.changes {
+                    continuation.yield(change)
+                }
+            }
+        }
+
+        deinit {
+            reader?.cancel()
+        }
+
+        private static func value(for machine: String) -> String? {
+            UserDefaults.standard.dictionary(forKey: "TestScreens")?[machine] as? String
+        }
+
+        var isFeigned: Bool {
+            taken.withLock { $0 } != nil
+        }
+
+        @MainActor var screens: [MacScreen] {
+            taken.withLock { $0 } ?? system.screens
+        }
+
+        @MainActor var haveSeparateSpaces: Bool {
+            let value = UserDefaults.standard.dictionary(forKey: "TestSeparateSpaces")?[machine]
+            return (value as? NSNumber)?.boolValue ?? (value as? String).map { $0 != "false" && $0 != "0" }
+                ?? system.haveSeparateSpaces
+        }
+
+        // Whether the value changed.
+        private func read() -> Bool {
+            let value = Self.value(for: machine)
+            let changed = last.withLock { last in
+                defer { last = value }
+                return last != value
+            }
+            if changed {
+                taken.withLock { $0 = value.flatMap(MacScreen.parse(test:)) }
+            }
+            return changed
+        }
+    }
+
+    extension UserDefaults {
+        @objc(TestScreens) nonisolated dynamic fileprivate var testScreens: [String: Any]? {
+            dictionary(forKey: "TestScreens")
         }
     }
 

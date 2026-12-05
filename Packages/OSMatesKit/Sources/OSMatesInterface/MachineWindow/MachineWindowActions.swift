@@ -14,4 +14,5 @@ import AppKit
     func endAgentSession(_ sender: Any?)
     func undoAgentSession(_ sender: Any?)
     func showSnapshots(_ sender: Any?)
+    func toggleFullScreenOnAllDisplays(_ sender: Any?)
 }

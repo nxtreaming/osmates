@@ -91,7 +91,9 @@ enum MainMenu {
         return menu
     }
 
-    // AppKit words Show/Hide Toolbar and Enter/Exit Full Screen as the window's state is.
+    // AppKit words Show/Hide Toolbar and Enter/Exit Full Screen as the window's state is, and the window the All
+    // Displays item as the mode is; ⌃⌘F stays the one window's (ADR-0226).
+    @MainActor
     private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: String(localized: "View"))
         add(
@@ -103,6 +105,9 @@ enum MainMenu {
         add(
             String(localized: "Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f",
             [.command, .control], to: menu)
+        add(
+            MachineWindowWords.enterFullScreenOnAllDisplays,
+            #selector(MachineWindowController.toggleFullScreenOnAllDisplays(_:)), to: menu)
         // On by default: the title and how to release stay on screen in full screen.
         add(
             String(localized: "Always Show Toolbar in Full Screen"),

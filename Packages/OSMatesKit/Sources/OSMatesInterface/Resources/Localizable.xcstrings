@@ -894,6 +894,9 @@
     "All" : {
 
     },
+    "All Displays" : {
+      "comment" : "A toolbar item's label: full screen on every screen"
+    },
     "All Machines" : {
 
     },
@@ -2317,6 +2320,9 @@
     "Engine" : {
 
     },
+    "Enter Full Screen on All Displays" : {
+
+    },
     "Enter a key for this edition in Settings > System > Activation once Windows runs." : {
 
     },
@@ -2351,6 +2357,9 @@
 
     },
     "Everyone" : {
+
+    },
+    "Exit Full Screen on All Displays" : {
 
     },
     "Expired %@" : {
@@ -3316,6 +3325,9 @@
 
     },
     "Later" : {
+
+    },
+    "Leave full screen on every screen and go back to the machine’s number of displays." : {
 
     },
     "Left Out" : {
@@ -4439,6 +4451,9 @@
 
     },
     "Open Again" : {
+
+    },
+    "Open Desktop & Dock Settings" : {
 
     },
     "Open Download Page" : {
@@ -5636,6 +5651,9 @@
 
     },
     "Show Window" : {
+
+    },
+    "Show a display of the machine in full screen on each screen, arranged as your Mac’s screens are." : {
 
     },
     "Show a link that adds a passkey on your phone or computer" : {
@@ -7084,6 +7102,9 @@
     "Turn on a browser’s notifications" : {
 
     },
+    "Turn on “Displays have separate Spaces” to use full screen on every display." : {
+
+    },
     "Turn the machine off at once, as a power cut does" : {
 
     },
@@ -7687,6 +7708,9 @@
     "With Retina, Hyprland draws at twice the size, and GNOME does with 3D acceleration on. Xfce keeps its size, so it looks small." : {
 
     },
+    "With it off, one full-screen window covers your other displays. The change takes effect after you log out." : {
+
+    },
     "Without %@." : {
 
     },
@@ -7769,6 +7793,9 @@
 
     },
     "You, through Shortcuts" : {
+
+    },
+    "Your Mac shows one screen. Connect another to use full screen on all displays." : {
 
     },
     "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are." : {

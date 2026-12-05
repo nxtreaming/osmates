@@ -7,6 +7,10 @@ struct RunnerDisplayLayout {
     // Where the layout the machine maps by comes from; agents' points after display 0 wait for the agent's.
     var source = DesktopLayoutSource.device
     var layout: DesktopLayout?
+    // Full Screen on All Displays: the ports of the screens it fills, which `vm set --displays` leaves until it ends,
+    // and the Mac's arrangement of them.
+    var fullScreenPorts: Set<Int>?
+    var arrangement: MacArrangement?
 }
 
 extension VirtualMachineRunner {
@@ -23,8 +27,16 @@ extension VirtualMachineRunner {
                 apply: { [weak self] layout, source in await self?.useDesktopLayout(layout, source: source) },
                 connected: { [weak self] in await self?.connectedDisplays() ?? [0] },
                 log: { [log] in log($0) })
+        if displayLayout.watch == nil, let arrangement = displayLayout.arrangement {
+            await watch.arrange(arrangement, scale: machineScale)
+        }
         displayLayout.watch = watch
         await watch.follow(agent)
+    }
+
+    // Display 0's, which the machine records: a desktop in pixels takes it for every display (ADR-0226).
+    private var machineScale: Int {
+        assignment?.spec.display?.scale ?? 1
     }
 
     private func useDesktopLayout(_ layout: DesktopLayout?, source: DesktopLayoutSource) async {
@@ -41,14 +53,42 @@ extension VirtualMachineRunner {
         return Set(displays?.connected ?? [0])
     }
 
-    // `vm set --displays N` on a running machine with ports: the first N ports, as monitors plugged in or out.
+    // `vm set --displays N` on a running machine with ports: the first N ports, as monitors plugged in or out. While the
+    // displays fill the Mac's screens the count waits for the end of it.
     func connectDisplays(count: Int) async throws {
         guard hasDisplayPorts else {
             throw ServiceError.settingNeedsStoppedMachine(assignment?.spec.name ?? id.description)
         }
-        let ports = Set(0..<count)
+        guard displayLayout.fullScreenPorts == nil else { return }
+        try await connect(Set(0..<count))
+    }
+
+    private func connect(_ ports: Set<Int>) async throws {
         try await withRunningMachine { try await $0.setConnectedDisplays(ports) }
         await displayLayout.watch?.connectionsChanged(to: ports)
+    }
+
+    // Full Screen on All Displays: a port for each screen it fills, port 0 always among them; nil ends it, and the
+    // ports go back to the machine's count, whose layout the guest arranges again (ADR-0226).
+    public func connectFullScreenDisplays(_ ports: Set<Int>?) async throws {
+        guard hasDisplayPorts, let spec = assignment?.spec else {
+            let reason = assignment.map { $0.spec.oneDisplayReason(on: $0.macOS) } ?? .noDisplay
+            throw ServiceError.invalidInput(DisplayError.countUnavailable(reason).description)
+        }
+        let full = ports.map { $0.union([0]).intersection(Set(DisplaySpec.indices)) }
+        displayLayout.fullScreenPorts = full
+        if full == nil {
+            displayLayout.arrangement = nil
+            await displayLayout.watch?.arrange(nil, scale: machineScale)
+        }
+        try await connect(full ?? Set(0..<spec.displays))
+    }
+
+    // The Mac's arrangement of the screens the displays fill, once they took their sizes there and at each change.
+    public func arrangeDisplays(_ arrangement: MacArrangement) async {
+        guard hasDisplayPorts, displayLayout.fullScreenPorts != nil else { return }
+        displayLayout.arrangement = arrangement
+        await displayLayout.watch?.arrange(arrangement, scale: machineScale)
     }
 
     public func machineDisplays() async throws -> MachineDisplays? {

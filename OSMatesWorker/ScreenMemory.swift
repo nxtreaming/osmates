@@ -1,5 +1,5 @@
 import AppKit
-import ColorSync
+import OSMatesPlatform
 
 // The screen a display's window was last on, by the screen's UUID, which stays as a screen is unplugged and plugged in
 // again, with the window's place on it: a frame autosave alone prefers the active screen (ADR-0226).
@@ -8,9 +8,7 @@ struct ScreenMemory {
     let key: String
 
     static func uuid(of screen: NSScreen) -> String? {
-        guard let id = screen.cgDirectDisplayID, let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue()
-        else { return nil }
-        return CFUUIDCreateString(nil, uuid) as String
+        SystemHostScreens.uuid(of: screen)
     }
 
     static var screens: Set<String> {
