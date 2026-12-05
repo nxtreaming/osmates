@@ -126,7 +126,7 @@ extension ImportSurvey {
         estimate: UInt64 = 13 << 30, cpuCount: Int? = 4, memorySize: UInt64? = 6 << 30
     ) -> ImportSurvey {
         ImportSurvey(
-            layout: .vmx, sourceName: "Windows 11", suggestedName: "windows-11",
+            layout: .vmx, sourceName: "Windows 11", suggestedName: "Windows 11",
             disk: ImportedDisk(
                 format: .vmdkSplitSparse, file: "Windows 11-000001.vmdk", snapshotsBelow: 1, virtualSize: 64 << 30,
                 estimate: estimate, sparseOnly: sparseOnly, controller: .nvme),
@@ -165,7 +165,7 @@ extension ImportSurvey {
         asif: Bool = false, otherDisks: Int = 1
     ) -> ImportSurvey {
         ImportSurvey(
-            layout: asif ? .machinePlist : .vmx, system: .linux, sourceName: "Debian", suggestedName: "debian",
+            layout: asif ? .machinePlist : .vmx, system: .linux, sourceName: "Debian", suggestedName: "Debian",
             disk: ImportedDisk(
                 format: asif ? .asif : .vmdkSplitSparse, file: asif ? "Data/disk.asif" : "Debian.vmdk",
                 snapshotsBelow: 0, virtualSize: asif ? nil : 32 << 30, estimate: 6 << 30, sparseOnly: true,
@@ -183,7 +183,7 @@ extension ImportSurvey {
     // Apple's VM.bundle layout of macOS, its platform files' digest in place of their bytes.
     public static func macOSSample(asif: Bool = false) -> ImportSurvey {
         ImportSurvey(
-            layout: .vmBundle, system: .macOS, sourceName: "VM.bundle", suggestedName: "vm",
+            layout: .vmBundle, system: .macOS, sourceName: "VM.bundle", suggestedName: "VM",
             disk: ImportedDisk(
                 format: asif ? .asif : .raw, file: "Disk.img", snapshotsBelow: 0, virtualSize: asif ? nil : 64 << 30,
                 estimate: 20 << 30, sparseOnly: asif, controller: nil),

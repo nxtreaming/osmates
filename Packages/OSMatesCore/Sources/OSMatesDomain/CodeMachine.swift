@@ -15,7 +15,7 @@ public struct CodeRequest: Codable, Hashable, Sendable {
 
 // Why `osmates code` does not open or undo a session.
 public enum CodeRefusal: Error, Hashable, Sendable {
-    case invalidName(String)
+    case invalidName(String, MachineName.Problem)
     case unknownMachine(String)
     case notInLibrary(String)
     case notLinux(String)
@@ -58,10 +58,10 @@ public enum CodeMachine {
         return holding.first
     }
 
-    // `<folder>-code`, or numbered past the names machines and creations hold.
-    public static func name(for folder: String, avoiding taken: Set<String>) -> String {
-        let base = MachineImportName.from(URL(filePath: folder).lastPathComponent, system: .linux)
-        return MachineImportName.unique(String(base.prefix(54)) + "-code", taken: taken)
+    // `<folder>-code` as name and host name, or numbered past the names machines and creations hold (ADR-0235).
+    public static func name(for folder: String, avoiding taken: MachineNameIndex) -> String {
+        let base = HostName.base(from: URL(filePath: folder).lastPathComponent, system: .linux)
+        return HostName.numbered(String(base.prefix(54)) + "-code") { taken.isTaken($0) }
     }
 
     // The newest snapshot an `osmates code` open took, which `--undo` returns to.
@@ -97,9 +97,9 @@ public enum CodeMachine {
         return (settings, machine.diskSize < resources.diskSize ? resources.diskSize : nil)
     }
 
-    // By name or identifier, as osmatesd finds a machine.
+    // By identifier, host name or name, as osmatesd finds a machine (ADR-0235).
     public static func machine(named name: String, in machines: [ListedMachine]) -> ListedMachine? {
-        machines.first { $0.status.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame }
+        MachineReference(name).resolve(machines, id: \.id, name: \.status.name, hostName: \.status.hostName)
     }
 
     // The machine `--undo` reverts: the one `--vm` names as it is, or the one holding the folder.
@@ -171,15 +171,13 @@ public struct CodeOpening: Hashable, Sendable {
             let agent = request.agent ?? .claude
             let name: String
             if let named = request.machine {
-                do {
-                    try MachineName.validate(named)
-                } catch {
-                    throw .invalidName(named)
+                let normalized = MachineName.normalized(named)
+                if let problem = MachineName.problem(of: normalized) {
+                    throw .invalidName(normalized, problem)
                 }
-                name = named
+                name = normalized
             } else {
-                let taken = Set(library.machines.map(\.status.name) + library.creations.map(\.name))
-                name = CodeMachine.name(for: request.folder, avoiding: taken)
+                name = CodeMachine.name(for: request.folder, avoiding: library.nameIndex)
             }
             let clone = cloneRequest(named: name, library: library)
             let (starting, policy) = startHosts(of: agent, allowedIn: clone.egress ?? .open)
@@ -255,7 +253,8 @@ public enum CodeCredential: Hashable, Sendable {
             if let other = credentials.first(where: { summary in summary.uses.contains { carries($0, for: agent) } }) {
                 return .unusable(credential: other.name, .otherVariable(other.variable))
             }
-            return .none(name: MachineImportName.unique(agent.credentialName, taken: Set(credentials.map(\.name))))
+            let names = Set(credentials.map(\.name))
+            return .none(name: HostName.numbered(agent.credentialName) { names.contains($0) })
         }
         credential.grants = credential.grants.filter { $0.machine == machine }
         let grant = credential.grants.first

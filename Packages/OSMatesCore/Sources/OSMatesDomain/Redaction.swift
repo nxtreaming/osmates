@@ -21,7 +21,7 @@ public struct HostTerms: Hashable, Sendable {
 // what their configurations hold (ADR-0100 point 11).
 public struct RedactionTerms: Hashable, Sendable {
     public struct Machine: Hashable, Sendable {
-        // A machine's names, the trail's of a renamed or deleted one among them.
+        // A machine's names and host name, the trail's of a renamed or deleted one among them.
         public var names: [String]
         // What its guest calls itself.
         public var hostNames: [String]
@@ -43,9 +43,10 @@ public struct RedactionTerms: Hashable, Sendable {
             }
         }
 
-        // Windows' computer name, which a clone keeps from its source: the name in capitals, 15 characters at most.
+        // Windows' computer name, which a clone keeps from its source: a host name in capitals, 15 characters at most
+        // (ADR-0235).
         public var windowsNames: [String] {
-            names.map { String($0.uppercased().prefix(15)) }
+            names.filter(HostName.isValid).map { String($0.uppercased().prefix(15)) }
         }
     }
 

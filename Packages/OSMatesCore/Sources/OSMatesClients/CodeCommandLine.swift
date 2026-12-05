@@ -7,8 +7,8 @@ public enum CodeCommandLine {
 
     public static func refusal(_ refusal: CodeRefusal) -> String {
         switch refusal {
-        case .invalidName(let name):
-            MachineConfigurationError.invalidName(name).description
+        case .invalidName(let name, let problem):
+            MachineConfigurationError.invalidName(name, problem).description
         case .unknownMachine(let name):
             "There is no machine named \(name)."
         case .notInLibrary(let name):

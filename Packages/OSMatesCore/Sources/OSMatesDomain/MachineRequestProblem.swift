@@ -4,7 +4,8 @@ import Foundation
 // being made; a warning does not (ADR-0047).
 public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringConvertible {
     public enum Field: String, Codable, Hashable, Sendable, CaseIterable {
-        case name, user, password, passwordConfirmation, cpuCount, memorySize, diskSize, display, installationFile
+        case name, hostName, user, password, passwordConfirmation, cpuCount, memorySize, diskSize, display,
+            installationFile
         case image, userData
         // A Windows machine's edition and key (ADR-0115), and the languages, region, keyboards and time zone of a
         // Windows, macOS or Linux machine (ADR-0125, ADR-0165).
@@ -37,10 +38,13 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
     }
 
     public enum Reason: Error, Codable, Hashable, Sendable {
-        case nameNotALabel
-        case nameTaken
-        case windowsNameTooLong(maximum: Int)
-        case windowsNameAllDigits
+        // A name's shape and its place among the library's names, in either form (ADR-0235).
+        case name(MachineName.Problem)
+        case nameTaken(String)
+        case nameTakenByCreation(String)
+        case hostNameNotALabel
+        case windowsHostNameTooLong(maximum: Int)
+        case windowsHostNameAllDigits
         case invalidUser
         case rootUser
         case passwordRequired
@@ -172,14 +176,18 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
 
     public var description: String {
         switch reason {
-        case .nameNotALabel:
-            "A name has 1 to 63 lowercase letters, digits and hyphens, and does not start or end with a hyphen."
-        case .nameTaken:
-            "A machine or a creation has this name."
-        case .windowsNameTooLong(let maximum):
-            "A Windows machine's name has at most \(maximum) characters."
-        case .windowsNameAllDigits:
-            "A Windows machine's name needs a letter or a hyphen."
+        case .name(let problem):
+            problem.description
+        case .nameTaken(let name):
+            "Another machine is named \"\(name)\"."
+        case .nameTakenByCreation(let name):
+            "A machine being created is named \"\(name)\"."
+        case .hostNameNotALabel:
+            "A host name has 1 to 63 lowercase letters, digits and hyphens, and doesn't start or end with a hyphen."
+        case .windowsHostNameTooLong(let maximum):
+            "A Windows machine's host name has at most \(maximum) characters."
+        case .windowsHostNameAllDigits:
+            "A Windows machine's host name needs a letter or a hyphen."
         case .invalidUser:
             "An account name starts with a lowercase letter or underscore, then has up to 31 lowercase letters, "
                 + "digits, underscores and hyphens."
@@ -396,14 +404,15 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
 
 extension MachineRequest {
     // Every problem with the request for its template on this Mac. `restoreImage` raises macOS's minimums to what an
-    // IPSW asks; `freeSpace` is the library volume's, for a warning about the disk; `takenNames` are the names of the
+    // IPSW asks; `freeSpace` is the library volume's, for a warning about the disk; `taken` holds the names of the
     // machines and creations there are; `imageSize` is a disk image's, once it is known.
     // `media` is what osmatesd read of a Windows ISO (ADR-0115). `keyboardLayouts` are the Mac's installed layouts,
     // without which a macOS machine's layouts are checked by their shape (ADR-0125).
     public func problems(
         template: MachineTemplate, host: HostCapacity, media: WindowsMediaReading? = nil,
         restoreImage: RestoreImage? = nil, freeSpace: UInt64? = nil,
-        takenNames: Set<String> = [], imageSize: UInt64? = nil, keyboardLayouts: [HostKeyboardLayout]? = nil
+        taken: MachineNameIndex = MachineNameIndex(), imageSize: UInt64? = nil,
+        keyboardLayouts: [HostKeyboardLayout]? = nil
     ) -> [MachineRequestProblem] {
         var problems: [MachineRequestProblem] = []
         if let engine, !template.engines.contains(engine) {
@@ -424,19 +433,9 @@ extension MachineRequest {
                         .engine, otherEngineHasIt ? .needsMacOSOnThisEngine(feature) : .needsMacOS(feature)))
             }
         }
-        if (try? MachineName.validate(name)) == nil {
-            problems.append(MachineRequestProblem(.name, .nameNotALabel))
-        } else if takenNames.contains(name) {
-            problems.append(MachineRequestProblem(.name, .nameTaken))
-        }
-        if template.system == .windows, template.source != .otherApp {
-            if name.count > WindowsInstallation.maximumNameLength {
-                problems.append(
-                    MachineRequestProblem(.name, .windowsNameTooLong(maximum: WindowsInstallation.maximumNameLength)))
-            } else if !name.isEmpty, name.allSatisfy(\.isNumber) {
-                problems.append(MachineRequestProblem(.name, .windowsNameAllDigits))
-            }
-        }
+        problems += Self.nameProblems(
+            names: MachineNames(name: name, hostName: hostName ?? derivedHostName(template: template)),
+            hostNameGiven: hostName != nil, template: template, taken: taken)
         // An imported Linux or macOS account is the one it has, by POSIX's portable rule (ADR-0147 point 3).
         if let user, !(template.source == .otherApp && template.system == .windows) {
             let valid =
@@ -711,5 +710,41 @@ extension MachineRequest {
             ]
         }
         return []
+    }
+}
+
+extension MachineRequest {
+    // The host name osmatesd makes for a request that gives none: from its name, unnumbered (ADR-0235 point 5).
+    public func derivedHostName(template: MachineTemplate) -> String {
+        HostName.base(
+            from: MachineName.normalized(name), system: template.system, windowsFromISO: template.namesWindowsPC)
+    }
+
+    // A name's shape, a host name's shape and its Windows limits, and their place among the names in use (ADR-0235).
+    public static func nameProblems(
+        names: MachineNames, hostNameGiven: Bool = true, template: MachineTemplate?, taken: MachineNameIndex,
+        besides id: VirtualMachineID? = nil
+    ) -> [MachineRequestProblem] {
+        var problems: [MachineRequestProblem] = []
+        let name = MachineName.normalized(names.name)
+        if let problem = MachineName.problem(of: name) {
+            problems.append(MachineRequestProblem(.name, .name(problem)))
+        }
+        // A host name made from a refused name is the name's problem alone.
+        if hostNameGiven || problems.isEmpty {
+            if !HostName.isValid(names.hostName) {
+                problems.append(MachineRequestProblem(.hostName, .hostNameNotALabel))
+            } else if template?.namesWindowsPC == true, let reason = HostName.windowsProblem(of: names.hostName) {
+                problems.append(MachineRequestProblem(.hostName, reason))
+            }
+        }
+        // osmatesd numbers a host name it makes past the ones in use.
+        if problems.isEmpty,
+            let problem = taken.problem(
+                with: MachineNames(name: name, hostName: names.hostName), checkingHostName: hostNameGiven, besides: id)
+        {
+            problems.append(problem)
+        }
+        return problems
     }
 }

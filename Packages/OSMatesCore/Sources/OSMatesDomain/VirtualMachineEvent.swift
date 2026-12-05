@@ -61,6 +61,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // taken, or older ones deleted (ADR-0079).
         case snapshotsChanged
         case settingsChanged
+        // The machine's name or host name changed, by the person or an agent's session (ADR-0235).
+        case renamed(from: String, to: String)
+        case hostNameChanged(from: String, to: String)
         case automaticSnapshotFailed(reason: String)
         // The machine's memory was refused, so an automatic snapshot holds its disks only (ADR-0079 point 13).
         case automaticSnapshotWithoutMemory(reason: String)
@@ -333,6 +336,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .suspensionDiscarded: "its saved memory was discarded"
         case .snapshotsChanged: "its snapshots changed"
         case .settingsChanged: "its settings changed"
+        case .renamed(let from, let to): "renamed from \"\(from)\" to \"\(to)\""
+        case .hostNameChanged(let from, let to): "its host name went from \(from) to \(to)"
         case .automaticSnapshotFailed(let reason): "an automatic snapshot could not be taken: \(reason)"
         case .automaticSnapshotWithoutMemory(let reason):
             "an automatic snapshot holds the disks only, because \(reason)"
@@ -612,6 +617,9 @@ extension VirtualMachineEvent.Kind {
             )
         case .created: ("created", [:])
         case .deleted: ("deleted", [:])
+        case .renamed(let from, let to): ("renamed", ["from": AuditValue(from), "to": AuditValue(to)])
+        case .hostNameChanged(let from, let to):
+            ("hostNameChanged", ["from": AuditValue(from), "to": AuditValue(to)])
         case .creationStarted: ("creationStarted", [:])
         case .creationInterrupted(let interruption):
             ("creationInterrupted", ["reason": AuditValue(interruption.description)])
@@ -756,6 +764,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case creationStarted, creationInterrupted, compactionStarted, compactionEnded, diskGrowthStarted
         case diskGrowthEnded, diskGrown, partitionGrown, partitionGrowthWaits, partitionGrowthFailed, diskCounted
         case restarted, resumedFromMemory, suspensionDiscarded, stopCodeShown, snapshotsChanged, settingsChanged
+        case renamed, hostNameChanged
         case automaticSnapshotFailed, automaticSnapshotWithoutMemory, retentionFailed, controlStarted, controlPaused
         case controlResumed, controlEnded, personTookControl, keptCloneUnseen, networkChanged, clockChanged
         case forwardUnavailable, forwardRefused, sharesMounted, sharesNotMounted, shareReplayCollapsed, shareReplayOff
@@ -814,6 +823,8 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .stopCodeShown: .stopCodeShown
         case .snapshotsChanged: .snapshotsChanged
         case .settingsChanged: .settingsChanged
+        case .renamed: .renamed
+        case .hostNameChanged: .hostNameChanged
         case .automaticSnapshotFailed: .automaticSnapshotFailed
         case .automaticSnapshotWithoutMemory: .automaticSnapshotWithoutMemory
         case .retentionFailed: .retentionFailed
@@ -924,6 +935,8 @@ extension VirtualMachineEvent.Kind {
         case .stopCodeShown: self = .stopCodeShown(try coded.value("stopCode"))
         case .snapshotsChanged: self = .snapshotsChanged
         case .settingsChanged: self = .settingsChanged
+        case .renamed: self = .renamed(from: try coded.value("from"), to: try coded.value("to"))
+        case .hostNameChanged: self = .hostNameChanged(from: try coded.value("from"), to: try coded.value("to"))
         case .automaticSnapshotFailed: self = .automaticSnapshotFailed(reason: try coded.value("reason"))
         case .automaticSnapshotWithoutMemory: self = .automaticSnapshotWithoutMemory(reason: try coded.value("reason"))
         case .retentionFailed: self = .retentionFailed(reason: try coded.value("reason"))
@@ -1072,6 +1085,10 @@ extension VirtualMachineEvent.Kind {
         case .moveEnded(let to):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encodeIfPresent(to, "to")
+        case .renamed(let from, let to), .hostNameChanged(let from, let to):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(from, "from")
+            try values.encode(to, "to")
         case .diskGrown(let size):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(size, "size")

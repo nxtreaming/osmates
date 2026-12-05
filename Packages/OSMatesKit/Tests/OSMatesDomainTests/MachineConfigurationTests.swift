@@ -349,7 +349,7 @@ import Testing
 
     @Test func writesTheVersionAndISO8601Dates() throws {
         let text = String(decoding: try configuration().encoded(), as: UTF8.self)
-        #expect(text.contains(#""version" : 1"#))
+        #expect(text.contains(#""version" : 2"#))
         #expect(text.contains(#""createdAt" : "2026-10-07T"#))
     }
 
@@ -398,12 +398,22 @@ import Testing
 
     @Test(arguments: ["dev", "a", "web-01", String(repeating: "x", count: 63)])
     func acceptsHostNames(_ name: String) throws {
-        try configuration(name: name).validate()
+        var machine = configuration(name: "Dev Box")
+        machine.hostName = name
+        try machine.validate()
     }
 
     @Test(arguments: ["", "Dev", "-dev", "dev-", "dev_1", "dev.local", "dev box", String(repeating: "x", count: 64)])
-    func rejectsNamesThatAreNotHostNames(_ name: String) {
-        #expect(throws: MachineConfigurationError.invalidName(name)) { try configuration(name: name).validate() }
+    func rejectsHostNamesThatAreNotDNSLabels(_ name: String) {
+        var machine = configuration(name: "Dev Box")
+        machine.hostName = name
+        #expect(throws: MachineConfigurationError.invalidHostName(name)) { try machine.validate() }
+    }
+
+    @Test func rejectsNamesThatAreNoNames() {
+        #expect(throws: MachineConfigurationError.invalidName("a/b", .separator)) {
+            try configuration(name: "a/b").validate()
+        }
     }
 
     // ADR-0094: a start on another version, not a rebuild of one, saves the machine first.
@@ -435,7 +445,7 @@ import Testing
         let bytes = try configuration().encoded()
         #expect(!String(decoding: bytes, as: UTF8.self).contains("lastBuild"))
         let decoded = try MachineConfiguration.decode(bytes)
-        #expect(decoded.lastBuild == nil && decoded.version == 1)
+        #expect(decoded.lastBuild == nil && decoded.version == 2)
     }
 
     @Test func rejectsDisksTooSmallOrNotInBlocks() {

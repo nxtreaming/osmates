@@ -270,7 +270,8 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
     public var system: GuestOperatingSystem
     // The chosen folder's or file's name, as the client handed it.
     public var sourceName: String
-    // A machine name from the settings' name or the source's, by the name rule.
+    // The machine's name from the settings' name or the source's, normalized; its system's family name when that is
+    // no name (ADR-0235).
     public var suggestedName: String
     public var disk: ImportedDisk
     // The disks that come along besides, which become disk-2.img and on, in the settings' order.
@@ -362,7 +363,7 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
                 disk.format == .asif && disk.virtualSize == nil
             }
         guard fits(sourceName), valid(disk), otherDisks.count <= Self.mostOtherDisks, otherDisks.allSatisfy(valid),
-            (try? MachineName.validate(suggestedName)) != nil, bootFits, boot.map({ $0.system == system }) ?? true,
+            MachineName.problem(of: suggestedName) == nil, bootFits, boot.map({ $0.system == system }) ?? true,
             (boot == nil) == (disk.virtualSize == nil), (0...Self.maximumSnapshots).contains(savedStates),
             cpuCount.map({ (1...1024).contains($0) }) ?? true, memorySize.map({ $0 <= 64 << 40 }) ?? true,
             system != .freeBSD, systemUUID.map(\.isUsableSystemUUID) ?? true, systemUUID == nil || system == .windows,
@@ -807,41 +808,13 @@ public enum ImportProblem: Error, Codable, Hashable, Sendable, CustomStringConve
     }
 }
 
-// A machine name from another app's name for the machine, or its folder's, by the name rule.
-public enum MachineImportName {
-    public static func fallback(for system: GuestOperatingSystem) -> String {
-        switch system {
-        case .windows: "windows"
-        case .linux: "linux"
-        case .macOS: "macos"
-        case .freeBSD: "freebsd"
-        }
-    }
-
-    public static func from(_ name: String, system: GuestOperatingSystem = .windows) -> String {
-        var result = ""
-        for character in name.lowercased() {
-            if character.isASCII, character.isLetter || character.isNumber {
-                result.append(character)
-            } else if !result.isEmpty, result.last != "-" {
-                result.append("-")
-            }
-        }
-        // Room for "-NN" on a clash.
-        result = String(result.prefix(59))
-        while result.last == "-" { result.removeLast() }
-        return result.isEmpty ? fallback(for: system) : result
-    }
-
-    // `name`, or with -2, -3 and on, the first that none of `taken` has.
-    public static func unique(_ name: String, taken: Set<String>) -> String {
-        var candidate = name
-        var number = 1
-        while taken.contains(candidate), number < 10_000 {
-            number += 1
-            candidate = "\(name)-\(number)"
-        }
-        return candidate
+extension ImportSurvey {
+    // Another app's name for the machine, or its folder's, as a name; the system's family name when it is none
+    // (ADR-0235).
+    public static func name(from text: String, system: GuestOperatingSystem) -> String {
+        let name = MachineName.normalized(text)
+        guard MachineName.problem(of: name) != nil else { return name }
+        return MachineTemplate.imported(for: system)?.machineName ?? system.spoken
     }
 }
 

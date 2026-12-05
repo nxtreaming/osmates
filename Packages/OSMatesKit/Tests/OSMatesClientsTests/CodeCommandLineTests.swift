@@ -11,7 +11,8 @@ import Testing
                 == "dev holds the workspace of /x. Open that with `osmates code /x`, or leave out --vm to make a "
                 + "machine for this folder.")
         #expect(CodeCommandLine.refusal(.noSession("dev")).contains("no snapshot of an `osmates code` session"))
-        #expect(CodeCommandLine.refusal(.invalidName("A")).contains("lowercase letters, digits and hyphens"))
+        #expect(
+            CodeCommandLine.refusal(.invalidName("a/b", .separator)).contains("A name can't have a slash or a colon."))
     }
 
     @Test func saysTheNetworkIsTheSandboxsAndHowToSignInWithASubscription() throws {

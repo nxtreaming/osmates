@@ -169,14 +169,14 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
         case .grant(let question) where question.target == .newMachines:
             return AllowAhead(client: client.key, target: .newMachines, scopes: question.needed)
         case .grant(let question):
-            guard let machine = question.machineName else { return nil }
+            guard case .machine(let machine) = question.target else { return nil }
             return AllowAhead(
                 client: client.key, target: .machine(machine), scopes: question.needed,
                 folders: question.shares.map(FolderAllowance.init))
         case .copy(let question):
             guard let folder = question.folder else { return nil }
             return AllowAhead(
-                client: client.key, target: .machine(question.machineName), scopes: [.hostTransfer],
+                client: client.key, target: .machine(question.machine), scopes: [.hostTransfer],
                 folders: [FolderAllowance(path: folder, readOnly: question.direction == .toGuest)])
         case .hostFile, .deleteMachine, .useAgain, .forward:
             return nil
@@ -185,10 +185,12 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
 }
 
 // The grant for 24 hours that lets a client go ahead, as the person makes it with `osmates agents allow` (ADR-0077
-// point 8). The client is its key: the program at its path may have changed since it asked.
+// point 8). The client is its key: the program at its path may have changed since it asked. The machine is its
+// identifier: an agent may choose a machine's name, so the command it hands the person names nothing it chose
+// (ADR-0235).
 public struct AllowAhead: Codable, Hashable, Sendable {
     public enum Target: Codable, Hashable, Sendable {
-        case machine(String)
+        case machine(VirtualMachineID)
         case newMachines
     }
 

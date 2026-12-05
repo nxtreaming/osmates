@@ -17,9 +17,9 @@ public enum AgentTemplate {
         creation.request.image == image
     }
 
-    // `agent-linux`, or numbered past the names machines and creations hold.
-    public static func name(avoiding taken: Set<String>) -> String {
-        MachineImportName.unique(image, taken: taken)
+    // `agent-linux` as name and host name, or numbered past the names machines and creations hold (ADR-0235).
+    public static func name(avoiding taken: MachineNameIndex) -> String {
+        HostName.numbered(image) { taken.isTaken($0) }
     }
 }
 

@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 struct MachineRequestValidationTests {
@@ -9,13 +10,14 @@ struct MachineRequestValidationTests {
 
     func problems(
         _ request: MachineRequest, template: MachineTemplate = .windows, freeSpace: UInt64? = nil,
-        takenNames: Set<String> = []
+        taken: [String] = []
     ) -> [MachineRequestProblem] {
-        request.problems(template: template, host: host, freeSpace: freeSpace, takenNames: takenNames)
+        request.problems(
+            template: template, host: host, freeSpace: freeSpace, taken: MachineNameIndex(taken: taken))
     }
 
-    func windows(_ name: String = "win") -> MachineRequest {
-        var request = MachineRequest(template: .windows, name: name)
+    func windows(_ name: String = "win", hostName: String? = nil) -> MachineRequest {
+        var request = MachineRequest(template: .windows, name: name, hostName: hostName)
         request.password = "secret"
         request.installationFileName = "Win11_Arm64.iso"
         return request
@@ -168,21 +170,57 @@ struct MachineRequestValidationTests {
         }
     }
 
-    @Test func refusesNamesThatAreNotDNSLabels() {
-        for name in ["", "Dev", "dev_1", "-dev", "dev-", String(repeating: "a", count: 64)] {
+    // A name is free text in one line; the host name made from it needs no check (ADR-0235).
+    @Test func refusesWhatIsNoName() throws {
+        let debian = try #require(MachineTemplate.named("debian-13"))
+        let refused: [(String, MachineName.Problem)] = [
+            ("", .empty), ("a/b", .separator), ("a:b", .separator), (String(repeating: "a", count: 65), .tooLong),
+            ("a\u{202E}b", .hiddenCharacters), (VirtualMachineID().description, .identifier),
+        ]
+        for (name, problem) in refused {
             #expect(
-                problems(linux(name), template: .named("debian-13")!) == [MachineRequestProblem(.name, .nameNotALabel)])
+                problems(linux(name), template: debian) == [MachineRequestProblem(.name, .name(problem))], "\(name)")
         }
-        #expect(
-            problems(linux("dev"), template: .named("debian-13")!, takenNames: ["dev"])
-                == [MachineRequestProblem(.name, .nameTaken)])
+        for name in ["Dev", "dev_1", "Máy ảo của Đạt", "開発マシン", String(repeating: "a", count: 64)] {
+            #expect(problems(linux(name), template: debian).isEmpty, "\(name)")
+        }
     }
 
-    @Test func refusesLongOrAllDigitWindowsNames() {
+    // One namespace: a name compares with every name and host name, without regard to case (ADR-0235 point 4).
+    @Test func refusesANameAnotherMachineHasInEitherForm() throws {
+        let debian = try #require(MachineTemplate.named("debian-13"))
         #expect(
-            problems(windows("a-name-too-long1")) == [MachineRequestProblem(.name, .windowsNameTooLong(maximum: 15))])
-        #expect(problems(windows("2026")) == [MachineRequestProblem(.name, .windowsNameAllDigits)])
-        #expect(problems(windows("a-name-of-fifte")).isEmpty)
+            problems(linux("dev"), template: debian, taken: ["dev"]) == [
+                MachineRequestProblem(.name, .nameTaken("dev"))
+            ])
+        #expect(
+            problems(linux("DEV"), template: debian, taken: ["dev"]) == [
+                MachineRequestProblem(.name, .nameTaken("DEV"))
+            ])
+        var request = linux("Web")
+        request.hostName = "dev"
+        #expect(
+            problems(request, template: debian, taken: ["dev"]) == [MachineRequestProblem(.hostName, .nameTaken("dev"))]
+        )
+    }
+
+    @Test func refusesHostNamesThatAreNotDNSLabels() throws {
+        let debian = try #require(MachineTemplate.named("debian-13"))
+        for hostName in ["Dev", "dev_1", "-dev", "dev-", String(repeating: "a", count: 64)] {
+            var request = linux("Dev")
+            request.hostName = hostName
+            #expect(problems(request, template: debian) == [MachineRequestProblem(.hostName, .hostNameNotALabel)])
+        }
+    }
+
+    // Windows from an ISO takes the host name as its computer name (ADR-0024, ADR-0235).
+    @Test func refusesLongOrAllDigitWindowsHostNames() {
+        #expect(
+            problems(windows(hostName: "a-name-too-long1"))
+                == [MachineRequestProblem(.hostName, .windowsHostNameTooLong(maximum: 15))])
+        #expect(problems(windows(hostName: "2026")) == [MachineRequestProblem(.hostName, .windowsHostNameAllDigits)])
+        #expect(problems(windows(hostName: "a-name-of-fifte")).isEmpty)
+        #expect(problems(windows("A Name Too Long For A PC")).isEmpty, "the host name made from it fits")
     }
 
     @Test func requiresAWindowsPassword() {
@@ -299,7 +337,7 @@ struct MachineRequestValidationTests {
     }
 
     @Test func reportsEveryProblemWithItsFieldAndSeverity() {
-        var request = MachineRequest(template: .windows, name: "Not Valid")
+        var request = MachineRequest(template: .windows, name: "Not/Valid")
         request.cpuCount = 1
         request.memorySize = 30 << 30
         request.diskSize = 10 << 30

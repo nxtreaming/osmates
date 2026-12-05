@@ -27,7 +27,7 @@ import Testing
         let survey = found.survey
         #expect(survey.layout == .vmx && survey.disk.file == "Windows 11.vmdk" && survey.disk.format == .vmdkSparse)
         #expect(survey.systemUUID?.uuidString == "B6D43842-9000-753E-9406-B310EAFA2B1E" && survey.uuidOrigin == .vmx)
-        #expect(survey.cpuCount == 4 && survey.memorySize == 6 << 30 && survey.suggestedName == "windows-11")
+        #expect(survey.cpuCount == 4 && survey.memorySize == 6 << 30 && survey.suggestedName == "Windows 11")
         #expect(survey.disk.controller == .nvme && survey.disk.sparseOnly && survey.bitLocker)
         let boot = try #require(survey.windowsBoot)
         #expect(boot.partition == 1 && boot.hasRemovableLoader && boot.bitLockerPartitions == [3])
@@ -43,7 +43,7 @@ import Testing
         try folder.write("Data/disk.img", Self.windows)
         let survey = try folder.survey().survey
         #expect(survey.layout == .machinePlist && survey.disk.file == "Data/disk.img" && survey.disk.format == .raw)
-        #expect(survey.uuidOrigin == .settingsPlist && survey.systemUUID != nil && survey.suggestedName == "windows")
+        #expect(survey.uuidOrigin == .settingsPlist && survey.systemUUID != nil && survey.suggestedName == "Windows")
     }
 
     @Test func readsAnHDDFolder() throws {
@@ -211,7 +211,7 @@ import Testing
         try folder.write("Debian.vmdk", vmdk(Self.linux, name: "Debian.vmdk"))
         let found = try folder.survey()
         let survey = found.survey
-        #expect(survey.system == .linux && survey.layout == .vmx && survey.suggestedName == "debian")
+        #expect(survey.system == .linux && survey.layout == .vmx && survey.suggestedName == "Debian")
         #expect(survey.disk.controller == .nvme && survey.preparationNotes.isEmpty)
         #expect(survey.systemUUID == nil, "a system UUID is Windows'")
         guard case .linux(let boot)? = survey.boot else {
@@ -313,7 +313,7 @@ import Testing
         let found = try folder.survey()
         #expect(found.survey.system == .macOS && found.survey.layout == .machinePlist)
         #expect(
-            found.survey.suggestedName == "sonoma" && found.platform?.auxiliaryStorageName == "Data/AuxiliaryStorage")
+            found.survey.suggestedName == "Sonoma" && found.platform?.auxiliaryStorageName == "Data/AuxiliaryStorage")
         #expect(found.survey.cpuCount == 4 && found.survey.memorySize == 8 << 30)
     }
 

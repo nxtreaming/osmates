@@ -204,6 +204,9 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
 
     public var name: String { request.name }
 
+    // osmatesd records the host name it made; a request without one takes it from its name (ADR-0235).
+    public var hostName: String { request.hostName ?? HostName.base(from: request.name) }
+
     // What clients see: the image's URL and its checksum file's without query and fragment, where a presigned URL
     // keeps its credentials. Only the record on disk keeps them whole, to resume.
     public var forClients: MachineCreation {
@@ -268,6 +271,7 @@ public struct CreationStatus: Codable, Hashable, Sendable, Identifiable {
 
     public var id: VirtualMachineID { creation.id }
     public var name: String { creation.name }
+    public var hostName: String { creation.hostName }
 }
 
 extension CreationInterruption: EncodedCases {

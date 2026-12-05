@@ -1,7 +1,9 @@
 import Foundation
 
 public struct MachineRequest: Codable, Hashable, Sendable {
+    // What people call the machine; its host name, nil for one osmatesd makes from the name (ADR-0235).
     public var name: String
+    public var hostName: String?
     public var image: String
     public var cpuCount: Int
     public var memorySize: UInt64
@@ -61,6 +63,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
 
     public init(
         name: String,
+        hostName: String? = nil,
         image: String,
         cpuCount: Int,
         memorySize: UInt64,
@@ -92,6 +95,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         start: CreationStart? = nil
     ) {
         self.name = name
+        self.hostName = hostName
         self.image = image
         self.cpuCount = cpuCount
         self.memorySize = memorySize
@@ -184,7 +188,9 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     // refused (ADR-0162).
     public var source: String?
     public var snapshot: String?
+    // The clone's name; its host name, nil for one osmatesd makes from the name (ADR-0235).
     public var name: String
+    public var hostName: String?
     // Deleted once it stops.
     public var isEphemeral: Bool
     // Stopped once this host process exits; the person's only.
@@ -214,7 +220,8 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var sharesSourceAccess: Bool
 
     public init(
-        source: String?, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
+        source: String?, snapshot: String? = nil, name: String, hostName: String? = nil, isEphemeral: Bool = false,
+        ownerProcess: Int32? = nil,
         boundToSession: Bool = false, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil,
         creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
@@ -224,6 +231,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.source = source
         self.snapshot = snapshot
         self.name = name
+        self.hostName = hostName
         self.isEphemeral = isEphemeral
         self.ownerProcess = ownerProcess
         self.boundToSession = boundToSession

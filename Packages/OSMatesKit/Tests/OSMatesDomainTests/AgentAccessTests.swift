@@ -230,7 +230,7 @@ import Testing
             GrantQuestion(target: .machine(dev), machineName: "dev", needed: [.execAdmin, .observe], offered: []))
         #expect(
             exec.allowAhead(by: Self.claude)
-                == AllowAhead(client: key, target: .machine("dev"), scopes: [.observe, .execAdmin]))
+                == AllowAhead(client: key, target: .machine(dev), scopes: [.observe, .execAdmin]))
         #expect(exec.allowAhead(by: Self.claude)?.duration == .day)
 
         let shares = [
@@ -261,7 +261,7 @@ import Testing
         #expect(
             copy(.toGuest, folder: "/Users/me/out").allowAhead(by: Self.claude)
                 == AllowAhead(
-                    client: key, target: .machine("dev"), scopes: [.hostTransfer],
+                    client: key, target: .machine(dev), scopes: [.hostTransfer],
                     folders: [FolderAllowance(path: "/Users/me/out", readOnly: true)]))
         #expect(
             copy(.toMac, folder: "/Users/me/out").allowAhead(by: Self.claude)?.folders == [
