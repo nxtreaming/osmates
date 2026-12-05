@@ -45,7 +45,7 @@ date: 2026-11-10
   documents it only for a new machine ("Download a macOS restore image and install it in a new VM") and says nothing
   of what it does to a disk that already holds macOS and someone's files. Recovery's Reinstall macOS downloads from
   Apple, not from a restore image.
-- Owner decisions: an action whose undo point cannot be taken is not made; the watch saves every 6 hours on an
+- Decisions: an action whose undo point cannot be taken is not made; the watch saves every 6 hours on an
   offer's first day, then daily, with no switch.
 
 ## Decision

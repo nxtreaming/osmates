@@ -247,7 +247,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
     // when they cannot be opened (ADR-0199).
     public typealias SecurityKeyMaker = @Sendable (VirtualMachineSpec, URL) throws -> any SecurityKeyLink
 
-    // Supplied by the composition root: the network comes from vmnet, or from the daemon.
+    // The composition root passes it in: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkBinding
     // Over the guest's serial port or socket; `frozenTime` is how long the guest's clock stood still.
     public typealias GuestAgentConnector =

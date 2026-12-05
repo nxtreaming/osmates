@@ -133,7 +133,7 @@ date: 2026-12-03
   Windows 3D, snapshots, remote views and MCP as on 27.
 - Two paths for each gate. The older ones ran first in unit tests with an injected 26.4 on a Mac on 27, and on
   hardware only in the release checklist; no Mac on 26 has run them yet.
-- Each release needs a Mac on 26, its guest suites run twice in one VM lane, and its soak runs on both majors.
+- Each release needs a Mac on 26, its guest suites run twice, one machine at a time, and its soak runs on both majors.
 - Linux desktops and Omarchy on 26 have no 3D: Linux desktops run on Apple Virtualization only.
 - A machine moved between Macs on 26 and 27 sees another processor model in four ID registers, which Windows may count
   as a hardware change. A suspended machine moved to 26 with those registers or a pending SError starts from its disk.
