@@ -10,7 +10,8 @@ import Testing
 extension MachineCreatorModelTests {
     func linuxModel() async throws -> MachineCreatorModel {
         let model = MachineCreatorModel(
-            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
+            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
+            taken: MachineNameIndex(taken: []),
             defaultUser: "me", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)),
             hostLocaleSource: FakeHostLocale())
         await model.load()

@@ -138,7 +138,8 @@ extension LibraryModelTests {
         await model.refreshSSH()
         let refreshed = try #require(item(model, "dev"))
         #expect(model.sshCommand(of: refreshed) == "ssh dev.osmates", "as osmatesd's file serves it")
-        #expect(model.sshQualifiedOnly == [SSHNames(machine: "dev", withheld: .pattern("dev*"))])
+        #expect(model.sshQualifiedOnly.map(\.name) == ["dev"])
+        #expect(model.sshQualifiedOnly.map(\.names) == [SSHNames(hostName: "dev", withheld: .pattern("dev*"))])
         #expect(await store.writtenSSHConfigurations.last?.contains("\nHost dev.osmates\n") == true)
         running.cancel()
     }

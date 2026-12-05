@@ -16,12 +16,12 @@ import Testing
     }
 
     @Test func aRowSaysThePhaseAndVoiceOverWhatQualifiesIt() throws {
-        let ubuntu = try entry("ubuntu")
+        let ubuntu = try entry("Ubuntu")
         #expect(LibraryWords.status(of: ubuntu) == "Running")
         #expect(LibraryWords.accessibilityStatus(of: ubuntu) == "Running, Claude Code is using it")
-        #expect(LibraryWords.status(of: try entry("macos-dev")) == "Suspended")
-        #expect(LibraryWords.status(of: try entry("fedora")) == "Downloading 34%")
-        #expect(LibraryWords.status(of: try entry("debian-desktop")) == "Failed")
+        #expect(LibraryWords.status(of: try entry("macOS for Xcode")) == "Suspended")
+        #expect(LibraryWords.status(of: try entry("Fedora")) == "Downloading 34%")
+        #expect(LibraryWords.status(of: try entry("Máy ảo của Đạt")) == "Failed")
     }
 
     // The search matches "Unknown system", the word of a machine osmatesd does not describe.
@@ -30,8 +30,12 @@ import Testing
         let ci = try entry("ci-runner")
         #expect(words.system(ci.system) == "Unknown system")
         #expect(ci.matches("unknown", statusText: words.status, systemText: words.system))
-        #expect(try entry("win11").matches("windows stopped", statusText: words.status, systemText: words.system))
-        #expect(try entry("ubuntu").matches("claude", statusText: words.status, systemText: words.system))
+        #expect(
+            try entry("Windows 11").matches("windows stopped", statusText: words.status, systemText: words.system))
+        #expect(try entry("Ubuntu").matches("claude", statusText: words.status, systemText: words.system))
+        // And the host name (ADR-0235).
+        #expect(
+            try entry("Máy ảo của Đạt").matches("may-ao", statusText: words.status, systemText: words.system))
     }
 
     @Test func theSearchFieldSaysWhatItFilters() {
@@ -58,7 +62,7 @@ import Testing
 
     // While osmatesd does not answer, the Machine menu keeps every item, disabled.
     @Test func handlersLeaveOutWhatTheAppCannotOffer() throws {
-        let ubuntu = try entry("ubuntu")
+        let ubuntu = try entry("Ubuntu")
         var handlers = LibraryHandlers(offers: { action, _ in action != .openVSCode })
         let context = handlers.items(of: ubuntu, in: .libraryContextMenu).joined().map(\.action)
         #expect(context.contains(.openTerminal) && !context.contains(.openVSCode))

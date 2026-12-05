@@ -67,7 +67,7 @@ extension MachineCreatorModelTests {
         await model.chooseFile(try FakeHandedFiles.make(Data("qcow2".utf8), named: "noble.img"))
         try await eventually(timeout: .seconds(3)) { model.canCreate }
         let job = try #require(await model.create())
-        #expect(job.kind == .createMachine && job.machine == "linux")
+        #expect(job.kind == .createMachine && job.machine == "Linux")
         try await jobs.cancelJob(job.id)
     }
 

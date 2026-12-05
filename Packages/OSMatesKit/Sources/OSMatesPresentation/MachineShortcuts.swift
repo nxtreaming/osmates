@@ -117,13 +117,17 @@ public struct MachineShortcuts: Sendable {
         return ids.compactMap { id in listed.first { $0.id == id } }
     }
 
-    // The machine of that very name first, so Siri's "Start dev" never means "dev2".
+    // The machine of that very name or host name first, so Siri's "Start dev" never means "dev2" (ADR-0235).
     public func machines(matching text: String) async throws -> [LibraryEntry] {
         let listed = try await machines()
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        let named = listed.filter { $0.name.compare(text, options: options) == .orderedSame }
+        let named = listed.filter { entry in
+            [entry.name, entry.hostName].contains { $0?.compare(text, options: options) == .orderedSame }
+        }
         guard named.isEmpty else { return named }
-        return listed.filter { $0.name.range(of: text, options: options) != nil }
+        return listed.filter { entry in
+            [entry.name, entry.hostName].contains { $0?.range(of: text, options: options) != nil }
+        }
     }
 
     // MARK: - Actions

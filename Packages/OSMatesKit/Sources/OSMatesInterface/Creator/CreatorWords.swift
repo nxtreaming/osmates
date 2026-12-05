@@ -70,6 +70,21 @@ public enum CreatorWords {
         String(localized: "“\(problem.repository)” can’t be listed: \(problem.problem)", bundle: .module)
     }
 
+    // What the host name is to the system the form makes (ADR-0235).
+    static func hostNameFooter(system: GuestOperatingSystem?, hostName: String) -> String {
+        switch system {
+        case .windows:
+            String(
+                localized:
+                    "The host name is the machine’s name in ssh, and Windows takes it as its computer name, \(hostName.uppercased()).",
+                bundle: .module)
+        case .macOS: String(localized: "The host name is the machine’s name in ssh.", bundle: .module)
+        case .freeBSD: String(localized: "The host name is the machine’s name on the network.", bundle: .module)
+        case .linux, nil:
+            String(localized: "The host name is the machine’s name on the network and in ssh.", bundle: .module)
+        }
+    }
+
     static func formTitle(of image: OrganizationImage) -> String {
         String(localized: "From Organization Image “\(title(of: image))”", bundle: .module)
     }
@@ -175,15 +190,9 @@ public enum CreatorWords {
 
     static func problem(_ problem: MachineRequestProblem) -> String {
         switch problem.reason {
-        case .nameNotALabel:
-            String(
-                localized: "Use lowercase letters, digits and hyphens, not at the start or the end.", bundle: .module)
-        case .nameTaken:
-            String(localized: "A machine or a creation has this name.", bundle: .module)
-        case .windowsNameTooLong(let maximum):
-            String(localized: "A Windows machine's name has at most \(maximum) characters.", bundle: .module)
-        case .windowsNameAllDigits:
-            String(localized: "A Windows machine's name needs a letter or a hyphen.", bundle: .module)
+        case .name, .nameTaken, .nameTakenByCreation, .hostNameNotALabel, .windowsHostNameTooLong,
+            .windowsHostNameAllDigits:
+            MachineNameWords.problem(problem.reason) ?? problem.description
         case .invalidUser:
             String(
                 localized: "Start with a lowercase letter, then use lowercase letters, digits, - and _.",

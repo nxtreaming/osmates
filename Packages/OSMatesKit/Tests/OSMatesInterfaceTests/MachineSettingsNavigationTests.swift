@@ -22,7 +22,7 @@ struct MachineSettingsNavigationTests {
 
     @Test func aRequestWinsOverTheMemory() {
         let machine = VirtualMachineID()
-        #expect(navigation(of: machine).pane == .hardware)
+        #expect(navigation(of: machine).pane == .general)
         navigation(of: machine).select(.network)
         #expect(navigation(of: machine).pane == .network)
         #expect(navigation(of: machine, requested: .sharing).pane == .sharing)
@@ -35,31 +35,32 @@ struct MachineSettingsNavigationTests {
         navigation(of: second).select(.usb)
         #expect(navigation(of: first).pane == .power)
         memory.forget(besides: [second])
-        #expect(navigation(of: first).pane == .hardware, "a deleted machine's pane goes")
+        #expect(navigation(of: first).pane == .general, "a deleted machine's pane goes")
         #expect(navigation(of: second).pane == .usb)
     }
 
-    // A machine on Apple Virtualization without sound has no Sound or Devices pane.
-    @Test func aRequestForAPaneTheMachineDoesntShowAsksForHardware() async throws {
+    // A machine on Apple Virtualization without sound has no Sound or Devices pane; every machine shows General
+    // (ADR-0235).
+    @Test func aRequestForAPaneTheMachineDoesntShowAsksForGeneral() async throws {
         let model = try await fixtures.model(try await fixtures.debian())
         let open = navigation(of: model.machine)
         open.select(.devices, shownBy: model)
-        #expect(open.pane == .hardware)
-        #expect(!open.canGoBack, "Hardware was shown")
+        #expect(open.pane == .general)
+        #expect(!open.canGoBack, "General was shown")
 
         open.select(.storage)
         open.select(.sound, shownBy: model)
-        #expect(open.pane == .hardware)
+        #expect(open.pane == .general)
         open.goBack()
         #expect(open.pane == .storage)
     }
 
-    // The memory, Back or Forward on a pane the machine no longer shows: Hardware in its place, and no step to it.
-    @Test func aPlaceTheMachineDoesntShowGivesWayToHardware() async throws {
+    // The memory, Back or Forward on a pane the machine no longer shows: General in its place, and no step to it.
+    @Test func aPlaceTheMachineDoesntShowGivesWayToGeneral() async throws {
         let model = try await fixtures.model(try await fixtures.debian { $0.display = nil })
         let remembered = navigation(of: model.machine, requested: .display)
         remembered.keepShown(by: model)
-        #expect(remembered.pane == .hardware)
+        #expect(remembered.pane == .general)
         #expect(!remembered.canGoBack)
 
         let open = navigation(of: model.machine)
@@ -67,8 +68,8 @@ struct MachineSettingsNavigationTests {
         open.select(.storage)
         open.goBack()
         open.keepShown(by: model)
-        #expect(open.pane == .hardware)
-        #expect(!open.canGoBack, "Back would show Hardware again")
+        #expect(open.pane == .general)
+        #expect(!open.canGoBack, "Back would show General again")
         open.goForward()
         #expect(open.pane == .storage)
     }
@@ -81,7 +82,7 @@ struct MachineSettingsNavigationTests {
         navigation.select(.network, shownBy: model)
         #expect(navigation.pane == .network)
         navigation.goBack()
-        #expect(navigation.pane == .hardware)
+        #expect(navigation.pane == .general)
         #expect(!navigation.canGoBack, "a request for the pane shown is no step")
         #expect(navigation.canGoForward)
     }

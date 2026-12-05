@@ -24,7 +24,8 @@ struct OverviewConnect: View {
                     }
                 }
                 if let agent {
-                    if let hostName = agent.guest?.hostname {
+                    // A library machine's is its own; a spec file's run shows the guest's (ADR-0235).
+                    if !entry.isInLibrary, let hostName = agent.guest?.hostname {
                         ValueRow(hostName) { Text("Host Name", bundle: .module) }
                     }
                     ValueRow(OverviewWords.agent(agent), identifier: "overview.agentStatus") {
@@ -44,6 +45,9 @@ struct OverviewConnect: View {
 
     @ViewBuilder private var ssh: some View {
         let entry = facts.entry
+        if let hostName = entry.hostName {
+            ValueRow(hostName, identifier: "overview.hostName") { Text("Host Name", bundle: .module) }
+        }
         ValueRow(address, identifier: "overview.address") { Text("Address", bundle: .module) }
         if let others = otherAddresses {
             ValueRow(others) { Text("Other Addresses", bundle: .module) }

@@ -6,6 +6,7 @@ import SwiftUI
 // What a machine's Settings window searches: a setting, or a section of them, in its pane's order. Each shows only for
 // the machines whose pane draws it, as `isShown(by:screen:)` says (ADR-0219).
 public enum MachineSettingsItem: String, SettingsIndexEntry {
+    case name, hostName
     case processors, memory, engine, processorName, firmware, rosetta, secureBoot, nestedVirtualization
     case disk
     case displaySize, retina, displayCount, highDynamicRange, acceleratedGraphics
@@ -30,6 +31,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
 
     public var pane: MachineSettingsPane {
         switch self {
+        case .name, .hostName: .general
         case .processors, .memory, .engine, .processorName, .firmware, .rosetta, .secureBoot, .nestedVirtualization:
             .hardware
         case .disk: .storage
@@ -59,6 +61,8 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
     // The label the pane shows, but for Allowed Destinations, whose table has none.
     public var title: LocalizedStringResource {
         switch self {
+        case .name: LocalizedStringResource("Name", bundle: Self.bundle)
+        case .hostName: LocalizedStringResource("Host Name", bundle: Self.bundle)
         case .processors: LocalizedStringResource("CPUs", bundle: Self.bundle)
         case .memory: LocalizedStringResource("Memory", bundle: Self.bundle)
         case .engine: LocalizedStringResource("Engine", bundle: Self.bundle)
@@ -108,6 +112,20 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
     // Plural where people may type either form: a word is found by its beginning.
     public var keywords: [LocalizedStringResource] {
         switch self {
+        case .name:
+            [
+                LocalizedStringResource("rename", bundle: Self.bundle),
+                LocalizedStringResource("title", bundle: Self.bundle),
+                LocalizedStringResource("label", bundle: Self.bundle),
+            ]
+        case .hostName:
+            [
+                LocalizedStringResource("hostname", bundle: Self.bundle),
+                LocalizedStringResource("ssh", bundle: Self.bundle),
+                LocalizedStringResource("network name", bundle: Self.bundle),
+                LocalizedStringResource("computer name", bundle: Self.bundle),
+                LocalizedStringResource("dns", bundle: Self.bundle),
+            ]
         case .processors:
             [
                 LocalizedStringResource("processors", bundle: Self.bundle),
@@ -368,7 +386,8 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
     public func isShown(by model: MachineSettingsModel, screen: MachineSettingsHost.Screen?) -> Bool {
         let display = model.configuration?.display != nil
         return switch self {
-        case .processors, .memory, .engine, .disk, .keepMacAwake, .startAtLogin, .watchdog, .connection,
+        case .name, .hostName, .processors, .memory, .engine, .disk, .keepMacAwake, .startAtLogin, .watchdog,
+            .connection,
             .networkAccess, .identity, .portForwards, .sharedFolders, .usbDevices, .snapshotsBeforeReverting,
             .snapshotSchedule, .snapshotsIncludeMemory, .snapshotsKeep, .recording, .permissions:
             true
@@ -413,6 +432,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
 extension MachineSettingsPane: SettingsIndexPane {
     public var title: String {
         switch self {
+        case .general: String(localized: "General", bundle: .module)
         case .hardware: String(localized: "Hardware", bundle: .module)
         case .storage: String(localized: "Storage", bundle: .module)
         case .display: String(localized: "Display", bundle: .module)
@@ -429,6 +449,7 @@ extension MachineSettingsPane: SettingsIndexPane {
 
     public var symbolName: String {
         switch self {
+        case .general: "gearshape"
         case .hardware: "cpu"
         case .storage: "internaldrive"
         case .display: "display"
@@ -443,14 +464,15 @@ extension MachineSettingsPane: SettingsIndexPane {
         }
     }
 
-    // A pane shows when the machine has what it holds; a link or the memory that names another opens Hardware.
+    // A pane shows when the machine has what it holds; a link or the memory that names another opens General, which
+    // every machine shows (ADR-0235).
     @MainActor
     public func isShown(by model: MachineSettingsModel) -> Bool {
         switch self {
         case .display: model.configuration?.display != nil
         case .sound: model.hasSound
         case .devices: model.hasCamera || model.hasSecurityKey
-        case .hardware, .storage, .power, .network, .sharing, .usb, .snapshots, .agents: true
+        case .general, .hardware, .storage, .power, .network, .sharing, .usb, .snapshots, .agents: true
         }
     }
 }

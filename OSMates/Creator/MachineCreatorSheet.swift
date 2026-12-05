@@ -68,7 +68,7 @@ struct MachineCreatorSheet: View {
             await model.load()
         }
         // A machine made or deleted elsewhere while the form is open changes which names are taken.
-        .onChange(of: library.takenNames) { _, names in creator?.takenNames = names }
+        .onChange(of: library.nameIndex) { _, index in creator?.taken = index }
         .onChange(of: requests.creationFile?.id) { takeFile() }
         .onChange(of: creator?.step) { takeFile() }
         .onChange(of: creator?.isCreating) { takeFile() }

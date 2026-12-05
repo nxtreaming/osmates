@@ -33,7 +33,7 @@ struct CreatorScreenshots {
         let jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         let model = MachineCreatorModel(
             service: supervisor, jobs: jobs, templates: try await supervisor.templates(), host: host,
-            takenNames: taken, defaultUser: "alex",
+            taken: MachineNameIndex(taken: taken), defaultUser: "alex",
             availableKeys: [FakeSSHKeys.line(1, comment: "alex@studio"), FakeSSHKeys.line(2, comment: "alex@laptop")],
             timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(1)), hostLocaleSource: FakeHostLocale(),
             templateMachines: templateMachines, organizationImages: organizationImages)

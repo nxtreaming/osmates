@@ -180,7 +180,7 @@ private struct SSHByNameSection: View {
             Section {
                 ForEach(qualifiedOnly, id: \.name) { machine in
                     LabeledContent {
-                        Text(verbatim: SSHHostNames.qualified(machine.name))
+                        Text(verbatim: SSHHostNames.qualified(machine.hostName))
                             .font(.body.monospaced())
                             .foregroundStyle(.primary)
                             .textSelection(.enabled)
@@ -192,7 +192,7 @@ private struct SSHByNameSection: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(Text(verbatim: machine.name))
                     .accessibilityValue(
-                        Text(verbatim: "\(SSHHostNames.qualified(machine.name)), \(machine.reason)")
+                        Text(verbatim: "\(SSHHostNames.qualified(machine.hostName)), \(machine.reason)")
                     )
                     .accessibilityIdentifier("settings.ssh.qualified")
                 }
@@ -222,15 +222,16 @@ private struct SSHByNameSection: View {
         if case .unreadable = library.sshIncludeStatus { true } else { false }
     }
 
-    private var qualifiedOnly: [(name: String, reason: String)] {
-        library.sshQualifiedOnly.compactMap { names in
+    // Each by its name, with the host name ssh reaches it by (ADR-0235).
+    private var qualifiedOnly: [(name: String, hostName: String, reason: String)] {
+        library.sshQualifiedOnly.compactMap { name, names in
             switch names.withheld {
             case .pattern(let pattern)?:
-                (names.machine, String(localized: "Your ssh configuration has \(pattern).", bundle: .module))
+                (name, names.hostName, String(localized: "Your ssh configuration has \(pattern).", bundle: .module))
             case .reserved?:
-                (names.machine, String(localized: "It is this Mac’s name, or localhost.", bundle: .module))
+                (name, names.hostName, String(localized: "It is this Mac’s name, or localhost.", bundle: .module))
             case .madeByAgent?:
-                (names.machine, String(localized: "An agent made it.", bundle: .module))
+                (name, names.hostName, String(localized: "An agent made it.", bundle: .module))
             case nil:
                 nil
             }

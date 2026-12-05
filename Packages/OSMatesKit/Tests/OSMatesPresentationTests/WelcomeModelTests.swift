@@ -140,7 +140,7 @@ import Testing
             Issue.record("\(welcome.firstMachine)")
             return
         }
-        #expect(name == "debian" && template.id == GuestImage.defaultID)
+        #expect(name == "Debian" && template.id == GuestImage.defaultID)
         #expect(template.defaults == MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30))
         #expect(template.downloadSize == 289 << 20 && template.unpackedSize == 1120 << 20)
         #expect(service.calls("storageEstimate") == 0 && service.calls("latestRestoreImage") == 0)
@@ -154,7 +154,7 @@ import Testing
 
         #expect(await library.load())
 
-        #expect(welcome.firstMachine.offeredName == "debian-2")
+        #expect(welcome.firstMachine.offeredName == "Debian 2", "past both forms of the name in use (ADR-0235)")
         #expect(!welcome.createsByDefault)
     }
 
@@ -201,14 +201,14 @@ import Testing
         #expect(service.calls("storageEstimate") == 1, "one size request, without the form's rest")
         #expect(!welcome.isPresented(blocked: false) && !WelcomePreference(suite: suite).isPending)
         let created = try await jobs.jobs().filter { $0.kind == .createMachine }
-        #expect(created.map(\.machine) == ["debian"])
-        try await eventually(timeout: .seconds(3)) { library.items.first { $0.name == "debian" }?.isCreation == true }
-        let request = try #require(library.items.first { $0.name == "debian" }?.creation?.request)
+        #expect(created.map(\.machine) == ["Debian"])
+        try await eventually(timeout: .seconds(3)) { library.items.first { $0.name == "Debian" }?.isCreation == true }
+        let request = try #require(library.items.first { $0.name == "Debian" }?.creation?.request)
         #expect(request.image == "debian-13" && request.display == nil)
         #expect(request.cpuCount == 4 && request.memorySize == 4 << 30 && request.diskSize == 32 << 30)
         #expect(request.user == "me" && request.authorizedKeys == keys)
         #expect(request.start == CreationStart(), "osmatesd starts it once ready (ADR-0233)")
-        #expect(library.selectedItem?.name == "debian")
+        #expect(library.selectedItem?.name == "Debian")
         await images.release()
         running.cancel()
     }

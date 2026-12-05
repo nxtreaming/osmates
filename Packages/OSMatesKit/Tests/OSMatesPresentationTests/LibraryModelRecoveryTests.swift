@@ -50,6 +50,7 @@ extension LibraryModelTests {
         try await model.reloadListing()
         let start = RecoveryAction.start(machine: "dev", withoutNetwork: false, queue: false)
         dev.name = "dev-2"
+        dev.hostName = "dev-2"
         try await store.update(dev)
         _ = try await machine("dev")
         #expect(item(model, "dev")?.id == dev.id, "the listing is from before")

@@ -15,21 +15,22 @@ extension MachineCreatorModelTests {
         let templates = try await supervisor.library().templates
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
-            takenNames: ["base"], defaultUser: "me", templateMachines: templates)
+            taken: MachineNameIndex(taken: ["base"]), defaultUser: "me", templateMachines: templates)
 
         model.choose(id: MachineCreatorModel.id(of: try #require(templates.first)))
         #expect(model.step == .configure && model.chosenTemplate?.name == "base" && model.choice == nil)
-        #expect(model.name == "base-2" && model.canCreate)
-        model.name = "base"
-        #expect(model.problems(for: .name).map(\.reason) == [.nameTaken] && !model.canCreate)
-        model.name = "Web"
-        #expect(model.problems(for: .name).map(\.reason) == [.nameNotALabel])
-        model.name = "web"
+        #expect(model.name == "base 2" && model.hostName == "base-2" && model.canCreate)
+        model.name = "BASE"
+        #expect(model.problems(for: .name).map(\.reason) == [.nameTaken("BASE")] && !model.canCreate)
+        model.name = "a/b"
+        #expect(model.problems(for: .name).map(\.reason) == [.name(.separator)])
+        model.name = "Web Server"
+        #expect(model.hostName == "web-server", "the host name follows the name")
 
         let machine = try #require(await model.createFromTemplate())
-        #expect(machine.name == "web" && !machine.isTemplate)
+        #expect(machine.name == "Web Server" && machine.hostName == "web-server" && !machine.isTemplate)
         #expect(machine.origin?.name == "base" && machine.origin?.templateSince != nil)
-        #expect(try await supervisor.library().templates.first?.machines.map(\.name) == ["web"])
+        #expect(try await supervisor.library().templates.first?.machines.map(\.name) == ["Web Server"])
     }
 
     // ADR-0176: a macOS template's machine gets a new machine identifier unless the person keeps the template's, and
@@ -47,7 +48,7 @@ extension MachineCreatorModelTests {
         let templates = try await supervisor.library().templates
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
-            takenNames: ["xcode"], defaultUser: "me", templateMachines: templates)
+            taken: MachineNameIndex(taken: ["xcode"]), defaultUser: "me", templateMachines: templates)
         model.choose(id: MachineCreatorModel.id(of: try #require(templates.first)))
         model.name = "ios"
 
@@ -71,7 +72,7 @@ extension MachineCreatorModelTests {
         let templates = try await supervisor.library().templates
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
-            takenNames: ["base"], defaultUser: "me", templateMachines: templates)
+            taken: MachineNameIndex(taken: ["base"]), defaultUser: "me", templateMachines: templates)
         model.choose(id: MachineCreatorModel.id(of: try #require(templates.first)))
         model.templateIdentity = .keep
 
@@ -95,7 +96,8 @@ extension MachineCreatorModelTests {
         func model(sources: [VirtualMachineID: ImageSource]) async throws -> MachineCreatorModel {
             let model = MachineCreatorModel(
                 service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
-                takenNames: ["sonoma"], defaultUser: "me", templateMachines: templates, templateSources: sources)
+                taken: MachineNameIndex(taken: ["sonoma"]), defaultUser: "me", templateMachines: templates,
+                templateSources: sources)
             model.choose(id: MachineCreatorModel.id(of: try #require(templates.first)))
             model.name = ""
             return model

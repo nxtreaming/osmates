@@ -119,6 +119,7 @@ struct MachineSettingsPaneView: View {
 
     var body: some View {
         switch pane {
+        case .general: GeneralPane(model: model)
         case .hardware: HardwarePane(model: model)
         case .storage: StoragePane(model: model)
         case .display: DisplayPane(model: model, screen: host.screen)

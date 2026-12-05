@@ -35,7 +35,7 @@ import Testing
     ) async throws -> MachineCreatorModel {
         MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: host,
-            takenNames: taken, defaultUser: "me", availableKeys: ["ssh-ed25519 AAAA me@mac"],
+            taken: MachineNameIndex(taken: taken), defaultUser: "me", availableKeys: ["ssh-ed25519 AAAA me@mac"],
             timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)), discChoice: discChoice,
             discVolume: discVolume)
     }
@@ -117,15 +117,16 @@ import Testing
     }
 
     @Test func fillsTheTemplatesDefaults() async throws {
-        let model = try await makeModel(taken: ["windows"])
+        let model = try await makeModel(taken: ["windows-11"])
         try choose("windows", in: model)
 
         #expect(model.step == .configure)
         #expect(model.cpuCount == 4 && model.memorySize == 8 << 30 && model.diskSize == 64 << 30)
         #expect(model.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
-        #expect(model.name == "windows-2" && model.user == "me")
+        #expect(model.name == "Windows 11 2" && model.hostName == "windows-11-2" && model.user == "me")
         try choose("debian-13", in: model)
-        #expect(model.name == "debian" && model.display == nil && model.authorizedKeys == ["ssh-ed25519 AAAA me@mac"])
+        #expect(model.name == "Debian" && model.hostName == "debian")
+        #expect(model.display == nil && model.authorizedKeys == ["ssh-ed25519 AAAA me@mac"])
         model.back()
         #expect(model.step == .chooseSystem)
     }
@@ -146,12 +147,21 @@ import Testing
         try choose("debian-13", in: model)
         #expect(model.problems.isEmpty)
 
-        model.name = "Web Server"
-        #expect(model.problems(for: .name) == [MachineRequestProblem(.name, .nameNotALabel)])
-        model.name = "web"
-        #expect(model.problems(for: .name) == [MachineRequestProblem(.name, .nameTaken)])
-        model.name = "api"
-        #expect(model.problems.isEmpty)
+        model.name = "Web/Server"
+        #expect(model.problems(for: .name) == [MachineRequestProblem(.name, .name(.separator))])
+        model.name = "WEB"
+        #expect(model.problems(for: .name) == [MachineRequestProblem(.name, .nameTaken("WEB"))])
+        model.name = "API Server"
+        #expect(model.problems.isEmpty && model.hostName == "api-server")
+        model.editHostName("Web")
+        #expect(model.problems(for: .hostName) == [MachineRequestProblem(.hostName, .hostNameNotALabel)])
+        model.editHostName("web")
+        #expect(model.problems(for: .hostName) == [MachineRequestProblem(.hostName, .nameTaken("web"))])
+        model.editHostName("api")
+        model.name = "API Box"
+        #expect(model.hostName == "api" && model.problems.isEmpty, "an edited host name stays")
+        model.editHostName("")
+        #expect(model.hostName == "api-box", "an emptied one follows the name again")
     }
 
     @Test func refusesMismatchedPasswords() async throws {
@@ -313,7 +323,7 @@ import Testing
 
         let job = try #require(await model.create())
 
-        #expect(job.kind == .createMachine && job.machine == "windows")
+        #expect(job.kind == .createMachine && job.machine == "Windows 11")
         try await eventually(timeout: .seconds(3)) { !launcher.launched.isEmpty }
         let id = try #require(launcher.launched.first)
         #expect(await store.received[store.stagingBundle(for: id).installationMedia] == Data("ISO".utf8))
@@ -342,8 +352,8 @@ import Testing
         #expect(!model.canCreate)
         await model.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
         try await eventually(timeout: .seconds(3)) { model.canCreate }
-        model.name = "2026"
-        #expect(!model.canCreate)
+        model.editHostName("2026")
+        #expect(!model.canCreate, "Windows takes the host name as its computer name")
     }
 
     // Until osmatesd says how much space there is, Create waits.
@@ -371,7 +381,8 @@ import Testing
     // within the short delay.
     @Test func estimateNowAsksOnceWithoutTheDelay() async throws {
         let model = MachineCreatorModel(
-            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
+            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
+            taken: MachineNameIndex(taken: []),
             defaultUser: "me", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(20)))
         try choose("debian-13", in: model)
         #expect(service.calls("storageEstimate") == 0)
@@ -409,7 +420,8 @@ extension MachineCreatorModelTests {
         #expect(model.isImport && !model.canCreate)
         await model.chooseImport(try source(), at: URL(filePath: "/Users/me/VMs/Windows 11"))
         #expect(model.importSurvey == .sample() && model.importRefusal == nil)
-        #expect(model.name == "windows-11-2" && model.cpuCount == 4 && model.memorySize == 6 << 30)
+        #expect(model.name == "Windows 11 2" && model.hostName == "windows-11-2")
+        #expect(model.cpuCount == 4 && model.memorySize == 6 << 30)
         #expect(model.importIdentity == .keep && model.canCreate)
         model.identityChoice = .new
         #expect(model.importIdentity == .new && model.canCreate)
@@ -424,7 +436,7 @@ extension MachineCreatorModelTests {
         let model = MachineCreatorModel(
             service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
             host: .fake,
-            takenNames: [], defaultUser: "me")
+            taken: MachineNameIndex(taken: []), defaultUser: "me")
         try choose(MachineTemplate.importID, in: model)
         await model.chooseImport(try source(), at: nil)
         #expect(model.importIdentity == nil && !model.canCreate)
@@ -446,7 +458,7 @@ extension MachineCreatorModelTests {
         let model = MachineCreatorModel(
             service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
             host: .fake,
-            takenNames: [], defaultUser: "me")
+            taken: MachineNameIndex(taken: []), defaultUser: "me")
         try choose(MachineTemplate.importID, in: model)
         await model.chooseImport(try source(), at: nil)
         #expect(model.importRefusal?.description.contains("encrypts the machine's disk") == true && !model.canCreate)
@@ -486,7 +498,7 @@ extension MachineCreatorModelTests {
                 processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
             let model = MachineCreatorModel(
                 service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
-                host: .fake, takenNames: [], defaultUser: "me")
+                host: .fake, taken: MachineNameIndex(taken: []), defaultUser: "me")
             try choose(MachineTemplate.importID, in: model)
             #expect(model.importPreparationNotes.isEmpty)
             await model.chooseImport(try source(), at: nil)
@@ -503,7 +515,7 @@ extension MachineCreatorModelTests {
             processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
         let model = MachineCreatorModel(
             service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
-            host: .fake, takenNames: [], defaultUser: "me")
+            host: .fake, taken: MachineNameIndex(taken: []), defaultUser: "me")
         return (model, importer)
     }
 

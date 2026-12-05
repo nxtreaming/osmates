@@ -70,6 +70,8 @@ public final class LibraryModel {
         case showWindow
         // A machine made a template, and a template made a machine again (ADR-0161).
         case makeTemplate, removeTemplate
+        // A new name from the sidebar (ADR-0235).
+        case rename
     }
 
     // The room a compaction needs, once the disk is counted, what the old blocks keep when snapshots or clones share
@@ -329,8 +331,14 @@ public final class LibraryModel {
         selection.flatMap { id in items.first { $0.id == id } }
     }
 
-    public var takenNames: Set<String> {
-        Set(items.map(\.name))
+    // Every name and host name of the library's machines and creations, as osmatesd holds them (ADR-0235 point 4).
+    public var nameIndex: MachineNameIndex {
+        MachineNameIndex(
+            items.compactMap { item in
+                guard let hostName = item.hostName else { return nil }
+                return MachineNameIndex.Entry(
+                    item.isCreation ? .creation(item.id) : .machine(item.id), name: item.name, hostName: hostName)
+            })
     }
 
     // No machine and no creation.
@@ -800,7 +808,7 @@ public final class LibraryModel {
     public func restart(_ item: LibraryEntry) async {
         guard item.canRestart else { return }
         do {
-            _ = try await service.restartMachine(named: item.name)
+            _ = try await service.restartMachine(named: item.id.description)
             try await reloadListing()
         } catch {
             fail(.restart, item, error)
@@ -897,10 +905,59 @@ public final class LibraryModel {
     public func delete(_ item: LibraryEntry) async {
         guard item.canDelete else { return }
         do {
-            try await service.deleteMachine(named: item.name)
+            try await service.deleteMachine(named: item.id.description)
             try await reloadListing()
         } catch {
             fail(.delete, item, error)
+        }
+    }
+
+    // MARK: - Rename (ADR-0235)
+
+    // The machine whose name the sidebar edits in place, and why the last name was refused, which keeps it editing.
+    public var renaming: VirtualMachineID?
+    public var renameRefusal: MachineNameRefusal?
+
+    // Selects the row, whose title becomes the field.
+    public func beginRenaming(_ item: LibraryEntry) {
+        guard isAvailable, item.actions.allows(.rename) else { return }
+        selection = item.id
+        renameRefusal = nil
+        renaming = item.id
+    }
+
+    public func cancelRenaming() {
+        renaming = nil
+        renameRefusal = nil
+    }
+
+    // Return, or a click elsewhere: the same name or an emptied field sends nothing, and a name the library refuses
+    // keeps the field under an alert.
+    public func rename(_ item: LibraryEntry, to text: String) async {
+        guard renaming == item.id else { return }
+        let name = MachineName.normalized(text)
+        guard !name.isEmpty, name != item.name else { return cancelRenaming() }
+        if let problem = MachineRequest.nameProblems(
+            names: MachineNames(name: name, hostName: item.hostName ?? ""), hostNameGiven: false, template: nil,
+            taken: nameIndex, besides: item.id
+        ).first {
+            renameRefusal = MachineNameRefusal(name: name, problem: problem)
+            return
+        }
+        do {
+            _ = try await service.change(.rename(name: name, hostName: nil), of: item.id.description)
+            cancelRenaming()
+            try await reloadListing()
+        } catch ServiceError.machineExists(let taken) {
+            renameRefusal = MachineNameRefusal(name: name, problem: MachineRequestProblem(.name, .nameTaken(taken)))
+        } catch ServiceError.creationExists(let taken, _) {
+            renameRefusal = MachineNameRefusal(
+                name: name, problem: MachineRequestProblem(.name, .nameTakenByCreation(taken)))
+        } catch ServiceError.invalidMachineName(let problem) {
+            renameRefusal = MachineNameRefusal(name: name, problem: problem)
+        } catch {
+            cancelRenaming()
+            fail(.rename, item, error)
         }
     }
 
@@ -909,7 +966,7 @@ public final class LibraryModel {
     public func makeTemplate(_ item: LibraryEntry) async {
         guard item.actions.allows(.makeTemplate) else { return }
         do {
-            _ = try await service.makeTemplate(of: item.name)
+            _ = try await service.makeTemplate(of: item.id.description)
             try await reloadListing()
         } catch {
             fail(.makeTemplate, item, error)
@@ -919,7 +976,7 @@ public final class LibraryModel {
     public func removeTemplate(_ item: LibraryEntry) async {
         guard item.actions.allows(.removeTemplate) else { return }
         do {
-            _ = try await service.removeTemplate(of: item.name)
+            _ = try await service.removeTemplate(of: item.id.description)
             try await reloadListing()
         } catch {
             fail(.removeTemplate, item, error)
@@ -959,7 +1016,7 @@ public final class LibraryModel {
             if let job {
                 try await jobs.cancelJob(job)
             } else {
-                try await service.deleteMachine(named: item.name)
+                try await service.deleteMachine(named: item.id.description)
             }
             try await reloadListing()
         } catch {
@@ -1052,7 +1109,7 @@ public final class LibraryModel {
     public func suspend(_ item: LibraryEntry) async {
         guard item.canSuspend else { return }
         do {
-            _ = try await service.suspendMachine(named: item.name)
+            _ = try await service.suspendMachine(named: item.id.description)
             try await reloadListing()
         } catch {
             fail(.suspend, item, error)
@@ -1130,7 +1187,7 @@ public final class LibraryModel {
     public func compact(_ item: LibraryEntry) async {
         guard item.canCompact else { return }
         do {
-            let job = try await jobs.startJob(.compactDisk(machine: item.name), media: nil)
+            let job = try await jobs.startJob(.compactDisk(machine: item.id.description), media: nil)
             compactionsStartedHere.insert(job.id)
             followCompaction(job.id, of: item.id)
         } catch {
@@ -1177,7 +1234,7 @@ public final class LibraryModel {
             if compactionsStartedHere.remove(job) != nil, let status, status.state == .failed,
                 let failure = status.failure
             {
-                report(.compact, machine: status.machine, error: failure)
+                report(.compact, machine: item(id)?.name ?? status.machine, error: failure)
             }
             if selection == id {
                 refreshSelectedInfo()
@@ -1411,7 +1468,7 @@ public final class LibraryModel {
     public func makeCreator(defaultUser: String, availableKeys: [String]) -> MachineCreatorModel? {
         guard let host = status?.host else { return nil }
         return MachineCreatorModel(
-            service: service, jobs: jobs, templates: templates, host: host, takenNames: takenNames,
+            service: service, jobs: jobs, templates: templates, host: host, taken: nameIndex,
             defaultUser: defaultUser, availableKeys: availableKeys, hostLocaleSource: hostLocale,
             templateMachines: templateMachines, templateSources: templateSources,
             organizationImages: organizationImages, logins: registryLogins, discChoice: discChoice)
@@ -1457,7 +1514,7 @@ public final class LibraryModel {
         discChanges.insert(item.id)
         defer { discChanges.remove(item.id) }
         do {
-            confirm(try await service.change(.disc(change), of: item.name))
+            confirm(try await service.change(.disc(change), of: item.id.description))
             try await reloadListing()
         } catch {
             fail(.disc, item, error)
@@ -1582,17 +1639,21 @@ public final class LibraryModel {
         await refreshSSH()
     }
 
+    // ssh reaches a machine by its host name (ADR-0235).
     public func sshHostName(of item: LibraryEntry) -> String {
-        item.ssh?.hostName ?? SSHHostNames.qualified(item.name)
+        item.ssh?.dialed ?? SSHHostNames.qualified(item.hostName ?? item.name)
     }
 
-    // The library's machines that ssh reaches as `<name>.osmates` only.
-    public var sshQualifiedOnly: [SSHNames] {
-        items.filter { $0.isInLibrary && !$0.isCreation }.compactMap(\.ssh).filter { $0.withheld != nil }
+    // The library's machines that ssh reaches as `<host name>.osmates` only, by their names.
+    public var sshQualifiedOnly: [(name: String, names: SSHNames)] {
+        items.filter { $0.isInLibrary && !$0.isCreation }.compactMap { item in
+            item.ssh.flatMap { $0.withheld == nil ? nil : (item.name, $0) }
+        }
     }
 
     public func sshCommand(of item: LibraryEntry) -> String {
-        isSSHConfigured ? "ssh \(sshHostName(of: item))" : "\(ssh.command) ssh \(item.name)"
+        isSSHConfigured
+            ? "ssh \(sshHostName(of: item))" : "\(ssh.command) ssh \(item.hostName ?? item.id.description)"
     }
 
     public func sshAddress(of item: LibraryEntry) -> IPv4Address? {
@@ -1612,9 +1673,10 @@ public final class LibraryModel {
         pendingSSH = item.id
         defer { pendingSSH = nil }
         do {
-            let endpoint = try await service.sshEndpoint(of: item.name, user: nil, renewHostKey: renewingHostKey)
+            let endpoint = try await service.sshEndpoint(
+                of: item.id.description, user: nil, renewHostKey: renewingHostKey)
             switch app {
-            case .terminal: try ssh.openTerminal(endpoint.name)
+            case .terminal: try ssh.openTerminal(item.hostName ?? item.id.description)
             case .vsCode: try await ssh.openVSCode(endpoint.hostName, endpoint.home)
             }
         } catch let error as ServiceError where error.explanation.actions.contains(.renewHostKey(machine: item.name)) {

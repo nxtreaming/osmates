@@ -31,6 +31,20 @@ struct MachineSettingsScreenshots {
         }
     }
 
+    // Name and Host Name: a Linux machine shut down, a running Windows one whose Edit… waits, a macOS one, and the host
+    // name's sheet (ADR-0235).
+    @Test func generalPane() async throws {
+        let linux = try await fixtures.debian("Build Server")
+        try await shoot(try await fixtures.model(linux), .general, "linux-stopped")
+        let windows = try await fixtures.windows("Windows 11")
+        try await fixtures.run(windows)
+        try await shoot(try await fixtures.model(windows), .general, "windows-running")
+        let mac = try await fixtures.debian("macOS") { $0.operatingSystem = .macOS }
+        try await shoot(try await fixtures.model(mac), .general, "macos-stopped")
+        try await MachineSettingsFixtures.shoot(
+            HostNameSheet(model: try await fixtures.model(linux)), .general, "host-name-sheet", in: screenshots)
+    }
+
     @Test func linuxPanes() async throws {
         try await panes(try await fixtures.debian(), [.hardware, .storage, .power])
     }

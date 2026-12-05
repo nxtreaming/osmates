@@ -52,6 +52,12 @@ public struct LibraryShell<Destination: View, UpdatePending: View>: View {
         .searchFocused($searchFocused)
         .focusedSceneValue(\.find, FindAction { searchFocused = true })
         .toolbar { toolbar }
+        // Rename… edits the name where it is, so a hidden sidebar shows (ADR-0235).
+        .onChange(of: handlers.renaming?.machine) { _, machine in
+            if machine != nil, columns == .detailOnly {
+                columns = .all
+            }
+        }
     }
 
     @ViewBuilder private var detailView: some View {

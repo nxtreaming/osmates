@@ -23,7 +23,8 @@ extension MachineCreatorModelTests {
         images: FakeOrganizationImages, jobs: any JobService, taken: Set<String> = []
     ) async throws -> MachineCreatorModel {
         MachineCreatorModel(
-            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: taken,
+            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
+            taken: MachineNameIndex(taken: taken),
             defaultUser: "me", organizationImages: images,
             logins: { repositories in
                 repositories.isEmpty ? [:] : ["registry.example.com": RegistryCredential(username: "me", secret: "s")]

@@ -190,6 +190,8 @@ public enum AuditActionWords {
     static func event(_ op: String) -> String? {
         switch op {
         case "created": String(localized: "Created", bundle: .module)
+        case "renamed": String(localized: "Renamed", bundle: .module)
+        case "hostNameChanged": String(localized: "Host name changed", bundle: .module)
         case "deleted": String(localized: "Deleted", bundle: .module)
         case "state": String(localized: "State changed", bundle: .module)
         case "creationStarted": String(localized: "Creation started", bundle: .module)

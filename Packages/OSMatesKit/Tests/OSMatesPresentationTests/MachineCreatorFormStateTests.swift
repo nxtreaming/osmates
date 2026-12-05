@@ -9,7 +9,8 @@ import Testing
 extension MachineCreatorModelTests {
     @Test func aKeyIsOneRowHoweverOftenItIsAdded() async throws {
         let model = MachineCreatorModel(
-            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
+            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
+            taken: MachineNameIndex(taken: []),
             defaultUser: "me",
             availableKeys: ["ssh-ed25519 AAAA me@mac", "ssh-ed25519 AAAA me@mac", "not a key at all\nreally"])
         try choose("debian-13", in: model)
@@ -34,7 +35,8 @@ extension MachineCreatorModelTests {
     // A line reads as sshd reads authorized_keys, so options belong to the key and a tab parts fields.
     @Test func optionsAndTabsReadAsSSHDReadsThem() async throws {
         let model = MachineCreatorModel(
-            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
+            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
+            taken: MachineNameIndex(taken: []),
             defaultUser: "me")
         try choose("debian-13", in: model)
         let one = try #require(FakeSSHKeys.line(1).split(separator: " ").dropFirst().first)
@@ -90,7 +92,8 @@ extension MachineCreatorModelTests {
     @Test func theFormStaysWhileCreateWaits() async throws {
         let starts = HeldJobStarts(jobs)
         let model = MachineCreatorModel(
-            service: service, jobs: starts, templates: try await supervisor.templates(), host: .fake, takenNames: [],
+            service: service, jobs: starts, templates: try await supervisor.templates(), host: .fake,
+            taken: MachineNameIndex(taken: []),
             defaultUser: "me", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
         try choose("debian-13", in: model)
         try await eventually(timeout: .seconds(3)) { model.canCreate }
@@ -118,10 +121,10 @@ extension MachineCreatorModelTests {
         model.name = "web"
         try await eventually(timeout: .seconds(3)) { model.canCreate }
 
-        model.takenNames = ["web"]
+        model.taken = MachineNameIndex(taken: ["web"])
 
-        #expect(model.problems(for: .name) == [MachineRequestProblem(.name, .nameTaken)] && !model.canCreate)
-        model.takenNames = []
+        #expect(model.problems(for: .name) == [MachineRequestProblem(.name, .nameTaken("web"))] && !model.canCreate)
+        model.taken = MachineNameIndex(taken: [])
         #expect(model.problems.isEmpty && model.canCreate)
     }
 

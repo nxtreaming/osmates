@@ -151,7 +151,15 @@ public final class MachineCreatorModel {
     public private(set) var volumes: [MachineVolume] = []
     public var volume: MachineVolume.ID? { didSet { refresh() } }
 
-    public var name = "" { didSet { refresh() } }
+    // The name people read; the host name follows it until the person edits it (ADR-0235).
+    public var name = "" {
+        didSet {
+            if !hostNameEdited { hostName = derivedHostName }
+            refresh()
+        }
+    }
+    public private(set) var hostName = ""
+    private var hostNameEdited = false
     public var cpuCount = 4 { didSet { refresh() } }
     public var memorySize: UInt64 = 4 << 30 { didSet { refresh() } }
     public var diskSize: UInt64 = 32 << 30 { didSet { refresh() } }
@@ -283,7 +291,7 @@ public final class MachineCreatorModel {
     private let hostLocaleSource: (any HostLocaleSource)?
     private let host: HostCapacity
     // The view gives them again as the library changes while the form is open.
-    public var takenNames: Set<String> { didSet { refreshProblems() } }
+    public var taken: MachineNameIndex { didSet { refreshProblems() } }
     private let defaultUser: String
     private let timing: Timing
     // HostDiscImages.chosen in the app, as for a disc inserted from the library or the window (ADR-0152).
@@ -299,7 +307,7 @@ public final class MachineCreatorModel {
 
     public init(
         service: any VirtualMachineService, jobs: any JobService, templates: [MachineTemplate], host: HostCapacity,
-        takenNames: Set<String>, defaultUser: String, availableKeys: [String] = [], timing: Timing = Timing(),
+        taken: MachineNameIndex, defaultUser: String, availableKeys: [String] = [], timing: Timing = Timing(),
         hostLocaleSource: (any HostLocaleSource)? = nil, templateMachines: [TemplateMachine] = [],
         templateSources: [VirtualMachineID: ImageSource] = [:],
         organizationImages: (any OrganizationImageService)? = nil, logins: Logins? = nil,
@@ -318,7 +326,7 @@ public final class MachineCreatorModel {
         self.jobs = jobs
         self.hostLocaleSource = hostLocaleSource
         self.host = host
-        self.takenNames = takenNames
+        self.taken = taken
         self.defaultUser = defaultUser
         keyChoices = Self.unique(availableKeys.compactMap(PublicKey.init))
         self.timing = timing
@@ -461,7 +469,7 @@ public final class MachineCreatorModel {
         estimating?.cancel()
         estimate = nil
         estimateFailure = nil
-        name = Self.numbered(template.name, avoiding: takenNames)
+        suggest(taken.suggestion(for: template.name, system: template.operatingSystem))
         step = .configure
         refresh()
     }
@@ -508,7 +516,7 @@ public final class MachineCreatorModel {
         estimating?.cancel()
         estimate = nil
         estimateFailure = nil
-        name = Self.numbered(image.suggestedName, avoiding: takenNames)
+        suggest(taken.suggestion(for: image.suggestedName, system: .linux))
         step = .configure
         refresh()
     }
@@ -529,7 +537,7 @@ public final class MachineCreatorModel {
             } else {
                 template = try await pull(image)
             }
-            return try await service.cloneMachine(CloneRequest(source: template, name: name))
+            return try await service.cloneMachine(CloneRequest(source: template, name: name, hostName: hostName))
         } catch {
             isCreating = false
             failure = error
@@ -539,7 +547,9 @@ public final class MachineCreatorModel {
 
     private func pull(_ image: OrganizationImage) async throws -> String {
         let reference = try RegistryReference(parsing: image.reference)
-        let template = Self.numbered(image.suggestedName, avoiding: takenNames.union([name]))
+        var taken = taken
+        taken.add(MachineNameIndex.Entry(.reserved, name: name, hostName: hostName))
+        let template = taken.suggestion(for: image.suggestedName, system: .linux).name
         let credential = await logins?([image.repository])[reference.registry]
         var status = try await jobs.startJob(
             .pullTemplate(ImagePullRequest(reference: reference, name: template, credential: credential)), media: nil)
@@ -567,7 +577,7 @@ public final class MachineCreatorModel {
         do {
             let machine = try await service.cloneMachine(
                 CloneRequest(
-                    source: chosenTemplate.name, name: name,
+                    source: chosenTemplate.id.description, name: name, hostName: hostName,
                     keepsIdentifier: offersTemplateIdentity && templateIdentity == .keep))
             return machine
         } catch {
@@ -628,7 +638,7 @@ public final class MachineCreatorModel {
         user = defaultUser
         enablesRemoteLogin = false
         chosenKeys = template.takesAuthorizedKeys ? Set(keyChoices.map(\.id)) : []
-        name = Self.suggestedName(for: template, avoiding: takenNames)
+        suggest(taken.suggestion(for: template))
         step = .configure
         refresh()
     }
@@ -728,7 +738,7 @@ public final class MachineCreatorModel {
         if template.source == .otherApp {
             return importRequest(template)
         }
-        var request = MachineRequest(template: template, name: name)
+        var request = MachineRequest(template: template, name: name, hostName: hostName)
         request.cpuCount = cpuCount
         request.memorySize = memorySize
         request.diskSize = diskSize
@@ -941,7 +951,7 @@ public final class MachineCreatorModel {
 
     // Checked against the system's template here; osmatesd takes that template from its own survey.
     private func importRequest(_ template: MachineTemplate) -> MachineRequest {
-        var request = MachineRequest(template: template, name: name)
+        var request = MachineRequest(template: template, name: name, hostName: hostName)
         request.cpuCount = cpuCount
         request.memorySize = memorySize
         request.diskSize = max(importSurvey?.disk.virtualSize ?? 0, MachineConfiguration.minimumDiskSize)
@@ -979,7 +989,7 @@ public final class MachineCreatorModel {
             let survey = try await service.surveyImport(source)
             guard inspection == inspections else { return }
             importSurvey = survey
-            name = Self.unique(survey.suggestedName, avoiding: takenNames)
+            suggest(taken.suggestion(for: survey.suggestedName, system: survey.system))
             if let template = formTemplate {
                 let limits = ResourceLimits(of: template, host: host)
                 cpuCount = min(
@@ -1041,10 +1051,6 @@ public final class MachineCreatorModel {
             failure = error
             return false
         }
-    }
-
-    private static func unique(_ name: String, avoiding taken: Set<String>) -> String {
-        MachineImportName.unique(name, taken: taken)
     }
 
     // MARK: - Windows (ADR-0115)
@@ -1222,8 +1228,12 @@ public final class MachineCreatorModel {
     }
 
     private func refreshProblems() {
-        if chosenTemplate != nil || chosenImage != nil {
-            problems = Self.nameProblems(name, taken: takenNames)
+        if let chosenTemplate {
+            problems = Self.nameProblems(name, hostName: hostName, system: chosenTemplate.operatingSystem, taken: taken)
+            return
+        }
+        if chosenImage != nil {
+            problems = Self.nameProblems(name, hostName: hostName, system: .linux, taken: taken)
             return
         }
         guard let template = formTemplate, let request else {
@@ -1232,7 +1242,7 @@ public final class MachineCreatorModel {
         }
         var found = request.problems(
             template: template, host: host, media: fileInfo?.windows, restoreImage: restoreImage,
-            freeSpace: estimate?.available, takenNames: takenNames,
+            freeSpace: estimate?.available, taken: taken,
             imageSize: imageInput == .file ? imageInfo?.virtualSize : nil,
             keyboardLayouts: installedLayouts.isEmpty ? nil : installedLayouts)
         if template.source == .diskImage, imageInput == .url {
@@ -1643,27 +1653,49 @@ public final class MachineCreatorModel {
         }
     }
 
-    // The template's short name, numbered past the names in use.
-    static func suggestedName(for template: MachineTemplate, avoiding taken: Set<String>) -> String {
-        let base =
-            switch template.system {
-            case .macOS: "macos"
-            case .windows: "windows"
-            case .linux, .freeBSD: String(template.id.prefix { $0 != "-" })
-            }
-        return numbered(base, avoiding: taken)
+    // The template's family name, numbered past the names in use with its host name: "Ubuntu 2" and ubuntu-2
+    // (ADR-0235 point 6).
+    public static func suggestedName(for template: MachineTemplate, avoiding taken: MachineNameIndex) -> MachineNames {
+        taken.suggestion(for: template)
     }
 
-    static func numbered(_ base: String, avoiding taken: Set<String>) -> String {
-        guard taken.contains(base) else { return base }
-        return (2...).lazy.map { "\(base)-\($0)" }.first { !taken.contains($0) } ?? base
+    // A clone's names follow a creation's rule (ADR-0033, ADR-0235).
+    static func nameProblems(
+        _ name: String, hostName: String, system: GuestOperatingSystem, taken: MachineNameIndex
+    ) -> [MachineRequestProblem] {
+        MachineRequest.nameProblems(
+            names: MachineNames(name: name, hostName: hostName), template: nil, taken: taken)
     }
 
-    // A clone's name follows a creation's rule (ADR-0033).
-    static func nameProblems(_ name: String, taken: Set<String>) -> [MachineRequestProblem] {
-        if (try? MachineName.validate(name)) == nil {
-            return [MachineRequestProblem(.name, .nameNotALabel)]
+    // A suggestion takes the name and the host name made with it, which follows the name from then on.
+    private func suggest(_ names: MachineNames) {
+        hostNameEdited = false
+        name = names.name
+        hostName = names.hostName
+    }
+
+    // The host name field: what the person types stays; an emptied field follows the name again.
+    public func editHostName(_ text: String) {
+        guard !isCreating else { return }
+        if text.isEmpty {
+            hostNameEdited = false
+            hostName = derivedHostName
+        } else {
+            hostNameEdited = true
+            hostName = text
         }
-        return taken.contains(name) ? [MachineRequestProblem(.name, .nameTaken)] : []
+        refresh()
+    }
+
+    // Unnumbered: osmatesd checks the host name with the names in use, which the form's problems show.
+    private var derivedHostName: String {
+        HostName.base(
+            from: MachineName.normalized(name), system: system ?? .linux,
+            windowsFromISO: formTemplate?.namesWindowsPC ?? false)
+    }
+
+    // The system the form makes, which the host name's words and rules follow.
+    public var system: GuestOperatingSystem? {
+        chosenTemplate?.operatingSystem ?? (chosenImage != nil ? .linux : nil) ?? formTemplate?.system
     }
 }

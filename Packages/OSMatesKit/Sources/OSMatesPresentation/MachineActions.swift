@@ -17,6 +17,8 @@ public enum MachineAction: String, Hashable, Sendable, CaseIterable {
     case exportDisk
     // A shut-down library machine to the library on another volume, and its bundle in Finder (ADR-0159).
     case moveToVolume, showInFinder
+    // A new name, edited in place in the library's sidebar (ADR-0235).
+    case rename
     case stopCreating, resumeCreation, delete
     case showActivity, showRecordings, showInLibrary
     // The person's own agent in the app's Agent window for the machine (ADR-0200).
@@ -221,6 +223,11 @@ public struct MachineActions: Hashable, Sendable {
         case .moveToVolume:
             first(phase(in: [.stopped, .failed]), origin(in: [.library]), busy)
         case .showInFinder: origin(in: [.library, .temporary])
+        // A creation has no name to change until it is a machine.
+        case .rename:
+            first(
+                condition.phase.isCreation ? .origin(.installation) : nil,
+                origin(in: [.library, .temporary, .template]))
         case .stopCreating: stopCreatingRefusal
         case .resumeCreation: phase(is: .creationInterrupted)
         case .delete: deleteRefusal
@@ -438,7 +445,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                 hidden(.action(.showWindow), .action(.openTerminal), .action(.openVSCode)),
                 hidden(.control, .action(.endAgentSession)),
                 hidden(.action(.takeSnapshot), .action(.updateMacOS), .action(.openSettings)),
-                hidden(.action(.showInFinder), .action(.moveToVolume)),
+                hidden(.action(.rename), .action(.showInFinder), .action(.moveToVolume)),
                 hidden(.action(.newFromTemplate), .template),
                 hidden(.action(.stopCreating), .action(.resumeCreation)), hidden(.action(.delete)),
             ]
@@ -454,7 +461,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                     .action(.compactDisk), .action(.exportDisk)),
                 shown(.template, .action(.newFromTemplate)),
                 shown(.action(.openSettings), .action(.showActivity), .action(.showRecordings), .action(.askAgent)),
-                shown(.action(.showInFinder), .action(.moveToVolume)),
+                shown(.action(.rename), .action(.showInFinder), .action(.moveToVolume)),
                 shown(.action(.delete)),
             ]
         case .menuBarExtra:
