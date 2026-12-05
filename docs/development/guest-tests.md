@@ -192,7 +192,8 @@ bar screen first, such as `0,0,1512x982@2 1512,0,2560x1440@1`, and `TestSeparate
 The fake screens decide the ports, the sizes, the scales and the layout the guest gets, while the windows go full
 screen on the real screens; a change of `TestScreens` is a change of the Mac's screens, and one an earlier run left does
 nothing until it changes. Deleting the key gives the real screens back. Two real screens, such as a second Mac by
-AirPlay, check where each window lands.
+AirPlay, check where each window lands. A Debug worker started with `TestAppearance`, `dark` or `light`, draws its
+windows and menus in that appearance, for images of both.
 
 ### Saved processor state
 

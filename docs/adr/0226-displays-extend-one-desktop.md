@@ -125,7 +125,8 @@ date: 2026-12-05
     top left at the origin, in points on Wayland and in points times the machine's scale on X11, so that every edge
     still meets. A display smaller than its screen, as a 5K screen's at 2 is past Linux's 4088 pixels, starts where
     the display of the screen it touches on the left or above ends, at the sizes the desktop reports. A report that
-    differs gets it once more. While the mode lasts, a settled change of the screens
+    differs gets it once more. A desktop that refuses it, as X11 does past its 8192 pixels, gets each display that
+    covers another placed beside the others, as at first sight (point 6). While the mode lasts, a settled change of the screens
     connects the lowest free port for a screen plugged in, takes the window of a screen unplugged out of full screen
     and then disconnects its port, and pushes the arrangement again; the menu bar moving to another screen takes every
     window out and back in, in the new order. A window that leaves full screen by itself leaves alone. The last one
