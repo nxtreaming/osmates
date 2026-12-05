@@ -39,7 +39,7 @@ jobs:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
       # The public half of the age key the dSYMs are encrypted to; its private half stays on the release Mac.
-      DSYM_RECIPIENT: ""
+      DSYM_RECIPIENT: "age1wrcjwewg72srwppuatrutajz4sk48uu9k77hlm362lmzw3q2sypqg45wfm"
     steps:
       - name: Check the environment's secrets
         env:
