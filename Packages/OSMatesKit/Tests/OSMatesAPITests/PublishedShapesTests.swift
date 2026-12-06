@@ -14,8 +14,9 @@ import Testing
 
     static let schemas = APIBaselineTests.repository.appending(path: "docs/reference/schemas")
 
-    // ATIF v1.6 names its own fields; OSMates' part is under `extra` (ADR-0101).
-    static let foreignNames = ["cli/recordings/show.json"]
+    // ATIF v1.6 names its own fields; OSMates' part is under `extra` (ADR-0101). A Mac's report to its team takes the
+    // names of the account's `/v2` API, which receives it (ADR-0239).
+    static let foreignNames = ["cli/recordings/show.json", "files/team-mac-report.json"]
 
     // Each file by its path below its major's folder, as `cli/vm/info.json`.
     static func files() throws -> [(path: String, schema: [String: Any])] {

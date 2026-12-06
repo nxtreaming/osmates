@@ -42,22 +42,25 @@ date: 2026-11-01
 ## Decision
 
 1. **Off until the person turns it on.** Two switches, both off: "Send crash reports" (crashes and hangs) and "Send
-   usage statistics". They are in Settings > Privacy, a new tab after Updates, and in the welcome's What OSMates
-   Sends, under the update switch. Turning one on records when (`CrashReportsSince`, `UsageStatisticsSince` in the
-   app's defaults, beside `SendsCrashReports` and `SendsUsageStatistics`); only what happened after that is ever made
-   into a report. Turning one off deletes its keys and what of its kinds waits to be sent. With both off the app reads
-   no report folder for reports, asks `osmatesd` nothing for them, makes no request to osmates.com and creates no
-   `Reports` folder. A configuration profile that forces `AllowsReports` to false (read with
-   `CFPreferencesAppValueIsForced`) turns both off and disables them, with "Your organization turned reports off for
-   this Mac." It turns them off for good: the app deletes their keys, so once the profile goes they stay off until the
-   person turns one on again, and nothing of the profile's time is reported. A profile's value for a switch's own keys
-   counts as off. Nothing turns them on but the person.
-2. **Only the app sends, only an official build.** `osmatesd`, workers and the command line send nothing and know
-   nothing of the switches. The outbox, the transport, the MetricKit reader and the switches are the module
-   `OSMatesReports`, which only the app links; `make release` fails when `osmatesd`, `osmates` or `OSMatesWorker`
-   carries it. A build sends only when its Info.plist has `OSMatesReportsURL`, which `make release` sets to
-   `https://osmates.com/api/reports/v1` and checks, as it does Sparkle's keys. Other builds disable both switches and
-   say "This build doesn't send reports." No MCP tool or CLI command reads or changes them.
+   usage statistics". They are in Settings > Privacy, a new tab after Updates, and in the welcome's What OSMates Sends,
+   under the update switch. Turning one on records when (`CrashReportsSince`, `UsageStatisticsSince` in the app's
+   defaults, beside `SendsCrashReports` and `SendsUsageStatistics`); only what happened after that is ever made into a
+   report. Turning one off deletes its keys and what of its kinds waits to be sent. With both off the app reads no
+   report folder for reports, asks `osmatesd` nothing for them, makes no request to osmates.com and creates no `Reports`
+   folder. A configuration profile that forces `AllowsReports` to false (read with `CFPreferencesAppValueIsForced`)
+   turns both off and disables them, with "Your organization turned reports off for this Mac." It turns them off for
+   good: the app deletes their keys, so once the profile goes they stay off until the person turns one on again, and
+   nothing of the profile's time is reported. A profile's value for a switch's own keys counts as off. Nothing turns
+   them on but the person. A Mac's daily report to its team is another channel, which the switches and `AllowsReports`
+   don't cover: it goes to the person's organization, only once the person signs in and an admin of the team approves
+   the Mac, and Settings > Account shows it ([ADR-0239](0239-macs-report-to-their-team.md)).
+2. **Only the app sends, only an official build.** `osmatesd`, workers and the command line send no crash or usage
+   report and know nothing of the switches; the team's report that osmatesd's account sends is ADR-0239's. The outbox,
+   the transport, the MetricKit reader and the switches are the module `OSMatesReports`, which only the app links;
+   `make release` fails when `osmatesd`, `osmates` or `OSMatesWorker` carries it. A build sends only when its Info.plist
+   has `OSMatesReportsURL`, which `make release` sets to `https://osmates.com/api/reports/v1` and checks, as it does
+   Sparkle's keys. Other builds disable both switches and say "This build doesn't send reports." No MCP tool or CLI
+   command reads or changes them.
 3. **Crash reports come from macOS's own.** The app reads `.ips` files of bug type 309 in
    `~/Library/Logs/DiagnosticReports` and its `Retired`, through ADR-0100's reader, changed since the switch went on
    and since its last scan, at most 4 MiB each, and keeps those whose timestamp is after the switch. A report is
@@ -252,3 +255,6 @@ date: 2026-11-01
 - Amended on 2026-12-05 by [ADR-0232](0232-shared-service-report-and-creation-words.md): the welcome and Settings >
   Privacy take each switch's title and what it sends, what reports never hold, the beta's request and the managed and
   unavailable lines from one `ReportWords`.
+- On 2026-12-06, [ADR-0239](0239-macs-report-to-their-team.md) rewrote in place points 1 and 2: "Nothing turns them on
+  but the person" and osmatesd sending nothing are about crash and usage reports. A Mac's report to its team is a
+  channel of its own, which the person's sign-in and an admin's approval open, and Settings > Account shows.

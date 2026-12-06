@@ -1043,6 +1043,12 @@
     },
     {
       "form": "value",
+      "name": "team-mac-report",
+      "path": "~/Library/Application Support/OSMates/TeamReport/report.json",
+      "schema": "schemas/0/files/team-mac-report.json"
+    },
+    {
+      "form": "value",
       "name": "trajectory-entry",
       "path": "<folder>/<entry>/entry.json",
       "schema": "schemas/0/files/trajectory-entry.json"

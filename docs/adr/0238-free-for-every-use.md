@@ -31,7 +31,8 @@ date: 2026-12-06
    since `EditionFeature(code:)` leaves an unknown code out.
 3. **What Pro and Team add.** Pro adds, in this order: `proxyCredentials`, `recordingExport`, `trajectories`,
    `testMatrix`, `templatePush`, `watchdog` and `unattendedUpdate`. Settings > Account and `osmates account --help`
-   list them in that order. Team adds `auditExport`, `sharedImages` and seats.
+   list them in that order. Team adds `auditExport`, `sharedImages`, `teamMacs` (your team's Macs on the web,
+   [ADR-0239](0239-macs-report-to-their-team.md)) and seats.
 4. **No edition limit on machines.**
    - `Entitlement.machineLimit`, `Entitlement.freeMachineLimit`, the code `editionMachineLimit`, `StartLimit`,
      `StartWait.limit`, the creation step `waitingForMachine` and `VirtualMachineSupervisor.editionChanged()` go,
@@ -61,3 +62,8 @@ date: 2026-12-06
 - A lower price with the work rule kept: it doesn't answer a free app that includes work.
 - Selling only Team: there is nothing to sell before 1.0.
 - Moving new Pro code into the private package: ADR-0164 point 16 keeps only the account there.
+
+## Amendments
+
+- Point 3 is rewritten in place by [ADR-0239](0239-macs-report-to-their-team.md) on 2026-12-06: Team adds `teamMacs`,
+  its admins' page of the team's Macs, which gates nothing on the Mac.

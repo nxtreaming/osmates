@@ -147,6 +147,35 @@ public struct AccountID: Hashable, Sendable, Codable, LosslessStringConvertible 
     }
 }
 
+// The account service's TypeID of a team, such as team_01jbvh7pn9e3sv4bzq4rqk4kzh, which an organization's
+// `OrganizationTeam` names and a Mac's report to the team carries (ADR-0239).
+public struct AccountTeamID: Hashable, Sendable, Codable, LosslessStringConvertible {
+    public let rawValue: String
+
+    static let prefix = "team_"
+
+    public init?(_ description: String) {
+        guard AccountMacID.isTypeID(description, prefix: Self.prefix) else { return nil }
+        rawValue = description
+    }
+
+    public var description: String { rawValue }
+
+    public init(from decoder: any Decoder) throws {
+        let text = try decoder.singleValueContainer().decode(String.self)
+        guard let id = AccountTeamID(text) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "\(text) is not a team's ID."))
+        }
+        self = id
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 public struct AccountMac: Codable, Hashable, Sendable, Identifiable {
     public var id: AccountMacID
     public var name: String

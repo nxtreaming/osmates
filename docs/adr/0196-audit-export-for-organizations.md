@@ -85,7 +85,9 @@ date: 2026-11-13
 ## Consequences
 
 - An organization collects every record of every Mac into a store of its own, at most a day behind, and checks it
-  without OSMates.
+  without OSMates. A Mac that reports to its team also gives the day and the outcome of its last export, never the
+  folder or a record, so a Mac whose export stopped shows on the team's Macs page
+  ([ADR-0239](0239-macs-report-to-their-team.md)).
 - An export proves only as much as the place it is kept: one in a folder the person's account can write can be
   rewritten with the trail. A collector that ships each export off the Mac keeps the check.
 - A folder macOS guards, such as Documents or a network volume, may make macOS ask once whether OSMates may use it;
@@ -107,3 +109,5 @@ date: 2026-11-13
 
 - Point 7 is amended by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: it no longer names
   `EditionFeature.managedPolicy`, which is gone.
+- The first consequence is rewritten in place by [ADR-0239](0239-macs-report-to-their-team.md) on 2026-12-06: a Mac
+  that reports to its team gives the day and outcome of its last export.

@@ -844,12 +844,46 @@ side:
   - A locked login keychain, as on a Mac reached over SSH with nobody logged in at it, can't take a sign-in. An
     activation file works there.
 
+### `osmatesd` to the team, through the account service
+
+- What crosses: only in the official app, signed in to the TablePro Account, on an install whose forced
+  `OrganizationTeam` names a team the account holds a seat in
+  ([ADR-0239](adr/0239-macs-report-to-their-team.md)). Out, over the account's DPoP client to `api.osmates.com`: the
+  request to report, with the version of the notice the person was shown, and once an admin of the team approved the
+  install, one report a day, `TeamMacReport`. Back: 202 with a status and the time of the next report, 403
+  `not_approved` and 410 `removed`.
+- Entry points: `OSMatesDomain/TeamMacReport.swift` (`make`, `check()`, `encoded()`, `decode(_:)`),
+  `OSMatesApplication/UseCases/TeamMacReporter.swift` and `OSMatesPlatform/FileTeamMacReportStore.swift`; the
+  private package's transport.
+- Process: `osmatesd`.
+- A crash costs `osmatesd`'s requests in flight; the pending report waits for the next round.
+- Controls:
+  - The report is an allow-list built from host records: numbers, enums, versions that match a strict pattern,
+    digests, key IDs and OSMates' own catalog IDs. No machine name, host name, path, user name or guest-reported text
+    has a field, and each machine is an HMAC-SHA256 of its identifier under a random key of this install and team.
+    Tests plant names, paths, host names and addresses in every field a machine carries and find none in the report.
+  - A report that fails `check()` is never kept or sent, and the pending file is read back only when it is exactly
+    what `encoded()` writes of a report that passes it.
+  - The answer can carry a status and a time, nothing else; no answer reaches a machine, the library or a setting, and
+    nothing on the service can open a connection to the Mac.
+  - The person's sign-in comes first on every path, and an admin's approval in the portal comes before the first
+    report, since a forced key alone may be a profile a person installed by hand. The service refuses every report
+    until its notice version is set.
+- Left:
+  - The service, and anyone who reads its database or a backup, sees each approved Mac's model, versions and managed
+    keys' hashes, and each machine's system, version, source, settings and size, beside the name the account holds for
+    the Mac.
+  - A report is the Mac's own word: a patched build or a process of the person can send what it likes for its own
+    Mac, within the schema.
+  - A process of the person can read the HMAC key and link a machine's identifier to its report.
+
 ### Other local users and processes
 
 - What crosses: `osmates://` links any app may open, files any app may hand the app, files dropped on it, connections
   to port forwards on loopback, and, once the person turns reports on, crash reports in the person's report folder and
   the files of the reports' outbox
-  ([ADR-0126](adr/0126-optional-crash-reports-and-usage-statistics.md)). XPC to `osmatesd` takes only OSMates' signed programs.
+  ([ADR-0126](adr/0126-optional-crash-reports-and-usage-statistics.md)), and the pending report to a team and its key
+  in `TeamReport` ([ADR-0239](adr/0239-macs-report-to-their-team.md)). XPC to `osmatesd` takes only OSMates' signed programs.
   The login job's service takes `osmatesd`'s own signature, which its children `--unpack-image`,
   `--read-windows-media`, `--import-machine`, `--latest-restore-image` and `--login` also hold, and one request without
   input, `startAtLogin`, that only that service may send; each of them already runs as the person and could run the
@@ -1135,6 +1169,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A recording's videos | AVFoundation, from the Video pane of `Packages/OSMatesKit/Sources/OSMatesInterface/Agents/StepPane.swift`, after the SHA-256 the video's end gives | the guest's display, as osmatesd encoded it | `OSMates.app` | its windows | none: Apple's code |
 | Crash reports into crash summaries and usage counts | `OSMatesDomain/IPSReport.swift`, `CrashSummary.swift` | any process of the person, through `~/Library/Logs/DiagnosticReports` | `OSMates.app` | its windows | `crash-summary` |
 | Reports waiting in the outbox | `OSMatesReports/FileReportOutbox.swift`, then `ReportEnvelope.decode` | processes of the person | `OSMates.app` | the round | none: `JSONDecoder` into `ReportEnvelope`, then its check, and the file must be what the encoder writes of it |
+| The pending report to a team ([ADR-0239](adr/0239-macs-report-to-their-team.md)) | `OSMatesPlatform/FileTeamMacReportStore.swift`, then `TeamMacReport.decode` | processes of the person | `osmatesd` | that report, made again at the next round | none: `JSONDecoder` into `TeamMacReport` after a 64 KiB cap, then its check, and the file must be what the encoder writes of it |
 | The reports endpoint's discovery answer | `OSMatesReports/URLSessionReportTransport.swift` | osmates.com | `OSMates.app` | the round | none: `JSONDecoder` of a 3-field struct after a 4 KiB cap |
 | An account sign-in's callback address: exactly the flow's redirect, no user, port or fragment, each name once, its `state` and `iss`, and one `code` or `error` ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `BrowserSignIn.swift`, from `OSMatesPlatform/SystemWebAuthentication.swift` | the account's page, through the person's browser | `osmatesd` | that sign-in | none: the private package's `browser-callback` target fuzzes it, with its corpus in that package |
 | The account's entitlements: a compact JWS of at most 16 KiB, its header, claims and Ed25519 signature, against the keys the build carries ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `Entitlements.swift`, `KeySet.swift`, `EntitlementCache.swift` | `api.osmates.com`, and the cache `osmatesd` wrote | `osmatesd` | that check; the cache's last word holds | none: the private package's `entitlement-jws` target fuzzes it, with the service's vectors as its seeds |

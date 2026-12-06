@@ -52,6 +52,9 @@ public struct JSONSchema: Codable, Hashable, Sendable {
     public var oneOf: [JSONSchema]?
     public var anyOf: [JSONSchema]?
     public var format: String?
+    // An ECMA-262 pattern, which JSON Schema doesn't anchor.
+    public var pattern: String?
+    public var maxLength: Int?
     public var contentEncoding: String?
     public var minimum: Int64?
     public var maximum: Int64?
@@ -76,7 +79,8 @@ public struct JSONSchema: Codable, Hashable, Sendable {
         case boxedItems = "items"
         case boxedAdditionalProperties = "additionalProperties"
         case boxedPropertyNames = "propertyNames"
-        case type, properties, required, oneOf, anyOf, format, contentEncoding, minimum, maximum, minItems, maxItems
+        case type, properties, required, oneOf, anyOf, format, pattern, maxLength, contentEncoding, minimum, maximum
+        case minItems, maxItems
         case uniqueItems, title, description, deprecated
     }
 
@@ -124,6 +128,13 @@ extension JSONSchema {
     public static func string(format: String) -> JSONSchema {
         var schema = JSONSchema.string
         schema.format = format
+        return schema
+    }
+
+    public static func string(pattern: String, maxLength: Int? = nil) -> JSONSchema {
+        var schema = JSONSchema.string
+        schema.pattern = pattern
+        schema.maxLength = maxLength
         return schema
     }
 
