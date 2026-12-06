@@ -6,8 +6,8 @@ import OSMatesExpectations
 import OSMatesInterface
 import OSMatesPresentation
 import OSMatesTesting
-import Synchronization
 import SwiftUI
+import Synchronization
 
 // The Welcome window's journey over osmatesd's supervisor on fakes, the service registration, the account, reports and
 // agent apps, as the window's pages draw them. Names, sizes and accounts are synthetic.

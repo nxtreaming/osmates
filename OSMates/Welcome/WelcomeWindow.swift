@@ -83,9 +83,8 @@ struct WelcomeWindow: View {
     }
 
     private func closed() {
-        model.windowClosed(openLibrary: { openWindow(id: OSMatesApp.libraryWindow) }) { exit in
-            select(exit.selection)
-        }
+        model.windowClosed(
+            openLibrary: { openWindow(id: OSMatesApp.libraryWindow) }, select: { exit in select(exit.selection) })
     }
 
     private func select(_ name: String?) {
@@ -110,7 +109,8 @@ private struct WelcomeCreatorSheet: View {
         Group {
             if let shown = creator ?? made {
                 MachineCreatorView(
-                    creator: shown, host: .app(for: shown), waitingFile: nil, assistant: creator == nil ? assistant : nil
+                    creator: shown, host: .app(for: shown), waitingFile: nil,
+                    assistant: creator == nil ? assistant : nil
                 ) { job in
                     if let journey = model.journey {
                         Task { await journey.machine.adopt(job, from: shown) }

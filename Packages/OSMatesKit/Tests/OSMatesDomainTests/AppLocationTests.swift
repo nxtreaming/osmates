@@ -47,9 +47,12 @@ import Testing
     }
 
     @Test func showInFinderSelectsThisCopyWithoutAnOriginal() {
-        let other = [AppLocation.Copy(path: "/Volumes/Other/OSMates.app", identifier: "com.osmates.OSMates", build: "1")]
+        let path = Self.translocated.path
+        let other = [
+            AppLocation.Copy(path: "/Volumes/Other/OSMates.app", identifier: "com.osmates.OSMates", build: "1")
+        ]
 
-        #expect(Self.translocated.original(among: other, identifier: "com.osmates.OSMates", build: "2") == Self.translocated.path)
-        #expect(Self.translocated.original(among: other, identifier: nil, build: nil) == Self.translocated.path)
+        #expect(Self.translocated.original(among: other, identifier: "com.osmates.OSMates", build: "2") == path)
+        #expect(Self.translocated.original(among: other, identifier: nil, build: nil) == path)
     }
 }
