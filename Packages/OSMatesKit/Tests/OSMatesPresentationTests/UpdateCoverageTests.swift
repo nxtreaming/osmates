@@ -189,20 +189,51 @@ import Testing
         #expect(picksItself(offer))
     }
 
-    // Sparkle dated the refused check, so a reset would wait a day from it: the check runs again at once.
-    @Test func sparklesOwnCheckWaitsForTheEditionThenRunsAtOnce() {
+    // A reset would wait a day from the refused check, so it runs again at once, also one the person asked for.
+    @Test(arguments: [true, false])
+    func aRefusedCheckRunsAgainOnceTheEditionIsRead(inBackground: Bool) {
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
         updater.start()
 
-        #expect(!updater.mayCheck(inBackground: false), "nor does one the person asked for")
-        #expect(!updater.mayCheck(inBackground: true))
+        #expect(!updater.mayCheck(inBackground: inBackground))
         #expect(sparkle.events == [.started])
 
         updater.cover(.pro(updateWindows: Self.year))
         #expect(updater.coverage == .within(Self.year))
         #expect(sparkle.events == [.started, .checkedInBackground])
         #expect(updater.mayCheck(inBackground: true))
+    }
+
+    // Sparkle ignores the call while a session runs, as while it schedules its next check after the refused one.
+    @Test func aDeferredCheckWaitsUntilSparkleCanCheck() {
+        let sparkle = FakeSparkleUpdater()
+        let updater = updater(sparkle)
+        updater.start()
+        #expect(!updater.mayCheck(inBackground: true))
+        sparkle.canCheckForUpdates = false
+
+        updater.cover(.pro(updateWindows: Self.year))
+        #expect(sparkle.events == [.started])
+
+        sparkle.change { $0.canCheckForUpdates = true }
+        sparkle.change { $0.canCheckForUpdates = true }
+        #expect(sparkle.events == [.started, .checkedInBackground])
+    }
+
+    // A deferred check that the person's read started first would make Sparkle ignore theirs.
+    @Test func thePersonsCheckReplacesTheDeferredOne() async throws {
+        let sparkle = FakeSparkleUpdater()
+        let updater = updater(sparkle)
+        updater.start()
+        #expect(!updater.mayCheck(inBackground: true))
+        let account = AccountModel(source: FakeEditionSource(.pro(updateWindows: Self.year)), updater: updater)
+
+        updater.checkForUpdates()
+        try await eventually(timeout: .seconds(5)) { sparkle.events.contains(.checked) }
+        #expect(sparkle.events == [.started, .checked])
+        #expect(updater.coverage == .within(Self.year))
+        withExtendedLifetime(account) {}
     }
 
     // The person's check reads the edition first, through the account model, and never lets Sparkle pick past the year.

@@ -74,6 +74,8 @@ public final class SoftwareUpdater {
             sparkle.checkForUpdates()
             return
         }
+        // The read would start a deferred check first, and Sparkle ignores theirs while that one runs.
+        deferredCheck = false
         Task {
             await readEdition()
             sparkle.checkForUpdates()
@@ -90,21 +92,19 @@ public final class SoftwareUpdater {
             uncovered = nil
         }
         if deferredCheck {
-            deferredCheck = false
-            // Sparkle dated the refused check, so a reset would schedule the next one a day after it.
-            sparkle?.checkForUpdatesInBackground()
+            runDeferredCheck()
         } else if changedYear {
             resetUpdateCycle()
         }
     }
 
     // Sparkle's delegate, before each check: none runs until osmatesd told the edition, so an update never quietly
-    // turns a Pro Mac into Free. A check of its own reads the edition again and runs once it is read; one the person
-    // asked for read it just before, so Sparkle shows them why it can't run.
+    // turns a Pro Mac into Free. A refused check runs again once the edition is read: Sparkle's own reads it again, and
+    // one the person asked for read it just before, so Sparkle shows them why it can't run.
     public func mayCheck(inBackground: Bool) -> Bool {
         guard coverage != .unread else {
+            deferredCheck = true
             if inBackground {
-                deferredCheck = true
                 Task { await readEdition() }
             }
             return false
@@ -162,6 +162,14 @@ public final class SoftwareUpdater {
         lastUpdateCheckDate = sparkle.lastUpdateCheckDate
         automaticallyChecksForUpdates = sparkle.automaticallyChecksForUpdates
         automaticallyDownloadsUpdates = sparkle.automaticallyDownloadsUpdates
+        runDeferredCheck()
+    }
+
+    // A reset would wait a day from the refused check; Sparkle ignores this mid-session, whose end calls refresh().
+    private func runDeferredCheck() {
+        guard deferredCheck, coverage != .unread, let sparkle, sparkle.canCheckForUpdates else { return }
+        deferredCheck = false
+        sparkle.checkForUpdatesInBackground()
     }
 
     // One read at a time, which every caller waits for.

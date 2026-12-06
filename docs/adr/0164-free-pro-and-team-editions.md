@@ -173,10 +173,11 @@ Some facts shape the seam:
     - No check runs until osmatesd has told the edition, and a lapse that can't tell its year keeps the last one the
       app read, so an update never quietly turns a Pro Mac into Free.
     - The app reads the edition at launch and again once osmatesd is registered, and starts Sparkle once the launch's
-      read ends, told or not, so that Sparkle's launch check doesn't race it. A check of Sparkle's own that finds none
-      reads it again and runs once it is read, through `checkForUpdatesInBackground`: Sparkle dates a check before it
-      asks the delegate, so a reset of its cycle would wait a day from the refused one. A check the person asks for
-      reads it first, and Sparkle shows them why when the read can't tell the year.
+      read ends, told or not, so that Sparkle's launch check doesn't race it. A check the person asks for reads it
+      first, and Sparkle shows them why when the read can't tell the year; a check of Sparkle's own that finds none
+      reads it again. Sparkle dates a check before it asks the delegate, so a reset of its cycle would wait a day from
+      the refused one: a refused check runs again through `checkForUpdatesInBackground` once the edition is read and
+      Sparkle's session has ended, since Sparkle ignores the call during one. The person's own check replaces it.
 
 ## Consequences
 
@@ -373,5 +374,5 @@ Some facts shape the seam:
   2, 4 and 16: Team adds `teamMacs`, a build from source sends no report to a team, and the private package carries
   the report's transport while this repository builds the report.
 - Point 19 is amended in place on 2026-12-06: Sparkle starts once the launch's read of the edition ends, and a check
-  of its own refused for want of the edition runs through `checkForUpdatesInBackground` once it is read, since Sparkle
-  2.10.1 stamps `SULastCheckTime` before it asks and its reset waited a day from that stamp.
+  refused for want of the edition runs through `checkForUpdatesInBackground` once it is read, since Sparkle 2.10.1
+  stamps `SULastCheckTime` before it asks and its reset waited a day from that stamp.
