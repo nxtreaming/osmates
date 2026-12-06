@@ -25,8 +25,16 @@ public final class FakeShareFiles: ShareFiles, Sendable {
     }
 
     private let state = Mutex(State())
+    private let listingGate = BlockingGate()
 
     public init() {}
+
+    // Listings wait while `body` runs, as on a slow volume, and are released however it ends.
+    public func withListingsHeld<Value>(_ body: () async throws -> Value) async rethrows -> Value {
+        listingGate.hold()
+        defer { listingGate.release() }
+        return try await body()
+    }
 
     // A file's folders are made on the way.
     public func put(_ path: String, _ item: Item, in root: String, modified: Int64 = 1) {
@@ -72,6 +80,7 @@ public final class FakeShareFiles: ShareFiles, Sendable {
 
     public func entries(of folder: [String], in root: String, limit: Int) throws -> ShareListing {
         let path = folder.joined(separator: "/")
+        guard listingGate.pass() else { throw HeldPastLimit(call: "A listing of \(root)/\(path)") }
         return try state.withLock { state in
             state.listings.append((root, path))
             try Self.walk(folder, in: root, state)
