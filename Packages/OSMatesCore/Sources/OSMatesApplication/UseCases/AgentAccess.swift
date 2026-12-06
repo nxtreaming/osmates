@@ -63,6 +63,12 @@ public actor AgentAccess {
     private var refusals: [Refusal: (until: Date, scopes: Set<AgentScope>?)] = [:]
     private var oneTime: Set<OneTime> = []
     private var lastAppPoll: ContinuousClock.Instant?
+    // The store's saves block on the drive inside the actor, so it runs on a queue, off the cooperative pool.
+    private let queue = DispatchSerialQueue(label: "com.osmates.agent-access", qos: .userInitiated)
+
+    public nonisolated var unownedExecutor: UnownedSerialExecutor {
+        queue.asUnownedSerialExecutor()
+    }
 
     // `loginShells` are the shells(5) the walk to a client passes (ADR-0143).
     public init(

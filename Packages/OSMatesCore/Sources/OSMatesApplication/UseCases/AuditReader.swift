@@ -1,6 +1,9 @@
 import Foundation
 import OSMatesDomain
 
+// Not .global(), which starts nothing while every cooperative thread is busy.
+private let auditReads = DispatchQueue(label: "com.osmates.audit-reads", qos: .utility, attributes: .concurrent)
+
 // Serves the trail's reading requests beside its writer: it takes the current file's length and the head in one call
 // and reads the rest by itself, so reading or verifying never holds a request (ADR-0098 point 6).
 public struct AuditReader: AuditService, Sendable {
@@ -439,14 +442,20 @@ public struct AuditReader: AuditService, Sendable {
         }.value
     }
 
-    // Every file up to a snapshot, read again from a new one when retention removed a file meanwhile.
+    // Every file up to a snapshot, read again from a new one when retention removed a file meanwhile. The reads block
+    // on the drive for the whole trail, so they run on a queue, off the cooperative pool.
     private func readAll() async throws -> (AuditSnapshot, [AuditFile]) {
         var attempt = 0
         while true {
             attempt += 1
             let snapshot = await snapshot()
-            let files = Result {
-                try files(upTo: snapshot).map { AuditFile(name: $0, data: try read($0, snapshot)) }
+            let files = await withCheckedContinuation { continuation in
+                auditReads.async {
+                    continuation.resume(
+                        returning: Result {
+                            try files(upTo: snapshot).map { AuditFile(name: $0, data: try read($0, snapshot)) }
+                        })
+                }
             }
             if attempt < 3, await self.snapshot().removals != snapshot.removals {
                 continue
