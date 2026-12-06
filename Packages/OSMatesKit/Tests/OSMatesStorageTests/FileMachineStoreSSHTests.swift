@@ -145,7 +145,7 @@ extension FileMachineStoreTests {
         #expect(options["controlpath"] == nil)
         #expect(options["proxyjump"] == nil)
         #expect(options["proxyusefdpass"] == "yes")
-        #expect(options["proxycommand"] == "'\(command.path)' ssh-proxy \(configuration.id) %p '%r'")
+        #expect(options["proxycommand"] == "'\(command.path)' ssh-proxy -- \(configuration.id) %p '%r'")
         #expect(options["identityfile"]?.contains(bundle.sshIdentity.path) == true)
         #expect(printed.components(separatedBy: "\n").filter { $0.hasPrefix("identityfile ") }.count == 2)
         #expect(options["identitiesonly"] == "yes")

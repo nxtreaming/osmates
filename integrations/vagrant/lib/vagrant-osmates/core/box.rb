@@ -19,7 +19,7 @@ module VagrantPlugins
           if template && disk
             raise BoxInvalid, "#{box} names both a template and a disk. Keep one in its metadata.json."
           end
-          return Template.new(text(template, "template", box)) if template
+          return Template.new(template_name(text(template, "template", box), box)) if template
           return disk_source(text(disk, "disk", box), metadata, directory, name, version, box) if disk
           raise BoxInvalid, "#{box} names no template and no disk. Add one of them to its metadata.json."
         end
@@ -37,12 +37,18 @@ module VagrantPlugins
           Disk.new(path, user, Names.box_template(name, version, fingerprint))
         end
 
+        # `osmates vm clone` would read a name that starts with - as one of its options.
+        def self.template_name(template, box)
+          return template unless template.start_with?("-")
+          raise BoxInvalid, "#{box} names the template #{template}, which starts with - and would read as an option."
+        end
+
         def self.text(value, key, box)
           return value if value.is_a?(String) && !value.strip.empty?
           raise BoxInvalid, "#{box} has a \"#{key}\" in its metadata.json that is empty or not a string."
         end
 
-        private_class_method :disk_source, :text
+        private_class_method :disk_source, :template_name, :text
       end
     end
   end

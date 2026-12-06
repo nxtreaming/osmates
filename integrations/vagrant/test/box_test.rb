@@ -52,6 +52,12 @@ class BoxTest < Minitest::Test
     assert_match(/"template" in its metadata.json that is empty/, error.message)
   end
 
+  def test_a_template_name_is_never_an_option
+    error = assert_raises(OSM::Core::BoxInvalid) { source({ "template" => "--ephemeral" }) }
+    assert_match(/names the template --ephemeral, which starts with -/, error.message)
+    assert_equal "debian-dev", source({ "template" => "debian-dev" }).name
+  end
+
   def test_the_disk_stays_inside_the_box
     %w[../outside.img /etc/hosts].each do |disk|
       error = assert_raises(OSM::Core::BoxInvalid) { source({ "disk" => disk }) }
