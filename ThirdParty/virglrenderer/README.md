@@ -82,8 +82,9 @@ the render server path it would fork and exec when the worker handed it none nam
       the resource's own map reads, the free, a Direct3D 12 swapchain buffer as Venus' win32 driver sends it (a linear
       800 x 600 image, its dedicated export memory with no handle type, the bind, a shareable blob, another context's
       import and image on it), export allocations of the device-local type made blobs, imported and mapped as cached,
-      and a blob larger than its memory refused. The first half is !1696's own path; the swapchain buffer, the export
-      with no handle type and the cached map fail without `c1e66ab2` and `01c0f349`.
+      and a blob larger than its memory refused. The first half is !1696's own path. Against a render server of
+      upstream with the vrend commits alone, the swapchain buffer's blob is refused and the context stops answering;
+      the cached map needs `01c0f349`, as the code shows, but that run never reached it.
     - `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop` runs a Linux guest's Vulkan desktop on
       them, whose mappable allocations' blobs share their memory's shm.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) is superseded by upstream's
