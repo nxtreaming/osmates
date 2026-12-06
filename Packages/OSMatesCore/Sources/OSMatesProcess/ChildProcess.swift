@@ -169,8 +169,12 @@ public enum ChildProcess {
             var hasEnded = false
             var isCancelled = false
             var timedOut = false
-            var bound: Task<Void, Never>?
+            var bound: DispatchWorkItem?
         }
+
+        // Not the cooperative pool, whose threads a busy process may all hold past a limit, nor .global(), which starts
+        // nothing while they are busy.
+        private static let timers = DispatchQueue(label: "com.osmates.child-process", qos: .userInitiated)
 
         private let state = Mutex(State())
 
@@ -182,10 +186,9 @@ public enum ChildProcess {
                 guard !state.hasEnded else { return false }
                 state.pid = pid
                 guard !state.isCancelled else { return true }
-                state.bound = Task { [self] in
-                    guard (try? await Task.sleep(for: limit)) != nil else { return }
-                    timeOut()
-                }
+                let bound = DispatchWorkItem { [self] in timeOut() }
+                state.bound = bound
+                Self.timers.asyncAfter(deadline: .now() + Self.seconds(limit), execute: bound)
                 return false
             }
             if cancelled {
@@ -220,10 +223,11 @@ public enum ChildProcess {
 
         private func end() {
             guard send(SIGTERM) else { return }
-            Task { [self] in
-                try? await Task.sleep(for: ChildProcess.killAfter)
-                forceEnd()
-            }
+            Self.timers.asyncAfter(deadline: .now() + Self.seconds(ChildProcess.killAfter)) { [self] in forceEnd() }
+        }
+
+        private static func seconds(_ duration: Duration) -> TimeInterval {
+            Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
         }
 
         private func send(_ signal: Int32) -> Bool {
