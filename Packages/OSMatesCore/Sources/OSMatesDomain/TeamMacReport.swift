@@ -169,14 +169,6 @@ public struct TeamMacReport: Codable, Hashable, Sendable {
             self.memoryMiB = memoryMiB
             self.diskGiB = diskGiB
         }
-
-        enum CodingKeys: String, CodingKey {
-            case id, system, version, source
-            case catalogImage = "catalog_image"
-            case image, egress, shares, clipboard, sandbox, cpus
-            case memoryMiB = "memory_mib"
-            case diskGiB = "disk_gib"
-        }
     }
 
     // A UUIDv7 of the hour it was made, which makes a resend idempotent.
@@ -214,20 +206,6 @@ public struct TeamMacReport: Codable, Hashable, Sendable {
         self.auditExport = auditExport
         self.ephemeralMachines = ephemeralMachines
         self.machines = machines
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, app, edition
-        case macOS = "macos"
-        case model
-        case memoryGiB = "memory_gib"
-        case libraryFreeGB = "library_free_gb"
-        case secureEnclave = "secure_enclave"
-        case managedKeys = "managed_keys"
-        case managedProblems = "managed_problems"
-        case auditExport = "audit_export"
-        case ephemeralMachines = "ephemeral_machines"
-        case machines
     }
 
     // RFC 9562's version 7: the milliseconds since 1970 in its first 48 bits, then random bits. The time is the start
@@ -270,7 +248,7 @@ public struct TeamMacReport: Codable, Hashable, Sendable {
         try Self.match(app.version, Pattern.appVersion, "app.version")
         try Self.match(macOS, Pattern.version, "macos")
         try Self.match(model, Pattern.model, "model")
-        try Self.within(memoryGiB, Limits.memoryGiB, "memory_gib")
+        try Self.within(memoryGiB, Limits.memoryGiB, CodingKeys.memoryGiB.stringValue)
         try Self.within(libraryFreeGB, Limits.libraryFreeGB, "library_free_gb")
         guard libraryFreeGB % 10 == 0 else { throw .field("library_free_gb", "is not in steps of 10") }
         guard managedKeys.count <= Self.maximumKeys, Set(managedKeys.map(\.name)).count == managedKeys.count else {
@@ -366,7 +344,7 @@ extension TeamMacReport.Machine {
         }
         try TeamMacReport.within(cpus, TeamMacReport.Limits.cpus, field + ".cpus")
         try TeamMacReport.within(memoryMiB, TeamMacReport.Limits.memoryMiB, field + ".memory_mib")
-        try TeamMacReport.within(diskGiB, TeamMacReport.Limits.diskGiB, field + ".disk_gib")
+        try TeamMacReport.within(diskGiB, TeamMacReport.Limits.diskGiB, field + "." + CodingKeys.diskGiB.stringValue)
     }
 }
 

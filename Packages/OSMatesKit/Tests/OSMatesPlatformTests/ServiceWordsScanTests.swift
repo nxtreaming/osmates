@@ -12,8 +12,11 @@ import Testing
     }
     static let skipped = ["OSMatesMCP", "OSMatesClients", "OSMatesTesting", "OSMatesUnpackerProbe"]
     // An agent's session's errors, and the words programs in a guest get, which no surface renders (ADR-0131); the
-    // catalog that turns the trail's tool names into Activity's words, which shows only the words.
-    static let skippedFiles = ["AgentSessionWords.swift", "GuestHostWords.swift", "AuditActionWords.swift"]
+    // catalog that turns the trail's tool names into Activity's words, which shows only the words; the keys of a Mac's
+    // report to its team, which are the account service's (ADR-0239).
+    static let skippedFiles = [
+        "AgentSessionWords.swift", "GuestHostWords.swift", "AuditActionWords.swift", "TeamMacReport+CodingKeys.swift",
+    ]
 
     // Each string literal of a Swift file, multi-line ones joined, with its line; comments left out.
     static func literals(of text: String) -> [(line: Int, text: String)] {
