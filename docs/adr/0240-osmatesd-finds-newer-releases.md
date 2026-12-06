@@ -28,9 +28,11 @@ date: 2026-12-06
    app's Sparkle delegate takes in `bestValidUpdate`: the newest past the running build, within Pro's year. It checks
    no signature: Sparkle checks the feed's and the archive's before it installs, and a wrong offer costs one "You're up
    to date".
-2. **When it doesn't.** No check in a build without `SUPublicEDKey`, Debug and source builds among them; while
-   `SUEnableAutomaticChecks` reads false, by the person's choice or the organization's managed value; or while the
-   edition can't tell its year. Checks off drop what osmatesd held. Include beta versions reads as the app reads it.
+2. **When it doesn't.** No check in a Debug build, or in a build without `SUPublicEDKey`, as one from source is;
+   while `SUEnableAutomaticChecks` reads false, by the person's choice or the organization's managed value; or while
+   the edition can't tell its year. Checks off drop what osmatesd held. Include beta versions reads as the app reads
+   it. As in Sparkle's own checks, nothing up to the version the person skipped in Sparkle's window counts: the app's
+   delegate keeps its build in the app's default `skippedVersion` until the person's next answer there.
 3. **Once per version.** osmatesd keeps the release, its last read and the build it last told in its own defaults.
    It publishes the notice `update` in the thread `update`: "Update available", "OSMates 0.4.0 beta is available.",
    level active, no sound, no action. A newer release takes its place and alerts; an installed one withdraws it. After
@@ -47,8 +49,8 @@ date: 2026-12-06
    something to do, trailing in its own glass group (`ToolbarSpacer`). Check for Updates… in the app menu gets a badge,
    or reads Update OSMates… where a menu shows none. Settings > Updates starts with a status row: the current version,
    the available one, and Update…. Automatic install stays off by default.
-7. **Tests.** A Debug osmatesd whose default `TestUpdateFeed` names a feed file reads that file in place of the feed,
-   without Sparkle's key, so the app's surfaces show in a Debug build.
+7. **Tests.** A Debug osmatesd reads no feed but the file its default `TestUpdateFeed` names, without Sparkle's key,
+   so the app's surfaces show in a Debug build.
 
 ## Consequences
 
@@ -56,8 +58,6 @@ date: 2026-12-06
   Dock badge, and the next `osmates status` or agent session.
 - osmatesd asks the appcast's host once a day, also while the app is closed.
 - A Pro Mac hears of nothing past its year of updates; Settings > Updates names it as before.
-- osmatesd doesn't read the version a person skipped in Sparkle's window. `osmates status` and agents name it until a
-  newer release; its notification came once.
 - osmatesd and Sparkle can disagree for up to a day, when one has read a feed the other hasn't, or on a filter only
   Sparkle reads, such as a phased rollout. Sparkle's window then says the app is up to date.
 

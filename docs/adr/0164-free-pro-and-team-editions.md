@@ -131,8 +131,8 @@ Some facts shape the seam:
 14. **`osmates account`.** It prints what osmatesd decided: the edition and why, the Pro and Team features, the year of
     updates, how long the account's word holds, and how a build gets an account. `--json` prints the `Entitlement`. It
     signs nothing in.
-15. **MCP.** tools/list and a session's instructions are the same in every edition, and a session never reads the
-    edition.
+15. **MCP.** tools/list and a session's instructions are the same in every edition, but for the newer release they
+    name, which follows point 19, and a session never reads the edition.
 16. **What is not here.** Payment, and the private package's network and token code: the account client, its
     sign-in in the browser, the printed device code, the offline file, and the transport of a Mac's report to its team
     ([ADR-0239](0239-macs-report-to-their-team.md)). What a report holds is decided and built here, under MIT. No
@@ -170,6 +170,7 @@ Some facts shape the seam:
     checks. A release past the year is offered only after Install Anyway… in Settings > Updates, which says it
     exists, what renewing the updates costs when the account gives `renewalPrice`, that renewing takes it with Pro,
     and that installed without renewing it runs as Free. A beta, Team, Free and a build from source have no year.
+    osmatesd's own check of the appcast tells of the release Sparkle would offer, through the same `UpdateCoverage`.
     - No check runs until osmatesd has told the edition, and a lapse that can't tell its year keeps the last one the
       app read, so an update never quietly turns a Pro Mac into Free.
     - The app reads the edition at launch and again once osmatesd is registered, and starts Sparkle once the launch's
@@ -376,3 +377,6 @@ Some facts shape the seam:
 - Point 19 is amended in place on 2026-12-06: Sparkle starts once the launch's read of the edition ends, and a check
   refused for want of the edition runs through `checkForUpdatesInBackground` once it is read, since Sparkle 2.10.1
   stamps `SULastCheckTime` before it asks and its reset waited a day from that stamp.
+- Points 15 and 19 are amended in place by [ADR-0240](0240-osmatesd-finds-newer-releases.md) on 2026-12-06:
+  osmatesd's check of the appcast takes Sparkle's delegate's rule, so a Pro Mac hears of no release past its year, and
+  a session's instructions name a newer release only when that rule offers one.

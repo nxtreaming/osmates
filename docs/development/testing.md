@@ -289,8 +289,8 @@ Delete it when the check ends ([ADR-0133](../adr/0133-macos-snapshots-before-os-
 
 A Debug `osmatesd` reads `TestUpdateFeed` from `com.osmates.OSMates.Daemon`'s defaults at its launch: the path of an
 appcast file it reads in place of the feed, without Sparkle's key, once its last read is a day old. A release there
-newer than the build notifies once, sets the Dock badge and shows in `osmates status`. Delete `ReleaseCheck` from the
-same defaults to check at the next launch, and both when you're done
+newer than the build notifies once, sets the Dock badge and shows in `osmates status`; without it, a Debug `osmatesd`
+checks nothing. Delete `ReleaseCheck` from the same defaults to check at the next launch, and both when you're done
 ([ADR-0240](../adr/0240-osmatesd-finds-newer-releases.md)).
 
 A Debug `osmatesd` reads `TestMacOSVersion` from `com.osmates.OSMates.Daemon`'s defaults at its launch, such as
