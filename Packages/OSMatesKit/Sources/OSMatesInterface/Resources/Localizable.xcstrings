@@ -919,9 +919,6 @@
     "Agent for “%@”" : {
 
     },
-    "Agent sandboxes" : {
-
-    },
     "Agents" : {
 
     },
@@ -1163,9 +1160,6 @@
 
     },
     "Any arm64 ISO, installed by you in the machine's window" : {
-
-    },
-    "Any number" : {
 
     },
     "Apple Intelligence didn’t draft this. Describe the machine in other words." : {
@@ -1420,9 +1414,6 @@
 
     },
     "Built into the guest agent for macOS" : {
-
-    },
-    "CI runners" : {
 
     },
     "CLI" : {
@@ -3249,10 +3240,10 @@
     "It runs OSMates Free until it signs in again, and machines that run keep running." : {
 
     },
-    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay, and a later release dated within the current year of updates runs as Pro." : {
+    "It runs as OSMates Free, without Pro’s features. Machines and their settings stay, and a later release dated within the current year of updates runs as Pro." : {
 
     },
-    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay. A renewal gives Pro to releases dated from the day you pay." : {
+    "It runs as OSMates Free, without Pro’s features. Machines and their settings stay. A renewal gives Pro to releases dated from the day you pay." : {
 
     },
     "It sends its codes only to a computer’s own address, which any program there can take. Allow it only if you started this on that computer." : {
@@ -3428,9 +3419,6 @@
 
     },
     "Keep it when OSMates deletes older automatic snapshots" : {
-
-    },
-    "Keep the Mac awake" : {
 
     },
     "Keep the machine as it is, to make new machines from" : {
@@ -3780,9 +3768,6 @@
     "Machines and Jobs" : {
 
     },
-    "Machines at once" : {
-
-    },
     "Machines for my AI agents" : {
 
     },
@@ -3843,9 +3828,6 @@
     "Makes %@." : {
 
     },
-    "Making templates" : {
-
-    },
     "Making the token" : {
 
     },
@@ -3904,9 +3886,6 @@
 
     },
     "More input came than “%@” takes at once. Open the view again." : {
-
-    },
-    "More than two machines at once" : {
 
     },
     "Mount shared folders again" : {
@@ -4385,10 +4364,10 @@
     "OSMates Free" : {
 
     },
-    "OSMates Free needs no account. Signed out, OSMates sends nothing to an account." : {
+    "OSMates Free is for any use, at work too, with no limit on machines but Apple’s two macOS machines. It has snapshots, clones, shares, networks, the egress allowlist, agent sandboxes, templates, CI runners and Start at Login. Agents get the command line, MCP and every tool. Team gives Pro to each named seat." : {
 
     },
-    "OSMates Free runs every system with snapshots, clones, shares, networks and the egress allowlist. Agents get the command line, MCP and every tool. Team gives Pro to each named seat." : {
+    "OSMates Free needs no account. Signed out, OSMates sends nothing to an account." : {
 
     },
     "OSMates Is Missing a Part" : {
@@ -4778,9 +4757,6 @@
     "Organization images" : {
 
     },
-    "Organization policy" : {
-
-    },
     "Origin" : {
 
     },
@@ -4978,7 +4954,7 @@
     "Pro" : {
 
     },
-    "Pro runs any number of machines at once and adds templates, credentials and agent sandboxes. OSMates Free needs no account." : {
+    "Pro keeps credentials out of your machines, exports recordings and agent trajectories, and runs a test matrix. OSMates Free is for any use and needs no account." : {
 
     },
     "Pro stays, for good, on every release dated up to the end of your first year of updates and within each later one. A later release runs as Free unless you renew before it comes out." : {
@@ -7851,9 +7827,6 @@
     "Waiting for a macOS machine to stop" : {
 
     },
-    "Waiting for a machine to stop" : {
-
-    },
     "Waiting for an administrator" : {
 
     },
@@ -8671,9 +8644,6 @@
 
     },
     "macOS was still turning it off. Try again in a moment." : {
-
-    },
-    "machines at once" : {
 
     },
     "manage" : {
