@@ -127,6 +127,13 @@ side:
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
 | the login screen's helper, Windows | LocalSystem, in the console session on the Winlogon desktop | none in the guest | the agent's frames over a pipe only LocalSystem opens, LogonUI's UI Automation properties and keyboard layout, the input desktop's name and the GPU's display mode, which it sets while Winlogon has the input ([ADR-0145](adr/0145-windows-login-waits-for-password-focus.md), [ADR-0190](adr/0190-display-modes-on-the-winlogon-desktop.md)) | it starts again for the next read or display change | LocalSystem in that guest |
 
+A path or name from the person, an agent or a guest reaches a child process's arguments only where it cannot parse
+as an option: as the value of an option that takes one, after `--`, as an absolute path, or after `./`. bsdtar packs
+each item for a guest as `./name`, which it never reads as an option, an archive to copy in or a folder to change to,
+and a substitution takes the `./` off each entry's name. ssh's `ProxyCommand` hands `osmates ssh-proxy` the account
+after `--`, as a Windows guest may report one that starts with `-`; a box's template name that starts with `-` is
+refused by the Vagrant provider before `osmates vm clone` sees it.
+
 ## Trust boundaries
 
 ### Guest to the worker's device models
@@ -550,7 +557,8 @@ side:
   the Mac as MCP does (`vm_push`, `vm_pull`, `vm_run`, `vm_workspace_push`, `vm_workspace_diff`, `vm_create`,
   `vm_import`), and `osmatesd` asks the person for each copy outside an allowed folder and for each file to create or
   import from, as for MCP, so a client rule allowing `osmates agent *` allows asking for them
-  ([ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md)).
+  ([ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md)). Before asking anything, `osmatesd` refuses an agent's
+  path on the Mac whose resolved name starts with `-`, and an agent's pull of a guest item so named.
 - Names: an agent's session names the machines it creates and clones, and `vm_rename` renames one it holds
   `lifecycle` on. A name is one visible line of at most 64 scalars, checked by `MachineName` in osmatesd, and the trail
   records who set it. A host name, which ssh and the person's scripts reach machines by, is the person's alone; a

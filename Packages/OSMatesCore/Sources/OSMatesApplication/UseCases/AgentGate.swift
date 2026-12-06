@@ -653,11 +653,17 @@ extension AgentGate: JobService {
         case .cloneMachine(let clone):
             return .cloneMachine(try agents(clone))
         case .transfer(var transfer):
+            if transfer.direction == .pull {
+                try Self.refuseOptionName(of: transfer.paths.guest)
+            }
             transfer.paths.host = try resolved(transfer.paths.host)
             return .transfer(transfer)
         case .run(var run):
             run.copiesIn = try run.copiesIn.map { FileCopy(host: try resolved($0.host), guest: $0.guest) }
-            run.copiesOut = try run.copiesOut.map { FileCopy(host: try resolved($0.host), guest: $0.guest) }
+            run.copiesOut = try run.copiesOut.map { copy in
+                try Self.refuseOptionName(of: copy.guest)
+                return FileCopy(host: try resolved(copy.host), guest: copy.guest)
+            }
             if var workspace = run.workspace {
                 workspace.folder = try resolved(workspace.folder)
                 run.workspace = workspace
@@ -685,6 +691,10 @@ extension AgentGate: JobService {
         } catch {
             throw ServiceError.invalidInput("\(path) on this Mac cannot be used: \(error)")
         }
+        guard !URL(filePath: resolved).lastPathComponent.hasPrefix("-") else {
+            throw ServiceError.invalidInput(
+                "\(path) has a name that starts with -, which an agent cannot use on this Mac; rename it first.")
+        }
         let onVolume = URL(filePath: files.volumePath(resolved))
         for folder in protectedFolders {
             let protected = URL(filePath: files.volumePath(folder.path(percentEncoded: false)))
@@ -694,6 +704,15 @@ extension AgentGate: JobService {
             }
         }
         return resolved
+    }
+
+    // What a pull brings takes the guest's name when the Mac's path is a folder.
+    private static func refuseOptionName(of guestPath: String) throws {
+        guard !GuestFile.lastComponent(of: guestPath).hasPrefix("-") else {
+            throw ServiceError.invalidInput(
+                "\(guestPath) has a name that starts with -, which an agent cannot copy to this Mac; rename it in the "
+                    + "guest first.")
+        }
     }
 
     // The session's own jobs, and those of machines its client observes.

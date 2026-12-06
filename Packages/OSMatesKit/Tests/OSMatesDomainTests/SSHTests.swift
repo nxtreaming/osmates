@@ -298,7 +298,7 @@ enum SSHKeyLines {
                   ForwardX11Trusted no
                   ControlMaster no
                   ControlPath none
-                  ProxyCommand '/Applications/OSMates.app/Contents/Helpers/osmates' ssh-proxy \(dev.id) %p '%r'
+                  ProxyCommand '/Applications/OSMates.app/Contents/Helpers/osmates' ssh-proxy -- \(dev.id) %p '%r'
                   ProxyUseFdpass yes
 
                 """)
@@ -332,6 +332,13 @@ enum SSHKeyLines {
     @Test func keepsAWindowsNameThatIsOneToken() {
         let text = SSHConfiguration.text(for: [entry("win", user: "Jane.Doe-2")], command: command)
         #expect(text.contains("\n  User Jane.Doe-2\n"))
+    }
+
+    // Past --, ssh-proxy takes a name that starts with - as the account it is.
+    @Test func handsAnAccountThatStartsWithADashAsAnArgument() {
+        let text = SSHConfiguration.text(for: [entry("win", user: "-h")], command: command)
+        #expect(text.contains("\n  User -h\n"))
+        #expect(text.contains(" ssh-proxy -- "))
     }
 
     @Test func rendersAnEmptyLibraryAsItsHeader() {

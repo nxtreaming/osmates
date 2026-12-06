@@ -53,21 +53,19 @@ public struct HostFiles: HostFileSystem {
     public func archive(_ folder: String, as name: String) throws -> any HostByteSource {
         let url = URL(filePath: folder)
         let original = url.lastPathComponent
-        var arguments = Self.packingForGuest
-        if name != original {
-            // bsdtar takes any character as the delimiter of its substitution; file names never hold U+0001.
-            let pattern = NSRegularExpression.escapedPattern(for: original)
-            arguments += ["-s", "\u{1}^\(pattern)\u{1}\(Self.replacement(name))\u{1}S"]
-        }
+        try Self.refuseDelimiter(in: [original, name], of: folder)
+        let rename = "\u{1}^\\./\(Self.literal(original))\u{1}\(Self.replacement(name))\u{1}S"
         let parent = try Self.openFolder(url.deletingLastPathComponent().path, creating: false)
-        let process = TarProcess(arguments: arguments + [original], in: parent, writesOutput: true)
+        let process = TarProcess(
+            arguments: Self.packingForGuest + ["-s", rename, Self.operand(original)], in: parent, writesOutput: true)
         try process.start()
         return FileSource(handle: process.output, process: process)
     }
 
     // A substitution puts every entry under `folder`, and leaves the targets of symbolic links as they are.
     public func archive(items: [String], under folder: String) throws -> any HostByteSource {
-        var arguments = Self.packingForGuest + ["-s", "\u{1}^\u{1}\(Self.replacement(folder))/\u{1}S"]
+        try Self.refuseDelimiter(in: [folder], of: folder)
+        var arguments = Self.packingForGuest + ["-s", "\u{1}^\\./\u{1}\(Self.replacement(folder))/\u{1}S"]
         var parent: String?
         for item in items {
             let url = URL(filePath: item)
@@ -76,11 +74,36 @@ public struct HostFiles: HostFileSystem {
                 arguments += ["-C", folder]
                 parent = folder
             }
-            arguments.append(url.lastPathComponent)
+            arguments.append(Self.operand(url.lastPathComponent))
         }
         let process = TarProcess(arguments: arguments, in: nil, writesOutput: true)
         try process.start()
         return FileSource(handle: process.output, process: process)
+    }
+
+    // bsdtar reads a name that starts with - as an option, @ as an archive to copy in, and -C anywhere as a folder to
+    // change to, even after --; the substitutions take the ./ off again.
+    static func operand(_ name: String) -> String {
+        "./" + name
+    }
+
+    // The substitutions' delimiter, which bsdtar lets nothing escape.
+    static func refuseDelimiter(in names: [String], of path: String) throws {
+        guard !names.contains(where: { $0.contains("\u{1}") }) else {
+            throw HostFileError.unreadable(path, "a name holds the control character U+0001")
+        }
+    }
+
+    // bsdtar's patterns are POSIX basic expressions, where \( and \{ group and repeat.
+    static func literal(_ text: String) -> String {
+        var pattern = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            if "\\.[*^$".unicodeScalars.contains(scalar) {
+                pattern.append("\\")
+            }
+            pattern.append(scalar)
+        }
+        return String(pattern)
     }
 
     // In bsdtar's replacement, ~ is the match and a backslash escapes; & is itself, unlike in sed.
