@@ -125,6 +125,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // A library window an earlier quit left to restore keeps SwiftUI from presenting the welcome (ADR-0236).
+    func application(_ app: NSApplication, shouldRestoreApplicationState coder: NSCoder) -> Bool {
+        !OSMatesApp.opensWelcome
+    }
+
     // While the menu bar extra shows, closing the library keeps OSMates open with its Dock icon (ADR-0111). Closing the
     // welcome opens the library, so the app stays (ADR-0236).
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
