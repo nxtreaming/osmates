@@ -134,7 +134,7 @@ and 0137 to 0140 were never used.
 | 0114 | [Windows drivers change after a snapshot, the firmware framebuffer is the display's way back, graphics run on WARP, and OSMates never activates Windows](0114-windows-driver-updates-and-display-recovery.md) | accepted |
 | 0115 | [A Windows ISO is read before its copy, and Windows installs the edition, language, region, keyboards and time zone chosen](0115-windows-installation-media-and-regional-settings.md) | accepted |
 | 0117 | [A Windows machine from another Mac app comes in by its disk and keeps its system UUID](0117-imported-windows-machines-keep-system-uuid.md) | accepted |
-| 0118 | [Every release passes a night's soak of Windows on the engine before it is built](0118-windows-overnight-soak-before-release.md) | accepted |
+| 0118 | [A night's soak of Windows on the engine comes before each release of the default channel and after each beta](0118-windows-overnight-soak-before-release.md) | accepted |
 | 0120 | [The tool list has a size budget that CI holds, and each tool is one kind of operation](0120-mcp-tool-list-size-budget.md) | accepted |
 | 0121 | [Hermes Agent is registered in the config.yaml it reads, edited as block YAML](0121-agent-registration-uses-block-yaml.md) | accepted |
 | 0122 | [A file opened with OSMates or dropped on its library opens the creator of its kind](0122-file-opening-selects-machine-creator.md) | accepted |

@@ -212,8 +212,9 @@ builds and publishes, with repository secrets while the repository is private.
   amends points 9 and 10: from a read-only volume there is no Register, only the background service's
   explanation that says to move OSMates, and on the clean Mac the copy in Applications shows the welcome and
   registers without Register.
-- Point 3 is amended by [ADR-0118](0118-windows-overnight-soak-before-release.md): `make release`, beta or not, also refuses a version without a committed,
-  passing soak record of its code.
+- Point 3 is amended by [ADR-0118](0118-windows-overnight-soak-before-release.md): `make release` also refuses a
+  release of the default channel without a committed record that vouches for its code, and any release whose committed
+  record doesn't (ADR-0118 point 17).
 - Point 8 is amended by [ADR-0127](0127-command-line-installation-and-homebrew-cask.md): `make release` also writes the Homebrew cask of a release on the default
   channel, beside `feed/` and not in it, and the release automation commits it to the tap once the tap is
   set up.

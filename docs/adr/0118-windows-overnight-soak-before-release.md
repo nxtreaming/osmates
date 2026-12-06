@@ -3,7 +3,7 @@ status: accepted
 date: 2026-10-30
 ---
 
-# ADR-0118: Every release passes a night's soak of Windows on the engine before it is built
+# ADR-0118: A night's soak of Windows on the engine comes before each release of the default channel and after each beta
 
 ## Context
 
@@ -36,6 +36,11 @@ The soak runs on one Mac with 24 GiB, which runs one guest at a time and is in u
 Hypervisor.framework's limits, the processor features and the caches Windows sees follow the chip
 ([ADR-0096](0096-machines-keep-their-processor-model.md)). No CI runner can start the
 engine's guests.
+
+A run takes that Mac for 4 to 6 hours, and a run that fails on errors of Windows' own runs again once point 7 lists
+them, as the 0.2.0 soak's second and third runs of one commit did. Every release before 1.0.0 is a beta, and betas go
+to testers, who report what fails in Discord ([ADR-0230](0230-releases-built-and-hosted-on-github.md) point 13). The
+decision of 2026-12-06: a beta is released first, and its soak runs on the released code right after.
 
 ## Decision
 
@@ -122,15 +127,28 @@ engine's guests.
     chip and its file name, model, memory, macOS, Hypervisor.framework's limits, base, ISO, Windows builds, times,
     counts, peak load and each resume with its cause, and no account, Mac or path name.
 17. **Release gate.** `scripts/release/release-soak.sh record` puts a passed, full record of a clean tree in
-    `docs/soak/<version>/<chip>-macos-<major>.json`. `scripts/release/release.sh` refuses a version, beta or not, in
-    the release job on GitHub Actions and on a Mac alike, unless one of its committed records passed, was a Release
-    build of a clean tree, was made on the major of the macOS SDK the release builds with, and names an ancestor of the
-    release whose code inputs are the release's. The code inputs are `OSMates`, `OSMatesWorker`, `OSMatesDaemon`,
-    `OSMatesCLI`, `OSMatesRemoteHelper`, `OSMatesSBOMTool`, `Icon`, `OSMates.xcodeproj`, `Packages`, `osmates-agent`,
-    `Configs`, `scripts` and `ThirdParty`, less `scripts/release`, which the soak never runs. Notes, known issues,
-    records and the release scripts may change after the soak. The release job checks out the tag with its whole
-    history for the comparison. Nothing skips the gate, fix releases included. From the soak's start until the
-    release's pull request merges, nothing that changes code merges into `main`.
+    `docs/soak/<version>/<chip>-macos-<major>.json`. A record vouches for a release when it is committed, passed, was
+    a Release build of a clean tree, was made on the major of the macOS SDK the release builds with, and names an
+    ancestor of the release whose code inputs are the release's. The code inputs are `OSMates`, `OSMatesWorker`,
+    `OSMatesDaemon`, `OSMatesCLI`, `OSMatesRemoteHelper`, `OSMatesSBOMTool`, `Icon`, `OSMates.xcodeproj`, `Packages`,
+    `osmates-agent`, `Configs`, `scripts` and `ThirdParty`, less `scripts/release`, which the soak never runs. Notes,
+    known issues, records and the release scripts may change after the soak. `scripts/release/release.sh` checks the
+    records of the release's version in `make tag`, in the release job on GitHub Actions and in `make release` alike,
+    and the release job checks out the tag with its whole history for the comparison.
+    - **A release of the default channel**, `v<version>` from 1.0.0, fix releases included, is soaked before it is
+      tagged. The release stops unless a record vouches for it. The record goes into the release's pull request, and
+      from the soak's start until that pull request merges, nothing that changes code merges into `main`.
+    - **A beta**, `v<version>-beta.<n>` and so every release before 1.0.0, ships first. With no committed record for
+      its version, `release.sh` prints one line saying the soak runs after publishing and goes on. Once the release is
+      published, the release Mac soaks the tag's commit, and the record is committed to `main` in a pull request of its
+      own. A committed record of a beta's version must still vouch for it, or the release stops: a record of other code
+      is worse than none. When the soak finds a bug in OSMates, the fix ships as the next patch beta, whose soak again
+      follows its release.
+    - **Why betas go first.** A beta reaches testers, who report what fails. The soak costs 4 to 6 hours a run on the
+      only Mac that runs it, more when a run fails on Windows' own errors, and `main` takes no code meanwhile; holding
+      each beta for it holds the testers' reports as long. A release of the default channel reaches everyone, so it
+      still waits.
+    - A dry run lists a record the release would refuse among its other refusals; a beta with none is no refusal.
 18. **Other chips.** `scripts/release/release-soak.sh --app <OSMates.app>` runs the same soak on a published release on any
     Apple silicon Mac with macOS 27, Xcode 27.1, autoconf, automake, libtool, 16 GB of memory and 60 GB free beside a
     base, about 110 GB with the base's install, from the repository at that release's tag. Its record says `installed`,
@@ -140,8 +158,12 @@ engine's guests.
 
 ## Consequences
 
-- A release needs about 4 to 6 hours with one guest on the Mac and no code merges before tagging.
-- A failed soak blocks the release until a fix is soaked in full.
+- A release of the default channel needs about 4 to 6 hours with one guest on the Mac and no code merges before
+  tagging. A beta is tagged once its pull request merges; its soak takes the Mac for those hours after publishing,
+  with no hold on `main`.
+- A failed soak blocks a release of the default channel until a fix is soaked in full. A beta's failed soak finds a
+  bug that testers may already have; its fix ships as the next patch beta.
+- A beta is not said to be soaked until its record is committed.
 - The feature update runs every phase a version change runs, without changing the version, until a newer Windows
   exists for the base.
 - If Windows Setup refuses the upgrade on OSMates, the soak says so in every record and no release claims a feature
@@ -181,8 +203,9 @@ engine's guests.
 - Uses the cumulative update [ADR-0060](0060-stops-wait-for-windows-servicing.md) pins, which a release
   refreshes before its soak when Microsoft has a newer one for the base's version.
 
-- Adds a check to the preflight of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): `make release`,
-  beta or not, refuses a version without a committed, passing soak record of its code.
+- Adds a check to the preflight of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): `make release`
+  refuses a release of the default channel without a committed record that vouches for its code, and any release
+  whose committed record doesn't (point 17).
 
 - Point 4 is amended by
   [ADR-0145](0145-windows-login-waits-for-password-focus.md): a sign-in
