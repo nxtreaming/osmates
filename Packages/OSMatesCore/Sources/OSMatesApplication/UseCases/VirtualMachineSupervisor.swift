@@ -411,6 +411,8 @@ public actor VirtualMachineSupervisor {
     public nonisolated let editions: Editions
     // What the organization set through its MDM, read at each check and above the person's settings (ADR-0195).
     public nonisolated let policy: OrganizationPolicy
+    // osmatesd's check of the appcast, which status reports; none outside a build Sparkle runs in (ADR-0240).
+    let releases: ReleaseCheck?
     // A macOS start or installation that took a place, by name, until its worker's record holds it.
     var reservedPlaces: [VirtualMachineID: String] = [:]
     // A revert, a restart, or a start from the disk after memory that did not load, keeps the place of the run it ends.
@@ -457,9 +459,11 @@ public actor VirtualMachineSupervisor {
         credentials: CredentialLibrary? = nil,
         editions: Editions = .everything,
         policy: OrganizationPolicy = .unmanaged,
-        networkRecords: (any NetworkRecordStore)? = nil
+        networkRecords: (any NetworkRecordStore)? = nil,
+        releases: ReleaseCheck? = nil
     ) {
         self.networkRecords = networkRecords
+        self.releases = releases
         self.editions = editions
         self.policy = policy
         self.credentials = credentials
@@ -960,7 +964,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             host: library.host,
             build: build,
             backsUpMachines: library.backsUpMachines,
-            imageCache: library.imageCacheStatus(movingJob: imageCacheMove)
+            imageCache: library.imageCacheStatus(movingJob: imageCacheMove),
+            update: await releases?.status()
         )
     }
 

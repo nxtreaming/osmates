@@ -322,8 +322,10 @@ otherwise `BetaEdition` before 1.0.0 or `FreeEdition` from it. The edition sets 
 `Entitlement.allows` where the feature runs ([ADR-0164](adr/0164-free-pro-and-team-editions.md),
 [ADR-0238](adr/0238-free-for-every-use.md)). In the app,
 `AccountModel` reads the same port for Settings > Account and the controls the edition leaves out, and gives
-`SoftwareUpdater` the years of updates, whose `UpdateCoverage` decides which releases Sparkle's delegate offers; no
-check runs before osmatesd answers. `CIRunnerPools` fills each runner pool's slots through the `CIRunnerMachines` port,
+`SoftwareUpdater` the years of updates; no check runs before osmatesd answers. `UpdateCoverage`, a Domain rule,
+decides which release Sparkle's delegate offers and which one osmatesd's `ReleaseCheck` tells of once a day, reading
+the appcast and Sparkle's keys through the `ReleaseCheckSource` port, which Platform's `AppReleaseCheckSource`
+implements ([ADR-0240](adr/0240-osmatesd-finds-newer-releases.md)). `CIRunnerPools` fills each runner pool's slots through the `CIRunnerMachines` port,
 which `SupervisorCIRunnerMachines` serves with throwaway runs, and registers and removes GitHub's runners through
 `GitHubRunnerRegistry`, which Platform's `URLSessionGitHubRunners` implements; Storage's `FileCIRunnerStore` keeps the
 pools and the runners still registered. `GitLabExecutor` runs GitLab Runner's custom executor stages in the command

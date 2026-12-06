@@ -1,7 +1,6 @@
 import Foundation
-import OSMatesDomain
 
-// Sparkle offers on its own only a release dated within one of Pro's years, as any other runs Free (ADR-0164 point 19).
+// Which release OSMates offers, for Sparkle's delegate and osmatesd's check alike (ADR-0164 point 19, ADR-0240).
 public enum UpdateCoverage: Equatable, Sendable {
     // osmatesd has not said yet, or could not say since the app started.
     case unread
@@ -20,10 +19,15 @@ public enum UpdateCoverage: Equatable, Sendable {
     }
 
     public enum Offer<Item> {
-        // Sparkle picks, as without a year of updates.
+        // Sparkle picks the newest, as without a year of updates.
         case sparklesPick
         case item(Item)
         case nothing
+    }
+
+    // Sparkle compares CFBundleVersion, which is the release's three integers (ADR-0083 point 1).
+    public static func isNewer(_ build: String, than other: String) -> Bool {
+        build.compare(other, options: .numeric) == .orderedDescending
     }
 
     // Every release's item carries its commit's date, so one without a date is past the years.
@@ -33,25 +37,30 @@ public enum UpdateCoverage: Equatable, Sendable {
         return UpdateWindow.lapse(released: released, in: windows)
     }
 
-    // `newer` holds Sparkle's candidates newer than the running build; `isNewer(a, b)` is Sparkle's comparison.
+    // `items` holds the appcast's items on the allowed channels; only those past `running` count.
     public func offer<Item>(
-        _ newer: [Item], released: (Item) -> Date?, isNewer: (Item, Item) -> Bool, anyway: Bool
+        _ items: [Item], running: String, build: (Item) -> String, released: (Item) -> Date?, anyway: Bool
     ) -> (offer: Offer<Item>, uncovered: Item?) {
+        let newer = items.filter { Self.isNewer(build($0), than: running) }
         guard case .within = self else { return (.sparklesPick, nil) }
         func covers(_ item: Item) -> Bool { lapse(released: released(item)) == nil }
-        let uncovered = newer.max { isNewer($1, $0) }.flatMap { covers($0) ? nil : $0 }
+        let uncovered = Self.newest(newer, build: build).flatMap { covers($0) ? nil : $0 }
         guard !anyway else { return (.sparklesPick, uncovered) }
-        return (newer.filter(covers).max { isNewer($1, $0) }.map(Offer.item) ?? .nothing, uncovered)
+        return (Self.newest(newer.filter(covers), build: build).map(Offer.item) ?? .nothing, uncovered)
     }
-}
 
-// A release this Mac's years of updates leave out, which Settings > Updates explains.
-public struct UncoveredRelease: Equatable, Sendable {
-    public var version: String
-    public var released: Date?
+    // What osmatesd tells of: the release Sparkle would offer.
+    public func release<Item>(in items: [Item], running: String, build: (Item) -> String, released: (Item) -> Date?)
+        -> Item?
+    {
+        switch offer(items, running: running, build: build, released: released, anyway: false).offer {
+        case .sparklesPick: Self.newest(items.filter { Self.isNewer(build($0), than: running) }, build: build)
+        case .item(let item): item
+        case .nothing: nil
+        }
+    }
 
-    public init(version: String, released: Date?) {
-        self.version = version
-        self.released = released
+    private static func newest<Item>(_ items: [Item], build: (Item) -> String) -> Item? {
+        items.max { isNewer(build($1), than: build($0)) }
     }
 }

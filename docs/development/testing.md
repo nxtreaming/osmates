@@ -287,6 +287,12 @@ A Debug `osmatesd` reads `TestSoftwareUpdateListing` from `com.osmates.OSMates.D
 file whose text it takes as every macOS guest's `softwareupdate --list`, for a guest Software Update offers nothing.
 Delete it when the check ends ([ADR-0133](../adr/0133-macos-snapshots-before-os-updates.md)).
 
+A Debug `osmatesd` reads `TestUpdateFeed` from `com.osmates.OSMates.Daemon`'s defaults at its launch: the path of an
+appcast file it reads in place of the feed, without Sparkle's key, once its last read is a day old. A release there
+newer than the build notifies once, sets the Dock badge and shows in `osmates status`; without it, a Debug `osmatesd`
+checks nothing. Delete `ReleaseCheck` from the same defaults to check at the next launch, and both when you're done
+([ADR-0240](../adr/0240-osmatesd-finds-newer-releases.md)).
+
 A Debug `osmatesd` reads `TestMacOSVersion` from `com.osmates.OSMates.Daemon`'s defaults at its launch, such as
 `26.4`, and takes this Mac for that macOS when it is earlier than the Mac's own: the app, the command line, MCP and each
 worker then follow the previous macOS's paths, as on a Mac on 26 ([ADR-0221](../adr/0221-current-and-previous-macos.md)).

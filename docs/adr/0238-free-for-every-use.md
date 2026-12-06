@@ -38,7 +38,8 @@ date: 2026-12-06
      `StartWait.limit`, the creation step `waitingForMachine` and `VirtualMachineSupervisor.editionChanged()` go,
      and so do MCP's sentence on the limit and the daemon's loop over the account's changes.
    - osmatesd's line holds macOS starts only, for the framework's two places, and never reads the edition.
-   - A session's instructions wait only for the organization's keys.
+   - A session's instructions wait only for the organization's keys and the newer release osmatesd found
+     ([ADR-0240](0240-osmatesd-finds-newer-releases.md)), never for the edition.
 5. **The setup assistant.** Its `edition` tool goes; the model calls `images` and `limits`.
 6. **Prices.** Prices stay on osmates.com and in the account service (ADR-0164 point 1). Pro's price does not change
    at 1.0, and never goes below early access's ([ADR-0222](0222-pro-early-access-before-one-point-zero.md)).
@@ -67,3 +68,5 @@ date: 2026-12-06
 
 - Point 3 is rewritten in place by [ADR-0239](0239-macs-report-to-their-team.md) on 2026-12-06: Team adds `teamMacs`,
   its admins' page of the team's Macs, which gates nothing on the Mac.
+- Point 4 is amended in place by [ADR-0240](0240-osmatesd-finds-newer-releases.md) on 2026-12-06: a session's
+  instructions also wait for the newer release osmatesd found, read with the keys.

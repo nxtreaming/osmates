@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesApplication
+import OSMatesDomain
 import OSMatesPresentation
 import OSMatesTesting
 import Testing
@@ -81,6 +82,29 @@ import Testing
         #expect(sparkle.events.last == .checked)
     }
 
+    // A notification's click that launched the app: Sparkle shows the update once it starts.
+    @Test func aCheckBeforeSparkleStartsRunsAtTheStart() {
+        let updater = make()
+
+        updater.checkForUpdates()
+        #expect(sparkle.events.isEmpty)
+        updater.start()
+
+        #expect(sparkle.events == [.started, .checked])
+    }
+
+    // ADR-0240: osmatesd reads the skipped build from the app's defaults.
+    @Test func aSkipIsKeptUntilTheNextAnswer() {
+        defer { clean() }
+        let updater = make()
+        let defaults = UserDefaults(suiteName: suite)
+
+        updater.answered(skipping: "0.4.0")
+        #expect(defaults?.string(forKey: UpdatePreferences.skippedVersionKey) == "0.4.0")
+        updater.answered(skipping: nil)
+        #expect(defaults?.object(forKey: UpdatePreferences.skippedVersionKey) == nil)
+    }
+
     @Test func includeBetaVersionsAddsTheChannelAndResetsTheCycle() {
         defer { clean() }
         let updater = make(channel: nil)
@@ -90,7 +114,7 @@ import Testing
         updater.setIncludesBetaVersions(true)
 
         #expect(updater.includesBetaVersions && updater.allowedChannels == ["beta"])
-        #expect(UserDefaults(suiteName: suite)?.bool(forKey: SoftwareUpdater.includesBetaVersionsKey) == true)
+        #expect(UserDefaults(suiteName: suite)?.bool(forKey: UpdateChannels.includesBetaVersionsKey) == true)
         #expect(sparkle.resets == 1)
         #expect(make(channel: nil).includesBetaVersions, "a launch reads the switch")
     }
@@ -101,7 +125,7 @@ import Testing
         let updater = make(channel: "beta")
         updater.start()
         #expect(updater.isBeta && updater.includesBetaVersions && updater.allowedChannels == ["beta"])
-        #expect(UserDefaults(suiteName: suite)?.object(forKey: SoftwareUpdater.includesBetaVersionsKey) == nil)
+        #expect(UserDefaults(suiteName: suite)?.object(forKey: UpdateChannels.includesBetaVersionsKey) == nil)
 
         updater.setIncludesBetaVersions(false)
 
@@ -124,7 +148,7 @@ import Testing
         let updater = make(channel: nil)
         updater.start()
 
-        UserDefaults(suiteName: suite)?.set(true, forKey: SoftwareUpdater.includesBetaVersionsKey)
+        UserDefaults(suiteName: suite)?.set(true, forKey: UpdateChannels.includesBetaVersionsKey)
 
         #expect(updater.allowedChannels == ["beta"])
         updater.refresh()

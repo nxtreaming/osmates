@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesApplication
+import OSMatesDomain
 import OSMatesPresentation
 import Sparkle
 
@@ -80,7 +81,6 @@ private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
     weak var updater: SoftwareUpdater?
     // The running build's CFBundleVersion, which Sparkle compares the items' versions with.
     private let running: String
-    private let versions = SUStandardVersionComparator()
 
     init(running: String) {
         self.running = running
@@ -105,21 +105,25 @@ private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
         }
     }
 
-    // Sparkle has filtered the items by channel, system and skipped version; an item no newer than the running build
-    // is never picked.
+    // Sparkle has filtered the items by channel, system and skipped version; the rule osmatesd's check takes too picks
+    // among them (ADR-0240).
     func bestValidUpdate(in appcast: SUAppcast, for updater: SPUUpdater) -> SUAppcastItem? {
         guard let model = self.updater else { return nil }
-        let newer = appcast.items.filter {
-            versions.compareVersion(running, toVersion: $0.versionString) == .orderedAscending
-        }
         let offer = model.offer(
-            newer, released: \.date, version: \.displayVersionString,
-            isNewer: { versions.compareVersion($1.versionString, toVersion: $0.versionString) == .orderedAscending })
+            appcast.items, running: running, build: \.versionString, released: \.date,
+            version: \.displayVersionString)
         return switch offer {
         case .sparklesPick: nil
         case .item(let item): item
         case .nothing: SUAppcastItem.empty()
         }
+    }
+
+    func updater(
+        _ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        self.updater?.answered(skipping: choice == .skip ? updateItem.versionString : nil)
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {

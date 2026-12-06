@@ -55,6 +55,10 @@ final class NoticeNotifications {
         if notice.makesSound {
             content.sound = .default
         }
+        // Until OSMates is active again or osmatesd withdraws it (ADR-0240).
+        if case .updateAvailable = notice.subject {
+            content.badge = 1
+        }
         var info = ["notice": encoded(notice)]
         if case .diffTaken(_, _, let path, _, _) = notice.subject {
             info["path"] = path
@@ -68,10 +72,20 @@ final class NoticeNotifications {
     private let authorization: NotificationAuthorization
     private let diffs: WorkspaceNotifications
     private let logger = Logger(subsystem: "com.osmates.OSMates", category: "notifications")
+    private var activations: (any NSObjectProtocol)?
 
     init(authorization: NotificationAuthorization, diffs: WorkspaceNotifications) {
         self.authorization = authorization
         self.diffs = diffs
+        activations = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            Self.clearBadge()
+        }
+    }
+
+    private nonisolated static func clearBadge() {
+        Task { try? await UNUserNotificationCenter.current().setBadgeCount(0) }
     }
 
     func post(_ notice: Notice) async {
@@ -99,6 +113,9 @@ final class NoticeNotifications {
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: [id.rawValue])
         center.removePendingNotificationRequests(withIdentifiers: [id.rawValue])
+        if id == .update {
+            Self.clearBadge()
+        }
         #if DEBUG
             NoticeLog.write("withdraw", id: id.rawValue)
         #endif
@@ -129,6 +146,11 @@ final class NoticeNotifications {
         // The action and a click both select the files, a removed one's folder.
         if case .returnPathsChanged(_, _, let changes, _) = notice.subject {
             NSWorkspace.shared.activateFileViewerSelecting(changes.map { URL(filePath: $0.shownInFinder) })
+            return
+        }
+        if case .updateAvailable = notice.subject {
+            await bringForward()
+            OSMatesApp.updater.checkForUpdates()
             return
         }
         guard action != UNNotificationDefaultActionIdentifier else {

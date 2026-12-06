@@ -324,6 +324,21 @@ for problem in firstPolicy.problems {
 let credentialBroker = CredentialBroker(
     proxy: NetworkCredentialProxy(authority: KeychainAuthority(folder: authorityFolder, key: authorityKey)),
     credentials: credentialLibrary)
+// A release build with Sparkle's key reads the feed; a Debug osmatesd only the file TestUpdateFeed names (ADR-0240).
+#if DEBUG
+    let releaseFeed = UserDefaults.standard.string(forKey: "TestUpdateFeed").map { URL(filePath: $0) }
+#else
+    let appInfo = Bundle(url: application)
+    let releaseFeed = (appInfo?.object(forInfoDictionaryKey: "SUPublicEDKey") as? String).flatMap { key in
+        key.isEmpty ? nil : (appInfo?.object(forInfoDictionaryKey: "SUFeedURL") as? String).flatMap(URL.init(string:))
+    }
+#endif
+let releaseLogger = Logger(subsystem: "com.osmates.OSMates", category: "updates")
+let releases = releaseFeed.map { feed in
+    ReleaseCheck(
+        source: AppReleaseCheckSource(app: application, feed: feed), editions: editions, running: version,
+        macOS: macOS.version, log: { releaseLogger.notice("\($0, privacy: .public)") })
+}
 let supervisor = VirtualMachineSupervisor(
     networks: networks,
     launcher: WorkspaceWorkerLauncher(workerApplication: workerApplication),
@@ -347,7 +362,8 @@ let supervisor = VirtualMachineSupervisor(
     credentials: credentialLibrary,
     editions: editions,
     policy: policy,
-    networkRecords: FileNetworkRecordStore()
+    networkRecords: FileNetworkRecordStore(),
+    releases: releases
 )
 // A recording copies its machine's egress log lines from the folder the workers write them to (ADR-0101 point 17).
 let recorder = SessionRecorder(
@@ -377,7 +393,7 @@ networks.whenCreated { try await remote.machineNetworksChanged() }
 let noticeLogger = Logger(subsystem: "com.osmates.OSMates", category: "notices")
 let notices = Notices(
     source: SupervisorNoticeSource(supervisor: supervisor, library: library, freeOverride: libraryFree),
-    presenter: presenter,
+    presenter: presenter, toldUpdate: releases?.told,
     onChange: { notice in
         noticeLogger.notice(
             "\(notice.id.rawValue, privacy: .public) \(notice.isWithdrawn ? "withdrawn" : "due", privacy: .public)")
@@ -466,6 +482,9 @@ if installed.own != .replaced {
     Task {
         await supervisor.notify(with: notices)
         await notices.run()
+    }
+    if let releases {
+        Task { await releases.run(telling: notices) }
     }
     Task {
         for await condition in await hostConditions.changes() {

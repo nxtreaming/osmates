@@ -23,6 +23,8 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
     public static let room = NoticeID(rawValue: "room")
     // The Mac's memory, one notice whatever the machines (ADR-0170).
     public static let hostMemory = NoticeID(rawValue: "host-memory")
+    // A newer release of OSMates; a newer one still takes its place (ADR-0240).
+    public static let update = NoticeID(rawValue: "update")
     // Event sequences start again with each osmatesd, and a diff's notification outlives it.
     public static func diff(_ sequence: UInt64, startedAt: Date) -> NoticeID {
         NoticeID(rawValue: "diff-\(Int64(startedAt.timeIntervalSince1970 * 1000))-\(sequence)")
@@ -39,7 +41,7 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
 
     // A diff's and a share's changed files stay; the others go with what they say.
     public var isWithdrawable: Bool {
-        self == .room || self == .hostMemory
+        self == .room || self == .hostMemory || self == .update
             || ["ready-", "creation-", "hang-", "login-", "memory-", "watchdog-", "macos-save-"].contains {
                 rawValue.hasPrefix($0)
             }
@@ -80,6 +82,8 @@ public enum NoticeSubject: Codable, Hashable, Sendable {
     // Files the Mac can run that programs in the machine changed in its writable shares: the first
     // `Notice.shownReturnPaths` of `count` (ADR-0168).
     case returnPathsChanged(machine: VirtualMachineID, name: String, changes: [ReturnPathChange], count: Int)
+    // osmatesd's check of the appcast found a newer release (ADR-0240).
+    case updateAvailable(ReleaseOffer)
 }
 
 public struct Notice: Codable, Hashable, Sendable, Identifiable {
@@ -144,13 +148,14 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
             .macOSUpdateNotSaved(let machine, _, _, _),
             .returnPathsChanged(let machine, _, _, _):
             machine
-        case .roomRunningLow, .pausedForRoom, .macLowOnMemory:
+        case .roomRunningLow, .pausedForRoom, .macLowOnMemory, .updateAvailable:
             nil
         }
     }
 
     public var thread: String {
         if case .macLowOnMemory = subject { return "memory" }
+        if case .updateAvailable = subject { return "update" }
         return machine.map { "machine-\($0)" } ?? "volume"
     }
 
@@ -184,6 +189,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         case .macOSUpdateNotSaved(_, let name, let offered, _):
             "\(name) wasn’t saved before \(offered.map { "macOS \($0)" } ?? "a macOS update")"
         case .returnPathsChanged(_, let name, _, _): "\(name) changed files this Mac can run"
+        case .updateAvailable: "Update available"
         }
     }
 
@@ -216,6 +222,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
             (reason.hasSuffix(".") ? reason : reason + ".")
                 + " OSMates tries again in 30 minutes. Until then, installing the update has no way back."
         case .returnPathsChanged(_, _, let changes, let count): Self.returnPaths(changes, count: count)
+        case .updateAvailable(let offer): "OSMates \(offer.shown) is available."
         }
     }
 

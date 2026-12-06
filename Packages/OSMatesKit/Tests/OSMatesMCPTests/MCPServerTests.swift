@@ -69,7 +69,7 @@ struct Harness {
         openSource: @escaping @Sendable (String) throws -> HandedSource = { HandedSource(try Harness.openFile($0)) },
         holdClock: any Clock<Duration> = ContinuousClock(), wrap: (any MCPToolbox) -> any MCPToolbox = { $0 },
         credentials: CredentialLibrary? = nil, policy: (any ManagedPolicySource)? = nil, host: HostCapacity = .fake,
-        limits: MCPServer.Limits = MCPServer.Limits()
+        update: (@Sendable () async throws -> ReleaseOffer?)? = nil, limits: MCPServer.Limits = MCPServer.Limits()
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
@@ -88,7 +88,7 @@ struct Harness {
         toolbox.holdClock = holdClock
         server = MCPServer(
             toolbox: wrap(toolbox), name: "osmates", version: "1.0", instructions: instructions, policy: policy,
-            limits: limits, send: { await client.send($0) })
+            update: update, limits: limits, send: { await client.send($0) })
     }
 
     static let openFile: @Sendable (String) throws -> HandedFile = { path in

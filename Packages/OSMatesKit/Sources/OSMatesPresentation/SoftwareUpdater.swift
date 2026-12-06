@@ -7,8 +7,6 @@ import Observation
 @MainActor
 @Observable
 public final class SoftwareUpdater {
-    public static let includesBetaVersionsKey = "includesBetaVersions"
-
     public let isAvailable: Bool
     // A beta's release built it: Include beta versions is on until the person turns it off (ADR-0216).
     public let isBeta: Bool
@@ -32,6 +30,7 @@ public final class SoftwareUpdater {
     // nil is the app's own defaults, as `UserDefaults.standard`.
     @ObservationIgnored private let suite: String?
     @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var checksOnStart = false
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var deferredCheck = false
     @ObservationIgnored private var anyway = false
@@ -59,6 +58,10 @@ public final class SoftwareUpdater {
         isStarted = true
         observations = sparkle.observeSettings { [weak self] in self?.refresh() }
         refresh()
+        if checksOnStart {
+            checksOnStart = false
+            checkForUpdates()
+        }
     }
 
     // Sparkle's delegate asks before each check, so a value a profile or `defaults` wrote counts at the next one.
@@ -70,6 +73,11 @@ public final class SoftwareUpdater {
     // past Pro's year for them; one the read can't tell is refused with why (ADR-0164 point 19).
     public func checkForUpdates() {
         guard let sparkle else { return }
+        // A notification's click can launch the app before Sparkle starts, which ignores a check until then.
+        guard isStarted else {
+            checksOnStart = true
+            return
+        }
         guard coverage == .unread else {
             sparkle.checkForUpdates()
             return
@@ -113,15 +121,22 @@ public final class SoftwareUpdater {
         return true
     }
 
-    // Sparkle's delegate, with its candidates newer than the running build, once or more a check.
+    // Sparkle's delegate, with the appcast's items it kept, once or more a check; `version` is the one About shows.
     public func offer<Item>(
-        _ newer: [Item], released: (Item) -> Date?, version: (Item) -> String, isNewer: (Item, Item) -> Bool
+        _ items: [Item], running: String, build: (Item) -> String, released: (Item) -> Date?,
+        version: (Item) -> String
     ) -> UpdateCoverage.Offer<Item> {
-        let (offer, left) = coverage.offer(newer, released: released, isNewer: isNewer, anyway: anyway)
+        let (offer, left) = coverage.offer(
+            items, running: running, build: build, released: released, anyway: anyway)
         if let left {
             leftOut = UncoveredRelease(version: version(left), released: released(left))
         }
         return offer
+    }
+
+    // Sparkle's delegate: a skip hides that version from osmatesd too, until the person's next answer (ADR-0240).
+    public func answered(skipping build: String?) {
+        UserDefaults(suiteName: suite)?.set(build, forKey: UpdatePreferences.skippedVersionKey)
     }
 
     // Sparkle's delegate, once a check ends, found or not.
@@ -149,7 +164,7 @@ public final class SoftwareUpdater {
 
     // Sparkle reads the channels at its next check, which the reset brings forward.
     public func setIncludesBetaVersions(_ on: Bool) {
-        UserDefaults(suiteName: suite)?.set(on, forKey: Self.includesBetaVersionsKey)
+        UserDefaults(suiteName: suite)?.set(on, forKey: UpdateChannels.includesBetaVersionsKey)
         includesBetaVersions = on
         resetUpdateCycle()
     }
@@ -196,17 +211,19 @@ public final class SoftwareUpdater {
     // The person's choice, else on in a beta build. Read, never written for them, so a tester who never chose reads off
     // once a release is installed (ADR-0216).
     private static func includesBetaVersions(suite: String?, isBeta: Bool) -> Bool {
-        guard let defaults = UserDefaults(suiteName: suite), defaults.object(forKey: includesBetaVersionsKey) != nil
-        else { return isBeta }
-        return defaults.bool(forKey: includesBetaVersionsKey)
+        let key = UpdateChannels.includesBetaVersionsKey
+        guard let defaults = UserDefaults(suiteName: suite), defaults.object(forKey: key) != nil else { return isBeta }
+        return defaults.bool(forKey: key)
     }
 }
 
-// The default channel always, and beta while Include beta versions is on (ADR-0083 point 5, ADR-0216).
-public enum UpdateChannels {
-    public static let beta = "beta"
+// A release this Mac's years of updates leave out, which Settings > Updates explains.
+public struct UncoveredRelease: Equatable, Sendable {
+    public var version: String
+    public var released: Date?
 
-    public static func allowed(includesBetaVersions: Bool) -> Set<String> {
-        includesBetaVersions ? [beta] : []
+    public init(version: String, released: Date?) {
+        self.version = version
+        self.released = released
     }
 }

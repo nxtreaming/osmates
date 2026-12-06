@@ -37,6 +37,12 @@ public struct VirtualMachineToolbox: MCPToolbox {
         "A request against one fails with the code managedByOrganization and the key's name; only the organization "
         + "changes it."
 
+    // While osmatesd knows of a newer release (ADR-0240).
+    public static func updateSentence(_ offer: ReleaseOffer) -> String {
+        "OSMates \(offer.shown) is available, and the person installs it in OSMates: from the install until they "
+            + "finish the update, machine starts fail with updatePending."
+    }
+
     // What sees and drives a screen, each of which `osmates agent` has a command for (ADR-0143).
     public static let computerUseTools = [
         "screen_capture", "screen_wait", "screen_text", "screen_elements", "vm_read_clipboard", "input_actions",
