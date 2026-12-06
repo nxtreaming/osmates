@@ -80,10 +80,8 @@ public struct MachineStatePage: View {
     public var body: some View {
         ViewThatFits(in: .vertical) {
             page
-            ScrollView {
-                // A long word would otherwise widen the page past the window.
-                page.containerRelativeFrame(.horizontal)
-            }
+            // containerRelativeFrame here widens the scroll view on every layout pass while scroll bars always show.
+            ScrollView { page }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.windowBackground)
