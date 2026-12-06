@@ -768,8 +768,9 @@ struct VirglRendererTests {
         #expect(R.type(of: try send(gpu, R.contextCreate(1, contextInit: 2), ram: ram)) == 0x1100)
     }
 
-    // A server that ends after it started takes Venus with it: a Venus context is refused, OpenGL goes on.
-    @Test func refusesVenusContextsOnceTheServerEnded() throws {
+    // A server that ends after it started takes Venus with it: a Venus context is refused, OpenGL goes on. The renderer
+    // starts no server on a GPU without Metal 4.
+    @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func refusesVenusContextsOnceTheServerEnded() throws {
         let folder = try #require(ANGLELibraries.folder)
         let server = try StandIn.server(script: "exit 0")
         let made = Made()
