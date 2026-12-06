@@ -912,6 +912,20 @@ import Testing
         #expect(next.page == .start && next.goal == .desktop)
     }
 
+    // Help's walk-through and Get Started… write nothing new as they close; a profile or argument keeps the finish.
+    @Test func helpAndGetStartedCloseWithoutWritingTheFinish() async {
+        defer { removeSuite() }
+        control.set(.enabled)
+        for opening in [WelcomeJourney.Opening.help, .emptyLibrary] {
+            let journey = journey(opening)
+            await journey.begin()
+
+            _ = await journey.closed()
+
+            #expect(!WelcomeRecord(suite: suite).isFinished, "\(opening)")
+        }
+    }
+
     @Test func theRecordKeepsTheFinishAndTheGoal() {
         defer { removeSuite() }
         let record = WelcomeRecord(suite: suite)

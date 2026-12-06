@@ -25,8 +25,9 @@ struct MachineCreatorSheet: View {
                     creator: creator, host: .app(for: creator), waitingFile: requests.creationFile?.name,
                     assistant: assistant
                 ) { job in
-                    // A file opened while the welcome shows makes its first machine (ADR-0236).
-                    if let journey = welcome.journey, journey.machine.creations.isEmpty {
+                    // A file opened while the welcome shows makes its first machine; Help's walk-through takes none
+                    // (ADR-0236).
+                    if let journey = welcome.journey, journey.opening != .help, journey.machine.creations.isEmpty {
                         Task { await journey.machine.adopt(job, from: creator) }
                     } else {
                         Task { await library.handOff(job, from: creator) }

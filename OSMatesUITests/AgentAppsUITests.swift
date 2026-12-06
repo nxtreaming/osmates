@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesPresentation
 import XCTest
 
 // Settings > Agents: Connect, Change and Disconnect write only OSMates' entry, in a home of the test's own, which
@@ -164,6 +165,7 @@ final class AgentAppsUITests: UITestCase {
     // The welcome's agents page connects through the same sheet as this pane (ADR-0236 point 12).
     @MainActor
     func testTheWelcomeConnectsThroughTheSameSheet() throws {
+        restoresDefault(UITestSupport.appDomain, WelcomeRecord.goalKey)
         app.launch()
         XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 30))
         app.menuBars.menuBarItems["Help"].click()
