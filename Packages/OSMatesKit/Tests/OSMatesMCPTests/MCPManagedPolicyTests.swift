@@ -35,10 +35,28 @@ import Testing
         let closed = ManagedPolicy(
             shares: false, clipboard: false, dragAndDrop: false, remoteLocal: false, remoteNetwork: false,
             remoteTailnet: false, remoteCloudClients: false, requiredEgress: .allowlist, egressRules: [])
+        let offer = ReleaseOffer(version: "10.10.10", build: "10.10.10", channel: "beta")
         let instructions = [
             VirtualMachineToolbox.instructions, try #require(closed.summary), VirtualMachineToolbox.managedSentence,
+            VirtualMachineToolbox.updateSentence(offer),
         ].joined(separator: " ")
         #expect(instructions.utf16.count <= ToolSchemaRules.maximumInstructions)
+    }
+
+    // ADR-0240: a newer release osmatesd found adds one sentence, after the keys.
+    @Test func aNewerReleaseAddsOneSentence() async throws {
+        let offer = ReleaseOffer(version: "0.4.0", build: "0.4.0", channel: "beta")
+        let source = FakeManagedPolicySource(ManagedPolicy(shares: false))
+        let harness = Harness(instructions: VirtualMachineToolbox.instructions, policy: source, update: { offer })
+
+        let instructions = try #require(try await instructions(harness))
+
+        #expect(
+            instructions.hasSuffix(
+                VirtualMachineToolbox.managedSentence + " " + VirtualMachineToolbox.updateSentence(offer)))
+        #expect(instructions.contains("OSMates 0.4.0 beta is available"))
+        let current = Harness(instructions: VirtualMachineToolbox.instructions, update: { nil })
+        #expect(try await self.instructions(current) == VirtualMachineToolbox.instructions)
     }
 
     @Test func toolsListIsTheSameOnAManagedMac() async throws {

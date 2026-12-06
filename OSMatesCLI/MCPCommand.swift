@@ -64,7 +64,8 @@ struct MCPCommand: AsyncParsableCommand {
                 MCPServer(
                     toolbox: toolbox, name: "osmates", version: Bundle.main.releaseVersion,
                     instructions: VirtualMachineToolbox.instructions, policy: service,
-                    clientName: { reported.name = $0 }, send: send)
+                    update: { try await service.status().update?.available }, clientName: { reported.name = $0 },
+                    send: send)
             }
         }
     }

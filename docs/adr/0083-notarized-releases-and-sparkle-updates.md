@@ -82,7 +82,9 @@ builds and publishes, with repository secrets while the repository is private.
    an Updates pane with Sparkle's two settings, the automatic download disabled when Sparkle does not allow it, Include
    beta versions (the app's default `includesBetaVersions`, which adds `beta` to the allowed channels and resets
    Sparkle's cycle; a beta build allows `beta` without it), the last check and Check Now; in a build without a key it
-   is disabled and says why. A beta's requests carry its Mac's token in `OSMates-Beta-Token` (ADR-0154).
+   is disabled and says why. osmatesd reads the same feed once a day in a build with the key and tells a newer release,
+   which only the app's Sparkle installs ([ADR-0240](0240-osmatesd-finds-newer-releases.md)). A beta's requests carry
+   its Mac's token in `OSMates-Beta-Token` (ADR-0154).
 6. **Appcast.** `scripts/release/appcast.sh fetch` reads `appcast.xml` from the branch `appcast` of this repository with
    git, records its blob, and refuses a version that is not newer than every item, and a tag or disk image name that a
    GitHub release already has. `generate_appcast` signs again everything in its folder, so before it runs the fetched
@@ -156,7 +158,7 @@ builds and publishes, with repository secrets while the repository is private.
 - The macOS agent's signature carries its time, so a release built afresh, as in CI, changes the agent's build, and
   macOS guests replace their agent once per release (ADR-0040).
 - Only a build `release.sh` made checks for updates; any other's Updates pane says it does not.
-- Updates are found only while the app runs.
+- osmatesd finds updates while the app is closed too; only the app installs them.
 - Each release downloads the disk images of the appcast's items, at most three per channel, for the deltas.
 - The secrets are the environment `release`'s, which only a job on a `v*` tag reaches, and only the organization's
   admin may push such a tag.
@@ -270,3 +272,6 @@ builds and publishes, with repository secrets while the repository is private.
   [ADR-0164](0164-free-pro-and-team-editions.md) point 19: `SUEnableAutomaticChecks` is YES in `OSMates/Info.plist`,
   so an official build checks from its first launch and the welcome turns nothing on, which replaces the amendment by
   ADR-0106; the updater starts once the launch's first read of the edition ends.
+- Point 5 and a consequence are amended in place by [ADR-0240](0240-osmatesd-finds-newer-releases.md) on
+  2026-12-06: osmatesd reads the feed once a day in a build with the key and tells a newer release once, so updates
+  are found while the app is closed too; only the app's Sparkle installs them.

@@ -1,0 +1,61 @@
+<?xml version="1.0" standalone="yes"?>
+<!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+-->
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>OSMates</title>
+        <item>
+            <title>0.5.0</title>
+            <pubDate>Sun, 20 Dec 2026 09:00:00 +0000</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>0.5.0</sparkle:version>
+            <sparkle:shortVersionString>0.5.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[A beta that needs macOS 27.
+
+## Added
+
+- <sparkle:version>9.9.9</sparkle:version> in the notes is text, not an item's version.]]></description>
+            <enclosure url="https://github.com/osmates/osmates/releases/download/v0.5.0-beta.1/OSMates-0.5.0.dmg" length="68692498" type="application/octet-stream" sparkle:edSignature="c2lnbmF0dXJl"/>
+        </item>
+        <item>
+            <title>0.4.0</title>
+            <pubDate>Sun, 13 Dec 2026 08:00:00 +0700</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>0.4.0</sparkle:version>
+            <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.4</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[The fourth beta of OSMates.]]></description>
+            <enclosure url="https://github.com/osmates/osmates/releases/download/v0.4.0-beta.1/OSMates-0.4.0.dmg" length="68692498" type="application/octet-stream" sparkle:edSignature="c2lnbmF0dXJl"/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/osmates/osmates/releases/download/v0.4.0-beta.1/OSMates0.4.0-0.3.0.delta" sparkle:deltaFrom="0.3.0" length="15960562" type="application/octet-stream" sparkle:edSignature="c2lnbmF0dXJl"/>
+            </sparkle:deltas>
+        </item>
+        <item>
+            <title>0.3.1</title>
+            <pubDate>Thu, 10 Dec 2026 12:00:00 +0000</pubDate>
+            <sparkle:version>0.3.1</sparkle:version>
+            <sparkle:shortVersionString>0.3.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.4</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[A fix on the default channel.]]></description>
+            <enclosure url="https://github.com/osmates/osmates/releases/download/v0.3.1/OSMates-0.3.1.dmg" length="68692498" type="application/octet-stream" sparkle:edSignature="c2lnbmF0dXJl"/>
+        </item>
+        <item>
+            <title>0.3.0</title>
+            <pubDate>Sun, 06 Dec 2026 06:42:50 +0000</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>0.3.0</sparkle:version>
+            <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.4</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[The third beta of OSMates.]]></description>
+            <enclosure url="https://github.com/osmates/osmates/releases/download/v0.3.0-beta.1/OSMates-0.3.0.dmg" length="68692498" type="application/octet-stream" sparkle:edSignature="c2lnbmF0dXJl"/>
+        </item>
+    </channel>
+</rss>
+<!-- sparkle-signatures:
+edSignature: c2lnbmF0dXJl
+length: 4242
+-->

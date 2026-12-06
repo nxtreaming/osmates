@@ -368,6 +368,8 @@ public actor MCPServer {
     // The organization's keys, read once when a client first asks for the instructions, which they name (ADR-0195).
     // The edition changes nothing in them (ADR-0238).
     private let policy: (any ManagedPolicySource)?
+    // A newer release osmatesd found, read with the keys (ADR-0240).
+    private let update: (@Sendable () async throws -> ReleaseOffer?)?
     private var policyRead = false
     private var sessionInstructions: String?
     private let send: @Sendable (JSONValue, MCPRoute) async -> Void
@@ -401,13 +403,14 @@ public actor MCPServer {
         version: String,
         instructions: String,
         policy: (any ManagedPolicySource)? = nil,
+        update: (@Sendable () async throws -> ReleaseOffer?)? = nil,
         limits: Limits = Limits(),
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         send: @escaping @Sendable (JSONValue) async -> Void
     ) {
         self.init(
             toolbox: toolbox, name: name, version: version, instructions: instructions, policy: policy,
-            limits: limits, clientName: clientName, routing: { message, _ in await send(message) })
+            update: update, limits: limits, clientName: clientName, routing: { message, _ in await send(message) })
     }
 
     // `routing` also says which exchange each message belongs to.
@@ -417,6 +420,7 @@ public actor MCPServer {
         version: String,
         instructions: String,
         policy: (any ManagedPolicySource)? = nil,
+        update: (@Sendable () async throws -> ReleaseOffer?)? = nil,
         limits: Limits = Limits(),
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         routing send: @escaping @Sendable (JSONValue, MCPRoute) async -> Void
@@ -426,6 +430,7 @@ public actor MCPServer {
         self.instructions = instructions
         self.limits = limits
         self.policy = policy
+        self.update = update
         reportClient = clientName
         self.send = send
     }
@@ -1075,15 +1080,28 @@ public actor MCPServer {
 
     // A source that fails or is late adds nothing, as a Mac no organization manages has no keys.
     private func sessionsInstructions() async -> String {
-        guard let policy else { return instructions }
+        guard policy != nil || update != nil else { return instructions }
         if !policyRead {
             policyRead = true
-            let managed = try? await withDeadline(limits.instructions) { try await policy.managedPolicy() }
-            sessionInstructions = managed?.summary.map {
-                [instructions, $0, VirtualMachineToolbox.managedSentence].joined(separator: " ")
+            let (policy, update, limit) = (policy, update, limits.instructions)
+            async let managed = Self.read(within: limit) { try await policy?.managedPolicy() }
+            async let offer = Self.read(within: limit) { try await update?() }
+            var parts = [instructions]
+            if let summary = await managed?.summary {
+                parts += [summary, VirtualMachineToolbox.managedSentence]
             }
+            if let offer = await offer {
+                parts.append(VirtualMachineToolbox.updateSentence(offer))
+            }
+            sessionInstructions = parts.joined(separator: " ")
         }
         return sessionInstructions ?? instructions
+    }
+
+    private static func read<Value: Sendable>(
+        within limit: Duration, _ read: @escaping @Sendable () async throws -> Value?
+    ) async -> Value? {
+        (try? await withDeadline(limit, operation: read)) ?? nil
     }
 }
 

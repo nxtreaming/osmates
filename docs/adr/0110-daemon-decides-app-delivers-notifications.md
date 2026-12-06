@@ -47,9 +47,11 @@ What the platforms give:
    a sequence past osmatesd's own, and acknowledges each with `handleNotice` and the sequence its page had once it
    posted or skipped it, so that a notice published again under its id meanwhile stays due. Only the app's service may
    send either; both are safe to resend, and neither is audited or recorded. A withdrawn notice stays 10 minutes.
-   Notices are not kept across a restart of osmatesd; each page carries osmatesd's start. When it changes, and at an
-   app's first page, the app removes what it delivered that osmatesd no longer holds, but diffs. A post waits in its
-   own task, as the first one does for the person's answer to macOS' prompt; a withdrawal meanwhile cancels it.
+   Notices are not kept across a restart of osmatesd, but for the newer release osmatesd told, which the next one holds
+   as handled from its start ([ADR-0240](0240-osmatesd-finds-newer-releases.md)); each page carries osmatesd's start.
+   When it changes, and at an app's first page, the app removes what it delivered that osmatesd no longer holds, but
+   diffs. A post waits in its own task, as the first one does for the person's answer to macOS' prompt; a withdrawal
+   meanwhile cancels it.
 3. **Opening the app.** When a notice becomes pending and no app has polled for 40 seconds, osmatesd opens the app
    hidden and not activated (`NoticePresenter.openAppHidden`), at most once every 10 minutes, unless an app of its
    bundle identifier runs or the last app said that macOS does not let it notify. A notice that gets no open waits for
@@ -67,6 +69,8 @@ What the platforms give:
      ([ADR-0093](0093-daemon-updates-restore-running-machines.md) point 7).
    - An agent's question, as ADR-0077 point 7, and a workspace's diff taken at a stop, as ADR-0082 point 11.
    - A volume almost full, machines paused for room (point 7), and a machine not responding (point 8).
+   - A newer release of OSMates that osmatesd's check of the appcast found, once per version; withdrawn once it is
+     installed or checks are turned off ([ADR-0240](0240-osmatesd-finds-newer-releases.md)).
 
    Agents' creations and their machines' hangs, clones, failed starts, a Windows stop code, a Linux panic and a start
    that waited for a macOS place are not notified: events and the library say them.
@@ -84,7 +88,8 @@ What the platforms give:
    - "<volume> Is Almost Full": "<free> free, not counting purgeable space. Running machines pause if it runs out.";
    - "<name> Paused for Disk Space" or "<n> Machines Paused for Disk Space": "<volume> is nearly full", and when they
      continue: once it has <N> free, not counting purgeable space, or, for a full volume, once there is room. Up to
-     three names, then how many more.
+     three names, then how many more;
+   - "Update available": "OSMates <version> is available.", the version as About writes it.
 
    A guest's piece of an explanation shows escaped and cut, as in the library's alerts.
 7. **Room.** Every 15 seconds while a library machine's or an installation's worker runs, osmatesd reads the library
@@ -104,17 +109,18 @@ What the platforms give:
    guest still silent 30 seconds after a hold is reported again and waited for again. The notice goes when the agent
    answers or the machine leaves running. Machines an agent created get none. The notice carries the worker's process,
    for point 9.
-9. **What the person looks at.** The app skips a notice, and never posts it later: a ready or stopped creation while
-   OSMates is the active app; a ready machine the library starts itself or started, by its id
+9. **What the person looks at.** The app skips a notice, and never posts it later: a ready or stopped creation and a
+   newer release while OSMates is the active app; a ready machine the library starts itself or started, by its id
    ([ADR-0106](0106-first-launch-setup-and-machine-creation.md)); a machine not
    responding while its worker is the frontmost app. Room notices and diffs always post, as a banner even with the app
    in front.
 10. **Content.** A notice's id is its notification's identifier, so a repeat replaces it: `ready-<id>`,
-    `creation-<id>`, `hang-<id>`, `room` and `diff-<osmatesd's start>-<sequence>`: event sequences start again with
-    each osmatesd, and a diff's notification stays. Threads: `machine-<id>` for a machine's notices, its
-    diffs and a question about it, `agents` for other questions, `volume` for the volume. Level active for all. The
-    default sound for the volume only. No badge, and no Dock bounce but a question's. The title shows when previews
-    are hidden.
+    `creation-<id>`, `hang-<id>`, `room`, `update` and `diff-<osmatesd's start>-<sequence>`: event sequences start
+    again with each osmatesd, and a diff's notification stays. Threads: `machine-<id>` for a machine's notices, its
+    diffs and a question about it, `agents` for other questions, `volume` for the volume, `update` for a newer
+    release. Level active for all. The default sound for the volume only. No badge but a newer release's, which the
+    Dock icon shows until OSMates becomes active or the notice is withdrawn, and no Dock bounce but a question's. The
+    title shows when previews are hidden.
 11. **Actions.** The notice's actions that the library performs and that discard nothing, at most two, titled as the
     library titles them, each with a symbol. Start and a resume that needs a file bring the app forward; a resume
     without a file and the download page do not. Deleting and a start from the disk stay in the app, which asks
@@ -125,7 +131,7 @@ What the platforms give:
     library with the machine or creation selected, the window of a machine not responding, which the person asked for
     ([ADR-0074](0074-input-lifetime-and-background-windows.md)), the library for
     the volume, the patch for a diff.
-12. **Permission.** The app asks once per launch for alerts and sounds, in context: when the person starts a Windows or
+12. **Permission.** The app asks once per launch for alerts, sounds and the badge, in context: when the person starts a Windows or
     macOS creation, at an agent's first question, or at the first notice. Not provisional: questions need banners.
     Each poll tells osmatesd whether macOS lets the app notify; allowed, provisional and not asked yet count as yes.
 13. **No window needed.** The app follows notices and questions from its start, not from its library window, which a
@@ -136,8 +142,9 @@ What the platforms give:
     approval. Neither is used, nor Focus filters.
 15. **Settings.** None in OSMates: System Settings > Notifications > OSMates turns them off and sets their style,
     sounds and previews.
-16. **Agents.** Nothing through MCP. Agents read the same facts as events and refused calls; the tools and the command
-    line are unchanged.
+16. **Agents.** Nothing through MCP but a newer release, which a session's instructions name
+    ([ADR-0240](0240-osmatesd-finds-newer-releases.md)). Agents read the same facts as events and refused calls; the
+    tools and the command line are unchanged.
 17. **Tests.** A Debug app writes what it posts, skips and withdraws to the file its `TestNoticeLog` default names, and
     replays notices and responses from `TestNoticeFixture` in place of osmatesd, a step waiting for a file the test
     makes; a Debug osmatesd reads the library's free space from its `TestLibraryFree` default at each check. Defaults,
@@ -177,7 +184,7 @@ What the platforms give:
 - Hang notifications for agents' machines: the agent reads the event, and its clones could flood the person.
 - Shut Down or Force Stop on a notification of a machine not responding, and destructive actions on any.
 - Categories made on first use: the center replaces them as a set.
-- Time Sensitive, Critical, provisional permission and badges.
+- Time Sensitive, Critical, provisional permission, and badges for anything but a newer release.
 - Switches per kind in OSMates' Settings.
 - Keeping notices across a restart of osmatesd: jobs and questions are not kept either.
 
@@ -258,3 +265,8 @@ What the platforms give:
   machine the library starts.
 - Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: notifications name a machine by its
   name, which is free text in one line.
+- Points 2, 4, 6, 9, 10, 12 and 16 and an alternative are amended in place by
+  [ADR-0240](0240-osmatesd-finds-newer-releases.md) on 2026-12-06: a newer release osmatesd's check of the appcast
+  found notifies once per version as `update` in the thread `update`, "Update available", skipped while OSMates is
+  active, with the Dock badge, which the request for permission now asks for; the release told stays held across a
+  restart of osmatesd, and an MCP session's instructions name it.

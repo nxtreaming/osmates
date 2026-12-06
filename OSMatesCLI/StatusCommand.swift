@@ -8,7 +8,8 @@ struct StatusCommand: AsyncParsableCommand, JSONCommand {
     static let configuration = CommandConfiguration(
         commandName: "status",
         abstract: "Show whether osmatesd is running, the build it runs, the shared networks it owns, whether Time "
-            + "Machine backs up machines, where the image cache is, and what an update of OSMates waits for."
+            + "Machine backs up machines, where the image cache is, whether a newer OSMates is out, and what an update "
+            + "of OSMates waits for."
     )
 
     @OptionGroup var output: OutputOptions<Report>
@@ -49,6 +50,9 @@ struct StatusCommand: AsyncParsableCommand, JSONCommand {
                     ? "Time Machine: machines are backed up." : "Time Machine: machines are left out.")
             if let cache = status.imageCache {
                 print("Image cache: \(cache.summary)")
+            }
+            if let offer = status.update?.available {
+                print("Update: OSMates \(offer.shown) is available. Install it in OSMates.")
             }
         } else {
             print(

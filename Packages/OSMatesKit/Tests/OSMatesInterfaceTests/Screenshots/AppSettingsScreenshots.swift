@@ -177,7 +177,8 @@ struct AppSettingsScreenshots {
         await account.refresh()
         _ = updates.updater.mayCheck(inBackground: true)
         _ = updates.updater.offer(
-            [end.addingTimeInterval(40 * 86_400)], released: { $0 }, version: { _ in "1.3.0" }, isNewer: { $0 > $1 })
+            [end.addingTimeInterval(40 * 86_400)], running: "1.2.0", build: { _ in "1.3.0" }, released: { $0 },
+            version: { _ in "1.3.0" })
         updates.updater.checkEnded()
         try #require(updates.updater.uncovered != nil)
         try await shoot(updates.view().environment(account), "settings-updates", "between-renewals")

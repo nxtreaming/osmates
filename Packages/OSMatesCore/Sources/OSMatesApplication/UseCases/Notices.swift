@@ -92,7 +92,7 @@ public actor Notices: MachineEventSink, NoticeService {
     // `startedAt` is osmatesd's, which tells the app that notices began again; `onChange` logs each change.
     public init(
         source: any NoticeSource, presenter: any NoticePresenter, timing: Timing = Timing(),
-        startedAt: Date = .now, now: @escaping @Sendable () -> Date = { .now },
+        startedAt: Date = .now, now: @escaping @Sendable () -> Date = { .now }, toldUpdate: ReleaseOffer? = nil,
         onChange: @escaping @Sendable (Notice) -> Void = { _ in }
     ) {
         self.source = source
@@ -103,6 +103,12 @@ public actor Notices: MachineEventSink, NoticeService {
         self.onChange = onChange
         (events, incoming) = AsyncStream.makeStream(
             of: VirtualMachineEvent.self, bufferingPolicy: .bufferingNewest(2000))
+        // Held from the first page, so the app neither alerts again nor withdraws it (ADR-0240).
+        if let toldUpdate {
+            lastSequence = 1
+            notices[.update] = Notice(
+                id: .update, sequence: 1, subject: .updateAvailable(toldUpdate), date: now(), isHandled: true)
+        }
     }
 
     public nonisolated func note(_ event: VirtualMachineEvent) {
@@ -418,6 +424,27 @@ public actor Notices: MachineEventSink, NoticeService {
 
     private func disarm(_ id: VirtualMachineID) {
         hangs.removeValue(forKey: id)?.wait.cancel()
+    }
+
+    // MARK: - Updates (ADR-0240)
+
+    // Once per version, which `told` says an earlier osmatesd did: that one is held without an alert or an open.
+    public func offerUpdate(_ offer: ReleaseOffer?, told: Bool) {
+        guard let offer else {
+            withdraw(.update)
+            return
+        }
+        let subject = NoticeSubject.updateAvailable(offer)
+        if let held = notices[.update], !held.isWithdrawn, held.subject == subject { return }
+        guard told else {
+            publish(.update, subject, repeatingAfter: ["update-\(offer.build)"])
+            return
+        }
+        lastSequence += 1
+        let notice = Notice(id: .update, sequence: lastSequence, subject: subject, date: now(), isHandled: true)
+        notices[.update] = notice
+        withdrawnAt[.update] = nil
+        changed(notice)
     }
 
     // MARK: - Room

@@ -28,7 +28,7 @@ import Testing
     func offer(_ coverage: UpdateCoverage, _ releases: [Release], anyway: Bool = false)
         -> (offer: UpdateCoverage.Offer<Release>, uncovered: Release?)
     {
-        coverage.offer(releases, released: \.released, isNewer: { $0.version > $1.version }, anyway: anyway)
+        coverage.offer(releases, running: "10", build: { "\($0.version)" }, released: \.released, anyway: anyway)
     }
 
     func item(_ offer: UpdateCoverage.Offer<Release>) -> Release? {
@@ -112,6 +112,17 @@ import Testing
         #expect(UpdateCoverage(.free(.account, lapse: lapse)) == .every)
     }
 
+    // Sparkle's candidates and osmatesd's feed alike: a release no newer than the running build counts for nothing.
+    @Test func onlyAReleasePastTheRunningBuildCounts() {
+        let (offer, uncovered) = UpdateCoverage.within(Self.year).offer(
+            [Self.before, Self.later], running: "12", build: { "\($0.version)" }, released: \.released, anyway: false)
+        guard case .nothing = offer else {
+            Issue.record("offered \(offer)")
+            return
+        }
+        #expect(uncovered == Self.later)
+    }
+
     @Test func withoutAYearSparklePicksAsItDoes() {
         for coverage in [UpdateCoverage.every, .unread] {
             let (offer, uncovered) = offer(coverage, [Self.before, Self.later])
@@ -173,8 +184,8 @@ import Testing
         updater.cover(.pro(updateWindows: Self.year))
         #expect(updater.mayCheck(inBackground: true))
         let offer = updater.offer(
-            [Self.later, Self.before], released: \.released, version: { "1.\($0.version).0" },
-            isNewer: { $0.version > $1.version })
+            [Self.later, Self.before], running: "10", build: { "\($0.version)" }, released: \.released,
+            version: { "1.\($0.version).0" })
         #expect(item(offer) == Self.before)
     }
 
@@ -184,8 +195,8 @@ import Testing
         updater.cover(.beta)
         #expect(updater.coverage == .every && updater.mayCheck(inBackground: true))
         let offer = updater.offer(
-            [Self.later, Self.before], released: \.released, version: { "1.\($0.version).0" },
-            isNewer: { $0.version > $1.version })
+            [Self.later, Self.before], running: "10", build: { "\($0.version)" }, released: \.released,
+            version: { "1.\($0.version).0" })
         #expect(picksItself(offer))
     }
 
@@ -250,8 +261,8 @@ import Testing
         #expect(source.reads == 1 && updater.coverage == .within(Self.year))
         #expect(updater.mayCheck(inBackground: false))
         let offer = updater.offer(
-            [Self.later, Self.before], released: \.released, version: { "\($0.version)" },
-            isNewer: { $0.version > $1.version })
+            [Self.later, Self.before], running: "10", build: { "\($0.version)" }, released: \.released,
+            version: { "\($0.version)" })
         #expect(item(offer) == Self.before)
         withExtendedLifetime(account) {}
     }
@@ -283,8 +294,8 @@ import Testing
 
         #expect(updater.mayCheck(inBackground: true))
         let offer = updater.offer(
-            [Self.later, Self.before], released: \.released, version: { "1.\($0.version).0" },
-            isNewer: { $0.version > $1.version })
+            [Self.later, Self.before], running: "10", build: { "\($0.version)" }, released: \.released,
+            version: { "1.\($0.version).0" })
         #expect(item(offer) == Self.before)
         #expect(updater.uncovered == nil, "not before the check ends")
         updater.checkEnded()
@@ -292,7 +303,8 @@ import Testing
 
         #expect(updater.mayCheck(inBackground: true))
         _ = updater.offer(
-            [Self.before], released: \.released, version: { "1.\($0.version).0" }, isNewer: { $0.version > $1.version })
+            [Self.before], running: "10", build: { "\($0.version)" }, released: \.released,
+            version: { "1.\($0.version).0" })
         updater.checkEnded()
         #expect(updater.uncovered == nil)
     }
@@ -307,13 +319,15 @@ import Testing
         #expect(sparkle.events.last == .checked)
         #expect(updater.mayCheck(inBackground: false))
         let anyway = updater.offer(
-            [Self.later], released: \.released, version: { "\($0.version)" }, isNewer: { $0.version > $1.version })
+            [Self.later], running: "10", build: { "\($0.version)" }, released: \.released,
+            version: { "\($0.version)" })
         #expect(picksItself(anyway))
         updater.checkEnded()
 
         #expect(updater.mayCheck(inBackground: true))
         let next = updater.offer(
-            [Self.later], released: \.released, version: { "\($0.version)" }, isNewer: { $0.version > $1.version })
+            [Self.later], running: "10", build: { "\($0.version)" }, released: \.released,
+            version: { "\($0.version)" })
         guard case .nothing = next else {
             Issue.record("the next check offered \(next)")
             return

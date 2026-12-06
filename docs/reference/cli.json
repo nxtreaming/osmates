@@ -26,7 +26,7 @@
     "shouldDisplay": true,
     "subcommands": [
       {
-        "abstract": "Show whether osmatesd is running, the build it runs, the shared networks it owns, whether Time Machine backs up machines, where the image cache is, and what an update of OSMates waits for.",
+        "abstract": "Show whether osmatesd is running, the build it runs, the shared networks it owns, whether Time Machine backs up machines, where the image cache is, whether a newer OSMates is out, and what an update of OSMates waits for.",
         "arguments": [
           {
             "abstract": "Print machine-readable JSON.",

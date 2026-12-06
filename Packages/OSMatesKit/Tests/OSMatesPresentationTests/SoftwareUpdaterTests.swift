@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesApplication
+import OSMatesDomain
 import OSMatesPresentation
 import OSMatesTesting
 import Testing
@@ -90,7 +91,7 @@ import Testing
         updater.setIncludesBetaVersions(true)
 
         #expect(updater.includesBetaVersions && updater.allowedChannels == ["beta"])
-        #expect(UserDefaults(suiteName: suite)?.bool(forKey: SoftwareUpdater.includesBetaVersionsKey) == true)
+        #expect(UserDefaults(suiteName: suite)?.bool(forKey: UpdateChannels.includesBetaVersionsKey) == true)
         #expect(sparkle.resets == 1)
         #expect(make(channel: nil).includesBetaVersions, "a launch reads the switch")
     }
@@ -101,7 +102,7 @@ import Testing
         let updater = make(channel: "beta")
         updater.start()
         #expect(updater.isBeta && updater.includesBetaVersions && updater.allowedChannels == ["beta"])
-        #expect(UserDefaults(suiteName: suite)?.object(forKey: SoftwareUpdater.includesBetaVersionsKey) == nil)
+        #expect(UserDefaults(suiteName: suite)?.object(forKey: UpdateChannels.includesBetaVersionsKey) == nil)
 
         updater.setIncludesBetaVersions(false)
 
@@ -124,7 +125,7 @@ import Testing
         let updater = make(channel: nil)
         updater.start()
 
-        UserDefaults(suiteName: suite)?.set(true, forKey: SoftwareUpdater.includesBetaVersionsKey)
+        UserDefaults(suiteName: suite)?.set(true, forKey: UpdateChannels.includesBetaVersionsKey)
 
         #expect(updater.allowedChannels == ["beta"])
         updater.refresh()

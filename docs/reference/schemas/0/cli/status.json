@@ -233,6 +233,28 @@
       ],
       "type": "string"
     },
+    "ReleaseOffer": {
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "released": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "build",
+        "version"
+      ],
+      "type": "object"
+    },
     "ServiceIdentity": {
       "properties": {
         "application": {
@@ -282,6 +304,9 @@
         "startedAt": {
           "format": "date-time",
           "type": "string"
+        },
+        "update": {
+          "$ref": "#/$defs/UpdateStatus"
         },
         "version": {
           "type": "string"
@@ -395,6 +420,32 @@
         "step"
       ],
       "type": "object"
+    },
+    "UpdateStatus": {
+      "properties": {
+        "available": {
+          "$ref": "#/$defs/ReleaseOffer"
+        },
+        "checked": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "checks": {
+          "$ref": "#/$defs/UpdateStatus.Checks"
+        }
+      },
+      "required": [
+        "checks"
+      ],
+      "type": "object"
+    },
+    "UpdateStatus.Checks": {
+      "enum": [
+        "on",
+        "off",
+        "managedOff"
+      ],
+      "type": "string"
     },
     "UpdateStep": {
       "enum": [
