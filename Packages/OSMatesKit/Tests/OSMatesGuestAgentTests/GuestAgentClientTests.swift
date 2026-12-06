@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -577,15 +578,21 @@ import Testing
 
     // A reply that comes after its request's deadline, or to a cancelled request, is not a protocol violation.
     @Test func dropsALateReplyAndGoesOn() async throws {
+        let late = DispatchSemaphore(value: 0)
         let agent = try ScriptedAgent { id, method, _, _ in
             method == "file/stat"
-                ? .late(ScriptedAgent.result(id, ["kind": "file", "size": 1]), after: .milliseconds(300))
+                ? .held(ScriptedAgent.result(id, ["kind": "file", "size": 1]), until: late)
                 : .send([ScriptedAgent.result(id, [String: Any]())])
         }
-        let client = try await agent.connect(replyTimeout: .milliseconds(100))
+        let clock = ManualClock()
+        let client = try await agent.connect(replyTimeout: .milliseconds(100), clock: clock)
 
-        await #expect(throws: ServiceError.self) { try await client.status(ofFile: "/x") }
-        try await Task.sleep(for: .milliseconds(400))
+        let status = Task { try await client.status(ofFile: "/x") }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(100))
+        await #expect(throws: ServiceError.self) { try await status.value }
+        // The agent sends the late reply before it reads the next request, so the client reads it first.
+        late.signal()
         try await client.releaseProcess("00000000000000aa")
 
         #expect(client.isConnected)
