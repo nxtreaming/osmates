@@ -50,6 +50,12 @@ Some facts shape the decision:
    | `AllowRemoteCloudClients` | boolean | Cloud clients through Tailscale Funnel ([ADR-0194](0194-cloud-clients-through-tailscale-funnel.md)) |
    | `RequiredEgress` | string | The widest network access a machine may have: `allowlist` or `blocked` ([ADR-0086](0086-worker-enforces-network-egress-policy.md)) |
    | `EgressRules` | array of strings | The only rules an allowlist may hold, in the rule syntax of ADR-0086; alone, it requires an allowlist |
+   | `AuditExportFolder` | string | The folder the daily audit export goes to ([ADR-0196](0196-audit-export-for-organizations.md)) |
+   | `AuditExportKeep` | integer | How many exports that folder keeps, 1 to 3,650 |
+   | `ImageRepositories` | array of strings | The repositories of the organization's images ([ADR-0197](0197-organization-images-and-their-signatures.md)) |
+   | `AllowOtherMachineSources` | boolean | New machines from anything but the organization's images |
+   | `ImageSigningKeys` | array of strings | The keys the organization's images are signed with |
+   | `OrganizationTeam` | string | The team, by its ID, that this Mac reports to once the person signs in and an admin of the team approves it ([ADR-0239](0239-macs-report-to-their-team.md)) |
 
    `docs/reference/managed-preferences.json` is the JSON Schema of the domain, which MDMs that take a custom schema
    read, and `docs/reference/managed-preferences.mobileconfig` a sample profile with Apple's payload.
@@ -57,7 +63,9 @@ Some facts shape the decision:
    `CFPreferencesAppValueIsForced` and `CFPreferencesCopyAppValue`, after `CFPreferencesAppSynchronize`, and hands
    the values as `ManagedValue` to `ManagedPolicy(values:)`. A value of the wrong type reads as the narrowest the key
    allows, with a `ManagedProblem`: a boolean key as `false`, `RequiredEgress` as `blocked`, `EgressRules` without the
-   rules that do not parse. A mistake in a profile never opens what the organization meant to close.
+   rules that do not parse. A mistake in a profile never opens what the organization meant to close. A key that opens
+   nothing reads as not set instead: `OrganizationTeam` of the wrong type, or one that isn't a team's ID (`team_` and
+   26 lowercase base32 digits), is left out with a `ManagedProblem`, so a broken profile asks no team for anything.
 3. **One policy service.** `ManagedPolicySource` (`OSMatesApplication/Ports`) answers `managedPolicy()`, and
    `OrganizationPolicy` wraps one source and reads it at each check. osmatesd and the worker compose it over
    `ManagedPreferences`; the app, the command line and MCP over `XPCVirtualMachineService`, which asks
@@ -86,11 +94,14 @@ Some facts shape the decision:
    for settings, without recording them.
 7. **Every edition.** The policy service never reads the edition: a managed key applies on Free, Pro and a lapsed
    Team as the organization set it, and a source of the edition that fails changes nothing. Organization policy is no
-   `EditionFeature` ([ADR-0238](0238-free-for-every-use.md)).
+   `EditionFeature` ([ADR-0238](0238-free-for-every-use.md)). `OrganizationTeam` doesn't read the edition either: it
+   asks on any edition, and the account service refuses a team whose license doesn't carry the Macs page
+   ([ADR-0239](0239-macs-report-to-their-team.md)).
 8. **Where it shows.** Settings > Remote and Machine Settings > Sharing and Network disable a control a key manages,
    with the footer "Managed by your organization."; `ManagedPolicyModel` reads the port at each view's appearance.
-   `osmates policy` prints the domain, each managed key with its value and what it governs, and the problems, and
-   `--json` a `ManagedPolicyReport`. An MCP session's instructions add one sentence that names the keys, read with the
+   Settings > Account names the team `OrganizationTeam` asks this Mac to report to, and the report's state, under the
+   same footer. `osmates policy` prints the domain, each managed key with its value and what it governs, and the
+   problems, and `--json` a `ManagedPolicyReport`. An MCP session's instructions add one sentence that names the keys, read with the
    edition when a client first asks. tools/list does not change.
 9. **Tests without a profile.** A Debug osmatesd whose default `TestManagedProfile`, in `com.osmates.OSMates.Daemon`,
    names a profile's file reads that file as if it were installed, at each check, and its workers do too; one that
@@ -145,3 +156,6 @@ Some facts shape the decision:
 - Point 7 is rewritten in place by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: `EditionFeature.managedPolicy`
   is gone, and Settings > Account doesn't list organization policy. Point 8's instructions read the keys alone, within
   the same 5 seconds.
+- On 2026-12-06, [ADR-0239](0239-macs-report-to-their-team.md) rewrote in place points 1, 2, 7 and 8: the keys table
+  lists every key of the domain, `OrganizationTeam` among them, which reads as not set when its value is broken, asks
+  on any edition and shows in Settings > Account.

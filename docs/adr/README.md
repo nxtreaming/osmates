@@ -246,3 +246,4 @@ and 0137 to 0140 were never used.
 | 0236 | [The first run is a Welcome window that asks the goal and creates a first machine from it](0236-welcome-window-asks-the-goal.md) | proposed |
 | 0237 | [A shut-down macOS machine starts once in macOS Recovery](0237-macos-machines-start-in-recovery.md) | accepted |
 | 0238 | [OSMates Free is for every use, and what a company needs first is in every edition](0238-free-for-every-use.md) | accepted |
+| 0239 | [A Mac its team approved sends the team a daily report of its machines, which MIT code builds and shows](0239-macs-report-to-their-team.md) | proposed |

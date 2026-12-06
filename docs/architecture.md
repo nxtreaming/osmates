@@ -352,9 +352,11 @@ image's cosign bundle against the organization's keys before a pull writes anyth
 The third local package's one module returns the official app's account, which is also its edition source, from the
 private package that only the official build's checkout has at `Packages/OSMatesEdition/Pro`, and nil without it. It
 depends on Application and Domain, through OSMatesCore's product, and on that package's `OSMatesPro` when the manifest
-finds it. Only `osmatesd` links it, statically; the release checks that no other program and not the shared
-framework carry `OSMatesPro`
-([ADR-0164](adr/0164-free-pro-and-team-editions.md), [ADR-0212](adr/0212-account-sign-in-and-entitlements.md)).
+finds it. The account carries a Mac's daily report to its team, which MIT code builds and keeps and
+`AccountContext.teamReports` hands it, so the private package holds only the report's transport. Only `osmatesd`
+links it, statically; the release checks that no other program and not the shared framework carry `OSMatesPro`
+([ADR-0164](adr/0164-free-pro-and-team-editions.md), [ADR-0212](adr/0212-account-sign-in-and-entitlements.md),
+[ADR-0239](adr/0239-macs-report-to-their-team.md)).
 
 ### `OSMatesContracts`
 

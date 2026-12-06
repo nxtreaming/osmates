@@ -49,7 +49,9 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
    - `OfficialAccount` is an `EditionSource` and an `AccountService` with a `changes` stream. `EditionSource` keeps its
      one method.
    - `AccountContext` hands the private package what it needs: the `EditionBuild`, a `ReplaceableSecretStore`, a
-     `HostIdentity`, its folder (`~/Library/Application Support/OSMates/Account`, mode 0700), a clock and a log.
+     `HostIdentity`, its folder (`~/Library/Application Support/OSMates/Account`, mode 0700), a clock, a log, and
+     `teamReports`, the MIT reporter that builds and keeps a Mac's report to its team
+     ([ADR-0239](0239-macs-report-to-their-team.md)).
    - `UnavailableAccount` stands in when the build has no private package. It answers `notInThisBuild` and refuses the
      rest with `accountUnavailable`.
    - osmatesd composes the edition from `EditionSources.choose(for:official:)` and the account from the same official
@@ -191,8 +193,9 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
       reports the network back after a failure.
     - A failure tries again after 1 minute, doubling up to 1 hour, or after `Retry-After` when that is later.
     - Order: token refresh, `POST /v2/devices` only when the Mac is new or its name or versions changed, the
-      entitlement, `GET /v2/pricing` without the access token when a live license has update windows, then
-      `GET /v2/me` and `GET /v2/devices`.
+      entitlement, then on an install its organization asks to report the team's request or report with the same
+      access token ([ADR-0239](0239-macs-report-to-their-team.md) point 10), `GET /v2/pricing` without the access token
+      when a live license has update windows, then `GET /v2/me` and `GET /v2/devices`.
     - The cache keeps `entitlement.jwt`, `offline.jwt` and `state.json`, each replaced whole at 0600 and verified again
       on load. No token goes in `state.json`. The valid token with the latest `iat` answers.
     - The service's answers:
@@ -229,7 +232,8 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
     whose Pro lapsed. A network failure keeps the cached word until it expires.
 14. **The XPC surface** (`OSMatesContracts`):
     - **Requests:**
-      - `account`, `accountMacs` and `deviceCodeOutcome`: read-only
+      - `account`, `accountMacs`, `deviceCodeOutcome` and `teamReport`, the pending report to the team and its state
+        ([ADR-0239](0239-macs-report-to-their-team.md)): read-only
       - `beginBrowserSignIn` and `finishBrowserSignIn`: for the app only
       - `beginDeviceCode`, `cancelSignIn`, `signOutAccount`, `removeAccountMac`, `refreshAccount` and
         `importAccountFile`
@@ -266,7 +270,11 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
     - After sign-in, and when they change: the machine ID, `macos`, the computer name, and the app and macOS versions.
     - Daily: the refresh token, the access token and this Mac's ID on the account, and the app and macOS versions,
       with the IP address any HTTPS request carries.
-    - Nothing about machines, guests, usage, features in use or crashes.
+    - On an install whose organization's `OrganizationTeam` names a team the account holds a seat in: the request to
+      report, with the version of the notice the person was shown, and once an admin of the team approved it, one
+      report a day ([ADR-0239](0239-macs-report-to-their-team.md) point 5). A report holds enums, versions, counts and
+      opaque identifiers, and never a machine's name, a path or a guest's words.
+    - Nothing else about machines or guests, and nothing about usage, features in use or crashes.
     - A Mac that isn't signed in sends nothing, and an activation file needs no network.
     - The guide, the agreement and osmates.com's privacy page say so.
 19. **Official builds and their tests.**
@@ -309,7 +317,9 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
   - The release's check of the service's prices waits for the first release that sells.
   - A token cut to fit the service's 4096-byte signing budget leaves out a license's oldest window, and a release
     dated in it gets nothing from that license. It runs Free with `releaseBeforeListedUpdates`.
-- **Free and builds from source** send nothing and show no sign-in.
+- **Builds from source** send nothing and show no sign-in, a team's report included. A Mac that isn't signed in sends
+  nothing, and a signed-in Mac sends its team a report only once an admin of the team approved it
+  ([ADR-0239](0239-macs-report-to-their-team.md)).
 
 ## Alternatives
 
@@ -423,3 +433,7 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
   - Point 19's last line reads: before building the official app, `release.sh` checks that the service's prices list
     a Pro license, every Pro code for each Pro license and every code for each Team license, and before 1.0.0 an
     `updates_from` from 1.0.0 on for each Pro license.
+- On 2026-12-06, [ADR-0239](0239-macs-report-to-their-team.md) rewrote in place points 2, 11, 14 and 18 and the
+  consequence on what sends nothing: `AccountContext` carries the team's reporter, the daily round sends the team's
+  request or report after the entitlement, `teamReport` is a read-only request, and a Mac its team approved sends the
+  team a daily report.

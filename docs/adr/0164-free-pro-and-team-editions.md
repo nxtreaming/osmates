@@ -11,7 +11,7 @@ date: 2026-11-10
 payment until paid editions were decided. They were decided on 2026-11-01 and 2026-11-03, settled on 2026-11-09, and
 changed on 2026-12-06 ([ADR-0238](0238-free-for-every-use.md)):
 
-- Free is for anyone, for any use, work included. It needs no account and sends nothing.
+- Free is for anyone, for any use, work included. It needs no account, and a Mac that isn't signed in sends nothing.
 - Pro is bought once per person, for three Macs, with a year of updates. After the year, Pro stays on every release
   dated within it. Team is Pro for each named seat, sold by the seat and the year.
 - Pro adds proxy credentials, recording export and agent trajectories, a test matrix, pushing templates to a registry,
@@ -47,14 +47,15 @@ Some facts shape the seam:
    app's license agreement is here (point 17).
 2. **What Pro and Team add.** `EditionFeature`, in `OSMatesDomain`, lists what Pro adds: `proxyCredentials`,
    `recordingExport`, `trajectories`, `testMatrix`, `templatePush`, `watchdog` and `unattendedUpdate`. Team includes
-   them and adds `auditExport` and `sharedImages`. Everything else is in every edition: the three systems, any number
-   of machines at once within the framework's two macOS machines, creation, imports and disk export, snapshots, clones,
-   `osmates run`, files, shares, clipboard, discs, networks and the egress allowlist, ssh, the command line, MCP and
-   every tool and profile, permissions, approvals, the lease, Take Control, Undo Agent Session, the audit trail,
-   viewing recordings, every remote path, Time Machine backups, Start at Login and the start after a power failure,
-   keeping the Mac awake, the agent sandbox, making templates and the macos-xcode template, machines from a template
-   and pulling one, CI runners, an organization's managed preferences and 3D acceleration. A Pro feature built later
-   gets its case when it lands, with its code here under MIT.
+   them and adds `auditExport`, `sharedImages` and `teamMacs`, which gates nothing on the Mac since the account service
+   decides who reports to a team ([ADR-0239](0239-macs-report-to-their-team.md)). Everything else is in every edition:
+   the three systems, any number of machines at once within the framework's two macOS machines, creation, imports and
+   disk export, snapshots, clones, `osmates run`, files, shares, clipboard, discs, networks and the egress allowlist,
+   ssh, the command line, MCP and every tool and profile, permissions, approvals, the lease, Take Control, Undo Agent
+   Session, the audit trail, viewing recordings, every remote path, Time Machine backups, Start at Login and the start
+   after a power failure, keeping the Mac awake, the agent sandbox, making templates and the macos-xcode template,
+   machines from a template and pulling one, CI runners, an organization's managed preferences and 3D acceleration. A
+   Pro feature built later gets its case when it lands, with its code here under MIT.
 3. **One port, and osmatesd decides.** `EditionSource` (`OSMatesApplication/Ports`) answers `entitlement()`. osmatesd
    composes one source and wraps it in `Editions`, which reads it at each check, so a lapse needs no timer and a
    renewal shows at the next check. A source never waits on the network. `DaemonRequest.edition`, read-only and
@@ -62,7 +63,8 @@ Some facts shape the seam:
    `XPCVirtualMachineService` implements the port over it for the app, the command line and MCP. The trail does not
    record it: it names no machine and changes nothing. `FakeEditionSource` in `OSMatesTesting` stands in for tests.
 4. **Free.** `FreeEdition` is the source of every build from source: Free, basis `builtFromSource`, no account,
-   nothing sent.
+   nothing sent. A build from source sends no report to a team either, since the report's transport is in the private
+   package ([ADR-0239](0239-macs-report-to-their-team.md)).
 5. **The beta.** `EditionSources.choose` gives a build that ADR-0092 calls a beta `BetaEdition`, before any other
    source: every feature, no account and no end, basis `beta`. The official app's account is asked only
    outside a beta. `ReleaseStage` moves to `OSMatesDomain` so that the rule and the About panel read one definition.
@@ -131,8 +133,10 @@ Some facts shape the seam:
     signs nothing in.
 15. **MCP.** tools/list and a session's instructions are the same in every edition, and a session never reads the
     edition.
-16. **What is not here.** No network, account or payment code, no trial, no key. The account client, its sign-in
-    by email code, passkeys and GitHub, the printed device code and the offline file come in the private package.
+16. **What is not here.** Payment, and the private package's network and token code: the account client, its
+    sign-in in the browser, the printed device code, the offline file, and the transport of a Mac's report to its team
+    ([ADR-0239](0239-macs-report-to-their-team.md)). What a report holds is decided and built here, under MIT. No
+    trial and no key.
 17. **Licenses.** The source stays MIT, and a build from it is its builder's under MIT.
     - `docs/legal/eula.md`, the OSMates License Agreement, covers the official app as a whole and its private part:
       who uses which edition, the year of updates, what may not be done (selling the private part, taking it out,
@@ -363,3 +367,6 @@ Some facts shape the seam:
 - On 2026-12-06, [ADR-0238](0238-free-for-every-use.md) rewrote in place the context's lines on who uses Free, what
   Pro adds, a lapse and the private package, the fact on what is MIT, points 2, 5, 6, 8, 9, 11 to 15 and 18, the
   consequences on machine places and a Free Mac's third machine, and the alternative on moving Pro's features.
+- On 2026-12-06, [ADR-0239](0239-macs-report-to-their-team.md) rewrote in place the context's line on Free and points
+  2, 4 and 16: Team adds `teamMacs`, a build from source sends no report to a team, and the private package carries
+  the report's transport while this repository builds the report.

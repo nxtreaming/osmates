@@ -76,10 +76,12 @@ date: 2026-10-30
    recorded starts nothing, since a registration could not be told from a login.
 5. **`osmatesd --login`.** A mode of osmatesd's executable, as `--unpack-image` is, which composes nothing else. At
    each login of an account that registered OSMates it reads its record and, in a new session, the library, through
-   `FileMachineStore`, reading each `config.json` and taking no lock, and exits. When no machine has the setting it
-   exits 0 and osmatesd does not start. Otherwise it sends `startAtLogin` on the login service, retrying a failed lookup
-   every second for 30 seconds, since launchd does not say in which order it loads two agents at login, and exits 0
-   once answered, 1 when it never was. An `osmatesd` of another build answers `otherBuild`, and the job exits 0 having
+   `FileMachineStore`, reading each `config.json` and taking no lock, and the state of this install's report to a team,
+   `TeamReport/state.json` ([ADR-0239](0239-macs-report-to-their-team.md)). When no machine has the setting and no team
+   approved this install, it exits 0 and osmatesd does not start. Otherwise it sends `startAtLogin` on the login
+   service, which starts osmatesd and with it the account's daily round, retrying a failed lookup every second for 30
+   seconds, since launchd does not say in which order it loads two agents at login, and exits 0 once answered, 1 when
+   it never was. An `osmatesd` of another build answers `otherBuild`, and the job exits 0 having
    started nothing. One line of the log's category `login` names the outcome and the executable launchd ran, which
    `launchctl print` does not: it names a BundleProgram job's program inside the app and the app by its bundle
    identifier and version.
@@ -221,3 +223,5 @@ date: 2026-10-30
   making one turns its start at login off, and setting it on is refused.
 - Amended by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: Start at Login is in every edition, as before
   [ADR-0164](0164-free-pro-and-team-editions.md).
+- Point 5 is rewritten in place by [ADR-0239](0239-macs-report-to-their-team.md) on 2026-12-06: the login job also
+  starts osmatesd on an install a team approved, so its daily report goes without the app.
