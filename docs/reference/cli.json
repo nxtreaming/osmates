@@ -606,7 +606,7 @@
               },
               {
                 "abstract": "macos-xcode: you agree to the Xcode and Apple SDKs Agreement, which the machine's first launch of Xcode accepts.",
-                "discussion": "macos-xcode copies in this Mac's Xcode, runs its first launch and downloads the iOS Simulator, for `xcodebuild test` through `osmates run --desktop`. It ends as a template, needs OSMates Pro and signs in to no Apple Account.",
+                "discussion": "macos-xcode copies in this Mac's Xcode, runs its first launch and downloads the iOS Simulator, for `xcodebuild test` through `osmates run --desktop`. It ends as a template and signs in to no Apple Account.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1672,7 +1672,7 @@
               },
               {
                 "abstract": "Wait for a place instead of being refused.",
-                "discussion": "Two macOS machines run at once, and on OSMates Free two machines in all.",
+                "discussion": "Two macOS machines run at once, Apple's limit.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1749,7 +1749,7 @@
               }
             ],
             "commandName": "start",
-            "discussion": "A macOS machine is refused while two macOS machines run, and any machine while OSMates Free runs two. The command then exits 75, unless --queue makes it wait.\n\nA machine whose network doesn't start stops and says why. --no-network starts it once without its network device.\n\nA cold start of Windows installs the app's Windows drivers once per set, after a snapshot, before its agent serves.\n\n--recovery starts a shut-down macOS machine once in macOS Recovery. Its guest agent doesn't run there, and its next start boots macOS.\n\nStart, stop and suspend: https://osmates.com/docs/power\n\nExamples:\n$ osmates vm start dev --wait agent\n$ osmates vm start win --no-window\n$ osmates vm start mac --recovery",
+            "discussion": "A macOS machine is refused while two macOS machines run, Apple's limit. The command then exits 75, unless --queue makes it wait.\n\nA machine whose network doesn't start stops and says why. --no-network starts it once without its network device.\n\nA cold start of Windows installs the app's Windows drivers once per set, after a snapshot, before its agent serves.\n\n--recovery starts a shut-down macOS machine once in macOS Recovery. Its guest agent doesn't run there, and its next start boots macOS.\n\nStart, stop and suspend: https://osmates.com/docs/power\n\nExamples:\n$ osmates vm start dev --wait agent\n$ osmates vm start win --no-window\n$ osmates vm start mac --recovery",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -6073,7 +6073,7 @@
               }
             ],
             "commandName": "make",
-            "discussion": "From then on it doesn't start, and its settings and disk don't change: `vm start`, `vm set` (with --disk too), `vm egress`, `vm disc`, `vm resize`, `snapshot create`, `snapshot revert` and `vm compact` are refused. It can be cloned, exported and deleted, and its snapshots listed, renamed and deleted. Deleting it leaves the machines made from it as they are: each keeps its own disk. A running, suspended or temporary machine, and one a program owns, is refused. It no longer starts at login. Making a template of a template changes nothing. Making a template needs OSMates Pro.",
+            "discussion": "From then on it doesn't start, and its settings and disk don't change: `vm start`, `vm set` (with --disk too), `vm egress`, `vm disc`, `vm resize`, `snapshot create`, `snapshot revert` and `vm compact` are refused. It can be cloned, exported and deleted, and its snapshots listed, renamed and deleted. Deleting it leaves the machines made from it as they are: each keeps its own disk. A running, suspended or temporary machine, and one a program owns, is refused. It no longer starts at login. Making a template of a template changes nothing.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -6660,7 +6660,7 @@
           },
           {
             "abstract": "Wait for a place instead of being refused.",
-            "discussion": "Two macOS machines run at once, and on OSMates Free two machines in all.",
+            "discussion": "Two macOS machines run at once, Apple's limit.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "flag",
@@ -7204,7 +7204,7 @@
         "abstract": "Run GitHub Actions and GitLab CI jobs, each in a throwaway clone of a machine or a template.",
         "arguments": [],
         "commandName": "runner",
-        "discussion": "A GitHub runner pool keeps its slots filled: each slot is a clone in which GitHub's runner takes one job, then the clone and the runner are deleted, whether the job passed, failed or was cancelled. The machine or template has GitHub's runner unpacked in actions-runner in its account's home folder, or in C:\\actions-runner in Windows. The credential holds a GitHub token that may manage the repository's or organization's self-hosted runners, and goes to api.github.com in the Authorization header after \"Bearer \". A Mac runs two macOS clones at once, whatever the pools. GitLab Runner calls `osmates runner gitlab` for each stage of a custom executor. CI runners need OSMates Pro.",
+        "discussion": "A GitHub runner pool keeps its slots filled: each slot is a clone in which GitHub's runner takes one job, then the clone and the runner are deleted, whether the job passed, failed or was cancelled. The machine or template has GitHub's runner unpacked in actions-runner in its account's home folder, or in C:\\actions-runner in Windows. The credential holds a GitHub token that may manage the repository's or organization's self-hosted runners, and goes to api.github.com in the Authorization header after \"Bearer \". A Mac runs two macOS clones at once, whatever the pools. GitLab Runner calls `osmates runner gitlab` for each stage of a custom executor.",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -13688,7 +13688,7 @@
         "arguments": [],
         "commandName": "account",
         "defaultSubcommand": "show",
-        "discussion": "osmatesd decides the edition at each check. The app from osmates.com follows its account, betas included. A build from source runs everything before 1.0, and OSMates Free from 1.0.\n\nOver SSH, `sign-in` prints a code to enter in any browser. A Mac without internet imports an activation file.\n\nOSMates Free runs two machines at once.\nPro adds: More than two machines at once, Start at Login, Keep the Mac awake, Updates finished without the app, Watchdog restarts, Recording export, Credentials, Agent sandboxes, Making templates, Pushing templates, Test matrix, CI runners, Trajectories.\nTeam adds to Pro: Organization policy, Audit export, Organization images.\n\nWhen a license ends, nothing that runs stops, and what needs Pro or Team is refused from then on.\n\nSign-in, Macs and activation: https://osmates.com/docs/account\n\nExamples:\n$ osmates account\n$ osmates account sign-in --device",
+        "discussion": "osmatesd decides the edition at each check. The app from osmates.com follows its account, betas included. A build from source runs everything before 1.0, and OSMates Free from 1.0.\n\nOver SSH, `sign-in` prints a code to enter in any browser. A Mac without internet imports an activation file.\n\nOSMates Free is for any use. Every edition runs any number of machines at once, up to two of them macOS.\nPro adds: Credentials, Recording export, Trajectories, Test matrix, Pushing templates, Watchdog restarts, Updates finished without the app.\nTeam adds to Pro: Audit export, Organization images.\n\nWhen a license ends, nothing that runs stops, and what needs Pro or Team is refused from then on.\n\nSign-in, Macs and activation: https://osmates.com/docs/account\n\nExamples:\n$ osmates account\n$ osmates account sign-in --device",
         "shouldDisplay": true,
         "subcommands": [
           {
