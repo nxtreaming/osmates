@@ -42,6 +42,12 @@ extension VirglRendererTests {
         func succeeds(_ context: UInt32, _ command: [UInt32]) throws -> Bool {
             try call(context, command).map { $0.type == command[0] && $0.result == 0 } ?? false
         }
+        // A reply stream is Venus' own map, not shareable memory: its properties are refused, yet the context answers.
+        func answers(_ context: UInt32, resourceOnlyMapped resource: UInt32) throws -> Bool {
+            try call(context, V.resourceProperties(device: 3, resource: resource)).map {
+                $0.type == V.memoryResourceProperties && $0.result == V.invalidExternalHandle
+            } ?? false
+        }
         // Commands without a reply, done once their fence on ring 0 is.
         func run(_ context: UInt32, _ commands: [UInt32]) throws -> Bool {
             fence += 1
@@ -94,7 +100,7 @@ extension VirglRendererTests {
         #expect(words.dropLast().allSatisfy { $0 == 0x5EED_F00D }, "\(words.prefix(4))")
         #expect(words.last == 0, "past the buffer")
         #expect(try run(2, V.destroy(buffer: 31, device: 3) + V.free(10, device: 3)), "freed after the detach")
-        #expect(try succeeds(2, V.resourceProperties(device: 3, resource: 102)), "context 2 goes on")
+        #expect(try answers(2, resourceOnlyMapped: 102), "context 2 goes on")
 
         let first = try #require(replies[1])
         #expect(try succeeds(1, V.swapchainImage(40, device: 3, width: 800, height: 600)))
@@ -131,7 +137,7 @@ extension VirglRendererTests {
         #expect(try succeeds(1, V.allocate(22, device: 3, size: 16384, type: 0, exporting: V.opaqueFD)))
         let larger = R.createBlob(203, flags: 2, blob: 22, size: 32768, context: 1)
         #expect(R.type(of: try send(gpu, larger, ram: ram)) != 0x1100)
-        #expect(try succeeds(1, V.resourceProperties(device: 3, resource: 101)), "context 1 goes on")
+        #expect(try answers(1, resourceOnlyMapped: 101), "context 1 goes on")
 
         #expect(gpu.counters.lostContexts == 0, "\(gpu.counters)")
         #expect(region.current.violations.isEmpty)
