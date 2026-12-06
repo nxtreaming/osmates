@@ -311,7 +311,7 @@ public enum WelcomeWords {
     static var accountBody: String {
         String(
             localized:
-                "Pro runs any number of machines at once and adds templates, credentials and agent sandboxes. OSMates Free needs no account.",
+                "Pro keeps credentials out of your machines, exports recordings and agent trajectories, and runs a test matrix. OSMates Free is for any use and needs no account.",
             bundle: .module)
     }
 

@@ -100,7 +100,6 @@ private struct WelcomeCreatorSheet: View {
     let file: URL?
     @Environment(WelcomeWindowModel.self) private var model
     @Environment(LibraryModel.self) private var library
-    @Environment(AccountModel.self) private var account
     @Environment(\.dismiss) private var dismiss
     @State private var made: MachineCreatorModel?
     @State private var assistant: SetupAssistantModel?
@@ -142,8 +141,7 @@ private struct WelcomeCreatorSheet: View {
                     defaultUser: GuestUserName.suggested(from: NSUserName()), availableKeys: PublicKeys.available())
             else { return }
             made = new
-            let account = account
-            assistant = SetupAssistantModel(drafter: SystemLanguageModelDrafter()) { account.entitlement }
+            assistant = SetupAssistantModel(drafter: SystemLanguageModelDrafter())
             await new.load()
             if let file {
                 await new.open(ChosenFiles.opened(file))
