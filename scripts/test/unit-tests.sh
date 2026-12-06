@@ -6,7 +6,7 @@ set -e
 results=${CURDIR:?}/.build/test-results
 rm -rf "$results"
 mkdir -p "$results"
-export SAMPLE_DIR="$results" SWIFT_BACKTRACE=enable=yes
+export SAMPLE_DIR="$results"
 deadline=scripts/test/with-deadline.sh
 events="--event-stream-version 0 --event-stream-output-path"
 package_test="swift test --package-path $PACKAGE --skip-build"
@@ -15,7 +15,8 @@ swift build --package-path $PACKAGE --build-tests
 $deadline 3000 $package_test --skip OSMatesIntegrationTests --skip FuzzTests $events "$results/unit.jsonl"
 OSMATES_ACTIVITY_TIMING=$CURDIR/$PACKAGE/.build/activity-timing.txt \
 	$deadline 600 $package_test --filter ActivityTableTimingTests $events "$results/timing.jsonl"
-$deadline 1200 $package_test --filter FuzzTests $events "$results/fuzz.jsonl"
+# The backtracer only here: in the other runs it upsets exit tests and the output of macOS tools (testing.md).
+SWIFT_BACKTRACE=enable=yes $deadline 1200 $package_test --filter FuzzTests $events "$results/fuzz.jsonl"
 (cd $AGENT && cargo test --locked)
 $deadline 900 swift test --package-path $AGENT/macos/capture --scratch-path $AGENT/target/macos-capture \
 	$events "$results/capture.jsonl"

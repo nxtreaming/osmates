@@ -60,8 +60,12 @@ checks:
 Each `swift test` runs under `scripts/test/with-deadline.sh` with a deadline: 50 minutes for the unit tests, 10 for the
 timing tests, 20 for the fuzz corpus, and 15 each for the capture and Metal packages, whose builds count in theirs.
 Past its deadline the script samples every test process of the run with `/usr/bin/sample`, prints the samples and
-keeps them in `.build/test-results`, ends the run and exits 124. A test process that crashes prints its backtrace
-(`SWIFT_BACKTRACE=enable=yes`).
+keeps them in `.build/test-results`, ends the run and exits 124. For a run whose test process crashes, its events show
+the tests that were running.
+
+Only the fuzz corpus run sets `SWIFT_BACKTRACE=enable=yes`, so that a child that traps prints its file and line. In the
+other runs the backtracer makes the slow-input exit tests of `FuzzRunnerTests` end with success, and makes macOS tools
+such as `tar` and `ssh-keygen` print a warning into the output their tests read.
 
 Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `timing`, `fuzz`,
 `capture`, `metal`), one JSON line per event as it happens, so the file is whole up to the moment a run is
