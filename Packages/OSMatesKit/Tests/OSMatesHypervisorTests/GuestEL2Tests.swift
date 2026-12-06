@@ -9,6 +9,11 @@ import Testing
 // a machine without it is as it was.
 @Suite struct GuestEL2Tests {
     static let el2 = GuestEL2(maintenanceInterrupt: 25, physicalTimerInterrupt: 26)
+    // A Mac whose Hypervisor.framework takes a 40-bit guest address space; a runner that is itself a VM has none.
+    static let takesTheAddressSize: Bool = {
+        var bits: UInt32 = 0
+        return hv_vm_config_get_max_ipa_size(&bits) == HV_SUCCESS && bits >= 40
+    }()
 
     // MARK: - The VM's configuration
 
@@ -16,7 +21,7 @@ import Testing
         var count = 0
     }
 
-    @Test func aMachineWithoutItAsksNothingAndGetsNoEL2() throws {
+    @Test(.enabled(if: takesTheAddressSize)) func aMachineWithoutItAsksNothingAndGetsNoEL2() throws {
         let calls = EL2Calls()
         let configuration = try VirtualMachineConfiguration(addressBits: 36, nestedVirtualization: false).make(
             support: FakeNestedVirtualizationSupport(isSupported: false)
@@ -50,7 +55,7 @@ import Testing
                 + "machine's settings to start the machine.")
     }
 
-    @Test func aMacWithItEnablesEL2() throws {
+    @Test(.enabled(if: takesTheAddressSize)) func aMacWithItEnablesEL2() throws {
         let calls = EL2Calls()
         _ = try VirtualMachineConfiguration(addressBits: 40, nestedVirtualization: true).make(
             support: FakeNestedVirtualizationSupport(isSupported: true)
