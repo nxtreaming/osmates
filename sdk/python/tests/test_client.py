@@ -218,6 +218,28 @@ class ExecTests(unittest.TestCase):
         self.assertEqual(fake.arguments("vm_exec")[0]["background"], True)
         self.assertNotIn("timeout_seconds", fake.arguments("vm_exec")[0])
 
+    def test_a_job_timeout_bounds_each_wait_it_asks_for(self) -> None:
+        clock = Clock()
+
+        def running(arguments: dict) -> dict:
+            clock.now += arguments["wait_seconds"]
+            return {"job": "job-6", "state": "running"}
+
+        fake = (
+            FakeTransport()
+            .answer("vm_exec", {"job": "job-6", "state": "running"})
+            .answer("job_status", running, failure("jobCancelled", job="job-6", state="cancelled"))
+            .answer("job_cancel", {"job": "job-6", "state": "cancelled"})
+            .default(
+                "job_output",
+                {"job": "job-6", "data": {"guestData": "", "bytes": 0, "shown": 0}, "nextOffset": 0, "end": True},
+            )
+        )
+        started = client(fake, clock).machine("dev").start_exec(["sleep", "9999"])
+        result = started.result(timeout=5)
+        self.assertTrue(result.timed_out)
+        self.assertEqual([arguments["wait_seconds"] for arguments in fake.arguments("job_status")], [5, 5])
+
     def test_a_started_program_runs_on_as_a_job_until_its_result_is_asked(self) -> None:
         fake = (
             FakeTransport()
