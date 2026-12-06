@@ -539,13 +539,18 @@ class Execution:
         client = self.machine.client
         deadline = None if timeout is None else client._clock() + timeout
         while True:
-            content = client.job_status(self.job, wait_seconds=LONG_WAIT)
+            # Ask the job for no longer than the call has left, so a short timeout does not wait a full poll past it.
+            wait = LONG_WAIT
+            if deadline is not None:
+                remaining = deadline - client._clock()
+                wait = 0 if remaining <= 0 else min(LONG_WAIT, max(1, math.ceil(remaining)))
+            content = client.job_status(self.job, wait_seconds=wait)
             if not _is_pending_job(content):
                 return content
             if deadline is not None and client._clock() >= deadline:
                 client.cancel_job(self.job)
                 try:
-                    content = client.job_status(self.job, wait_seconds=LONG_WAIT)
+                    content = client.job_status(self.job, wait_seconds=0)
                 except OSMatesError:
                     content = {"job": self.job}
                 return {**content, "timedOut": True}
