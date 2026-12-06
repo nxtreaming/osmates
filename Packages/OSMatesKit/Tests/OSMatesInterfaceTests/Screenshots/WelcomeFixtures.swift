@@ -8,6 +8,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import SwiftUI
 import Synchronization
+import Testing
 
 // The Welcome window's journey over osmatesd's supervisor on fakes, the service registration, the account, reports and
 // agent apps, as the window's pages draw them. Names, sizes and accounts are synthetic.
@@ -17,18 +18,18 @@ final class WelcomeFixture {
     final class Clients: Sendable {
         let apps = Mutex<[AgentApp]>([])
 
-        func install(_ id: String, name: String, connected: Bool = false) {
-            apps.withLock { $0.append(Self.app(id, name: name, connected: connected)) }
+        func install(_ id: String, name: String, connected: Bool = false, application: URL? = nil) {
+            apps.withLock { $0.append(Self.app(id, name: name, connected: connected, application: application)) }
         }
 
-        static func app(_ id: String, name: String, connected: Bool) -> AgentApp {
+        static func app(_ id: String, name: String, connected: Bool, application: URL? = nil) -> AgentApp {
             AgentApp(
                 id: id, name: name, installed: .yes,
                 files: [
                     AgentApp.File(
                         url: URL(filePath: "/Users/alex/.\(id).json"), path: "~/.\(id).json",
                         state: connected ? .connected(.full) : .notConnected)
-                ], nextStep: .newSession)
+                ], nextStep: .newSession, application: application)
         }
 
         func setup() -> AgentAppsSetup {
@@ -42,7 +43,9 @@ final class WelcomeFixture {
                         apply: { [self] in
                             apps.withLock { apps in
                                 apps = apps.map {
-                                    $0.id == id ? Self.app(id, name: $0.name, connected: true) : $0
+                                    $0.id == id
+                                        ? Self.app(id, name: $0.name, connected: true, application: $0.application)
+                                        : $0
                                 }
                             }
                         })
@@ -115,13 +118,25 @@ final class WelcomeFixture {
     }
 
     func journey(
-        _ opening: WelcomeJourney.Opening = .firstLaunch, account: AccountModel? = nil, reports: ReportsModel? = nil
+        _ opening: WelcomeJourney.Opening = .firstLaunch, account: AccountModel? = nil, reports: ReportsModel? = nil,
+        questions: AgentQuestions? = nil
     ) -> WelcomeJourney {
         WelcomeJourney(
             opening: opening, record: WelcomeRecord(suite: suite), library: library, registration: registration,
             account: account, reports: reports ?? ReportsModel(switches: FakeReportSwitches(), reporter: nil),
-            agentApps: agentApps, questions: nil, updates: nil, defaultUser: "alex",
+            agentApps: agentApps, questions: questions, updates: nil, defaultUser: "alex",
             availableKeys: { ["ssh-ed25519 AAAA alex@mac"] }, open: { _ in }, clock: clock)
+    }
+
+    // osmatesd's waiting questions, as the Agent Question window and the last page read them.
+    func questions(_ asked: [ApprovalRequest]) async throws -> AgentQuestions {
+        let approvals = ApprovalModel(access: FakeAgentAccess(AgentPermissions(questions: asked)))
+        let following = approvals.follow()
+        defer { following.cancel() }
+        try await eventually(timeout: .seconds(5)) { approvals.current != nil }
+        return AgentQuestions(
+            approvals: approvals,
+            remoteMacs: RemoteMacsModel(devices: FakeRemoteDeviceService(), connect: { _ in FakeLineChannel() }))
     }
 
     func handlers(_ screenshots: Screenshots, beta: Bool = false) -> WelcomeHandlers {

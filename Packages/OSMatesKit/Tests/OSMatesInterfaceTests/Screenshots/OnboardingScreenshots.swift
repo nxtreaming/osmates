@@ -132,7 +132,7 @@ struct OnboardingScreenshots {
         try await shootWelcome(library, help, "machine-another-from-help")
     }
 
-    // osmatesd registered and silent for 20 seconds of the welcome's clock.
+    // osmatesd registered and silent: the systems loading, then 20 seconds of the welcome's clock later.
     @Test func welcomeMachineNotAnswering() async throws {
         let fixture = WelcomeFixture()
         fixture.service.statusScript = .fails(ServiceError.launchFailed("osmatesd"))
@@ -143,6 +143,8 @@ struct OnboardingScreenshots {
         await beginning.value
         let moving = Task { _ = await journey.primary() }
         try await eventually(timeout: .seconds(5)) { fixture.clock.sleepers == 1 }
+        try #require(journey.page == .machine && journey.machine.phase == .loading, "\(journey.machine.phase)")
+        try await shootWelcome(fixture, journey, "machine-loading")
         fixture.clock.advance(by: .seconds(20))
         await moving.value
         guard case .notAnswering = journey.machine.phase else {
@@ -178,6 +180,7 @@ struct OnboardingScreenshots {
         defer { both.stop() }
         both.clients.install("claude-code", name: "Claude Code")
         both.clients.install("codex", name: "Codex")
+        both.clients.install("xcode", name: "Xcode", application: URL(filePath: "/Applications/Xcode.app"))
         await both.holdDownloads(at: .downloading(received: 120 << 20, total: 303 << 20))
         let two = both.journey(account: both.account())
         await both.toTheMachinePage(two, goal: .both)
@@ -236,6 +239,30 @@ struct OnboardingScreenshots {
             await journey.primary()
             try await shootWelcome(fixture, journey, state)
         }
+
+        let open = WelcomeFixture()
+        let signing = open.journey(account: open.account(answer: .open))
+        await signing.begin()
+        await signing.primary()
+        await signing.secondary()
+        try #require(signing.page == .account)
+        let signIn = Task { _ = await signing.primary() }
+        try await eventually(timeout: .seconds(5)) { signing.account?.state == .signingIn }
+        try await shootWelcome(open, signing, "account-signing-in")
+        signing.account?.model.cancelSignIn()
+        await signIn.value
+    }
+
+    // A person who passed the old welcome: machines and the service on, so sign-in is the first page left, Back off.
+    @Test func welcomeReturningTester() async throws {
+        let fixture = WelcomeFixture()
+        _ = try await fixture.supervisor.createMachine(
+            MachineRequest(name: "ubuntu", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let journey = fixture.journey(account: fixture.account(), reports: fixture.reports())
+        await journey.begin()
+        try #require(journey.pages == [.account, .reports, .finish], "\(journey.pages)")
+        try #require(journey.page == .account && !journey.buttons.canGoBack)
+        try await shootWelcome(fixture, journey, "account-returning-tester")
     }
 
     // Reports in a release build with both switches on; agents with none found.
@@ -306,6 +333,51 @@ struct OnboardingScreenshots {
         await failing.showFirstMachine()
         try #require(failing.page == .machine)
         try await shootWelcome(stopped, failing, "machine-failed")
+    }
+
+    // An agent's question while the last page shows, with Answer…, above the prompt to try.
+    @Test func welcomeFinishQuestion() async throws {
+        let fixture = WelcomeFixture()
+        fixture.clients.install("codex", name: "Codex", connected: true)
+        let journey = fixture.journey(questions: try await fixture.questions([PermissionsFixtures.useWindows]))
+        await journey.begin()
+        journey.goal = .agents
+        await journey.primary()
+        try #require(journey.page == .machine)
+        await journey.secondary()
+        if journey.page == .agents {
+            await journey.primary()
+        }
+        try #require(journey.page == .finish && journey.agents.question != nil && journey.tryIt != nil)
+        try await shootWelcome(fixture, journey, "finish-question")
+    }
+
+    // Both, with the desktop ready while the template for agents still downloads: the last page keeps both lines.
+    @Test func welcomeFinishReadyWhileTheAgentsTemplateCreates() async throws {
+        let fixture = WelcomeFixture()
+        fixture.follow()
+        defer { fixture.stop() }
+        let journey = fixture.journey()
+        await fixture.toTheMachinePage(journey, goal: .both)
+        let creator = try #require(fixture.library.makeCreator(defaultUser: "alex", availableKeys: []))
+        creator.choose(id: "ubuntu-26.04")
+        await creator.estimateNow()
+        let job = try #require(await creator.create())
+        try await eventually(timeout: .seconds(5)) {
+            fixture.library.items.contains { $0.name == job.machine && !$0.isCreation }
+        }
+        await fixture.holdDownloads(at: .downloading(received: 90 << 20, total: 303 << 20))
+        await journey.machine.adopt(job, from: creator)
+        try await eventually(timeout: .seconds(5)) {
+            journey.machine.creations.count == 2 && journey.machine.creations.first?.state == .ready
+                && journey.machine.creations.last?.isUnderWay == true
+        }
+        for _ in 0..<3 where journey.page != .finish {
+            await journey.primary()
+        }
+        try #require(journey.page == .finish && journey.finish == .ready(job.machine), "\(journey.finish)")
+        try await shootWelcome(fixture, journey, "finish-ready-agents-creating")
+        await fixture.releaseDownloads()
     }
 
     private static func downloading(_ journey: WelcomeJourney) -> Bool {
