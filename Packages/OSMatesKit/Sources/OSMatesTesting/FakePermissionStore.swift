@@ -49,14 +49,14 @@ public final class FakePermissionStore: PermissionStore {
 
     public var savesWaiting: Int { waiting.withLock { $0 } }
 
-    // Returns once a save waits at the gate, or false after `limit` or a cancellation.
-    @discardableResult
-    public func untilASaveWaits(upTo limit: Duration = .seconds(10)) async -> Bool {
+    // Returns once a save waits at the gate; throws once `limit` passed first, or on a cancellation.
+    public func untilASaveWaits(within limit: Duration = .seconds(10)) async throws {
         let deadline = ContinuousClock.now + limit
         while true {
             let seen = arrivals.version
-            if savesWaiting > 0 { return true }
-            guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }
+            if savesWaiting > 0 { return }
+            try Task.checkCancellation()
+            guard ContinuousClock.now < deadline else { throw WaitedPastLimit(what: "A held save", limit: limit) }
             await arrivals.wait(after: seen, upTo: deadline - .now)
         }
     }

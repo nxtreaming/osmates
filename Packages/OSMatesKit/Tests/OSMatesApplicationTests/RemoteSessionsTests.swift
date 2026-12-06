@@ -450,7 +450,7 @@ import Testing
 
         let back = try await world.permissions.withSavesHeld {
             let back = Task { try await after.open(hello(made.secret, era: .legacy, resuming: info.id)) }
-            await world.permissions.untilASaveWaits()
+            try await world.permissions.untilASaveWaits()
             let before = try await after.helperHello(RemoteHelperHello(fingerprint: nil))
             await after.keep(info.id, clientKey: session.client.key)
             let found = try await after.helperHello(RemoteHelperHello(fingerprint: nil))
@@ -474,9 +474,9 @@ import Testing
         let (made, session, info) = try await aHolder()
         let (after, access) = await restarted(info.id, of: session, clock: clock)
 
-        let back = await world.permissions.withSavesHeld {
+        let back = try await world.permissions.withSavesHeld {
             let back = Task { try await after.open(hello(made.secret, era: .legacy, resuming: info.id)) }
-            await world.permissions.untilASaveWaits()
+            try await world.permissions.untilASaveWaits()
             await after.keep(info.id, clientKey: session.client.key)
             return back
         }
@@ -496,7 +496,7 @@ import Testing
 
         let back = try await world.permissions.withSavesHeld {
             let back = Task { try await after.open(hello(made.secret, era: .legacy, resuming: info.id)) }
-            await world.permissions.untilASaveWaits()
+            try await world.permissions.untilASaveWaits()
             #expect(
                 try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open == [info.id],
                 "the helper keeps it meanwhile")
@@ -518,9 +518,9 @@ import Testing
         let (made, session, info) = try await aHolder()
         let (after, access) = await restarted(info.id, of: session)
 
-        let back = await world.permissions.withSavesHeld {
+        let back = try await world.permissions.withSavesHeld {
             let back = Task { try await after.open(hello(made.secret, era: .legacy, resuming: info.id)) }
-            await world.permissions.untilASaveWaits()
+            try await world.permissions.untilASaveWaits()
             await after.keep(info.id, clientKey: session.client.key)
             return back
         }
@@ -543,7 +543,7 @@ import Testing
         let handoff = Data(#"{"answered":[],"lines":[],"unread":""}"#.utf8)
         let back = try await world.permissions.withSavesHeld {
             let back = Task { try await after.open(hello(made.secret, era: .legacy, resuming: info.id)) }
-            await world.permissions.untilASaveWaits()
+            try await world.permissions.untilASaveWaits()
             try await after.handOff([
                 RemoteDetachedSession(
                     id: info.id, credential: .token(made.token.id), era: .legacy, address: "127.0.0.1:52200",
@@ -570,7 +570,7 @@ import Testing
 
         let back = try await world.permissions.withSavesHeld {
             let back = Task { try await after.open(hello(made.secret, era: .legacy, resuming: info.id)) }
-            await world.permissions.untilASaveWaits()
+            try await world.permissions.untilASaveWaits()
             try await after.handOff([
                 RemoteDetachedSession(
                     id: info.id, credential: .token(made.token.id), era: .legacy, address: "127.0.0.1:52200",
@@ -622,7 +622,7 @@ import Testing
 
         let (handing, back) = try await world.permissions.withSavesHeld {
             let handing = handOver(info, to: after)
-            await world.permissions.untilASaveWaits()
+            try await world.permissions.untilASaveWaits()
             let back = Task { try await after.open(hello(made.secret)) }
             try await eventually(timeout: .seconds(10)) { await after.hellosWaiting == 1 }
             return (handing, back)
@@ -645,7 +645,7 @@ import Testing
 
         let (handing, back) = try await world.permissions.withSavesHeld {
             let handing = handOver(info, to: after)
-            await world.permissions.untilASaveWaits()
+            try await world.permissions.untilASaveWaits()
             let back = Task { try await after.open(hello(made.secret)) }
             try await eventually(timeout: .seconds(10)) { await after.hellosWaiting == 1 }
             try await after.endRemoteSession(info.id)
