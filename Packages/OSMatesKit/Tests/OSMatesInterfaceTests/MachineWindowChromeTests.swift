@@ -3,6 +3,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
+import OSMatesTesting
 import SwiftUI
 import Testing
 
@@ -343,7 +344,7 @@ import Testing
     // In the smallest window a machine takes, the page shows whole or scrolls through all of it, so its text and its
     // buttons stay reachable; a window of the usual size shows it whole.
     @Test(arguments: smallest + [CGSize(width: 800, height: 560)])
-    func everyPageStaysReachableInTheSmallestWindow(size: CGSize) throws {
+    func everyPageStaysReachableInTheSmallestWindow(size: CGSize) async throws {
         let traits = MachineTraits(engine: .virtualization, system: .macOS, origin: .library(isEphemeral: false))
         let reports = [
             MachineReport(state: .paused, pauseReason: .person),
@@ -371,10 +372,7 @@ import Testing
             window.isReleasedWhenClosed = false
             defer { window.close() }
             window.contentView = view
-            for _ in 0..<4 {
-                window.layoutIfNeeded()
-                CFRunLoopRunInMode(.defaultMode, 0.02, false)
-            }
+            try await Screenshots.settle(view)
             let scroll = Self.descendants(of: view).compactMap { $0 as? NSScrollView }.first
             if ideal <= size.height + 0.5 {
                 #expect(scroll == nil, "\(content.title) \(size)")
