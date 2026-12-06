@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -157,7 +158,9 @@ import Testing
         onItsOwnQueue: Bool, keyInterval: Duration = .zero, memorySize: Int = 1 << 20, fourth: (any USBDevice)? = nil,
         isochronousThread: Bool = false, expressEndpoint: Bool = false, switched: [Int: any USBDevice] = [:]
     ) {
-        input = USBInput(keyInterval: keyInterval)
+        // The keyboard's budget on a clock that stands still: USBInputTests runs it out, and here a loaded Mac's slow
+        // turns would end typing early.
+        input = USBInput(keyInterval: keyInterval, budgetClock: ManualClock())
         let pointer = UnsafeMutableRawPointer.allocate(byteCount: memorySize, alignment: 4096)
         pointer.initializeMemory(as: UInt8.self, repeating: 0, count: memorySize)
         memory = GuestMemory(base: Self.base, size: UInt64(memorySize), pointer: pointer)
