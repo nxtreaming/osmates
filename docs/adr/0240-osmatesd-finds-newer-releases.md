@@ -51,15 +51,16 @@ date: 2026-12-06
    (`standardUserDriverShouldHandleShowingScheduledUpdate` returns `isCriticalUpdate`), and tell `SoftwareUpdater` of
    the held update until the person looks at it or the session ends. `SoftwareUpdater.available` is that update, else
    the release of osmatesd's notice while it is newer than the app, since an osmatesd that waits for the update's
-   finish still tells the release the app already is. Either one shows only by point 2's rule. `UpdateToolbarItem`, in
-   the library and in the Welcome's title bar, is a `.primaryAction` item with high visibility priority after a fixed
-   `ToolbarSpacer`. On macOS 27 the spacer alone leaves it in the machine actions' glass group, so the item hides the
-   shared background and its button takes the system's `glass` style. It reads Update with `arrow.down.circle` and
-   runs Check for Updates…, or Finish Updating… while an installed update waits, which opens
-   [ADR-0093](0093-daemon-updates-restore-running-machines.md)'s sheet. It is absent otherwise. Check for Updates… in
-   the app menu carries the badge "1 update" through SwiftUI's `badge`, which sets the menu item's `NSMenuItemBadge`
-   (measured on macOS 27). Settings > Updates starts with one row: the version that runs, or the available release
-   with Update…. Automatic install stays off by default.
+   finish still tells the release the app already is. Either one shows only by point 2's rule. `UpdateToolbarItem`,
+   in the library and in the Welcome's title bar, is a `.primaryAction` item with high visibility priority after a
+   flexible `ToolbarSpacer`, which keeps it at the trailing edge of the Welcome, whose title bar shows no title: a
+   primary action there otherwise sits right after Back. On macOS 27 the spacer alone leaves it in the machine actions'
+   glass group, so the item hides the shared background and its button takes the system's `glass` style. It reads Update
+   with `arrow.down.circle` and runs Check for Updates…, or Finish Updating… while an installed update waits, which
+   opens [ADR-0093](0093-daemon-updates-restore-running-machines.md)'s sheet. It is absent otherwise. Check for Updates…
+   in the app menu carries the badge "1 update" through SwiftUI's `badge`, which sets the menu item's `NSMenuItemBadge`
+   (measured on macOS 27). Settings > Updates starts with one row: the version that runs, or the available release with
+   Update…. Automatic install stays off by default.
 7. **Tests.** A Debug osmatesd reads no feed but the file its default `TestUpdateFeed` names, without Sparkle's key,
    so the app's surfaces show in a Debug build.
 
@@ -85,3 +86,9 @@ date: 2026-12-06
   standard driver lacks.
 - Automatic install by default: Sparkle installs whenever OSMates quits, and no machine starts until the update is
   finished ([ADR-0093](0093-daemon-updates-restore-running-machines.md)).
+
+## Amendments
+
+- Point 6 is amended in place on 2026-12-07: the spacer before the Update item is flexible, not fixed. In the
+  Welcome's title bar a fixed one left the item next to Back, where [ADR-0236](0236-welcome-window-asks-the-goal.md)
+  point 1 puts it at the trailing edge.
