@@ -9,7 +9,8 @@ public final class FakeOCIRegistry: Sendable {
     public enum Access: Sendable, Hashable {
         case open
         case basic(user: String, password: String)
-        // A token server at /token on the same host, which takes Basic or, for `<token>`, a refresh token.
+        // A token server at /token, on the same host or the one `moveTokenServer` names, which takes Basic or, for
+        // `<token>`, a refresh token.
         case bearer(user: String, password: String)
     }
 
@@ -42,6 +43,7 @@ public final class FakeOCIRegistry: Sendable {
         var corrupt: Set<OCIDigest> = []
         var tokens: [String: Set<String>] = [:]
         var blobsRedirectTo: String?
+        var tokenHost: String?
         var completedUploads = 0
         var servesReferrers = true
         var tagPage: Int?
@@ -84,6 +86,12 @@ public final class FakeOCIRegistry: Sendable {
     // Blob reads answer 307 to this host, which a second fake registry serves.
     public func redirectBlobs(to host: String) {
         state.withLock { $0.blobsRedirectTo = host }
+    }
+
+    // Challenges name a token server on this host instead, as Docker Hub's name auth.docker.io.
+    public func moveTokenServer(to host: String) {
+        Self.served.withLock { $0[host] = self }
+        state.withLock { $0.tokenHost = host }
     }
 
     // A registry without the referrers API answers 404 there, as the distribution spec says it must.
@@ -133,9 +141,13 @@ public final class FakeOCIRegistry: Sendable {
     func respond(method: String, url: URL, headers: [String: String], body: Data) -> Response {
         let path = url.path(percentEncoded: false)
         let authorization = headers.first { $0.key.lowercased() == "authorization" }?.value
+        let asked = url.host() ?? host
         return state.withLock { state in
-            state.requests.append(Request(method: method, host: host, path: path, authorization: authorization))
-            if path == "/token" {
+            state.requests.append(Request(method: method, host: asked, path: path, authorization: authorization))
+            if path == "/token" || asked == state.tokenHost {
+                guard path == "/token", asked == state.tokenHost ?? host else {
+                    return Self.error(404, "NAME_UNKNOWN", "no such endpoint")
+                }
                 return Self.token(&state, method: method, url: url, authorization: authorization, body: body)
             }
             if !state.failures.isEmpty {
@@ -215,7 +227,7 @@ public final class FakeOCIRegistry: Sendable {
                 status: 401,
                 headers: [
                     "WWW-Authenticate":
-                        "Bearer realm=\"https://\(host)/token\",service=\"\(host)\",scope=\"repository:"
+                        "Bearer realm=\"https://\(state.tokenHost ?? host)/token\",service=\"\(host)\",scope=\"repository:"
                         + "\(route.repository):\(actions)\""
                 ],
                 body: errorBody("UNAUTHORIZED", "authentication required"))
