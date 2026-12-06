@@ -848,22 +848,24 @@ side:
 
 - What crosses: only in the official app, signed in to the TablePro Account, on an install whose forced
   `OrganizationTeam` names a team the account holds a seat in
-  ([ADR-0239](adr/0239-macs-report-to-their-team.md)). Out, over the account's DPoP client to `api.osmates.com`: the
-  request to report, with the version of the notice the person was shown, and once an admin of the team approved the
-  install, one report a day, `TeamMacReport`. Back: 202 with a status and the time of the next report, 403
-  `not_approved` and 410 `removed`.
+  ([ADR-0239](adr/0239-macs-report-to-their-team.md)). In, without a token: the API's RFC 9728 metadata, which names
+  the notice version the service takes. Out, over the account's DPoP client to `api.osmates.com`: the request to
+  report, with the version of the notice the person was shown, the request's standing, its withdrawal, and once an
+  admin of the team approved the install, one report a day, `TeamMacReport`. Back: a status (`waiting`, `active` or
+  `removed`) and the time of the next report, or a refusal's code.
 - Entry points: `OSMatesDomain/TeamMacReport.swift` (`make`, `check()`, `encoded()`, `decode(_:)`),
   `OSMatesApplication/UseCases/TeamMacReporter.swift` and `OSMatesPlatform/FileTeamMacReportStore.swift`; the
-  private package's transport.
+  private package's `TeamReports.swift`.
 - Process: `osmatesd`.
-- A crash costs `osmatesd`'s requests in flight; the pending report waits for the next round.
+- A crash costs `osmatesd`'s requests in flight; the kept report goes at the next try or round.
 - Controls:
   - The report is an allow-list built from host records: numbers, enums, versions that match a strict pattern,
     digests, key IDs and OSMates' own catalog IDs. No machine name, host name, path, user name or guest-reported text
     has a field, and each machine is an HMAC-SHA256 of its identifier under a random key of this install and team.
     Tests plant names, paths, host names and addresses in every field a machine carries and find none in the report.
-  - A report that fails `check()` is never kept or sent, and the pending file is read back only when it is exactly
-    what `encoded()` writes of a report that passes it.
+  - A report that fails `check()` is never kept or sent, and the kept file is read back only when it is exactly what
+    `encoded()` writes of a report that passes it. The private package sends those bytes as they are, which Show
+    Report shows.
   - The answer can carry a status and a time, nothing else; no answer reaches a machine, the library or a setting, and
     nothing on the service can open a connection to the Mac.
   - The person's sign-in comes first on every path, and an admin's approval in the portal comes before the first
@@ -882,7 +884,7 @@ side:
 - What crosses: `osmates://` links any app may open, files any app may hand the app, files dropped on it, connections
   to port forwards on loopback, and, once the person turns reports on, crash reports in the person's report folder and
   the files of the reports' outbox
-  ([ADR-0126](adr/0126-optional-crash-reports-and-usage-statistics.md)), and the pending report to a team and its key
+  ([ADR-0126](adr/0126-optional-crash-reports-and-usage-statistics.md)), and the last report to a team and its key
   in `TeamReport` ([ADR-0239](adr/0239-macs-report-to-their-team.md)). XPC to `osmatesd` takes only OSMates' signed programs.
   The login job's service takes `osmatesd`'s own signature, which its children `--unpack-image`,
   `--read-windows-media`, `--import-machine`, `--latest-restore-image` and `--login` also hold, and one request without
@@ -1169,14 +1171,14 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A recording's videos | AVFoundation, from the Video pane of `Packages/OSMatesKit/Sources/OSMatesInterface/Agents/StepPane.swift`, after the SHA-256 the video's end gives | the guest's display, as osmatesd encoded it | `OSMates.app` | its windows | none: Apple's code |
 | Crash reports into crash summaries and usage counts | `OSMatesDomain/IPSReport.swift`, `CrashSummary.swift` | any process of the person, through `~/Library/Logs/DiagnosticReports` | `OSMates.app` | its windows | `crash-summary` |
 | Reports waiting in the outbox | `OSMatesReports/FileReportOutbox.swift`, then `ReportEnvelope.decode` | processes of the person | `OSMates.app` | the round | none: `JSONDecoder` into `ReportEnvelope`, then its check, and the file must be what the encoder writes of it |
-| The pending report to a team ([ADR-0239](adr/0239-macs-report-to-their-team.md)) | `OSMatesPlatform/FileTeamMacReportStore.swift`, then `TeamMacReport.decode` | processes of the person | `osmatesd` | that report, made again at the next round | none: `JSONDecoder` into `TeamMacReport` after a 64 KiB cap, then its check, and the file must be what the encoder writes of it |
+| The last report to a team ([ADR-0239](adr/0239-macs-report-to-their-team.md)) | `OSMatesPlatform/FileTeamMacReportStore.swift`, then `TeamMacReport.decode` | processes of the person | `osmatesd` | that report, made again at the next round | none: `JSONDecoder` into `TeamMacReport` after a 256 KiB cap, then its check, and the file must be what the encoder writes of it |
 | The reports endpoint's discovery answer | `OSMatesReports/URLSessionReportTransport.swift` | osmates.com | `OSMates.app` | the round | none: `JSONDecoder` of a 3-field struct after a 4 KiB cap |
 | An account sign-in's callback address: exactly the flow's redirect, no user, port or fragment, each name once, its `state` and `iss`, and one `code` or `error` ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `BrowserSignIn.swift`, from `OSMatesPlatform/SystemWebAuthentication.swift` | the account's page, through the person's browser | `osmatesd` | that sign-in | none: the private package's `browser-callback` target fuzzes it, with its corpus in that package |
 | The account's entitlements: a compact JWS of at most 16 KiB, its header, claims and Ed25519 signature, against the keys the build carries ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `Entitlements.swift`, `KeySet.swift`, `EntitlementCache.swift` | `api.osmates.com`, and the cache `osmatesd` wrote | `osmatesd` | that check; the cache's last word holds | none: the private package's `entitlement-jws` target fuzzes it, with the service's vectors as its seeds |
 | An activation file: at most 16 KiB, white space around one token, then the entitlement's checks and `offline` ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `Offline.swift`, after `OSMatesApplication/AccountFile+Contents.swift` reads it | the person, a file made on the TablePro Account | `osmatesd` | that import | none: the private package's `activation-file` target fuzzes it, with its corpus in that package |
-| The account service's metadata, token, revocation and device authorization answers ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `AccountEndpoints.swift`, `Tokens.swift`, `DeviceSignIn.swift` | `account.tablepro.app` | `osmatesd` | that request | none: `JSONDecoder` of small structs after a 64 KiB cap and a check for one JSON object without duplicate names, no redirect |
+| The account service's RFC 8414 and RFC 9728 metadata, token, revocation and device authorization answers ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md), [ADR-0239](adr/0239-macs-report-to-their-team.md)) | the private package's `AccountEndpoints.swift`, `TeamReports.swift`, `Tokens.swift`, `DeviceSignIn.swift` | `account.tablepro.app`, `api.osmates.com` | `osmatesd` | that request | none: `JSONDecoder` of small structs after a 64 KiB cap and a check for one JSON object without duplicate names, no redirect |
 | The account hosts' `DPoP-Nonce` and `WWW-Authenticate` headers: a nonce of RFC 9449's characters, at most 1 KiB, and the `error` of each `DPoP` challenge, token68 credentials stepped over ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `DPoP.swift` (`DPoPNonces.isNonce`, `DPoPChallenge`) | `account.tablepro.app`, `api.osmates.com` | `osmatesd` | that request | none: the private package's `dpop-challenge` target fuzzes it, with its corpus in that package |
-| The account service's `/v2` answers: the device, its entitlement, the account and its Macs ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the client swift-openapi-generator made in the private package, on swift-openapi-runtime and swift-openapi-urlsession | `api.osmates.com` | `osmatesd` | that refresh | none: generated `Codable` decoding after a 64 KiB cap, no redirect; the entitlement inside goes to its own row |
+| The account service's `/v2` answers: the device, its entitlement, the account and its Macs, and the Mac's standing with its team ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md), [ADR-0239](adr/0239-macs-report-to-their-team.md)) | the client swift-openapi-generator made in the private package, on swift-openapi-runtime and swift-openapi-urlsession, and `TeamReports.swift` for a report's answer | `api.osmates.com` | `osmatesd` | that refresh | none: generated `Codable` decoding, and a report's two members, after a 64 KiB cap, no redirect; the entitlement inside goes to its own row |
 | Marks, escapes and bounds on the guest's text in MCP results: payload blocks and their pages, inline marks, listings, `HostText`, the JSON form | `OSMatesDomain/GuestMarkup.swift`, `GuestText.swift`, `HostText.swift`, `OSMatesMCP/GuestData.swift` | the guest | `osmates mcp` | the agent's session | `guest-data` |
 | TPM CRB registers and command buffer | `OSMatesHypervisor/TPMCommandResponseBuffer.swift`, `TPMInterrupt.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-crb` |
 | Virtualization.framework's devices | Apple's | the guest | `com.apple.Virtualization.VirtualMachine` | the machine | none: Apple's code |

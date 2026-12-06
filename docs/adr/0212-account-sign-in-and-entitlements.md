@@ -193,9 +193,11 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
       reports the network back after a failure.
     - A failure tries again after 1 minute, doubling up to 1 hour, or after `Retry-After` when that is later.
     - Order: token refresh, `POST /v2/devices` only when the Mac is new or its name or versions changed, the
-      entitlement, then on an install its organization asks to report the team's request or report with the same
-      access token ([ADR-0239](0239-macs-report-to-their-team.md) point 10), `GET /v2/pricing` without the access token
-      when a live license has update windows, then `GET /v2/me` and `GET /v2/devices`.
+      entitlement, `GET /v2/pricing` without the access token when a live license has update windows, then
+      `GET /v2/me` and `GET /v2/devices`, and last, on an install its organization asks to report, the team's
+      request, standing or report with the same access token ([ADR-0239](0239-macs-report-to-their-team.md) point
+      10). The team's part fails on its own and tries again on its own backoff, so the account's word never waits
+      for it.
     - The cache keeps `entitlement.jwt`, `offline.jwt` and `state.json`, each replaced whole at 0600 and verified again
       on load. No token goes in `state.json`. The valid token with the latest `iat` answers.
     - The service's answers:
@@ -252,7 +254,8 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
     - The footer of a Team feature says "Requires OSMates Team."
 16. **The command line.**
     - `osmates account [--json]`, `sign-in [--device]`, `sign-out [--remove-this-mac]`, `macs [--json]`,
-      `remove-mac <name-or-id>`, `refresh`, `machine-id` and `import <file>`.
+      `remove-mac <name-or-id>`, `refresh`, `machine-id`, `import <file>` and `report [--json]`, the report to the
+      team the organization names, exactly as it goes ([ADR-0239](0239-macs-report-to-their-team.md)).
     - Each has a generated schema, and each answers `accountUnavailable` in a build without the private package.
 17. **Errors** ([ADR-0104](0104-shared-errors-and-recovery-actions.md)):
     - `accountUnavailable`
@@ -433,7 +436,7 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
   - Point 19's last line reads: before building the official app, `release.sh` checks that the service's prices list
     a Pro license, every Pro code for each Pro license and every code for each Team license, and before 1.0.0 an
     `updates_from` from 1.0.0 on for each Pro license.
-- On 2026-12-06, [ADR-0239](0239-macs-report-to-their-team.md) rewrote in place points 2, 11, 14 and 18 and the
-  consequence on what sends nothing: `AccountContext` carries the team's reporter, the daily round sends the team's
-  request or report after the entitlement, `teamReport` is a read-only request, and a Mac its team approved sends the
-  team a daily report.
+- On 2026-12-06, [ADR-0239](0239-macs-report-to-their-team.md) rewrote in place points 2, 11, 14, 16 and 18 and the
+  consequence on what sends nothing: `AccountContext` carries the team's reporter, the daily round ends with the
+  team's request, standing or report, `teamReport` is a read-only request, `osmates account report` prints the
+  report, and a Mac its team approved sends the team a daily report.

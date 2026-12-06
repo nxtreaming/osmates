@@ -347,10 +347,11 @@ ports, with the person's repositories through `ImageRepositorySettings`, and Dom
 image's cosign bundle against the organization's keys before a pull writes anything
 ([ADR-0197](adr/0197-organization-images-and-their-signatures.md)).
 `TeamMacReporter` builds a Mac's daily report to its team with Domain's `TeamMacReport.make` from the records
-`TeamMacReportSources` reads in osmatesd (the library's machines, the policy, the audit export's schedule, the edition
-and the Mac), keeps the pending report, the state and each team's HMAC key through the `TeamMacReportStore` port, which
-Platform's `FileTeamMacReportStore` implements, and reaches the official account as `AccountContext.teamReports`, so
-the private package only carries the report ([ADR-0239](adr/0239-macs-report-to-their-team.md)).
+`TeamMacReportSources` reads in osmatesd (the team `OrganizationTeam` names, the library's machines, the policy, the
+audit export's schedule, the edition and the Mac), keeps the last report, the state and each team's HMAC key through
+the `TeamMacReportStore` port, which Platform's `FileTeamMacReportStore` implements, answers the app and the command
+line through `TeamMacReportReading`, and reaches the official account as `AccountContext.teamReports`, so the private
+package only carries the report ([ADR-0239](adr/0239-macs-report-to-their-team.md)).
 
 ### `OSMatesEdition`
 
