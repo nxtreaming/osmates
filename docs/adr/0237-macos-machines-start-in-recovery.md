@@ -33,10 +33,11 @@ date: 2026-12-06
 
 1. **One start.** `StartOptions.inRecovery` starts a library macOS machine once in macOS Recovery. osmatesd sets
    `MacOSBoot.startsInRecovery` in that run's spec and the worker passes `startUpFromMacOSRecovery`. The configuration
-   never keeps it: the next start, a Restart, which takes the run's window and network only
-   ([ADR-0131](0131-guest-initiated-snapshots-reverts-and-restarts.md)), and an update's bring-back boot macOS. A spec
-   file sets `startsInRecovery` in its macOS boot; the spec refuses it with saved memory, an installation or a set-up
-   boot.
+   never keeps it: a start from the disk after that run boots macOS, also a Restart, which takes the run's window and
+   network only ([ADR-0131](0131-guest-initiated-snapshots-reverts-and-restarts.md)), and an update that brings the
+   machine back from its disk. Memory saved in macOS Recovery, by Suspend or an update, resumes there, as saved
+   memory resumes where it was ([ADR-0064](0064-hypervisor-memory-and-suspend.md)). A spec file sets
+   `startsInRecovery` in its macOS boot; the spec refuses it with saved memory, an installation or a set-up boot.
 2. **Only a shut-down macOS machine.** osmatesd refuses with `recoveryRefused` and its `RecoveryRefusal` before
    anything is saved or launched:
    - `notMacOS`, a Windows, Linux or FreeBSD machine: "ubuntu runs Linux, and only a macOS machine starts in macOS
@@ -59,7 +60,8 @@ date: 2026-12-06
    and, with this ADR, the library's context menu, which leaves out an alternate that is off. The window's start
    button and its stopped page have no menu. The window's subtitle says macOS Recovery from the start until the agent
    answers, as after a restart into macOS; the library shows the machine running. `vm info` and `vm_info` say "This run
-   started in macOS Recovery, where the guest agent doesn't run.", and a start's audit detail has `inRecovery`.
+   started in macOS Recovery, where the guest agent doesn't run.", or only "This run started in macOS Recovery." once
+   an agent answers, and a start's audit detail has `inRecovery`.
 
 ## Consequences
 
@@ -70,6 +72,8 @@ date: 2026-12-06
   seconds, as a power cut. Its own Shut Down, in Startup Options or the Apple menu, is the guest's.
 - A restart inside Recovery is the guest's own: Virtualization.framework restarts it in place, unseen by OSMates, and
   the subtitle says macOS Recovery until the agent of the macOS it restarted into answers.
+- A run that resumes memory saved in macOS Recovery is a resume, not a start there: its subtitle and `vm info` don't
+  name Recovery.
 - The guest check on 2026-12-06, on this Mac's macOS 27.0.1 with a throwaway machine made from the cached macOS
   27.2.1 restore image, as no macOS test base was left: `vm start --recovery` ran in 2 s and the window, subtitled
   macOS Recovery, showed Startup Options 15 s later, then macOS Recovery after Options and Continue. `vm info` said

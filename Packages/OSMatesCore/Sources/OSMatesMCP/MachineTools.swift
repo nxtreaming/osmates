@@ -364,8 +364,12 @@ extension VirtualMachineToolbox {
         if info.basicDisplay == .startedWithoutGPU {
             lines.append("Basic display: this run has no virtio GPU.")
         }
+        // An agent that answers is of the macOS the guest restarted into.
         if info.startedInRecovery == true {
-            lines.append("This run started in macOS Recovery, where the guest agent doesn't run.")
+            lines.append(
+                info.agent?.identity == nil
+                    ? "This run started in macOS Recovery, where the guest agent doesn't run."
+                    : "This run started in macOS Recovery.")
         }
         if let allowed = info.guestRequests {
             lines.append(HostText(host: describe(guestRequests: allowed)))

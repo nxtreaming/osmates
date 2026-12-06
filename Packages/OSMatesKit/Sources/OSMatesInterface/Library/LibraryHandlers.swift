@@ -221,6 +221,7 @@ public struct MachineActionItems: View {
                 }
                 .keyboardShortcut(menu ? alternate.action.menuShortcut : nil)
                 .disabled(!alternate.isEnabled || !handlers.isAvailable)
+                .accessibilityIdentifier("machine.\(alternate.action.rawValue)")
             }
         } else {
             base
