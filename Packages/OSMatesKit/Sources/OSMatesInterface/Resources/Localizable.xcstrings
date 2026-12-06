@@ -176,7 +176,7 @@
     "%@ query parameter" : {
 
     },
-    "%@ receives one report a day from this Mac: the app, the Mac, the managed keys in force and each machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote." : {
+    "%@ receives one report a day from this Mac: the app, the Mac, the managed keys in force, how the last daily audit export went, the number of temporary machines and each other machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote." : {
 
     },
     "%@ records could not be written from %@ to %@: %@" : {
@@ -8286,7 +8286,7 @@
     "Your team doesn’t take reports from its Macs." : {
 
     },
-    "Your team receives one report a day from this Mac: the app, the Mac, the managed keys in force and each machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote." : {
+    "Your team receives one report a day from this Mac: the app, the Mac, the managed keys in force, how the last daily audit export went, the number of temporary machines and each other machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote." : {
 
     },
     "Your team’s Macs on the web" : {

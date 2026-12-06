@@ -73,9 +73,9 @@ struct AccountCommand: AsyncParsableCommand {
             discussion: """
                 Your organization names the team with the managed key OrganizationTeam. Once you are signed in and an \
                 admin of the team approves this Mac, it sends the team one report a day: the app, the Mac, the \
-                managed keys in force and each machine's system, version, source and settings. It never holds a \
-                machine's name, a path or what a guest wrote. Before the first report this prints what one holds \
-                now, and nothing is sent.
+                managed keys in force, how the last daily audit export went, the number of temporary machines and \
+                each other machine's system, version, source and settings. It never holds a machine's name, a path \
+                or what a guest wrote. Before the first report this prints what one holds now, and nothing is sent.
                 """)
 
         @OptionGroup var output: OutputOptions<TeamMacReportView>

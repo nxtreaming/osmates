@@ -72,12 +72,12 @@ enum TeamReportWords {
         guard let team = view.standing?.teamName else {
             return String(
                 localized:
-                    "Your team receives one report a day from this Mac: the app, the Mac, the managed keys in force and each machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote.",
+                    "Your team receives one report a day from this Mac: the app, the Mac, the managed keys in force, how the last daily audit export went, the number of temporary machines and each other machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote.",
                 bundle: .module)
         }
         return String(
             localized:
-                "\(team) receives one report a day from this Mac: the app, the Mac, the managed keys in force and each machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote.",
+                "\(team) receives one report a day from this Mac: the app, the Mac, the managed keys in force, how the last daily audit export went, the number of temporary machines and each other machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote.",
             bundle: .module)
     }
 
