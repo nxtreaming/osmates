@@ -43,12 +43,11 @@ date: 2026-12-05
    the library's: the launch's update check runs from the app, not from a window. A launch that opens the welcome
    restores no window, since SwiftUI presents no welcome beside a library window an earlier quit left to restore. The
    window is 640 points wide and as tall as its page, with a 480-point column; it shows one page at a time with one
-   decision each, Back in the title bar, present and off on the first page shown, the library's Update item trailing
-   in the title bar while there is an update to install or finish
-   ([ADR-0240](0240-osmatesd-finds-newer-releases.md)), and at most two buttons floating at the bottom: the page's
-   skip or other action, then its primary one, which Return takes. Escape takes a skip. From the first machine's page
-   on, the bar's leading side shows the creations, half the window wide on every page. Its look
-   follows [ADR-0231](0231-current-macos-design-language.md).
+   decision each, Back in the title bar, present and off on the first page shown, the library's Update item trailing in
+   the title bar while there is an update to install or finish ([ADR-0240](0240-osmatesd-finds-newer-releases.md)), and
+   at most two buttons floating at the bottom: the page's skip or other action, then its primary one, which Return
+   takes. Escape takes a skip. From the first machine's page on, the bar's leading side shows the creations, half the
+   window wide on every page. Its look follows [ADR-0231](0231-current-macos-design-language.md).
 2. **Seven pages, in order.** What the person wants to use OSMates for; the background service; the first machine,
    whose download starts there; sign in for Pro, with Sign In Later; crash reports and usage statistics; connect AI
    agents, with Set Up Later; done. The later pages are answered while the download runs, and a status line at the
