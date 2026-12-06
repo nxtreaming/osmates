@@ -29,35 +29,40 @@ up, in the render server's rpath, the bundle's Frameworks.
   feature lists met them.
   - Willie Abrams' seven commits of
     [!44928](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44928), kk: Implement
-    VK_EXT_transform_feedback, rebased with their author kept, each saying where it comes from: `85653622` kk: Keep GS
-    metadata with the pipeline's VS, `56cb2a24` kk: Support transform feedback in GS emulation, `501f80c5` kk: Add a
-    passthrough GS for transform feedback, `cc6bbc40` kk: Rasterize the selected GS stream, `78e07633` kk: Support
-    transform feedback stream queries, `2b4ba9ed` kk: Implement vkCmdDrawIndirectByteCount2EXT and `8e8b39e1` kk:
+    VK_EXT_transform_feedback, rebased with their author kept, each saying where it comes from: `a0f56b31` kk: Keep GS
+    metadata with the pipeline's VS, `4428fd9c` kk: Support transform feedback in GS emulation, `376d30eb` kk: Add a
+    passthrough GS for transform feedback, `4602aa83` kk: Rasterize the selected GS stream, `3459e14c` kk: Support
+    transform feedback stream queries, `e6dcd11f` kk: Implement vkCmdDrawIndirectByteCount2EXT and `e5619be9` kk:
     Advertise VK_EXT_transform_feedback. Transform feedback with four streams, its queries and byte count draws,
     through the geometry shader emulation KosmicKrisp shares with Honeykrisp; Direct3D 11's stream output needs it
     through DXVK. Two of them say how they meet KosmicKrisp's compute dispatch workaround for M1 and M2, which
     landed after the request's base. Their dispatch barriers in the GS prerasterization take the alias visibility
     the barrier rework gives the same barriers.
+  - `9b361a0e` kk: Barrier transform feedback for the reworked barriers, OSMates', for !44928 on the new base. The
+    rework maps each Vulkan stage to the Metal stages that run it and had no entry for transform feedback, so a
+    barrier from or to it waited for nothing; the stage now maps to the GS emulation's dispatches. A byte count draw
+    makes its draw command in a dispatch, which the rework no longer made visible to the vertex stage, and now
+    barriers it. 53 transform feedback cases failed without it.
   - OSMates' four commits for polygon modes, Vulkan's `fillModeNonSolid`, which DXVK requires of every device, one
-    merge request on the fork's branch `polygon-mode`, not sent yet: `347f55b1` kk: Rasterize VK_POLYGON_MODE_LINE
-    with Metal's lines fill mode, `4997eb2b` poly: Rasterize a geometry shader's triangles as points, `c28244d4` kk:
-    Emulate VK_POLYGON_MODE_POINT in the geometry stage and `b162593a` kk: Advertise fillModeNonSolid. It builds on
-    the Bresenham fix upstream took, which changes the same lines, and on !44928's passthrough GS (`501f80c5`), so it
+    merge request on the fork's branch `polygon-mode`, not sent yet: `d06c8d32` kk: Rasterize VK_POLYGON_MODE_LINE
+    with Metal's lines fill mode, `bba9bb12` poly: Rasterize a geometry shader's triangles as points, `e8aa0d27` kk:
+    Emulate VK_POLYGON_MODE_POINT in the geometry stage and `3dc94410` kk: Advertise fillModeNonSolid. It builds on
+    the Bresenham fix upstream took, which changes the same lines, and on !44928's passthrough GS (`376d30eb`), so it
     goes upstream after !44928. Metal draws a triangle's edges as lines but has no fill mode for points, so a geometry
     shader, the application's or a passthrough one, draws the vertices of each triangle left after culling and
     clipping as points, with the polygon's facing, flat values and depth bias. Transform feedback still captures the
-    triangles. `4997eb2b` changes `src/poly` and `src/asahi`, whose maintainers take no patch an agent wrote, so it
+    triangles. `bba9bb12` changes `src/poly` and `src/asahi`, whose maintainers take no patch an agent wrote, so it
     cannot be sent as it is.
   - OSMates' two commits for texel buffer offsets, which vkd3d-proton requires of every device for Direct3D 12, in one
-    merge request not sent yet, on the fork's branch `texel-offset`: `8ece9e14` kk: Allow texel buffer views at any
-    texel offset and `a9435900` kk: Report single texel alignment for texel buffers. Metal starts a texture buffer
+    merge request not sent yet, on the fork's branch `texel-offset`: `3bb011ec` kk: Allow texel buffer views at any
+    texel offset and `9db3f6fd` kk: Report single texel alignment for texel buffers. Metal starts a texture buffer
     only at a multiple of 16 bytes, so the driver creates a view's texture at the multiple below the view's offset,
     keeps the texels in between in the descriptor and adds them to every coordinate in the shader. They apply to
     upstream's `main` without the commits above.
   - OSMates' seven commits for sparse resources and min/max filtering, which Direct3D's tiled resources need through
     vkd3d-proton and DXVK, in six merge requests not sent yet, each on a fork branch at its last commit. The four
     sparse requests build on each other, in this order:
-    - `b0b1f966` kk: Implement sparse binding on placement sparse resources, on the branch `kk-sparse-binding`.
+    - `4a49f774` kk: Implement sparse binding on placement sparse resources, on the branch `kk-sparse-binding`.
       Metal 4 maps 64 KB tiles of a heap into placement sparse buffers and textures as operations on the command
       queue; `vkQueueBindSparse` becomes those operations after the submit's waits. Metal leaves staying inside a
       resource and its heap to the caller, so a bind that does not start on a tile, or reaches past its resource or
@@ -66,28 +71,28 @@ up, in the render server's rpath, the bundle's Frameworks.
       resource goes. A batch that unmaps ends by mapping a tile of the driver's own, as work that read through an
       unmapped tile keeps reading its old page until the queue maps something. A sparse heap is allocated after
       `KK_WORKAROUND_20`'s check, as every heap is.
-    - `8776a126` kk: Implement sparse residency for buffers and 2D images, on the branch `kk-sparse-residency`:
+    - `8d90124b` kk: Implement sparse residency for buffers and 2D images, on the branch `kk-sparse-residency`:
       image binds by region of tiles, sparse format properties and mip tails, aliasing and the standard 2D block
       shapes. An image bind of a layer or level the image lacks is dropped. BC, ETC2 and EAC formats get no
       residency: Metal misplaces levels of their placement sparse textures at sizes such as 51 x 65, 1028 x 1028
       and 1920 x 1080. Residency is not strict here: a write to an unbound tile is dropped, but the invocation that
       wrote it reads it back until the next barrier.
-    - `9233f892` kk: Bind sparse images of every type and sample count Metal takes, on the branch
+    - `6fb6e844` kk: Bind sparse images of every type and sample count Metal takes, on the branch
       `kk-sparse-image-types`, as Vulkan requires sparse binding of every image type once the device has it.
       Residency stays with single sample 2D images. A 2D tail maps tile by tile from the memory bound to it. A 3D
       tail maps in one piece, from the bound memory when it is bound whole to consecutive tiles of one memory
       object, and otherwise from a heap of the image's own, made on the first such bind, so such a tail neither
       lives in nor aliases the memory bound to it: Metal misplaces or faults on a 3D tail whose tiles come from
       several heaps.
-    - `07a2116c` kk: Back texel buffer views of sparse buffers with sparse texture buffers, on the branch
+    - `10fc1345` kk: Back texel buffer views of sparse buffers with sparse texture buffers, on the branch
       `kk-sparse-texel-buffers`, which holds the texel buffer offset commits it needs, as Metal makes no texture
       buffer over a sparse buffer.
-    - `dadd661a` nir: Add a texop for the sampler's reduction state and `5432fea8` kk: Emulate min/max sampler
+    - `94220a0e` nir: Add a texop for the sampler's reduction state and `4ba932dc` kk: Emulate min/max sampler
       reduction, one request. On the branch `kk-minmax` the same two commits apply to upstream's `main` alone
       (`56313cb4`, `e6166582`). Metal reduces min/max only from Apple10 GPUs and ignores the mode when a filter is
       nearest, so wherever Metal would not, the shader reads each texel of the filter's footprint through a nearest
       sampler and takes their min or max.
-    - `b89b4dbe` kk: Implement shaderResourceResidency and residencyNonResidentStrict, on the branch `kk-tier2`, after
+    - `159b5d5e` kk: Implement shaderResourceResidency and residencyNonResidentStrict, on the branch `kk-tier2`, after
       all of the above; vkd3d-proton gives tiled resources tier 2 and feature level 12_0 with both. Metal's own
       residency is wrong through a view from a later mip level, so each sparse image the shader can read, write or
       render to gets a shadow texture whose tiles map a heap of ones wherever the image maps memory, and a sparse read
@@ -96,24 +101,30 @@ up, in the render server's rpath, the bundle's Frameworks.
       shadow or mirror first, and framebuffer reads check the attachment's shadow. A sparse buffer's device address
       carries the distance to its mirror in bits 43 to 47. Shaders get these branches only when the device enables a
       sparse residency feature.
+    - `0b1f3ad5` kk: Keep alias visibility in encoder barriers when sparse binding is on, after the requests above.
+      The barrier rework gives a barrier inside a compute encoder device visibility only, but sparse resources alias
+      tiles of one heap and Metal keeps a dropped write to an unmapped tile until a resource alias barrier, so on a
+      device with `sparseBinding` such a barrier keeps alias visibility, as every barrier had before. 344 sparse
+      cases failed without it.
   - OSMates' two commits for the Windows 3D driver's Direct3D runtimes, in one merge request not sent yet, on the
     fork's branch `kk-linear-color-attachment`, after all of the above. Both apply to upstream's `main` alone.
-    - `4a4f361f` kk: Allow linear 2D color attachments. The Windows driver makes every shared texture of one level,
+    - `fa3bf191` kk: Allow linear 2D color attachments. The Windows driver makes every shared texture of one level,
       layer and sample linear, as host memory sharing needs, and Direct3D renders to them.
       Linear color formats now report color attachment, blit destination and, but for snorm, blending, as optimal ones
       do, and a linear 2D image takes color attachment usage, as Metal renders to buffer-backed 2D textures. Input
       attachments go through 2D array views, which Metal lacks for linear textures, so linear images stay refused for
       input attachment and depth/stencil usage and for color attachment usage outside 2D.
-    - `731628b5` kk: Emit fcanonicalize. dxil-spirv asks every DXBC shader to flush 32-bit denormals, which the driver
+    - `6805c6de` kk: Emit fcanonicalize. dxil-spirv asks every DXBC shader to flush 32-bit denormals, which the driver
       does not offer, and NIR then keeps `fcanonicalize`, which the driver printed as an op the Metal compiler
       refused, so vkd3d-proton's graphics pipelines failed. It is now a select that flushes a denormal to zero where
       the shader's float controls ask for its bit size, and the value itself otherwise.
 - Tests: Khronos' conformance tests run against the driver on a Mac, as Mesa keeps no tests of its own for
   KosmicKrisp. [Conformance](#conformance) compares the fork with 26.3.0, with `a08142c3`, the pin before polygon
   modes, with `db10c617`, the pin before texel buffer offsets, with `fa3c7b57`, the pin before sparse resources, with
-  `81f3ba31`, the pin before tiled resources tier 2, and with `50fedb44`, the pin before linear color attachments and
-  `fcanonicalize`, and names what no run reached. `KosmicKrispFeatureTests` checks the bundled driver's features, and
-  for the last two commits renders and blends into a linear image and runs a shader that asks to flush denormals.
+  `81f3ba31`, the pin before tiled resources tier 2, with `50fedb44`, the pin before linear color attachments and
+  `fcanonicalize`, and the 2026-12-06 rebase case by case against the pin before it, and names what no run reached.
+  `KosmicKrispFeatureTests` checks the bundled driver's features, and for the last two commits renders and blends into
+  a linear image and runs a shader that asks to flush denormals.
 - License: the files `licenses/MIT`, `licenses/Apache-2.0` and `licenses/BSL-1.0` are the tree's own, unchanged.
   `LICENSE-softfloat` is lines 1 to 44 of `src/util/softfloat.c` and `LICENSE-xxhash` lines 1 to 34 of
   `src/util/xxhash.h`, unchanged, the notices of the BSD code the driver builds in. BLAKE3 in `src/util/blake3`, which
@@ -312,6 +323,30 @@ No case failed, crashed or lost the device.
 - Untested:
   - The 16-bit flush: its 1,284 CTS cases are not supported and no probe asks for it.
   - Other GPUs and macOS releases than an M4 Pro on macOS 27.0.1.
+
+The rebase onto `aef7195d4f0e` (2026-12-06), the same way, case by case: the previous pin `2b0fd564`, the first
+rebased head `731628b5`, and `6805c6de` with the two fixes above, release builds, the 222,849 cases of every group in
+the tables above but the polygon mode list.
+
+| Group | Cases | `2b0fd564` | `731628b5` | `6805c6de` |
+| --- | --- | --- | --- | --- |
+| `dEQP-VK.transform_feedback.*` | 133,719 | 5,828 pass | 5,775 pass, 53 fail | 5,828 pass, 0 fail |
+| `dEQP-VK.sparse_resources.*` | 19,402 | 8,049 pass | 7,705 pass, 344 fail | 8,049 pass, 0 fail |
+| `dEQP-VK.pipeline.monolithic.sampler.*_reduce.*` | 25,470 | 4,248 pass | 4,248 pass | 4,248 pass, 0 fail |
+| `dEQP-VK.query_pool.*` | 19,276 | 456 pass | 456 pass | 456 pass, 0 fail |
+| Texel buffer groups of the second table | 24,615 | 14,134 pass | 14,134 pass | 14,134 pass, 0 fail |
+| `dEQP-VK.geometry.*`, `rasterization.culling.*`, `rasterization.primitive_size.*`, `draw.*depth_bias*` | 359 | 267 pass | 267 pass | 267 pass, 0 fail |
+| `dEQP-VK.api.smoke.*` | 8 | 8 pass | 8 pass | 8 pass, 0 fail |
+
+The rest of each group is not supported, the same cases on all three. No case crashed. `6805c6de` gives every case the
+result `2b0fd564` gives it.
+
+- The 53 transform feedback failures of `731628b5` were the `simple` cases with a barrier between transform feedback
+  and its byte count draw or a resumed capture, and three `primitive_restart` cases; the 344 sparse ones the
+  `image_sparse_memory_aliasing` cases and `buffer.misc.null_address_write_descriptors_map_first_storage_texel_buffer`.
+  The byte count draws passed alone and failed after another case in the same process.
+- Not run again: the polygon mode list, `texture.filtering`, `texture.mipmap`, `glsl.texture_functions` and the other
+  sampler and binding model groups of the third table.
 
 ## Updating
 
