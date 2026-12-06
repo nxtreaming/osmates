@@ -105,6 +105,44 @@ import Testing
         #expect(defaults?.object(forKey: UpdatePreferences.skippedVersionKey) == nil)
     }
 
+    // ADR-0240: the update Sparkle holds, else osmatesd's release while Sparkle's keys would offer it.
+    @Test func theUpdateItemShowsWhatSparkleWouldInstall() {
+        defer { clean() }
+        let updater = make()
+        let told = ReleaseOffer(version: "0.4.0", build: "0.4.0", channel: "beta")
+        let held = ReleaseOffer(version: "0.4.1", build: "0.4.1", channel: "beta")
+        updater.told(told)
+        #expect(updater.available == nil, "before Sparkle reads its keys")
+
+        updater.start()
+        sparkle.change { $0.automaticallyChecksForUpdates = true }
+        #expect(updater.available == told)
+        updater.hold(held)
+        #expect(updater.available == held)
+        updater.hold(nil)
+        updater.answered(skipping: "0.4.0")
+        #expect(updater.available == nil, "a skip hides it at once")
+        updater.answered(skipping: nil)
+        updater.setIncludesBetaVersions(false)
+        #expect(updater.available == nil, "a beta while betas are off")
+        updater.setIncludesBetaVersions(true)
+        sparkle.change { $0.automaticallyChecksForUpdates = false }
+        #expect(updater.available == nil, "checks off")
+        sparkle.change { $0.automaticallyChecksForUpdates = true }
+        updater.told(nil)
+        #expect(updater.available == nil, "osmatesd withdrew it")
+    }
+
+    // A Debug osmatesd reads the test feed, so the item shows without Sparkle (ADR-0240 point 7).
+    @Test func aBuildWithoutSparkleShowsOsmatesdsRelease() {
+        let updater = SoftwareUpdater(sparkle: nil, channel: "beta", suite: suite)
+        let told = ReleaseOffer(version: "0.4.0", build: "0.4.0", channel: "beta")
+
+        updater.told(told)
+
+        #expect(updater.available == told)
+    }
+
     @Test func includeBetaVersionsAddsTheChannelAndResetsTheCycle() {
         defer { clean() }
         let updater = make(channel: nil)

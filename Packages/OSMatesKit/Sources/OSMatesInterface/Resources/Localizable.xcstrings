@@ -53,6 +53,9 @@
     "%@ asks for permission…" : {
 
     },
+    "%@ beta" : {
+
+    },
     "%@ by %@" : {
       "localizations" : {
         "en" : {
@@ -2576,6 +2579,9 @@
     "Finish Updating OSMates…" : {
 
     },
+    "Finish Updating…" : {
+
+    },
     "Finishing" : {
 
     },
@@ -3780,6 +3786,9 @@
     "Machines and Jobs" : {
 
     },
+    "Machines can’t start until you finish the update." : {
+
+    },
     "Machines for my AI agents" : {
 
     },
@@ -4368,6 +4377,9 @@
           }
         }
       }
+    },
+    "OSMates %@ is available." : {
+
     },
     "OSMates %@ is installed, and version %@ still runs these machines and jobs. The machines you suspend or shut down come back once the update is finished." : {
       "localizations" : {
@@ -7692,6 +7704,9 @@
     "Updates finished without the app" : {
 
     },
+    "Update…" : {
+
+    },
     "Updating the Firmware…" : {
 
     },
@@ -8192,6 +8207,9 @@
     "You gave the machine back" : {
 
     },
+    "You have %@." : {
+
+    },
     "You have control. “%@” is done; this clone is deleted when you resume the agent or close the window." : {
 
     },
@@ -8362,6 +8380,9 @@
 
     },
     "automatically" : {
+
+    },
+    "available" : {
 
     },
     "awake" : {
@@ -9018,6 +9039,9 @@
 
     },
     "unresponsive" : {
+
+    },
+    "update" : {
 
     },
     "update firmware" : {

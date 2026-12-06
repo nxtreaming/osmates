@@ -63,6 +63,16 @@ public enum UpdateWords {
         }
     }
 
+    public static func available(_ release: ReleaseOffer) -> String {
+        String(localized: "OSMates \(release.shown) is available.", bundle: .module)
+    }
+
+    // As About writes it (ADR-0092).
+    public static func version(of bundle: Bundle) -> String {
+        bundle.releaseStage == .beta
+            ? String(localized: "\(bundle.releaseVersion) beta", bundle: .module) : bundle.releaseVersion
+    }
+
     public static func summary(installed: String?, running: String?) -> String {
         guard let installed, let running else {
             return String(localized: "OSMates was updated. Choose what happens to what still runs.", bundle: .module)

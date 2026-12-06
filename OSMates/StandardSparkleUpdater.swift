@@ -24,14 +24,14 @@ extension SoftwareUpdater {
 // SPUUpdater with Sparkle's standard window, as SPUStandardUpdaterController makes them; each member is SPUUpdater's.
 private final class StandardSparkleUpdater: SparkleUpdater {
     private let updater: SPUUpdater
-    // SPUUpdater holds its delegate weakly.
+    // SPUUpdater and its user driver hold their delegate weakly.
     private let delegate: UpdaterDelegate
 
     init(bundle: Bundle, delegate: UpdaterDelegate) {
         self.delegate = delegate
         updater = SPUUpdater(
             hostBundle: bundle, applicationBundle: bundle,
-            userDriver: SPUStandardUserDriver(hostBundle: bundle, delegate: nil), delegate: delegate)
+            userDriver: SPUStandardUserDriver(hostBundle: bundle, delegate: delegate), delegate: delegate)
     }
 
     var canCheckForUpdates: Bool { updater.canCheckForUpdates }
@@ -128,5 +128,34 @@ private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         self.updater?.checkEnded()
+    }
+}
+
+// Gentle reminders: a scheduled check's alert waits for the Update item unless the release is critical (ADR-0240).
+extension UpdaterDelegate: SPUStandardUserDriverDelegate {
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverShouldHandleShowingScheduledUpdate(
+        _ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool
+    ) -> Bool {
+        update.isCriticalUpdate
+    }
+
+    func standardUserDriverWillHandleShowingUpdate(
+        _ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState
+    ) {
+        guard !handleShowingUpdate else { return }
+        self.updater?.hold(
+            ReleaseOffer(
+                version: update.displayVersionString, build: update.versionString, channel: update.channel,
+                released: update.date))
+    }
+
+    func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
+        self.updater?.hold(nil)
+    }
+
+    func standardUserDriverWillFinishUpdateSession() {
+        self.updater?.hold(nil)
     }
 }

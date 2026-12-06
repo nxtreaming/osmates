@@ -115,6 +115,18 @@ import Testing
         #expect(await check.status() == UpdateStatus(available: nil, checked: .distantPast, checks: checks))
     }
 
+    // The rule osmatesd tells by and the app's Update item shows by.
+    @Test func aReleaseShowsOnlyWhileSparkleWouldOfferIt() {
+        let release = ReleaseOffer(version: "1.0.0", build: "1.0.0")
+        #expect(UpdatePreferences(checks: .on, includesBetaVersions: true).shows(Self.offer))
+        #expect(!UpdatePreferences(checks: .off, includesBetaVersions: true).shows(Self.offer))
+        #expect(!UpdatePreferences(checks: .managedOff, includesBetaVersions: true).shows(Self.offer))
+        #expect(!UpdatePreferences(checks: .on, includesBetaVersions: false).shows(Self.offer))
+        #expect(UpdatePreferences(checks: .on, includesBetaVersions: false).shows(release))
+        #expect(!UpdatePreferences(checks: .on, includesBetaVersions: true, skipped: "0.4.0").shows(Self.offer))
+        #expect(UpdatePreferences(checks: .on, includesBetaVersions: true, skipped: "0.3.0").shows(Self.offer))
+    }
+
     // As Sparkle's own checks: nothing up to the version the person skipped, and a newer one again.
     @Test func aSkippedVersionIsNeverTold() async throws {
         source.skip("0.4.0")

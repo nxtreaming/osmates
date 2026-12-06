@@ -64,11 +64,8 @@ public actor ReleaseCheck {
         }
     }
 
-    // Only while checks are on, and never the version the person skipped or one older, as Sparkle's own checks.
     private func offer(_ preferences: UpdatePreferences) -> ReleaseOffer? {
-        guard preferences.checks == .on, let offer = record.offer else { return nil }
-        if let skipped = preferences.skipped, !UpdateCoverage.isNewer(offer.build, than: skipped) { return nil }
-        return offer
+        record.offer.flatMap { preferences.shows($0) ? $0 : nil }
     }
 
     private func check() async {

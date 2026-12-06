@@ -23,6 +23,11 @@ public final class SoftwareUpdater {
     public private(set) var coverage = UpdateCoverage.unread
     // The newest release the last check left out for the year.
     public private(set) var uncovered: UncoveredRelease?
+    // A scheduled check's update, which Sparkle holds until the person asks for it.
+    private var held: ReleaseOffer?
+    // osmatesd's, from its update notice.
+    private var released: ReleaseOffer?
+    private var skipped: String?
     // Reads the edition again, which comes back through `cover(_:)`; the account model sets it.
     @ObservationIgnored public var readsEdition: (@MainActor () async -> Void)?
 
@@ -44,6 +49,17 @@ public final class SoftwareUpdater {
         isAvailable = sparkle != nil
         isBeta = channel == UpdateChannels.beta
         includesBetaVersions = Self.includesBetaVersions(suite: suite, isBeta: isBeta)
+        skipped = UserDefaults(suiteName: suite)?.string(forKey: UpdatePreferences.skippedVersionKey)
+    }
+
+    // What the Update item, the menu's badge and Settings offer; osmatesd's release by the rule it tells by, which
+    // a Debug build without Sparkle takes as checks on (ADR-0240).
+    public var available: ReleaseOffer? {
+        if let held { return held }
+        let checks: UpdateStatus.Checks = !isAvailable || automaticallyChecksForUpdates ? .on : .off
+        let preferences = UpdatePreferences(
+            checks: checks, includesBetaVersions: includesBetaVersions, skipped: skipped)
+        return released.flatMap { preferences.shows($0) ? $0 : nil }
     }
 
     // Not in init: a `--register-daemon` run schedules no check.
@@ -137,6 +153,16 @@ public final class SoftwareUpdater {
     // Sparkle's delegate: a skip hides that version from osmatesd too, until the person's next answer (ADR-0240).
     public func answered(skipping build: String?) {
         UserDefaults(suiteName: suite)?.set(build, forKey: UpdatePreferences.skippedVersionKey)
+        skipped = build
+    }
+
+    // Sparkle's driver delegate: nil once the person looked at it or the session ended.
+    public func hold(_ release: ReleaseOffer?) {
+        held = release
+    }
+
+    public func told(_ release: ReleaseOffer?) {
+        released = release
     }
 
     // Sparkle's delegate, once a check ends, found or not.

@@ -9,7 +9,7 @@ public enum SettingsItem: String, SettingsIndexEntry {
     case commandLineLink, commandLinePath, sshByName, sshQualifiedNames
     case remoteThisMac, remoteThisNetwork, pairedMacs, tailnetBrowser, cloudClients, remoteTokens
     case backUpMachines, downloadedImages
-    case automaticChecks, automaticDownloads, betaVersions, newerRelease, checkNow
+    case version, automaticChecks, automaticDownloads, betaVersions, newerRelease, checkNow
     case crashReports, usageStatistics, sentReports
 
     public var pane: SettingsPane {
@@ -20,14 +20,14 @@ public enum SettingsItem: String, SettingsIndexEntry {
         case .commandLineLink, .commandLinePath, .sshByName, .sshQualifiedNames: .commandLine
         case .remoteThisMac, .remoteThisNetwork, .pairedMacs, .tailnetBrowser, .cloudClients, .remoteTokens: .remote
         case .backUpMachines, .downloadedImages: .storage
-        case .automaticChecks, .automaticDownloads, .betaVersions, .newerRelease, .checkNow: .updates
+        case .version, .automaticChecks, .automaticDownloads, .betaVersions, .newerRelease, .checkNow: .updates
         case .crashReports, .usageStatistics, .sentReports: .privacy
         }
     }
 
     public var kind: SettingsEntryKind {
         switch self {
-        case .menuBarExtra, .quitChoice, .commandLineLink, .commandLinePath, .sshByName, .backUpMachines,
+        case .menuBarExtra, .quitChoice, .commandLineLink, .commandLinePath, .sshByName, .backUpMachines, .version,
             .automaticChecks, .automaticDownloads, .betaVersions, .crashReports, .usageStatistics:
             .row
         case .backgroundService, .edition, .signIn, .coverage, .editionFeatures, .agentApps, .sshQualifiedNames,
@@ -61,6 +61,7 @@ public enum SettingsItem: String, SettingsIndexEntry {
         case .remoteTokens: LocalizedStringResource("Tokens", bundle: Self.bundle)
         case .backUpMachines: LocalizedStringResource("Back up machines with Time Machine", bundle: Self.bundle)
         case .downloadedImages: LocalizedStringResource("Downloaded Images", bundle: Self.bundle)
+        case .version: LocalizedStringResource("Version", bundle: Self.bundle)
         case .automaticChecks: LocalizedStringResource("Check for updates automatically", bundle: Self.bundle)
         case .automaticDownloads:
             LocalizedStringResource("Download and install updates automatically", bundle: Self.bundle)
@@ -230,6 +231,11 @@ public enum SettingsItem: String, SettingsIndexEntry {
                 LocalizedStringResource("folder", bundle: Self.bundle),
                 LocalizedStringResource("location", bundle: Self.bundle),
                 LocalizedStringResource("drives", bundle: Self.bundle),
+            ]
+        case .version:
+            [
+                LocalizedStringResource("update", bundle: Self.bundle),
+                LocalizedStringResource("available", bundle: Self.bundle),
             ]
         case .automaticChecks:
             [LocalizedStringResource("automatic", bundle: Self.bundle)]

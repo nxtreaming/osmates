@@ -19,7 +19,7 @@ public struct ReleaseOffer: Codable, Hashable, Sendable {
 
     // As About writes a version (ADR-0092).
     public var shown: String {
-        channel == UpdateChannels.beta ? "\(version) beta" : version
+        ReleaseStage(version: version, channel: channel) == .beta ? "\(version) beta" : version
     }
 
     // No signature check: Sparkle checks the feed's and each archive's before it installs.

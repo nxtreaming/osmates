@@ -11,6 +11,7 @@ public struct UpdatesSettingsView: View {
 
     public var body: some View {
         Form {
+            status
             Section {
                 Toggle(
                     isOn: Binding(
@@ -80,6 +81,36 @@ public struct UpdatesSettingsView: View {
         .formStyle(.grouped)
         .onAppear { updater.refresh() }
         .task { await account?.refresh() }
+    }
+
+    // The running version, and the release the Update item offers (ADR-0240).
+    private var status: some View {
+        Section {
+            LabeledContent {
+                if updater.available != nil {
+                    Button {
+                        updater.checkForUpdates()
+                    } label: {
+                        Text("Update…", bundle: .module)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(!updater.canCheckForUpdates)
+                    .accessibilityIdentifier("settings.updates.update")
+                } else {
+                    Text(verbatim: UpdateWords.version(of: .main))
+                }
+            } label: {
+                if let release = updater.available {
+                    Text(verbatim: UpdateWords.available(release))
+                    Text("You have \(UpdateWords.version(of: .main)).", bundle: .module)
+                        .foregroundStyle(.primary)
+                } else {
+                    Text(SettingsItem.version.title)
+                }
+            }
+            .accessibilityIdentifier("settings.updates.status")
+            .settingsItem(.version)
+        }
     }
 
     // Sparkle offers no release outside Pro's years of updates; Install Anyway takes one as Free (ADR-0164 point 19).
