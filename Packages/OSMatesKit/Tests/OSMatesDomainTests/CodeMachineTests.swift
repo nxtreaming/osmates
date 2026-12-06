@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesDomain
@@ -646,7 +647,7 @@ import Testing
     }
 
     // A key the person kept in ~/.profile before stays out of the harness's environment.
-    @Test(.timeLimit(.minutes(1))) func theHarnessGetsThePlaceholderOverAKeyInTheProfile() throws {
+    @Test(.timeLimit(.minutes(1))) func theHarnessGetsThePlaceholderOverAKeyInTheProfile() async throws {
         let home = FileManager.default.temporaryDirectory.appending(path: "code-terminal-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: home) }
         let workspace = home.appending(path: "shop")
@@ -664,24 +665,18 @@ import Testing
         let remote = CodeTerminal.sshArguments(
             agent: .claude, guestPath: workspace.path, arguments: [],
             environment: CodeTerminal.environment(agent: .claude, placeholder: placeholder))[1]
-        let shell = Process()
-        shell.executableURL = URL(filePath: "/bin/sh")
-        shell.arguments = ["-c", remote]
-        shell.environment = ["HOME": home.path, "SHELL": "/bin/sh", "PATH": "/usr/bin:/bin"]
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        shell.waitUntilExit()
+        let shell = try await HostTool.run(
+            "/bin/sh", ["-c", remote], environment: ["HOME": home.path, "SHELL": "/bin/sh", "PATH": "/usr/bin:/bin"])
+        let printed = String(decoding: shell.output, as: UTF8.self)
 
-        #expect(shell.terminationStatus == 0)
+        #expect(shell.status == 0)
         #expect(
             printed.split(separator: "\n").suffix(3) == ["yes", Substring(placeholder), "/etc/osmates/authority.pem"])
         #expect(!printed.contains("sk-ant-kept-in-the-profile"))
     }
 
     // The remote command as sshd hands it to the account's shell, with a folder and arguments that need quoting.
-    @Test(.timeLimit(.minutes(1))) func theRemoteShellGetsTheFolderAndArgumentsAsGiven() throws {
+    @Test(.timeLimit(.minutes(1))) func theRemoteShellGetsTheFolderAndArgumentsAsGiven() async throws {
         let home = FileManager.default.temporaryDirectory.appending(path: "code-terminal-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: home) }
         let workspace = home.appending(path: "it's a \"repo\" $HOME")
@@ -694,17 +689,11 @@ import Testing
 
         let remote = CodeTerminal.sshArguments(
             agent: .codex, guestPath: workspace.path, arguments: ["--model", "o 3", "it's", "$PATH", "*"])[1]
-        let shell = Process()
-        shell.executableURL = URL(filePath: "/bin/sh")
-        shell.arguments = ["-c", remote]
-        shell.environment = ["HOME": home.path, "SHELL": "/bin/sh", "PATH": "/usr/bin:/bin"]
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        shell.waitUntilExit()
+        let shell = try await HostTool.run(
+            "/bin/sh", ["-c", remote], environment: ["HOME": home.path, "SHELL": "/bin/sh", "PATH": "/usr/bin:/bin"])
+        let printed = String(decoding: shell.output, as: UTF8.self)
 
-        #expect(shell.terminationStatus == 0)
+        #expect(shell.status == 0)
         let lines = printed.split(separator: "\n").map(String.init)
         #expect(
             lines.last(where: { !$0.hasPrefix("[") }).map { URL(filePath: $0).lastPathComponent }

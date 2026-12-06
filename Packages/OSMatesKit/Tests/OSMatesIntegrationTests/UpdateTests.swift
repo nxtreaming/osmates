@@ -88,7 +88,7 @@ extension IntegrationTests {
                         marked.withLock { $0 = true }
                         return
                     }
-                    try? await Task.sleep(for: .milliseconds(50))
+                    try await Task.sleep(for: .milliseconds(50))
                 }
             }
             let finished = try swap.finish()

@@ -66,12 +66,8 @@ import Testing
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         try diskBytes().write(to: staging.appending(path: "disk.raw"))
         let archive = root.appending(path: "image.tar.xz")
-        let tar = Process()
-        tar.executableURL = URL(filePath: "/usr/bin/tar")
-        tar.arguments = ["-cJf", archive.path, "-C", staging.path, "disk.raw"]
-        try tar.run()
-        tar.waitUntilExit()
-        #expect(tar.terminationStatus == 0)
+        let tar = try await HostTool.run("/usr/bin/tar", ["-cJf", archive.path, "-C", staging.path, "disk.raw"])
+        #expect(tar.status == 0)
 
         let image = try publish(Data(contentsOf: archive), as: "image.tar.xz", format: .tarXZ(member: "disk.raw"))
         let base = try await cache.baseImage(of: image, limit: .max) { _ in }
@@ -159,11 +155,7 @@ import Testing
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         try Data("x".utf8).write(to: staging.appending(path: "readme"))
         let archive = root.appending(path: "image.tar.xz")
-        let tar = Process()
-        tar.executableURL = URL(filePath: "/usr/bin/tar")
-        tar.arguments = ["-cJf", archive.path, "-C", staging.path, "readme"]
-        try tar.run()
-        tar.waitUntilExit()
+        _ = try await HostTool.run("/usr/bin/tar", ["-cJf", archive.path, "-C", staging.path, "readme"])
         let image = try publish(Data(contentsOf: archive), as: "image.tar.xz", format: .tarXZ(member: "disk.raw"))
         await #expect(throws: ServiceError.unsupportedImage(.noDisk)) {
             try await cache.baseImage(of: image, limit: .max) { _ in }

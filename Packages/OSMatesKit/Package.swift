@@ -134,7 +134,7 @@ let package = Package(
         .binaryTarget(name: "CVirgl", path: "Frameworks/CVirgl.xcframework"),
         .target(name: "OSMatesTesting", dependencies: [core, "OSMatesGPU", "OSMatesScanout"]),
         // Helpers on Swift Testing, apart from OSMatesTesting: Xcode makes Testing unavailable to UI test bundles.
-        .target(name: "OSMatesExpectations"),
+        .target(name: "OSMatesExpectations", dependencies: [core]),
         // Saves and restores a small machine's vCPUs and GIC across two processes with the engine's code (ADR-0064).
         // It imports OSMatesHypervisor for testing, so it builds in Debug; `make integration` signs it.
         .executableTarget(
@@ -160,7 +160,7 @@ let package = Package(
         .testTarget(name: "OSMatesClientsTests", dependencies: [core, "OSMatesExpectations", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesACPTests", dependencies: [core, "OSMatesACP", "OSMatesExpectations", "OSMatesTesting"]),
-        .testTarget(name: "OSMatesStorageTests", dependencies: [core, "OSMatesTesting"]),
+        .testTarget(name: "OSMatesStorageTests", dependencies: [core, "OSMatesExpectations", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesPlatformTests",
             dependencies: [core, "OSMatesExpectations", "OSMatesSignatureProbe", "OSMatesTesting"],
@@ -168,7 +168,7 @@ let package = Package(
         .testTarget(name: "OSMatesProcessTests", dependencies: [core]),
         .testTarget(
             name: "OSMatesImagesTests",
-            dependencies: [core, "OSMatesImages", "OSMatesTesting", "OSMatesUnpackerProbe"],
+            dependencies: [core, "OSMatesImages", "OSMatesExpectations", "OSMatesTesting", "OSMatesUnpackerProbe"],
             resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesHypervisorTests",
@@ -188,7 +188,7 @@ let package = Package(
         .testTarget(
             name: "OSMatesScanoutTests",
             dependencies: ["OSMatesScanout", "OSMatesExpectations", "OSMatesGPU", "OSMatesVirgl", "OSMatesTesting"]),
-        .testTarget(name: "OSMatesVmnetTests", dependencies: [core]),
+        .testTarget(name: "OSMatesVmnetTests", dependencies: [core, "OSMatesExpectations"]),
         .testTarget(
             name: "OSMatesEgressTests", dependencies: [core, "OSMatesEgress", "OSMatesExpectations", "OSMatesTesting"]),
         .testTarget(

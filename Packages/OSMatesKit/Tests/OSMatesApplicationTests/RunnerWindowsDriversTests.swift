@@ -79,9 +79,9 @@ import Testing
         return (runner, machine, coordinator, run)
     }
 
-    func stop(_ machine: FakeMachine, _ run: Task<Void, Never>) async {
+    func stop(_ machine: FakeMachine, _ run: Task<Void, Never>) async throws {
         machine.finish(with: .stopped)
-        await run.value
+        try await value(of: run)
     }
 
     static func installed(_ events: [VirtualMachineEvent.Kind]) -> WindowsDriverReport? {
@@ -127,7 +127,7 @@ import Testing
         let report = try #require(Self.installed(coordinator.events))
         #expect(report.results.map(\.item) == [.viogpudo, .netkvm, .viofs, .winFsp, .virtiofs, .service])
         #expect(report.results.map(\.outcome) == [.kept, .kept, .kept, .done, .replaced, .started])
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func installsBeforeTheAgentIsAnnouncedAndServes() async throws {
@@ -140,7 +140,7 @@ import Testing
         let connected = events.firstIndex { if case .agentConnected = $0 { true } else { false } }
         #expect(installing != nil && installed != nil && connected != nil, "\(events)")
         #expect(installing! < installed! && installed! < connected!, "\(events)")
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // VirtioFsSvc stops, and its stop is waited for, before viofs and virtiofs.exe change; it starts last, waited for.
@@ -158,7 +158,7 @@ import Testing
         let delete = try #require(index("/c del /f /q"))
         #expect(stopped < viofs && viofs < copy && failure < started && started < delete, "\(starts)")
         #expect(starts.contains { $0.contains("sc.exe config VirtioFsSvc") })
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func copiesVirtiofsOnlyWhenItsDigestDiffers() async throws {
@@ -170,7 +170,7 @@ import Testing
 
         #expect(!started(machine).contains { $0.contains("/c copy /y") })
         #expect(Self.installed(coordinator.events)?.results.first { $0.item == .virtiofs }?.outcome == .kept)
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func createsTheServiceWhenItIsMissing() async throws {
@@ -180,7 +180,7 @@ import Testing
         let starts = started(machine)
         #expect(starts.contains { $0.contains("sc.exe create VirtioFsSvc binPath=") }, "\(starts)")
         #expect(!starts.contains { $0.contains("sc.exe config") })
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // 1618: another installation runs; tried again, then the pass ends with the service started again and the files
@@ -206,7 +206,7 @@ import Testing
         #expect(starts.last { $0 == Self.stopsService || $0 == Self.startsService } == Self.startsService)
         #expect(starts.contains { $0.contains("/c del /f /q") })
         #expect(Self.installed(coordinator.events) == nil)
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func deletesEachFileByNameAndEachFolderWithoutS() async throws {
@@ -220,7 +220,7 @@ import Testing
         #expect(removed.count == set.folders.count + 2 && removed.allSatisfy { !$0.contains("/s") }, "\(removed)")
         #expect(removed.last == "start C:\\Windows\\System32\\cmd.exe /c rmdir C:\\Program Files\\OSMates\\Drivers")
         #expect(machine.guest.journal.filter { $0.hasPrefix("write ") }.allSatisfy { $0.contains(set.stagingFolder) })
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func runsNothingAfterADigestThatDiffers() async throws {
@@ -231,7 +231,7 @@ import Testing
         let reason = try #require(Self.notInstalled(coordinator.events))
         #expect(reason.contains("viogpudo/viogpudo.sys back with SHA-256"), "\(reason)")
         #expect(!started(machine).contains { $0.contains("pnputil.exe") || $0.contains("msiexec.exe") })
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // A program that waits keeps the pass going: a request waits for it, a paste does not.
@@ -255,7 +255,7 @@ import Testing
         machine.guest.end(process, exitCode: 0)
         _ = try await request.value
         #expect(coordinator.events.contains { if case .agentConnected = $0 { true } else { false } })
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // A first start's restart cuts the pass, which the next hand-out finishes; a second cut ends it.
@@ -267,7 +267,7 @@ import Testing
         #expect(
             coordinator.events.filter { if case .windowsDriversInstalling = $0 { true } else { false } }.count == 1)
         #expect(started(machine).filter { $0.contains("mkdir") }.count == 2 + set.folders.count)
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func aSecondCutEndsThePass() async throws {
@@ -279,7 +279,7 @@ import Testing
 
         #expect(Self.notInstalled(coordinator.events) == "Windows restarted twice during the drivers' installation")
         try await eventually { coordinator.events.contains { if case .agentConnected = $0 { true } else { false } } }
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func aFinishedPassDoesNotRunAgainAfterARestart() async throws {
@@ -293,7 +293,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(200))
 
         #expect(started(machine).count == tools)
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // An agent that stops answering while its connection stays ends the pass; the next cold start tries again.
@@ -307,7 +307,7 @@ import Testing
         #expect(reason.hasPrefix("the guest agent did not answer"), "\(reason)")
         #expect(
             coordinator.events.contains(.windowsDriversNotInstalled(reason: reason, retries: true)))
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // A tool the guest cannot start ends the pass with the agent's reason.
@@ -320,7 +320,7 @@ import Testing
 
         let reason = try #require(Self.notInstalled(coordinator.events))
         #expect(reason.contains("pnputil.exe did not start: The system cannot find the file"), "\(reason)")
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // A set is offered once: a failed step is in the record, with the tool's words in the event only.
@@ -331,7 +331,7 @@ import Testing
         let report = try #require(Self.installed(coordinator.events))
         let netkvm = try #require(report.results.first { $0.item == .netkvm })
         #expect(netkvm.outcome == .failed && netkvm.exitCode == 5 && netkvm.output == "Access is denied.")
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // The service's wait writes its reason as it is; Windows PowerShell's progress records in CLIXML stay out.
@@ -354,7 +354,7 @@ import Testing
         let report = try #require(Self.installed(coordinator.events))
         let service = try #require(report.results.first { $0.item == .service })
         #expect(service.outcome == .failed && service.output == "Cannot start service VirtioFsSvc.")
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func stagesADriverForADeviceTheRunLacks() async throws {
@@ -364,7 +364,7 @@ import Testing
         try await ended(coordinator)
 
         #expect(Self.installed(coordinator.events)?.results.first { $0.item == .netkvm }?.outcome == .staged)
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // viogpudo installed and the firmware framebuffer still shown: the event names the snapshot that undoes it.
@@ -378,7 +378,7 @@ import Testing
         #expect(
             VirtualMachineEvent.Kind.windowsDriversInstalled(report).description.hasSuffix(
                 "Snapshot \"\(pass.snapshotName)\" undoes the change."))
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func saysNothingOfTheDisplayWhenTheGPUShows() async throws {
@@ -389,7 +389,7 @@ import Testing
         let report = try #require(Self.installed(coordinator.events))
         #expect(report.results.first?.outcome == .installed && !report.displayDidNotStart)
         #expect(!VirtualMachineEvent.Kind.windowsDriversInstalled(report).description.contains("undoes the change"))
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // An imported Windows keeps the firmware's framebuffer as a monitor beside the GPU's until display/set: a pass that
@@ -407,7 +407,7 @@ import Testing
         try await eventually { machine.guest.displays.count >= expected }
         try await Task.sleep(for: .milliseconds(300))
         #expect(machine.guest.displays.count == expected)
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // A firmware report the pass held is judged at its end, as the engine's report of a fall back.
@@ -424,7 +424,7 @@ import Testing
         try await ended(coordinator)
 
         try await eventually { coordinator.events.contains(.displayFellBack(reason: VirtualMachineRunner.gpuStopped)) }
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // The bound ends the pass, and what it stopped and staged is put back past it.
@@ -442,7 +442,7 @@ import Testing
         #expect(stopped < lastInstall && lastInstall < restarted, "\(starts)")
         #expect(starts.filter { $0.contains("/c del /f /q ") }.count == set.files.count)
         #expect(starts.filter { $0.contains("cmd.exe /c rmdir ") }.count == set.folders.count + 2)
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // A stop closes the agent's connection as Windows shuts down: the pass ends as stopped, not cut.
@@ -460,7 +460,7 @@ import Testing
         #expect(
             coordinator.events.contains(
                 .windowsDriversNotInstalled(reason: DriverPass.stopped, retries: true)), "\(coordinator.events)")
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func refusesAPassForAnotherSet() async throws {
@@ -472,7 +472,7 @@ import Testing
         #expect(
             Self.notInstalled(coordinator.events) == "this worker carries driver set \(set.id), not 0123456789abcdef")
         #expect(!machine.guest.journal.contains { $0.contains(WindowsDriverSet.stagingParent) })
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     @Test func refusesAPassWithoutTheAppsFiles() async throws {
@@ -481,7 +481,7 @@ import Testing
 
         #expect(Self.notInstalled(coordinator.events) == "this worker has none of the app's Windows driver files")
         #expect(!machine.guest.journal.contains { $0.contains(WindowsDriverSet.stagingParent) })
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // A connection lost without a guest restart cuts the pass as a restart does: it runs again once.
@@ -493,7 +493,7 @@ import Testing
         #expect(
             coordinator.events.filter { if case .windowsDriversInstalling = $0 { true } else { false } }.count == 1)
         #expect(started(machine).filter { $0.contains("mkdir") }.count == 2 + set.folders.count)
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // The window's subtitle says Installing Windows Drivers while the pass runs.
@@ -508,7 +508,7 @@ import Testing
         machine.guest.end(process, exitCode: 0)
         try await ended(coordinator)
         try await eventually { reports.report?.isInstallingDrivers == false }
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 
     // Basic Display serves while a driver installs: the engine's reports wait for the pass's end.
@@ -527,6 +527,6 @@ import Testing
         try await Task.sleep(for: .milliseconds(200))
 
         #expect(!coordinator.events.contains { if case .displayFellBack = $0 { true } else { false } })
-        await stop(machine, run)
+        try await stop(machine, run)
     }
 }

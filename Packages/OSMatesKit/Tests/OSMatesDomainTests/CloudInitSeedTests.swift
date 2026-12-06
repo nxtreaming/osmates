@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesDomain
@@ -151,18 +152,13 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: ["me", nil])
-    func installScriptIsValidShell(_ user: String?) throws {
+    func installScriptIsValidShell(_ user: String?) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-install-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let script = folder.appending(path: "osmates-install")
         try Data(CloudInitSeed.installScript(user: user).utf8).write(to: script)
-        let shell = Process()
-        shell.executableURL = URL(filePath: "/bin/sh")
-        shell.arguments = ["-n", script.path]
-        try shell.run()
-        shell.waitUntilExit()
-        #expect(shell.terminationStatus == 0)
+        #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0)
     }
 
     static let enablesBoth =
@@ -176,15 +172,11 @@ import Testing
         + "    fi\n"
 
     // Runs `script` with /bin/sh in `folder`, its PATH starting with `folder/bin`.
-    static func runShell(_ script: String, in folder: URL) throws -> Int32 {
-        let shell = Process()
-        shell.executableURL = URL(filePath: "/bin/sh")
-        shell.arguments = ["-c", script]
-        shell.currentDirectoryURL = folder
-        shell.environment = ["PATH": folder.appending(path: "bin").path + ":/usr/bin:/bin"]
-        try shell.run()
-        shell.waitUntilExit()
-        return shell.terminationStatus
+    static func runShell(_ script: String, in folder: URL) async throws -> Int32 {
+        try await HostTool.run(
+            "/bin/sh", ["-c", script], environment: ["PATH": folder.appending(path: "bin").path + ":/usr/bin:/bin"],
+            in: folder
+        ).status
     }
 
     static func tool(_ name: String, _ body: String, in folder: URL) throws {
@@ -197,7 +189,7 @@ import Testing
 
     // A clone's boot finds the units its source wrote, so systemd reloads nothing while its agent starts. Units that
     // changed are written, linked afresh and reloaded once; a unit found disabled is enabled without a reload.
-    @Test(.timeLimit(.minutes(1))) func aBootThatFindsItsUnitsReloadsNothing() throws {
+    @Test(.timeLimit(.minutes(1))) func aBootThatFindsItsUnitsReloadsNothing() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-units-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -218,31 +210,31 @@ import Testing
             + script[start.lowerBound..<end.lowerBound].replacingOccurrences(
                 of: "/etc/systemd/system/", with: folder.path + "/")
         let calls = folder.appending(path: "calls")
-        func booted() throws -> String {
-            #expect(try Self.runShell(boot, in: folder) == 0)
+        func booted() async throws -> String {
+            #expect(try await Self.runShell(boot, in: folder) == 0)
             defer { try? FileManager.default.removeItem(at: calls) }
             return try String(contentsOf: calls, encoding: .utf8)
         }
         let relinked = "reenable --no-reload osmates-agent.service osmates-rosetta.service\ndaemon-reload\n"
         let asked = "is-enabled -q osmates-agent.service\nis-enabled -q osmates-rosetta.service\n"
 
-        #expect(try booted() == relinked)
-        #expect(try booted() == asked)
+        #expect(try await booted() == relinked)
+        #expect(try await booted() == asked)
         let unit = folder.appending(path: "osmates-agent.service")
         #expect(try String(contentsOf: unit, encoding: .utf8) == CloudInitSeed.agentUnit)
 
         try Data("[Unit]\n".utf8).write(to: unit)
-        #expect(try booted() == relinked)
+        #expect(try await booted() == relinked)
         #expect(try String(contentsOf: unit, encoding: .utf8) == CloudInitSeed.agentUnit)
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "osmates-agent.service.new").path))
 
         try FileManager.default.removeItem(at: folder.appending(path: "enabled-osmates-rosetta.service"))
-        #expect(try booted() == asked + "enable --no-reload osmates-rosetta.service\n")
+        #expect(try await booted() == asked + "enable --no-reload osmates-rosetta.service\n")
     }
 
     // A clone's new instance finds the console settings and a menu made after them, so update-grub does not run again;
     // settings that changed, or a menu older than them, run it.
-    @Test(.timeLimit(.minutes(1))) func aCloneKeepsTheMenuItsSourceMade() throws {
+    @Test(.timeLimit(.minutes(1))) func aCloneKeepsTheMenuItsSourceMade() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-grub-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -258,13 +250,13 @@ import Testing
             .replacingOccurrences(of: "/boot/grub/grub.cfg", with: menu)
         let updates = folder.appending(path: "updates")
 
-        #expect(try Self.runShell(script, in: folder) == 0)
-        #expect(try Self.runShell(script, in: folder) == 0)
+        #expect(try await Self.runShell(script, in: folder) == 0)
+        #expect(try await Self.runShell(script, in: folder) == 0)
         #expect(try String(contentsOf: updates, encoding: .utf8) == "ran\n")
 
         try Data("GRUB_CMDLINE_LINUX_DEFAULT=quiet\n".utf8)
             .write(to: folder.appending(path: "grub.d/90-osmates-console.cfg"))
-        #expect(try Self.runShell(script, in: folder) == 0)
+        #expect(try await Self.runShell(script, in: folder) == 0)
         #expect(try String(contentsOf: updates, encoding: .utf8) == "ran\nran\n")
     }
 
@@ -488,25 +480,21 @@ import Testing
         arguments: [
             ("", "console=tty1 console=ttyAMA0"), ("", ""), ("console=ttyS0,115200 consoleblank=0", "quiet"),
         ])
-    func grubTakesOutTheImagesConsoles(linux: String, linuxDefault: String) throws {
+    func grubTakesOutTheImagesConsoles(linux: String, linuxDefault: String) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-grub-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let settings = folder.appending(path: "90-osmates-console.cfg")
         try Data(CloudInitSeed.consoleGrubSettings.utf8).write(to: settings)
-        let shell = Process()
-        shell.executableURL = URL(filePath: "/bin/sh")
-        shell.arguments = [
-            "-ec",
-            #"GRUB_CMDLINE_LINUX="$1" GRUB_CMDLINE_LINUX_DEFAULT="$2"; . "$3"; echo "$GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT""#,
-            "sh", linux, linuxDefault, settings.path,
-        ]
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        let line = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        shell.waitUntilExit()
-        #expect(shell.terminationStatus == 0)
+        let shell = try await HostTool.run(
+            "/bin/sh",
+            [
+                "-ec",
+                #"GRUB_CMDLINE_LINUX="$1" GRUB_CMDLINE_LINUX_DEFAULT="$2"; . "$3"; echo "$GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT""#,
+                "sh", linux, linuxDefault, settings.path,
+            ])
+        let line = String(decoding: shell.output, as: UTF8.self)
+        #expect(shell.status == 0)
         let arguments = line.split(whereSeparator: \.isWhitespace)
         #expect(arguments.filter { $0.hasPrefix("console=") } == ["console=hvc0", "console=tty0"], "\(line)")
         #expect(
@@ -650,7 +638,7 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: LinuxDesktop.Kind.allCases)
-    func theDesktopsScriptsAreValidShell(_ kind: LinuxDesktop.Kind) throws {
+    func theDesktopsScriptsAreValidShell(_ kind: LinuxDesktop.Kind) async throws {
         let desktop = try #require([LinuxDesktop.xfce, .gnome].first { $0.id == kind })
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-desktop-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -658,12 +646,7 @@ import Testing
         for file in desktop.files(user: "me") where file.permissions == "0755" {
             let script = folder.appending(path: URL(filePath: file.path).lastPathComponent)
             try Data(file.content.utf8).write(to: script)
-            let shell = Process()
-            shell.executableURL = URL(filePath: "/bin/sh")
-            shell.arguments = ["-n", script.path]
-            try shell.run()
-            shell.waitUntilExit()
-            #expect(shell.terminationStatus == 0, "\(kind) \(file.path)")
+            #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0, "\(kind) \(file.path)")
         }
     }
 

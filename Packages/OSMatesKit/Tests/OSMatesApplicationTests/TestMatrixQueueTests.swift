@@ -30,7 +30,7 @@ import Testing
 
     // Checks in each clone's worker with a guest whose programs exit as `exitCode` says for the clone's name, and
     // ends the worker once osmatesd stops the clone or turns it off, as a worker does.
-    func workers(exitCode: @escaping @Sendable (String) -> Int32) -> Task<Void, Never> {
+    func workers(exitCode: @escaping @Sendable (String) -> Int32) -> Task<Void, any Error> {
         let (launcher, store, supervisor) = (launcher, store, supervisor)
         return Task {
             var checked: [VirtualMachineID: (worker: Int32, control: FakeMachineControl)] = [:]
@@ -57,7 +57,7 @@ import Testing
                     launcher.exit(entry.worker)
                     ended.insert(id)
                 }
-                try? await Task.sleep(for: .milliseconds(10))
+                try await Task.sleep(for: .milliseconds(10))
             }
         }
     }

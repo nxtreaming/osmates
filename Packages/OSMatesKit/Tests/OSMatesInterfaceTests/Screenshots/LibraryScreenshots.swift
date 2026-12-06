@@ -109,7 +109,7 @@ struct LibraryShots {
         let size = size ?? (small ? Self.narrow : Self.size)
         let hosts = HostQueue()
         for appearance in Screenshots.Appearance.allCases {
-            hosts.views.append(await Self.settled(view, size: size, appearance: appearance))
+            hosts.views.append(try await Self.settled(view, size: size, appearance: appearance))
         }
         let shots = try await screenshots.shoot(
             { hosts.next() }, surface: surface, state: state, size: size, small: small)
@@ -123,7 +123,7 @@ struct LibraryShots {
 
     private static func settled(
         _ view: some View, size: CGSize, appearance: Screenshots.Appearance
-    ) async -> NSView {
+    ) async throws -> NSView {
         let host = NSHostingView(rootView: view)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -133,7 +133,7 @@ struct LibraryShots {
         defer { window.close() }
         for _ in 0..<8 {
             host.layoutSubtreeIfNeeded()
-            try? await Task.sleep(for: .milliseconds(25))
+            try await Task.sleep(for: .milliseconds(25))
         }
         window.displayIfNeeded()
         #expect(!window.isVisible)

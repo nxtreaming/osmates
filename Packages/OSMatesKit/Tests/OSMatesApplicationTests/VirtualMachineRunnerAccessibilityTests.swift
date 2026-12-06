@@ -74,7 +74,7 @@ import Testing
         _ = try await read(runner)
         #expect(machine.guest.treeRequests.last?.epoch == second)
         _ = try await act(runner, "kqzxw2")
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func readsAgainWhenTheDisplayChangedSize() async throws {
@@ -92,7 +92,7 @@ import Testing
             try await read(runner)
         }
         #expect(machine.guest.treeRequests.count == 4)
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func aWaylandTreeReadsAtTheShownSize() async throws {
@@ -105,7 +105,7 @@ import Testing
         #expect(tree.displayWidth == shown.width && tree.displayHeight == shown.height)
         #expect(tree.elements.allSatisfy { $0.box == nil })
         #expect(machine.guest.treeRequests.count == 1, "the size shown before the read is the one compared after")
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     // A machine without a display reads through its agent: a Linux guest without a desktop says why it has no tree,
@@ -127,7 +127,7 @@ import Testing
             "a Linux guest without a desktop has no accessibility tree")
         machine.guest.accessibilityRefusal = noDesktop
         await #expect(throws: noDesktop) { try await read(runner) }
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func doesNotReadAgainWithoutTimeLeft() async throws {
@@ -139,7 +139,7 @@ import Testing
             try await read(runner, timeout: .milliseconds(500))
         }
         #expect(machine.guest.treeRequests.count == asked + 1)
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func anActWaitsForInputAlreadyQueued() async throws {
@@ -157,7 +157,7 @@ import Testing
         try await typing.value
         _ = try await acting.value
         #expect(machine.guest.acts.count == 1)
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func inputGoesOnWhileAnActWaitsForTheGuest() async throws {
@@ -174,7 +174,7 @@ import Testing
         #expect(machine.guest.heldActs == 1)
         machine.guest.holdsActs = false
         _ = try await acting.value
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func logsCountsAndTimesButNoValue() async throws {
@@ -188,7 +188,7 @@ import Testing
         #expect(lines.first?.contains("2 listed of 3 walked") == true, "\(lines)")
         #expect(lines.last?.contains("invoke on kqzxw2") == true, "\(lines)")
         #expect(!lines.contains { $0.contains("secret text") })
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func aPausedMachineRefusesBoth() async throws {
@@ -203,7 +203,7 @@ import Testing
             await #expect(throws: ServiceError.self) { try await runner.guest(request) }
         }
         #expect(machine.guest.treeRequests.isEmpty && machine.guest.acts.isEmpty)
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     // A pause while an act waits for the input turn refuses it once the input is through.
@@ -222,7 +222,7 @@ import Testing
         _ = try? await typing.value
         await #expect(throws: ServiceError.self) { try await acting.value }
         #expect(machine.guest.acts.isEmpty)
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     // MARK: - Reads in a mode and changes (ADR-0142)
@@ -234,7 +234,7 @@ import Testing
 
         #expect(machine.guest.treeRequests.last?.request.maximumDepth == 4)
         #expect(read.mode == .skeleton && read.tree?.elements.map(\.children) == [1, 0])
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func changesReadAgainWithTheBasesRequest() async throws {
@@ -256,7 +256,7 @@ import Testing
         let lines = display.log.lines.withLock { $0 }.filter { $0.hasPrefix("Accessibility tree") }
         #expect(lines.last?.contains("since \(first.id)") == true, "\(lines)")
         #expect(!lines.contains { $0.contains("other text") })
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func aNewConnectionDropsTheReads() async throws {
@@ -269,7 +269,7 @@ import Testing
         await #expect(throws: ServiceError.noSuchElementRead(first.id)) {
             try await read(runner, .changes(since: first.id, timeout: .seconds(5)))
         }
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func anActKeepsTheReadsAsTheGuestsRefs() async throws {
@@ -288,7 +288,7 @@ import Testing
         await #expect(throws: ServiceError.noSuchElementRead(again.id)) {
             try await read(runner, .changes(since: again.id, timeout: .seconds(5)))
         }
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func aResizeDuringAChangesReadReadsOnceMore() async throws {
@@ -301,7 +301,7 @@ import Testing
 
         #expect(machine.guest.treeRequests.count == asked + 2)
         #expect(read.changes?.unchanged == 2 && read.changes?.entries.isEmpty == true)
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     static let withText = AccessibilityTree(
@@ -321,7 +321,7 @@ import Testing
         _ = try await act(runner, "kqzxw3")
 
         #expect(presenter.approached.first?.kind == .element(ElementBox(x: 10, y: 1100, width: 300, height: 40)))
-        await display.stop(run)
+        try await display.stop(run)
     }
 
     @Test func pointerBoxesKeepTheRefsAChangesReadDidNotList() async throws {
@@ -343,6 +343,6 @@ import Testing
                 .element(ElementBox(x: 0, y: 0, width: 800, height: 600)),
                 .element(ElementBox(x: 20, y: 60, width: 780, height: 500)),
             ], "the window by the ref it kept, the document by its earlier ref at its new box")
-        await display.stop(run)
+        try await display.stop(run)
     }
 }

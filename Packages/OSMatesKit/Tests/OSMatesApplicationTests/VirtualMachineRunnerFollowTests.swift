@@ -352,7 +352,7 @@ extension VirtualMachineRunnerTests {
             while !Task.isCancelled {
                 count += 1
                 machine.setDiskWrites(count)
-                try? await Task.sleep(for: .milliseconds(20))
+                try await Task.sleep(for: .milliseconds(20))
             }
         }
         defer { writes.cancel() }

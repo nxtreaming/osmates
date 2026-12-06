@@ -24,7 +24,7 @@ extension VirtualMachineRunnerDisplayTests {
         try machine.show(.gpu)
         try await eventually { coordinator.events.contains(.displayRecovered) }
         try await eventually { reports.report?.showsBasicDisplay == false }
-        await stop(run)
+        try await stop(run)
     }
 
     // Windows' stop screen: the agent is silent from the crash to the reset.
@@ -43,7 +43,7 @@ extension VirtualMachineRunnerDisplayTests {
         try await Task.sleep(for: .milliseconds(300))
 
         #expect(fellBack(coordinator).isEmpty)
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func nothingWhileTheMachineShutsDown() async throws {
@@ -57,7 +57,7 @@ extension VirtualMachineRunnerDisplayTests {
         try await Task.sleep(for: .milliseconds(300))
 
         #expect(fellBack(coordinator).isEmpty)
-        await stop(run)
+        try await stop(run)
     }
 
     // A login screen on the firmware framebuffer 10 seconds on: the GPU's driver never drew in this boot.
@@ -73,7 +73,7 @@ extension VirtualMachineRunnerDisplayTests {
         try await Task.sleep(for: .milliseconds(200))
 
         #expect(fellBack(coordinator).count == 1, "once a boot")
-        await stop(run)
+        try await stop(run)
     }
 
     // The engine reports the GPU's first frame in a boot, which ends a fall back the login screen found.
@@ -89,7 +89,7 @@ extension VirtualMachineRunnerDisplayTests {
         try machine.show(.gpu)
         try await eventually { coordinator.events.contains(.displayRecovered) }
         try await eventually { reports.report?.showsBasicDisplay == false }
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aGPUThatDrawsWithinTheWaitIsNoFallBack() async throws {
@@ -102,7 +102,7 @@ extension VirtualMachineRunnerDisplayTests {
         try await Task.sleep(for: .milliseconds(400))
 
         #expect(fellBack(coordinator).isEmpty)
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aBasicDisplayRunKeepsTheFirmwaresSize() async throws {
@@ -120,6 +120,6 @@ extension VirtualMachineRunnerDisplayTests {
         }
         #expect(try machine.resizes.isEmpty && machine.guest.displays.isEmpty)
         try await eventually { reports.report?.isBasicDisplay == true && reports.report?.showsBasicDisplay == true }
-        await stop(run)
+        try await stop(run)
     }
 }

@@ -3,7 +3,7 @@ import OSMatesTesting
 import Testing
 
 struct RawTCPProbeTests {
-    @Test func segmentsFitAndReassembleAcrossSequenceWrap() throws {
+    @Test func segmentsFitAndReassembleAcrossSequenceWrap() async throws {
         let script =
             RawTCPProbe.source + #"""
                 import socket
@@ -36,15 +36,9 @@ struct RawTCPProbeTests {
                             offset += len(data) - 60
                         assert b"".join(data[60:] for data in made) == hello
                 """#
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/python3")
-        process.arguments = ["-c", script]
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-        try process.run()
-        let detail = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0, "\(String(decoding: detail, as: UTF8.self))")
+        // Pure Python over a payload of 200,000 bytes: about 30 s on a CI runner.
+        let python = try await HostTool.run(
+            "/usr/bin/python3", ["-c", script], errorsInOutput: true, within: .seconds(180))
+        #expect(python.status == 0, "\(String(decoding: python.output, as: UTF8.self))")
     }
 }

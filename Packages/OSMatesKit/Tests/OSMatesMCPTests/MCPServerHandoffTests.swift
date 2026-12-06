@@ -35,7 +35,7 @@ final class HandoffToolbox: MCPToolbox {
 
     func call(_ name: String, arguments: [String: JSONValue], context: MCPCallContext) async -> MCPToolOutcome {
         if name == "slow" {
-            while state.withLock({ $0.slowHeld }) {
+            while state.withLock({ $0.slowHeld }), !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(5))
             }
             return .result(MCPToolResult(content: [.text("slow done")]))

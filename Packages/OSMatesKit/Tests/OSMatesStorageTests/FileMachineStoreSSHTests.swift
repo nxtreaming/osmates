@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesStorage
+import OSMatesTesting
 import Testing
 
 // The machine's key made by ssh-keygen, the pinned host keys, and OSMates' ssh_config as ssh reads it (ADR-0056).
@@ -10,17 +11,8 @@ extension FileMachineStoreTests {
         try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
     }
 
-    static func run(_ tool: String, _ arguments: [String]) throws -> String {
-        let process = Process()
-        process.executableURL = URL(filePath: tool)
-        process.arguments = arguments
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
+    static func run(_ tool: String, _ arguments: [String]) async throws -> String {
+        String(decoding: try await HostTool.run(tool, arguments, errorsInOutput: true).output, as: UTF8.self)
     }
 
     @Test func makesTheMachinesKeyOnceWithSSHKeygen() async throws {
@@ -32,7 +24,8 @@ extension FileMachineStoreTests {
         #expect(key.type == "ssh-ed25519")
         #expect(try mode(of: bundle.sshIdentity) == 0o600)
         #expect(try mode(of: bundle.sshFolder) == 0o700)
-        let derived = try SSHPublicKey(line: Self.run("/usr/bin/ssh-keygen", ["-y", "-f", bundle.sshIdentity.path]))
+        let derived = try SSHPublicKey(
+            line: await Self.run("/usr/bin/ssh-keygen", ["-y", "-f", bundle.sshIdentity.path]))
         #expect(derived == key)
         let comment = try String(contentsOf: bundle.sshIdentity.appendingPathExtension("pub"), encoding: .utf8)
         #expect(comment.hasSuffix(" osmates dev\n"))
@@ -133,7 +126,7 @@ extension FileMachineStoreTests {
 
         """.write(to: person, atomically: true, encoding: .utf8)
 
-        let printed = try Self.run("/usr/bin/ssh", ["-G", "-F", person.path, "dev.osmates"])
+        let printed = try await Self.run("/usr/bin/ssh", ["-G", "-F", person.path, "dev.osmates"])
         let options = Dictionary(
             printed.split(separator: "\n").map { line -> (String, String) in
                 let parts = line.split(separator: " ", maxSplits: 1)

@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -84,23 +85,22 @@ import Testing
         }
 
         // A round, the clock moved past each pause between posts.
-        func round() async {
-            await finish(Task { await reporter.round() })
+        func round() async throws {
+            try await finish(Task { await reporter.round() })
         }
 
-        func finish(_ task: Task<Void, Never>) async {
-            let done = Locked(false)
-            let watched = Task {
-                await task.value
-                done.withLock { $0 = true }
-            }
-            while !done.value {
-                if clock.sleepers > 0 {
-                    clock.advance(by: .seconds(1))
+        func finish(_ task: Task<Void, Never>) async throws {
+            let clock = clock
+            let moving = Task {
+                while true {
+                    if clock.sleepers > 0 {
+                        clock.advance(by: .seconds(1))
+                    }
+                    try await Task.sleep(for: .milliseconds(1))
                 }
-                try? await Task.sleep(for: .milliseconds(1))
             }
-            await watched.value
+            defer { moving.cancel() }
+            try await value(of: task)
         }
 
         func envelopes() throws -> [ReportEnvelope] {
@@ -150,7 +150,7 @@ import Testing
             try Self.planted(incident: "11111111-0000-4000-8000-000000000001", at: Self.since.addingTimeInterval(-60)))
         world.crash("after.ips", try Self.planted())
         world.transport.discovery = .missing
-        await world.round()
+        try await world.round()
         let envelopes = try world.envelopes()
         #expect(envelopes.map(\.crash?.incident) == ["5EED0000-1234-4567-89AB-CDEF01234567"])
         #expect(envelopes.first?.app == ReportApp(version: "0.1.0", channel: .beta))
@@ -159,11 +159,11 @@ import Testing
     @Test func sendsEachIncidentOnce() async throws {
         let world = World()
         world.crash("after.ips", try Self.planted())
-        await world.round()
+        try await world.round()
         #expect(world.transport.bodies.count == 1)
         world.now.withLock { $0 = $0.addingTimeInterval(86400) }
         world.crash("Retired/after.ips", try Self.planted(), modified: Self.later.addingTimeInterval(3600))
-        await world.round()
+        try await world.round()
         #expect(world.transport.bodies.count == 1 && world.transport.discoveries == 1)
         #expect(try world.outbox.sent().count == 1 && world.outbox.savedState?.lastSent == Self.later)
     }
@@ -172,7 +172,7 @@ import Testing
         let world = World(on: [.usageStatistics: Self.since.addingTimeInterval(-86400)])
         world.crash("after.ips", try Self.planted())
         world.transport.discovery = .missing
-        await world.round()
+        try await world.round()
         let envelopes = try world.envelopes()
         #expect(envelopes.allSatisfy { $0.kind == .usage })
         let day = try #require(envelopes.first { $0.usage?.day == "2026-10-27" }?.usage)
@@ -184,11 +184,11 @@ import Testing
         let world = World(on: [.usageStatistics: Self.since.addingTimeInterval(-86400)])
         world.transport.discovery = .missing
         world.listing.withLock { $0 = .failure(POSIXError(.ECONNREFUSED)) }
-        await world.round()
+        try await world.round()
         #expect(try world.envelopes().isEmpty)
         #expect(world.outbox.savedState?.lastUsageDay == nil)
         world.listing.withLock { $0 = .success(LibraryListing()) }
-        await world.round()
+        try await world.round()
         #expect(try world.envelopes().map(\.usage?.day) == ["2026-10-27"])
         #expect(world.outbox.savedState?.lastUsageDay == "2026-10-27")
     }
@@ -206,7 +206,7 @@ import Testing
             on: [.usageStatistics: Self.since.addingTimeInterval(-86400)], entries: entries,
             machines: [AuditedMachine(id: id, names: ["acme-build-box"], origin: nil)])
         world.transport.discovery = .missing
-        await world.round()
+        try await world.round()
         let usage = try #require(try world.envelopes().first?.usage)
         #expect(
             usage.systems == [UsageDay.Machines(system: .unknown, image: nil, machines: 0, starts: 1, failedStarts: 0)])
@@ -231,25 +231,23 @@ import Testing
         world.crash("after.ips", try Self.planted())
         try world.outbox.add(try world.report(.crash, made: Self.later))
         let run = Task { await world.reporter.run() }
-        while try world.outbox.pending().count > 0 {
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await eventually(every: .milliseconds(1)) { try world.outbox.pending().isEmpty }
         run.cancel()
         await run.value
         #expect(world.hangs.starts == 0)
-        await world.round()
+        try await world.round()
         #expect(world.reports.reads.isEmpty && world.reports.lists == 0)
         #expect(world.transport.requests == 0 && world.audit.queries.isEmpty)
         // The profile goes: the switches stay off and nothing of its time is read.
         world.switches.isAllowed = true
         #expect(ReportSwitch.allCases.allSatisfy { world.switches.since($0) == nil })
-        await world.round()
+        try await world.round()
         #expect(world.reports.lists == 0 && world.transport.requests == 0)
     }
 
     @Test func aRoundUnderAProfileTurnsBothOffForGood() async throws {
         let world = World(on: Self.both, allowed: false)
-        await world.round()
+        try await world.round()
         world.switches.isAllowed = true
         #expect(ReportSwitch.allCases.allSatisfy { world.switches.since($0) == nil })
     }
@@ -266,7 +264,7 @@ import Testing
         #expect(paused && world.transport.bodies.count == 1)
         world.switches.set(.crashReports, on: false, at: Self.later)
         await world.reporter.switchChanged(.crashReports)
-        await world.finish(round)
+        try await world.finish(round)
         #expect(try world.transport.bodies.count == 1 && world.outbox.pending().isEmpty)
     }
 
@@ -276,7 +274,7 @@ import Testing
         world.whileListing.withLock {
             $0 = { switches.set(.usageStatistics, on: false, at: ReporterTests.later) }
         }
-        await world.round()
+        try await world.round()
         #expect(world.listings.value == 1)
         #expect(try world.envelopes().isEmpty && world.transport.requests == 0)
         #expect(world.outbox.savedState?.lastUsageDay == nil)
@@ -286,7 +284,7 @@ import Testing
         let world = World()
         try world.outbox.add(try world.report(.usage, made: Self.since))
         try world.outbox.add(try world.report(.hang, made: Self.since.addingTimeInterval(1)))
-        await world.round()
+        try await world.round()
         #expect(try world.transport.bodies.map { try ReportEnvelope.decode($0).kind } == [.hang])
         #expect(try world.outbox.pending().isEmpty && world.outbox.sent().map(\.kind) == [.hang])
     }
@@ -300,7 +298,7 @@ import Testing
         }
         #expect(paused && world.transport.bodies.count == 1)
         #expect(world.outbox.savedState?.lastUsageDay == "2026-10-27" && world.outbox.savedState?.lastSent == nil)
-        await world.finish(round)
+        try await world.finish(round)
         #expect(world.transport.bodies.count == 2 && world.outbox.savedState?.lastSent == Self.later)
     }
 
@@ -320,7 +318,7 @@ import Testing
             on: [.usageStatistics: Self.since.addingTimeInterval(-86400)], entries: entries,
             machines: [AuditedMachine(id: id, names: ["acme-build-box"], origin: nil)], pageSize: 2)
         world.transport.discovery = .missing
-        await world.round()
+        try await world.round()
         let usage = try #require(try world.envelopes().first?.usage)
         #expect(usage.systems.first?.starts == 3 && !usage.truncated)
         #expect(world.audit.queries.count == 3)
@@ -330,7 +328,7 @@ import Testing
 
     @Test func makesNoRequestWhileNothingWaits() async throws {
         let world = World()
-        await world.round()
+        try await world.round()
         #expect(world.transport.requests == 0)
         #expect(world.outbox.savedState?.lastScan == Self.later)
     }
@@ -339,13 +337,13 @@ import Testing
     func keepsAllWhenTheEndpointIsMissing(_ discovery: ReportDiscovery) async throws {
         let world = World(transport: FakeReportTransport(discovery: discovery))
         world.crash("after.ips", try Self.planted())
-        await world.round()
+        try await world.round()
         #expect(world.transport.bodies.isEmpty && world.transport.discoveries == 1)
         #expect(try world.outbox.pending().count == 1)
         let status = await world.reporter.status()
         #expect(status.waiting == (discovery == .missing ? .notTaken : .unreachable) && status.lastSent == nil)
         world.transport.discovery = .accepts([.crash], maxBytes: ReportLimits.maximumBytes)
-        await world.round()
+        try await world.round()
         #expect(try world.transport.bodies.count == 1 && world.outbox.pending().isEmpty)
         #expect(await world.reporter.status() == Reporter.Status(lastSent: Self.later, waiting: nil))
     }
@@ -354,7 +352,7 @@ import Testing
         let world = World(on: Self.both, transport: FakeReportTransport(discovery: .accepts([.usage], maxBytes: 65536)))
         try world.outbox.add(try world.report(.crash, made: Self.since))
         try world.outbox.add(try world.report(.usage, made: Self.since))
-        await world.round()
+        try await world.round()
         #expect(try world.transport.bodies.map { try ReportEnvelope.decode($0).kind } == [.usage])
         #expect(try world.outbox.pending().map(\.kind) == [.crash])
         #expect(await world.reporter.status().waiting == .notTaken)
@@ -388,7 +386,7 @@ import Testing
         let world = World(on: Self.both, transport: FakeReportTransport(outcomes: [.refused(400), .stored]))
         try world.outbox.add(try world.report(.usage, made: Self.since))
         try world.outbox.add(try world.report(.hang, made: Self.since.addingTimeInterval(1)))
-        await world.round()
+        try await world.round()
         #expect(try world.outbox.pending().isEmpty && world.outbox.sent().map(\.kind) == [.hang])
         #expect(world.logged.value.contains { $0.contains("refused a usage report with 400") })
     }
@@ -400,7 +398,7 @@ import Testing
         object["home"] = "/Users/janeappleseed"
         report.data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         world.outbox.plant(report)
-        await world.round()
+        try await world.round()
         #expect(try world.transport.bodies.isEmpty && world.outbox.pending().isEmpty)
         #expect(world.logged.value.contains { $0.contains("failed its check") })
     }
@@ -412,19 +410,19 @@ import Testing
         let world = World(on: Self.both, transport: FakeReportTransport(outcomes: [outcome]))
         try world.outbox.add(try world.report(.usage, made: Self.since))
         try world.outbox.add(try world.report(.hang, made: Self.since.addingTimeInterval(1)))
-        await world.round()
+        try await world.round()
         #expect(world.transport.bodies.count == 1)
         #expect(world.outbox.savedState?.retryAfter == Self.later.addingTimeInterval(seconds))
         world.now.withLock { $0 = $0.addingTimeInterval(seconds - 1) }
-        await world.round()
+        try await world.round()
         #expect(world.transport.requests == 2)
         world.transport.outcomes = [.stored]
         world.now.withLock { $0 = $0.addingTimeInterval(1) }
-        await world.round()
+        try await world.round()
         #expect(try world.transport.bodies.count == 3 && world.outbox.pending().isEmpty)
         let discovery = World(on: Self.both, transport: FakeReportTransport(discovery: .wait(.seconds(600))))
         try discovery.outbox.add(try discovery.report(.usage, made: Self.since))
-        await discovery.round()
+        try await discovery.round()
         #expect(discovery.outbox.savedState?.retryAfter == Self.later.addingTimeInterval(600))
     }
 
@@ -436,7 +434,7 @@ import Testing
         for index in 0..<9 {
             try world.outbox.add(try world.report(.usage, made: Self.since.addingTimeInterval(Double(index))))
         }
-        await world.round()
+        try await world.round()
         let pending = try world.outbox.pending()
         #expect(pending.filter { $0.kind == .hang }.count == 20 && pending.filter { $0.kind == .usage }.count == 7)
         #expect(pending.map(\.date).min() == Self.since.addingTimeInterval(2))
@@ -445,10 +443,10 @@ import Testing
     @Test func keepsThirtyDaysOfIncidents() async throws {
         let world = World(transport: FakeReportTransport(discovery: .missing))
         world.crash("after.ips", try Self.planted())
-        await world.round()
+        try await world.round()
         #expect(world.outbox.savedState?.incidents.keys.sorted() == ["5EED0000-1234-4567-89AB-CDEF01234567"])
         world.now.withLock { $0 = $0.addingTimeInterval(31 * 86400) }
-        await world.round()
+        try await world.round()
         #expect(world.outbox.savedState?.incidents.isEmpty == true)
     }
 
@@ -458,7 +456,7 @@ import Testing
         world.crash("second.ips", try Self.planted(incident: "22222222-0000-4000-8000-000000000002"))
         async let first: Void = world.round()
         async let second: Void = world.round()
-        _ = await (first, second)
+        _ = try await (first, second)
         #expect(world.transport.bodies.count == 2 && world.transport.discoveries == 1)
         #expect(try Set(world.transport.bodies.map { try ReportEnvelope.decode($0).crash?.incident }).count == 2)
     }

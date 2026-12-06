@@ -162,7 +162,7 @@ extension IntegrationTests.AgentCore {
 
         kill(worker, SIGSTOP)
         let resumes = Task {
-            try? await Task.sleep(for: .seconds(50))
+            try await Task.sleep(for: .seconds(50))
             kill(worker, SIGCONT)
         }
         defer { kill(worker, SIGCONT) }
@@ -185,7 +185,7 @@ extension IntegrationTests.AgentCore {
         }
         #expect(answers[2].1.status == 125)
 
-        await resumes.value
+        try await resumes.value
         #expect(
             try await environment.eventually(timeout: .seconds(60)) {
                 try IntegrationEnvironment.finished(cli, ["vm", "exec", name, "--", "true"]).worked

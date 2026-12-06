@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesApplication
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -538,9 +539,9 @@ import Testing
         let marked = try holding.extractFromGuest(into: copy.path, .tree)
         try await GuestCopyFixtures.send(stream, to: marked)
         let finishing = Task { try await marked.finish() }
-        while !held.isWaiting {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        // Also after a failed wait, so no write stays blocked; the second release is harmless.
+        defer { held.release() }
+        try await eventually(every: .milliseconds(5)) { held.isWaiting }
         finishing.cancel()
         held.release()
 
@@ -586,9 +587,7 @@ import Testing
         let sink = try #require(try files.extractFromGuest(into: copy.path, .tree) as? GuestCopySink)
 
         try await GuestCopyFixtures.send(try stream(of: "guest"), to: sink)
-        while !sink.tarHasExited {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { sink.tarHasExited }
         try await sink.write(Data(count: 10240))
         _ = try await sink.finish()
 

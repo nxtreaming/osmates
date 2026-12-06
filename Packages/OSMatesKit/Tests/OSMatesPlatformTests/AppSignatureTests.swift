@@ -152,8 +152,8 @@ import Testing
     }
 
     // A mounted disk image, as a downloaded release is (ADR-0083), which says to move it at launch (ADR-0213).
-    @Test func anAppOnADiskImageIsOnAReadOnlyVolume() throws {
-        try LaunchAgentRegistrationTests.DiskImage.withMounted { app in
+    @Test func anAppOnADiskImageIsOnAReadOnlyVolume() async throws {
+        try await LaunchAgentRegistrationTests.DiskImage.withMounted { app in
             let signature = AppSignature(launchPath: app)
             #expect(signature.isOnReadOnlyVolume)
             #expect(signature.location.mustMove)

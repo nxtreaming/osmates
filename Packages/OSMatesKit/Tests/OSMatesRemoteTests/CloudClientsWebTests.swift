@@ -345,7 +345,7 @@ import Testing
             Issue.record("another passkey read the Mac's answer")
             return
         }
-        let allowed = await settled(authorizer, again.request)
+        let allowed = try await settled(authorizer, again.request)
         #expect(
             allowed
                 == .redirect(
@@ -369,7 +369,7 @@ import Testing
             }
             var step = await authorizer.answer(next.request, allow: allow, profile: .operator, as: Self.passkey.id)
             if step == .waiting {
-                step = await settled(authorizer, next.request)
+                step = try await settled(authorizer, next.request)
             }
             guard case .redirect(let url) = step else {
                 Issue.record("not redirected")
@@ -381,11 +381,11 @@ import Testing
     }
 
     // The page's polls until the Mac answers.
-    func settled(_ authorizer: CloudAuthorizer, _ id: String) async -> CloudAuthorizer.Step {
+    func settled(_ authorizer: CloudAuthorizer, _ id: String) async throws -> CloudAuthorizer.Step {
         var step = await authorizer.poll(id, as: Self.passkey.id)
         let deadline = ContinuousClock.now + .seconds(10)
         while step == .waiting, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(5))
+            try await Task.sleep(for: .milliseconds(5))
             step = await authorizer.poll(id, as: Self.passkey.id)
         }
         return step

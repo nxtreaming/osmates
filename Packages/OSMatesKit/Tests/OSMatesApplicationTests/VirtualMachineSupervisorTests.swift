@@ -1339,7 +1339,7 @@ extension VirtualMachineSupervisorTests {
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         let before = control.performed.count
         Task {
-            try? await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(50))
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         let waits = control.displayWaits.count
@@ -1367,7 +1367,7 @@ extension VirtualMachineSupervisorTests {
         let signingIn = Task {
             let deadline = ContinuousClock.now + .seconds(30)
             while !control.performed.contains(.type("secret")), ContinuousClock.now < deadline {
-                try? await Task.sleep(for: .milliseconds(10))
+                try await Task.sleep(for: .milliseconds(10))
             }
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
@@ -1446,7 +1446,7 @@ extension VirtualMachineSupervisorTests {
         control.guest.setLoginFocus([.nothing])
         let before = control.performed.count
         Task {
-            try? await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(50))
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
 
@@ -1464,7 +1464,7 @@ extension VirtualMachineSupervisorTests {
         control.guest.setLoginFocus([.nothing])
         let before = control.performed.count
         Task {
-            try? await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(50))
             control.guest.session = GuestSessionState(isGraphical: true)
         }
 
@@ -1521,7 +1521,7 @@ extension VirtualMachineSupervisorTests {
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         let before = control.performed.count
         Task {
-            try? await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(50))
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         let waits = control.displayWaits.count
@@ -1616,7 +1616,7 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor, worker: 11)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         Task {
-            try? await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(50))
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: nil)
         }
 

@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import Synchronization
 import Testing
 import vmnet
@@ -222,17 +223,15 @@ import vmnet
             opened.withLock { $0 = true }
             for _ in 0..<bodies { gate.signal() }
         }
-        while entered.withLock({ $0 }) < bodies {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        let finished = await withTaskGroup(of: Int.self) { group in
+        try await eventually(every: .milliseconds(5)) { entered.withLock { $0 } == bodies }
+        let finished = try await withThrowingTaskGroup(of: Int.self) { group in
             for index in 0..<64 {
                 group.addTask {
-                    try? await Task.sleep(for: .milliseconds(1))
+                    try await Task.sleep(for: .milliseconds(1))
                     return index
                 }
             }
-            return await group.reduce(0) { count, _ in count + 1 }
+            return try await group.reduce(0) { count, _ in count + 1 }
         }
         #expect(finished == 64)
         #expect(!opened.withLock { $0 })

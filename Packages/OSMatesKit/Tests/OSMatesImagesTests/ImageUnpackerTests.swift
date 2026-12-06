@@ -317,10 +317,8 @@ import Testing
 
     // A volume that fills as the writer sets the disk's size, which ExFAT allocates, is a full volume as a full write
     // is, so the error must report lack of space rather than unreadable files (ADR-0104).
-    @Test func theWriterTellsAVolumeThatFillsAsItFinishes() throws {
-        let volume = try AttachedVolume(in: root, size: "32m", fileSystem: "ExFAT")
-        defer { #expect(throws: Never.self) { try volume.detach() } }
-        do {
+    @Test func theWriterTellsAVolumeThatFillsAsItFinishes() async throws {
+        try await AttachedVolume.attach(in: root, size: "32m", fileSystem: "ExFAT") { volume in
             let writer = try SparseFileWriter(creating: volume.mountPoint.appending(path: "disk.img"))
             try writer.write(Data(repeating: 1, count: SparseFileWriter.blockSize), at: 0)
             #expect(throws: VolumeFilled(volume: AttachedVolume.name)) { try writer.finish(size: 64 << 20) }

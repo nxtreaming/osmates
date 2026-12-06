@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OSMatesDomain
 import OSMatesStorage
+import OSMatesTesting
 import Testing
 
 // A bundle's space as du counts it: allocated as `du -sk`, logical as the sum of st_size (ADR-0124 point 5).
@@ -53,16 +54,9 @@ import Testing
     }
 
     // `du`'s first column for the folder, in its units.
-    static func du(_ arguments: [String], _ folder: URL) throws -> UInt64 {
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/du")
-        process.arguments = arguments + [folder.path]
-        let output = Pipe()
-        process.standardOutput = output
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        let text = String(decoding: data, as: UTF8.self)
+    static func du(_ arguments: [String], _ folder: URL) async throws -> UInt64 {
+        let ran = try await HostTool.run("/usr/bin/du", arguments + [folder.path])
+        let text = String(decoding: ran.output, as: UTF8.self)
         return try #require(text.split(whereSeparator: \.isWhitespace).first.flatMap { UInt64($0) })
     }
 
@@ -89,29 +83,29 @@ import Testing
         return total
     }
 
-    @Test func countsAllocatedAsDuDoes() throws {
+    @Test func countsAllocatedAsDuDoes() async throws {
         try makeBundle()
 
         let space = try #require(BundleSpace.measure(folder))
 
-        let du = try Self.du(["-sk"], folder) * 1024
+        let du = try await Self.du(["-sk"], folder) * 1024
         #expect(du >= space.bundle.allocated && du - space.bundle.allocated <= 1024, "du \(du), \(space.bundle)")
         #expect(space.bundle.allocated >= 6 << 20, "the disk's data and its clone's")
         #expect(space.bundle.allocated < 16 << 20, "not the disk's size, the link's target or the hard link again")
     }
 
-    @Test func countsLogicalAsTheSumOfSizes() throws {
+    @Test func countsLogicalAsTheSumOfSizes() async throws {
         try makeBundle()
 
         let space = try #require(BundleSpace.measure(folder))
 
         let sum = try Self.lstatSum(folder)
         #expect(space.bundle.logical == sum.bytes)
-        let rounded = try Self.du(["-As"], folder) * 512
+        let rounded = try await Self.du(["-As"], folder) * 512
         #expect(rounded >= space.bundle.logical && rounded - space.bundle.logical <= 511 * sum.entries)
     }
 
-    @Test func givesEachSnapshotItsPart() throws {
+    @Test func givesEachSnapshotItsPart() async throws {
         try makeBundle()
         let bundle = MachineBundle(url: folder)
         let (first, second, staged) = (UUID(), UUID(), UUID())
@@ -130,12 +124,12 @@ import Testing
 
         #expect(Set(space.snapshots.map(\.id)) == [first, second], "a staged snapshot is no snapshot")
         for id in [first, second] {
-            let du = try Self.du(["-sk"], bundle.snapshot(id).url) * 1024
+            let du = try await Self.du(["-sk"], bundle.snapshot(id).url) * 1024
             let part = try #require(space.snapshot(id)).allocated
             #expect(du >= part && du - part <= 1024, "\(id): du \(du), \(part)")
             #expect(BundleSpace.measureSnapshot(bundle.snapshot(id).url)?.allocated == part)
         }
-        let du = try Self.du(["-sk"], folder) * 1024
+        let du = try await Self.du(["-sk"], folder) * 1024
         #expect(du >= space.bundle.allocated && du - space.bundle.allocated <= 1024)
         let stagedPart = try #require(BundleSpace.measureSnapshot(creating)).allocated
         #expect(space.bundle.allocated >= space.snapshotsTotal.allocated + stagedPart)

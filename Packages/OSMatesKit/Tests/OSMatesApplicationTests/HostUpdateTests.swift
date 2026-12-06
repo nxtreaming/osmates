@@ -137,7 +137,7 @@ import Testing
         firstControl.onSuspend = {
             order.withLock { $0.append("a-first") }
             Task {
-                while held.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(10)) }
+                while held.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
                 await store.suspend(first.id, UpdateWorld.suspension)
                 try? await supervisor.report(
                     WorkerReport(.suspended, worker: 7, suspension: UpdateWorld.suspension), for: first.id)

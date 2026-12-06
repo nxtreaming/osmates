@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesDomain
@@ -205,7 +206,7 @@ import Testing
 
     // MARK: - The %post and the first boot's end
 
-    @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() throws {
+    @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-kickstart-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -216,12 +217,7 @@ import Testing
         ] {
             let script = folder.appending(path: name)
             try Data(text.utf8).write(to: script)
-            let shell = Process()
-            shell.executableURL = URL(filePath: "/bin/sh")
-            shell.arguments = ["-n", script.path]
-            try shell.run()
-            shell.waitUntilExit()
-            #expect(shell.terminationStatus == 0, "\(name)")
+            #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0, "\(name)")
         }
     }
 
@@ -264,26 +260,22 @@ import Testing
     // A getty that starts on hvc0 as the boot ends hangs it up, and the write in flight fails: the line goes again a
     // second later, ten times at most. A folder in hvc0's place refuses the write as the hung-up tty does.
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
-    func aLineHvc0RefusesIsWrittenAgain(takesItLater: Bool) throws {
+    func aLineHvc0RefusesIsWrittenAgain(takesItLater: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-console-\(UUID().uuidString)")
         let console = folder.appending(path: "hvc0")
         try FileManager.default.createDirectory(at: console, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let wait = takesItLater ? #"sleep() { n=$((n + 1)); rmdir "$console"; }"# : #"sleep() { n=$((n + 1)); }"#
-        let shell = Process()
-        shell.executableURL = URL(filePath: "/bin/sh")
-        shell.arguments = [
-            "-c",
-            "console=$1; n=0; \(wait)\n"
-                + InstallerAnswers.consoleLine.replacingOccurrences(of: "/dev/hvc0", with: #""$console""#)
-                + #"say installed; echo "$? $n""#,
-            "sh", console.path,
-        ]
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        let result = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        shell.waitUntilExit()
+        let shell = try await HostTool.run(
+            "/bin/sh",
+            [
+                "-c",
+                "console=$1; n=0; \(wait)\n"
+                    + InstallerAnswers.consoleLine.replacingOccurrences(of: "/dev/hvc0", with: #""$console""#)
+                    + #"say installed; echo "$? $n""#,
+                "sh", console.path,
+            ])
+        let result = String(decoding: shell.output, as: UTF8.self)
         if takesItLater {
             #expect(result == "0 1\n")
             #expect(try String(contentsOf: console, encoding: .utf8) == "\nOSMATES-DESKTOP installed\n")

@@ -52,7 +52,7 @@ extension VirtualMachineSupervisorTests {
         control.refuseTyping(nil)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         Task {
-            try? await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(50))
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         #expect(try await supervisor.signIn("win", assumingLocked: false).status == .verified)
@@ -105,7 +105,7 @@ extension VirtualMachineSupervisorTests {
         #expect(!control.performed.dropFirst(before).contains(.type("s3cret-pass")))
         control.refuseTyping(nil)
         Task {
-            try? await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(50))
             control.guest.session = GuestSessionState(isGraphical: true, user: "ana", isLocked: false)
         }
         #expect(try await supervisor.signIn("mac", assumingLocked: false).status == .verified)

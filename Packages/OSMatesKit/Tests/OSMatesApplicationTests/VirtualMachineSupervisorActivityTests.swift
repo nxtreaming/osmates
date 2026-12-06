@@ -39,8 +39,8 @@ extension VirtualMachineSupervisorTests {
         control.activityResult = Self.activity
         control.hang("activity")
         let answers = Task {
-            try? await Task.sleep(for: .seconds(10))
-            control.answer("activity")
+            defer { control.answer("activity") }
+            try await Task.sleep(for: .seconds(10))
         }
         defer { answers.cancel() }
 

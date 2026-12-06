@@ -68,16 +68,18 @@ extension IntegrationTests {
 
             var text: String { printed.text.withLock { $0.seen } }
 
-            func end(within limit: Duration = .seconds(30)) async -> Bool {
+            // False when it was still running at the limit, which ends it, as a cancel does.
+            func end(within limit: Duration = .seconds(30)) async throws -> Bool {
+                defer {
+                    if process.isRunning {
+                        process.terminate()
+                    }
+                }
                 let deadline = ContinuousClock.now + limit
                 while process.isRunning, ContinuousClock.now < deadline {
-                    try? await Task.sleep(for: .milliseconds(100))
+                    try await Task.sleep(for: .milliseconds(100))
                 }
-                if process.isRunning {
-                    process.terminate()
-                    return false
-                }
-                return true
+                return !process.isRunning
             }
         }
 
@@ -191,8 +193,8 @@ extension IntegrationTests {
             _ = try await joining.next(#"\[y/N\]"#)
             joining.type("y")
             _ = try await joining.next("Paired with")
-            #expect(await host.end() && host.process.terminationStatus == 0, "\(host.text)")
-            #expect(await joining.end() && joining.process.terminationStatus == 0, "\(joining.text)")
+            #expect(try await host.end() && host.process.terminationStatus == 0, "\(host.text)")
+            #expect(try await joining.end() && joining.process.terminationStatus == 0, "\(joining.text)")
         }
 
         // On a terminal too, `remote key new --json` asks nothing: without --yes it refuses and the key stays.
@@ -200,7 +202,7 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let before = try status(environment).fingerprint
             let terminal = try PairTerminal(environment.cli, ["new", "--json"], command: ["remote", "key"])
-            #expect(await terminal.end(), "\(terminal.text)")
+            #expect(try await terminal.end(), "\(terminal.text)")
             #expect(terminal.process.terminationStatus != 0, "\(terminal.text)")
             #expect(!terminal.text.contains("[y/N]"), "\(terminal.text)")
             #expect(terminal.text.contains("--yes"), "\(terminal.text)")
@@ -219,9 +221,9 @@ extension IntegrationTests {
                 _ = try await host.next("That isn't the code. \(left) tr")
             }
             host.type(wrong)
-            #expect(await host.end(), "the fifth wrong code ends the window: \(host.text)")
+            #expect(try await host.end(), "the fifth wrong code ends the window: \(host.text)")
             #expect(host.process.terminationStatus != 0)
-            #expect(await joining.end(), "the other side ends with it: \(joining.text)")
+            #expect(try await joining.end(), "the other side ends with it: \(joining.text)")
             #expect(joining.process.terminationStatus != 0 && !joining.text.contains("Paired with"))
             #expect(try devices(environment).paired.isEmpty)
 

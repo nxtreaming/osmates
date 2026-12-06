@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesDomain
@@ -131,7 +132,7 @@ import Testing
 
     // MARK: - The late command and the first boot's end
 
-    @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() throws {
+    @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-autoinstall-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -141,12 +142,7 @@ import Testing
         ] {
             let script = folder.appending(path: name)
             try Data(text.utf8).write(to: script)
-            let shell = Process()
-            shell.executableURL = URL(filePath: "/bin/sh")
-            shell.arguments = ["-n", script.path]
-            try shell.run()
-            shell.waitUntilExit()
-            #expect(shell.terminationStatus == 0, "\(name)")
+            #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0, "\(name)")
         }
     }
 

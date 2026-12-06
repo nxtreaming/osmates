@@ -24,7 +24,7 @@ struct MachineSettingsIndexTests {
                     #expect(shown.isEmpty, "\(state.name): \(pane) is hidden and shows \(shown)")
                     continue
                 }
-                let report = await IndexReport<MachineSettingsItem>.drawn(
+                let report = try await IndexReport<MachineSettingsItem>.drawn(
                     state.environment(AnyView(MachineSettingsFixtures.pane(pane, of: model))))
                 reported.formUnion(report.items)
                 #expect(report.items == shown, "\(state.name): \(pane) draws \(report.items), shows \(shown)")
