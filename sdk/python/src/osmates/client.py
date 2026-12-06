@@ -26,6 +26,8 @@ Paths = Sequence[tuple[str, str]]
 
 # A long tool answers within wait_seconds, at most 30, or with its job; job_status waits as long for it.
 LONG_WAIT = 30
+# job_cancel returns before the job has ended, so a cancelled job gets a short wait for its final state and output.
+CANCEL_WAIT = 5
 # What a question on the Mac waits for before it expires (https://osmates.com/docs/sdk).
 APPROVAL_TIMEOUT = 600.0
 EXEC_TIMEOUT_LIMIT = 3600
@@ -550,7 +552,7 @@ class Execution:
             if deadline is not None and client._clock() >= deadline:
                 client.cancel_job(self.job)
                 try:
-                    content = client.job_status(self.job, wait_seconds=0)
+                    content = client.job_status(self.job, wait_seconds=CANCEL_WAIT)
                 except OSMatesError:
                     content = {"job": self.job}
                 return {**content, "timedOut": True}

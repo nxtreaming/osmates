@@ -238,7 +238,7 @@ class ExecTests(unittest.TestCase):
         started = client(fake, clock).machine("dev").start_exec(["sleep", "9999"])
         result = started.result(timeout=5)
         self.assertTrue(result.timed_out)
-        self.assertEqual([arguments["wait_seconds"] for arguments in fake.arguments("job_status")], [5, 0])
+        self.assertEqual([arguments["wait_seconds"] for arguments in fake.arguments("job_status")], [5, 5])
 
     def test_a_started_program_runs_on_as_a_job_until_its_result_is_asked(self) -> None:
         fake = (
