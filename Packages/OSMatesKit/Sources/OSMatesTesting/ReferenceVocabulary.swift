@@ -140,6 +140,10 @@ public struct ReferenceVocabulary: Sendable {
 
     // A backtick, `osmates <subcommand>`, a tool or an argument with an underscore, and a long option of OSMates'.
     public func ownWords(in text: String) -> [String] {
+        // Every host command holds "--", so a text without any of these marks holds none of the words below.
+        guard text.contains("`") || text.contains("osmates ") || text.contains("_") || text.contains("--") else {
+            return []
+        }
         var text = text
         for command in Self.hostCommands {
             text = text.replacing(command, with: "")
@@ -151,10 +155,12 @@ public struct ReferenceVocabulary: Sendable {
         for match in text.matches(of: /osmates ([a-z][a-z-]*)/) where subcommands.contains(String(match.1)) {
             found.append(String(match.0))
         }
-        let argumentNames = arguments.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+        var argumentNames: Set<String>?
         for match in text.matches(of: /[a-z]+_[a-z_]+/) {
             let word = String(match.0)
-            if tools.contains(word) || argumentNames.contains(word) {
+            let names = argumentNames ?? arguments.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+            argumentNames = names
+            if tools.contains(word) || names.contains(word) {
                 found.append(word)
             }
         }
