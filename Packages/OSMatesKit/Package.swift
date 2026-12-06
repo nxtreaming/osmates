@@ -213,10 +213,7 @@ let package = Package(
             ]),
         .testTarget(
             name: "OSMatesInterfaceTests",
-            dependencies: [
-                core, "OSMatesInterface", "OSMatesExpectations", "OSMatesPresentation", "OSMatesSBOM",
-                "OSMatesTesting",
-            ]),
+            dependencies: [core, "OSMatesInterface", "OSMatesExpectations", "OSMatesPresentation", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesGuestAgentTests",
             dependencies: [core, "OSMatesGuestAgent", "OSMatesExpectations", "OSMatesTesting"]),

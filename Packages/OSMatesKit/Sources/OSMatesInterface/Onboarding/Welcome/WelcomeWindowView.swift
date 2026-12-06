@@ -12,8 +12,6 @@ public struct WelcomeWindowView: View {
 
     let journey: WelcomeJourney
     let handlers: WelcomeHandlers
-    // A screenshot's stand-in for the screen's height.
-    let availableHeight: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityPrefersCrossFadeTransitions) private var prefersCrossFade
     // The page on screen, which follows the journey's with a push in the direction it went.
@@ -23,10 +21,9 @@ public struct WelcomeWindowView: View {
     @State private var barHeight: CGFloat = 0
     @State private var position = ScrollPosition(edge: .top)
 
-    public init(journey: WelcomeJourney, handlers: WelcomeHandlers, availableHeight: CGFloat? = nil) {
+    public init(journey: WelcomeJourney, handlers: WelcomeHandlers) {
         self.journey = journey
         self.handlers = handlers
-        self.availableHeight = availableHeight
     }
 
     public var body: some View {
@@ -149,7 +146,7 @@ public struct WelcomeWindowView: View {
 
     // The screen's height under the title bar, less a margin; a taller page scrolls.
     private var maximumHeight: CGFloat {
-        availableHeight ?? ((NSScreen.main?.visibleFrame.height ?? 900) - 92)
+        (NSScreen.main?.visibleFrame.height ?? 900) - 92
     }
 
     private var scrolls: Bool {
