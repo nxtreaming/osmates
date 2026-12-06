@@ -318,7 +318,8 @@ struct WelcomeDesktopForm: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-                ProblemLabels(form.problems(for: .installationFile))
+                // The detail line and Create Machine already say an ISO is needed; a refused file says why here.
+                ProblemLabels(form.problems(for: .installationFile).filter { $0.reason != .installationFileRequired })
                 Link(destination: OSMatesLink.windowsArm64Download.url) {
                     Text(verbatim: WelcomeWords.downloadFromMicrosoft)
                 }
