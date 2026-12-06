@@ -385,10 +385,11 @@ folder:
 - `FinishUpdatingLayoutTests` checks that Finish Updating's tables fit their views, and `MachineWindowChromeTests` that
   in the machine's smallest windows its state pages stay reachable and its title bar accessory cuts no button.
 
-A test that hosts a view puts it in a borderless window that is never shown, so it needs no screen and no Screen
-Recording permission. It waits for the layout with `ViewSettling.settle` from `OSMatesTesting`, which turns the main
-run loop until the view's frames, or what the test reads, stay the same, and throws at its limit or on a cancel. Every
-hosted view takes the one main thread, so a test hosts only the states its check needs.
+A test that hosts a SwiftUI view puts it in a window that is never ordered on screen, so it needs no screen and no
+Screen Recording permission. It waits for the layout with `ViewSettling.settle` from `OSMatesTesting`, which turns the
+main run loop until the view's frames, or what the test reads, stay the same, and throws at its limit or on a cancel,
+never with a fixed number of sleeps or run loop spins. Every hosted view takes the one main thread, so a test hosts
+only the states its check needs.
 
 A change to what a person sees is checked on the build's running window, in light and dark. Only there does the window
 server draw what a hosted view lacks: the title bar, the toolbar with Back, Forward, the title and Machine Settings'

@@ -3,6 +3,7 @@ import Foundation
 import OSMatesDomain
 import OSMatesExpectations
 import OSMatesPresentation
+import OSMatesTesting
 import SwiftUI
 import Testing
 
@@ -109,10 +110,7 @@ struct MachineSettingsNavigationTests {
             window.contentView = nil
             window.close()
         }
-        for _ in 0..<8 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        try await ViewSettling.settle(host)
         #expect(navigation.pane == .power)
         #expect(!navigation.canGoBack)
     }

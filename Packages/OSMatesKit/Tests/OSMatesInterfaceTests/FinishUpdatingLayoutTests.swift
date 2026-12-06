@@ -2,6 +2,7 @@ import AppKit
 import OSMatesExpectations
 import OSMatesInterface
 import OSMatesPresentation
+import OSMatesTesting
 import SwiftUI
 import Testing
 
@@ -56,10 +57,7 @@ struct FinishUpdatingLayoutTests {
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.close() }
-        for _ in 0..<8 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        try await ViewSettling.settle(host)
         #expect(!window.isVisible)
         let tables = Self.tables(in: host)
         try #require(!tables.isEmpty)
