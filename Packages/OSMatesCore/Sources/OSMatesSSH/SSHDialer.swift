@@ -82,13 +82,17 @@ public struct SSHDialer: Sendable {
 
     private let attempt: Connect
     private let localNetworkDenied: LocalNetworkCheck
+    // What the budget counts; a test moves its own.
+    private let now: @Sendable () -> ContinuousClock.Instant
 
     public init(
         connect: @escaping Connect = SSHDialer.connectSocket,
-        localNetworkDenied: @escaping LocalNetworkCheck = { await SSHDialer.localNetworkDenied($0, port: $1) }
+        localNetworkDenied: @escaping LocalNetworkCheck = { await SSHDialer.localNetworkDenied($0, port: $1) },
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
         attempt = connect
         self.localNetworkDenied = localNetworkDenied
+        self.now = now
     }
 
     // The first candidate that answers. A connect macOS refuses because it denies the local network fails at once:
@@ -112,11 +116,11 @@ public struct SSHDialer: Sendable {
         to addresses: [IPv4Address], port: UInt16, budget: Duration = SSHRoute.budget,
         attempts: Int = SSHRoute.maximumAttempts
     ) throws(Failure) -> Int32 {
-        let deadline = ContinuousClock.now + budget
+        let deadline = now() + budget
         let tried = Array(addresses.prefix(attempts))
         var failures: [Attempt] = []
         for (index, address) in tried.enumerated() {
-            let left = deadline - ContinuousClock.now
+            let left = deadline - now()
             guard left > .zero else {
                 failures.append(Attempt(address: address, outcome: .timedOut))
                 continue

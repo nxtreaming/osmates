@@ -84,15 +84,18 @@ import Testing
         #expect(ContinuousClock.now - started < .seconds(1))
     }
 
+    // Each attempt takes all of its share on the dialer's clock, which only the attempts move.
     @Test func triesFourAddressesWithinTheBudget() throws {
-        let tried = Mutex<[(IPv4Address, Duration)]>([])
-        let dialer = SSHDialer { address, _, timeout in
-            tried.withLock { $0.append((address, timeout)) }
-            Thread.sleep(forTimeInterval: timeout / .seconds(1))
-            return .failure(.timedOut)
-        }
-        let candidates = (2...6).map { IPv4Address(0xC0A8_4000 + UInt32($0)) }
         let started = ContinuousClock.now
+        let clock = Mutex(started)
+        let tried = Mutex<[(IPv4Address, Duration)]>([])
+        let dialer = SSHDialer(
+            connect: { address, _, timeout in
+                tried.withLock { $0.append((address, timeout)) }
+                clock.withLock { $0 += timeout }
+                return .failure(.timedOut)
+            }, now: { clock.withLock { $0 } })
+        let candidates = (2...6).map { IPv4Address(0xC0A8_4000 + UInt32($0)) }
 
         #expect(throws: SSHDialer.Failure.self) {
             _ = try dialer.connect(to: candidates, port: 22, budget: .milliseconds(400))
@@ -100,8 +103,8 @@ import Testing
 
         let attempts = tried.withLock { $0 }
         #expect(attempts.map(\.0) == Array(candidates.prefix(4)))
-        #expect(ContinuousClock.now - started < .milliseconds(700))
-        #expect(attempts.allSatisfy { $0.1 <= .milliseconds(400) })
+        #expect(attempts.map(\.1) == Array(repeating: .milliseconds(100), count: 4), "an even share of what remains")
+        #expect(clock.withLock { $0 } - started == .milliseconds(400))
     }
 
     final class Connects: Sendable {

@@ -16,7 +16,9 @@ extension AgentGateTests {
         return try await world.command(process, parent: 400).session
     }
 
+    // The job's program runs until it is signalled, so the cancel, not its own end, ends the job.
     @Test func aJobOneCommandStartedIsTheNextOnes() async throws {
+        world.control.guest.endless = ["sleep"]
         let machine = try await world.machine()
         try await world.run(machine)
         try await world.grant([.execAdmin], on: .machine("dev"), for: .always)
