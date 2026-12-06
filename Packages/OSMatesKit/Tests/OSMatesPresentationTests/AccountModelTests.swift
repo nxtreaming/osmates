@@ -121,7 +121,7 @@ import Testing
 
         source.set(.pro(updateWindows: Self.year))
         #expect(!updater.mayCheck(inBackground: true))
-        try await eventually(timeout: .seconds(5)) { sparkle.resets == 1 }
+        try await eventually(timeout: .seconds(5)) { sparkle.events.last == .checkedInBackground }
         #expect(source.reads == 2 && model.entitlement == .pro(updateWindows: Self.year))
         #expect(updater.coverage == .within(Self.year) && updater.mayCheck(inBackground: true))
     }

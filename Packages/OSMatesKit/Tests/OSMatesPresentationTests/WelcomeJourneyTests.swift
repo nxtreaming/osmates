@@ -126,14 +126,13 @@ import Testing
     }
 
     func journey(
-        _ opening: WelcomeJourney.Opening = .firstLaunch, account: AccountModel? = nil, reports: ReportsModel? = nil,
-        updates: SoftwareUpdater? = nil
+        _ opening: WelcomeJourney.Opening = .firstLaunch, account: AccountModel? = nil, reports: ReportsModel? = nil
     ) -> WelcomeJourney {
         let outside = outside
         return WelcomeJourney(
             opening: opening, record: WelcomeRecord(suite: suite), library: library, registration: registration,
             account: account, reports: reports ?? self.reports(available: false), agentApps: agentApps,
-            questions: nil, updates: updates, defaultUser: "me", availableKeys: { Self.keys },
+            questions: nil, defaultUser: "me", availableKeys: { Self.keys },
             open: { outside.links.append($0) }, clock: clock)
     }
 
@@ -804,23 +803,7 @@ import Testing
         #expect(failing.buttons.secondary == WelcomeButton(.signInLater))
     }
 
-    // MARK: - Reports, updates, agents
-
-    // Sparkle checks once the page that says so shows, unless the person chose.
-    @Test func updateChecksTurnOnAtTheReportsPage() async {
-        defer { removeSuite() }
-        control.set(.enabled)
-        let sparkle = FakeSparkleUpdater()
-        let updates = SoftwareUpdater(sparkle: sparkle, channel: nil, suite: suite)
-        let journey = journey(reports: reports(), updates: updates)
-        await journey.begin()
-        #expect(!sparkle.automaticallyChecksForUpdates)
-
-        await journey.primary()
-        await journey.secondary()
-
-        #expect(journey.page == .reports && sparkle.automaticallyChecksForUpdates)
-    }
+    // MARK: - Agents
 
     @Test func connectingAnAgentLetsThePersonOnAndAsksToNotifyOnce() async throws {
         defer { removeSuite() }

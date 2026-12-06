@@ -67,14 +67,15 @@ builds and publishes, with repository secrets while the repository is private.
    Sparkle's update.
 5. **Sparkle.** Sparkle 2.10.0, pinned exactly, as a package of the app target only. `OSMates/Info.plist` has
    `SUFeedURL` from the build setting `OSMATES_FEED_URL`, `SUPublicEDKey` from the build setting
-   `SPARKLE_PUBLIC_ED_KEY`, `SUVerifyUpdateBeforeExtraction` and `SURequireSignedFeed`. Only `scripts/release/release.sh` sets
-   the settings, the key to the public key it holds and the feed to `make release`'s, and an app without both never
-   starts its updater: every other build, in
+   `SPARKLE_PUBLIC_ED_KEY`, `SUVerifyUpdateBeforeExtraction`, `SURequireSignedFeed` and `SUEnableAutomaticChecks`.
+   Only `scripts/release/release.sh` sets the settings, the key to the public key it holds and the feed to
+   `make release`'s, and an app without both never starts its updater: every other build, in
    Debug or Release, Xcode's Profile action too, runs from a build folder, which a person updates by building. Sparkle's
    `LICENSE`, with the licenses of the code it carries, such as bsdiff's, which a binary has to reproduce, is in
-   `ThirdParty/sparkle`, and the app carries it as `Resources/Licenses/Sparkle/LICENSE`. The updater starts once the app
-   has finished a launch with windows, so `--register-daemon` and `--unregister-daemon` are not launches to Sparkle. The
-   app makes `SPUUpdater` with Sparkle's standard user driver, as `SPUStandardUpdaterController` does, and
+   `ThirdParty/sparkle`, and the app carries it as `Resources/Licenses/Sparkle/LICENSE`. The updater starts once a launch
+   with windows ends its first read of the edition, told or not, so `--register-daemon` and `--unregister-daemon` are
+   not launches to Sparkle. The app makes `SPUUpdater` with Sparkle's standard user driver, as
+   `SPUStandardUpdaterController` does, and
    `SoftwareUpdater` drives it through the port `SparkleUpdater`, which the app's `StandardSparkleUpdater` implements
    by forwarding each member to `SPUUpdater`; a start Sparkle refuses, which only a release built wrong meets, says Sparkle's reason in the Updates pane
    in place of the controller's alert (ADR-0154). Its own defaults stand. OSMates > Check for Updates… comes after About, disabled while Sparkle cannot check. Settings has
@@ -265,3 +266,7 @@ builds and publishes, with repository secrets while the repository is private.
   branch `appcast` on GitHub Pages behind downloads.osmates.com's 302, each item names its own release, and R2,
   `make publish`, `make announce` and `FIRST_RELEASE` are gone. The amendments of 2026-12-01 and of ADR-0229 on point 8
   no longer apply.
+- Point 5 is amended in place on 2026-12-06 by [ADR-0236](0236-welcome-window-asks-the-goal.md) point 11 and
+  [ADR-0164](0164-free-pro-and-team-editions.md) point 19: `SUEnableAutomaticChecks` is YES in `OSMates/Info.plist`,
+  so an official build checks from its first launch and the welcome turns nothing on, which replaces the amendment by
+  ADR-0106; the updater starts once the launch's first read of the edition ends.

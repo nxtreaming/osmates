@@ -55,6 +55,10 @@ private final class StandardSparkleUpdater: SparkleUpdater {
         updater.checkForUpdates()
     }
 
+    func checkForUpdatesInBackground() {
+        updater.checkForUpdatesInBackground()
+    }
+
     func resetUpdateCycleAfterShortDelay() {
         updater.resetUpdateCycleAfterShortDelay()
     }
@@ -70,8 +74,8 @@ private final class StandardSparkleUpdater: SparkleUpdater {
     }
 }
 
-// Sparkle's delegate: the channels SoftwareUpdater allows, no question whether to check (ADR-0106), and only the
-// releases Pro's year of updates covers (ADR-0164 point 19).
+// Sparkle's delegate: the channels SoftwareUpdater allows, and only the releases Pro's year of updates covers (ADR-0164
+// point 19).
 private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
     weak var updater: SoftwareUpdater?
     // The running build's CFBundleVersion, which Sparkle compares the items' versions with.
@@ -84,10 +88,6 @@ private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
 
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         self.updater?.allowedChannels ?? []
-    }
-
-    func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool {
-        false
     }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {

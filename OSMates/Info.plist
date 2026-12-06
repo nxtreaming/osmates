@@ -133,6 +133,8 @@
     <true/>
     <key>SURequireSignedFeed</key>
     <true/>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
     <key>OSMatesReleaseChannel</key>
     <string>$(OSMATES_RELEASE_CHANNEL)</string>
     <key>OSMatesReleaseDate</key>

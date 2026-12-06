@@ -124,7 +124,7 @@ final class WelcomeFixture {
         WelcomeJourney(
             opening: opening, record: WelcomeRecord(suite: suite), library: library, registration: registration,
             account: account, reports: reports ?? ReportsModel(switches: FakeReportSwitches(), reporter: nil),
-            agentApps: agentApps, questions: questions, updates: nil, defaultUser: "alex",
+            agentApps: agentApps, questions: questions, defaultUser: "alex",
             availableKeys: { ["ssh-ed25519 AAAA alex@mac"] }, open: { _ in }, clock: clock)
     }
 

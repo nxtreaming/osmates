@@ -172,9 +172,11 @@ Some facts shape the seam:
     and that installed without renewing it runs as Free. A beta, Team, Free and a build from source have no year.
     - No check runs until osmatesd has told the edition, and a lapse that can't tell its year keeps the last one the
       app read, so an update never quietly turns a Pro Mac into Free.
-    - The app reads the edition at launch and again once osmatesd is registered. A check of Sparkle's own that finds
-      none reads it again and runs once it is read; a check the person asks for reads it first, and Sparkle shows
-      them why when the read can't tell the year.
+    - The app reads the edition at launch and again once osmatesd is registered, and starts Sparkle once the launch's
+      read ends, told or not, so that Sparkle's launch check doesn't race it. A check of Sparkle's own that finds none
+      reads it again and runs once it is read, through `checkForUpdatesInBackground`: Sparkle dates a check before it
+      asks the delegate, so a reset of its cycle would wait a day from the refused one. A check the person asks for
+      reads it first, and Sparkle shows them why when the read can't tell the year.
 
 ## Consequences
 
@@ -370,3 +372,6 @@ Some facts shape the seam:
 - On 2026-12-06, [ADR-0239](0239-macs-report-to-their-team.md) rewrote in place the context's line on Free and points
   2, 4 and 16: Team adds `teamMacs`, a build from source sends no report to a team, and the private package carries
   the report's transport while this repository builds the report.
+- Point 19 is amended in place on 2026-12-06: Sparkle starts once the launch's read of the edition ends, and a check
+  of its own refused for want of the edition runs through `checkForUpdatesInBackground` once it is read, since Sparkle
+  2.10.1 stamps `SULastCheckTime` before it asks and its reset waited a day from that stamp.

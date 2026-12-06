@@ -262,3 +262,6 @@ date: 2026-10-29
   title, words and next step, a missing service with Open Download Page… and a silent one with Collect Diagnostics…;
   Register reads Turn On and Unregister… Turn Off…. `BackgroundServiceProblem` stays for `--register-daemon` and the
   App Intents. Point 7's report switches take `ReportWords`, Settings > Privacy's.
+- [ADR-0236](0236-welcome-window-asks-the-goal.md) point 11 on 2026-12-06 takes up the alternative of
+  `SUEnableAutomaticChecks` in the Info.plist: an official build checks from its first launch, and no page of the
+  welcome turns checks on.

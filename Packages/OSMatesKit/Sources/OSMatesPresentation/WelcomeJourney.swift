@@ -90,27 +90,24 @@ public final class WelcomeJourney {
     @ObservationIgnored private var hadMachines = false
     @ObservationIgnored private var goalAnswered = false
     @ObservationIgnored private var askedToNotify = false
-    @ObservationIgnored private var turnedChecksOn = false
     // Page 2 found the service off, so it goes on by itself once a read finds it on.
     @ObservationIgnored private var awaitsService = false
     @ObservationIgnored private var announcedStates: [String: FirstMachineStep.Creation.State] = [:]
     @ObservationIgnored private let record: WelcomeRecord
     @ObservationIgnored private let library: LibraryModel
-    @ObservationIgnored private let updates: SoftwareUpdater?
     @ObservationIgnored private let open: @MainActor (WelcomeLink) -> Void
     @ObservationIgnored private let clock: any Clock<Duration>
 
-    // `updates` is nil in a build without Sparkle; `open` opens the download page and the problem report.
+    // `open` opens the download page and the problem report.
     public init(
         opening: Opening, record: WelcomeRecord, library: LibraryModel, registration: ServiceRegistration,
         account: AccountModel?, reports: ReportsModel, agentApps: AgentAppsModel, questions: AgentQuestions?,
-        updates: SoftwareUpdater?, defaultUser: String, availableKeys: @escaping @MainActor () -> [String],
+        defaultUser: String, availableKeys: @escaping @MainActor () -> [String],
         open: @escaping @MainActor (WelcomeLink) -> Void, clock: any Clock<Duration> = ContinuousClock()
     ) {
         self.opening = opening
         self.record = record
         self.library = library
-        self.updates = updates
         self.open = open
         self.clock = clock
         goal = record.goal ?? .desktop
@@ -191,18 +188,9 @@ public final class WelcomeJourney {
             await machine.prepare(goal: goal, listingLibrary: opening != .firstLaunch)
         case .agents:
             await agents.refresh()
-        // Sparkle checks once the page that says so shows, or at the end without it (ADR-0083).
-        case .reports, .finish:
-            turnUpdateChecksOn()
-        case .start, .account:
+        case .start, .account, .reports, .finish:
             break
         }
-    }
-
-    private func turnUpdateChecksOn() {
-        guard !turnedChecksOn, let updates, updates.isAvailable, !updates.hasChosenAutomaticChecks else { return }
-        turnedChecksOn = true
-        updates.setAutomaticallyChecksForUpdates(true)
     }
 
     // The creation status line's Show, from any later page.

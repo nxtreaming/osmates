@@ -2708,6 +2708,9 @@
     "From This Mac" : {
 
     },
+    "From its first launch, OSMates checks for updates once a day and downloads the systems you choose. Change these in Settings > Privacy and Settings > Updates." : {
+
+    },
     "From the next start: muted, microphone off" : {
 
     },
@@ -4410,9 +4413,6 @@
 
     },
     "OSMates adds this rule to the allowed destinations of “%@”, which Machine Settings lists. It applies while Network Access is Allowed Destinations Only." : {
-
-    },
-    "OSMates also checks for updates once a day and downloads the systems you choose. Change these in Settings > Privacy and Settings > Updates." : {
 
     },
     "OSMates cannot read where the connection goes" : {

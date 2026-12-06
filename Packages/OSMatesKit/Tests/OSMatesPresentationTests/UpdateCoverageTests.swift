@@ -189,6 +189,7 @@ import Testing
         #expect(picksItself(offer))
     }
 
+    // Sparkle dated the refused check, so a reset would wait a day from it: the check runs again at once.
     @Test func sparklesOwnCheckWaitsForTheEditionThenRunsAtOnce() {
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
@@ -196,11 +197,11 @@ import Testing
 
         #expect(!updater.mayCheck(inBackground: false), "nor does one the person asked for")
         #expect(!updater.mayCheck(inBackground: true))
-        #expect(sparkle.resets == 0)
+        #expect(sparkle.events == [.started])
 
         updater.cover(.pro(updateWindows: Self.year))
         #expect(updater.coverage == .within(Self.year))
-        #expect(sparkle.resets == 1)
+        #expect(sparkle.events == [.started, .checkedInBackground])
         #expect(updater.mayCheck(inBackground: true))
     }
 
