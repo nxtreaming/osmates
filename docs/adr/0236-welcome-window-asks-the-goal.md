@@ -38,14 +38,15 @@ date: 2026-12-05
 ## Decision
 
 1. **A window.** The first run is the Welcome to OSMates window, an auxiliary `Window` scene that opens at launch while
-   the app's defaults have no true `WelcomeFinished`, is never restored, and keeps the library hidden at launch until
-   it is finished. Window > Library still opens the library, and so does an update that needs the person, whose sheet
-   is the library's: the launch's update check runs from the app, not from a window. The window is 640 points wide and
-   as tall as its page, with a 480-point column; it shows one page at a time with one decision each, Back in the
-   title bar, present and off on the first page shown, and at most two buttons floating at the bottom: the page's
-   skip or other action, then its primary one, which Return takes. Escape takes a skip. From the first machine's
-   page on, the bar's leading side shows the creations, half the window wide on every page. Its look follows
-   [ADR-0231](0231-current-macos-design-language.md).
+   the app's defaults have no true `WelcomeFinished`, is never restored, and keeps the library hidden at launch until it
+   is finished. Window > Library still opens the library, and so does an update that needs the person, whose sheet is
+   the library's: the launch's update check runs from the app, not from a window. A launch that opens the welcome
+   restores no window, since SwiftUI presents no welcome beside a library window an earlier quit left to restore. The
+   window is 640 points wide and as tall as its page, with a 480-point column; it shows one page at a time with one
+   decision each, Back in the title bar, present and off on the first page shown, and at most two buttons floating at
+   the bottom: the page's skip or other action, then its primary one, which Return takes. Escape takes a skip. From the
+   first machine's page on, the bar's leading side shows the creations, half the window wide on every page. Its look
+   follows [ADR-0231](0231-current-macos-design-language.md).
 2. **Seven pages, in order.** What the person wants to use OSMates for; the background service; the first machine,
    whose download starts there; sign in for Pro, with Sign In Later; crash reports and usage statistics; connect AI
    agents, with Set Up Later; done. The later pages are answered while the download runs, and a status line at the
@@ -97,23 +98,25 @@ date: 2026-12-05
     links to the privacy policy and the terms of service. When it first shows, or at the last page without it, an
     official build turns Sparkle's automatic checks on unless the person or a profile chose; the switch lives in
     Settings > Updates alone.
-12. **Agents.** Page 6 lists the agent apps found with Connect… or Change…, through Settings > Agents' model and
-    sheet, which scrolls inside the window's height. The first Connect asks whether OSMates may notify, as agents'
-    questions do. Disconnect stays in Settings.
-13. **The last page.** It says whether the first machine is creating, ready or failed, offers a prompt to copy into a
-    connected agent, and shows an agent's question with Answer… while it is open. When a creation stopped, this page
-    and the first machine's have Try Again, which resumes it, and Choose Another System, which deletes it and asks
-    again on the first machine's page, in place of their other buttons. One whose copy of the person's file was cut
-    resumes only with the file chosen again, through Choose the File and Resume… in the page, as the library's
-    creation detail does ([ADR-0122](0122-file-opening-selects-machine-creator.md)), and its Try Again stays off. One
-    `osmatesd` refused before listing it has nothing to resume and only Choose Another System. A creation made again
-    from there returns to the last page, and the desktop's line stays above the template's.
-14. **Leaving and coming back.** Done and the window's close set `WelcomeFinished`, and the close opens the library on
-    the first machine, so the app stays; a quit does not set it, so the next launch opens the welcome again. A
+12. **Agents.** Page 6 lists the agent apps found, a Mac app with its own icon and a command with a terminal symbol,
+    each with Connect… or Change…, through Settings > Agents' model and sheet, which scrolls inside the window's
+    height. The first Connect asks whether OSMates may notify, as agents' questions do. Disconnect stays in Settings.
+13. **The last page.** It says whether the first machine is creating, ready or failed, keeps every first machine's line
+    while one of them is still being made, offers a prompt to copy into a connected agent, and shows an agent's question
+    with Answer… while it is open. When a creation stopped, this page and the first machine's have Try Again, which
+    resumes it, and Choose Another System, which deletes it and asks again on the first machine's page, in place of
+    their other buttons. One whose copy of the person's file was cut resumes only with the file chosen again, through
+    Choose the File and Resume… in the page, as the library's creation detail does
+    ([ADR-0122](0122-file-opening-selects-machine-creator.md)), and its Try Again stays off. One `osmatesd` refused
+    before listing it has nothing to resume and only Choose Another System. A creation made again from there returns to
+    the last page, and the desktop's line stays above the template's.
+14. **Leaving and coming back.** Done and the window's close open the library on the first machine, so the app stays. At
+    the first run they also set `WelcomeFinished`; a quit does not, so the next launch opens the welcome again. A
     profile or `-WelcomeFinished YES` skips it. Help > Welcome to OSMates opens the window with every page of the build
-    in its live state, the remembered goal selected. The library's empty state has Get Started…, which opens it at
-    the first machine with the remembered goal, or at the goal without one. A file opened while the window shows
-    opens New Machine on the library beside it, and the creation it starts becomes the first machine.
+    in its live state, the remembered goal selected; its close, as Get Started's, writes nothing new. The library's
+    empty state has Get Started…, which opens it at the first machine with the remembered goal, or at the goal without
+    one. A file opened while the window shows opens New Machine on the library beside it, and the creation it starts
+    becomes the first machine, except in Help's walk-through.
 15. **A copy that has to move.** ADR-0213's alert stays the one alert before any window, titled Move OSMates to
     Applications: "OSMates is open from its disk image, so it can't run machines or update itself. Drag OSMates to the
     Applications folder, then open it from there." Show in Finder selects the original when a mounted volume holds an
