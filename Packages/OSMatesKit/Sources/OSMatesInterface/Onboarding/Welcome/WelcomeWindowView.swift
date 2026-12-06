@@ -60,6 +60,7 @@ public struct WelcomeWindowView: View {
                 .disabled(!journey.buttons.canGoBack)
                 .accessibilityIdentifier("welcome.back")
             }
+            UpdateToolbarItem()
         }
         .symbolEffectsRemoved(reduceMotion)
         .accessibilityElement(children: .contain)

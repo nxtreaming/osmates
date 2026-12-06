@@ -26,19 +26,23 @@ public final class NoticeModel {
         public var delivered: @MainActor () async -> Set<NoticeID>
         // Whether macOS lets the app notify: allowed, provisional, or not asked yet.
         public var delivering: @MainActor () async -> Bool
+        // The release of the update notice while osmatesd holds it, posted or not (ADR-0240).
+        public var release: @MainActor (ReleaseOffer?) -> Void
 
         public init(
             post: @escaping @MainActor (Notice) async -> Void = { _ in },
             skip: @escaping @MainActor (Notice) -> Void = { _ in },
             withdraw: @escaping @MainActor (NoticeID) -> Void = { _ in },
             delivered: @escaping @MainActor () async -> Set<NoticeID> = { [] },
-            delivering: @escaping @MainActor () async -> Bool = { true }
+            delivering: @escaping @MainActor () async -> Bool = { true },
+            release: @escaping @MainActor (ReleaseOffer?) -> Void = { _ in }
         ) {
             self.post = post
             self.skip = skip
             self.withdraw = withdraw
             self.delivered = delivered
             self.delivering = delivering
+            self.release = release
         }
     }
 
@@ -102,6 +106,9 @@ public final class NoticeModel {
     // A ready, stopped, hang or room notification osmatesd no longer has goes; diffs stay.
     private func forgetDelivered(besides page: NoticePage) async {
         let kept = Set(page.notices.filter { !$0.isWithdrawn }.map(\.id))
+        if !kept.contains(.update) {
+            alerts.release(nil)
+        }
         for id in Array(posting.keys) where !kept.contains(id) && id.isWithdrawable {
             posting.removeValue(forKey: id)?.task.cancel()
         }
@@ -113,6 +120,9 @@ public final class NoticeModel {
     func take(_ page: NoticePage) async {
         for notice in page.notices.sorted(by: { $0.sequence < $1.sequence }) {
             after = max(after ?? 0, notice.sequence)
+            if case .updateAvailable(let offer) = notice.subject {
+                alerts.release(notice.isWithdrawn ? nil : offer)
+            }
             if notice.isWithdrawn {
                 handled[notice.id] = nil
                 posting.removeValue(forKey: notice.id)?.task.cancel()

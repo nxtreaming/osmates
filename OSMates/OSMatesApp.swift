@@ -292,7 +292,7 @@ struct OSMatesApp: App {
             alerts: NoticeModel.Alerts(
                 post: { await posting.post($0) }, skip: { posting.skipped($0) }, withdraw: { posting.withdraw($0) },
                 delivered: { await posting.delivered() },
-                delivering: { await notifications.authorization.delivering() }),
+                delivering: { await notifications.authorization.delivering() }, release: { Self.updater.told($0) }),
             context: NoticeModel.Context(
                 appIsActive: { NSApp.isActive },
                 frontmostProcess: { NSWorkspace.shared.frontmostApplication?.processIdentifier }))

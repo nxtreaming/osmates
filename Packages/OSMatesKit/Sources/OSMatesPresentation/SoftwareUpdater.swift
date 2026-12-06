@@ -23,10 +23,17 @@ public final class SoftwareUpdater {
     public private(set) var coverage = UpdateCoverage.unread
     // The newest release the last check left out for the year.
     public private(set) var uncovered: UncoveredRelease?
+    // A scheduled check's update, which Sparkle holds until the person asks for it.
+    private var held: ReleaseOffer?
+    // osmatesd's, from its update notice.
+    private var released: ReleaseOffer?
+    private var skipped: String?
     // Reads the edition again, which comes back through `cover(_:)`; the account model sets it.
     @ObservationIgnored public var readsEdition: (@MainActor () async -> Void)?
 
     @ObservationIgnored private let sparkle: (any SparkleUpdater)?
+    // The app's CFBundleVersion.
+    @ObservationIgnored private let running: String
     // nil is the app's own defaults, as `UserDefaults.standard`.
     @ObservationIgnored private let suite: String?
     @ObservationIgnored private var isStarted = false
@@ -38,12 +45,24 @@ public final class SoftwareUpdater {
     @ObservationIgnored private var reading: Task<Void, Never>?
 
     // `channel` is the build's OSMatesReleaseChannel.
-    public init(sparkle: (any SparkleUpdater)?, channel: String?, suite: String? = nil) {
+    public init(sparkle: (any SparkleUpdater)?, channel: String?, running: String, suite: String? = nil) {
         self.sparkle = sparkle
+        self.running = running
         self.suite = suite
         isAvailable = sparkle != nil
         isBeta = channel == UpdateChannels.beta
         includesBetaVersions = Self.includesBetaVersions(suite: suite, isBeta: isBeta)
+        skipped = UserDefaults(suiteName: suite)?.string(forKey: UpdatePreferences.skippedVersionKey)
+    }
+
+    public var available: ReleaseOffer? {
+        // A Debug build has no Sparkle and shows the test feed's release (ADR-0240 point 7).
+        let checks: UpdateStatus.Checks = !isAvailable || automaticallyChecksForUpdates ? .on : .off
+        let preferences = UpdatePreferences(
+            checks: checks, includesBetaVersions: includesBetaVersions, skipped: skipped)
+        // An osmatesd that waits for the update's finish still tells the release this app already is (ADR-0093).
+        let release = held ?? released.flatMap { UpdateCoverage.isNewer($0.build, than: running) ? $0 : nil }
+        return release.flatMap { preferences.shows($0) ? $0 : nil }
     }
 
     // Not in init: a `--register-daemon` run schedules no check.
@@ -137,6 +156,16 @@ public final class SoftwareUpdater {
     // Sparkle's delegate: a skip hides that version from osmatesd too, until the person's next answer (ADR-0240).
     public func answered(skipping build: String?) {
         UserDefaults(suiteName: suite)?.set(build, forKey: UpdatePreferences.skippedVersionKey)
+        skipped = build
+    }
+
+    // Sparkle's driver delegate: nil once the person looked at it or the session ended.
+    public func hold(_ release: ReleaseOffer?) {
+        held = release
+    }
+
+    public func told(_ release: ReleaseOffer?) {
+        released = release
     }
 
     // Sparkle's delegate, once a check ends, found or not.

@@ -165,7 +165,9 @@ import Testing
     }
 
     func updater(_ sparkle: FakeSparkleUpdater = FakeSparkleUpdater(), channel: String? = nil) -> SoftwareUpdater {
-        SoftwareUpdater(sparkle: sparkle, channel: channel, suite: "com.osmates.tests.coverage.\(UUID().uuidString)")
+        SoftwareUpdater(
+            sparkle: sparkle, channel: channel, running: "0.3.0",
+            suite: "com.osmates.tests.coverage.\(UUID().uuidString)")
     }
 
     // Only osmatesd knows whether the build carries the account client, so no build checks before it answers, a beta
@@ -175,7 +177,7 @@ import Testing
         let updater = updater(channel: channel)
         #expect(updater.coverage == .unread)
         #expect(!updater.mayCheck(inBackground: false))
-        #expect(SoftwareUpdater(sparkle: nil, channel: channel).coverage == .unread)
+        #expect(SoftwareUpdater(sparkle: nil, channel: channel, running: "0.3.0").coverage == .unread)
     }
 
     // A beta with the account client keeps to its account's year of updates, as a release does.

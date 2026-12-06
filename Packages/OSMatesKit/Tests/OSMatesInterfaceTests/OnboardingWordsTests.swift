@@ -48,6 +48,19 @@ import Testing
                 "/Users/alex/Downloads/OSMates.app"))
     }
 
+    // ADR-0240: present only while there is something to do, and finishing an installed update first.
+    @Test func theUpdateItemOffersTheReleaseOrTheFinish() {
+        let release = ReleaseOffer(version: "0.4.0", build: "0.4.0", channel: "beta")
+
+        #expect(UpdateCall(available: nil, canFinish: false) == nil)
+        let install = UpdateCall(available: release, canFinish: false)
+        #expect(install == .install(release))
+        #expect(install?.title == "Update" && install?.help == "OSMates 0.4.0 beta is available.")
+        let finish = UpdateCall(available: release, canFinish: true)
+        #expect(finish == .finish && finish?.title == "Finish Updating…")
+        #expect(finish?.help == "Machines can’t start until you finish the update.")
+    }
+
     // One word per state: a row's state and step say what the library and the machine's window say.
     @Test func rowsUseTheSharedStatusWords() {
         #expect(UpdateWords.state(of: row(.machine, state: "running")) == "Running")

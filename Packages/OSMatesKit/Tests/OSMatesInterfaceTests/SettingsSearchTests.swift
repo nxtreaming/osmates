@@ -37,7 +37,7 @@ import Testing
         #expect(found("privacy") == [.crashReports, .usageStatistics, .sentReports])
         #expect(
             search.results(for: "updates").first { $0.pane == .updates }?.items == [
-                .automaticChecks, .automaticDownloads, .betaVersions, .newerRelease, .checkNow,
+                .version, .automaticChecks, .automaticDownloads, .betaVersions, .newerRelease, .checkNow,
             ])
     }
 

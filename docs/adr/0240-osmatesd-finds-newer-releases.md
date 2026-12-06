@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-06
 ---
 
@@ -33,6 +33,8 @@ date: 2026-12-06
    the edition can't tell its year. Checks off drop what osmatesd held. Include beta versions reads as the app reads
    it. As in Sparkle's own checks, nothing up to the version the person skipped in Sparkle's window counts: the app's
    delegate keeps its build in the app's default `skippedVersion` until the person's next answer there.
+   `UpdatePreferences.shows` holds this rule: checks on, a channel the switch allows, past the skipped version.
+   osmatesd tells by it and the app shows by it, so a change to these keys hides a release at once.
 3. **Once per version.** osmatesd keeps the release, its last read and the build it last told in its own defaults.
    It publishes the notice `update` in the thread `update`: "Update available", "OSMates 0.4.0 beta is available.",
    level active, no sound, no action. A newer release takes its place and alerts; an installed one withdraws it. After
@@ -44,11 +46,20 @@ date: 2026-12-06
 5. **Terminal and agents.** `osmates status` adds "Update: OSMates 0.4.0 beta is available. Install it in OSMates.",
    and its JSON `status.update`: `available`, `checked` and `checks` (`on`, `off` or `managedOff`). An MCP session's
    instructions add one sentence while a release is available. No other output or exit code changes.
-6. **In the app.** `SPUStandardUserDriver` gets a delegate with gentle reminders: a scheduled check's alert shows by
-   itself only for a critical update. One Update toolbar item shows in the library and the Welcome while there is
-   something to do, trailing in its own glass group (`ToolbarSpacer`). Check for Updates… in the app menu gets a badge,
-   or reads Update OSMates… where a menu shows none. Settings > Updates starts with a status row: the current version,
-   the available one, and Update…. Automatic install stays off by default.
+6. **In the app.** `SPUStandardUserDriver` takes Sparkle's delegate at its init, and the app keeps it, as the driver
+   holds it weakly. Its gentle reminders hold a scheduled check's alert unless the release is critical
+   (`standardUserDriverShouldHandleShowingScheduledUpdate` returns `isCriticalUpdate`), and tell `SoftwareUpdater` of
+   the held update until the person looks at it or the session ends. `SoftwareUpdater.available` is that update, else
+   the release of osmatesd's notice while it is newer than the app, since an osmatesd that waits for the update's
+   finish still tells the release the app already is. Either one shows only by point 2's rule. `UpdateToolbarItem`, in
+   the library and in the Welcome's title bar, is a `.primaryAction` item with high visibility priority after a fixed
+   `ToolbarSpacer`. On macOS 27 the spacer alone leaves it in the machine actions' glass group, so the item hides the
+   shared background and its button takes the system's `glass` style. It reads Update with `arrow.down.circle` and
+   runs Check for Updates…, or Finish Updating… while an installed update waits, which opens
+   [ADR-0093](0093-daemon-updates-restore-running-machines.md)'s sheet. It is absent otherwise. Check for Updates… in
+   the app menu carries the badge "1 update" through SwiftUI's `badge`, which sets the menu item's `NSMenuItemBadge`
+   (measured on macOS 27). Settings > Updates starts with one row: the version that runs, or the available release
+   with Update…. Automatic install stays off by default.
 7. **Tests.** A Debug osmatesd reads no feed but the file its default `TestUpdateFeed` names, without Sparkle's key,
    so the app's surfaces show in a Debug build.
 
@@ -59,7 +70,8 @@ date: 2026-12-06
 - osmatesd asks the appcast's host once a day, also while the app is closed.
 - A Pro Mac hears of nothing past its year of updates; Settings > Updates names it as before.
 - osmatesd and Sparkle can disagree for up to a day, when one has read a feed the other hasn't, or on a filter only
-  Sparkle reads, such as a phased rollout. Sparkle's window then says the app is up to date.
+  Sparkle reads, such as a phased rollout. Sparkle's window then says the app is up to date, and the Update item stays
+  until osmatesd's next check.
 
 ## Alternatives
 

@@ -24,7 +24,8 @@ import Testing
         #expect(beta.version == "0.4.0" && beta.channel == "beta" && beta.shown == "0.4.0 beta")
         #expect(beta.released == Date(timeIntervalSince1970: 1_797_123_600), "Sun, 13 Dec 2026 08:00:00 +0700")
         let fix = try releases()[1]
-        #expect(fix.channel == nil && fix.shown == "0.3.1")
+        #expect(fix.channel == nil && fix.shown == "0.3.1 beta", "before 1.0.0, as About")
+        #expect(ReleaseOffer(version: "1.0.1", build: "1.0.1").shown == "1.0.1")
     }
 
     @Test func aFeedXMLParserRefusesReadsAsNone() {

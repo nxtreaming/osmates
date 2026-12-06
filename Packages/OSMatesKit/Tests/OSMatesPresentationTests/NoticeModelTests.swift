@@ -15,6 +15,7 @@ import Testing
         var skipped: [NoticeID] = []
         var withdrawn: [NoticeID] = []
         var delivered: Set<NoticeID> = []
+        var releases: [ReleaseOffer?] = []
         var isDelivering = true
         // As the first post waits for the person to answer macOS' prompt for permission.
         var holdsPosts = false
@@ -47,7 +48,7 @@ import Testing
             alerts: NoticeModel.Alerts(
                 post: { await center.post($0) }, skip: { center.skipped.append($0.id) },
                 withdraw: { center.withdrawn.append($0) }, delivered: { center.delivered },
-                delivering: { center.isDelivering }),
+                delivering: { center.isDelivering }, release: { center.releases.append($0) }),
             context: NoticeModel.Context(
                 appIsActive: { looks.appIsActive }, frontmostProcess: { looks.frontmost }),
             timing: NoticeModel.Timing(poll: .milliseconds(50), retry: .milliseconds(20)))
@@ -197,6 +198,27 @@ import Testing
 
         try await eventually(timeout: .seconds(5)) { center.withdrawn == [.hang(Self.machine)] }
         #expect(center.posted == [.hang(Self.machine)])
+    }
+
+    // ADR-0240: the update item follows osmatesd's notice, the one it held from an earlier start too.
+    @Test func followsTheReleaseOfTheUpdateNotice() async throws {
+        let offer = ReleaseOffer(version: "0.4.0", build: "0.4.0", channel: "beta")
+        let held = Self.notice(1, .updateAvailable(offer), id: .update, handled: true)
+        let model = makeModel()
+        let running = Task { await model.run() }
+        defer { running.cancel() }
+
+        await service.add([held])
+        try await eventually(timeout: .seconds(5)) { center.releases.last == offer }
+        await service.add([Self.notice(2, .updateAvailable(offer), id: .update, withdrawn: true)])
+        try await eventually(timeout: .seconds(5)) { center.releases.last == .some(nil) }
+        await service.add([Self.notice(3, .updateAvailable(offer), id: .update)])
+        try await eventually(timeout: .seconds(5)) { center.releases.last == offer }
+
+        let restarted = Date(timeIntervalSince1970: 2000)
+        await service.add([NoticePage(startedAt: restarted, notices: [])])
+        try await eventually("a new osmatesd without it", timeout: .seconds(5)) { center.releases.last == .some(nil) }
+        #expect(center.posted == [.update] && center.skipped.isEmpty)
     }
 
     // Notices are not kept across a restart of osmatesd: what it no longer has goes, but diffs.

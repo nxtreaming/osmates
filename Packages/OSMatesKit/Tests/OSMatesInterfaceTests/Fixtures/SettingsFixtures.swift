@@ -126,7 +126,7 @@ struct SettingsFixtures {
             fake.allowsAutomaticUpdates = true
             fake.lastUpdateCheckDate = Date(timeIntervalSince1970: 1_793_700_000)
             updater = SoftwareUpdater(
-                sparkle: sparkle ? fake : nil, channel: channel,
+                sparkle: sparkle ? fake : nil, channel: channel, running: "0.3.0",
                 suite: "com.osmates.tests.updates.\(UUID().uuidString)")
             updater.start()
         }

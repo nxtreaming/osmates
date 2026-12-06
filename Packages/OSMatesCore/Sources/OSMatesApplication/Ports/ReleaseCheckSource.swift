@@ -24,6 +24,13 @@ public struct UpdatePreferences: Hashable, Sendable {
         self.includesBetaVersions = includesBetaVersions
         self.skipped = skipped
     }
+
+    // As Sparkle's own checks: never the version the person skipped, or one older.
+    public func shows(_ offer: ReleaseOffer) -> Bool {
+        let channels = UpdateChannels.allowed(includesBetaVersions: includesBetaVersions)
+        guard checks == .on, offer.channel.map(channels.contains) ?? true else { return false }
+        return skipped.map { UpdateCoverage.isNewer(offer.build, than: $0) } ?? true
+    }
 }
 
 // Kept across osmatesd's restarts; `told` is the build of the last release osmatesd told.

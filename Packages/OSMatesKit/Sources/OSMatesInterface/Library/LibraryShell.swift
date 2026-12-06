@@ -137,6 +137,7 @@ public struct LibraryShell<Destination: View, UpdatePending: View>: View {
                 .accessibilityIdentifier("toolbar.inspector")
             }
         }
+        UpdateToolbarItem()
     }
 
     // The destinations that have an inspector, which ⌃⌘I and the toolbar's button show and hide.
