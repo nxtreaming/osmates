@@ -9,8 +9,8 @@ import Testing
 
 @testable import OSMatesInterface
 
-// Machines of every kind Machine Settings draws, over the real supervisor with fakes: the index test, the search and
-// navigation tests and the screenshot suites share them (ADR-0219).
+// Machines of every kind Machine Settings draws, over the real supervisor with fakes, which the index, search and
+// navigation tests share (ADR-0219).
 @MainActor
 final class MachineSettingsFixtures {
     // A machine's model in one state, with what its window would have around it.
@@ -204,24 +204,6 @@ final class MachineSettingsFixtures {
 
     enum FixtureError: Error {
         case notLoaded(String)
-    }
-
-    // A pane alone, at its 560 points and as tall as its form, as Settings' panes draw; the window is
-    // MachineSettingsWindowScreenshots'.
-    static func shoot(
-        _ view: some View, _ pane: MachineSettingsPane, _ state: String, in screenshots: Screenshots
-    ) async throws {
-        let width = SettingsWindowSize.pane
-        let height = NSHostingView(rootView: view.frame(width: width)).fittingSize.height
-        let shots = try await screenshots.shoot(
-            view, surface: "machine-settings-\(pane.rawValue)", state: state,
-            size: CGSize(width: width, height: max(height, 200)))
-        try #require(shots.count == Screenshots.Appearance.allCases.count)
-        for shot in shots {
-            #expect(!shot.windowWasShown, "\(shot.name)")
-            #expect(shot.png.count > 1_000, "\(shot.name)")
-            #expect(shot.file == nil || screenshots.folder != nil)
-        }
     }
 
     static func pane(_ pane: MachineSettingsPane, of model: MachineSettingsModel) -> some View {

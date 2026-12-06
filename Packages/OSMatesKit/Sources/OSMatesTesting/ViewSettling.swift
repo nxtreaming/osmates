@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor
-extension Screenshots {
+public enum ViewSettling {
     public struct Unsettled: Error, CustomStringConvertible {
         public let turns: Int
         public let limit: Duration

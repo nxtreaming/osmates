@@ -9,17 +9,14 @@ import Testing
 
 @testable import OSMatesInterface
 
-// A synthetic Debian machine and snapshots keep personal data out of screenshots.
 @MainActor
 final class SnapshotsFixture {
     static let gib: UInt64 = 1 << 30
     let store = FakeMachineStore()
     let launcher = FakeWorkerLauncher()
-    let control = FakeMachineControl(display: DisplaySpec(width: 1280, height: 800))
     let supervisor: VirtualMachineSupervisor
     let jobs: JobQueue
     var machine: MachineConfiguration
-    var empty: MachineConfiguration
 
     init() async throws {
         supervisor = VirtualMachineSupervisor(
@@ -32,48 +29,7 @@ final class SnapshotsFixture {
                 name: "debian", image: "debian-13", cpuCount: 4, memorySize: 8 * Self.gib, diskSize: 64 * Self.gib))
         machine.display = DisplaySpec(width: 1280, height: 800)
         try await store.update(machine)
-        empty = try await supervisor.createMachine(
-            MachineRequest(
-                name: "ubuntu", image: "debian-13", cpuCount: 2, memorySize: 4 * Self.gib, diskSize: 32 * Self.gib))
         try await snapshots()
-    }
-
-    func model(of machine: MachineConfiguration? = nil) async throws -> SnapshotsModel {
-        let model = SnapshotsModel(
-            machine: (machine ?? self.machine).id, service: supervisor, jobs: jobs, files: FakeHostFileSystem(),
-            quickLookFolder: URL(filePath: "/tmp/Snapshot Screens"))
-        try #require(await model.load())
-        for details in model.snapshots where details.hasScreen {
-            _ = await model.screen(of: details.id)
-        }
-        return model
-    }
-
-    func run() async throws {
-        _ = try await supervisor.startMachine(named: machine.name)
-        _ = try await supervisor.checkIn(machine.id, worker: 9, control: control)
-        try await supervisor.report(.running, detail: nil, for: machine.id)
-    }
-
-    func turnOffSavingFirst() async throws {
-        var policy = SnapshotPolicy.standard
-        policy.beforeReverting = false
-        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: machine.name)
-    }
-
-    // A snapshot being taken shows while its staging waits.
-    func pending(in model: SnapshotsModel, _ shoot: () async throws -> Void) async throws {
-        await store.holdStaging()
-        let taking = Task { await model.takeSnapshot(named: "Before the upgrade", includingMemory: false) }
-        var tries = 0
-        while await store.heldStagingCount == 0, tries < 500 {
-            try await Task.sleep(for: .milliseconds(10))
-            tries += 1
-        }
-        try #require(model.pending != nil)
-        try await shoot()
-        await store.releaseStaging()
-        await taking.value
     }
 
     private func snapshots() async throws {

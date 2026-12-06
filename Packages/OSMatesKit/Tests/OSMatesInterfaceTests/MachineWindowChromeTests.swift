@@ -191,10 +191,7 @@ import Testing
         window.title = "ubuntu"
         window.subtitle = "Paused"
         window.contentView = view
-        for _ in 0..<3 {
-            window.layoutIfNeeded()
-            await Task.yield()
-        }
+        try await ViewSettling.settle(view)
         #expect(window.contentRect(forFrameRect: window.frame).size == NSSize(width: 900, height: 620))
         #expect(window.subtitle == "Paused", "the window keeps its subtitle")
         #expect(!window.isVisible)
@@ -372,7 +369,7 @@ import Testing
             window.isReleasedWhenClosed = false
             defer { window.close() }
             window.contentView = view
-            try await Screenshots.settle(view)
+            try await ViewSettling.settle(view)
             let scroll = Self.descendants(of: view).compactMap { $0 as? NSScrollView }.first
             if ideal <= size.height + 0.5 {
                 #expect(scroll == nil, "\(content.title) \(size)")

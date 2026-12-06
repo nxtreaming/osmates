@@ -68,8 +68,8 @@ make check
 ```
 
 It runs `make lint` (formatting, interface rules, String Catalog keys, schemas, local links and clippy) and `make test`
-(unit, timing, fuzz corpus and script tests). A change to a view or its model also needs `make test-render`, which
-draws the [screenshot suites](docs/development/testing.md#screenshots) that `make test` skips. Regenerate the
+(unit, timing, fuzz corpus and script tests). A change to a view also needs a check on the real running window, as
+[Interface checks](docs/development/testing.md#interface-checks) describes. Regenerate the
 [reference](docs/development/docs.md#generated-reference) with `make docs-reference` when a command or an MCP tool
 changes; CI fails if it differs from what the build prints.
 
@@ -83,8 +83,7 @@ osmates/docs that names yours, such as `osmates/osmates#123`.
   `docs: explain guest setup`.
 - Sign off every commit, as the next section explains.
 - In the pull request, say what changed, why, and how you tested it. Name the guest tests you ran, if any.
-- For a visible change, add before and after screenshots in light and dark appearance, and note anything the
-  [screenshot harness](docs/development/testing.md#screenshots) can't draw.
+- For a visible change, add before and after screenshots of the whole running window in light and dark appearance.
 - For a new or redone screen, start from a specimen of 2 to 4 variants of system controls, as
   [How a screen is made](docs/development/conventions.md#how-a-screen-is-made) says. Add the variants and why one won,
   and a screenshot beside the closest screen of an Apple app on the same macOS.

@@ -498,3 +498,10 @@ Note of 2026-11-08 (accessibility and keyboard):
   `BackgroundServiceHandlers` rather than giving the shells a view. Settings > General's Status reads On or Off, Turn
   Off… takes Unregister…'s place, the creation detail labels its bar with `CreationWords`, bytes included, and a
   creation's row names each step as that sentence starts.
+- Points 7 and 18 and the Library note are amended on 2026-12-06 with
+  [ADR-0047](0047-library-window-and-machine-creator.md) point 2: no test renders the views into images, and
+  `make screenshots` and `LibraryScreenshots`' `CARenderer` pass are removed. The views stay in `OSMatesInterface` over
+  values and handlers, so behavior tests build them over fixtures. A change to visible views is checked on the build's
+  running window in light and dark, where the title bar, toolbar, menus, sheet presentation, Liquid Glass behind other
+  windows and a selected row's emphasis draw, and its pull request carries before and after captures of the whole
+  window. The accessibility and keyboard checks of point 18 stay.

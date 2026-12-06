@@ -2,7 +2,7 @@
     import AppKit
 
     // A running app's windows in Dark or Light while the Mac stays as it is, which `-AppleInterfaceStyle` no longer gives
-    // on macOS 27, for the window checks the screenshot harness can't make (ADR-0218).
+    // on macOS 27, for the checks on the real window (ADR-0218).
     enum TestAppearance {
         static let key = "TestAppearance"
 

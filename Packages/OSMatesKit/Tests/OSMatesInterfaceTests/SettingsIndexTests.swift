@@ -8,7 +8,7 @@ import Testing
 
 @testable import OSMatesInterface
 
-// The search's index against what each pane draws, in every state the panes' screenshot fixtures make (ADR-0217):
+// The search's index against what each pane draws, in every state the panes' fixtures make (ADR-0217):
 // every item a pane reports is in its index and every index entry is reported, so an entry with no setting fails; an
 // audit style fails a toggle, picker or labeled row outside an item, so a setting with no entry fails.
 @MainActor
@@ -31,11 +31,11 @@ struct SettingsIndexTests {
         for entitlement in [Entitlement.free(.builtFromSource), .beta] {
             let account = AccountModel(source: FakeEditionSource(entitlement))
             await account.refresh()
-            states.append(AnyView(AppSettingsScreenshots.account(account)))
+            states.append(AnyView(AccountFixtures.view(account)))
         }
         for (_, status, entitlement) in AccountFixtures.states {
             let account = await AccountFixtures.model(status, entitlement)
-            states.append(AnyView(AppSettingsScreenshots.account(account)))
+            states.append(AnyView(AccountFixtures.view(account)))
         }
         try await expectIndexed(.account, states)
     }

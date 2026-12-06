@@ -2,6 +2,7 @@ import AppKit
 import OSMatesExpectations
 import OSMatesInterface
 import OSMatesPresentation
+import OSMatesTesting
 import SwiftUI
 import Testing
 
@@ -11,7 +12,8 @@ import Testing
 @Suite(.serialized)
 struct FinishUpdatingLayoutTests {
     static let sheet = [FinishUpdatingView.idealSize, FinishUpdatingView.minimumSize]
-    static let library = [LibraryShots.size, LibraryShots.narrow]
+    // The library window's default size and a narrow one.
+    static let library = [CGSize(width: 1040, height: 700), CGSize(width: 640, height: 520)]
 
     @Test func eachTableFitsWhileTheUpdateFinishesAndFails() async throws {
         let fixture = OnboardingFixtures.Update()
@@ -55,10 +57,7 @@ struct FinishUpdatingLayoutTests {
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.close() }
-        for _ in 0..<8 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        try await ViewSettling.settle(host)
         #expect(!window.isVisible)
         let tables = Self.tables(in: host)
         try #require(!tables.isEmpty)

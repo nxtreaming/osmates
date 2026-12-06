@@ -138,3 +138,6 @@ date: 2026-12-03
   Settings has the same split view, without a sidebar toggle. It publishes no `sidebarVisibility`, so View > Show
   Sidebar is disabled while it is in front, and it publishes `settingsHistory` and `find`, so View > Back ⌘[, Forward
   ⌘] and ⌘F reach it.
+- Point 9 is amended on 2026-12-06 with [ADR-0047](0047-library-window-and-machine-creator.md) point 2: no test draws
+  the window's content into images, since the screenshot harness is removed. Behavior tests check the content's words,
+  navigation and search index, and the running app's checks of point 9 cover everything drawn.

@@ -8,7 +8,6 @@ import OSMatesTesting
 import SwiftUI
 import Testing
 
-// Synthetic app installations keep personal paths out of screenshots.
 @MainActor
 struct AgentAppsFixtures {
     static let home = "/Users/alex"
@@ -44,12 +43,6 @@ struct AgentAppsFixtures {
                 ], nextStep: .restart)
         ]
 
-    // Apps only the Connect sheet's states use: one whose program is missing, one connected through its command.
-    static let planOnly: [AgentApp] = [
-        app("missing", "Claude Code", .yes, .notConnected, file: ".claude.json"),
-        app("commands", "Claude Code", .yes, .notConnected, file: ".claude.json"),
-    ]
-
     static func app(
         _ id: String, _ name: String, _ installed: AgentApp.Installed, _ state: AgentApp.State, file: String
     ) -> AgentApp {
@@ -70,7 +63,7 @@ struct AgentAppsFixtures {
             apps: { apps },
             plan: { id, profile in Self.plan(id, profile, osmates: osmates) },
             terminalCommand: { id, profile in
-                "'\(osmates)' mcp install \(id == "missing" || id == "commands" ? "claude-code" : id)"
+                "'\(osmates)' mcp install \(id)"
                     + (profile == .full ? "" : " --profile \(profile.rawValue)")
             },
             canRegister: canRegister)
@@ -83,27 +76,9 @@ struct AgentAppsFixtures {
             .environment(model)
     }
 
-    func sheet() -> some View {
-        ConnectSheet()
-            .environment(model)
-    }
-
     nonisolated static func plan(_ id: String, _ profile: AgentProfile?, osmates: String) -> AgentAppPlan {
-        if id == "missing" {
-            return AgentAppPlan(missing: "claude")
-        }
         let arguments =
             profile.map { $0 == .full ? #"["mcp"]"# : #"["mcp", "--profile", "\#($0.rawValue)"]"# } ?? #"["mcp"]"#
-        if id == "commands" {
-            return AgentAppPlan(
-                removedFolders: ["~/.claude/plugins/cache/osmates"],
-                commands: [
-                    [
-                        "/Users/alex/.local/bin/claude", "mcp", "add-json", "-s", "user", "osmates",
-                        #"{"command":"\#(osmates)","args":\#(arguments)}"#,
-                    ]
-                ])
-        }
         let file = id == "cursor" ? "~/.cursor/mcp.json" : "~/.claude.json"
         let lines: [AgentAppPlan.Line]
         switch (id, profile) {

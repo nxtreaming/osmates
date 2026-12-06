@@ -58,14 +58,15 @@ import Testing
     // Every feature is in the help under the edition that adds it, so a new one needs no new words there.
     @Test func accountsHelpListsWhatEachEditionAdds() {
         let lines = AccountText.help.split(separator: "\n", omittingEmptySubsequences: false)
+        let editions: [Substring] = [
+            "OSMates Free is for any use. Every edition runs any number of machines at once, up to two of them macOS.",
+            "Pro adds: Credentials, Recording export, Trajectories, Test matrix, Pushing templates, Watchdog "
+                + "restarts, Updates finished without the app.",
+            "Team adds to Pro: Audit export, Organization images, Your team's Macs on the web.",
+        ]
         #expect(
-            lines.filter { $0.hasPrefix("OSMates Free") || $0.hasPrefix("Pro adds") || $0.hasPrefix("Team adds") } == [
-                "OSMates Free is for any use. Every edition runs any number of machines at once, up to two of them "
-                    + "macOS.",
-                "Pro adds: Credentials, Recording export, Trajectories, Test matrix, Pushing templates, Watchdog "
-                    + "restarts, Updates finished without the app.",
-                "Team adds to Pro: Audit export, Organization images, Your team's Macs on the web.",
-            ])
+            lines.filter { $0.hasPrefix("OSMates Free") || $0.hasPrefix("Pro adds") || $0.hasPrefix("Team adds") }
+                == editions)
         for feature in EditionFeature.allCases {
             #expect(AccountText.help.contains(feature.title), "\(feature)")
         }

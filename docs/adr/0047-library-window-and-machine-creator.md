@@ -486,11 +486,13 @@ The Human Interface Guidelines ask for:
 - Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: Rename… edits a machine's name in place
   in the sidebar, the sidebar's search matches the name and the host name, and New Machine has a Host Name field that
   follows the name.
-- Point 2 is amended on 2026-12-06: `make test` no longer draws the screenshot suites. On CI's runner, with three cores
-  and one main thread, their drawing queued behind each other and took most of the unit run, and the model tests of
-  `OSMatesInterfaceTests` timed out waiting behind them. `make test-render` draws the suites, one test at a time and
-  without writing, and so does CI's Screenshots job, for a pull request that changes `OSMatesInterface`,
-  `OSMatesPresentation`, the harness in `OSMatesTesting`, the suites or their fixtures, and for every push to `main`.
-  `UnitTests.xctestplan` skips them too, so Xcode's Product > Test and its MCP test tools run what `make test` runs. A
-  check of behavior, words or layout lives in a suite outside `Screenshots/`, where the unit run keeps it. A view that
-  traps in one fixture's state fails the Screenshots job, no longer `make check`.
+- Point 2 is amended on 2026-12-06: no test renders the views into images. The screenshot suites of
+  `OSMatesInterfaceTests`, the `Screenshots` harness in `OSMatesTesting`, `make screenshots`, `make test-render` and
+  CI's Screenshots job are removed, and with them the line of 2026-11-06 that `make screenshots` draws a pull request's
+  images. The suites checked only that a view drew something, and no test compared their images; on CI's runner, with
+  three cores and one main thread, their drawings queued behind each other, took most of the unit run and made the
+  model tests that needed that thread time out. A view is checked by behavior tests in `OSMatesInterfaceTests`, over the
+  fixtures in its `Fixtures` folder, which `make test` and `UnitTests.xctestplan` run: what it says, where its
+  navigation leads, a layout rule that can fail, and each search's index against what the panes show. The rest is
+  checked on the build's running window in light and dark, where the title bar, toolbar, menus, sheet presentation and
+  glass draw, and a pull request that changes what a person sees carries before and after captures of the whole window.

@@ -1,6 +1,6 @@
 # Run tests
 
-Choose the unit, UI, screenshot or fuzz checks for a change. Run `make check` before opening a pull request.
+Choose the unit, UI or fuzz checks for a change. Run `make check` before opening a pull request.
 
 ## Test targets
 
@@ -9,8 +9,6 @@ Choose the unit, UI, screenshot or fuzz checks for a change. Run `make check` be
 | `make check` | Run lint and unit tests before a push or pull request. |
 | `make test` | Unit tests, isolated Activity table timing, fuzz corpus, Rust tests and script checks. |
 | `make build-tests` | Compile unit and UI test plans without running them. |
-| `make test-render` | Draw the screenshot suites off screen without writing files, one test at a time. |
-| `make screenshots` | Render shared views off screen in light and dark into `.build/screenshots/<branch>`. |
 | `make uitest` | Run the app's UI tests with Automation Mode enabled. |
 | `make fuzz` | Run each fuzz target for `FUZZ_SECONDS` (60), with libFuzzer and AddressSanitizer. |
 | `make fuzz-swift` | Run only Swift fuzz targets. |
@@ -31,7 +29,7 @@ For other targets, see [Building](building.md#make-targets) or run `make help`.
 
 `make test` builds the package's tests once with `swift build --build-tests`, then runs on that build:
 
-1. The unit tests, without `OSMatesIntegrationTests`, the fuzz suites and the [screenshot suites](#screenshots).
+1. The unit tests, without `OSMatesIntegrationTests` and the fuzz suites.
 2. `ActivityTableTimingTests` alone, so no other suite's main thread work counts in its figures. Besides the table's
    steps, it opens Activity over 1,500 deleted clones, pages to the 100,000-record cap with a filter that keeps
    nothing, and answers `auditMachines` over more than 100 files. Each test writes its figures beside
@@ -105,9 +103,8 @@ osmates.com's tests read byte for byte, from the encoders; without it each test 
 ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
 
 In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
-unit tests through the scheme's test plan, `UnitTests.xctestplan`, which skips the screenshot suites as `make test`
-does. Run `make libtpms` before the first test on a fresh clone, and again after `scripts/build/build-libtpms.sh` or the
-OpenSSL or libtpms manifest in `ThirdParty` changes.
+unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a
+fresh clone, and again after `scripts/build/build-libtpms.sh` or the OpenSSL or libtpms manifest in `ThirdParty` changes.
 
 See [Code conventions](conventions.md#rules-every-change-follows) for test frameworks and coverage requirements.
 
@@ -370,64 +367,34 @@ pins, and skip otherwise. The TypeScript suite type-checks against the vendor SD
 The examples in `sdk/python/examples` and `sdk/typescript/examples` run a task on a real clone. Run them by hand after a
 change to a driver, as each README says.
 
-## Screenshots
+## Interface checks
 
-Each view in `OSMatesInterface` has a screenshot suite that draws it over fixture models, in
-`Packages/OSMatesKit/Tests/OSMatesInterfaceTests/Screenshots/<Area>Screenshots.swift`. The fixtures are in
-`Tests/OSMatesInterfaceTests/Fixtures`, where the target's other suites build on them too.
+No test renders the interface into images ([ADR-0047](../adr/0047-library-window-and-machine-creator.md) point 2). A
+view of `OSMatesInterface` is checked by behavior tests, which `make test` runs, and on the real running window.
 
-| Command | What it does |
-|---|---|
-| `make test-render` | Draws every suite without writing files, one test at a time, under a 40-minute deadline. |
-| `make screenshots` | Draws them into `.build/screenshots/<branch>` as `<surface>-<state>-<light\|dark>[-small].png`. |
+The behavior tests are in `Packages/OSMatesKit/Tests/OSMatesInterfaceTests`, over the fixture models in its `Fixtures`
+folder:
 
-`make test` and `UnitTests.xctestplan` skip the suites
-([ADR-0047](../adr/0047-library-window-and-machine-creator.md) point 2): every drawing runs on the one main thread, and
-among the unit tests the drawings queue there and hold up each test that needs that thread. Run `make test-render`
-after a change to a view, its model, the harness or a suite. CI's Screenshots job runs it for a pull request that
-changes those and for every push to `main` ([CI checks](#ci-checks)). `make test-render` writes the run's events to
-`.build/test-results/render.jsonl` and, past its deadline, samples its test process there, as
-[Deadlines and hung tests](#deadlines-and-hung-tests) describes for `make test`.
+- The words suites, `<Area>WordsTests`, check what a view says in each state.
+- `SettingsNavigationTests` and `MachineSettingsNavigationTests` check that a chosen result scrolls into view and that
+  Back brings it into view again, in each window's content that `SettingsWindowHost` hosts at its shortest size.
+- `SettingsIndexTests` lays out every Settings pane in its fixtures' states, and `MachineSettingsIndexTests` every
+  Machine Settings pane that each state of `MachineSettingsFixtures` shows, and checks each search's index against what
+  the panes show ([ADR-0217](../adr/0217-settings-sidebar-and-search.md),
+  [ADR-0219](../adr/0219-machine-settings-sidebar-search-and-history.md)).
+- `FinishUpdatingLayoutTests` checks that Finish Updating's tables fit their views, and `MachineWindowChromeTests` that
+  in the machine's smallest windows its state pages stay reachable and its title bar accessory cuts no button.
 
-A suite is a screenshot suite by its name: `make test` skips the tests whose IDs match `SCREENSHOT_SUITES` in the
-Makefile, `OSMatesInterfaceTests\.[A-Za-z]+Screenshots/`, and `make test-render` runs them. `UnitTests.xctestplan`
-names the same suites, since a test plan skips by name. `ScreenshotSuitesTests` fails when the suites in `Screenshots/`,
-the names the test plan skips and the Makefile's pattern disagree, or when a suite outside `Screenshots/` has such a
-name.
+A test that hosts a SwiftUI view puts it in a window that is never ordered on screen, so it needs no screen and no
+Screen Recording permission. It waits for the layout with `ViewSettling.settle` from `OSMatesTesting`, which turns the
+main run loop until the view's frames, or what the test reads, stay the same, and throws at its limit or on a cancel,
+never with a fixed number of sleeps or run loop spins. Every hosted view takes the one main thread, so a test hosts
+only the states its check needs.
 
-A screenshot suite draws and checks only what a drawing needs. A check of behavior, words or layout goes in a suite
-outside `Screenshots/`, which `make test` runs: `SettingsNavigationTests` and `MachineSettingsNavigationTests` check
-that a chosen result scrolls into view and that Back brings it into view again, in each window's content hosted by
-`SettingsWindowHost`, and `FinishUpdatingLayoutTests` that Finish Updating's tables fit their views.
-
-`make screenshots` uses `Screenshots` in `OSMatesTesting` to draw in an off-screen window. It needs no Screen Recording
-permission and uses en_US regardless of the Mac's region. `SCREENSHOT_FILTER=<regex>` draws only the tests it matches,
-such as `SCREENSHOT_FILTER=LibraryScreenshots`. `Screenshots.appIcon` uses the icon from `make build`, or a generic icon
-without that build. `SCREENSHOT_FRAMES=<folder>` supplies real guest screens for Dock tile shots: `top-bar.png` and
-`taskbar.png`. Those images are not stored in the repository.
-
-Only window content draws off screen. Note missing title bars, toolbars, menus, sheet presentation and glass behind
-other windows in the pull request. A selected row draws without emphasis, as in a window that is not key.
-
-A `List` fills its rows on later main-queue turns that the harness cannot reach from a test's main-actor job.
-`LibraryShots` in `LibraryScreenshots.swift` lets the view settle in its own window first. Vibrant sidebar text needs
-Core Animation filters and looks nearly black in a dark bitmap. `LibraryShots` gives the harness the settled layers
-rendered with `CARenderer`.
-
-Settings and Machine Settings draw twice. `AppSettingsScreenshots` and `AgentsRemoteScreenshots` draw each Settings
-pane's states and sheets alone, and `MachineSettingsScreenshots`, `MachineSettingsNetworkScreenshots` and
-`CredentialsScreenshots` each Machine Settings pane's, the pane at its 560 points in the window and as tall as its
-form. `SettingsWindowScreenshots` and `MachineSettingsWindowScreenshots` draw each window's content through
-`LibraryShots` at 780 by 600 and at its shortest, 440: each pane, the search's results, no results, a chosen result
-brought into view and the large sidebar size, and Machine Settings' states before the load and while osmatesd doesn't
-answer. `SettingsIndexTests` draws every Settings pane in the same fixtures' states, and `MachineSettingsIndexTests`
-every Machine Settings pane that each state of `MachineSettingsFixtures` shows, to check each search's index against
-what the panes show ([ADR-0217](../adr/0217-settings-sidebar-and-search.md),
-[ADR-0219](../adr/0219-machine-settings-sidebar-search-and-history.md)). Both are unit suites, which `make test` runs.
-
-The chrome of Settings and Machine Settings is checked on the running app, since the harness draws none of it: the one
-toolbar row with Back, Forward, the title and Machine Settings' subtitle, the search field under the traffic lights, the
-window buttons, and Settings… and View's Back, Forward and Show Sidebar in the menus
+A change to what a person sees is checked on the build's running window, in light and dark. Only there does the window
+server draw what a hosted view lacks: the title bar, the toolbar with Back, Forward, the title and Machine Settings'
+subtitle, the search field under the traffic lights, the window buttons, the menus, a sheet's presentation, Liquid
+Glass behind other windows and a selected row's emphasis
 ([ADR-0218](../adr/0218-settings-window-toolbar-and-history.md),
 [ADR-0219](../adr/0219-machine-settings-sidebar-search-and-history.md)).
 
@@ -442,10 +409,6 @@ window buttons, and Settings… and View's Back, Forward and Show Sidebar in the
   `screencapture -o -l <id>`, and read frames, roles and menu items from the accessibility tree.
 - A Debug app launched with `-TestAppearance dark` or `light` draws its windows in that appearance without changing the
   Mac's, which `-AppleInterfaceStyle` no longer does on macOS 27.
-
-Use `OSMATES_PSEUDOLANGUAGE=double` to draw every string at twice its length. Use `accented` for an accented copy of
-the interface catalog made by `scripts/test/accented-strings.py`. Foundation's accented mode changes the letters in
-`%lld` and crashes on strings that mix `%lld` and `%@`.
 
 ## Fuzz testing
 
@@ -520,18 +483,15 @@ Actions tab. Its jobs read the repository and nothing else, and use no secrets
 | Job | What it checks |
 | --- | --- |
 | Lint, unit tests and build | `make lint`, `make api-baseline`, `make test` with `ReferenceTests` and `APIBaselineTests`, an unsigned `make build`, `make docs-reference` and that `docs/reference` is committed, and `make build-tests`. |
-| Screenshots | `make test-render`, for a pull request that changes `OSMatesInterface`, `OSMatesPresentation`, the harness in `OSMatesTesting`, or the screenshot suites or their fixtures, and for every push to `main`. |
 | Schemas | The published schemas against JSON Schema 2020-12. |
 | Docs links | Local Markdown links and anchors, with lychee offline. |
 | Sign-off | Pull requests only: every commit that isn't a merge has a `Signed-off-by:` line with its author's name and email. |
 | brew style, audit and livecheck | `make cask-check`, when the cask's files change. |
 
-The first job and Screenshots restore libtpms and the GPU renderer from GitHub's cache, and save each as soon as it's
-built when the cache doesn't have it. A run without them builds ANGLE first. Each of their steps has its own time limit
-inside its job's 240 minutes. A failed Unit tests step uploads `.build/test-results` as the `test-results` artifact,
-and a failed step that draws the screenshot suites uploads it as `render-results`
+The first job restores libtpms and the GPU renderer from GitHub's cache, and saves each as soon as it's built when the
+cache doesn't have it. A run without them builds ANGLE first. Each of its steps has its own time limit inside the
+job's 240 minutes, and a failed Unit tests step uploads `.build/test-results` as the `test-results` artifact
 ([Deadlines and hung tests](#deadlines-and-hung-tests)).
-The Screenshots job has a file of its own, `.github/workflows/screenshots.yml`, whose paths decide whether it runs.
 
 `make lint` checks the schemas with `scripts/check/check-schemas.sh`, which installs the `jsonschema` that
 `scripts/check/jsonschema-requirements.txt` pins into `.build/schemas`, and the links with

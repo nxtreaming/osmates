@@ -1,5 +1,6 @@
 import AppKit
 import OSMatesExpectations
+import OSMatesTesting
 import SwiftUI
 import Testing
 
@@ -22,10 +23,7 @@ enum SettingsWindowHost {
             window.contentView = nil
             window.close()
         }
-        for _ in 0..<8 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        try await ViewSettling.settle(host)
         try await body(host)
     }
 

@@ -9,7 +9,6 @@ import Testing
 
 @testable import OSMatesPresentation
 
-// Synthetic fixtures keep personal data out of screenshots.
 @MainActor
 enum LibraryFixtures {
     static let gib: UInt64 = 1 << 30

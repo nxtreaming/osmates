@@ -29,7 +29,7 @@ struct RemoteFixtures {
 
     init(
         local: Bool = false, network: Bool = false, tokens: Bool = false, paired: Bool = false,
-        key: DeviceKeyProblem? = nil, channel: FakeLineChannel? = nil, refusing: Bool = false
+        key: DeviceKeyProblem? = nil
     ) async throws {
         devices = FakeRemoteDeviceService(
             devices: RemoteDevices(
@@ -50,13 +50,7 @@ struct RemoteFixtures {
             _ = try await service.createRemoteToken(RemoteTokenRequest(name: "ci", profile: .readOnly, days: 30))
         }
         settings = RemoteSettingsModel(service: service, devices: devices)
-        let lines = channel ?? FakeLineChannel()
-        pairing = PairingModel(service: devices) { _ in
-            if refusing {
-                throw ServiceError.remoteUnavailable("studio.local didn't answer on port 7331")
-            }
-            return lines
-        }
+        pairing = PairingModel(service: devices) { _ in FakeLineChannel() }
         nearbyMacs = NearbyMacsModel(nearby: nearby)
         library = try await SettingsFixtures().library
     }
@@ -66,28 +60,5 @@ struct RemoteFixtures {
             .environment(settings)
             .environment(pairing)
             .environment(library)
-    }
-
-    func tokenSheet(name: String = "") -> some View {
-        NewTokenSheet(name: name)
-            .environment(settings)
-    }
-
-    func pairingSheet() -> some View {
-        PairingSheet()
-            .environment(pairing)
-    }
-
-    func connectSheet(announcing names: [String] = ["Mac mini", "Studio"]) -> some View {
-        let nearby = nearby
-        return ConnectToMacSheet()
-            .environment(pairing)
-            .environment(nearbyMacs)
-            .task {
-                for _ in 0..<10 {
-                    nearby.announce(names)
-                    try? await Task.sleep(for: .milliseconds(20))
-                }
-            }
     }
 }
