@@ -72,14 +72,18 @@ jq -r 'select(.kind == "event") | .payload | select(.kind == "testStarted" or .k
   | "\(.kind) \(.testID)"' .build/test-results/unit.jsonl | sort -k 2 | uniq -u -f 1
 ```
 
-On CI the Unit tests step has its own 90-minute limit, Show toolchain prints the runner's core count, and a failed
-step uploads `.build/test-results` as the `test-results` artifact ([CI checks](#ci-checks)).
+On CI the Unit tests step has a 90-minute limit, Show toolchain prints the runner's core count, and a failed step
+uploads these files ([CI checks](#ci-checks)).
 
-A fake that blocks, such as the agent's end of a socket pair a test plays, runs on a `Thread` of its own and reads with
-a time limit (`SO_RCVTIMEO`), never on Swift's cooperative pool. That pool has one thread per core: on a runner with
-few cores, a handful of blocked threads stop every test in the process, and a `.timeLimit` trait, which needs the pool
-to fire, never ends them. `PlayedAgent` in `OSMatesGuestAgentTests` shows the pattern.
-`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` narrows the pool, so a test that blocks it hangs on any Mac.
+Work that blocks runs on a thread of its own, never on Swift's cooperative pool. That pool has one thread per core: on
+a runner with few cores, a handful of blocked threads stop every test in the process, and a `.timeLimit` trait, which
+needs the pool to fire, never ends them. `OSMatesTesting` has `TestThread` for blocking work, `LoopbackPeer` for a
+socket whose reads and writes wait on a dispatch source, and `FakeGate` for a fake's hold. `PlayedAgent` in
+`OSMatesGuestAgentTests` plays the agent's end of a socket pair on a `Thread`, with a read limit (`SO_RCVTIMEO`). Every
+wait has a bound and passes a cancel on ([Code conventions](conventions.md#rules-every-change-follows)).
+
+`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` narrows the pool, so a test that blocks it hangs on any Mac. Use it to check
+that every run ends: tests that measure wall-clock time fail under it.
 
 ### Other unit test settings
 
@@ -488,7 +492,9 @@ Actions tab. Its jobs read the repository and nothing else, and use no secrets
 | brew style, audit and livecheck | `make cask-check`, when the cask's files change. |
 
 The first job restores libtpms and the GPU renderer from GitHub's cache, and saves each as soon as it's built when the
-cache doesn't have it. A run without them builds ANGLE first.
+cache doesn't have it. A run without them builds ANGLE first. Each of its steps has its own time limit inside the
+job's 240 minutes, and a failed Unit tests step uploads `.build/test-results` as the `test-results` artifact
+([Deadlines and hung tests](#deadlines-and-hung-tests)).
 
 `make lint` checks the schemas with `scripts/check/check-schemas.sh`, which installs the `jsonschema` that
 `scripts/check/jsonschema-requirements.txt` pins into `.build/schemas`, and the links with
