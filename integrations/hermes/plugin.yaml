@@ -33,4 +33,4 @@ config_schema:
     type: bool
     default: false
     label: Agent sandbox
-    description: Make each clone an agent sandbox, with no shares and network access that is never open. Needs OSMates Pro.
+    description: Make each clone an agent sandbox, with no shares and network access that is never open.

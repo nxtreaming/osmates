@@ -9,8 +9,8 @@ import Testing
 // The setup assistant drafts with a fake model session behind its port; it fills the creator's form and creates
 // nothing (ADR-0201).
 extension MachineCreatorModelTests {
-    func assistant(_ drafter: FakeMachineDrafter, entitlement: Entitlement? = .free(.account)) -> SetupAssistantModel {
-        SetupAssistantModel(drafter: drafter) { entitlement }
+    func assistant(_ drafter: FakeMachineDrafter) -> SetupAssistantModel {
+        SetupAssistantModel(drafter: drafter)
     }
 
     @Test func theAssistantHidesWhileTheModelIsUnavailable() async throws {
@@ -42,7 +42,7 @@ extension MachineCreatorModelTests {
                     egress: EgressPolicy(mode: .allowlist, rules: [try EgressRule(destination: .preset(.packages))]),
                     shares: [ShareSuggestion(name: "Builds", readOnly: true, purpose: "The installer's builds")],
                     note: "A server for your builds.")),
-            toolCalls: [.images(.linux), .limits(image: "debian-13", engine: .hypervisor), .edition])
+            toolCalls: [.images(.linux), .limits(image: "debian-13", engine: .hypervisor)])
         let assistant = assistant(drafter)
         assistant.words = "  A Linux server that reads my builds folder, with only package registries  "
         await assistant.start(into: model)?.value
@@ -61,11 +61,9 @@ extension MachineCreatorModelTests {
 
         let draft = try #require(drafter.drafts.first)
         #expect(draft.words == "A Linux server that reads my builds folder, with only package registries")
-        #expect(draft.facts.entitlement == .free(.account))
-        #expect(draft.toolAnswers.count == 3)
+        #expect(draft.toolAnswers.count == 2)
         #expect(draft.toolAnswers[0].contains("debian-13: Debian 13"))
         #expect(draft.toolAnswers[1].hasPrefix("debian-13 on hypervisor: CPUs 1 to 10."))
-        #expect(draft.toolAnswers[2].hasPrefix("This Mac runs OSMates Free"))
 
         model.chooseFolder(URL(filePath: "/Users/me/Builds"), for: "builds")
         #expect(model.problems(for: .shares).isEmpty)

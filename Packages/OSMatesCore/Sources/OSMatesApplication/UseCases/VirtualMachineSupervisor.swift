@@ -405,15 +405,14 @@ public actor VirtualMachineSupervisor {
     let systems: (any HostSystemHistory)?
     // VZLinuxRosettaDirectoryShare.availability, read at each start of a run with Rosetta (ADR-0134).
     let rosettaAvailability: @Sendable () -> RosettaAvailability
-    // Starts past the framework's two macOS machines, or past the machines the edition runs at once, wait in line
-    // (ADR-0104, ADR-0164).
+    // macOS starts past the framework's two macOS machines wait in line (ADR-0104).
     var startLine = StartLine()
     // What this Mac may run, read at each check (ADR-0164).
     public nonisolated let editions: Editions
     // What the organization set through its MDM, read at each check and above the person's settings (ADR-0195).
     public nonisolated let policy: OrganizationPolicy
-    // A start or an installation that took a place, until its worker's record holds it.
-    var reservedPlaces: [VirtualMachineID: Place] = [:]
+    // A macOS start or installation that took a place, by name, until its worker's record holds it.
+    var reservedPlaces: [VirtualMachineID: String] = [:]
     // A revert, a restart, or a start from the disk after memory that did not load, keeps the place of the run it ends.
     var keptPlaces: Set<VirtualMachineID> = []
     // A start the line handed on, until it runs.
@@ -995,8 +994,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return try await launch(spec, installation: nil, savedSound: savedSound)
     }
 
-    static let awakeNeedsPro = "Keeping the Mac awake needs OSMates Pro, so the Mac may sleep while it runs."
-
     // An outdated osmatesd launches no worker of the new bundle (ADR-0093 point 5). `savedSound` is what the run whose
     // memory it restores played and recorded on Virtualization.framework (ADR-0144 point 8).
     func launch(
@@ -1007,11 +1004,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var spec = spec
         var startNote = startNote
         try await gate.allowLaunch()
-        // A run keeps the Mac awake as its machine is set to while the edition has it; the setting stays (ADR-0164).
-        if spec.keepsMacAwake == true, await !editions.entitlement().allows(.keepMacAwake, .keep) {
-            spec.keepsMacAwake = nil
-            startNote = [startNote, Self.awakeNeedsPro].compactMap(\.self).joined(separator: " ")
-        }
         // Every run takes the organization's keys over the machine's settings, which stay as the person set them.
         if let note = ManagedPolicy.startNote(try await policy.managedPolicy().apply(to: &spec)) {
             startNote = [startNote, note].compactMap(\.self).joined(separator: " ")
@@ -3187,7 +3179,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     private func madeTemplate(of name: String) async throws -> MachineConfiguration {
-        try await editions.require(.templates, .add)
         if let creation = try await library.creation(named: name) {
             throw ServiceError.creationExists(creation.name, interrupted: !isWorkedOn(creation.id))
         }

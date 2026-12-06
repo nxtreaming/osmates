@@ -88,7 +88,6 @@ public enum CreationWords {
         case .unpacking: String(localized: "Expanding the image", bundle: .module)
         case .copying: String(localized: "Copying the installation file", bundle: .module)
         case .waitingForMacOS: String(localized: "Waiting for a macOS machine to stop", bundle: .module)
-        case .waitingForMachine: String(localized: "Waiting for a machine to stop", bundle: .module)
         case .installing:
             switch system {
             case .windows: String(localized: "Installing Windows", bundle: .module)

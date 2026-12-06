@@ -85,9 +85,6 @@ extension VirtualMachineSupervisor {
         // A clone's first start is from its disk, so a sandbox's filter has its policy from the first frame
         // (ADR-0086 decision 1).
         if let preset = request.preset {
-            if preset == .agentSandbox {
-                try await editions.require(.agentSandbox, .add)
-            }
             do {
                 request.egress = try preset.egress(from: source.egressPolicy, requested: request.egress)
             } catch {
@@ -230,17 +227,17 @@ extension VirtualMachineSupervisor {
         var plan = try await startPlan(machine, options: options, marked: marked)
         let isMacOS = machine.operatingSystem == .macOS
         if handedOn {
-            let foreignMacOS = isMacOS ? await foreignPlaces(.macOS, besides: machine.id) : [:]
-            if isMacOS, let running = identifierHolder(of: machine.id, foreign: foreignMacOS) {
-                throw ServiceError.machineIdentifierInUse(machine: machine.name, running: running)
+            if isMacOS {
+                if let running = identifierHolder(of: machine.id, foreign: await foreignPlaces(besides: machine.id)) {
+                    throw ServiceError.machineIdentifierInUse(machine: machine.name, running: running)
+                }
+                reservedPlaces[machine.id] = machine.name
             }
-            reservedPlaces[machine.id] = Place(name: machine.name, isMacOS: isMacOS)
         } else if let refusal = await takePlace(
-            for: machine.id, name: machine.name, isMacOS: isMacOS, canWait: firmwareUpdate == nil,
-            pastEdition: marked != nil)
+            for: machine.id, name: machine.name, isMacOS: isMacOS, canWait: firmwareUpdate == nil)
         {
             guard options.queue, firmwareUpdate == nil, Self.waitsInLine(refusal) else { throw refusal }
-            return enqueueStart(machine, options: options, waitingFor: refusal)
+            return enqueueStart(machine, options: options)
         }
         defer { releasePlace(of: machine.id) }
         let savedFirst = firmwareUpdate == nil ? try await saveBeforeFirstStart(machine, resuming: plan) : nil

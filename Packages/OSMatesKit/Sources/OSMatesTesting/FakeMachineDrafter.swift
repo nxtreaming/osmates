@@ -9,7 +9,6 @@ public final class FakeMachineDrafter: MachineDrafter, Sendable {
     public enum ToolCall: Sendable, Hashable {
         case images(GuestOperatingSystem?)
         case limits(image: String, engine: VirtualMachineEngineKind?)
-        case edition
     }
 
     public enum Answer: Sendable {
@@ -79,7 +78,6 @@ public final class FakeMachineDrafter: MachineDrafter, Sendable {
             switch call {
             case .images(let system): facts.images(for: system)
             case .limits(let image, let engine): facts.limits(image: image, engine: engine)
-            case .edition: facts.edition()
             }
         }
         state.withLock { $0.drafts.append(Draft(words: words, facts: facts, toolAnswers: answers)) }

@@ -20,13 +20,10 @@ public final class SetupAssistantModel {
     public private(set) var phase = Phase.idle
 
     @ObservationIgnored private let drafter: any MachineDrafter
-    @ObservationIgnored private let entitlement: @MainActor () -> Entitlement?
     @ObservationIgnored private var drafting: Task<Void, Never>?
 
-    // `entitlement` is the edition osmatesd last said, nil before it answers.
-    public init(drafter: any MachineDrafter, entitlement: @escaping @MainActor () -> Entitlement?) {
+    public init(drafter: any MachineDrafter) {
         self.drafter = drafter
-        self.entitlement = entitlement
         availability = drafter.availability
     }
 
@@ -58,7 +55,7 @@ public final class SetupAssistantModel {
     public func start(into creator: MachineCreatorModel) -> Task<Void, Never>? {
         guard canDraft, !creator.isCreating else { return nil }
         let words = trimmedWords
-        let facts = creator.draftFacts(entitlement: entitlement())
+        let facts = creator.draftFacts()
         phase = .drafting
         let task = Task { [drafter] in
             let result: Result<MachineDraft, SetupAssistantFailure>

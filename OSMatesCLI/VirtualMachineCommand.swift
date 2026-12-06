@@ -33,8 +33,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Start a machine by name, or from a spec file; a suspended machine resumes where it was.",
             discussion: """
-                A macOS machine is refused while two macOS machines run, and any machine while OSMates Free runs two. \
-                The command then exits 75, unless --queue makes it wait.
+                A macOS machine is refused while two macOS machines run, Apple's limit. The command then exits 75, \
+                unless --queue makes it wait.
 
                 A machine whose network doesn't start stops and says why. --no-network starts it once without its \
                 network device.
@@ -85,7 +85,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @Flag(
             help: ArgumentHelp(
                 "Wait for a place instead of being refused.",
-                discussion: "Two macOS machines run at once, and on OSMates Free two machines in all."))
+                discussion: "Two macOS machines run at once, Apple's limit."))
         var queue = false
 
         @Flag(help: "Start a Windows machine once without its virtio GPU, on the basic display at 1024x768.")

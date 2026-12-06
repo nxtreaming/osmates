@@ -17,7 +17,6 @@ import Testing
     let registry = FakeGitHubRunnerRegistry()
     let keychain = FakeCredentialStore()
     let credentials: CredentialLibrary
-    let edition = FakeEditionSource(.pro())
     let store = FakeCIRunnerStore()
 
     init() {
@@ -26,10 +25,9 @@ import Testing
 
     func pools(store: FakeCIRunnerStore? = nil, places: CIRunnerPlaces = CIRunnerPlaces()) -> CIRunnerPools {
         CIRunnerPools(
-            machines: machines, registry: registry, credentials: credentials, editions: Editions.over(edition),
-            store: store ?? self.store, places: places,
-            timing: CIRunnerPools.Timing(
-                firstRetry: .milliseconds(20), longestRetry: .milliseconds(80), editionCheck: .milliseconds(20)))
+            machines: machines, registry: registry, credentials: credentials, store: store ?? self.store,
+            places: places,
+            timing: CIRunnerPools.Timing(firstRetry: .milliseconds(20), longestRetry: .milliseconds(80)))
     }
 
     // A fine-grained token for api.github.com, sent as GitHub's docs show it.
@@ -344,38 +342,7 @@ import Testing
         #expect(await places.macOSHeld == 0)
     }
 
-    // MARK: - Pro and the credential
-
-    @Test func aFreeMacAddsNoPool() async throws {
-        try await addToken()
-        edition.set(.free(.account))
-        let pools = pools()
-
-        await #expect(throws: ServiceError.editionRequired(.ciRunners, .free(.account))) {
-            try await pools.addCIRunner(try Self.pool())
-        }
-        #expect(store.record.pools.isEmpty)
-    }
-
-    // A lapse stops nothing that runs; the slots then wait, with their pool kept for a renewal (ADR-0164 point 9).
-    @Test func aLapsedMacFillsNoSlotUntilProComesBack() async throws {
-        try await addToken()
-        let pool = try Self.pool(slots: 1)
-        edition.set(.free(.account, lapse: .ended(on: Date(timeIntervalSince1970: 2_000_000_000))))
-        let pools = pools(store: FakeCIRunnerStore(CIRunnerRecord(pools: [pool])))
-
-        await pools.start()
-
-        try await eventually(every: .milliseconds(5)) {
-            await pools.ciRunners().first?.slots.first?.detail?.contains("needs OSMates Pro") == true
-        }
-        #expect(machines.runs.isEmpty)
-        machines.hold()
-        edition.set(.pro())
-        try await eventually(every: .milliseconds(5)) { machines.held == 1 }
-        machines.release()
-        _ = try await pools.removeCIRunner(named: pool.name)
-    }
+    // MARK: - The credential
 
     @Test func refusesACredentialWithoutAHeaderForTheAPI() async throws {
         try await addToken(host: "github.example.com")

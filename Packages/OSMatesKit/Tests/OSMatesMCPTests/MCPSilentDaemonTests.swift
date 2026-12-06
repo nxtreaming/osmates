@@ -11,11 +11,10 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct MCPSilentDaemonTests {
     static let limits = MCPServer.Limits(instructions: .milliseconds(100), finish: .seconds(2))
 
-    @Test func discoverAnswersWithinTheLimitWithoutTheEdition() async throws {
+    @Test func discoverAnswersWithinTheLimitWithoutTheKeys() async throws {
         let daemon = SilentDaemon()
         defer { daemon.end() }
-        let harness = Harness(
-            instructions: VirtualMachineToolbox.instructions, edition: daemon, policy: daemon, limits: Self.limits)
+        let harness = Harness(instructions: VirtualMachineToolbox.instructions, policy: daemon, limits: Self.limits)
         let started = ContinuousClock.now
 
         let discovered = try await harness.modern(1, "server/discover")["result"]?["instructions"]?.stringValue
@@ -26,7 +25,7 @@ import Testing
         #expect(ContinuousClock.now - started < .seconds(5))
         #expect(discovered == VirtualMachineToolbox.instructions)
         #expect(initialized == VirtualMachineToolbox.instructions)
-        #expect(daemon.asked == 2, "the edition and the keys, read once a session")
+        #expect(daemon.asked == 1, "the keys, read once a session")
     }
 
     @Test func finishAnswersACallOsmatesdNeverAnswers() async throws {
@@ -91,7 +90,7 @@ import Testing
             try await StdioTransport.serve(input: reading.fileDescriptor, output: writing) { send in
                 MCPServer(
                     toolbox: AskingToolbox(daemon), name: "osmates", version: "1.0", instructions: "Test server.",
-                    edition: daemon, policy: daemon, limits: Self.limits, send: send)
+                    policy: daemon, limits: Self.limits, send: send)
             }
         }
 

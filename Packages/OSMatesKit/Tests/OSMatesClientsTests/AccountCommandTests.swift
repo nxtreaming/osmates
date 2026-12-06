@@ -37,7 +37,7 @@ import Testing
     }
 
     static let pro = Entitlement(
-        edition: .pro, basis: .account, features: [.moreMachines],
+        edition: .pro, basis: .account, features: [.testMatrix],
         updateWindows: [UpdateWindow(from: fileRunsOut.addingTimeInterval(-365 * 86_400), until: fileRunsOut)],
         validThrough: fileRunsOut)
 
@@ -605,8 +605,7 @@ import Testing
                 #"Signed in as ada@example.com, with seats in Acme, Build\u{1b}[2J and Core."#,
                 "This Mac: Build Mac. 2 of 3 Macs in use.",
                 "Last confirmed: 2027-01-15",
-                "Machines at once: any number",
-                "Pro features: More than two machines at once",
+                "Pro features: Test matrix",
                 "Team features: none",
                 "Pro on releases through: 2027-12-01",
                 "Account confirmed through: 2027-12-01",
@@ -670,7 +669,6 @@ import Testing
                     "This Mac runs OSMates Free.",
                     "Not signed in.",
                     "Machine ID: \(FakeHostIdentity.sampleID)",
-                    "Machines at once: 2",
                     "Pro features: none",
                     "Team features: none",
                     "To sign in: osmates account sign-in",

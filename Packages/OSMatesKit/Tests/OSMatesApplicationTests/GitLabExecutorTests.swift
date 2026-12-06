@@ -12,10 +12,8 @@ import Testing
         "macos-ci": CIRunnerSource(system: .macOS, user: "ci"),
         "win-ci": CIRunnerSource(system: .windows, user: "ci"),
     ])
-    let edition = FakeEditionSource(.pro())
-
     var executor: GitLabExecutor {
-        GitLabExecutor(machines: machines, editions: Editions.over(edition), version: "0.9.0")
+        GitLabExecutor(machines: machines, version: "0.9.0")
     }
 
     // As GitLab Runner 19 sets them for each stage: the job's variables under CUSTOM_ENV_ and the statuses to exit with.
@@ -85,16 +83,6 @@ import Testing
 
         #expect(machines.deleted == ["gitlab-48213759-11872930444"])
         #expect(machines.started == ["gitlab-48213759-11872930444"])
-    }
-
-    @Test func prepareNeedsPro() async throws {
-        let environment = try await stages()
-        edition.set(.free(.account))
-
-        await #expect(throws: ServiceError.editionRequired(.ciRunners, .free(.account))) {
-            try await executor.prepare(environment: environment, owner: 4242) { _ in }
-        }
-        #expect(machines.clones.isEmpty)
     }
 
     @Test func runFeedsTheScriptToTheShellAsTheAccount() async throws {

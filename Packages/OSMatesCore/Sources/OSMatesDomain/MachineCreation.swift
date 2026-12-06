@@ -10,8 +10,6 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
     case copyingInstallationFile(copied: UInt64, total: UInt64)
     // Two macOS machines run, and its installation or set-up waits for one to stop (ADR-0104).
     case waitingForMacOS
-    // The machines the edition runs at once run, and it waits for one to stop (ADR-0164).
-    case waitingForMachine
     case installingMacOS(fraction: Double)
     // Windows Setup reports no progress.
     case installingWindows
@@ -65,7 +63,6 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
         case .copyingInstallationFile(let copied, let total):
             "Copying the installation file, \(copied >> 20) of \(total >> 20) MiB"
         case .waitingForMacOS: "Waiting for a macOS machine to stop"
-        case .waitingForMachine: "Waiting for a machine to stop"
         case .installingMacOS(let fraction): "Installing macOS, \(Int((Self.clamped(fraction) ?? 0) * 100))%"
         case .installingWindows: "Installing Windows"
         case .installingDesktop(let fraction?) where Self.clamped(fraction) != nil:
@@ -328,7 +325,7 @@ extension CreationState: EncodedCases {
 
 extension CreationStep: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
-        case preparing, downloading, verifying, unpacking, copyingInstallationFile, waitingForMacOS, waitingForMachine
+        case preparing, downloading, verifying, unpacking, copyingInstallationFile, waitingForMacOS
         case installingMacOS
         case installingWindows, installingDesktop, installingLinux, settingUpTemplate, startingMacOS,
             installingGuestAgent
@@ -344,7 +341,6 @@ extension CreationStep: EncodedCases {
         case .unpacking: .unpacking
         case .copyingInstallationFile: .copyingInstallationFile
         case .waitingForMacOS: .waitingForMacOS
-        case .waitingForMachine: .waitingForMachine
         case .installingMacOS: .installingMacOS
         case .installingWindows: .installingWindows
         case .installingDesktop: .installingDesktop
@@ -375,7 +371,6 @@ extension CreationStep {
         case .copyingInstallationFile:
             self = .copyingInstallationFile(copied: try coded.value("copied"), total: try coded.value("total"))
         case .waitingForMacOS: self = .waitingForMacOS
-        case .waitingForMachine: self = .waitingForMachine
         case .installingMacOS: self = .installingMacOS(fraction: try coded.value("fraction"))
         case .installingWindows: self = .installingWindows
         case .installingDesktop: self = .installingDesktop(fraction: try coded.optional("fraction"))
@@ -396,7 +391,7 @@ extension CreationStep {
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
-        case .preparing, .verifying, .unpacking, .waitingForMacOS, .waitingForMachine, .installingWindows,
+        case .preparing, .verifying, .unpacking, .waitingForMacOS, .installingWindows,
             .settingUpTemplate, .startingMacOS, .installingGuestAgent, .copyingXcode, .settingUpXcode,
             .downloadingSimulator, .readingMachine, .finishing, .stopping:
             try CaseEncoder.name(encodedCase, to: encoder)

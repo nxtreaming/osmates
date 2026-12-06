@@ -199,7 +199,7 @@ struct LibraryView: View {
         let performer = LibraryPerformer(
             model: model, navigation: navigation, requests: requests, openWindow: openWindow)
         return LibraryHandlers(
-            actions: { model.actions(of: $0, leaving: account?.leftOut ?? []) },
+            actions: { model.actions(of: $0) },
             offers: { LibraryPerformer.offers($0, $1, in: model) },
             perform: { performer.perform($0, on: $1) },
             primary: { entry in

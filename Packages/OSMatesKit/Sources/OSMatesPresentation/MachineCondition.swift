@@ -137,8 +137,6 @@ public struct MachineCondition: Hashable, Sendable {
     public var usesMicrophone: Bool
     // The volume of a library machine on another than the startup one (ADR-0159).
     public var volume: String?
-    // What this Mac's edition leaves out, none before it is read: osmatesd's gate still decides (ADR-0164 point 13).
-    public var leftOut: Set<EditionFeature> = []
 
     public init(
         phase: Phase, pauseReason: PauseReason? = nil, origin: Origin? = .library, isListed: Bool = false,

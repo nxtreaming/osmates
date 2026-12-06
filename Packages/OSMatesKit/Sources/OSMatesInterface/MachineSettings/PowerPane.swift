@@ -2,8 +2,8 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// Keep awake applies at once (ADR-0109); Start at Login needs osmatesd's login job (ADR-0123). A toggle the edition
-// leaves out is disabled while off, with the footer that says so (ADR-0164 point 18).
+// Keep awake applies at once (ADR-0109); Start at Login needs osmatesd's login job (ADR-0123). The watchdog's toggle is
+// disabled while off on a Mac without Pro, with the footer that says so (ADR-0164 point 18).
 struct PowerPane: View {
     let model: MachineSettingsModel
     @Environment(AccountModel.self) private var account: AccountModel?
@@ -18,7 +18,6 @@ struct PowerPane: View {
                 ) {
                     Text(MachineSettingsItem.keepMacAwake.title)
                 }
-                .disabled(requirement(.keepMacAwake, isOn: model.keepsMacAwake) != nil)
                 .accessibilityIdentifier("settings.keepAwake")
                 .settingsItem(.keepMacAwake)
                 SettingProblem(model.error(of: .keepsMacAwake))
@@ -27,14 +26,12 @@ struct PowerPane: View {
                         .accessibilityIdentifier("settings.keepingAwake")
                 }
             } footer: {
-                footer(.keepMacAwake, isOn: model.keepsMacAwake, identifier: "settings.keepAwake") {
-                    Text(
-                        "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep. The machine then pauses, and continues when the Mac wakes. The display still turns off.",
-                        bundle: .module
-                    )
-                    .foregroundStyle(.primary)
-                    .accessibilityIdentifier("settings.keepAwakeFooter")
-                }
+                Text(
+                    "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep. The machine then pauses, and continues when the Mac wakes. The display still turns off.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("settings.keepAwakeFooter")
             }
             Section {
                 Toggle(
@@ -44,7 +41,7 @@ struct PowerPane: View {
                 ) {
                     Text(MachineSettingsItem.startAtLogin.title)
                 }
-                .disabled(!model.canStartAtLogin || requirement(.startAtLogin, isOn: model.startsAtLogin) != nil)
+                .disabled(!model.canStartAtLogin)
                 .accessibilityIdentifier("settings.startAtLogin")
                 .settingsItem(.startAtLogin)
                 if let refusal = model.startAtLoginRefusal {
@@ -78,14 +75,12 @@ struct PowerPane: View {
                     }
                 }
             } footer: {
-                footer(.startAtLogin, isOn: model.startsAtLogin, identifier: "settings.startAtLogin") {
-                    Text(
-                        "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does.",
-                        bundle: .module
-                    )
-                    .foregroundStyle(.primary)
-                    .accessibilityIdentifier("settings.startAtLoginFooter")
-                }
+                Text(
+                    "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("settings.startAtLoginFooter")
             }
             Section {
                 Toggle(

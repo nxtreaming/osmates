@@ -9,12 +9,10 @@ public struct GitLabExecutor: Sendable {
     public static let driverName = "OSMates"
 
     private let machines: any GitLabJobMachines
-    private let editions: any EditionSource
     private let version: String
 
-    public init(machines: any GitLabJobMachines, editions: any EditionSource, version: String) {
+    public init(machines: any GitLabJobMachines, version: String) {
         self.machines = machines
-        self.editions = editions
         self.version = version
     }
 
@@ -37,7 +35,6 @@ public struct GitLabExecutor: Sendable {
     public func prepare(
         environment: [String: String], owner: Int32, progress: @escaping @Sendable (String) async -> Void
     ) async throws {
-        try await editions.require(.ciRunners, .add)
         let machine = try Self.machine(environment)
         if try await machines.delete(machine.clone) {
             await progress("Deleted \(machine.clone), which an earlier try left.")

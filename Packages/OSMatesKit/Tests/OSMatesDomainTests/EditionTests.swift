@@ -2,8 +2,8 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// Free runs two machines at once, Pro adds the features the answers of 2026-11-09 name, a lapse stops nothing running
-// and keeps what protects, and Pro stays on the releases of its year (ADR-0164).
+// Pro adds the features ADR-0238 names, a lapse stops nothing running and keeps what protects, and Pro stays on the
+// releases of its year (ADR-0164).
 @Suite struct EditionTests {
     static let day: TimeInterval = 86_400
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -16,10 +16,10 @@ import Testing
     // Turning a Pro setting on is a new use, turning it off never needs the edition, and a grant renewed changes what
     // is set (ADR-0164 point 9).
     @Test func eachProSettingIsAUseOfItsFeature() {
-        #expect(MachineSettingChange.keepsMacAwake(true).editionUse! == (.keepMacAwake, .add))
-        #expect(MachineSettingChange.keepsMacAwake(false).editionUse! == (.keepMacAwake, .remove))
-        #expect(MachineSettingChange.startsAtLogin(true).editionUse! == (.startAtLogin, .add))
+        #expect(MachineSettingChange.watchdog(true).editionUse! == (.watchdog, .add))
         #expect(MachineSettingChange.watchdog(false).editionUse! == (.watchdog, .remove))
+        #expect(MachineSettingChange.keepsMacAwake(true).editionUse == nil, "keeping the Mac awake is Free")
+        #expect(MachineSettingChange.startsAtLogin(true).editionUse == nil, "Start at Login is Free")
         #expect(MachineSettingChange.revokeCredential(CredentialID()).editionUse! == (.proxyCredentials, .remove))
         #expect(MachineSettingChange.egress(.mode(.allowlist)).editionUse == nil, "the allowlist is Free")
         #expect(MachineSettingChange.acceleratedGraphics(true).editionUse == nil)
@@ -53,30 +53,16 @@ import Testing
                 == "This Mac runs OSMates Free: its account couldn't be read.")
     }
 
-    @Test func freeRunsTwoMachinesAtOnceAndProDropsTheLimit() {
-        let free = Entitlement.free(.builtFromSource)
-        #expect(free.machineLimit == 2)
-        #expect(Self.pro.machineLimit == nil)
-    }
-
-    @Test func aLapsedMacFallsBackToTwoMachinesAtOnce() {
-        let lapsed = Self.pro.inForce(at: Self.now.addingTimeInterval(15 * Self.day), released: nil)
-        #expect(lapsed.machineLimit == 2)
-    }
-
-    // The egress allowlist is no feature: it is Free (answer 3). There is no trial (answer 5). Team adds its own to
-    // Pro's (ADR-0195, ADR-0196, ADR-0197).
+    // The egress allowlist, machines at once, unattended starts, sandboxes, templates, CI runners and organization
+    // policy are no feature: they are Free. There is no trial. Team adds its own to Pro's (ADR-0196, ADR-0197,
+    // ADR-0238).
     @Test func proAddsTheDecidedFeaturesOnly() {
         #expect(
-            Set(EditionFeature.allCases.filter { $0.edition == .pro }) == [
-                .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
-                .proxyCredentials, .agentSandbox, .templates, .ciRunners,
-                .testMatrix, .templatePush, .trajectories,
+            EditionFeature.allCases.filter { $0.edition == .pro } == [
+                .proxyCredentials, .recordingExport, .trajectories, .testMatrix, .templatePush, .watchdog,
+                .unattendedUpdate,
             ])
-        #expect(
-            Set(EditionFeature.allCases.filter { $0.edition == .team }) == [
-                .managedPolicy, .auditExport, .sharedImages,
-            ])
+        #expect(EditionFeature.allCases.filter { $0.edition == .team } == [.auditExport, .sharedImages])
         #expect(!EditionBasis.allCases.map(\.rawValue).contains("trial"))
         #expect(Entitlement.free(.account).features.isEmpty)
     }
@@ -85,14 +71,18 @@ import Testing
     @Test func eachFeatureHasTheCodeTheAccountUses() {
         #expect(
             EditionFeature.allCases.map(\.code) == [
-                "more_machines", "start_at_login", "keep_mac_awake", "unattended_update", "watchdog",
-                "recording_export", "proxy_credentials", "agent_sandbox", "templates", "template_push", "test_matrix",
-                "ci_runners", "trajectories", "managed_policy", "audit_export", "shared_images",
+                "proxy_credentials", "recording_export", "trajectories", "test_matrix", "template_push", "watchdog",
+                "unattended_update", "audit_export", "shared_images",
             ])
         for feature in EditionFeature.allCases {
             #expect(EditionFeature(code: feature.code) == feature, "\(feature)")
         }
-        for unknown in ["", "moreMachines", "More_Machines", "more-machines", " more_machines", "remote"] {
+        // The codes 0.2.0 gated on, which the account still lists for it (ADR-0238).
+        let retired = [
+            "more_machines", "start_at_login", "keep_mac_awake", "agent_sandbox", "templates", "ci_runners",
+            "managed_policy",
+        ]
+        for unknown in retired + ["", "proxyCredentials", "Watchdog", "test-matrix", " watchdog", "remote"] {
             #expect(EditionFeature(code: unknown) == nil, "\(unknown)")
         }
     }
@@ -107,17 +97,16 @@ import Testing
         }
     }
 
-    // A credential already granted keeps serving after a lapse, as an organization's policy does (ADR-0195);
-    // keep-awake, Start at Login and the watchdog stop at their next use, with their settings kept (answer 9).
+    // A credential already granted keeps serving after a lapse; the watchdog stops at its next use, with its setting
+    // kept (ADR-0164 point 9).
     @Test func aLapseKeepsTheProtectionsSetAndStopsTheRestAtTheirNextUse() {
         let lapsed = Self.pro.inForce(at: Self.now.addingTimeInterval(15 * Self.day), released: nil)
         #expect(lapsed.allows(.proxyCredentials, .keep))
         #expect(!lapsed.allows(.proxyCredentials, .add))
-        #expect(lapsed.allows(.managedPolicy, .keep))
         for feature in EditionFeature.allCases where !feature.keepsWhatIsSet {
             #expect(!lapsed.allows(feature, .keep), "\(feature)")
         }
-        #expect(EditionFeature.allCases.filter(\.keepsWhatIsSet) == [.proxyCredentials, .managedPolicy])
+        #expect(EditionFeature.allCases.filter(\.keepsWhatIsSet) == [.proxyCredentials])
     }
 
     @Test func theAccountsWordHoldsUntilItsDateThenTheMacRunsFree() {
@@ -205,22 +194,21 @@ import Testing
         #expect(Entitlement.beta.covers(released: .distantFuture))
     }
 
-    // A build without the private package before 1.0.0: everything, no limit, no account and no end.
+    // A build without the private package before 1.0.0: everything, no account and no end.
     @Test func aBuildWithoutThePrivatePackageBeforeOnePointZeroRunsEverything() {
         let beta = Entitlement.beta
         #expect(beta.basis == .beta)
         #expect(beta.features == EditionFeature.allCases.sorted())
-        #expect(beta.machineLimit == nil)
         #expect(beta.validThrough == nil && beta.updatesThrough == nil && beta.lapse == nil)
         #expect(beta.inForce(at: .distantFuture, released: .distantFuture) == beta)
     }
 
     @Test func featuresAreSortedOnceAndCrossWhole() throws {
         let entitlement = Entitlement(
-            edition: .pro, basis: .account, features: [.watchdog, .agentSandbox, .moreMachines],
+            edition: .pro, basis: .account, features: [.watchdog, .testMatrix, .proxyCredentials],
             updateWindows: [UpdateWindow(from: Self.now, until: Self.now)], validThrough: Self.now, lapse: nil,
             renewalPrice: RenewalPrice(amount: Decimal(string: "12.34") ?? 0, currency: "USD"))
-        #expect(entitlement.features == [.agentSandbox, .moreMachines, .watchdog])
+        #expect(entitlement.features == [.proxyCredentials, .testMatrix, .watchdog])
         for value in [
             entitlement, .beta, .free(.builtFromSource), .free(.account, lapse: .ended(on: Self.now)),
             .free(.account, lapse: .unconfirmed(since: Self.now)),
@@ -249,11 +237,11 @@ import Testing
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let windows = #""updateWindows":[{"from":"1970-01-01T00:00:00Z","until":"2027-01-01T00:00:00Z"}]"#
-        let pro = #"{"edition":"pro","basis":"account","features":["watchdog","moreMachines","watchdog"],"#
+        let pro = #"{"edition":"pro","basis":"account","features":["watchdog","testMatrix","watchdog"],"#
         let decoded = try decoder.decode(Entitlement.self, from: Data((pro + windows + "}").utf8))
         let end = try Date("2027-01-01T00:00:00Z", strategy: .iso8601)
         #expect(decoded.updatesThrough == end)
-        #expect(decoded.features == [.moreMachines, .watchdog])
+        #expect(decoded.features == [.testMatrix, .watchdog])
         for written in ["2027-01-01T00:00:00Z", "2026-06-01T00:00:00Z", "2031-01-01T00:00:00Z"] {
             let text = pro + windows + #","updatesThrough":"\#(written)"}"#
             let read = try decoder.decode(Entitlement.self, from: Data(text.utf8))

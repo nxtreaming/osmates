@@ -70,7 +70,7 @@ import Testing
         var steps: [(CreationStep, GuestOperatingSystem)] = [
             (.preparing, .linux), (.downloading(received: 1, total: nil), .linux), (.verifying, .linux),
             (.unpacking, .linux), (.copyingInstallationFile(copied: 1, total: 2), .windows), (.waitingForMacOS, .macOS),
-            (.waitingForMachine, .linux), (.installingMacOS(fraction: 0.5), .macOS), (.installingWindows, .windows),
+            (.installingMacOS(fraction: 0.5), .macOS), (.installingWindows, .windows),
             (.installingDesktop(fraction: nil), .linux), (.settingUpTemplate, .linux), (.startingMacOS, .macOS),
             (.installingGuestAgent, .macOS), (.copyingXcode, .macOS), (.settingUpXcode, .macOS),
             (.downloadingSimulator, .macOS), (.readingMachine, .linux), (.convertingDisk(written: 1, total: 2), .linux),

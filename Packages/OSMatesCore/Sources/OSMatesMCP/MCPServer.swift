@@ -350,7 +350,7 @@ public actor MCPServer {
 
     // How long the server waits on what may never answer, such as an osmatesd that launchd cannot spawn (ADR-0012).
     public struct Limits: Sendable {
-        // The edition and the organization's keys, which the answer to a client's first request waits for.
+        // The organization's keys, which the answer to a client's first request waits for.
         public var instructions: Duration
         // The calls still running when the input ended; those running after it are answered with an error.
         public var finish: Duration
@@ -365,11 +365,10 @@ public actor MCPServer {
     private let serverInfo: JSONValue
     private let instructions: String
     private let limits: Limits
-    // The Mac's edition, read once when a client first asks for the instructions (ADR-0164).
-    private let edition: (any EditionSource)?
-    // The organization's keys, read at the same time, which the instructions name (ADR-0195).
+    // The organization's keys, read once when a client first asks for the instructions, which they name (ADR-0195).
+    // The edition changes nothing in them (ADR-0238).
     private let policy: (any ManagedPolicySource)?
-    private var editionRead = false
+    private var policyRead = false
     private var sessionInstructions: String?
     private let send: @Sendable (JSONValue, MCPRoute) async -> Void
     private let reportClient: @Sendable (String) -> Void
@@ -401,15 +400,14 @@ public actor MCPServer {
         name: String,
         version: String,
         instructions: String,
-        edition: (any EditionSource)? = nil,
         policy: (any ManagedPolicySource)? = nil,
         limits: Limits = Limits(),
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         send: @escaping @Sendable (JSONValue) async -> Void
     ) {
         self.init(
-            toolbox: toolbox, name: name, version: version, instructions: instructions, edition: edition,
-            policy: policy, limits: limits, clientName: clientName, routing: { message, _ in await send(message) })
+            toolbox: toolbox, name: name, version: version, instructions: instructions, policy: policy,
+            limits: limits, clientName: clientName, routing: { message, _ in await send(message) })
     }
 
     // `routing` also says which exchange each message belongs to.
@@ -418,7 +416,6 @@ public actor MCPServer {
         name: String,
         version: String,
         instructions: String,
-        edition: (any EditionSource)? = nil,
         policy: (any ManagedPolicySource)? = nil,
         limits: Limits = Limits(),
         clientName: @escaping @Sendable (String) -> Void = { _ in },
@@ -428,7 +425,6 @@ public actor MCPServer {
         serverInfo = ["name": .string(name), "version": .string(version)]
         self.instructions = instructions
         self.limits = limits
-        self.edition = edition
         self.policy = policy
         reportClient = clientName
         self.send = send
@@ -1077,22 +1073,15 @@ public actor MCPServer {
         ]
     }
 
-    // A source that fails or is late adds nothing, as a build from source has no edition and no organization.
+    // A source that fails or is late adds nothing, as a Mac no organization manages has no keys.
     private func sessionsInstructions() async -> String {
-        guard edition != nil || policy != nil else { return instructions }
-        if !editionRead {
-            editionRead = true
-            let (edition, policy, limit) = (edition, policy, limits.instructions)
-            async let entitlement = try? withDeadline(limit) { try await edition?.entitlement() }
-            async let managed = try? withDeadline(limit) { try await policy?.managedPolicy() }
-            var sentences = [instructions]
-            if let entitlement = await entitlement, entitlement.machineLimit != nil {
-                sentences.append(VirtualMachineToolbox.limitSentence)
+        guard let policy else { return instructions }
+        if !policyRead {
+            policyRead = true
+            let managed = try? await withDeadline(limits.instructions) { try await policy.managedPolicy() }
+            sessionInstructions = managed?.summary.map {
+                [instructions, $0, VirtualMachineToolbox.managedSentence].joined(separator: " ")
             }
-            if let summary = await managed?.summary {
-                sentences.append(summary + " " + VirtualMachineToolbox.managedSentence)
-            }
-            sessionInstructions = sentences.joined(separator: " ")
         }
         return sessionInstructions ?? instructions
     }

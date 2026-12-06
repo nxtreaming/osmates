@@ -473,7 +473,7 @@ import Testing
         networkPath: .direct, discController: false)
 }
 
-// A Free Mac's third machine offers Wait to Start and See Plans, the library's choices (ADR-0164).
+// A Free Mac starts a third machine as any other: the edition sets no limit (ADR-0238).
 @Suite(.timeLimit(.minutes(1))) struct MachineShortcutsEditionTests {
     let launcher = FakeWorkerLauncher()
     let store = FakeMachineStore()
@@ -510,41 +510,20 @@ import Testing
             isCommandLaunch: false, timing: MachineShortcutsTests.timing)
     }
 
-    @Test func aThirdMachineWaitsToStartOnceChosen() async throws {
-        let first = try await machine("dev1", running: 7)
+    @Test func aThirdMachineStartsWithoutAsking() async throws {
+        _ = try await machine("dev1", running: 7)
         _ = try await machine("dev2", running: 8)
         let third = try await machine("dev3")
         let shortcuts = shortcuts()
         let asker = asker.asker
 
         let starting = Task { try await shortcuts.start(third.id, opensWindow: true, until: .running, asking: asker) }
-        try await eventually(timeout: .seconds(3)) { self.asker.offered.count == 1 }
-        #expect(
-            self.asker.offered == [[.start(machine: "dev3", withoutNetwork: false, queue: true), .openPage(.plans)]])
-        try await eventually(timeout: .seconds(3)) { try await supervisor.info(of: "dev3").status.startWait != nil }
-        #expect(!launcher.launched.contains(third.id))
-
-        try await supervisor.report(.stopped, detail: nil, for: first.id)
         try await eventually(timeout: .seconds(3)) { launcher.launched.contains(third.id) }
         _ = try await supervisor.checkIn(third.id, worker: 10, control: control)
         try await supervisor.report(.running, detail: nil, for: third.id)
 
         #expect(try await starting.value.outcome == .started)
-    }
-
-    @Test func aRefusedPlaceEndsWithTheEditionsWords() async throws {
-        _ = try await machine("dev1", running: 7)
-        _ = try await machine("dev2", running: 8)
-        let third = try await machine("dev3")
-        asker.answersNobody()
-
-        do {
-            _ = try await shortcuts().start(third.id, opensWindow: true, until: .running, asking: asker.asker)
-            Issue.record("a third machine started on Free")
-        } catch ShortcutFailure.explained(let explanation, false) {
-            #expect(explanation.code == "editionMachineLimit")
-        }
-        #expect(!launcher.launched.contains(third.id))
+        #expect(self.asker.offered.isEmpty)
     }
 }
 

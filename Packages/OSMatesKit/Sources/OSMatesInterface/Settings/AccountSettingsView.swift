@@ -73,12 +73,6 @@ public struct AccountSettingsView: View {
                         .foregroundStyle(.primary)
                         .accessibilityIdentifier("settings.account.standing")
                 }
-                LabeledContent {
-                    Text(verbatim: EditionWords.machinesAtOnce(entitlement))
-                        .accessibilityIdentifier("settings.account.machines")
-                } label: {
-                    Text("Machines at once", bundle: .module)
-                }
             }
             .settingsItem(.edition)
             if let status = account.status {
@@ -101,7 +95,7 @@ public struct AccountSettingsView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(
-                        "OSMates Free runs every system with snapshots, clones, shares, networks and the egress allowlist. Agents get the command line, MCP and every tool. Team gives Pro to each named seat.",
+                        "OSMates Free is for any use, at work too, with no limit on machines but Apple’s two macOS machines. It has snapshots, clones, shares, networks, the egress allowlist, agent sandboxes, templates, CI runners and Start at Login. Agents get the command line, MCP and every tool. Team gives Pro to each named seat.",
                         bundle: .module
                     )
                     .foregroundStyle(.primary)

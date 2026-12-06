@@ -36,8 +36,7 @@ import Testing
             shares: false, clipboard: false, dragAndDrop: false, remoteLocal: false, remoteNetwork: false,
             remoteTailnet: false, remoteCloudClients: false, requiredEgress: .allowlist, egressRules: [])
         let instructions = [
-            VirtualMachineToolbox.instructions, VirtualMachineToolbox.limitSentence, try #require(closed.summary),
-            VirtualMachineToolbox.managedSentence,
+            VirtualMachineToolbox.instructions, try #require(closed.summary), VirtualMachineToolbox.managedSentence,
         ].joined(separator: " ")
         #expect(instructions.utf16.count <= ToolSchemaRules.maximumInstructions)
     }

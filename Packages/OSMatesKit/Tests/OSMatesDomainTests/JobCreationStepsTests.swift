@@ -28,10 +28,10 @@ import Testing
     @Test func theLogKeepsItsNewestSteps() {
         var status = JobStatus(id: JobID(), kind: .createMachine, summary: "Create om", machine: "om")
         for index in 0..<(JobStatus.creationStepLimit * 2) {
-            status.note(index.isMultiple(of: 2) ? .installingWindows : .waitingForMachine)
+            status.note(index.isMultiple(of: 2) ? .installingWindows : .waitingForMacOS)
         }
         #expect(status.creationSteps?.count == JobStatus.creationStepLimit)
-        #expect(status.creationSteps?.last == .waitingForMachine)
+        #expect(status.creationSteps?.last == .waitingForMacOS)
     }
 
     // Two reads a second apart, with the desktop's whole set-up between them.

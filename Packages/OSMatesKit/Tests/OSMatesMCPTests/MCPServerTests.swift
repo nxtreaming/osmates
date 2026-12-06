@@ -68,8 +68,7 @@ struct Harness {
         openFile: @escaping @Sendable (String) throws -> HandedFile = Harness.openFile,
         openSource: @escaping @Sendable (String) throws -> HandedSource = { HandedSource(try Harness.openFile($0)) },
         holdClock: any Clock<Duration> = ContinuousClock(), wrap: (any MCPToolbox) -> any MCPToolbox = { $0 },
-        credentials: CredentialLibrary? = nil, edition: (any EditionSource)? = nil,
-        policy: (any ManagedPolicySource)? = nil, host: HostCapacity = .fake,
+        credentials: CredentialLibrary? = nil, policy: (any ManagedPolicySource)? = nil, host: HostCapacity = .fake,
         limits: MCPServer.Limits = MCPServer.Limits()
     ) {
         let client = client
@@ -88,8 +87,8 @@ struct Harness {
             openSource: openSource)
         toolbox.holdClock = holdClock
         server = MCPServer(
-            toolbox: wrap(toolbox), name: "osmates", version: "1.0", instructions: instructions, edition: edition,
-            policy: policy, limits: limits, send: { await client.send($0) })
+            toolbox: wrap(toolbox), name: "osmates", version: "1.0", instructions: instructions, policy: policy,
+            limits: limits, send: { await client.send($0) })
     }
 
     static let openFile: @Sendable (String) throws -> HandedFile = { path in
@@ -234,12 +233,12 @@ struct Harness {
         #expect(try await harness.request(3, "ping")["result"] == [:])
     }
 
-    // A client may send its next requests before initialize's reply, which waits for the edition (ADR-0164): they
-    // take the version initialize agreed, as the lines come.
+    // A client may send its next requests before initialize's reply, which waits for the organization's keys
+    // (ADR-0195): they take the version initialize agreed, as the lines come.
     @Test func aRequestRightAfterInitializeTakesItsVersion() async throws {
-        let edition = FakeEditionSource(.free(.account, lapse: .unreadable))
-        edition.hold()
-        let harness = Harness(instructions: VirtualMachineToolbox.instructions, edition: edition)
+        let daemon = SilentDaemon()
+        defer { daemon.end() }
+        let harness = Harness(instructions: VirtualMachineToolbox.instructions, policy: daemon)
         let lines: [JSONValue] = [
             [
                 "jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -256,7 +255,7 @@ struct Harness {
         let list = try await harness.client.response(to: 2)
         #expect(list["result"]?["structuredContent"]?["machines"]?.arrayValue?.isEmpty == true, "\(list)")
         #expect(await !harness.client.sent.contains { $0["id"] == 1 }, "initialize's reply still waits")
-        edition.release()
+        daemon.end()
         let initialized = try await harness.client.response(to: 1)
         #expect(initialized["result"]?["protocolVersion"] == "2025-06-18")
     }

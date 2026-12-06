@@ -6,9 +6,10 @@ import OSMatesTesting
 import Testing
 
 // ADR-0123 points 8 to 11: after osmatesd's own start, a login starts the machines set to start at login one at a time
-// in name order, without a window, through startMachine, and tells the person of each it leaves out.
+// in name order, without a window, through startMachine, and tells the person of each it leaves out. A Free Mac does,
+// as every edition does (ADR-0238).
 @Suite(.timeLimit(.minutes(1))) struct LoginStartsTests {
-    let world = UpdateWorld()
+    let world = UpdateWorld(editions: .over(FakeEditionSource(.free(.account))))
     let assignments = Locked<[String: MachineAssignment]>([:])
     static let host = HostCapacity(
         processorCount: 10, memorySize: 24 << 30,

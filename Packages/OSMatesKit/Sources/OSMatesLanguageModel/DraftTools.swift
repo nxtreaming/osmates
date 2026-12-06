@@ -3,7 +3,7 @@ import FoundationModels
 import OSMatesApplication
 import OSMatesDomain
 
-// The model's three tools, each a few words, since every tool's definition takes part of the on-device model's context
+// The model's two tools, each a few words, since every tool's definition takes part of the on-device model's context
 // (ADR-0201). They read values the creator already holds and reach nothing outside the app.
 struct ImagesTool: Tool {
     let name = "images"
@@ -47,18 +47,5 @@ struct LimitsTool: Tool {
     func call(arguments: Arguments) async throws -> String {
         facts.limits(
             image: arguments.image.trimmingCharacters(in: .whitespacesAndNewlines), engine: arguments.engine?.engine)
-    }
-}
-
-struct EditionTool: Tool {
-    let name = "edition"
-    let description = "This Mac's OSMates edition and how many machines it runs at once."
-    let facts: MachineDraftFacts
-
-    @Generable
-    struct Arguments {}
-
-    func call(arguments: Arguments) async throws -> String {
-        facts.edition()
     }
 }

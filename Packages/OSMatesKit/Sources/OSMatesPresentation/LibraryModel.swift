@@ -321,10 +321,8 @@ public final class LibraryModel {
         return condition
     }
 
-    public func actions(of item: LibraryEntry, leaving leftOut: Set<EditionFeature> = []) -> MachineActions {
-        var condition = condition(of: item)
-        condition.leftOut = leftOut
-        return MachineActions(condition)
+    public func actions(of item: LibraryEntry) -> MachineActions {
+        MachineActions(condition(of: item))
     }
 
     public var selectedItem: LibraryEntry? {

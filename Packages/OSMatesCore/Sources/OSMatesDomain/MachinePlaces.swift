@@ -6,40 +6,30 @@ public enum MacOSSlots {
     public static let count = 2
 }
 
-// What holds one of the places the edition counts, whatever its system (ADR-0164): a machine from its worker's launch
-// until it reports stopped, failed or suspended. A stopped machine's window let go of its machine (ADR-0048), and a
-// suspended one ran out of its worker. A worker that ends with its machine still starting holds it until it exits
-// (ADR-0078).
+// What holds one of the framework's macOS places: a macOS machine from its worker's launch until it reports stopped,
+// failed or suspended. A stopped machine's window let go of its machine (ADR-0048), and a suspended one ran out of its
+// worker. A worker that ends with its machine still starting holds it until it exits (ADR-0078).
 public enum MachinePlaces {
     public static func holdsOne(state: VirtualMachineState, endingWorkerRuns: Bool) -> Bool {
         endingWorkerRuns || !state.isFinal
     }
 }
 
-// What a start waits for: one of Virtualization.framework's two macOS places, or one of the places the edition counts
-// (ADR-0104, ADR-0164).
-public enum StartLimit: String, Codable, Hashable, Sendable, CaseIterable {
-    case macOS
-    case edition
-}
-
-// A start that waits in osmatesd's line for one of the machines that hold a place to stop.
+// A macOS start that waits in osmatesd's line for one of the macOS machines that hold a place to stop (ADR-0104).
 public struct StartWait: Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
-    public var limit: StartLimit
     public var running: [String]
-    // 1 for the first in line for that limit.
+    // 1 for the first in line.
     public var place: Int
     public var since: Date
 
-    public init(limit: StartLimit = .macOS, running: [String], place: Int, since: Date = .now) {
-        self.limit = limit
+    public init(running: [String], place: Int, since: Date = .now) {
         self.running = running
         self.place = place
         self.since = since
     }
 
     public var description: String {
-        "Waiting for \(names) to stop: \(reason)\(line)"
+        "Waiting for \(names) to stop: Apple Virtualization runs at most two macOS machines at once\(line)"
     }
 
     public var text: HostText {
@@ -51,16 +41,8 @@ public struct StartWait: Codable, Hashable, Sendable, CustomStringConvertible, H
         "waiting for \(names) to stop\(line)"
     }
 
-    private var reason: String {
-        switch limit {
-        case .macOS: "Apple Virtualization runs at most two macOS machines at once"
-        case .edition: "OSMates Free runs \(Self.count(Entitlement.freeMachineLimit)) at once"
-        }
-    }
-
     private var names: String {
-        guard running.isEmpty else { return Self.either(running) }
-        return limit == .macOS ? "a macOS machine" : "a machine"
+        running.isEmpty ? "a macOS machine" : Self.either(running)
     }
 
     private var line: String {
@@ -70,13 +52,6 @@ public struct StartWait: Codable, Hashable, Sendable, CustomStringConvertible, H
     static func either(_ names: [String]) -> String {
         guard let last = names.last, names.count > 1 else { return names.first ?? "" }
         return names.dropLast().joined(separator: ", ") + " or " + last
-    }
-
-    // "two machines".
-    public static func count(_ machines: Int) -> String {
-        let words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
-        let number = words.indices.contains(machines) ? words[machines] : "\(machines)"
-        return number + (machines == 1 ? " machine" : " machines")
     }
 
     private static func ordinal(_ place: Int) -> String {

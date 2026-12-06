@@ -190,7 +190,7 @@ import Testing
                 Issue.record("\(caller.caller) reads no edition: \(reply)")
                 continue
             }
-            #expect(entitlement.edition == .pro && entitlement.machineLimit == nil)
+            #expect(entitlement.edition == .pro && entitlement.features == EditionFeature.allCases.sorted())
         }
         #expect(source.reads == 3)
         let worker = peer(.worker)

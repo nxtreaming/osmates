@@ -58,15 +58,15 @@ struct SystemLanguageModelDrafterTests {
     @Test func instructionsNameTheLocaleAndTheTools() {
         let english = SystemLanguageModelDrafter.instructions(for: Locale(identifier: "en_US"))
         #expect(!english.contains("locale"))
-        #expect(english.contains("Call images, then limits for the image you choose, and edition."))
+        #expect(english.contains("Call images, then limits for the image you choose."))
         let french = SystemLanguageModelDrafter.instructions(for: Locale(identifier: "fr_FR"))
         #expect(french.hasPrefix("The person's locale is fr_FR.\n"))
     }
 
     @Test func toolsAreShortAndNamed() {
-        let facts = MachineDraftFacts(templates: MachineTemplate.catalog(), host: .fake, entitlement: nil)
-        let tools: [any Tool] = [ImagesTool(facts: facts), LimitsTool(facts: facts), EditionTool(facts: facts)]
-        #expect(tools.map { $0.name } == ["images", "limits", "edition"])
+        let facts = MachineDraftFacts(templates: MachineTemplate.catalog(), host: .fake)
+        let tools: [any Tool] = [ImagesTool(facts: facts), LimitsTool(facts: facts)]
+        #expect(tools.map { $0.name } == ["images", "limits"])
         #expect(tools.allSatisfy { $0.description.count <= 80 })
     }
 

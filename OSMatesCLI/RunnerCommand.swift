@@ -20,7 +20,7 @@ struct RunnerCommand: AsyncParsableCommand {
             C:\\actions-runner in Windows. The credential holds a GitHub token that may manage the repository's or \
             organization's self-hosted runners, and goes to api.github.com in the Authorization header after \
             "Bearer ". A Mac runs two macOS clones at once, whatever the pools. GitLab Runner calls `osmates runner \
-            gitlab` for each stage of a custom executor. CI runners need OSMates Pro.
+            gitlab` for each stage of a custom executor.
             """,
         subcommands: [List.self, Add.self, Remove.self, GitLab.self],
         defaultSubcommand: List.self)
@@ -305,8 +305,7 @@ extension RunnerCommand {
         static func executor() -> GitLabExecutor {
             let service = makeService()
             return GitLabExecutor(
-                machines: ServiceGitLabJobMachines(service: service), editions: service,
-                version: OSMatesCommand.configuration.version)
+                machines: ServiceGitLabJobMachines(service: service), version: OSMatesCommand.configuration.version)
         }
 
         // A stage that fails says why on standard error, and exits with GitLab Runner's status for a system failure,

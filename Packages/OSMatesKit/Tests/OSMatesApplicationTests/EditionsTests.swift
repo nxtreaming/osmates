@@ -32,7 +32,6 @@ import Testing
         #expect(source is FreeEdition)
         let entitlement = try await source.entitlement()
         #expect(entitlement == .free(.builtFromSource))
-        #expect(entitlement.machineLimit == 2)
     }
 
     // Selling starts with the account service, during the beta too: a build with the account client follows the

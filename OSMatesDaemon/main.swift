@@ -344,14 +344,6 @@ let supervisor = VirtualMachineSupervisor(
     policy: policy,
     networkRecords: FileNetworkRecordStore()
 )
-// A sign-in, a refresh or an import that changes the account's word hands waiting starts on at once.
-if let officialAccount {
-    Task {
-        for await _ in officialAccount.changes {
-            await supervisor.editionChanged()
-        }
-    }
-}
 // A recording copies its machine's egress log lines from the folder the workers write them to (ADR-0101 point 17).
 let recorder = SessionRecorder(
     store: recordingStore, source: supervisor, audit: trail, egress: (FileEgressLog(), egressFolder))
@@ -512,8 +504,8 @@ let startup = Task {
 let runnerLogger = Logger(subsystem: "com.osmates.OSMates", category: "ci-runners")
 let ciRunners = CIRunnerPools(
     machines: SupervisorCIRunnerMachines(supervisor: supervisor, host: hostFiles),
-    registry: URLSessionGitHubRunners(version: version), credentials: credentialLibrary, editions: editions,
-    store: FileCIRunnerStore(), log: { runnerLogger.notice("\($0, privacy: .public)") })
+    registry: URLSessionGitHubRunners(version: version), credentials: credentialLibrary, store: FileCIRunnerStore(),
+    log: { runnerLogger.notice("\($0, privacy: .public)") })
 if installed.own != .replaced {
     Task {
         await startup.value

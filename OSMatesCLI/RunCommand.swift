@@ -78,7 +78,7 @@ struct RunCommand: AsyncParsableCommand, CommandExitStatuses {
     @Flag(
         help: ArgumentHelp(
             "Wait for a place instead of being refused.",
-            discussion: "Two macOS machines run at once, and on OSMates Free two machines in all."))
+            discussion: "Two macOS machines run at once, Apple's limit."))
     var queue = false
 
     @OptionGroup var program: ProgramOptions

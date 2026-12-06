@@ -34,7 +34,7 @@ The settings are under `plugins.entries.osmates.settings`, also in the Desktop a
 | `machine` | The machine or template each task clones. Empty clones the [template for agents](https://osmates.com/docs/templates#the-template-for-agents). |
 | `snapshot` | A snapshot of that machine to clone instead of its current state. |
 | `user` | The guest account commands run as. Empty runs them as root. |
-| `sandbox` | `true` makes each clone an [agent sandbox](https://osmates.com/docs/agent-sandbox): no shares, network access never open. Needs OSMates Pro. |
+| `sandbox` | `true` makes each clone an [agent sandbox](https://osmates.com/docs/agent-sandbox): no shares, network access never open. |
 
 A batch run that gives each prompt its own image names the machine that prompt clones.
 

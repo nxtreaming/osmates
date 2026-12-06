@@ -134,11 +134,11 @@ public struct UpdatesSettingsView: View {
         } message: {
             if yearEnded {
                 Text(
-                    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay. A renewal gives Pro to releases dated from the day you pay.",
+                    "It runs as OSMates Free, without Pro’s features. Machines and their settings stay. A renewal gives Pro to releases dated from the day you pay.",
                     bundle: .module)
             } else {
                 Text(
-                    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay, and a later release dated within the current year of updates runs as Pro.",
+                    "It runs as OSMates Free, without Pro’s features. Machines and their settings stay, and a later release dated within the current year of updates runs as Pro.",
                     bundle: .module)
             }
         }

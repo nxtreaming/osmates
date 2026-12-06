@@ -42,7 +42,7 @@ public enum AccountText {
             Over SSH, `sign-in` prints a code to enter in any browser. A Mac without internet imports an \
             activation file.
 
-            OSMates Free runs \(StartWait.count(Entitlement.freeMachineLimit)) at once.
+            OSMates Free is for any use. Every edition runs any number of machines at once, up to two of them macOS.
             Pro adds: \(adds(.pro)).
             Team adds to Pro: \(adds(.team)).
 
@@ -90,9 +90,10 @@ public enum AccountText {
     }
 
     static func edition(_ entitlement: Entitlement) -> [String] {
-        var lines = ["Machines at once: " + (entitlement.machineLimit.map(String.init) ?? "any number")]
+        var lines: [String] = []
         for edition in [Edition.pro, .team] {
-            let features = entitlement.features.filter { $0.edition == edition }.map(\.title)
+            let features = EditionFeature.allCases.filter { $0.edition == edition && entitlement.features.contains($0) }
+                .map(\.title)
             lines.append(
                 "\(edition.title) features: " + (features.isEmpty ? "none" : features.joined(separator: ", ")))
         }

@@ -213,8 +213,6 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case macOSMachineLimit(machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
     // A Pro feature the Mac's edition leaves out, with what it runs and why (ADR-0164).
     case editionRequired(EditionFeature, Entitlement)
-    // The machines the edition runs at once: `running` hold the places, those first in line among them (ADR-0164).
-    case editionMachineLimit(machine: String, running: [String], Entitlement, canWait: Bool)
     // A handed file that cannot install its system, found after its copy, which the creation discards (ADR-0104), or
     // before anything was recorded, without a creation (ADR-0115).
     case installationMediaRefused(creation: String?, file: String, WindowsMediaProblem)
@@ -1329,8 +1327,6 @@ extension ServiceError: CustomStringConvertible {
             Explanation(
                 problem: "\(feature.activity) needs OSMates \(feature.edition.title). \(entitlement.standing)",
                 suggestion: Self.toGetPro(entitlement, for: feature.edition), actions: Self.editionActions(entitlement))
-        case .editionMachineLimit(let machine, let running, let entitlement, let canWait):
-            Self.editionLimit(machine, running: running, entitlement, canWait: canWait)
         case .accountUnavailable:
             Explanation(
                 problem: "This copy of OSMates has no account sign-in.",
@@ -1555,28 +1551,6 @@ extension ServiceError: CustomStringConvertible {
         holders.isEmpty
             ? "once one of the account's Macs is removed"
             : "once one of the account's Macs is removed: \(alternatives(holders))"
-    }
-
-    private static func editionLimit(_ machine: String, running: [String], _ entitlement: Entitlement, canWait: Bool)
-        -> Explanation
-    {
-        let limit = entitlement.machineLimit ?? Entitlement.freeMachineLimit
-        let during = running.isEmpty ? "" : " while \(names(running)) run"
-        let lapse = entitlement.lapse == nil && entitlement.basis != .builtFromSource ? "" : " \(entitlement.standing)"
-        let wait: [RecoveryAction] = canWait ? [.start(machine: machine, withoutNetwork: false, queue: true)] : []
-        let more =
-            switch entitlement.lapse {
-            case .macLimit(let holders)?: "This Mac runs any number again \(onceAMacIsRemoved(holders))."
-            case .removedFromAccount?: "This Mac runs any number again once it signs in again."
-            case .accountLocked?: "This Mac runs any number again once the account is unlocked."
-            case .ended?, .unconfirmed?, .releaseAfterUpdates?, .releaseBetweenUpdates?, .releaseBeforeListedUpdates?,
-                .unreadable?, nil:
-                "OSMates Pro runs any number."
-            }
-        return Explanation(
-            problem: "\(machine) can't start\(during): OSMates Free runs \(StartWait.count(limit)) at once.\(lapse)",
-            suggestion: "Shut one of them down, or wait for one to stop. \(more)",
-            actions: wait + editionActions(entitlement), kind: .temporary)
     }
 
     // Each Mac reports its own name to the account service.

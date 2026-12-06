@@ -121,8 +121,6 @@ import Testing
             #expect(!word.contains("$") && !word.localizedCaseInsensitiveContains("trial"), "\(word)")
         }
         #expect(EditionWords.standing(.free(.builtFromSource)).contains("built from source"))
-        #expect(EditionWords.machinesAtOnce(.free(.account)) == 2.formatted())
-        #expect(EditionWords.machinesAtOnce(.beta) == "Any number")
         #expect(Set(EditionFeature.allCases.map(EditionWords.feature)).count == EditionFeature.allCases.count)
     }
 
@@ -132,7 +130,7 @@ import Testing
             let expected = feature.edition == .team ? "Requires OSMates Team." : "Requires OSMates Pro."
             #expect(EditionWords.requires(feature) == expected, "\(feature)")
         }
-        #expect(EditionWords.requires(.keepMacAwake) == "Requires OSMates Pro.")
+        #expect(EditionWords.requires(.watchdog) == "Requires OSMates Pro.")
         #expect(EditionWords.requires(.auditExport) == "Requires OSMates Team.")
     }
 
