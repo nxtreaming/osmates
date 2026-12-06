@@ -346,6 +346,11 @@ through the `AuditExportFiles` port, which Platform's `FileAuditExportFiles` imp
 ports, with the person's repositories through `ImageRepositorySettings`, and Domain's `CosignSignature` checks an
 image's cosign bundle against the organization's keys before a pull writes anything
 ([ADR-0197](adr/0197-organization-images-and-their-signatures.md)).
+`TeamMacReporter` builds a Mac's daily report to its team with Domain's `TeamMacReport.make` from the records
+`TeamMacReportSources` reads in osmatesd (the library's machines, the policy, the audit export's schedule, the edition
+and the Mac), keeps the pending report, the state and each team's HMAC key through the `TeamMacReportStore` port, which
+Platform's `FileTeamMacReportStore` implements, and reaches the official account as `AccountContext.teamReports`, so
+the private package only carries the report ([ADR-0239](adr/0239-macs-report-to-their-team.md)).
 
 ### `OSMatesEdition`
 
@@ -498,7 +503,9 @@ template for Xcode work copies it into a machine ([ADR-0179](adr/0179-macos-temp
 `HypervisorNestedVirtualization` asks Hypervisor.framework whether this Mac gives a VM EL2, for osmatesd's limits and
 the worker's engine ([ADR-0205](adr/0205-nested-virtualization-at-el2.md)), and `MetalLinearTextures` asks Metal how
 the GPU aligns a Windows guest's surfaces, which a Windows machine's 3D needs
-([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
+([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)). `FileTeamMacReportStore` keeps a Mac's report to its team,
+its state and each team's key as the person's files, 0600 in a 0700 folder
+([ADR-0239](adr/0239-macs-report-to-their-team.md)).
 
 ### `OSMatesProcess`
 

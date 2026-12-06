@@ -53,10 +53,13 @@ public struct AccountContext: Sendable {
     public var directory: URL
     public var now: @Sendable () -> Date
     public var log: @Sendable (String) -> Void
+    // Builds and keeps a Mac's report to its team, which the account only carries (ADR-0239).
+    public var teamReports: (any TeamMacReporting)?
 
     public init(
         build: EditionBuild, secrets: any ReplaceableSecretStore, machine: any HostIdentity, directory: URL,
-        now: @escaping @Sendable () -> Date = { .now }, log: @escaping @Sendable (String) -> Void = { _ in }
+        now: @escaping @Sendable () -> Date = { .now }, log: @escaping @Sendable (String) -> Void = { _ in },
+        teamReports: (any TeamMacReporting)? = nil
     ) {
         self.build = build
         self.secrets = secrets
@@ -64,5 +67,6 @@ public struct AccountContext: Sendable {
         self.directory = directory
         self.now = now
         self.log = log
+        self.teamReports = teamReports
     }
 }
