@@ -94,6 +94,9 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         var height: Int
         var pixels: Data
         var backing: Backing?
+        // For the log: whether a scanout showed it, and whether its next whole-frame transfer is logged.
+        var wasShown = false
+        var logsWholeFrame = false
     }
 
     // The guest memory behind a resource, in order, with the byte of the resource each entry starts at. viogpudo gives
@@ -125,7 +128,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
     }
 
-    private struct Rectangle {
+    private struct Rectangle: Equatable {
         var x: Int
         var y: Int
         var width: Int
@@ -426,7 +429,9 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             return reply(create(id: id, format: format, width: Int(width), height: Int(height)))
         case .resourceUnref(let id):
             guard resources.removeValue(forKey: id) != nil else { return reply(Response.invalidResource) }
+            Self.logger.notice("GPU resource \(id) unreferenced")
             for index in scanouts.indices where scanouts[index].shown?.resource == id {
+                Self.logger.notice("GPU scanout \(index) turned off with resource \(id)")
                 scanouts[index].shown = nil
             }
             return reply(Response.noData)
@@ -509,6 +514,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         let used = resources.values.reduce(0) { $0 + $1.pixels.count }
         guard size <= resourceLimit - used else { return Response.outOfMemory }
         resources[id] = Resource(format: format, width: width, height: height, pixels: Data(count: size))
+        Self.logger.notice("GPU resource \(id) created, \(width) x \(height) in format \(format)")
         return Response.noData
     }
 
@@ -516,12 +522,25 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     private func setScanout(_ rectangle: Rectangle, scanout scanoutID: UInt32, resource id: UInt32) -> UInt32 {
         guard let index = scanoutIndex(scanoutID) else { return Response.invalidScanout }
         guard id != 0 else {
+            if let shown = scanouts[index].shown {
+                Self.logger.notice("GPU scanout \(index) turned off, from resource \(shown.resource)")
+            }
             scanouts[index].shown = nil
             newFrame(on: index)
             return Response.noData
         }
         guard let resource = resources[id] else { return Response.invalidResource }
         guard rectangle.fits(resource) else { return Response.invalidParameter }
+        // Linux flips between its resources every frame: a flip at the same rectangle goes unlogged.
+        if !resource.wasShown || scanouts[index].shown?.rectangle != rectangle {
+            Self.logger.notice(
+                """
+                GPU scanout \(index) shows resource \(id) at \(rectangle.x), \(rectangle.y), \
+                \(rectangle.width) x \(rectangle.height)
+                """)
+            resources[id]?.wasShown = true
+            resources[id]?.logsWholeFrame = true
+        }
         if scanouts[index].shown?.resource != id {
             scanouts[index].isDrawn = false
         }
@@ -554,6 +573,13 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             }
             return true
         }
+        if copied, resource.logsWholeFrame,
+            rectangle == Rectangle(x: 0, y: 0, width: resource.width, height: resource.height)
+        {
+            resource.logsWholeFrame = false
+            let content = Self.showsColor(resource, in: rectangle) ? "with colour" : "all black"
+            Self.logger.notice("GPU resource \(id) took its whole frame from its backing, \(content, privacy: .public)")
+        }
         return copied ? Response.noData : Response.invalidParameter
     }
 
@@ -585,6 +611,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             backing.append(address: entry.address, length: length)
         }
         resources[id]?.backing = backing
+        let bytes = backing.entries.reduce(0) { $0 + $1.length }
+        Self.logger.notice("GPU resource \(id) backed by \(backing.entries.count) pieces, \(bytes) bytes")
         return Response.noData
     }
 
