@@ -68,6 +68,21 @@ public final class FakeGate: Sendable {
     }
 }
 
+// What a test's wait on a fake throws when its limit passed before what it waited for came.
+public struct WaitedPastLimit: Error, CustomStringConvertible {
+    public let what: String
+    public let limit: Duration
+
+    public init(what: String, limit: Duration) {
+        self.what = what
+        self.limit = limit
+    }
+
+    public var description: String {
+        "\(what) did not come within \(limit)."
+    }
+}
+
 // Wakes those that wait for a change, without polling.
 public final class FakeSignal: Sendable {
     private let state = Mutex<(version: UInt64, waiters: [UUID: CheckedContinuation<Void, Never>])>((0, [:]))
