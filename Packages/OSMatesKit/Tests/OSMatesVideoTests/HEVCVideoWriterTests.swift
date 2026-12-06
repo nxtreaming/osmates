@@ -4,6 +4,7 @@ import CoreMedia
 import Darwin
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesVideo
@@ -93,13 +94,7 @@ final class HEVCVideoWriterTests {
         let asset = AVURLAsset(url: url)
         let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
         let (descriptions, size) = try await track.load(.formatDescriptions, .naturalSize)
-        let reader = try AVAssetReader(asset: asset)
-        let provider = reader.outputProvider(for: AVAssetReaderTrackOutput(track: track, outputSettings: nil))
-        try reader.start()
-        var frames = 0
-        while let sample = try await provider.next() {
-            frames += sample.sampleCount
-        }
+        let frames = try await read(track, of: asset).reduce(0) { $0 + $1.count }
         let duration = try await asset.load(.duration).seconds
         return (descriptions.first.map(CMFormatDescriptionGetMediaSubType), size, frames, duration)
     }
@@ -108,23 +103,42 @@ final class HEVCVideoWriterTests {
     static func timing(of url: URL) async throws -> [(time: Double, isKey: Bool, inOrder: Bool)] {
         let asset = AVURLAsset(url: url)
         let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
-        let reader = try AVAssetReader(asset: asset)
-        let provider = reader.outputProvider(for: AVAssetReaderTrackOutput(track: track, outputSettings: nil))
-        try reader.start()
-        var samples: [(time: Double, isKey: Bool, inOrder: Bool)] = []
-        while let sample = try await provider.next() {
-            // A reader's markers hold no sample.
-            guard sample.sampleCount > 0 else { continue }
-            let isKey = sample.withUnsafeSampleBuffer { buffer in
+        // A reader's markers hold no sample.
+        return try await read(track, of: asset).filter { $0.count > 0 }.map { ($0.time, $0.isKey, $0.inOrder) }
+    }
+
+    struct Sample: Sendable {
+        var count: Int
+        var time: Double
+        var isKey: Bool
+        var inOrder: Bool
+    }
+
+    // copyNextSampleBuffer blocks its thread until CoreMedia read the sample, so the reads run on a thread of their own:
+    // three of them on the cooperative pool of a 3-core runner held every thread of it for good.
+    static func read(_ track: AVAssetTrack, of asset: AVAsset) async throws -> [Sample] {
+        // Handed to the thread whole: nothing else uses them meanwhile.
+        nonisolated(unsafe) let (asset, track) = (asset, track)
+        let reading = TestThread {
+            let reader = try AVAssetReader(asset: asset)
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+            reader.add(output)
+            guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadUnknown) }
+            var samples: [Sample] = []
+            while let buffer = output.copyNextSampleBuffer() {
                 let attachments =
-                    CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false)
-                    as? [[CFString: Any]]
-                return attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true
+                    CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[CFString: Any]]
+                let (shown, decoded) = (buffer.presentationTimeStamp, buffer.decodeTimeStamp)
+                samples.append(
+                    Sample(
+                        count: CMSampleBufferGetNumSamples(buffer), time: shown.seconds,
+                        isKey: attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true,
+                        inOrder: !decoded.isValid || decoded == shown))
             }
-            let (shown, decoded) = (sample.presentationTimeStamp, sample.decodeTimeStamp)
-            samples.append((shown.seconds, isKey, !decoded.isValid || decoded == shown))
+            guard reader.status == .completed else { throw reader.error ?? CocoaError(.fileReadUnknown) }
+            return samples
         }
-        return samples
+        return try #require(try await reading.value(), "the reads did not end within 10 seconds")
     }
 
     @Test func writesAPlayableHEVCFile() async throws {
