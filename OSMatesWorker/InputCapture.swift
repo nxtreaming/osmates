@@ -351,12 +351,12 @@ final class InputCapture {
                 return nil
             case .activate:
                 personUsed?()
-                window.makeKeyAndOrderFront(nil)
+                bringUp(window)
                 return nil
             case .takeControl(let activates):
                 touched()
                 if activates {
-                    window.makeKeyAndOrderFront(nil)
+                    bringUp(window)
                 } else if case .press = routed, state.clickCaptures {
                     _ = window.makeFirstResponder(surface.container.focusView)
                 }
@@ -369,6 +369,15 @@ final class InputCapture {
                     ? event : passed(event, routed, secondaryClick: secondaryClick?.pressModifiers, on: surface)
             }
         }
+    }
+
+    // The press that makes the window key never reaches AppKit, which would have activated the app with it: an
+    // inactive app's window stays unkey unless we activate it ourselves.
+    private func bringUp(_ window: NSWindow) {
+        if !NSApp.isActive {
+            NSApp.activate()
+        }
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func touched() {
