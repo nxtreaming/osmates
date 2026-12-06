@@ -174,6 +174,70 @@ import Testing
         #expect(storage.requests.allSatisfy { $0.authorization == nil })
     }
 
+    static let logins = [
+        RegistryCredential(username: "me", secret: "s3cret"),
+        RegistryCredential(username: RegistryCredential.identityTokenUser, secret: "refresh-1"),
+    ]
+
+    @Test(arguments: logins) func takesATokenFromTheTokenServerTheRegistryNames(_ login: RegistryCredential)
+        async throws
+    {
+        let fake = FakeOCIRegistry(access: .bearer(user: login.username, password: login.secret))
+        let auth = "auth-" + fake.host
+        fake.moveTokenServer(to: auth)
+        let registry = repository(fake, login)
+        let blob = Data("bytes".utf8)
+
+        try await registry.upload(blob, digest: OCIDigest.of(blob))
+        #expect(try await registry.blob(OCIDigest.of(blob), size: 5) == blob)
+        let tokens = fake.requests.filter { $0.path == "/token" }
+        #expect(!tokens.isEmpty)
+        #expect(tokens.allSatisfy { $0.host == auth })
+    }
+
+    // A host the registry redirects to may refuse, but neither it nor the realm it names gets the login.
+    @Test(arguments: logins) func aChallengeFromAnotherHostIsARefusal(_ login: RegistryCredential) async throws {
+        let fake = FakeOCIRegistry(access: .bearer(user: login.username, password: login.secret))
+        let storage = FakeOCIRegistry(access: .bearer(user: "them", password: "theirs"))
+        storage.moveTokenServer(to: "auth-" + storage.host)
+        let blob = Data("bytes".utf8)
+        fake.putBlob(blob, in: "acme/base")
+        fake.redirectBlobs(to: storage.host)
+
+        let registry = repository(fake, login)
+        #expect(try await registry.hasBlob(OCIDigest.of(blob)))
+        await #expect(throws: ServiceError.imageTransfer(.unauthorized(registry: fake.host, hadCredential: true))) {
+            _ = try await registry.blob(OCIDigest.of(blob), size: 5)
+        }
+        #expect(!storage.requests.isEmpty)
+        #expect(storage.requests.allSatisfy { $0.authorization == nil && $0.path != "/token" })
+    }
+
+    @Test func basicGoesOnlyToTheRegistry() async throws {
+        let login = RegistryCredential(username: "me", secret: "s3cret")
+        let basic = "Basic " + Data("me:s3cret".utf8).base64EncodedString()
+        let blob = Data("bytes".utf8)
+
+        let fake = FakeOCIRegistry(access: .basic(user: "me", password: "s3cret"))
+        let storage = FakeOCIRegistry()
+        fake.putBlob(blob, in: "acme/base")
+        storage.putBlob(blob, in: "acme/base")
+        fake.redirectBlobs(to: storage.host)
+        #expect(try await repository(fake, login).blob(OCIDigest.of(blob), size: 5) == blob)
+        #expect(fake.requests.contains { $0.authorization == basic })
+        #expect(storage.requests.allSatisfy { $0.authorization == nil })
+
+        let open = FakeOCIRegistry()
+        let asking = FakeOCIRegistry(access: .basic(user: "me", password: "s3cret"))
+        open.putBlob(blob, in: "acme/base")
+        open.redirectBlobs(to: asking.host)
+        await #expect(throws: ServiceError.imageTransfer(.unauthorized(registry: open.host, hadCredential: true))) {
+            _ = try await repository(open, login).blob(OCIDigest.of(blob), size: 5)
+        }
+        #expect(!asking.requests.isEmpty)
+        #expect((open.requests + asking.requests).allSatisfy { $0.authorization == nil })
+    }
+
     // MARK: - The referrers tag schema (ADR-0197)
 
     // cosign 3.0.3's tag schema index and the manifest its entry names, byte for byte, from a registry without the API.

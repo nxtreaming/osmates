@@ -27,9 +27,9 @@ public struct OCIRegistries: ImageRegistries {
     }
 }
 
-// One repository, by the distribution spec 1.1's endpoints. A 401 is answered once per request by the registry's own
-// challenge: a bearer token from its token server (Docker's token authentication, and its OAuth 2 form for an identity
-// token), or Basic.
+// One repository, by the distribution spec 1.1's endpoints. A 401 from the registry's origin is answered once per
+// request by its challenge: a bearer token from the token server it names (Docker's token authentication, and its
+// OAuth 2 form for an identity token), or Basic.
 actor OCIRegistryClient: ImageRegistry {
     static let attempts = 4
     static let errorBodyLimit = 64 << 10
@@ -397,6 +397,10 @@ actor OCIRegistryClient: ImageRegistry {
     // MARK: - Authentication
 
     private func authorize(answering response: HTTPURLResponse) async throws {
+        // A host the registry redirected to may name any realm, so its 401 is a refusal.
+        guard let answered = response.url, Self.sameOrigin(answered, base) else {
+            throw ServiceError.imageTransfer(.unauthorized(registry: registry, hadCredential: credential != nil))
+        }
         let challenges = Self.challenges(in: response.value(forHTTPHeaderField: "WWW-Authenticate") ?? "")
         if let bearer = challenges.first(where: { $0.scheme == "bearer" }), let realm = bearer.parameters["realm"] {
             authorization = "Bearer " + (try await token(realm: realm, parameters: bearer.parameters))
