@@ -12,7 +12,7 @@ import Testing
 
     // osmatesd already said this copy has no year of updates, so a check needs no word from it first.
     func make(channel: String? = "beta") -> SoftwareUpdater {
-        let updater = SoftwareUpdater(sparkle: sparkle, channel: channel, suite: suite)
+        let updater = SoftwareUpdater(sparkle: sparkle, channel: channel, running: "0.3.0", suite: suite)
         updater.cover(.beta)
         return updater
     }
@@ -44,7 +44,7 @@ import Testing
     }
 
     @Test func aBuildWithoutSparkleHasNoUpdater() {
-        let updater = SoftwareUpdater(sparkle: nil, channel: "beta", suite: suite)
+        let updater = SoftwareUpdater(sparkle: nil, channel: "beta", running: "0.3.0", suite: suite)
 
         updater.start()
         updater.checkForUpdates()
@@ -119,6 +119,9 @@ import Testing
         #expect(updater.available == told)
         updater.hold(held)
         #expect(updater.available == held)
+        updater.setIncludesBetaVersions(false)
+        #expect(updater.available == nil, "a held beta while betas are off")
+        updater.setIncludesBetaVersions(true)
         updater.hold(nil)
         updater.answered(skipping: "0.4.0")
         #expect(updater.available == nil, "a skip hides it at once")
@@ -135,12 +138,21 @@ import Testing
 
     // A Debug osmatesd reads the test feed, so the item shows without Sparkle (ADR-0240 point 7).
     @Test func aBuildWithoutSparkleShowsOsmatesdsRelease() {
-        let updater = SoftwareUpdater(sparkle: nil, channel: "beta", suite: suite)
+        let updater = SoftwareUpdater(sparkle: nil, channel: "beta", running: "0.3.0", suite: suite)
         let told = ReleaseOffer(version: "0.4.0", build: "0.4.0", channel: "beta")
 
         updater.told(told)
 
         #expect(updater.available == told)
+    }
+
+    // Until the update is finished, the earlier osmatesd still tells the release this app is (ADR-0093).
+    @Test func theInstalledReleaseIsNoUpdate() {
+        let updater = SoftwareUpdater(sparkle: nil, channel: "beta", running: "0.4.0", suite: suite)
+
+        updater.told(ReleaseOffer(version: "0.4.0", build: "0.4.0", channel: "beta"))
+
+        #expect(updater.available == nil)
     }
 
     @Test func includeBetaVersionsAddsTheChannelAndResetsTheCycle() {

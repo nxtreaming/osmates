@@ -48,7 +48,6 @@ import Testing
                 "/Users/alex/Downloads/OSMates.app"))
     }
 
-    // One word per state: a row's state and step say what the library and the machine's window say.
     // ADR-0240: present only while there is something to do, and finishing an installed update first.
     @Test func theUpdateItemOffersTheReleaseOrTheFinish() {
         let release = ReleaseOffer(version: "0.4.0", build: "0.4.0", channel: "beta")
@@ -62,6 +61,7 @@ import Testing
         #expect(finish?.help == "Machines can’t start until you finish the update.")
     }
 
+    // One word per state: a row's state and step say what the library and the machine's window say.
     @Test func rowsUseTheSharedStatusWords() {
         #expect(UpdateWords.state(of: row(.machine, state: "running")) == "Running")
         #expect(UpdateWords.state(of: row(.machine, state: "hibernating")) == "hibernating")

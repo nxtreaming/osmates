@@ -25,8 +25,7 @@ public struct UpdatePreferences: Hashable, Sendable {
         self.skipped = skipped
     }
 
-    // Only while checks are on, on an allowed channel, and never the version the person skipped or one older, as
-    // Sparkle's own checks; osmatesd and the app's update item both ask.
+    // As Sparkle's own checks: never the version the person skipped, or one older.
     public func shows(_ offer: ReleaseOffer) -> Bool {
         let channels = UpdateChannels.allowed(includesBetaVersions: includesBetaVersions)
         guard checks == .on, offer.channel.map(channels.contains) ?? true else { return false }

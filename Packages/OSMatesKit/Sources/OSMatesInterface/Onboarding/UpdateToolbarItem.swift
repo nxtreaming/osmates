@@ -32,9 +32,6 @@ public enum UpdateCall: Equatable, Sendable {
     }
 }
 
-// The library's and the Welcome's Update item, trailing in a glass group of its own, present only while there is
-// something to do (ADR-0240). On macOS 27 the spacer alone leaves it in the machine actions' group; without the shared
-// background it takes the glass button's own.
 public struct UpdateToolbarItem: ToolbarContent {
     @Environment(SoftwareUpdater.self) private var updater: SoftwareUpdater?
     @Environment(UpdateModel.self) private var update: UpdateModel?
@@ -59,6 +56,7 @@ public struct UpdateToolbarItem: ToolbarContent {
                 .help(call.help)
                 .accessibilityIdentifier("toolbar.update")
             }
+            // On macOS 27 the spacer alone leaves the item in the machine actions' glass group (ADR-0240 point 6).
             .sharedBackgroundVisibility(.hidden)
             .visibilityPriority(.high)
         }

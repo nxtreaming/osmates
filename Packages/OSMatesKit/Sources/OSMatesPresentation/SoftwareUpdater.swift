@@ -32,6 +32,8 @@ public final class SoftwareUpdater {
     @ObservationIgnored public var readsEdition: (@MainActor () async -> Void)?
 
     @ObservationIgnored private let sparkle: (any SparkleUpdater)?
+    // The app's CFBundleVersion.
+    @ObservationIgnored private let running: String
     // nil is the app's own defaults, as `UserDefaults.standard`.
     @ObservationIgnored private let suite: String?
     @ObservationIgnored private var isStarted = false
@@ -43,8 +45,9 @@ public final class SoftwareUpdater {
     @ObservationIgnored private var reading: Task<Void, Never>?
 
     // `channel` is the build's OSMatesReleaseChannel.
-    public init(sparkle: (any SparkleUpdater)?, channel: String?, suite: String? = nil) {
+    public init(sparkle: (any SparkleUpdater)?, channel: String?, running: String, suite: String? = nil) {
         self.sparkle = sparkle
+        self.running = running
         self.suite = suite
         isAvailable = sparkle != nil
         isBeta = channel == UpdateChannels.beta
@@ -52,14 +55,14 @@ public final class SoftwareUpdater {
         skipped = UserDefaults(suiteName: suite)?.string(forKey: UpdatePreferences.skippedVersionKey)
     }
 
-    // What the Update item, the menu's badge and Settings offer; osmatesd's release by the rule it tells by, which
-    // a Debug build without Sparkle takes as checks on (ADR-0240).
     public var available: ReleaseOffer? {
-        if let held { return held }
+        // A Debug build has no Sparkle and shows the test feed's release (ADR-0240 point 7).
         let checks: UpdateStatus.Checks = !isAvailable || automaticallyChecksForUpdates ? .on : .off
         let preferences = UpdatePreferences(
             checks: checks, includesBetaVersions: includesBetaVersions, skipped: skipped)
-        return released.flatMap { preferences.shows($0) ? $0 : nil }
+        // An osmatesd that waits for the update's finish still tells the release this app already is (ADR-0093).
+        let release = held ?? released.flatMap { UpdateCoverage.isNewer($0.build, than: running) ? $0 : nil }
+        return release.flatMap { preferences.shows($0) ? $0 : nil }
     }
 
     // Not in init: a `--register-daemon` run schedules no check.
