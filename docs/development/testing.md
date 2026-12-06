@@ -28,12 +28,18 @@ For other targets, see [Building](building.md#make-targets) or run `make help`.
 
 ## Unit tests
 
-`make test` runs Swift unit tests, then `ActivityTableTimingTests` alone on the same build, then the fuzz corpus.
-Besides the table's steps, the timing tests open Activity over 1,500 deleted clones, page to the 100,000-record cap
-with a filter that keeps nothing, and answer `auditMachines` over more than 100 files. Each writes its figures beside
-`.build/activity-timing.txt`.
-It also runs `cargo test --locked`, the Metal probe's tests in `scripts/test/metal-probe` (one runs on the Mac's GPU,
-skipped without a Metal device) and these script checks:
+`make test` builds the package's tests once with `swift build --build-tests`, then runs on that build:
+
+1. The unit tests, without `OSMatesIntegrationTests` and the fuzz suites.
+2. `ActivityTableTimingTests` alone, so no other suite's main thread work counts in its figures. Besides the table's
+   steps, it opens Activity over 1,500 deleted clones, pages to the 100,000-record cap with a filter that keeps
+   nothing, and answers `auditMachines` over more than 100 files. Each test writes its figures beside
+   `.build/activity-timing.txt`.
+3. The fuzz targets' committed corpus and seeded mutations ([Swift targets](#swift-targets)).
+
+It then runs `cargo test --locked` for the guest agent, the tests of `osmates-agent/macos/capture` and of
+`scripts/test/metal-probe` (one of them runs on the Mac's GPU and skips without a Metal device), and these script
+checks:
 
 - `scripts/test/test-appcast.sh`
 - `scripts/test/test-cask.sh`
@@ -49,10 +55,47 @@ skipped without a Metal device) and these script checks:
 - `scripts/test/test-hermes.sh`, the Hermes integration's unittest suite on the first Python 3.11 or later on your
   PATH; skipped without one
 
+### Deadlines and hung tests
+
+Each `swift test` runs under `scripts/test/with-deadline.sh` with a deadline: 50 minutes for the unit tests, 10 for the
+timing tests, 20 for the fuzz corpus, and 15 each for the capture and Metal packages, whose builds count in theirs.
+Past its deadline the script samples every test process of the run with `/usr/bin/sample`, prints the samples and
+keeps them in `.build/test-results`, ends the run and exits 124. For a run whose test process crashes, its events show
+the tests that were running.
+
+Only the fuzz corpus run sets `SWIFT_BACKTRACE=enable=yes`, so that a child that traps prints its file and line. In the
+other runs the backtracer makes the slow-input exit tests of `FuzzRunnerTests` end with success, and makes macOS tools
+such as `tar` and `ssh-keygen` print a warning into the output their tests read.
+
+Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `timing`, `fuzz`,
+`capture`, `metal`), one JSON line per event as it happens, so the file is whole up to the moment a run is
+ended. The tests a run started and never ended:
+
+```sh
+jq -r 'select(.kind == "event") | .payload | select(.kind == "testStarted" or .kind == "testEnded")
+  | "\(.kind) \(.testID)"' .build/test-results/unit.jsonl | sort -k 2 | uniq -u -f 1
+```
+
+On CI the Unit tests step has a 90-minute limit, Show toolchain prints the runner's core count, and a failed step
+uploads these files ([CI checks](#ci-checks)).
+
+Work that blocks runs on a thread of its own, never on Swift's cooperative pool. That pool has one thread per core: on
+a runner with few cores, a handful of blocked threads stop every test in the process, and a `.timeLimit` trait, which
+needs the pool to fire, never ends them. `OSMatesTesting` has `TestThread` for blocking work, `LoopbackPeer` for a
+socket whose reads and writes wait on a dispatch source, and `FakeGate` for a fake's hold. `PlayedAgent` in
+`OSMatesGuestAgentTests` plays the agent's end of a socket pair on a `Thread`, with a read limit (`SO_RCVTIMEO`). Every
+wait has a bound and passes a cancel on ([Code conventions](conventions.md#rules-every-change-follows)).
+
+`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` narrows the pool, so a test that blocks it hangs on any Mac. Use it to check
+that every run ends: tests that measure wall-clock time fail under it.
+
+### Other unit test settings
+
 The tests of the shared modules in `Packages/OSMatesCore` are in `Packages/OSMatesKit/Tests` with the others.
 `swift test` links those modules as one library, `libOSMatesCore.dylib`, as the programs load `OSMatesCore.framework`.
-`AppSignatureTests`, which copies a probe into an app's `Contents/Helpers`, and `make integration`'s state probe carry
-the library beside the probe, which finds it there ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
+`AppSignatureTests`, which copies a helper into an app's `Contents/Helpers`, and `make integration`'s
+`OSMatesStateProbe` carry the library beside them, where they find it
+([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
 
 `ScanoutHDRLookTests` shows an HDR test pattern in EDR for you to look at, with `make virgl`'s libraries, and runs only
 with `OSMATES_HDR_LOOK` set to the seconds to show it ([ADR-0206](../adr/0206-retina-and-hdr-displays-for-windows.md)).
@@ -453,7 +496,9 @@ Actions tab. Its jobs read the repository and nothing else, and use no secrets
 | brew style, audit and livecheck | `make cask-check`, when the cask's files change. |
 
 The first job restores libtpms and the GPU renderer from GitHub's cache, and saves each as soon as it's built when the
-cache doesn't have it. A run without them builds ANGLE first.
+cache doesn't have it. A run without them builds ANGLE first. Each of its steps has its own time limit inside the
+job's 240 minutes, and a failed Unit tests step uploads `.build/test-results` as the `test-results` artifact
+([Deadlines and hung tests](#deadlines-and-hung-tests)).
 
 `make lint` checks the schemas with `scripts/check/check-schemas.sh`, which installs the `jsonschema` that
 `scripts/check/jsonschema-requirements.txt` pins into `.build/schemas`, and the links with
