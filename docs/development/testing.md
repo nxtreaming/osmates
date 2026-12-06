@@ -29,12 +29,16 @@ For other targets, see [Building](building.md#make-targets) or run `make help`.
 
 `make test` builds the package's tests once with `swift build --build-tests`, then runs on that build:
 
-1. The unit tests, without `OSMatesIntegrationTests` and the fuzz suites.
-2. `ActivityTableTimingTests` alone, so no other suite's main thread work counts in its figures. Besides the table's
+1. The unit tests, without `OSMatesIntegrationTests`, the fuzz suites and `OSMatesApplicationTests`.
+2. `OSMatesApplicationTests`, at most 24 tests at a time (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`). Started all
+   at once, its 3,300 tests wait behind each other's turns and the runner's 20 ms heartbeats, and on a 3-core runner
+   their 10 and 30 second waits run out. The limit goes once the runner's waits count injected clocks. Both runs go
+   before either fails `make test`.
+3. `ActivityTableTimingTests` alone, so no other suite's main thread work counts in its figures. Besides the table's
    steps, it opens Activity over 1,500 deleted clones, pages to the 100,000-record cap with a filter that keeps
    nothing, and answers `auditMachines` over more than 100 files. Each test writes its figures beside
    `.build/activity-timing.txt`.
-3. The fuzz targets' committed corpus and seeded mutations ([Swift targets](#swift-targets)).
+4. The fuzz targets' committed corpus and seeded mutations ([Swift targets](#swift-targets)).
 
 It then runs `cargo test --locked` for the guest agent, the tests of `osmates-agent/macos/capture` and of
 `scripts/test/metal-probe` (one of them runs on the Mac's GPU and skips without a Metal device), and these script
@@ -56,18 +60,18 @@ checks:
 
 ### Deadlines and hung tests
 
-Each `swift test` runs under `scripts/test/with-deadline.sh` with a deadline: 50 minutes for the unit tests, 10 for the
-timing tests, 20 for the fuzz corpus, and 15 each for the capture and Metal packages, whose builds count in theirs.
-Past its deadline the script samples every test process of the run with `/usr/bin/sample`, prints the samples and
-keeps them in `.build/test-results`, ends the run and exits 124. For a run whose test process crashes, its events show
-the tests that were running.
+Each `swift test` runs under `scripts/test/with-deadline.sh` with a deadline: 50 minutes for the unit tests, 20 for
+`OSMatesApplicationTests`, 10 for the timing tests, 20 for the fuzz corpus, and 15 each for the capture and Metal
+packages, whose builds count in theirs. Past its deadline the script samples every test process of the run with
+`/usr/bin/sample`, prints the samples and keeps them in `.build/test-results`, ends the run and exits 124. For a run
+whose test process crashes, its events show the tests that were running.
 
 Only the fuzz corpus run sets `SWIFT_BACKTRACE=enable=yes`, so that a child that traps prints its file and line. In the
 other runs the backtracer makes the slow-input exit tests of `FuzzRunnerTests` end with success, and makes macOS tools
 such as `tar` and `ssh-keygen` print a warning into the output their tests read.
 
-Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `timing`, `fuzz`,
-`capture`, `metal`), one JSON line per event as it happens, so the file is whole up to the moment a run is
+Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `application`, `timing`,
+`fuzz`, `capture`, `metal`), one JSON line per event as it happens, so the file is whole up to the moment a run is
 ended. The tests a run started and never ended:
 
 ```sh

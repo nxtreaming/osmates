@@ -12,7 +12,16 @@ events="--event-stream-version 0 --event-stream-output-path"
 package_test="swift test --package-path $PACKAGE --skip-build"
 
 swift build --package-path $PACKAGE --build-tests
-$deadline 3000 $package_test --skip OSMatesIntegrationTests --skip FuzzTests $events "$results/unit.jsonl"
+# Both runs go before either fails the step.
+failed=0
+$deadline 3000 $package_test --skip OSMatesIntegrationTests --skip FuzzTests --skip OSMatesApplicationTests \
+	$events "$results/unit.jsonl" || failed=$?
+# Stopgap until wave 3 of the test cleanup puts the runner's waits on injected clocks: started all at once, the target's
+# 3,300 tests queue behind each other's turns and 20 ms heartbeats, and a 3-core runner takes their 10 and 30 s waits
+# past their limits.
+SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=24 $deadline 1200 $package_test --filter OSMatesApplicationTests \
+	$events "$results/application.jsonl" || failed=$?
+[ "$failed" -eq 0 ] || exit "$failed"
 OSMATES_ACTIVITY_TIMING=$CURDIR/$PACKAGE/.build/activity-timing.txt \
 	$deadline 600 $package_test --filter ActivityTableTimingTests $events "$results/timing.jsonl"
 # The backtracer only here: in the other runs it upsets exit tests and the output of macOS tools (testing.md).
