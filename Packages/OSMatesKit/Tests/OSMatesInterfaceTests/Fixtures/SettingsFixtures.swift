@@ -9,7 +9,6 @@ import Testing
 
 @testable import OSMatesInterface
 
-// Synthetic accounts, machines and paths keep personal data out of screenshots.
 @MainActor
 struct SettingsFixtures {
     enum CommandLine: Equatable {
@@ -18,7 +17,6 @@ struct SettingsFixtures {
 
     static let gib: UInt64 = 1 << 30
 
-    let control: FakeLaunchAgentControl
     let registration: ServiceRegistration
     let library: LibraryModel
     let commandLineModel: CommandLineModel
@@ -28,9 +26,8 @@ struct SettingsFixtures {
         service: LaunchAgentStatus = .enabled, answers: Bool = true, commandLine: CommandLine = .off, ssh: Bool = false,
         patterns: [String] = [], imageCacheAttached: Bool = true
     ) async throws {
-        control = FakeLaunchAgentControl(status: service)
         registration = ServiceRegistration(
-            control: control, loginJob: FakeLaunchAgentControl(status: service),
+            control: FakeLaunchAgentControl(status: service), loginJob: FakeLaunchAgentControl(status: service),
             remoteHelper: FakeLaunchAgentControl(), isOnReadOnlyVolume: false, build: "build-1", openLoginItems: {},
             whenRegistered: {}, registerRetry: (.milliseconds(1), .milliseconds(1)))
         let store = FakeMachineStore()
@@ -38,7 +35,7 @@ struct SettingsFixtures {
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(),
             library: .fake(
                 store: store, defaultUser: "alex", personSSH: FakePersonSSHConfiguration(patterns), macName: "studio",
-                imageCache: ScreenshotImageCache.location(attached: imageCacheAttached)),
+                imageCache: DriveImageCache.location(attached: imageCacheAttached)),
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 412,
             version: "0.9.0")
         for name in ["debian", "fedora"] {
@@ -65,12 +62,6 @@ struct SettingsFixtures {
         GeneralSettingsView(notificationsAreOff: notificationsAreOff, showsDetails: showsDetails)
             .environment(registration)
             .environment(library)
-    }
-
-    // A Turn On or Try Again that macOS refused.
-    func failRegistration(_ failure: LaunchAgentError) async {
-        control.answer(failure)
-        await registration.register()
     }
 
     func storage() -> some View {
@@ -136,7 +127,7 @@ struct SettingsFixtures {
             fake.lastUpdateCheckDate = Date(timeIntervalSince1970: 1_793_700_000)
             updater = SoftwareUpdater(
                 sparkle: sparkle ? fake : nil, channel: channel,
-                suite: "com.osmates.tests.screenshots.\(UUID().uuidString)")
+                suite: "com.osmates.tests.updates.\(UUID().uuidString)")
             updater.start()
         }
 
@@ -171,22 +162,14 @@ struct SettingsFixtures {
         let outbox = FakeReportOutbox()
         let model: ReportsModel
 
-        init(
-            available: Bool = true, on: Bool = false, waiting: ReportWaiting? = nil, managed: Bool = false,
-            reports: Bool = false
-        ) throws {
+        init(available: Bool = true, on: Bool = false, waiting: ReportWaiting? = nil, managed: Bool = false) throws {
             switches = FakeReportSwitches(
                 on: on ? [.crashReports: Self.now, .usageStatistics: Self.now] : [:], allowed: !managed)
             try outbox.setState(
                 ReporterState(lastSent: on ? Self.now.addingTimeInterval(-86_400) : nil, waiting: waiting))
-            if waiting != nil || reports {
+            if waiting != nil {
                 try outbox.add(Self.report(.crash, at: Self.now.addingTimeInterval(-3_600)))
                 try outbox.add(Self.report(.usage, at: Self.now.addingTimeInterval(-7_200)))
-            }
-            if reports {
-                let sent = Self.report(.hang, at: Self.now.addingTimeInterval(-90_000))
-                try outbox.add(sent)
-                try outbox.markSent(sent.id, at: Self.now.addingTimeInterval(-86_400))
             }
             let reporter =
                 available
@@ -201,11 +184,6 @@ struct SettingsFixtures {
 
         func view() -> some View {
             PrivacySettingsView(privacyPolicy: URL(string: "https://osmates.com/privacy") ?? URL(filePath: "/"))
-                .environment(model)
-        }
-
-        func sheet(selecting id: UUID? = nil) -> some View {
-            ReportsSheet(selection: id)
                 .environment(model)
         }
 
@@ -240,7 +218,7 @@ struct SettingsFixtures {
 }
 
 // The image cache in a folder on a drive, attached or away, with no folder on disk (ADR-0068).
-enum ScreenshotImageCache {
+enum DriveImageCache {
     static let drive = HostVolume(
         url: URL(filePath: "/Volumes/Samsung T7", directoryHint: .isDirectory), id: "T7", name: "Samsung T7",
         isInternal: false, isEjectable: true)
@@ -262,24 +240,24 @@ enum ScreenshotImageCache {
             url: URL(filePath: "/", directoryHint: .isDirectory), id: "STARTUP", name: "Macintosh HD")
 
         func attached() -> [HostVolume] {
-            isAttached ? [startup, ScreenshotImageCache.drive] : [startup]
+            isAttached ? [startup, DriveImageCache.drive] : [startup]
         }
 
         func volume(holding url: URL) -> HostVolume? {
-            url.path.hasPrefix(ScreenshotImageCache.drive.url.path)
-                ? (isAttached ? ScreenshotImageCache.drive : nil) : startup
+            url.path.hasPrefix(DriveImageCache.drive.url.path)
+                ? (isAttached ? DriveImageCache.drive : nil) : startup
         }
 
         func bookmark(of folder: URL) throws -> Data { Data() }
 
         func resolve(_ bookmark: Data) -> (url: URL, isStale: Bool)? {
-            isAttached ? (ScreenshotImageCache.folder, false) : nil
+            isAttached ? (DriveImageCache.folder, false) : nil
         }
     }
 
     struct Files: ImageCacheFiles {
         func survey(_ folder: URL) throws -> ImageCacheSurvey? {
-            folder.path.hasPrefix(ScreenshotImageCache.drive.url.path)
+            folder.path.hasPrefix(DriveImageCache.drive.url.path)
                 ? ImageCacheSurvey(size: 18_400_000_000, items: 2) : ImageCacheSurvey()
         }
 

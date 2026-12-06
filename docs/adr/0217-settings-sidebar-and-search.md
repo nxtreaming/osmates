@@ -149,3 +149,6 @@ date: 2026-12-03
     index test doesn't count against one toggle per entry.
   - The last consequence: Machine Settings searches the settings of its machine in its own window, Keep This Mac Awake
     among them.
+- Point 7 is amended on 2026-12-06 with [ADR-0047](0047-library-window-and-machine-creator.md) point 2: the screenshot
+  suites are removed, and `SettingsIndexTests` lays out each pane in every state of the fixtures in
+  `OSMatesInterfaceTests/Fixtures`.

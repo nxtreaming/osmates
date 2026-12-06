@@ -211,7 +211,6 @@ let package = Package(
                 core, "OSMatesPresentation", "OSMatesExpectations", "OSMatesInterface", "OSMatesSBOM",
                 "OSMatesTesting",
             ]),
-        // Its screenshot suites write PNGs only when OSMATES_SCREENSHOTS names a folder, as `make screenshots` does.
         .testTarget(
             name: "OSMatesInterfaceTests",
             dependencies: [

@@ -45,7 +45,7 @@ final class IndexReport<Entry: SettingsIndexEntry> {
             window.contentView = nil
             window.close()
         }
-        try await Screenshots.settle(host) { Drawn(items: report.items, findings: report.findings) }
+        try await ViewSettling.settle(host) { Drawn(items: report.items, findings: report.findings) }
         return report
     }
 

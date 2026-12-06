@@ -11,7 +11,8 @@ import Testing
 @Suite(.serialized)
 struct FinishUpdatingLayoutTests {
     static let sheet = [FinishUpdatingView.idealSize, FinishUpdatingView.minimumSize]
-    static let library = [LibraryShots.size, LibraryShots.narrow]
+    // The library window's default size and a narrow one.
+    static let library = [CGSize(width: 1040, height: 700), CGSize(width: 640, height: 520)]
 
     @Test func eachTableFitsWhileTheUpdateFinishesAndFails() async throws {
         let fixture = OnboardingFixtures.Update()

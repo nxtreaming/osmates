@@ -754,7 +754,7 @@ sides the same SPDX representation ([ADR-0087](adr/0087-open-source-notices-and-
 
 ### `OSMatesTesting`
 
-Testing provides port fakes and shared test utilities such as `Screenshots`, `HostileGuest`, `GuestMarkupScan`,
+Testing provides port fakes and shared test utilities such as `ViewSettling`, `HostileGuest`, `GuestMarkupScan`,
 `AttachedVolume` and `HostTool`. It depends on API, Application, Domain, GPU and Scanout, for the GPU's fakes, on
 Process for `HostTool`, which runs a program of the Mac through `ChildProcess` with a limit, and on Storage for
 `PrivateMountPoint`, the folder `AttachedVolume` mounts its image on. Unit tests can exercise application decisions

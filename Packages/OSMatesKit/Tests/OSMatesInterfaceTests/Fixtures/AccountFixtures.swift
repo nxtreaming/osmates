@@ -15,49 +15,16 @@ enum AccountFixtures {
     nonisolated static let now = Date(timeIntervalSince1970: 1_800_000_000)
     nonisolated static let held = now.addingTimeInterval(200 * 86_400)
 
-    struct TeamReports: TeamMacReportReading {
-        var view: TeamMacReportView
-
-        func teamReport() -> TeamMacReportView { view }
-    }
-
-    static func model(
-        _ status: AccountStatus, _ entitlement: Entitlement,
-        macs: [AccountMac] = [FakeAccountService.thisMac, FakeAccountService.otherMac], team: TeamMacReportView? = nil
-    ) async -> AccountModel {
-        let service = FakeAccountService(status: status, entitlement: entitlement, macs: macs)
-        let model = AccountModel(
-            source: service, account: service, teamReports: team.map(TeamReports.init),
-            web: FakeWebAuthentication(.open),
-            now: { now })
+    static func model(_ status: AccountStatus, _ entitlement: Entitlement) async -> AccountModel {
+        let service = FakeAccountService(status: status, entitlement: entitlement)
+        let model = AccountModel(source: service, account: service, web: FakeWebAuthentication(.open), now: { now })
         await model.refresh()
         return model
     }
 
-    // A made-up team, Acme, and the sample report.
-    static var teamStates: [(String, AccountStatus, TeamMacReportView)] {
-        let team = TeamMacReportSamples.team
-        let view = { (state: TeamMacReportState?, kind: TeamMacReportView.Kind) in
-            TeamMacReportView(team: team, state: state, report: TeamMacReportSamples.full, kind: kind)
-        }
-        return [
-            ("team-signed-out", FakeAccountService.signedOut, view(nil, .preview)),
-            (
-                "team-waiting", FakeAccountService.signedIn,
-                view(.init(team: team, teamName: "Acme", status: .waiting), .preview)
-            ),
-            (
-                "team-active", FakeAccountService.signedIn,
-                view(
-                    .init(
-                        team: team, teamName: "Acme", status: .active, lastReport: now,
-                        sentReport: TeamMacReportSamples.full.id), .sent)
-            ),
-            (
-                "team-no-seat", FakeAccountService.signedIn,
-                view(.init(team: team, status: .refused, refusal: .seat), .preview)
-            ),
-        ]
+    static func view(_ model: AccountModel) -> some View {
+        AccountSettingsView(licenseAgreement: URL(string: "https://osmates.com/terms") ?? URL(filePath: "/"))
+            .environment(model)
     }
 
     static func signedIn(_ change: (inout AccountStatus) -> Void) -> AccountStatus {
@@ -68,15 +35,6 @@ enum AccountFixtures {
 
     static var heldOffline: AccountStatus {
         signedIn { $0.thisMac?.offlineUntil = held }
-    }
-
-    static var macs: [AccountMac] {
-        let attic = AccountMac(
-            id: mac("dev_01jbvh7pn9e3sv4bzq4rqk4m01"), name: "Attic", lastSeen: now.addingTimeInterval(-40 * 86_400),
-            licensedSince: now.addingTimeInterval(-90 * 86_400), offlineUntil: held)
-        let office = AccountMac(
-            id: mac("dev_01jbvh7pn9e3sv4bzq4rqk4m02"), name: "Office", lastSeen: now.addingTimeInterval(-3 * 86_400))
-        return [FakeAccountService.thisMac, FakeAccountService.otherMac, attic, office]
     }
 
     static var states: [(String, AccountStatus, Entitlement)] {
@@ -146,10 +104,5 @@ enum AccountFixtures {
         Entitlement(
             edition: .pro, basis: .account, features: Set(EditionFeature.allCases.filter { $0.edition == .pro }),
             updateWindows: updateWindows, updatesFrom: updatesFrom, validThrough: validThrough)
-    }
-
-    private static func mac(_ id: String) -> AccountMacID {
-        guard let mac = AccountMacID(id) else { preconditionFailure("A sample Mac's ID.") }
-        return mac
     }
 }

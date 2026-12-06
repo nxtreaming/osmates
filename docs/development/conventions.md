@@ -28,7 +28,7 @@ Use these rules to place code, keep the interface consistent and change the API 
 | A plugin that connects another tool to OSMates | `integrations/<tool>`: on an SDK when the tool acts for an agent, or on the person's commands with `--json` when it acts for the person ([ADR-0182](../adr/0182-outside-programs-drive-the-command-line.md)) |
 | Wiring, argument parsing, process lifetime | the executable target |
 | A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
-| A view of the app or the worker, SwiftUI or AppKit, and its words | `OSMatesInterface`, with its text in `Resources/Localizable.xcstrings` and a screenshot suite in `Packages/OSMatesKit/Tests/OSMatesInterfaceTests/Screenshots` ([ADR-0047](../adr/0047-library-window-and-machine-creator.md) point 2) |
+| A view of the app or the worker, SwiftUI or AppKit, and its words | `OSMatesInterface`, with its text in `Resources/Localizable.xcstrings` and its behavior tests in `Packages/OSMatesKit/Tests/OSMatesInterfaceTests` ([ADR-0047](../adr/0047-library-window-and-machine-creator.md) point 2) |
 | The App, its scenes, the delegates, window controllers and menus that compose views | the `OSMates` and `OSMatesWorker` targets, their text in `OSMates/Localizable.xcstrings` and `OSMatesWorker/Localizable.xcstrings` |
 | Sending the library to a machine, one of its views or an Agents destination from any window | `LibraryNavigation` from the environment, then the library window; the destination takes what was asked once it shows ([Library navigation](#library-navigation), [ADR-0155](../adr/0155-library-window-and-shared-engine.md)) |
 | Opening Settings at a pane or a setting from any window | `SettingsNavigation` from the environment and its `show(_:with:)` with the environment's `openWindow`, which opens the Settings window ([Settings navigation](#settings-navigation), [ADR-0218](../adr/0218-settings-window-toolbar-and-history.md)) |
@@ -178,8 +178,8 @@ as its fallback and the same layout. macOS 26 gets the same screen, never a seco
 
 1. **Specimen first.** For a new or redone screen, put 2 to 4 variants of the candidate system controls side by side
    in a preview or a small test window, capture them in light and dark, and pick by looking.
-2. **Build the chosen variant** and check it in the real running window, since the title bar, toolbar, glass and
-   sheet presentation don't draw off screen ([Screenshots](testing.md#screenshots)).
+2. **Build the chosen variant** and check it in the real running window, where the window server draws the title
+   bar, toolbar, glass and sheet presentation ([Interface checks](testing.md#interface-checks)).
 3. **Check every appearance:** light, dark, the inactive window (`appearsActive`), Reduce Transparency, Increase
    Contrast (`colorSchemeContrast`) and, on macOS 27, Show Borders (`accessibilityShowBorders`). System controls adapt
    by themselves; a custom piece reads these values.
@@ -210,7 +210,8 @@ Review asks whether the screen would look at home in Apple's own apps on macOS 2
   occurrence is gone also fails. The agent's pointer is the one custom drawing without a system replacement; it shapes
   its name's material with a mask image. Run `scripts/check/check-interface.sh --list` to list every matching
   occurrence.
-- Shared views have fixture screenshot suites. See [Screenshots](testing.md#screenshots) for the commands and limits.
+- No test renders a view into images. A view's words, navigation and layout have behavior tests over fixtures, and the
+  rest is checked on the real running window ([Interface checks](testing.md#interface-checks)).
 
 ## API changes
 
@@ -295,7 +296,7 @@ arguments and structured content, and the error codes are one API, versioned by 
   - Bound every wait and pass a cancel on: a time limit cancels the test, not the tasks and threads it made, and a
     starved pool keeps the limit from firing at all. Wait with `eventually`, or `eventuallyOnThisThread` in a
     synchronous test, for a task the test made with `value(of:within:)`, and for a view's layout or preferences with
-    `Screenshots.settle`, which turns the main run loop until they hold still. Never wait with a bare loop,
+    `ViewSettling.settle`, which turns the main run loop until they hold still. Never wait with a bare loop,
     `await task.value`, or a fixed number of sleeps or run loop spins. Sleep with `try await Task.sleep`; `try?`
     swallows the cancel and runs on.
   - Run a program of the Mac with `HostTool.run`, which waits through `ChildProcess` and ends the program at its
@@ -349,7 +350,7 @@ Overview, the Info inspector and a creation's detail are `OSMatesInterface` view
 never over the model. `LibraryModel.overviewFacts(of:)` gives a `MachineOverviewFacts`: the row, osmatesd's info,
 refresh failure status, screen, SSH connection, disc block and engine actions.
 Machine actions use `LibraryHandlers`. App-only actions, including failure buttons, panels, Settings and the drop log,
-use `OverviewHandlers`. This lets `make screenshots` draw the views over fixtures.
+use `OverviewHandlers`. This lets tests build the views over fixtures.
 
 ## Settings navigation
 

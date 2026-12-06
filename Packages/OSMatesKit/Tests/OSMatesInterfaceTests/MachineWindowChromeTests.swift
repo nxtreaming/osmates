@@ -372,7 +372,7 @@ import Testing
             window.isReleasedWhenClosed = false
             defer { window.close() }
             window.contentView = view
-            try await Screenshots.settle(view)
+            try await ViewSettling.settle(view)
             let scroll = Self.descendants(of: view).compactMap { $0 as? NSScrollView }.first
             if ideal <= size.height + 0.5 {
                 #expect(scroll == nil, "\(content.title) \(size)")

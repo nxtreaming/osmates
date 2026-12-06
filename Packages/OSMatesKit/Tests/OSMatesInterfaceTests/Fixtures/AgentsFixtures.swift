@@ -1,16 +1,12 @@
-import AppKit
 import Foundation
-import ImageIO
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import OSMatesTesting
-import SwiftUI
 import Testing
 
 @testable import OSMatesInterface
 
-// Synthetic trail and recordings keep personal data out of screenshots.
 @MainActor
 final class AgentsFixtures {
     static let claude = AuditActor(
@@ -81,8 +77,7 @@ final class AgentsFixtures {
     var machines: [String: VirtualMachineID] = [:]
     let model: ActivityModel
 
-    // Without `listsMachines`, osmatesd cannot list the trail's machines.
-    private init(listsMachines: Bool) {
+    private init() {
         let (clock, today) = (clock, today)
         let trail = AuditTrail(
             store: store, heads: heads,
@@ -96,51 +91,28 @@ final class AgentsFixtures {
         let reader = AuditReader(
             store: store, heads: heads, snapshot: { await trail.snapshot() }, poll: .milliseconds(20))
         model = ActivityModel(
-            audit: listsMachines ? reader : Unlisted(reader: reader), machines: supervisor,
+            audit: reader, machines: supervisor,
             recordings: RecordingReader(store: recordingStore), words: ActivityWords.rowWords,
             now: { today.value })
     }
 
-    // The trail's records, and its machines' list failing as the XPC client's would while osmatesd restarts.
-    struct Unlisted: AuditService {
-        struct Interrupted: Error, CustomStringConvertible {
-            var description: String { "Cannot connect to osmatesd: the connection was interrupted." }
-        }
-
-        let reader: AuditReader
-
-        func auditRecords(_ query: AuditQuery) async throws -> AuditPage {
-            try await reader.auditRecords(query)
-        }
-
-        func auditMachines() async throws -> [AuditedMachine] {
-            throw Interrupted()
-        }
-
-        func verifyAudit() async throws -> AuditVerification {
-            try await reader.verifyAudit()
-        }
-    }
-
-    static func activity(written: Bool = true, listsMachines: Bool = true) async throws -> AgentsFixtures {
-        let fixtures = AgentsFixtures(listsMachines: listsMachines)
-        try await fixtures.make(written: written)
+    static func activity() async throws -> AgentsFixtures {
+        let fixtures = AgentsFixtures()
+        try await fixtures.make()
         return fixtures
     }
 
-    private func make(written: Bool) async throws {
+    private func make() async throws {
         for name in ["ubuntu", "debian", "fedora"] {
             let made = try await supervisor.createMachine(
                 MachineRequest(name: name, image: "debian-13", cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30))
             machines[name] = made.id
         }
         await trail.open()
-        if written {
-            try await writeClone()
-            await trail.session(Self.claude, opened: true, detail: [:])
-            for (index, entry) in Self.entries.enumerated() {
-                try await record(entry, index: index)
-            }
+        try await writeClone()
+        await trail.session(Self.claude, opened: true, detail: [:])
+        for (index, entry) in Self.entries.enumerated() {
+            try await record(entry, index: index)
         }
         await model.load()
         await model.waitForRows()
@@ -192,151 +164,5 @@ final class AgentsFixtures {
             AuditCall(op: isPerson ? entry.action : "perform", machine: machine), by: entry.by, tool: tool)
         clock.withLock { $0 = entry.at.addingTimeInterval(entry.outcome.result == .failed ? 30 : 1) }
         await trail.end(ticket, entry.outcome, detail: [:])
-    }
-
-    // MARK: - Recordings
-
-    @MainActor
-    final class Recordings {
-        let model: RecordingsModel
-        let recorded: RecordingID
-        let recording: () -> RecordingModel
-
-        init(model: RecordingsModel, recorded: RecordingID, recording: @escaping () -> RecordingModel) {
-            self.model = model
-            self.recorded = recorded
-            self.recording = recording
-        }
-    }
-
-    static let session = AgentSessionID.process(
-        MachineOwner(processIdentifier: 41207, startedAt: Date(timeIntervalSince1970: 1_793_944_800)))
-
-    static func recordings(
-        seeded: Bool = true, name: String = "ubuntu", system: GuestOperatingSystem = .linux,
-        engine: VirtualMachineEngineKind = .virtualization
-    ) async throws -> Recordings {
-        let auditStore = FakeAuditStore()
-        let store = FakeRecordingStore()
-        let source = FakeRecordingSource()
-        let files = FakeHostFileSystem()
-        let clock = Locked(day(9, 13))
-        let now: @Sendable () -> Date = {
-            clock.withLock { date in
-                date += 0.5
-                return date
-            }
-        }
-        let trail = AuditTrail(
-            store: auditStore, heads: FakeAuditHeads(),
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "alex"), now: now)
-        let recorder = SessionRecorder(store: store, source: source, audit: trail, now: now)
-        let recordedMachine = RecordedMachine(
-            id: VirtualMachineID(), name: name, system: system, engine: engine, width: 1280, height: 800,
-            setting: .on)
-        source.add(recordedMachine)
-        await trail.open()
-        var recorded = RecordingID()
-        if seeded {
-            let machine = AuditMachine(id: recordedMachine.id, name: name)
-            let screen = Screenshot(
-                png: try screenPNG(width: 1280, height: 800), width: 1280, height: 800,
-                frame: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 4))
-            let calls: [(String, String, RecordedReply)] = [
-                ("screen_capture", "screenshot", .screenshot(screen)), ("vm_info", "info", .ok),
-                ("input_actions", "perform", .ok),
-            ]
-            for (index, call) in calls.enumerated() {
-                let ticket = try #require(
-                    try await trail.begin(
-                        AuditCall(op: call.1, machine: machine), by: claude,
-                        tool: AuditToolCall(name: call.0, call: String(index + 1))))
-                let seq = try #require(ticket.seq)
-                await recorder.willServe(
-                    RecordedCall(
-                        session: session, actor: claude, machine: machine, seq: seq,
-                        tool: AuditToolCall(name: call.0, call: String(index + 1)), op: call.1))
-                await recorder.served(seq, call.2)
-                await trail.end(ticket, .ok, detail: [:])
-            }
-            await recorder.sessionEnded(session)
-            recorded = try #require(store.ids.first)
-            let folder = store.folder(of: recorded, machine: recordedMachine.id)
-            for file in store.files(of: recorded) {
-                files[file: folder.appending(path: file).path(percentEncoded: false)] = store.data(file, of: recorded)
-            }
-            seed(store, name: "debian", client: "codex", at: day(11, 2), calls: 42, minutes: 18)
-            seed(store, name: "fedora", client: "claude-code", at: day(16, 20, daysBefore: 1), calls: 7, minutes: 4)
-            seed(store, name: "ubuntu", client: "claude-code", at: day(14, 12), calls: nil, minutes: nil)
-        }
-        let audit = AuditReader(store: auditStore, heads: FakeAuditHeads(), snapshot: { await trail.snapshot() })
-        let model = RecordingsModel(
-            service: RecordingReader(store: store), audit: audit, edition: BetaEdition(), write: { _, _ in [] })
-        await model.load()
-        let quickLook = URL(filePath: "/tmp/com.osmates.OSMates/Recording Screens", directoryHint: .isDirectory)
-        let id = recorded
-        return Recordings(model: model, recorded: id) {
-            let recording = RecordingModel(
-                id: id, recordings: RecordingReader(store: store), audit: audit,
-                reader: RecordingFileReader(files: files), files: files, quickLookFolder: quickLook)
-            return recording
-        }
-    }
-
-    // A recording known by its index alone, still recording without `minutes`.
-    private static func seed(
-        _ store: FakeRecordingStore, name: String, client: String, at date: Date, calls: Int?, minutes: Int?
-    ) {
-        let machine = RecordedMachine(
-            id: VirtualMachineID(), name: name, system: .linux, engine: .virtualization, setting: .on)
-        let actor = AuditActor(kind: .agent, session: "500@\(Int(date.timeIntervalSince1970))", client: client)
-        var index = (try? RecordingIndexLine.open(at: date, seq: 1, by: actor, machine: machine).line) ?? Data()
-        if let minutes {
-            index +=
-                (try? RecordingIndexLine.close(
-                    at: date.addingTimeInterval(TimeInterval(minutes * 60)), reason: .sessionEnded, calls: calls ?? 0,
-                    files: 3, bytes: 18 << 20
-                ).line) ?? Data()
-        }
-        store.seed(RecordingID(), machine: machine.id, files: [RecordingFiles.index: index])
-    }
-
-    // The app decodes a recording's screen with PNGScreen, which only the app links.
-    nonisolated static func image(_ data: Data, width: Int, height: Int) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == width, image.height == height
-        else { return nil }
-        return image
-    }
-
-    // A desktop with a window and a few lines, drawn here.
-    static func screenPNG(width: Int, height: Int) throws -> Data {
-        let image = NSImage(size: NSSize(width: width, height: height), flipped: true) { rect in
-            NSColor(srgbRed: 0.18, green: 0.32, blue: 0.46, alpha: 1).setFill()
-            rect.fill()
-            let window = NSRect(x: 160, y: 120, width: 960, height: 560)
-            NSColor(white: 0.96, alpha: 1).setFill()
-            window.fill()
-            NSColor(white: 0.82, alpha: 1).setFill()
-            NSRect(x: window.minX, y: window.minY, width: window.width, height: 36).fill()
-            NSColor(white: 0.2, alpha: 1).setFill()
-            for line in 0..<8 {
-                NSRect(
-                    x: window.minX + 32, y: window.minY + 72 + CGFloat(line * 36), width: CGFloat(520 - line * 30),
-                    height: 14
-                ).fill()
-            }
-            return true
-        }
-        let rep = try #require(
-            NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
-                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-        rep.size = image.size
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        image.draw(in: NSRect(origin: .zero, size: image.size))
-        NSGraphicsContext.restoreGraphicsState()
-        return try #require(rep.representation(using: .png, properties: [:]))
     }
 }

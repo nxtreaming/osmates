@@ -194,3 +194,7 @@ date: 2026-12-03
 - Points 3, 4, 7, 8 and 11 are amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: Machine
   Settings has a General pane first, with Name and Host Name, every machine shows it, and it is the pane a first window
   opens and the one a link to a pane the machine doesn't show lands on; the index has 43 entries.
+- Point 11 is amended on 2026-12-06 with [ADR-0047](0047-library-window-and-machine-creator.md) point 2:
+  `MachineSettingsWindowScreenshots`, `LibraryShots` and the per-pane suites are removed with every screenshot suite.
+  `MachineSettingsNavigationTests` checks that "awake" and Return open Power with its switch laid out and brought into
+  view, in the window's content that `SettingsWindowHost` hosts.

@@ -66,19 +66,6 @@ INTEGRATION_FILTER ?= OSMatesIntegrationTests
 # What `make uitest` runs: classes or tests, such as OSMatesUITests/AcknowledgmentsUITests; empty runs the whole plan.
 UITEST_FILTER ?=
 
-# The screenshot suites: each suite of OSMatesInterfaceTests named <Area>Screenshots, which `make test` skips and
-# `make test-render` and `make screenshots` draw (ADR-0047 point 2).
-SCREENSHOT_SUITES := OSMatesInterfaceTests\.[A-Za-z]+Screenshots/
-# What `make screenshots` renders: the screenshot suites, into .build/screenshots/<SCREENSHOT_PART>, the branch's name
-# by default.
-SCREENSHOT_FILTER ?= $(SCREENSHOT_SUITES)
-SCREENSHOT_PART ?= $(shell git rev-parse --abbrev-ref HEAD)
-SCREENSHOTS = .build/screenshots/$(SCREENSHOT_PART)
-# Real guests' screens for the Dock tile's shots, top-bar.png (Linux) and taskbar.png (Windows); empty draws two.
-SCREENSHOT_FRAMES ?=
-ACCENTED = $(filter accented,$(OSMATES_PSEUDOLANGUAGE))
-ACCENTED_BUNDLES = .build/accented
-
 # An installed release that `make soak`, `make soak-week` and `make windows-base` run instead of this tree's build; its
 # version must be MARKETING_VERSION (ADR-0118).
 SOAK_APP      ?=
@@ -122,7 +109,7 @@ SBOM_OUTPUT   ?= $(dir $(DMG))
 OUT           ?= .build/dmg/OSMates.dmg
 
 .PHONY: help all build edition build-tests agent agent-variant update-variant libtpms virgl test fuzz fuzz-names fuzz-swift \
-	fuzz-agent integration windows-base macos-base screenshots test-render \
+	fuzz-agent integration windows-base macos-base \
 	uitest contract soak soak-week benchmark mcp-conformance format lint check clean integration-locked \
 	windows-base-locked macos-base-locked uitest-locked contract-locked soak-locked soak-week-locked benchmark-locked \
 	mcp-conformance-locked tag release dmg sbom docs-reference api-baseline cask-check shell-check
@@ -199,31 +186,11 @@ virgl: $(VIRGL) ## Build virglrenderer, libepoxy, ANGLE, the Vulkan loader and K
 $(VIRGL): scripts/build/build-virgl.sh $(VIRGL_INPUTS)
 	scripts/build/build-virgl.sh $@
 
-## The unit tests without the screenshot suites, then on the same build the Activity table's timing alone, which no
-## other suite's main thread work may count in (ADR-0107 point 7), and the fuzz targets' corpus and fixed mutations,
-## whose children then have the processors to themselves; a child that traps prints where; cargo test replays the
-## agent's fuzz corpus (ADR-0103).
+## The unit tests, then on the same build the Activity table's timing alone, which no other suite's main thread work
+## may count in (ADR-0107 point 7), and the fuzz targets' corpus and fixed mutations, whose children then have the
+## processors to themselves; a child that traps prints where; cargo test replays the agent's fuzz corpus (ADR-0103).
 test: $(LIBTPMS) $(VIRGL) ## Run unit, timing, fuzz corpus and script tests.
-	PACKAGE="$(PACKAGE)" AGENT="$(AGENT)" CURDIR="$(CURDIR)" SCREENSHOT_SUITES='$(SCREENSHOT_SUITES)' \
-		scripts/test/unit-tests.sh
-
-## The screenshot suites drawn off screen without writing, one test at a time, so that no suite's drawing waits behind
-## another's on the main thread; CI's Screenshots job runs it (ADR-0047 point 2).
-test-render: $(LIBTPMS) $(VIRGL) ## Draw the screenshot suites without writing PNGs.
-	PACKAGE="$(PACKAGE)" CURDIR="$(CURDIR)" SCREENSHOT_SUITES='$(SCREENSHOT_SUITES)' scripts/test/render-tests.sh
-
-## The views of OSMatesInterface drawn off screen in light and dark, as PNGs a pull request shows; `make test-render`
-## draws them without writing (ADR-0047 point 2). OSMATES_PSEUDOLANGUAGE=double draws them at twice their words'
-## length, and accented from a copy of OSMatesInterface's catalog with every letter accented, which the package's
-## resource bundle path points the views at.
-screenshots: $(LIBTPMS) $(VIRGL) ## Render the interface screenshot suites.
-	SCREENSHOTS="$(SCREENSHOTS)" ACCENTED_BUNDLES="$(ACCENTED_BUNDLES)" APP="$(APP)" \
-		ACCENTED="$(ACCENTED)" PACKAGE="$(PACKAGE)" scripts/test/screenshots.sh \
-		env OSMATES_SCREENSHOTS="$(abspath $(SCREENSHOTS))" \
-		OSMATES_SCREENSHOT_APP="$(abspath $(APP))/Contents/Helpers/OSMatesWorker.app" \
-		OSMATES_SCREENSHOT_FRAMES="$(SCREENSHOT_FRAMES)" \
-		$(if $(ACCENTED),PACKAGE_RESOURCE_BUNDLE_PATH="$(abspath $(ACCENTED_BUNDLES))") \
-		swift test --package-path $(PACKAGE) --filter '$(SCREENSHOT_FILTER)'
+	PACKAGE="$(PACKAGE)" AGENT="$(AGENT)" CURDIR="$(CURDIR)" scripts/test/unit-tests.sh
 
 ## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in
 ## .build/fuzz/findings and .build/fuzz/agent/findings; with OSMATES_FUZZ_REPLAY, that input alone (ADR-0103). A name in
