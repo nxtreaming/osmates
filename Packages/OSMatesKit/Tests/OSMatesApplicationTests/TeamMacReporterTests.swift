@@ -33,6 +33,7 @@ import Testing
 
     @Test func waitsForItsSources() async throws {
         let reporter = TeamMacReporter(store: store)
+        try await reporter.answered(TeamMacAnswer(status: .active), for: Self.team, named: nil)
         await #expect(throws: TeamMacReporterProblem.notReady) { try await reporter.prepare(for: Self.team) }
         await #expect(throws: TeamMacReporterProblem.notReady) { try await reporter.namedTeam() }
         await reporter.connect(sources)
@@ -103,15 +104,34 @@ import Testing
         try await reporter.signedOut()
         #expect(try await reporter.pending() == nil)
         #expect(try await reporter.state() == nil)
+        try await reporter.answered(TeamMacAnswer(status: .active), for: Self.team, named: nil)
         let after = try await reporter.prepare(for: Self.team)
         #expect(after.machines.map(\.id) == before.machines.map(\.id))
         let other = try #require(Self.other)
+        try await reporter.answered(TeamMacAnswer(status: .active), for: other, named: nil)
         let elsewhere = try await reporter.prepare(for: other)
         #expect(elsewhere.machines.map(\.id) != before.machines.map(\.id))
     }
 
-    // Another team's report goes when the install answers to a new team, which that report wasn't made for.
-    @Test func anotherTeamsAnswerDropsTheReportMadeBefore() async throws {
+    // No report is made, and no team's key, before the team approved this install (ADR-0239 point 3).
+    @Test func noReportIsMadeForATeamThatHasntApproved() async throws {
+        let reporter = reporter()
+        await #expect(throws: TeamMacReporterProblem.notApproved) { try await reporter.prepare(for: Self.team) }
+        for status in [TeamMacReportState.Status.waiting, .removed] {
+            try await reporter.answered(TeamMacAnswer(status: status), for: Self.team, named: nil)
+            await #expect(throws: TeamMacReporterProblem.notApproved) { try await reporter.prepare(for: Self.team) }
+        }
+        try await reporter.refused(.seat, for: Self.team, named: nil)
+        await #expect(throws: TeamMacReporterProblem.notApproved) { try await reporter.prepare(for: Self.team) }
+        let other = try #require(Self.other)
+        try await reporter.answered(TeamMacAnswer(status: .active), for: other, named: nil)
+        await #expect(throws: TeamMacReporterProblem.notApproved) { try await reporter.prepare(for: Self.team) }
+        #expect(store.keys.isEmpty)
+        #expect(try await reporter.pending() == nil)
+    }
+
+    // Another team's report and key go when the install answers to a new team, which they weren't made for.
+    @Test func anotherTeamsAnswerDropsTheReportAndKeyMadeBefore() async throws {
         let reporter = reporter()
         try await reporter.answered(TeamMacAnswer(status: .active), for: Self.team, named: nil)
         _ = try await reporter.prepare(for: Self.team)
@@ -119,6 +139,7 @@ import Testing
         try await reporter.answered(TeamMacAnswer(status: .waiting), for: other, named: "Lab")
         #expect(try await reporter.pending() == nil)
         #expect(try await reporter.state() == TeamMacReportState(team: other, teamName: "Lab", status: .waiting))
+        #expect(store.keys.isEmpty)
     }
 
     @Test func withdrawingForgetsTheTeam() async throws {

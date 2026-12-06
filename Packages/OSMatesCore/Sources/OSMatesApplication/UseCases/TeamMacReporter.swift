@@ -6,7 +6,8 @@ import OSMatesDomain
 // report is built and kept here, under MIT; the private package only carries it (ADR-0239 point 13).
 public protocol TeamMacReporting: TeamMacReportReading {
     func namedTeam() async throws -> AccountTeamID?
-    // A new report from this Mac's records now. It replaces the kept report, and is what goes.
+    // A new report from this Mac's records now, only for the team that approved this install. It replaces the kept
+    // report, and is what goes.
     func prepare(for team: AccountTeamID) async throws -> TeamMacReport
     // The kept report while the service hasn't taken it, exactly as it goes.
     func pending() async throws -> TeamMacReport?
@@ -45,10 +46,13 @@ public struct TeamMacAnswer: Hashable, Sendable {
 public enum TeamMacReporterProblem: Error, Hashable, Sendable, CustomStringConvertible {
     // osmatesd hasn't connected the reporter's sources yet.
     case notReady
+    // The service last said the team hasn't approved this install, or it isn't this team's.
+    case notApproved
 
     public var description: String {
         switch self {
         case .notReady: "osmatesd isn't ready to make a report to the team yet."
+        case .notApproved: "The team hasn't approved this Mac's report."
         }
     }
 }
@@ -81,6 +85,9 @@ public actor TeamMacReporter: TeamMacReporting {
     }
 
     public func prepare(for team: AccountTeamID) async throws -> TeamMacReport {
+        guard let state = try store.state(), state.team == team, state.isApproved else {
+            throw TeamMacReporterProblem.notApproved
+        }
         let report = try await make(key: try store.key(for: team))
         try store.setReport(report)
         return report
@@ -154,11 +161,11 @@ public actor TeamMacReporter: TeamMacReporting {
         try store.setState(nil)
     }
 
-    // The team's state; another team's goes with its report, which that team alone was to get.
+    // The team's state; another team's goes with its report and its key, which that team alone was to get.
     private func held(for team: AccountTeamID) throws -> TeamMacReportState? {
         guard let state = try store.state() else { return nil }
         guard state.team == team else {
-            try store.setReport(nil)
+            try store.forget(state.team)
             return nil
         }
         return state
