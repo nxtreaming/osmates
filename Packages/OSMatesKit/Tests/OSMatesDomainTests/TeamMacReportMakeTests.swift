@@ -14,7 +14,9 @@ import Testing
     static let planted = [
         "Jane", "jane", "Acme Build Box", "acme-build-box", "jane-mbp", "/Users", "Secret Project", "10.0.7.12",
         "fe80::1", "files.example", "private-templates", "Ubuntu 26.04 LTS", "6.8.0-41-generic", "Jane's MacBook",
+        "02:1a:2b:3c:4d:5e", "021a2b3c4d5e", "disc.iso", "Volumes",
     ]
+    static let macAddress = MACAddress("02:1a:2b:3c:4d:5e")
 
     static let host = HostDescription(
         model: "Mac16,10", chip: "Apple M4 Jane", memory: 24 << 30, performanceCores: 4, efficiencyCores: 6,
@@ -31,6 +33,9 @@ import Testing
             isEphemeral: ephemeral, clipboard: .both,
             shares: [SharedFolder(name: "Secret Project", folder: URL(filePath: "/Users/jane/Secret Project"))],
             creator: "Jane's agent")
+        machine.network = macAddress.map { .nat(macAddress: $0) }
+        machine.guestHostName = "jane-mbp-guest"
+        machine.disc = URL(filePath: "/Volumes/Secret Project/disc.iso")
         change(&machine)
         return machine
     }
@@ -74,7 +79,12 @@ import Testing
                     reference: "ghcr.io/acme/templates:v3", digest: "sha256:" + String(repeating: "f", count: 64),
                     pulledAt: now, signedBy: String(repeating: "9", count: 64), publisher: "Jane")
             },
-            machine("throwaway jane", ephemeral: true),
+            machine("Jane's PC", .windows, source: ImageSource(image: "windows-import")) {
+                $0.imported = ImportRecord(
+                    from: "/Users/jane/Secret Project/Jane's PC.vmdk", format: .vmdkSparse, identity: .kept,
+                    leftBehind: [], bitLocker: false)
+            },
+            machine("throwaway jane", .freeBSD, ephemeral: true),
         ]
     }
 
@@ -101,11 +111,16 @@ import Testing
         }
     }
 
-    @Test func countsEphemeralMachinesAndListsTheRest() {
+    // A temporary machine is a count alone: neither its identifier nor its system goes.
+    @Test func countsEphemeralMachinesAndListsTheRest() throws {
         let report = TeamMacReport.make(from: Self.records(Self.library), key: Self.key)
         #expect(report.ephemeralMachines == 1)
-        #expect(report.machines.count == 5)
+        #expect(report.machines.count == 6)
         #expect(report.machines.map(\.id) == report.machines.map(\.id).sorted())
+        let ephemeral = try #require(Self.library.first { $0.isEphemeral })
+        let text = String(decoding: try report.encoded(), as: UTF8.self)
+        #expect(!text.contains(TeamMacReport.identifier(of: ephemeral.id, key: Self.key)))
+        #expect(!report.machines.contains { $0.system == .freebsd })
     }
 
     @Test func aMachinesIdentifierHoldsForOneTeamAndKey() {
@@ -130,7 +145,7 @@ import Testing
     @Test func eachSourceIsItsKindAndOnlyTheOrganizationsImageGoes() throws {
         let policy = ManagedPolicy(values: ["ImageRepositories": Self.organizationRepositories])
         let origins = Self.library.dropLast().map { TeamMacReport.origin(of: $0, policy: policy) }
-        #expect(origins.map(\.source) == [.restoreImage, .catalog, .import, .registry, .registry])
+        #expect(origins.map(\.source) == [.restoreImage, .catalog, .import, .registry, .registry, .import])
         #expect(origins[0].catalogImage == nil)
         #expect(origins[1].catalogImage == "debian-13")
         #expect(origins[3] == TeamMacReport.Origin(source: .registry))
@@ -186,7 +201,7 @@ import Testing
         #expect(TeamMacReport.make(from: Self.records([], libraryFree: nil), key: Self.key).libraryFreeGB == 0)
         let uuid = try #require(UUID(uuidString: report.id))
         let milliseconds = withUnsafeBytes(of: uuid.uuid) { $0.prefix(6).reduce(UInt64(0)) { $0 << 8 | UInt64($1) } }
-        #expect(milliseconds == UInt64(Self.now.timeIntervalSince1970 * 1000))
+        #expect(milliseconds == 1_796_598_000_000)
     }
 
     @Test func givesTheAuditExportOnlyWhileAFolderIsSet() {

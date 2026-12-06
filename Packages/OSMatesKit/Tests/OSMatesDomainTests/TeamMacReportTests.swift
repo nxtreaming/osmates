@@ -62,7 +62,8 @@ import Testing
         }
     }
 
-    @Test func anIDIsAVersion7UUIDOfItsTime() throws {
+    // Its time is the hour's start, as the service keeps a report's time, never the minute the round ran.
+    @Test func anIDIsAVersion7UUIDOfItsHour() throws {
         let now = Date(timeIntervalSince1970: 1_796_600_000.123)
         let id = TeamMacReport.newID(at: now)
         #expect(Self.refused { $0.id = id } == nil)
@@ -70,7 +71,7 @@ import Testing
         let milliseconds = withUnsafeBytes(of: uuid.uuid) { bytes in
             bytes.prefix(6).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
         }
-        #expect(milliseconds == 1_796_600_000_123)
+        #expect(milliseconds == 1_796_598_000_000)
         #expect(TeamMacReport.newID(at: now) != id)
         #expect(Self.refused { $0.id = UUID().uuidString.lowercased() } != nil)
         #expect(Self.refused { $0.id = id.uppercased() } != nil)

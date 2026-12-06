@@ -179,7 +179,7 @@ public struct TeamMacReport: Codable, Hashable, Sendable {
         }
     }
 
-    // A UUIDv7, which makes a resend idempotent.
+    // A UUIDv7 of the hour it was made, which makes a resend idempotent.
     public var id: String
     public var app: App
     public var edition: Edition
@@ -230,11 +230,13 @@ public struct TeamMacReport: Codable, Hashable, Sendable {
         case machines
     }
 
-    // RFC 9562's version 7: the milliseconds since 1970 in its first 48 bits, then random bits.
+    // RFC 9562's version 7: the milliseconds since 1970 in its first 48 bits, then random bits. The time is the start
+    // of the UTC hour, since the service keeps a report's time to the hour and the id must say no more.
     public static func newID(at now: Date = .now) -> String {
         var generator = SystemRandomNumberGenerator()
         var bytes = (0..<16).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
-        let milliseconds = UInt64(max(0, now.timeIntervalSince1970 * 1000))
+        let hour = (max(0, now.timeIntervalSince1970) / 3600).rounded(.down) * 3600
+        let milliseconds = UInt64(hour * 1000)
         for index in 0..<6 {
             bytes[index] = UInt8(truncatingIfNeeded: milliseconds >> (8 * (5 - index)))
         }
