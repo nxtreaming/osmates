@@ -9,7 +9,8 @@ public final class ScreenChangeFollower {
 
     public init(
         changes: any HostScreenChanges, settleTime: Duration = DisplayWindowSizing.settleTime,
-        began: @escaping @MainActor () -> Void, settled: @escaping @MainActor () -> Void
+        clock: any Clock<Duration> = ContinuousClock(), began: @escaping @MainActor () -> Void,
+        settled: @escaping @MainActor () -> Void
     ) {
         following = Task { [weak self] in
             for await _ in changes.changes {
@@ -20,7 +21,7 @@ public final class ScreenChangeFollower {
                 settle?.cancel()
                 settle = Task { [weak self] in
                     do {
-                        try await Task.sleep(for: settleTime)
+                        try await clock.sleep(for: settleTime)
                     } catch {
                         return
                     }

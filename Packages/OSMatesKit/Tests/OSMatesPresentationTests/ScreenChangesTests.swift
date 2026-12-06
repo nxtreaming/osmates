@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesPresentation
 import OSMatesTesting
 import Testing
@@ -67,23 +68,30 @@ extension DisplayWindowSizingTests {
 
 // Several posts for one display plugged in are one change, which settles once none came for the settle time.
 @MainActor @Suite(.timeLimit(.minutes(1))) struct ScreenChangeFollowerTests {
+    // Each change starts the settle again, and so reads the clock once.
     @Test func aBurstBeginsOnceAndSettlesOnce() async throws {
         let screens = FakeHostScreenChanges()
+        let clock = ManualClock()
         let calls = Locked<[String]>([])
         let follower = ScreenChangeFollower(
-            changes: screens, settleTime: .milliseconds(100), began: { calls.withLock { $0.append("began") } },
-            settled: { calls.withLock { $0.append("settled") } })
+            changes: screens, settleTime: .milliseconds(100), clock: clock,
+            began: { calls.withLock { $0.append("began") } }, settled: { calls.withLock { $0.append("settled") } })
         defer { follower.stop() }
 
-        for _ in 1...3 {
+        for change in 1...3 {
             screens.change()
-            try await Task.sleep(for: .milliseconds(20))
+            try await eventually { clock.looks == change && clock.sleepers == 1 }
+            clock.advance(by: .milliseconds(20))
         }
-        try await Task.sleep(for: .milliseconds(400))
-        #expect(calls.value == ["began", "settled"])
+        #expect(calls.value == ["began"])
+        clock.advance(by: .milliseconds(100))
+        try await eventually { calls.value == ["began", "settled"] }
 
         screens.change()
-        try await Task.sleep(for: .milliseconds(400))
+        try await eventually { clock.looks == 4 && clock.sleepers == 1 }
+        #expect(calls.value == ["began", "settled", "began"])
+        clock.advance(by: .milliseconds(100))
+        try await eventually { calls.value.count == 4 }
         #expect(calls.value == ["began", "settled", "began", "settled"])
     }
 
