@@ -1,11 +1,11 @@
 {
   "name": "Mesa (KosmicKrisp)",
   "supplier": "Organization: TablePro",
-  "version": "2b0fd5644dcbf913ce7c1b1c02e3e8ee5f93ac98",
+  "version": "731628b5fbd678a4dc78d5a2d44964745023a6b6",
   "homepage": "https://mesa3d.org",
   "source": {
-    "url": "https://github.com/osmates/mesa/archive/2b0fd5644dcbf913ce7c1b1c02e3e8ee5f93ac98.tar.gz",
-    "sha256": "67a26fe1079ddf83f011b3496376ff770a4281b9b5836ff13373af2ba20e065e"
+    "url": "https://github.com/osmates/mesa/archive/731628b5fbd678a4dc78d5a2d44964745023a6b6.tar.gz",
+    "sha256": "5d9781c3368d9c6aa0e9f9b841562eb5445e48c01196197481a2076938c0ad48"
   },
   "fork": {
     "repository": "https://github.com/osmates/mesa",
@@ -14,7 +14,7 @@
       "supplier": "Organization: freedesktop.org",
       "repository": "https://gitlab.freedesktop.org/mesa/mesa",
       "branch": "main",
-      "commit": "5dc8f58febcb9c520ea0f0ea3d758dfbf4c67f11",
+      "commit": "aef7195d4f0eb45087c1d3c2baa596595efe6d96",
       "purl": "pkg:generic/mesa"
     }
   },

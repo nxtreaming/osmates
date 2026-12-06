@@ -11,76 +11,83 @@ nothing but macOS. The script signs it ad hoc into `libvulkan_kosmickrisp.xcfram
 `RenderServer/kosmickrisp_icd.json`, which names the library by file name: the loader opens it as dyld looks a name
 up, in the render server's rpath, the bundle's Frameworks.
 
-- Upstream: <https://gitlab.freedesktop.org/mesa/mesa>, `main` at `5dc8f58febcb`, after 26.3.0, for KosmicKrisp's
-  geometry shaders, which 26.3.0 lacks and DXVK needs. It has KosmicKrisp's fix of host pointer imports at an offset,
-  which Venus' host visible memory is, as 26.3.0 does, and no fix of Venus' own: the pinned virglrenderer gives a
-  guest a device-local memory type of its own (merge request !1692), so tiled images never land in imported host
-  memory, which Mesa's merge requests !44221 (open) and !44929 (closed) would have fixed in the driver. That type,
-  when not allocated for export, is also the only memory that can back sparse tiles: the driver maps tiles only from
-  memory it allocated itself, and binds imported memory as unbound. A 3D image's tail bound in pieces is the one
-  case where tiles map memory the image holds itself. It builds on macOS as it is.
-- Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `5dc8f58febcb` plus, in this order:
+- Upstream: <https://gitlab.freedesktop.org/mesa/mesa>, `main` at `aef7195d4f0e` (2026-12-05), after 26.3.0, for
+  KosmicKrisp's geometry shaders, which 26.3.0 lacks and DXVK needs. Since the previous base, `5dc8f58febcb`, it
+  reworked the driver's barriers, with a visibility argument on each, refuses an allocation past 95% of Metal's
+  recommended working set (`KK_WORKAROUND_20`, Metal panics the kernel when device memory runs out), keeps 32-bit
+  integer subgroup reductions native, and took OSMates' Bresenham topology fix as `f8069bb2f04`. It has KosmicKrisp's
+  fix of host pointer imports at an offset, which Venus' host visible memory is, and no fix of Venus' own: the pinned
+  virglrenderer gives a guest a device-local memory type of its own (merge request !1692), so tiled images never land
+  in imported host memory, which Mesa's merge requests !44221 (open) and !44929 (closed) would have fixed in the
+  driver. That type, when not allocated for export, is also the only memory that can back sparse tiles: the driver
+  maps tiles only from memory it allocated itself, and binds imported memory as unbound. A 3D image's tail bound in
+  pieces is the one case where tiles map memory the image holds itself. It builds on macOS as it is.
+- Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `aef7195d4f0e` plus, in this order, each
+  commit signed. OSMates' own carry `Generated-by: LLM`, the trailer Mesa asks of code an agent wrote. The branches
+  named below for merge requests still sit on the previous base, `5dc8f58febcb`, and are rebased when a request is
+  sent; the commits on `osmates` differ from them only where upstream's barrier rework, `KK_WORKAROUND_20` and
+  feature lists met them.
   - Willie Abrams' seven commits of
     [!44928](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44928), kk: Implement
-    VK_EXT_transform_feedback, rebased with their author kept, each saying where it comes from: `2659cb80` kk: Keep GS
-    metadata with the pipeline's VS, `d083dcb4` kk: Support transform feedback in GS emulation, `eb0d4ded` kk: Add a
-    passthrough GS for transform feedback, `05d4ba90` kk: Rasterize the selected GS stream, `462cd327` kk: Support
-    transform feedback stream queries, `2f666e13` kk: Implement vkCmdDrawIndirectByteCount2EXT and `a08142c3` kk:
+    VK_EXT_transform_feedback, rebased with their author kept, each saying where it comes from: `85653622` kk: Keep GS
+    metadata with the pipeline's VS, `56cb2a24` kk: Support transform feedback in GS emulation, `501f80c5` kk: Add a
+    passthrough GS for transform feedback, `cc6bbc40` kk: Rasterize the selected GS stream, `78e07633` kk: Support
+    transform feedback stream queries, `2b4ba9ed` kk: Implement vkCmdDrawIndirectByteCount2EXT and `8e8b39e1` kk:
     Advertise VK_EXT_transform_feedback. Transform feedback with four streams, its queries and byte count draws,
     through the geometry shader emulation KosmicKrisp shares with Honeykrisp; Direct3D 11's stream output needs it
     through DXVK. Two of them say how they meet KosmicKrisp's compute dispatch workaround for M1 and M2, which
-    landed after the request's base.
-  - OSMates' five commits for polygon modes, Vulkan's `fillModeNonSolid`, which DXVK requires of every device, in two
-    merge requests, neither sent yet:
-    - `2639a63c` kk: Reduce the Vulkan topology before checking for bresenham lines, a request of its own. It applies
-      to upstream's `main` without !44928. On the fork's branch `kk-bresenham-topology`.
-    - kk: Advertise fillModeNonSolid, on the fork's branch `polygon-mode`: `19e37c68` kk: Rasterize
-      VK_POLYGON_MODE_LINE with Metal's lines fill mode, `b984d204` poly: Rasterize a geometry shader's triangles as
-      points, `e43d0c13` kk: Emulate VK_POLYGON_MODE_POINT in the geometry stage and `db10c617` kk: Advertise
-      fillModeNonSolid. It builds on `2639a63c`, which changes the same lines, and on !44928's passthrough GS
-      (`eb0d4ded`), so it goes upstream after both. Metal draws a triangle's edges as lines but has no fill mode for
-      points, so a geometry shader, the application's or a passthrough one, draws the vertices of each triangle left
-      after culling and clipping as points, with the polygon's facing, flat values and depth bias. Transform feedback
-      still captures the triangles.
+    landed after the request's base. Their dispatch barriers in the GS prerasterization take the alias visibility
+    the barrier rework gives the same barriers.
+  - OSMates' four commits for polygon modes, Vulkan's `fillModeNonSolid`, which DXVK requires of every device, one
+    merge request on the fork's branch `polygon-mode`, not sent yet: `347f55b1` kk: Rasterize VK_POLYGON_MODE_LINE
+    with Metal's lines fill mode, `4997eb2b` poly: Rasterize a geometry shader's triangles as points, `c28244d4` kk:
+    Emulate VK_POLYGON_MODE_POINT in the geometry stage and `b162593a` kk: Advertise fillModeNonSolid. It builds on
+    the Bresenham fix upstream took, which changes the same lines, and on !44928's passthrough GS (`501f80c5`), so it
+    goes upstream after !44928. Metal draws a triangle's edges as lines but has no fill mode for points, so a geometry
+    shader, the application's or a passthrough one, draws the vertices of each triangle left after culling and
+    clipping as points, with the polygon's facing, flat values and depth bias. Transform feedback still captures the
+    triangles. `4997eb2b` changes `src/poly` and `src/asahi`, whose maintainers take no patch an agent wrote, so it
+    cannot be sent as it is.
   - OSMates' two commits for texel buffer offsets, which vkd3d-proton requires of every device for Direct3D 12, in one
-    merge request not sent yet, on the fork's branch `texel-offset`: `aed4a132` kk: Allow texel buffer views at any
-    texel offset and `fa3c7b57` kk: Report single texel alignment for texel buffers. Metal starts a texture buffer
+    merge request not sent yet, on the fork's branch `texel-offset`: `8ece9e14` kk: Allow texel buffer views at any
+    texel offset and `a9435900` kk: Report single texel alignment for texel buffers. Metal starts a texture buffer
     only at a multiple of 16 bytes, so the driver creates a view's texture at the multiple below the view's offset,
     keeps the texels in between in the descriptor and adds them to every coordinate in the shader. They apply to
     upstream's `main` without the commits above.
   - OSMates' seven commits for sparse resources and min/max filtering, which Direct3D's tiled resources need through
     vkd3d-proton and DXVK, in six merge requests not sent yet, each on a fork branch at its last commit. The four
     sparse requests build on each other, in this order:
-    - `58592b14` kk: Implement sparse binding on placement sparse resources, on the branch `kk-sparse-binding`.
+    - `b0b1f966` kk: Implement sparse binding on placement sparse resources, on the branch `kk-sparse-binding`.
       Metal 4 maps 64 KB tiles of a heap into placement sparse buffers and textures as operations on the command
       queue; `vkQueueBindSparse` becomes those operations after the submit's waits. Metal leaves staying inside a
       resource and its heap to the caller, so a bind that does not start on a tile, or reaches past its resource or
       its memory, is dropped. Each resource records which memory its tiles map, and each mapped tile holds a
       reference on that memory: freeing the memory keeps its heap until the last tile that maps it unmaps or its
       resource goes. A batch that unmaps ends by mapping a tile of the driver's own, as work that read through an
-      unmapped tile keeps reading its old page until the queue maps something.
-    - `067879ae` kk: Implement sparse residency for buffers and 2D images, on the branch `kk-sparse-residency`:
+      unmapped tile keeps reading its old page until the queue maps something. A sparse heap is allocated after
+      `KK_WORKAROUND_20`'s check, as every heap is.
+    - `8776a126` kk: Implement sparse residency for buffers and 2D images, on the branch `kk-sparse-residency`:
       image binds by region of tiles, sparse format properties and mip tails, aliasing and the standard 2D block
       shapes. An image bind of a layer or level the image lacks is dropped. BC, ETC2 and EAC formats get no
       residency: Metal misplaces levels of their placement sparse textures at sizes such as 51 x 65, 1028 x 1028
       and 1920 x 1080. Residency is not strict here: a write to an unbound tile is dropped, but the invocation that
       wrote it reads it back until the next barrier.
-    - `7bc9eca1` kk: Bind sparse images of every type and sample count Metal takes, on the branch
+    - `9233f892` kk: Bind sparse images of every type and sample count Metal takes, on the branch
       `kk-sparse-image-types`, as Vulkan requires sparse binding of every image type once the device has it.
       Residency stays with single sample 2D images. A 2D tail maps tile by tile from the memory bound to it. A 3D
       tail maps in one piece, from the bound memory when it is bound whole to consecutive tiles of one memory
       object, and otherwise from a heap of the image's own, made on the first such bind, so such a tail neither
       lives in nor aliases the memory bound to it: Metal misplaces or faults on a 3D tail whose tiles come from
       several heaps.
-    - `a3e7b265` kk: Back texel buffer views of sparse buffers with sparse texture buffers, on the branch
+    - `07a2116c` kk: Back texel buffer views of sparse buffers with sparse texture buffers, on the branch
       `kk-sparse-texel-buffers`, which holds the texel buffer offset commits it needs, as Metal makes no texture
       buffer over a sparse buffer.
-    - `7614d19d` nir: Add a texop for the sampler's reduction state and `81f3ba31` kk: Emulate min/max sampler
+    - `dadd661a` nir: Add a texop for the sampler's reduction state and `5432fea8` kk: Emulate min/max sampler
       reduction, one request. On the branch `kk-minmax` the same two commits apply to upstream's `main` alone
       (`56313cb4`, `e6166582`). Metal reduces min/max only from Apple10 GPUs and ignores the mode when a filter is
       nearest, so wherever Metal would not, the shader reads each texel of the filter's footprint through a nearest
       sampler and takes their min or max.
-    - `50fedb44` kk: Implement shaderResourceResidency and residencyNonResidentStrict, on the branch `kk-tier2`, after
+    - `b89b4dbe` kk: Implement shaderResourceResidency and residencyNonResidentStrict, on the branch `kk-tier2`, after
       all of the above; vkd3d-proton gives tiled resources tier 2 and feature level 12_0 with both. Metal's own
       residency is wrong through a view from a later mip level, so each sparse image the shader can read, write or
       render to gets a shadow texture whose tiles map a heap of ones wherever the image maps memory, and a sparse read
@@ -91,13 +98,13 @@ up, in the render server's rpath, the bundle's Frameworks.
       sparse residency feature.
   - OSMates' two commits for the Windows 3D driver's Direct3D runtimes, in one merge request not sent yet, on the
     fork's branch `kk-linear-color-attachment`, after all of the above. Both apply to upstream's `main` alone.
-    - `a47fa0ab` kk: Allow linear 2D color attachments. The Windows driver makes every shared texture of one level,
+    - `4a4f361f` kk: Allow linear 2D color attachments. The Windows driver makes every shared texture of one level,
       layer and sample linear, as host memory sharing needs, and Direct3D renders to them.
       Linear color formats now report color attachment, blit destination and, but for snorm, blending, as optimal ones
       do, and a linear 2D image takes color attachment usage, as Metal renders to buffer-backed 2D textures. Input
       attachments go through 2D array views, which Metal lacks for linear textures, so linear images stay refused for
       input attachment and depth/stencil usage and for color attachment usage outside 2D.
-    - `2b0fd564` kk: Emit fcanonicalize. dxil-spirv asks every DXBC shader to flush 32-bit denormals, which the driver
+    - `731628b5` kk: Emit fcanonicalize. dxil-spirv asks every DXBC shader to flush 32-bit denormals, which the driver
       does not offer, and NIR then keeps `fcanonicalize`, which the driver printed as an op the Metal compiler
       refused, so vkd3d-proton's graphics pipelines failed. It is now a select that flushes a denormal to zero where
       the shader's float controls ask for its bit size, and the value itself otherwise.
