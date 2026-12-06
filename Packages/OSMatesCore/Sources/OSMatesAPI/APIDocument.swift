@@ -154,6 +154,13 @@ public struct APIDocument: Codable, Hashable, Sendable {
                 name: "audit-export", path: "<folder>/osmates-audit-<UTC time>.jsonl", form: .lines,
                 schema: try TypeSchema.document(for: AuditExportLine.self, context: context))
         }
+
+        // A Mac's report to its team as the service takes it, kept here while it waits to be sent (ADR-0239).
+        public static func teamMacReport(in context: SchemaContext) throws -> File {
+            File(
+                name: "team-mac-report", path: "~/Library/Application Support/OSMates/TeamReport/report.json",
+                form: .value, schema: try TypeSchema.document(for: TeamMacReport.self, context: context))
+        }
     }
 
     // A feature by the code the account service's products and entitlements name it by, and the edition that adds it.

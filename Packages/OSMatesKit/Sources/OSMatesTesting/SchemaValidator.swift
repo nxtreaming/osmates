@@ -1,7 +1,8 @@
 import Foundation
 import OSMatesAPI
 
-// Null is refused everywhere, `strict` closes every object, and `format` is an annotation only (ADR-0130).
+// Null is refused everywhere, `strict` closes every object, and `format` is an annotation only (ADR-0130). A pattern is
+// searched for, unanchored, as JSON Schema says.
 public struct SchemaValidator {
     public enum Mode: Sendable {
         case open, strict
@@ -149,6 +150,17 @@ public struct SchemaValidator {
             }
             if let maximum = schema["maximum"] as? NSNumber, number.doubleValue > maximum.doubleValue {
                 found.append(Violation(path: path, message: "\(number) is above \(maximum)"))
+            }
+        }
+        if let text = instance as? String {
+            if let pattern = schema["pattern"] as? String,
+                (try? NSRegularExpression(pattern: pattern))?.firstMatch(
+                    in: text, range: NSRange(text.startIndex..., in: text)) == nil
+            {
+                found.append(Violation(path: path, message: "\(Self.text(text)) doesn't match \(pattern)"))
+            }
+            if let longest = schema["maxLength"] as? Int, text.unicodeScalars.count > longest {
+                found.append(Violation(path: path, message: "longer than \(longest)"))
             }
         }
         if let array = instance as? [Any] {
