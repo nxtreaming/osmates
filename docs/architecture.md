@@ -317,9 +317,10 @@ environment of programs it starts, and the runner has the agent trust the author
 ([ADR-0160](adr/0160-proxy-credentials.md)). `EditionSource` says what the Mac may run: `Editions` reads osmatesd's
 source at each check and gives Free once the account's word ran out or no year of updates covers the build's date;
 `EditionSources` takes the official app's account wherever the build carries it, on any version and channel, and
-otherwise `BetaEdition` before 1.0.0 or `FreeEdition` from it. Every start goes through the supervisor's `StartLine`,
-which counts the framework's two macOS places and the places the edition counts, and each Pro feature's gate asks
-`Entitlement.allows` where the feature runs ([ADR-0164](adr/0164-free-pro-and-team-editions.md)). In the app,
+otherwise `BetaEdition` before 1.0.0 or `FreeEdition` from it. The edition sets no limit on machines: the supervisor's
+`StartLine` holds only macOS starts past the framework's two macOS places, and each Pro feature's gate asks
+`Entitlement.allows` where the feature runs ([ADR-0164](adr/0164-free-pro-and-team-editions.md),
+[ADR-0238](adr/0238-free-for-every-use.md)). In the app,
 `AccountModel` reads the same port for Settings > Account and the controls the edition leaves out, and gives
 `SoftwareUpdater` the years of updates, whose `UpdateCoverage` decides which releases Sparkle's delegate offers; no
 check runs before osmatesd answers. `CIRunnerPools` fills each runner pool's slots through the `CIRunnerMachines` port,
@@ -634,8 +635,8 @@ captured guest image rather than trusted host instructions ([ADR-0036](adr/0036-
 
 LanguageModel adapts Apple's Foundation Models framework for the creator's setup assistant. `SystemLanguageModelDrafter`
 implements Application's `MachineDrafter` port with `SystemLanguageModel`, the on-device model, and never the server
-model: a draft is guided generation of a `@Generable` type with three tools whose answers `MachineDraftFacts` words
-from the catalog, this Mac's limits and its edition. It depends on Application and Domain, and only the app links it.
+model: a draft is guided generation of a `@Generable` type with two tools whose answers `MachineDraftFacts` words
+from the catalog and this Mac's limits. It depends on Application and Domain, and only the app links it.
 The draft it returns is the model's; Domain's `MachineDraft.fitted` checks it against the catalog and limits before
 the creator's form takes it, and only the person's Create makes a machine
 ([ADR-0201](adr/0201-setup-assistant-on-apples-on-device-model.md)).
@@ -967,8 +968,7 @@ The official app's account lives in `osmatesd` alone. `OfficialEdition.account(_
 without the package gets `UnavailableAccount` beside `BetaEdition` or `FreeEdition`. `AccountContext` hands the package
 the `EditionBuild`, a quiet `KeychainSecretStore` for `com.osmates.OSMates.account` behind `ReplaceableSecretStore`,
 `SystemHostIdentity` for the machine ID, its folder `~/Library/Application Support/OSMates/Account`, a clock and the
-log. Each element of the account's `changes` calls `VirtualMachineSupervisor.editionChanged()`, which hands waiting
-starts on ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)).
+log ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)).
 
 The app runs only the browser step. `AccountModel` asks `osmatesd` for `beginBrowserSignIn`, hands the page and its
 `BrowserCallback` to the `WebAuthentication` port, which Platform's `SystemWebAuthentication` serves with an

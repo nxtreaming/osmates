@@ -104,9 +104,9 @@ In the code, `MachineTemplate` is a creator's image (ADR-0047). Here a template 
 
 ## Amendments
 
-- Point 9 is amended by [ADR-0179](0179-macos-template-for-xcode-work.md) on 2026-11-11: the editions are decided
-  ([ADR-0164](0164-free-pro-and-team-editions.md)), and `template make` needs `EditionFeature.templates`, which Pro
-  adds; machines from a template stay in every edition.
+- Point 9 is amended by [ADR-0179](0179-macos-template-for-xcode-work.md) and
+  [ADR-0238](0238-free-for-every-use.md): the editions are decided ([ADR-0164](0164-free-pro-and-team-editions.md)),
+  and `template make` is in every edition, as machines from a template are.
 - Points 2 and 7 are amended by [ADR-0162](0162-template-for-agents.md) on 2026-11-09: the catalog's `agent-linux`
   is a creation that ends as a template once its set-up boot has sealed it, which an agent may not make; a run or a
   clone that names no machine takes the newest such template.

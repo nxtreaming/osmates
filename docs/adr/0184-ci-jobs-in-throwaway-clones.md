@@ -94,9 +94,8 @@ date: 2026-11-12
    - cleanup stops and deletes the clone and prints what it did, whatever happened before;
    - a GitLab Runner that ends before cleanup ends the clone's controlling process, so osmatesd stops it, and as an
      ephemeral machine deletes it. osmatesd deletes a stopped ephemeral machine at its own start.
-7. **Pro.** `EditionFeature.ciRunners`. Adding a pool and each GitLab prepare are `add`. Each slot's fill is `keep`:
-   without the feature the slot waits, says why and asks again each minute, and nothing that runs stops. Listing,
-   removing and cleanup need nothing.
+7. **Every edition.** CI runners need no edition ([ADR-0238](0238-free-for-every-use.md)). Listing, removing and
+   cleanup need nothing either.
 8. **Command line.** `osmates runner list|add|remove` print `[CIRunnerPoolStatus]` and `CIRunnerPoolStatus` with
    `--json`, from `DaemonRequest.ciRunners`, `addCIRunner` and `removeCIRunner`, which only the app and the person
    send; the trail records an add and a remove with the pool's names and the credential's name. The `gitlab` stages
@@ -134,3 +133,5 @@ date: 2026-11-12
   clone once it stopped, so their own delete can be refused with `machineBeingDeleted`. They then read the library
   every half second and count the clone deleted once it is gone there, within the stop's bound of 200 seconds, as a
   trajectory run's delete does ([ADR-0203](0203-agent-trajectories-for-training.md)).
+- Point 7 is rewritten in place by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: `EditionFeature.ciRunners`
+  is gone, and CI runners are in every edition.

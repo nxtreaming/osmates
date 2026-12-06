@@ -71,10 +71,9 @@ date: 2026-11-13
    - Each run is osmatesd's `event` record `auditExported`, with the folder, the file, the records, `first`, `last`,
      `hash`, the problems, the first problem and the exports it removed; a run refused or failed has that outcome and
      why. `audit schedule` shows the last run and the next.
-7. **The edition.** `EditionFeature.auditExport`, "Audit export", is a Team feature: its `edition` is `team`, as
-   ADR-0195's `managedPolicy`, and a refusal of a Team feature says it needs OSMates Team. `audit export` and setting a
-   folder or a count are `add`; turning it off needs none; each daily run is `keep`, which a lapse refuses, as ADR-0164
-   point 9 refuses exports. A refused run is recorded and writes nothing. A managed folder needs the edition too.
+7. **The edition.** `EditionFeature.auditExport`, "Audit export", is a Team feature: its `edition` is `team`, and a
+   refusal of a Team feature says it needs OSMates Team. `audit export` and setting a folder or a count are `add`;
+   turning it off needs none; each daily run is `keep`, which a lapse refuses, as ADR-0164 point 9 refuses exports. A refused run is recorded and writes nothing. A managed folder needs the edition too.
 8. **Reading an export back.** `audit verify --against` takes an export, or a folder of them, beside kept copies of
    the trail. `AuditExportReading` checks its header, its records as a run (holes too when it has no filter), its end
    against them and the problems the end recorded, and the command compares each record with the trail's of the same
@@ -103,3 +102,8 @@ date: 2026-11-13
 - Each line wrapped as a string in an envelope: exact too, but a collector would get strings in place of records.
 - A manifest beside each export: two files a collector must keep together.
 - Signing each export: OSMates keeps no key that the person's account couldn't use too (ADR-0098 point 14).
+
+## Amendments
+
+- Point 7 is amended by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: it no longer names
+  `EditionFeature.managedPolicy`, which is gone.

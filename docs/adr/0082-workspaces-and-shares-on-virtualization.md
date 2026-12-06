@@ -399,8 +399,8 @@ writable share, and `--no-events` turns it off for one; macOS guests' mount and 
   `core.hooksPath` inside the share; osmatesd notes them at a start and tells what changed at a stop or an agent
   session's end.
 
-- Point 12 is amended by [ADR-0164](0164-free-pro-and-team-editions.md): making an agent sandbox, a clone with the preset, needs OSMates Pro; a sandbox made
-  stays and starts in every edition.
+- Point 12 is amended by [ADR-0164](0164-free-pro-and-team-editions.md) and [ADR-0238](0238-free-for-every-use.md):
+  an agent sandbox, a clone with the preset, is in every edition.
 
 - Point 12 is amended on 2026-11-11: Windows PowerShell started with `-EncodedCommand` writes its progress records
   to standard error as CLIXML, and a guest check on Windows 11 build 26300 read `#< CLIXML` and an `<Objs>` block

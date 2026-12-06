@@ -262,30 +262,22 @@ use Pro features or the account, so they must pass on that build too:
 
 | Filter | What it uses |
 |---|---|
-| `IntegrationTests/Editions` | Free's two machines at once, from a Free `TestEdition`; needs `OSMATES_TWO_GUESTS=1` |
 | `IntegrationTests/AccountCommands` | `osmates account` and its subcommands, from a `TestAccount` |
-| `IntegrationTests/HostSleep` | Keep the Mac awake |
-| `IntegrationTests/StartAtLogin` | Start at Login |
 | `IntegrationTests/Watchdog` | Watchdog restarts |
 | `IntegrationTests/Recording` | Recording export |
 | `IntegrationTests/Credentials` | Credentials |
-| `IntegrationTests/Templates` | Making templates |
-| `IntegrationTests/XcodeTemplate` with `OSMATES_XCODE_TEMPLATE=make` | Making templates, the Xcode template |
-| `IntegrationTests/AgentCore`, `IntegrationTests/GuestMCPServer` | Agent sandboxes |
 | `IntegrationTests/Update` | Updates finished without the app; needs `make update-variant` first |
-| `IntegrationTests/Windows/checksWindows` with `OSMATES_WINDOWS_STEPS=host-sleep` | Keep the Mac awake on Windows |
 | `IntegrationTests/Windows/checksWindows` with `OSMATES_WINDOWS_STEPS=recording` | Recording export on Windows |
-| `IntegrationTests/ReleaseSoak` | Keep the Mac awake, through `make soak` |
-| `IntegrationTests/WeekSoak` | Keep the Mac awake, through `make soak-week`; a Release `osmatesd` needs an imported activation file and the Mac signed out |
+| `IntegrationTests/ReleaseSoak` | The account's activation file, through `make soak` |
+| `IntegrationTests/WeekSoak` | The account's activation file, through `make soak-week`; a Release `osmatesd` needs an imported activation file and the Mac signed out |
 
 ```sh
 make edition
 make update-variant
-make integration INTEGRATION_FILTER='IntegrationTests/(AccountCommands|HostSleep|StartAtLogin|Watchdog|Recording|Credentials|Templates|AgentCore|GuestMCPServer|Update)/'
-OSMATES_TWO_GUESTS=1 make integration INTEGRATION_FILTER='IntegrationTests/Editions/'
+make integration INTEGRATION_FILTER='IntegrationTests/(AccountCommands|Watchdog|Recording|Credentials|Update)/'
 ```
 
-The `XcodeTemplate`, Windows and soak rows run on their own, with the setting or `make` goal their row names.
+The Windows and soak rows run on their own, with the setting or `make` goal their row names.
 
 The Debug suites get Pro from the `TestEdition` the run sets. A Release `osmatesd` doesn't read it, so the release soak
 of the official app needs an activation file for the ID `osmates account machine-id` prints. Make it on the TablePro

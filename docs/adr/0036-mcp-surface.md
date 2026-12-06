@@ -151,10 +151,9 @@ made to translate them makes mistakes.
   other Mac by its profile for that client, and `osmates mcp install --mac` registers a server named `osmates-<Mac>` beside
   the local one, and leaves an entry of that name that is another Mac's or not OSMates'.
 
-- Amended by [ADR-0164](0164-free-pro-and-team-editions.md): on a Mac whose edition limits its machines, a session's instructions end with one sentence
-  saying that OSMates Free runs two machines at once and that a start past that waits, read once a session from
-  `osmatesd`; `queue` of `vm_start` and `vm_run` waits for the edition's places too, and tools/list is the same in
-  every edition.
+- Amended by [ADR-0164](0164-free-pro-and-team-editions.md) and [ADR-0238](0238-free-for-every-use.md): tools/list
+  and a session's instructions are the same in every edition; `queue` of `vm_start` and `vm_run` waits for one of
+  the two macOS places.
 
 - Points 2 and 5 are amended by [ADR-0169](0169-api-shapes-before-version-one.md) on 2026-11-10: structured content's
   keys are camelCase (`coordinateSpace`, `exitCode`, `guestData`); arguments keep their snake_case names.

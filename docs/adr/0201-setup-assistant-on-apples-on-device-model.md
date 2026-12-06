@@ -49,11 +49,10 @@ date: 2026-11-13
 3. **The draft.** `DraftOutput` is `@Generable`, in this order: system, image, engine, CPUs, memory and disk in GiB,
    3D, network access, the presets an allowlist allows, up to four share suggestions and a short note. It becomes
    `MachineDraft` (Domain). A share is a name, read-only and what it is for; the model never gives a path.
-4. **The tools.** Three, each answered by `MachineDraftFacts` (Application) in short lines:
+4. **The tools.** Two, each answered by `MachineDraftFacts` (Application) in short lines:
    - `images`: the creator's own templates of a system, with engines and defaults;
    - `limits`: this Mac's CPUs, memory and disk for an image on an engine, the memory the Mac keeps, and whether it
-     draws 3D;
-   - `edition`: the edition osmatesd last said and how many machines it runs at once.
+     draws 3D.
 5. **The check.** `MachineDraft.fitted(to:host:)` refuses an image the creator does not offer (an agent's or Xcode's
    template, another app's machine) or of another system. It fits the rest and lists what it changed: an engine the
    image lacks, CPUs and memory within `ResourceLimits` and the 4 GiB the Mac keeps, the disk within the image's
@@ -97,3 +96,5 @@ date: 2026-11-13
   Microsoft's ISO and a password, and a Linux desktop's draft for a password.
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 the session answers through
   `respond(generating:includeSchemaInPrompt:options:)` and `LanguageModelSession.GenerationError` gives the failures.
+- Point 4 is rewritten in place by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: the `edition` tool is gone,
+  since the edition sets no limit on machines.

@@ -219,6 +219,5 @@ date: 2026-10-30
 
 - Point 1 is amended by [ADR-0161](0161-templates-for-new-machines.md) on 2026-11-09: a template never starts, so
   making one turns its start at login off, and setting it on is refused.
-- Amended by [ADR-0164](0164-free-pro-and-team-editions.md): turning Start at Login on needs OSMates Pro, and without it the round starts nothing and
-  records `notStartedAtLogin` with `editionRequired` for each machine set to start, with no notice; the settings
-  stay.
+- Amended by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: Start at Login is in every edition, as before
+  [ADR-0164](0164-free-pro-and-team-editions.md).

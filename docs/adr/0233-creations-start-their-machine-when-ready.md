@@ -75,8 +75,8 @@ date: 2026-12-05
 ## Consequences
 
 - A machine made with the option starts when it is ready whether or not OSMates is open, and its window appears then.
-- On OSMates Free with two machines running, the new machine waits and starts once one stops, which can be much later
-  than its creation.
+- A new macOS machine made while two macOS machines run waits and starts once one stops, which can be much later than
+  its creation.
 - A window that opens while another app is in front stays behind it; only OSMates in front brings it forward.
 - New Machine starts what it makes unless the person unchecks the box.
 - osmatesd dying between the machine's join and its start's launch loses the start; the machine is in the library,
@@ -97,3 +97,8 @@ date: 2026-12-05
   crash between them would need it.
 - **Off by default**: the guides told people to start each new machine by hand, and the first run's machine is meant to
   open by itself.
+
+## Amendments
+
+- The consequence on a machine that waits is rewritten in place by [ADR-0238](0238-free-for-every-use.md) on
+  2026-12-06: the edition sets no limit, so only a macOS machine waits, for one of Apple's two macOS places.

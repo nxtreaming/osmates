@@ -23,8 +23,8 @@ date: 2026-12-05
   approves it in Login Items; `openSystemSettingsLoginItems()` opens the pane.
 - Debian 13 Desktop downloads about 630 MB and is ready a few minutes later, with 3D on every macOS OSMates runs on
   ([ADR-0223](0223-linux-desktops-on-the-engine.md)). The template for agents downloads the same Debian image. The
-  image cache shares one download between creations of one image, and a creation's set-up boot past the edition's
-  limit of machines at once waits its turn. macOS
+  image cache shares one download between creations of one image, and a creation's set-up boot waits only for one
+  of Apple's two macOS places. macOS
   27 installs and runs only from macOS 26.6 on, and sets its account up by itself only on a Mac with macOS 27
   ([ADR-0221](0221-current-and-previous-macos.md)). Windows needs the person's ISO.
 - A creation's start lived in the app's memory, for the welcome's machine only (`LibraryModel.startWhenCreated`).
