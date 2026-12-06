@@ -324,18 +324,17 @@ for problem in firstPolicy.problems {
 let credentialBroker = CredentialBroker(
     proxy: NetworkCredentialProxy(authority: KeychainAuthority(folder: authorityFolder, key: authorityKey)),
     credentials: credentialLibrary)
-// Only a build with Sparkle's key checks; a Debug osmatesd reads the file its TestUpdateFeed default names (ADR-0240).
+// A release build with Sparkle's key reads the feed; a Debug osmatesd only the file TestUpdateFeed names (ADR-0240).
 #if DEBUG
-    let testFeed = UserDefaults.standard.string(forKey: "TestUpdateFeed").map { URL(filePath: $0) }
+    let releaseFeed = UserDefaults.standard.string(forKey: "TestUpdateFeed").map { URL(filePath: $0) }
 #else
-    let testFeed: URL? = nil
+    let appInfo = Bundle(url: application)
+    let releaseFeed = (appInfo?.object(forInfoDictionaryKey: "SUPublicEDKey") as? String).flatMap { key in
+        key.isEmpty ? nil : (appInfo?.object(forInfoDictionaryKey: "SUFeedURL") as? String).flatMap(URL.init(string:))
+    }
 #endif
-let appInfo = Bundle(url: application)
-let signedFeed = (appInfo?.object(forInfoDictionaryKey: "SUPublicEDKey") as? String).flatMap { key in
-    key.isEmpty ? nil : (appInfo?.object(forInfoDictionaryKey: "SUFeedURL") as? String).flatMap(URL.init(string:))
-}
 let releaseLogger = Logger(subsystem: "com.osmates.OSMates", category: "updates")
-let releases = (testFeed ?? signedFeed).map { feed in
+let releases = releaseFeed.map { feed in
     ReleaseCheck(
         source: AppReleaseCheckSource(app: application, feed: feed), editions: editions, running: version,
         macOS: macOS.version, log: { releaseLogger.notice("\($0, privacy: .public)") })

@@ -82,6 +82,29 @@ import Testing
         #expect(sparkle.events.last == .checked)
     }
 
+    // A notification's click that launched the app: Sparkle shows the update once it starts.
+    @Test func aCheckBeforeSparkleStartsRunsAtTheStart() {
+        let updater = make()
+
+        updater.checkForUpdates()
+        #expect(sparkle.events.isEmpty)
+        updater.start()
+
+        #expect(sparkle.events == [.started, .checked])
+    }
+
+    // ADR-0240: osmatesd reads the skipped build from the app's defaults.
+    @Test func aSkipIsKeptUntilTheNextAnswer() {
+        defer { clean() }
+        let updater = make()
+        let defaults = UserDefaults(suiteName: suite)
+
+        updater.answered(skipping: "0.4.0")
+        #expect(defaults?.string(forKey: UpdatePreferences.skippedVersionKey) == "0.4.0")
+        updater.answered(skipping: nil)
+        #expect(defaults?.object(forKey: UpdatePreferences.skippedVersionKey) == nil)
+    }
+
     @Test func includeBetaVersionsAddsTheChannelAndResetsTheCycle() {
         defer { clean() }
         let updater = make(channel: nil)

@@ -12,26 +12,23 @@ import Testing
         private struct State {
             var preferences = UpdatePreferences(checks: .on, includesBetaVersions: true)
             var record = ReleaseCheckRecord()
-            var preferenceReads = 0
             var appcastReads = 0
         }
 
         private let state = Locked(State())
 
         var record: ReleaseCheckRecord { state.value.record }
-        var preferenceReads: Int { state.value.preferenceReads }
         var appcastReads: Int { state.value.appcastReads }
 
         func set(_ checks: UpdateStatus.Checks) {
             state.withLock { $0.preferences.checks = checks }
         }
 
-        func preferences() -> UpdatePreferences {
-            state.withLock {
-                $0.preferenceReads += 1
-                return $0.preferences
-            }
+        func skip(_ build: String?) {
+            state.withLock { $0.preferences.skipped = build }
         }
+
+        func preferences() -> UpdatePreferences { state.value.preferences }
 
         func appcast() async throws -> Data {
             state.withLock { $0.appcastReads += 1 }
@@ -114,8 +111,25 @@ import Testing
         let running = Task { await check.run(telling: notices) }
         try await eventually(timeout: .seconds(10)) { try await held(notices)?.isWithdrawn == true }
         running.cancel()
-        #expect(source.preferenceReads == 1 && source.appcastReads == 0)
-        #expect(source.record.offer == nil)
+        #expect(source.appcastReads == 0 && source.record.offer == nil)
         #expect(await check.status() == UpdateStatus(available: nil, checked: .distantPast, checks: checks))
+    }
+
+    // As Sparkle's own checks: nothing up to the version the person skipped, and a newer one again.
+    @Test func aSkippedVersionIsNeverTold() async throws {
+        source.skip("0.4.0")
+        let check = makeCheck()
+        let presenter = FakeNoticePresenter()
+        let notices = makeNotices(check, presenter)
+        let running = Task { await check.run(telling: notices) }
+        try await eventually(timeout: .seconds(10)) { source.record.checked != nil }
+        try await Task.sleep(for: .milliseconds(200))
+        running.cancel()
+        #expect(source.record.offer == Self.offer && source.record.told == nil)
+        #expect(try await held(notices) == nil && presenter.openings.isEmpty)
+        #expect(await check.status().available == nil)
+
+        source.skip("0.3.0")
+        #expect(await check.status().available == Self.offer)
     }
 }

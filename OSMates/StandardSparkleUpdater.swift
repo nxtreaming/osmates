@@ -119,6 +119,13 @@ private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
         }
     }
 
+    func updater(
+        _ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        self.updater?.answered(skipping: choice == .skip ? updateItem.versionString : nil)
+    }
+
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         self.updater?.checkEnded()
     }

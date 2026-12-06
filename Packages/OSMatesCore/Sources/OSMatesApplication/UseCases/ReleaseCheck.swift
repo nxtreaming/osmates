@@ -3,16 +3,9 @@ import OSMatesDomain
 
 // osmatesd's daily look at the appcast: each newer release is told once, and the app's Sparkle installs it (ADR-0240).
 public actor ReleaseCheck {
-    public struct Timing: Sendable {
-        public var interval: Duration
-        // After a check that failed, couldn't tell the year of updates, or found checks off.
-        public var retry: Duration
-
-        public init(interval: Duration = .seconds(24 * 60 * 60), retry: Duration = .seconds(60 * 60)) {
-            self.interval = interval
-            self.retry = retry
-        }
-    }
+    static let interval: TimeInterval = 24 * 60 * 60
+    // After a check that failed, couldn't tell the year of updates, or found checks off.
+    static let retry: TimeInterval = 60 * 60
 
     // The release an earlier osmatesd told, which the notices hold from their start.
     public nonisolated let told: ReleaseOffer?
@@ -22,17 +15,13 @@ public actor ReleaseCheck {
     // osmatesd's version, which is also its CFBundleVersion (ADR-0083 point 1).
     private let running: String
     private let macOS: MacOSVersion
-    private let timing: Timing
-    private let clock: any Clock<Duration>
-    private let now: @Sendable () -> Date
     private let log: @Sendable (String) -> Void
     private var record: ReleaseCheckRecord
     private var retryFrom: Date?
 
     public init(
         source: any ReleaseCheckSource, editions: any EditionSource, running: String, macOS: MacOSVersion,
-        timing: Timing = Timing(), clock: any Clock<Duration> = ContinuousClock(),
-        now: @escaping @Sendable () -> Date = { .now }, log: @escaping @Sendable (String) -> Void = { _ in }
+        log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         var record = source.load()
         // Installed since.
@@ -45,28 +34,26 @@ public actor ReleaseCheck {
         self.editions = editions
         self.running = running
         self.macOS = macOS
-        self.timing = timing
-        self.clock = clock
-        self.now = now
         self.log = log
     }
 
     public func status() -> UpdateStatus {
-        let checks = source.preferences().checks
-        return UpdateStatus(available: checks == .on ? record.offer : nil, checked: record.checked, checks: checks)
+        let preferences = source.preferences()
+        return UpdateStatus(available: offer(preferences), checked: record.checked, checks: preferences.checks)
     }
 
     // The continuous clock counts sleep, so a Mac asleep past the day checks as it wakes.
     public func run(telling notices: Notices) async {
         await tell(notices)
         while !Task.isCancelled {
+            // A check dated ahead of the clock, as after the clock was set back, counts from now.
             let next =
-                retryFrom.map { $0 + timing.retry.timeInterval }
-                ?? record.checked.map { $0 + timing.interval.timeInterval } ?? .distantPast
-            let wait = next.timeIntervalSince(now())
+                retryFrom.map { $0 + Self.retry }
+                ?? record.checked.map { min($0, .now) + Self.interval } ?? .distantPast
+            let wait = next.timeIntervalSinceNow
             if wait > 0 {
                 do {
-                    try await clock.sleep(for: .seconds(wait))
+                    try await Task.sleep(for: .seconds(wait))
                 } catch {
                     return
                 }
@@ -77,8 +64,15 @@ public actor ReleaseCheck {
         }
     }
 
+    // Only while checks are on, and never the version the person skipped or one older, as Sparkle's own checks.
+    private func offer(_ preferences: UpdatePreferences) -> ReleaseOffer? {
+        guard preferences.checks == .on, let offer = record.offer else { return nil }
+        if let skipped = preferences.skipped, !UpdateCoverage.isNewer(offer.build, than: skipped) { return nil }
+        return offer
+    }
+
     private func check() async {
-        retryFrom = now()
+        retryFrom = .now
         let preferences = source.preferences()
         guard preferences.checks == .on else {
             if record.offer != nil {
@@ -105,13 +99,13 @@ public actor ReleaseCheck {
         }
         retryFrom = nil
         record.offer = coverage.release(in: releases, running: running, build: \.build, released: \.released)
-        record.checked = now()
+        record.checked = .now
         source.save(record)
         log("osmatesd read the appcast: \(record.offer.map { "OSMates \($0.shown) is available" } ?? "nothing newer")")
     }
 
     private func tell(_ notices: Notices) async {
-        guard let offer = record.offer else {
+        guard let offer = offer(source.preferences()) else {
             await notices.offerUpdate(nil, told: false)
             return
         }

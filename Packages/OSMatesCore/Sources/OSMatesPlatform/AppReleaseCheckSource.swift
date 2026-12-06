@@ -5,7 +5,7 @@ import OSMatesDomain
 
 // Sparkle's keys as the app reads them: managed value, then the person's, then the app's Info.plist (ADR-0240).
 public struct AppReleaseCheckSource: ReleaseCheckSource {
-    public static let recordKey = "ReleaseCheck"
+    static let recordKey = "ReleaseCheck"
     static let automaticChecksKey = "SUEnableAutomaticChecks"
     private static let session = URLSession(configuration: .ephemeral)
 
@@ -34,7 +34,8 @@ public struct AppReleaseCheckSource: ReleaseCheckSource {
         let checks: UpdateStatus.Checks =
             on ? .on : CFPreferencesAppValueIsForced(key, application) ? .managedOff : .off
         let beta = CFPreferencesCopyAppValue(UpdateChannels.includesBetaVersionsKey as CFString, application) as? Bool
-        return UpdatePreferences(checks: checks, includesBetaVersions: beta ?? isBeta)
+        let skipped = CFPreferencesCopyAppValue(UpdatePreferences.skippedVersionKey as CFString, application) as? String
+        return UpdatePreferences(checks: checks, includesBetaVersions: beta ?? isBeta, skipped: skipped)
     }
 
     public func appcast() async throws -> Data {

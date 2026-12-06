@@ -30,7 +30,8 @@ import Testing
         #expect(source.preferences() == UpdatePreferences(checks: .on, includesBetaVersions: true))
         defaults.set(false, forKey: "SUEnableAutomaticChecks")
         defaults.set(false, forKey: UpdateChannels.includesBetaVersionsKey)
-        #expect(source.preferences() == UpdatePreferences(checks: .off, includesBetaVersions: false))
+        defaults.set("0.4.0", forKey: UpdatePreferences.skippedVersionKey)
+        #expect(source.preferences() == UpdatePreferences(checks: .off, includesBetaVersions: false, skipped: "0.4.0"))
     }
 
     @Test func keepsItsRecordAndReadsAFileFeed() async throws {

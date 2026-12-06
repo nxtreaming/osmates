@@ -30,6 +30,7 @@ public final class SoftwareUpdater {
     // nil is the app's own defaults, as `UserDefaults.standard`.
     @ObservationIgnored private let suite: String?
     @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var checksOnStart = false
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var deferredCheck = false
     @ObservationIgnored private var anyway = false
@@ -57,6 +58,10 @@ public final class SoftwareUpdater {
         isStarted = true
         observations = sparkle.observeSettings { [weak self] in self?.refresh() }
         refresh()
+        if checksOnStart {
+            checksOnStart = false
+            checkForUpdates()
+        }
     }
 
     // Sparkle's delegate asks before each check, so a value a profile or `defaults` wrote counts at the next one.
@@ -68,6 +73,11 @@ public final class SoftwareUpdater {
     // past Pro's year for them; one the read can't tell is refused with why (ADR-0164 point 19).
     public func checkForUpdates() {
         guard let sparkle else { return }
+        // A notification's click can launch the app before Sparkle starts, which ignores a check until then.
+        guard isStarted else {
+            checksOnStart = true
+            return
+        }
         guard coverage == .unread else {
             sparkle.checkForUpdates()
             return
@@ -122,6 +132,11 @@ public final class SoftwareUpdater {
             leftOut = UncoveredRelease(version: version(left), released: released(left))
         }
         return offer
+    }
+
+    // Sparkle's delegate: a skip hides that version from osmatesd too, until the person's next answer (ADR-0240).
+    public func answered(skipping build: String?) {
+        UserDefaults(suiteName: suite)?.set(build, forKey: UpdatePreferences.skippedVersionKey)
     }
 
     // Sparkle's delegate, once a check ends, found or not.

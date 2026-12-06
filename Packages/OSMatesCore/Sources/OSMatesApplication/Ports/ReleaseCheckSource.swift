@@ -12,12 +12,17 @@ public protocol ReleaseCheckSource: Sendable {
 }
 
 public struct UpdatePreferences: Hashable, Sendable {
+    // The app's default for the build of the version the person skipped in Sparkle's window.
+    public static let skippedVersionKey = "skippedVersion"
+
     public var checks: UpdateStatus.Checks
     public var includesBetaVersions: Bool
+    public var skipped: String?
 
-    public init(checks: UpdateStatus.Checks, includesBetaVersions: Bool) {
+    public init(checks: UpdateStatus.Checks, includesBetaVersions: Bool, skipped: String? = nil) {
         self.checks = checks
         self.includesBetaVersions = includesBetaVersions
+        self.skipped = skipped
     }
 }
 
