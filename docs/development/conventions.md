@@ -294,8 +294,10 @@ arguments and structured content, and the error codes are one API, versioned by 
     a UI test bundle. Helpers built on Swift Testing go in `OSMatesExpectations`.
   - Bound every wait and pass a cancel on: a time limit cancels the test, not the tasks and threads it made, and a
     starved pool keeps the limit from firing at all. Wait with `eventually`, or `eventuallyOnThisThread` in a
-    synchronous test, and for a task the test made with `value(of:within:)`, never a bare loop or `await task.value`.
-    Sleep with `try await Task.sleep`; `try?` swallows the cancel and runs on.
+    synchronous test, for a task the test made with `value(of:within:)`, and for a view's layout or preferences with
+    `Screenshots.settle`, which turns the main run loop until they hold still. Never wait with a bare loop,
+    `await task.value`, or a fixed number of sleeps or run loop spins. Sleep with `try await Task.sleep`; `try?`
+    swallows the cancel and runs on.
   - Run a program of the Mac with `HostTool.run`, which waits through `ChildProcess` and ends the program at its
     limit, never `Process` with `waitUntilExit` or a pipe read.
   - Test new use cases and domain rules with fakes in `Packages/OSMatesKit/Tests`.
