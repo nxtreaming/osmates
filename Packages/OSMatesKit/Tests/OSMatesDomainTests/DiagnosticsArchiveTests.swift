@@ -42,17 +42,11 @@ import Testing
         #expect(try Self.archive(Self.entries) == Self.archive(Self.entries))
     }
 
-    @Test(.timeLimit(.minutes(1))) func passesUnzipsTest() throws {
+    @Test(.timeLimit(.minutes(1))) func passesUnzipsTest() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "diagnostics-\(UUID().uuidString).zip")
         defer { try? FileManager.default.removeItem(at: file) }
         try Self.archive(Self.entries).write(to: file)
-        let unzip = Process()
-        unzip.executableURL = URL(filePath: "/usr/bin/unzip")
-        unzip.arguments = ["-tq", file.path]
-        unzip.standardOutput = FileHandle.nullDevice
-        try unzip.run()
-        unzip.waitUntilExit()
-        #expect(unzip.terminationStatus == 0)
+        #expect(try await HostTool.run("/usr/bin/unzip", ["-tq", file.path]).status == 0)
     }
 
     @Test func refusesNamesOutsideItsRule() {

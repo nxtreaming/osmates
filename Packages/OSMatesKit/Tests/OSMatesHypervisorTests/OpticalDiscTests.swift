@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -46,9 +47,7 @@ import Testing
         #expect(drive.eject(force: true) == .ejected)
         #expect(fcntl(descriptor, F_GETFD) != -1, "the read in flight still holds it")
         gate.signal()
-        while read.withLock({ $0 }) == nil {
-            Thread.sleep(forTimeInterval: 0.001)
-        }
+        try eventuallyOnThisThread(every: .milliseconds(1)) { read.withLock { $0 } != nil }
         #expect(read.withLock { $0 } == true)
         let deadline = ContinuousClock.now + .seconds(5)
         while gone != nil, ContinuousClock.now < deadline {

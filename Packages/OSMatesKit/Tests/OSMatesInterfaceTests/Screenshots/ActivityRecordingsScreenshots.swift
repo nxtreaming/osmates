@@ -352,7 +352,7 @@ final class AgentsFixtures {
         defer { window.close() }
         for _ in 0..<20 {
             content.layoutSubtreeIfNeeded()
-            try? await Task.sleep(for: .milliseconds(25))
+            try await Task.sleep(for: .milliseconds(25))
         }
         window.displayIfNeeded()
         #expect(!window.isVisible)

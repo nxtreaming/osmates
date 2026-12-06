@@ -1,5 +1,6 @@
 import Dispatch
 import Foundation
+import OSMatesExpectations
 import Synchronization
 import Testing
 import XPC
@@ -95,9 +96,7 @@ final class StandInInterfaces: Sendable {
         answeredBy interfaces: StandInInterfaces, _ start: @escaping @Sendable () async throws -> VmnetInterface
     ) async throws -> Int {
         async let started = start()
-        while interfaces.waiting == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { interfaces.waiting > 0 }
         interfaces.answerStarts(.VMNET_SUCCESS)
         let interface = try await started
         #expect(interfaces.stops == 0, "a running interface is not stopped")

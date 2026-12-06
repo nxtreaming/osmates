@@ -25,7 +25,7 @@ extension VirtualMachineRunnerDisplayTests {
         #expect(machine.guest.displaysMayShowAnotherSize.allSatisfy { $0 })
         #expect(machine.guestStepMarks.suffix(2) == [.began(within: .seconds(2)), .ended(answered: true)])
         try await eventually { coordinator.events.contains(shows(1600, 1000)) }
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func linuxWithoutAnAgentKeepsItsOutcome() async throws {
@@ -37,7 +37,7 @@ extension VirtualMachineRunnerDisplayTests {
         #expect(result.outcome == .shown, "an agentless guest, as the test guest, has today's outcome")
         #expect(ContinuousClock.now - started < .seconds(5))
         #expect(try machine.guest.displays.isEmpty && machine.guestStepMarks.isEmpty)
-        await stop(run)
+        try await stop(run)
     }
 
     // A resume after a pause or a running machine's snapshot is not an agent that connected.
@@ -55,7 +55,7 @@ extension VirtualMachineRunnerDisplayTests {
         #expect(result.outcome == .shown)
         #expect(machine.guest.displays.isEmpty && machine.guestStepMarks.isEmpty)
         #expect(machine.resizes == [DisplaySpec(width: 1600, height: 1000), DisplaySpec(width: 1280, height: 800)])
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aLinuxResizeWhileTheAgentRestartsWaits() async throws {
@@ -70,7 +70,7 @@ extension VirtualMachineRunnerDisplayTests {
         #expect(result.outcome == .pending(reason: .noAgent))
         machine.guest.isReachable = true
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func anOlderLinuxAgentIsNotNeeded() async throws {
@@ -82,7 +82,7 @@ extension VirtualMachineRunnerDisplayTests {
         #expect(result.outcome == .shown, "-32007, as a console or a Wayland desktop answers")
         // The sign-in's own step may still run.
         try await eventually { try machine.guestStepMarks.last == .ended(answered: false) }
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aLinuxGuestThatKeepsItsModeFails() async throws {
@@ -102,7 +102,7 @@ extension VirtualMachineRunnerDisplayTests {
         machine.guest.keptLinuxMode = nil
         let back = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
         #expect(back.outcome == .shown, "the target went back to the size before")
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aLinuxDesktopNotSignedInYetWaits() async throws {
@@ -119,7 +119,7 @@ extension VirtualMachineRunnerDisplayTests {
         #expect(atLogin.outcome == .pending(reason: .noDesktop))
         guest.signIn("me")
         try await eventually { guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func theDisplayIsBetweenSizesUntilTheGuestAnswers() async throws {
@@ -138,7 +138,7 @@ extension VirtualMachineRunnerDisplayTests {
         _ = try await resize.value
 
         #expect(machine.guestStepMarks.last == .ended(answered: false))
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aFailedLinuxSetNamesLinux() async throws {
@@ -152,7 +152,7 @@ extension VirtualMachineRunnerDisplayTests {
             result.outcome == .failed(reason: "Linux's display/set failed; the worker log has the guest agent's answer")
         )
         #expect(log.lines.withLock { $0 }.contains { $0.hasPrefix("Linux's display/set failed: ") })
-        await stop(run)
+        try await stop(run)
     }
 
     // The autologin's session takes the machine's size, which Xfce may not have chosen by itself.
@@ -172,6 +172,6 @@ extension VirtualMachineRunnerDisplayTests {
         #expect(machine.guest.displaysMayShowAnotherSize == [true])
         #expect(machine.resizes.isEmpty, "the device has the size")
         #expect(machine.performed == [.move(to: DisplayPoint(x: 100, y: 100))], "no pointer placed at the same size")
-        await stop(run)
+        try await stop(run)
     }
 }

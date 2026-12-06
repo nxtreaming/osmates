@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -544,9 +545,7 @@ import Testing
                 GrantRequest(client: session.client.key, target: .machine("dev"), scopes: [.observe], duration: .day),
                 on: .machine(dev.id))
         }
-        while await world.store.waitingListings == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { await world.store.waitingListings > 0 }
 
         let joined = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
         await world.store.releaseListings()

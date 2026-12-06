@@ -73,9 +73,9 @@ import Testing
         .displayChanged(DisplaySpec(width: width, height: height, scale: scale))
     }
 
-    func stop(_ run: Task<Void, Never>) async {
+    func stop(_ run: Task<Void, Never>) async throws {
         engine.machines.first?.finish(with: .stopped)
-        await run.value
+        try await value(of: run)
     }
 
     func agentConnected(_ coordinator: FakeWorkerCoordinator) async throws {
@@ -100,7 +100,7 @@ import Testing
         #expect(try machine.resizes == [DisplaySpec(width: 1600, height: 1000)])
         #expect(try machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000))
         #expect(try await runner.displayState().width == 1600)
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func dropsARequestForWhatIsShown() async throws {
@@ -114,7 +114,7 @@ import Testing
 
         #expect(again.outcome == .shown)
         #expect(try machine.resizes == [display] && machine.guest.displays.count == asked)
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func coalescesWindowRequestsLatestWins() async throws {
@@ -133,7 +133,7 @@ import Testing
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1280, height: 800) }
         #expect(machine.resizes == [DisplaySpec(width: 1600, height: 1000), DisplaySpec(width: 1280, height: 800)])
         #expect(try await runner.displayState().width == 1280)
-        await stop(run)
+        try await stop(run)
     }
 
     // The firmware, Setup or a driver without MSI-X: the size waits for the driver's next start.
@@ -147,7 +147,7 @@ import Testing
 
         #expect(result.outcome == .pending(reason: .noDriver(reason: "the display driver has not started")))
         #expect(try machine.guest.displays.count == asked, "Windows cannot show a mode its driver lacks")
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func appliesAPendingSizeWhenTheAgentConnects() async throws {
@@ -159,7 +159,7 @@ import Testing
 
         try await eventually { try machine.guest.displays.contains(DisplaySpec(width: 1600, height: 1000)) }
         try await eventually { try await runner.displayState().width == 1600 }
-        await stop(run)
+        try await stop(run)
     }
 
     // At the login screen and the elevation prompt Windows has no user's desktop to change; a locked one takes it.
@@ -186,7 +186,7 @@ import Testing
         try await eventually { coordinator.events.contains(.locked) }
         let locked = try await runner.resizeDisplay(DisplaySpec(width: 1920, height: 1200))
         #expect(locked.outcome == .shown)
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func reportsAFailedAcknowledgement() async throws {
@@ -198,7 +198,7 @@ import Testing
         let result = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
 
         #expect(result.outcome == .failed(reason: reason) && result.verification.status == .failed)
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func checksPointsAgainstTheShownSize() async throws {
@@ -212,7 +212,7 @@ import Testing
 
         await #expect(throws: ServiceError.self) { try await runner.perform([corner], by: .agent) }
         #expect(try machine.performed == [corner, .move(to: DisplayPoint(x: 1279, y: 799))])
-        await stop(run)
+        try await stop(run)
     }
 
     // Windows moves its pointer when its mode changes; it is back where it was when the change answers.
@@ -229,7 +229,7 @@ import Testing
         let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
         try await runner.perform([click], by: .agent)
         #expect(try machine.performed.suffix(2) == [.move(to: DisplayPoint(x: 1279, y: 799)), click])
-        await stop(run)
+        try await stop(run)
     }
 
     // A move while a change the window asked for works.
@@ -248,7 +248,7 @@ import Testing
         #expect(result.outcome == .shown)
         #expect(machine.performed.last == .move(to: DisplayPoint(x: 1279, y: 799)))
         #expect(try await runner.displayState().pointer == DisplayPoint(x: 1279, y: 799))
-        await stop(run)
+        try await stop(run)
     }
 
     // The first input to place the pointer has not finished when a change shows.
@@ -270,7 +270,7 @@ import Testing
         let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
         try await runner.perform([click], by: .agent)
         #expect(machine.performed.suffix(2) == [.move(to: DisplayPoint(x: 1279, y: 799)), click])
-        await stop(run)
+        try await stop(run)
     }
 
     // A paste that holds the input turn until `release` finishes.
@@ -307,7 +307,7 @@ import Testing
         release.finish()
         await paste.value
         try await eventually { try machine.performed.last == .move(to: DisplayPoint(x: 1439, y: 899)) }
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func placesThePointerBeforeAnInputThatWaitedForAPaste() async throws {
@@ -326,7 +326,7 @@ import Testing
 
         #expect(try machine.performed.suffix(2) == [.move(to: DisplayPoint(x: 1279, y: 799)), click])
         #expect(try await runner.displayState().pointer == DisplayPoint(x: 10, y: 10))
-        await stop(run)
+        try await stop(run)
     }
 
     // The person's pointer on the window goes as any caller's input, so a resize puts it back where the window left it
@@ -349,7 +349,7 @@ import Testing
         #expect(result.outcome == .shown)
         #expect(machine.performed.last == .move(to: DisplayPoint(x: 1279, y: 799)))
         #expect(try await runner.displayState().pointer == DisplayPoint(x: 1279, y: 799))
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func sendsTheWindowsInputAfterAPasteAndThePointersPlace() async throws {
@@ -376,7 +376,7 @@ import Testing
         try await eventually { machine.performed.count == 4 }
         #expect(machine.performed == [move, .move(to: DisplayPoint(x: 1279, y: 799))] + click)
         #expect(try await runner.displayState().pointer == DisplayPoint(x: 10, y: 10))
-        await stop(run)
+        try await stop(run)
     }
 
     // A drop can hold the input turn for seconds: what the person did meanwhile goes as the last move, and the scrolls
@@ -406,7 +406,7 @@ import Testing
         await paste.value
 
         try await eventually { machine.performed == waiting }
-        await stop(run)
+        try await stop(run)
     }
 
     // The view has let the button go, so the guest's goes up too, at the edge of a display that shrank meanwhile.
@@ -424,7 +424,7 @@ import Testing
         let edge = DisplayPoint(x: 1279, y: 799)
         try await eventually { machine.performed.count == 3 }
         #expect(machine.performed == [down, .move(to: edge), .buttonUp(.left, at: edge)])
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func reportsAScaleThatWaitsForASignIn() async throws {
@@ -441,7 +441,7 @@ import Testing
         try await eventually { coordinator.events.contains(.loginScreen) }
         guest.signIn("me")
         try await eventually { await runner.agentStatus().display?.dpi == 192 }
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func resendsDisplaySetWhenAUserSignsIn() async throws {
@@ -455,7 +455,7 @@ import Testing
 
         try await eventually { guest.displays.count == 2 }
         #expect(guest.displays.last == DisplaySpec(width: 1920, height: 1200))
-        await stop(run)
+        try await stop(run)
     }
 
     // Windows' welcome screen refuses the mode for a moment after a sign-in: display/set tries again soon, not at the
@@ -481,7 +481,7 @@ import Testing
         let line = try #require(logged())
         // Tries the polls asked for would log one try each: three on one line are the step's own.
         #expect(line.contains("3 tries (refused: \(FakeGuestAgent.secureDesktop))"))
-        await stop(run)
+        try await stop(run)
     }
 
     // Windows' Settings can choose a size the machine does not take, as 800 x 600 below the Windows floor.
@@ -500,7 +500,7 @@ import Testing
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1680, height: 1050))
         #expect(machine.resizes.isEmpty)
         #expect(log.lines.withLock { $0 }.contains { $0.contains("does not take") })
-        await stop(run)
+        try await stop(run)
     }
 
     // Windows shows sizes of its own while a session starts, as the monitor's first mode at the welcome screen.
@@ -522,7 +522,7 @@ import Testing
 
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
         #expect(!coordinator.events.contains(shows(1280, 800)))
-        await stop(run)
+        try await stop(run)
     }
 
     // After a boot or a restart Windows' login screen shows a size its display database keeps, also once the agent
@@ -540,7 +540,7 @@ import Testing
 
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1920, height: 1200) }
         #expect(!coordinator.events.contains(shows(1440, 900)))
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func ignoresSizesTheGuestShowsBeforeItsAgentAnswers() async throws {
@@ -550,7 +550,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(!coordinator.events.contains(shows(1024, 768)))
-        await stop(run)
+        try await stop(run)
     }
 
     // ADR-0064: the size and scale the saved state shows are the machine's before its agent answers, and only those.
@@ -566,7 +566,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(!coordinator.events.contains(shows(1024, 768, scale: 2)))
-        await stop(run)
+        try await stop(run)
     }
 
     // A Linux guest has no display/set: its own system follows the display event or not.
@@ -583,7 +583,7 @@ import Testing
         }
         #expect(reason.contains("chooses the mode itself"))
         #expect(try machine.resizes == [DisplaySpec(width: 1600, height: 1000)] && machine.guest.displays.isEmpty)
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func logsEachStepsTime() async throws {
@@ -595,7 +595,7 @@ import Testing
         let line = try #require(log.lines.withLock { $0 }.last { $0.hasPrefix("Display 1600 x 1000 at scale 1") })
         #expect(line.contains("the device had its driver's acknowledgement in"))
         #expect(line.contains("display/set in") && line.contains("shown in") && line.contains(" ms"))
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func refusesASizeOutsideTheRule() async throws {
@@ -608,7 +608,7 @@ import Testing
             try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000, scale: 2))
         }
         #expect(try machine.resizes.isEmpty)
-        await stop(run)
+        try await stop(run)
     }
 
     // A change that lowers the scale shows its size before it returns; that size is of the new scale.
@@ -627,7 +627,7 @@ import Testing
 
         #expect(try await resize.value.outcome == .shown)
         #expect(!log.lines.withLock { $0 }.contains { $0.contains("does not take") })
-        await stop(run)
+        try await stop(run)
     }
 
     // A scale that waits for the desktop comes with its size, so a restarted osmatesd takes the worker back.
@@ -645,7 +645,7 @@ import Testing
         #expect(coordinator.rejoins.last?.display == display)
         try machine.emit(.displayChanged(DisplaySpec(width: 2880, height: 1800)))
         try await eventually { coordinator.events.contains(shows(2880, 1800, scale: 2)) }
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aLaterRequestReplacesOneThatWaits() async throws {
@@ -670,7 +670,7 @@ import Testing
         #expect(reason.contains("1280 x 800 replaced it"))
         #expect(try await latest.value.outcome == .shown)
         #expect(machine.resizes == [DisplaySpec(width: 1600, height: 1000), DisplaySpec(width: 1280, height: 800)])
-        await stop(run)
+        try await stop(run)
     }
 
     // A size that waited for the agent does not take the place of a request that came after it.
@@ -693,7 +693,7 @@ import Testing
         _ = try await current.value
         #expect(machine.resizes.last == DisplaySpec(width: 1280, height: 800))
         #expect(!machine.resizes.dropLast().contains(DisplaySpec(width: 1280, height: 800)))
-        await stop(run)
+        try await stop(run)
     }
 
     // An agent that is there and does not answer in time is not one to wait for.
@@ -712,7 +712,7 @@ import Testing
         #expect(reason == "Windows' display/set failed; the worker log has the guest agent's answer")
         #expect(!result.verification.evidence.contains("did not answer"))
         #expect(log.lines.withLock { $0 }.contains { $0.hasPrefix("Windows' display/set failed: ") })
-        await stop(run)
+        try await stop(run)
     }
 
     // A failed change leaves the machine's scale, which the window's next request takes.
@@ -733,7 +733,7 @@ import Testing
         try await ask(runner, 2560, 1600, scale: 2)
         try await eventually { machine.resizes.count == 2 }
         #expect(machine.resizes.last == DisplaySpec(width: 2560, height: 1600, scale: 2))
-        await stop(run)
+        try await stop(run)
     }
 
     // A sign-in that changes nothing leaves the pointer where it is.
@@ -750,7 +750,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(machine.performed == [.move(to: DisplayPoint(x: 100, y: 100))])
-        await stop(run)
+        try await stop(run)
     }
 
     // A guest whose agent has no display/set, as a Linux console's, chooses its own mode at a sign-in too.
@@ -771,7 +771,7 @@ import Testing
         #expect(machine.performed == [.move(to: DisplayPoint(x: 100, y: 100))])
         #expect(machine.resizes.isEmpty)
         _ = runner
-        await stop(run)
+        try await stop(run)
     }
 
     static func virtualization(_ system: GuestOperatingSystem, _ display: DisplaySpec) -> VirtualMachineSpec {
@@ -794,7 +794,7 @@ import Testing
         #expect(try machine.guest.displays.isEmpty, "no display/set for a Linux console")
         #expect(try await runner.displayState().width == 1600)
         try await eventually { coordinator.events.contains(shows(1600, 1000)) }
-        await stop(run)
+        try await stop(run)
     }
 
     // A guest that takes no new size keeps the one it shows, which the request then fails on.
@@ -813,7 +813,7 @@ import Testing
         #expect(reason.contains("keeps its 1280 x 800 mode"))
         #expect(try await runner.displayState().width == 1280)
         #expect(!coordinator.events.contains(shows(1600, 1000)))
-        await stop(run)
+        try await stop(run)
     }
 
     // A Mac display asks at its screen's scale; the window's request gets no density, which the screen gives.
@@ -829,7 +829,7 @@ import Testing
         #expect(result?.outcome == .shown)
         #expect(try machine.resizes == [DisplaySpec(width: 2880, height: 1800, scale: 2)])
         try await eventually { coordinator.events.contains(shows(2880, 1800, scale: 2)) }
-        await stop(run)
+        try await stop(run)
     }
 
     // MARK: - Paused for disk space (ADR-0046)
@@ -853,7 +853,7 @@ import Testing
             try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
         }
         #expect(try machine.resizes.isEmpty)
-        await stop(run)
+        try await stop(run)
     }
 
     // The window's last size waits for the guest, and no error shows.
@@ -871,7 +871,7 @@ import Testing
 
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
         #expect(machine.resizes == [DisplaySpec(width: 1600, height: 1000)])
-        await stop(run)
+        try await stop(run)
     }
 
     // A snapshot holds the guest as a pause does, for as long as its copies take (ADR-0053).
@@ -893,7 +893,7 @@ import Testing
 
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
         #expect(machine.resizes == [DisplaySpec(width: 1600, height: 1000)])
-        await stop(run)
+        try await stop(run)
     }
 
     // Whether a user is at the screen is asked once the guest runs again.
@@ -909,7 +909,7 @@ import Testing
         machine.emit(.resumed)
 
         try await eventually { coordinator.events.contains(shows(1680, 1050)) }
-        await stop(run)
+        try await stop(run)
     }
 
     // A display/set the pause cut waits as for the agent, and runs again once the guest does.
@@ -928,7 +928,7 @@ import Testing
         machine.guest.displaySetHangs = false
         machine.emit(.resumed)
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
-        await stop(run)
+        try await stop(run)
     }
 
     // The driver of a held guest reads nothing: the change waits for the guest, not for a driver's start.
@@ -948,7 +948,7 @@ import Testing
         machine.emit(.resumed)
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
         #expect(machine.resizes.count == 2)
-        await stop(run)
+        try await stop(run)
     }
 
     // Windows set the mode, and the guest was held before the display showed it: the pause ends the wait for the size.
@@ -971,7 +971,7 @@ import Testing
         machine.emit(.resumed)
         try await eventually { try await runner.displayState().width == 1600 }
         #expect(machine.guest.displays.count == asked + 2, "display/set runs again")
-        await stop(run)
+        try await stop(run)
     }
 
     // A hold that ends before the wait for the size reads the display again, as a running machine's snapshot: the wait
@@ -994,7 +994,7 @@ import Testing
 
         #expect(try await resize.value.outcome == .shown)
         #expect(machine.guest.displays.count == asked + 1)
-        await stop(run)
+        try await stop(run)
     }
 
     // A change that waited behind another leaves the device alone until the guest runs.
@@ -1016,7 +1016,7 @@ import Testing
         machine.emit(.resumed)
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1280, height: 800) }
         #expect(machine.resizes.last == DisplaySpec(width: 1280, height: 800))
-        await stop(run)
+        try await stop(run)
     }
 
     // The display goes on before osmatesd hears that the machine runs, so a resize then is not told to wait.
@@ -1033,6 +1033,6 @@ import Testing
 
         #expect(result.outcome == .shown)
         coordinator.holdsReports = false
-        await stop(run)
+        try await stop(run)
     }
 }

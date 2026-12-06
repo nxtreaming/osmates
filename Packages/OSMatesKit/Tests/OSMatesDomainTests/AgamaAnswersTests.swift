@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesDomain
@@ -131,7 +132,7 @@ import Testing
         #expect(AgamaAnswers(seed: bare).setUpScript.contains("uid=''\nkeys=''\n"))
     }
 
-    @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() throws {
+    @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-agama-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -141,17 +142,12 @@ import Testing
         ] {
             let script = folder.appending(path: name)
             try Data(text.utf8).write(to: script)
-            let shell = Process()
-            shell.executableURL = URL(filePath: "/bin/sh")
-            shell.arguments = ["-n", script.path]
-            try shell.run()
-            shell.waitUntilExit()
-            #expect(shell.terminationStatus == 0, "\(name)")
+            #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0, "\(name)")
         }
     }
 
     // The watch script, run with fakes of systemctl and journalctl, with what its journal holds.
-    func watch(journal: [String: String]) throws -> DesktopSetUpReport {
+    func watch(journal: [String: String]) async throws -> DesktopSetUpReport {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-agama-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -168,13 +164,9 @@ import Testing
         try write(
             AgamaAnswers.profileWatch.replacingOccurrences(
                 of: "console=/dev/hvc0", with: "console=\(console.path)"), as: "watch")
-        let shell = Process()
-        shell.executableURL = URL(filePath: "/bin/sh")
-        shell.arguments = [folder.appending(path: "watch").path]
-        shell.environment = ["PATH": "\(folder.path):/usr/bin:/bin"]
-        try shell.run()
-        shell.waitUntilExit()
-        #expect(shell.terminationStatus == 0)
+        let shell = try await HostTool.run(
+            "/bin/sh", [folder.appending(path: "watch").path], environment: ["PATH": "\(folder.path):/usr/bin:/bin"])
+        #expect(shell.status == 0)
         var report = DesktopSetUpReport()
         let written = (try? String(contentsOf: console, encoding: .utf8)) ?? ""
         for line in written.split(separator: "\n") {
@@ -185,8 +177,8 @@ import Testing
 
     // Agama 17's service goes on to its login prompt when a profile it refuses is all there is, and says why only in
     // its journals; the pre-script's unit says it on the console, where the creation reads a failure.
-    @Test(.timeLimit(.minutes(1))) func agamasRefusalFailsTheCreation() throws {
-        let refused = try watch(journal: [
+    @Test(.timeLimit(.minutes(1))) func agamasRefusalFailsTheCreation() async throws {
+        let refused = try await watch(journal: [
             "agama-autoinstall": """
             Could not load the configuration from label://OEMDRV/autoinst.json
             Skipping the auto-installation: No configuration was found
@@ -203,7 +195,7 @@ import Testing
             "\(failure)")
         #expect(failure.contains("openSUSE_Leap_Micro"), "\(failure)")
 
-        let bare = try watch(journal: [
+        let bare = try await watch(journal: [
             "agama-autoinstall": "Skipping the auto-installation: No configuration was found"
         ])
         #expect(
@@ -212,9 +204,10 @@ import Testing
     }
 
     // An installation that started, or ended with its machine, leaves the console as it is.
-    @Test(.timeLimit(.minutes(1))) func anAutomaticInstallationThatStartsReportsNothing() throws {
-        let started = try watch(journal: ["agama-autoinstall": "Configuration loaded from label://OEMDRV/autoinst.json"]
-        )
+    @Test(.timeLimit(.minutes(1))) func anAutomaticInstallationThatStartsReportsNothing() async throws {
+        let started = try await watch(journal: [
+            "agama-autoinstall": "Configuration loaded from label://OEMDRV/autoinst.json"
+        ])
         #expect(started == DesktopSetUpReport())
     }
 

@@ -95,7 +95,7 @@ extension VirtualMachineRunnerDisplayTests {
         await #expect(throws: ServiceError.self) {
             _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 900), on: 2)
         }
-        await stop(run)
+        try await stop(run)
     }
 
     // A display plugged in while the machine runs takes its window's size, and one unplugged takes none, also after it
@@ -119,7 +119,7 @@ extension VirtualMachineRunnerDisplayTests {
             _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800), on: 2)
         }
         #expect(machine.resizedDisplays.filter { $0 == 2 }.count == 1)
-        await stop(run)
+        try await stop(run)
     }
 
     // A display after the first waits for the agent, which comes once its desktop starts, and its window keeps its
@@ -130,7 +130,7 @@ extension VirtualMachineRunnerDisplayTests {
         let (runner, _, run) = try await running(spec, prepare: { $0.isReachable = false })
         let asked = await runner.windowAsksForDisplay(DisplaySpec(width: 1600, height: 900), display: 1)
         #expect(asked?.outcome == .pending(reason: .noAgent))
-        await stop(run)
+        try await stop(run)
     }
 }
 
@@ -152,7 +152,7 @@ extension VirtualMachineRunnerDisplayTests {
 
         try await runner.connectFullScreenDisplays(nil)
         #expect(try await runner.machineDisplays()?.connected == [0, 1, 2], "the count it waited with")
-        await stop(run)
+        try await stop(run)
     }
 
     // A port without a monitor shows nothing: screenshots, states, waits and sizes of it are refused with the displays
@@ -180,7 +180,7 @@ extension VirtualMachineRunnerDisplayTests {
             }
         }
         #expect(try await runner.screenshot(display: 2, maxPixelSize: nil).display == 2)
-        await stop(run)
+        try await stop(run)
     }
 
     @Test func aMachineOfOneDisplayTakesNoFullScreenPorts() async throws {
@@ -191,6 +191,6 @@ extension VirtualMachineRunnerDisplayTests {
         } catch ServiceError.invalidInput(let reason) {
             #expect(reason == "Windows' display driver draws one display.")
         }
-        await stop(run)
+        try await stop(run)
     }
 }

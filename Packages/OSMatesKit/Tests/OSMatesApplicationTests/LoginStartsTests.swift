@@ -41,7 +41,7 @@ import Testing
 
     // Each launch's worker checks in, then does what `run` says for the machine's attempt, after `delay`.
     func workers(delay: Duration = .zero, _ run: @escaping @Sendable (String, Int) -> Run = { _, _ in .runs })
-        -> Task<Void, Never>
+        -> Task<Void, any Error>
     {
         let (supervisor, launcher, assignments) = (world.supervisor, world.launcher, assignments)
         return Task {
@@ -60,7 +60,7 @@ import Testing
                     else { continue }
                     let name = assignment.spec.name
                     assignments.withLock { $0[name] = assignment }
-                    try? await Task.sleep(for: delay)
+                    try await Task.sleep(for: delay)
                     switch run(name, attempts[id] ?? 1) {
                     case .runs:
                         try? await supervisor.report(.running, detail: nil, for: id)
@@ -76,7 +76,7 @@ import Testing
                         break
                     }
                 }
-                try? await Task.sleep(for: .milliseconds(5))
+                try await Task.sleep(for: .milliseconds(5))
             }
         }
     }

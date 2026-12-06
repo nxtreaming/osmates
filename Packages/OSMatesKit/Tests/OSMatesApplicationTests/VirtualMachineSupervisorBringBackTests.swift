@@ -21,7 +21,7 @@ import Testing
     }
 
     // The worker reports the machine running once it checked in.
-    func startsWhenLaunched(_ worker: Int32 = 7) -> Task<Void, Never> {
+    func startsWhenLaunched(_ worker: Int32 = 7) -> Task<Void, any Error> {
         let (supervisor, launcher) = (world.supervisor, world.launcher)
         return Task {
             var started = 0
@@ -32,7 +32,7 @@ import Testing
                     _ = try? await supervisor.checkIn(id, worker: worker, control: FakeMachineControl())
                     try? await supervisor.report(.running, detail: nil, for: id)
                 }
-                try? await Task.sleep(for: .milliseconds(5))
+                try await Task.sleep(for: .milliseconds(5))
             }
         }
     }

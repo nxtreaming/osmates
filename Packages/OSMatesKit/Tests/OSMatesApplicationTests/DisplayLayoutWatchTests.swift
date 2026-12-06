@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -42,93 +43,87 @@ import Testing
             ])
     }
 
-    func eventually(_ condition: @escaping () -> Bool) async {
-        for _ in 0..<400 where !condition() {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
-    @Test func eachNewGenerationReachesTheMachine() async {
+    @Test func eachNewGenerationReachesTheMachine() async throws {
         agent.desktopLayout = Self.layout()
         let watch = watch()
         await watch.follow(agent)
-        await eventually { self.applied.last?.1 == .agent }
+        try await eventually { self.applied.last?.1 == .agent }
         #expect(applied.last?.0?.display(1)?.x == 1920)
         agent.desktopLayout = Self.layout((1920, 100))
-        await eventually { self.applied.last?.0?.display(1)?.y == 100 }
+        try await eventually { self.applied.last?.0?.display(1)?.y == 100 }
         #expect(applied.last?.0?.display(1)?.y == 100)
         await watch.stop()
     }
 
-    @Test func aBadReportKeepsTheLastGoodLayout() async {
+    @Test func aBadReportKeepsTheLastGoodLayout() async throws {
         agent.desktopLayout = Self.layout()
         let watch = watch()
         await watch.follow(agent)
-        await eventually { self.applied.last?.1 == .agent }
+        try await eventually { self.applied.last?.1 == .agent }
         applied.connected.withLock { $0 = [0] }
         agent.desktopLayout = Self.layout((1920, 50))
-        await eventually { !self.applied.logs.withLock { $0.isEmpty } }
+        try await eventually { !self.applied.logs.withLock { $0.isEmpty } }
         #expect(applied.last?.0?.display(1)?.y == 0, "a report of a port without a monitor is not used")
         #expect(applied.logs.withLock { $0 }.count == 1, "logged once")
         await watch.stop()
     }
 
-    @Test func aGreeterGoesBackToTheDevicesGuess() async {
+    @Test func aGreeterGoesBackToTheDevicesGuess() async throws {
         agent.desktopLayout = Self.layout()
         let watch = watch()
         await watch.follow(agent)
-        await eventually { self.applied.last?.1 == .agent }
+        try await eventually { self.applied.last?.1 == .agent }
         agent.desktopLayout = nil
-        await eventually { self.applied.last?.1 == .device }
+        try await eventually { self.applied.last?.1 == .device }
         #expect(applied.last?.0 == nil)
         agent.desktopLayout = Self.layout()
-        await eventually { self.applied.last?.1 == .agent }
+        try await eventually { self.applied.last?.1 == .agent }
         await watch.stop()
     }
 
     // An agent that starts again at a greeter drops the machine to its guess; one that reports the same layout after a
     // guest restart gives it back.
-    @Test func aNewConnectionsFirstAnswerReachesTheMachine() async {
+    @Test func aNewConnectionsFirstAnswerReachesTheMachine() async throws {
         agent.desktopLayout = Self.layout()
         let watch = watch()
         await watch.follow(agent)
-        await eventually { self.applied.last?.1 == .agent }
+        try await eventually { self.applied.last?.1 == .agent }
         await watch.follow(FakeGuestAgent())
-        await eventually { self.applied.last?.1 == .device }
+        try await eventually { self.applied.last?.1 == .device }
         #expect(applied.last?.0 == nil, "the session's layout stays behind no more")
         await watch.follow(agent)
-        await eventually { self.applied.last?.1 == .agent }
+        try await eventually { self.applied.last?.1 == .agent }
         let restarted = FakeGuestAgent()
         restarted.desktopLayout = Self.layout()
         let count = applied.layouts.withLock { $0.count }
         await watch.follow(restarted)
-        await eventually { self.applied.layouts.withLock { $0.count } > count }
+        try await eventually { self.applied.layouts.withLock { $0.count } > count }
         #expect(applied.layouts.withLock { $0.count } == count + 1, "the same layout again, once")
         #expect(applied.last?.1 == .agent)
         await watch.stop()
     }
 
-    @Test func aDesktopTheAgentCantReadStopsTheWatch() async {
+    @Test func aDesktopTheAgentCantReadStopsTheWatch() async throws {
         let reason = "the agent reads display layouts on X11, GNOME, Plasma and Hyprland"
         agent.desktopLayoutRefusal = .guestFeatureUnavailable(reason)
         let watch = watch()
         await watch.follow(agent)
-        await eventually { self.applied.last?.1 == .unreadable(reason) }
+        try await eventually { self.applied.last?.1 == .unreadable(reason) }
         let watches = agent.layoutWatches
-        try? await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(agent.layoutWatches == watches, "no watch after it")
         #expect(applied.last?.1.takesEveryDisplay == false)
     }
 
     // X.Org shows a new output over the first; the host places it once to the right of the rightmost.
-    @Test func placesADisplayShownOverAnotherOnce() async {
+    @Test func placesADisplayShownOverAnotherOnce() async throws {
         agent.desktopLayout = Self.layout((0, 0))
         let watch = watch()
         await watch.follow(agent)
-        await eventually { self.applied.last?.0?.display(1)?.x == 1920 }
+        try await eventually { self.applied.last?.0?.display(1)?.x == 1920 }
         #expect(agent.arrangements == [[DesktopPlace(display: 1, x: 1920, y: 0)]])
         agent.desktopLayout = Self.layout((0, 0))
-        try? await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(agent.arrangements.count == 1, "the person's own arrangement stays")
         await watch.stop()
     }

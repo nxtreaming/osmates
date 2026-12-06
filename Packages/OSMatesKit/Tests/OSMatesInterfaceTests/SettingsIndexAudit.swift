@@ -22,7 +22,7 @@ final class IndexReport<Entry: SettingsIndexEntry> {
         return toggles.filter { $0.value.count > 1 }.map(\.key)
     }
 
-    static func drawn(_ pane: AnyView) async -> IndexReport {
+    static func drawn(_ pane: AnyView) async throws -> IndexReport {
         let report = IndexReport()
         let audited =
             pane
@@ -40,12 +40,14 @@ final class IndexReport<Entry: SettingsIndexEntry> {
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
+        defer {
+            window.contentView = nil
+            window.close()
+        }
         for _ in 0..<15 {
             host.layoutSubtreeIfNeeded()
-            try? await Task.sleep(for: .milliseconds(30))
+            try await Task.sleep(for: .milliseconds(30))
         }
-        window.contentView = nil
-        window.close()
         return report
     }
 }

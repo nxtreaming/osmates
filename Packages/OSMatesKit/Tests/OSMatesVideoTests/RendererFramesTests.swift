@@ -49,9 +49,7 @@ import Testing
                 try canvas(shade: UInt8(truncatingIfNeeded: 20 + index * 40)), reservation: UInt64(index + 1),
                 keyFrame: index == 0)
             // The pool holds 4; each frame is encoded before the next is filled, as a view's are.
-            while outputs.withLock({ $0.count }) <= index {
-                try await Task.sleep(for: .milliseconds(5))
-            }
+            try await eventually(every: .milliseconds(5)) { outputs.withLock { $0.count } > index }
         }
         for await _ in done { break }
         let made = outputs.withLock { $0 }.sorted { $0.reservation < $1.reservation }

@@ -741,8 +741,9 @@ sides the same SPDX representation ([ADR-0087](adr/0087-open-source-notices-and-
 
 ### `OSMatesTesting`
 
-Testing provides port fakes and shared test utilities such as `Screenshots`, `HostileGuest`, `GuestMarkupScan` and
-`AttachedVolume`. It depends on API, Application, Domain, GPU and Scanout, for the GPU's fakes, and on Storage for
+Testing provides port fakes and shared test utilities such as `Screenshots`, `HostileGuest`, `GuestMarkupScan`,
+`AttachedVolume` and `HostTool`. It depends on API, Application, Domain, GPU and Scanout, for the GPU's fakes, on
+Process for `HostTool`, which runs a program of the Mac through `ChildProcess` with a limit, and on Storage for
 `PrivateMountPoint`, the folder `AttachedVolume` mounts its image on. Unit tests can exercise application decisions
 without launching a VM, while integration tests compose real adapters. Shared hostile-input helpers check that guest
 strings stay bounded and marked through the same results a client receives
@@ -751,9 +752,12 @@ strings stay bounded and marked through the same results a client receives
 
 ### `OSMatesExpectations`
 
-Expectations holds the package tests' helpers built on Swift Testing, such as `eventually`. It depends on no other
-module. `OSMatesTesting` does not import Swift Testing, since the UI tests link it and Xcode makes Swift Testing
-unavailable in a UI test bundle.
+Expectations holds the package tests' waits built on Swift Testing: `eventually` for async code,
+`eventuallyOnThisThread` for a synchronous test that waits on a thread of its own, and `value(of:within:)` for a task
+a test made. Each fails at its bound and passes a cancel on, so a stuck wait ends its test instead of the run.
+`value(of:within:)` uses Application's `withDeadline`, which is why Expectations depends on OSMatesCore.
+`OSMatesTesting` does not import Swift Testing, since the UI tests link it and Xcode makes Swift Testing unavailable in
+a UI test bundle.
 
 ### Test executables
 

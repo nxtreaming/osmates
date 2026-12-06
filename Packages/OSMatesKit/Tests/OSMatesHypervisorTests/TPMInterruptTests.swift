@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -43,9 +44,7 @@ import Testing
     }
 
     func waitForResponse() async throws {
-        for _ in 0..<200 where fifoRegister(0x18) & 1 << 4 == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually("no data available", every: .milliseconds(5)) { fifoRegister(0x18) & 1 << 4 != 0 }
     }
 
     // Locality 0 active, the interrupt on for `causes`.

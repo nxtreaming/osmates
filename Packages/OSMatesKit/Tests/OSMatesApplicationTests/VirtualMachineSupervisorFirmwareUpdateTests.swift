@@ -40,7 +40,7 @@ import Testing
 
     // Each launch checks in over the same guest and runs, starting Windows once; each stop or power off ends the run.
     // A boot ends as `boots` says in turn, else with the agent's answer.
-    func runsWindows(_ machine: MachineConfiguration) -> Task<Void, Never> {
+    func runsWindows(_ machine: MachineConfiguration) -> Task<Void, any Error> {
         let (world, guest, boots, launchFailure) = (world, guest, boots, launchFailureAfterAStop)
         return Task {
             var seen = 0
@@ -67,7 +67,7 @@ import Testing
                     _ = try? await world.supervisor.checkIn(machine.id, worker: worker, control: control)
                     try? await world.supervisor.report(WorkerReport(.running, worker: worker), for: machine.id)
                 }
-                try? await Task.sleep(for: .milliseconds(5))
+                try await Task.sleep(for: .milliseconds(5))
             }
         }
     }

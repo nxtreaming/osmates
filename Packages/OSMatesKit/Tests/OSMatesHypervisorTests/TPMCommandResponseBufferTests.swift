@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTPM
 import Testing
 
@@ -38,9 +39,7 @@ import Testing
     }
 
     func waitForCompletion() async throws {
-        for _ in 0..<400 where register(0x4C) & 1 != 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually("Start stayed set", every: .milliseconds(5)) { register(0x4C) & 1 == 0 }
     }
 
     func writeBytes(_ bytes: Data, at offset: Int = 0x80) {

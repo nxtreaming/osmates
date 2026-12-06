@@ -98,7 +98,7 @@ final class Notes: Sendable {
         let (followed, channel) = try await followed(agent, GuestProcessRequest(["count"]), notes: notes)
         channel.silence()
         Task {
-            try? await Task.sleep(for: .milliseconds(300))
+            try await Task.sleep(for: .milliseconds(300))
             channel.answerAgain()
         }
 

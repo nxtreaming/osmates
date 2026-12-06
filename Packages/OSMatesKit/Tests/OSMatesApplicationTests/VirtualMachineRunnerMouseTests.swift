@@ -30,7 +30,7 @@ extension VirtualMachineRunnerDisplayTests {
             machine.performedWindowPointers.map(WindowInput.pointer) + machine.performed.map(WindowInput.action)
         }
         try await eventually { await runner.windowInputs.isEmpty && sent().count == waiting.count }
-        await stop(run)
+        try await stop(run)
         return (waiting, sent())
     }
 
@@ -116,7 +116,7 @@ extension VirtualMachineRunnerDisplayTests {
 
         #expect(order.all == ["perform keyDown", "perform mouse", "perform keyUp", "perform zoom"])
         _ = runner
-        await stop(run)
+        try await stop(run)
     }
 
     // The tablet's point is unknown once the mouse moved the guest's pointer, so a resize places nothing.
@@ -135,7 +135,7 @@ extension VirtualMachineRunnerDisplayTests {
         #expect(result.outcome == .shown)
         #expect(machine.performed == performed, "no move puts the pointer back")
         #expect(try await runner.displayState().pointer == nil)
-        await stop(run)
+        try await stop(run)
     }
 }
 

@@ -348,8 +348,8 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let (creation, id) = try await installingWindows(supervisor)
         control.onPowerOff = { [launcher] in
-            Task<Void, Never> {
-                try? await Task.sleep(for: .milliseconds(200))
+            Task {
+                try await Task.sleep(for: .milliseconds(200))
                 launcher.exit(9)
             }
         }

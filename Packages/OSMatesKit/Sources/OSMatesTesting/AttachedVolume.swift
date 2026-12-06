@@ -1,6 +1,6 @@
 import Foundation
+import OSMatesApplication
 import OSMatesStorage
-import Synchronization
 
 // An APFS disk image attached for a test: another volume than the library's, and one whose space nothing else
 // changes, as the Mac's data volume's swings by gigabytes while other work runs.
@@ -16,18 +16,36 @@ public struct AttachedVolume: Sendable {
     public var mountPoint: URL { point.url }
 
     // hdiutil once failed beside other disk image tools in the unit plan, so these run one at a time, with one retry.
-    private static let tools = Mutex(())
+    private static let tools = TurnQueue()
 
     // ExFAT for a volume that clones nothing and allocates a file's whole size when it is set.
-    public init(in folder: URL, size: String = "32m", fileSystem: String = "APFS") throws {
+    public nonisolated(nonsending) static func attach<Value>(
+        in folder: URL, size: String = "32m", fileSystem: String = "APFS",
+        _ body: (AttachedVolume) async throws -> Value
+    ) async throws -> Value {
+        let volume = try await AttachedVolume(in: folder, size: size, fileSystem: fileSystem)
+        let value: Value
+        do {
+            value = try await body(volume)
+        } catch {
+            try? await volume.detach()
+            throw error
+        }
+        try await volume.detach()
+        return value
+    }
+
+    private init(in folder: URL, size: String, fileSystem: String) async throws {
         image = folder.appending(path: "volume-\(UUID().uuidString).dmg")
-        try Self.diskutil([
+        try await Self.diskutil([
             "image", "create", "blank", "--size", size, "--fs", fileSystem, "--volumeName", Self.name, image.path,
         ])
         let point = try PrivateMountPoint(in: folder)
         let attached: String
         do {
-            attached = try Self.diskutil(["image", "attach", "--nobrowse", "--mountPoint", point.url.path, image.path])
+            attached = try await Self.diskutil([
+                "image", "attach", "--nobrowse", "--mountPoint", point.url.path, image.path,
+            ])
         } catch {
             try? point.remove()
             throw error
@@ -40,38 +58,30 @@ public struct AttachedVolume: Sendable {
         self.disk = String(disk)
     }
 
-    public func detach() throws {
-        try Self.diskutil(["eject", disk])
+    private func detach() async throws {
+        try await Self.diskutil(["eject", disk])
         try point.remove()
     }
 
     @discardableResult
-    private static func diskutil(_ arguments: [String]) throws -> String {
-        try tools.withLock { _ in
+    private static func diskutil(_ arguments: [String]) async throws -> String {
+        try await tools.run {
             do {
-                return try run(arguments)
+                return try await run(arguments)
             } catch {
-                return try run(arguments)
+                return try await run(arguments)
             }
         }
     }
 
-    private static func run(_ arguments: [String]) throws -> String {
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/sbin/diskutil")
-        process.arguments = arguments
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-        try process.run()
-        let said = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
+    private static func run(_ arguments: [String]) async throws -> String {
+        let ran = try await HostTool.run("/usr/sbin/diskutil", arguments, errorsInOutput: true)
+        let said = String(decoding: ran.output, as: UTF8.self)
+        guard ran.status == 0 else {
             throw ToolFailure(
-                command: (["diskutil"] + arguments).joined(separator: " "), status: process.terminationStatus,
-                output: String(decoding: said, as: UTF8.self))
+                command: (["diskutil"] + arguments).joined(separator: " "), status: ran.status, output: said)
         }
-        return String(decoding: said, as: UTF8.self)
+        return said
     }
 
     public struct ToolFailure: Error, CustomStringConvertible {

@@ -101,7 +101,7 @@ import Testing
         #expect(!model.canFinish && !model.isSheetShown && model.showsPending)
     }
 
-    @Test func rowsCarryTheirStepsWhileTheUpdateFinishes() async {
+    @Test func rowsCarryTheirStepsWhileTheUpdateFinishes() async throws {
         let model = model()
         await model.check()
         service.onDrain { plan in
@@ -115,7 +115,7 @@ import Testing
 
         let deadline = ContinuousClock.now + .seconds(5)
         while model.rows.first?.step != .suspending, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(10))
+            try await Task.sleep(for: .milliseconds(10))
         }
         #expect(model.rows.first?.step == .suspending && model.isFinishing)
         var failing = Self.machine

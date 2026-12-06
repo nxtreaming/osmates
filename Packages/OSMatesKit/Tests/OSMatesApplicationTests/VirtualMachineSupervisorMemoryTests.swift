@@ -43,8 +43,8 @@ extension VirtualMachineSupervisorTests {
         control.memoryFailure = nil
         control.hang("memory")
         let answers = Task {
-            try? await Task.sleep(for: .seconds(10))
-            control.answer("memory")
+            defer { control.answer("memory") }
+            try await Task.sleep(for: .seconds(10))
         }
         defer { answers.cancel() }
         let started = ContinuousClock.now

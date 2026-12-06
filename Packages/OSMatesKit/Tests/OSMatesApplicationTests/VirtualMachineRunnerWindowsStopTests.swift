@@ -83,13 +83,13 @@ extension VirtualMachineRunnerTests {
     }
 
     // A guest whose disk sees writes until the task is cancelled.
-    func keepWriting(_ machine: FakeMachine) -> Task<Void, Never> {
+    func keepWriting(_ machine: FakeMachine) -> Task<Void, any Error> {
         Task {
             var written: UInt64 = 0
             while !Task.isCancelled {
                 written += 4096
                 machine.setDiskWrites(written)
-                try? await Task.sleep(for: .milliseconds(50))
+                try await Task.sleep(for: .milliseconds(50))
             }
         }
     }

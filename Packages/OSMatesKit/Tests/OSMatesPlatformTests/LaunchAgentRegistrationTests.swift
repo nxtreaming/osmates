@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesStorage
+import OSMatesTesting
 import ServiceManagement
 import Testing
 
@@ -12,15 +13,15 @@ import Testing
         #expect(!LaunchAgentRegistration.isOnReadOnlyVolume(FileManager.default.temporaryDirectory))
     }
 
-    @Test func anAppOnADiskImageIsOnAReadOnlyVolume() throws {
-        try DiskImage.withMounted { app in
+    @Test func anAppOnADiskImageIsOnAReadOnlyVolume() async throws {
+        try await DiskImage.withMounted { app in
             #expect(LaunchAgentRegistration.isOnReadOnlyVolume(app))
         }
     }
 
     // The check comes before SMAppService, which this test must never reach.
-    @Test func refusesToRegisterFromADiskImage() throws {
-        try DiskImage.withMounted { app in
+    @Test func refusesToRegisterFromADiskImage() async throws {
+        try await DiskImage.withMounted { app in
             let registration = LaunchAgentRegistration(plistName: "com.osmates.OSMates.Daemon.plist", bundleURL: app)
             try #require(registration.isOnReadOnlyVolume)
             #expect(throws: LaunchAgentError.readOnlyVolume) { try registration.register() }
@@ -99,43 +100,31 @@ import Testing
     }
 
     enum DiskImage {
-        static func withMounted(_ body: (URL) throws -> Void) throws {
+        static func withMounted(_ body: (URL) throws -> Void) async throws {
             let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-volume-\(UUID().uuidString)")
             let contents = folder.appending(path: "source/OSMates.app/Contents")
             try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
             try Data("OSMates".utf8).write(to: contents.appending(path: "PkgInfo"))
             let image = folder.appending(path: "image.dmg")
-            try diskutil([
+            try await diskutil([
                 "image", "create", "from", "--volumeName", "OSMatesTest", folder.appending(path: "source").path,
                 image.path,
             ])
             let mount = try PrivateMountPoint(in: folder)
-            try diskutil(["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount.url.path, image.path])
-            defer {
-                try? diskutil(["eject", mount.url.path])
-                try? mount.remove()
-            }
-            try body(mount.url.appending(path: "OSMates.app"))
+            try await diskutil([
+                "image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount.url.path, image.path,
+            ])
+            let used = Result { try body(mount.url.appending(path: "OSMates.app")) }
+            try? await diskutil(["eject", mount.url.path])
+            try? mount.remove()
+            try used.get()
         }
 
-        // The suite's time limit cannot end a call that blocks, and DiskArbitration can stall an attach or an eject.
-        private static func diskutil(_ arguments: [String]) throws {
-            let command = "diskutil \(arguments.joined(separator: " "))"
-            let process = Process()
-            process.executableURL = URL(filePath: "/usr/sbin/diskutil")
-            process.arguments = arguments
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            let exited = DispatchSemaphore(value: 0)
-            process.terminationHandler = { _ in exited.signal() }
-            try process.run()
-            let finished = exited.wait(timeout: .now() + 30) == .success
-            if !finished {
-                process.terminate()
-            }
-            try #require(finished, "\(command) did not finish in 30 seconds")
-            try #require(process.terminationStatus == 0, "\(command)")
+        // DiskArbitration can stall an attach or an eject.
+        private static func diskutil(_ arguments: [String]) async throws {
+            let ran = try await HostTool.run("/usr/sbin/diskutil", arguments, within: .seconds(30))
+            try #require(ran.status == 0, "diskutil \(arguments.joined(separator: " "))")
         }
     }
 }
