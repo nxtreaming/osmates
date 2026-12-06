@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OSMatesApplication
 import OSMatesClients
@@ -54,7 +55,8 @@ enum AgentAppsFactory {
             }
             return AgentApp(
                 id: client.id, name: client.name, installed: installed, files: files, locatedBy: client.locatedBy,
-                nextStep: nextStep(client.nextStep))
+                nextStep: nextStep(client.nextStep),
+                application: client.applications.lazy.compactMap(NSWorkspace.shared.urlForApplication).first)
         }
     }
 
