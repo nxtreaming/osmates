@@ -132,6 +132,7 @@ public final class DaemonListener: Sendable {
         credentials: (any CredentialService)? = nil,
         editions: (any EditionSource)? = nil,
         account: any AccountService = UnavailableAccount(),
+        teamReports: (any TeamMacReportReading)? = nil,
         policy: (any ManagedPolicySource)? = nil,
         ciRunners: (any CIRunnerService)? = nil,
         auditExports: (any AuditExportService)? = nil,
@@ -145,8 +146,8 @@ public final class DaemonListener: Sendable {
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
             daemonLog: daemonLog, startAtLogin: startAtLogin, remote: remote, credentials: credentials,
-            editions: editions, account: account, policy: policy, ciRunners: ciRunners, auditExports: auditExports,
-            images: images)
+            editions: editions, account: account, teamReports: teamReports, policy: policy, ciRunners: ciRunners,
+            auditExports: auditExports, images: images)
         // A session ends with its process, not with a connection (ADR-0143).
         whenAgentSessionsEnd { await router.agentSessionEnded($0) }
         func listen(_ role: PeerRole) throws -> XPCListener {
@@ -436,6 +437,8 @@ struct Router: Sendable {
     var editions: (any EditionSource)? = nil
     // This Mac's account; a build without the official app's client has none.
     var account: any AccountService = UnavailableAccount()
+    // The report to the organization's team, which MIT code builds and the account carries (ADR-0239).
+    var teamReports: (any TeamMacReportReading)? = nil
     // What the organization set through its MDM (ADR-0195).
     var policy: (any ManagedPolicySource)? = nil
     // The person's GitHub Actions runner pools (ADR-0184).
@@ -1118,6 +1121,8 @@ struct Router: Sendable {
                 return (.account(try await account.signOut(removingThisMac: removeThisMac)), nil)
             case .accountMacs:
                 return (.accountMacs(try await account.macs()), nil)
+            case .teamReport:
+                return (.teamReport(try await teamReports?.teamReport() ?? .none), nil)
             case .removeAccountMac(let id):
                 try await account.removeMac(id)
                 return (.done, nil)

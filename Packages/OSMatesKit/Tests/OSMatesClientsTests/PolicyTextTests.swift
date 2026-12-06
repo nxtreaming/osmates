@@ -33,6 +33,14 @@ import Testing
             ])
     }
 
+    @Test func theTeamIsALineWithItsID() {
+        var policy = ManagedPolicy()
+        policy.organizationTeam = AccountTeamID("team_01jbvh7pn9e3sv4bzq4rqk4kzh")
+        #expect(
+            PolicyText.lines(policy).last
+                == "OrganizationTeam: team_01jbvh7pn9e3sv4bzq4rqk4kzh (the team this Mac reports to)")
+    }
+
     @Test func aRefusalExitsOneWithTheKey() {
         let explanation = ServiceError.managed(.allowShares, ManagedPolicy(shares: false)).explanation
         #expect(

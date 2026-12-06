@@ -22,6 +22,8 @@ public enum ManagedKey: String, Codable, Hashable, Sendable, CaseIterable {
     case imageRepositories = "ImageRepositories"
     case allowOtherMachineSources = "AllowOtherMachineSources"
     case imageSigningKeys = "ImageSigningKeys"
+    // The team this Mac reports to once the person signs in and an admin of the team approves it (ADR-0239).
+    case organizationTeam = "OrganizationTeam"
 
     // The app's bundle identifier, which a profile's payload names.
     public static let domain = "com.osmates.OSMates"
@@ -35,6 +37,8 @@ public enum ManagedKey: String, Codable, Hashable, Sendable, CaseIterable {
         case repositories
         // Public keys in PEM.
         case keys
+        // A team's ID on the account service.
+        case team
     }
 
     public var kind: ValueKind {
@@ -45,6 +49,7 @@ public enum ManagedKey: String, Codable, Hashable, Sendable, CaseIterable {
         case .auditExportKeep: .count
         case .imageRepositories: .repositories
         case .imageSigningKeys: .keys
+        case .organizationTeam: .team
         case .allowShares, .allowClipboard, .allowDragAndDrop, .allowRemoteLocal, .allowRemoteNetwork,
             .allowRemoteTailnet, .allowRemoteCloudClients, .allowOtherMachineSources:
             .boolean
@@ -68,6 +73,7 @@ public enum ManagedKey: String, Codable, Hashable, Sendable, CaseIterable {
         case .imageRepositories: "the repositories of the organization's images"
         case .allowOtherMachineSources: "new machines from anything but the organization's images"
         case .imageSigningKeys: "the keys the organization's images are signed with"
+        case .organizationTeam: "the team this Mac reports to"
         }
     }
 }
@@ -152,6 +158,8 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
     public var otherMachineSources: Bool?
     // Set, even empty: every pull needs a signature by one of them.
     public var imageSigningKeys: [ImageSigningKey]?
+    // The team this Mac asks to report to (ADR-0239).
+    public var organizationTeam: AccountTeamID?
     public var problems: [ManagedProblem]
 
     public init(
@@ -213,6 +221,14 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
                 imageRepositories = repositories(of: value)
             case .keys:
                 imageSigningKeys = signingKeys(of: value)
+            case .team:
+                // It opens nothing, so a broken value reads as not set and asks no team.
+                if case .string(let text) = value, let team = AccountTeamID(text) {
+                    organizationTeam = team
+                } else {
+                    let found = if case .string(let text) = value { "\"\(text)\"" } else { "a \(value.typeName)" }
+                    note(key, "holds \(found), not a team's ID, so this Mac asks no team")
+                }
             }
         }
     }
@@ -299,7 +315,7 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
         case .allowRemoteCloudClients: remoteCloudClients = allowed
         case .allowOtherMachineSources: otherMachineSources = allowed
         case .requiredEgress, .egressRules, .auditExportFolder, .auditExportKeep, .imageRepositories,
-            .imageSigningKeys:
+            .imageSigningKeys, .organizationTeam:
             break
         }
     }
@@ -316,7 +332,7 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
         case .allowRemoteCloudClients: remoteCloudClients != false
         case .allowOtherMachineSources: otherMachineSources != false
         case .requiredEgress, .egressRules, .auditExportFolder, .auditExportKeep, .imageRepositories,
-            .imageSigningKeys:
+            .imageSigningKeys, .organizationTeam:
             true
         }
     }
@@ -331,6 +347,7 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
             case .auditExportKeep: auditExportKeep != nil
             case .imageRepositories: imageRepositories != nil
             case .imageSigningKeys: imageSigningKeys != nil
+            case .organizationTeam: organizationTeam != nil
             default: value(of: key) != nil
             }
         }
@@ -344,6 +361,7 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
         case .auditExportKeep: auditExportKeep != nil
         case .imageRepositories: imageRepositories != nil
         case .imageSigningKeys: imageSigningKeys != nil
+        case .organizationTeam: organizationTeam != nil
         default: !allows(key)
         }
     }
@@ -363,7 +381,7 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
         case .allowRemoteCloudClients: remoteCloudClients
         case .allowOtherMachineSources: otherMachineSources
         case .requiredEgress, .egressRules, .auditExportFolder, .auditExportKeep, .imageRepositories,
-            .imageSigningKeys:
+            .imageSigningKeys, .organizationTeam:
             nil
         }
     }
@@ -508,6 +526,7 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
             case .auditExportKeep: ManagedEntry(key: key, count: auditExportKeep)
             case .imageRepositories: ManagedEntry(key: key, repositories: imageRepositories?.map(\.description))
             case .imageSigningKeys: ManagedEntry(key: key, keys: imageSigningKeys?.map(\.id))
+            case .organizationTeam: ManagedEntry(key: key, team: organizationTeam?.rawValue)
             default: ManagedEntry(key: key, allowed: value(of: key))
             }
         }
@@ -524,7 +543,7 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
                 return "only signed images pulled (\(key.rawValue))"
             case .allowOtherMachineSources:
                 return allows(key) ? nil : "new machines only from the organization's images (\(key.rawValue))"
-            case .auditExportFolder, .auditExportKeep, .imageRepositories:
+            case .auditExportFolder, .auditExportKeep, .imageRepositories, .organizationTeam:
                 return nil
             default:
                 return allows(key) ? nil : "\(key.setting) off (\(key.rawValue))"
@@ -554,10 +573,13 @@ public struct ManagedEntry: Codable, Hashable, Sendable {
     public var repositories: [String]?
     // Each key's ID: the SHA-256 of its public key.
     public var keys: [String]?
+    // A team's ID.
+    public var team: String?
 
     public init(
         key: ManagedKey, allowed: Bool? = nil, egress: EgressMode? = nil, rules: [String]? = nil,
-        folder: String? = nil, count: Int? = nil, repositories: [String]? = nil, keys: [String]? = nil
+        folder: String? = nil, count: Int? = nil, repositories: [String]? = nil, keys: [String]? = nil,
+        team: String? = nil
     ) {
         self.key = key
         setting = key.setting
@@ -568,6 +590,7 @@ public struct ManagedEntry: Codable, Hashable, Sendable {
         self.count = count
         self.repositories = repositories
         self.keys = keys
+        self.team = team
     }
 }
 
@@ -617,7 +640,7 @@ public struct ManagedRefusal: Codable, Hashable, Sendable, CustomStringConvertib
             let more = rules.count > Self.shownRules ? " and \(rules.count - Self.shownRules) more" : ""
             return "Your organization allows only these destinations in a machine's allowlist: \(shown)\(more) "
                 + "\(named)."
-        case .auditExportFolder, .auditExportKeep, .imageRepositories:
+        case .auditExportFolder, .auditExportKeep, .imageRepositories, .organizationTeam:
             return "Your organization sets \(key.setting) on this Mac \(named)."
         case .allowOtherMachineSources:
             return "Your organization allows new machines only from templates pulled from its own image repositories "

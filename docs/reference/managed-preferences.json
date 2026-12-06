@@ -87,6 +87,12 @@
         "type": "string"
       }
     },
+    "OrganizationTeam": {
+      "title": "Team this Mac reports to",
+      "description": "The team's ID as the TablePro Account's portal shows it, team_ followed by 26 letters and digits. Once the person signs in with a seat in the team and an admin of the team approves this Mac, it sends the team one report a day: the app, the Mac, the managed keys in force and each machine's system, version, source and settings, never a machine's name, a path or what a guest wrote. A value that isn't a team's ID reads as not set. It needs OSMates Team.",
+      "type": "string",
+      "pattern": "^team_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+    },
     "AllowsReports": {
       "title": "Allow crash reports and usage statistics",
       "description": "False: both switches in Settings > Privacy are off and can't be turned on. Once the profile goes, they stay off until the person turns one on. True turns nothing on.",

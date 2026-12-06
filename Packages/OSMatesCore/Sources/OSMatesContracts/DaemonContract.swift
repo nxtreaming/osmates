@@ -313,6 +313,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case refreshAccount
     // An activation file the account's page made for this Mac's machine ID.
     case importAccountFile(Data)
+    // The report to the team the organization names, and where this install stands with it (ADR-0239).
+    case teamReport
 
     // The person's GitHub Actions runner pools, for the app and the command line only (ADR-0184).
     case ciRunners
@@ -335,7 +337,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
             .remoteHelperState, .checkRemoteToken,
             .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials, .edition,
             .managedPolicy, .sessionUndo, .remoteViewers, .ciRunners, .cloudClient, .checkCloudToken, .cloudGrants,
-            .cloudConsents, .imageRepositories, .organizationImages, .account, .deviceCodeOutcome, .accountMacs:
+            .cloudConsents, .imageRepositories, .organizationImages, .account, .deviceCodeOutcome, .accountMacs,
+            .teamReport:
             true
         default:
             false
@@ -435,7 +438,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
             [.app]
         // The person's account: an agent's session reads the edition alone, and no paired Mac or worker reaches it.
         case .account, .beginDeviceCode, .deviceCodeOutcome, .cancelSignIn, .signOutAccount, .accountMacs,
-            .removeAccountMac, .refreshAccount, .importAccountFile:
+            .removeAccountMac, .refreshAccount, .importAccountFile, .teamReport:
             [.app, .person]
         }
     }
@@ -540,6 +543,7 @@ public enum DaemonReply: Codable, Sendable {
     case accountDeviceCode(AccountDeviceCode)
     case accountDeviceCodeOutcome(AccountDeviceCodeOutcome)
     case accountMacs([AccountMac])
+    case teamReport(TeamMacReportView)
     case imageRepositories(ImageRepositoryList)
     case organizationImages(OrganizationImageListing)
     case ciRunners([CIRunnerPoolStatus])

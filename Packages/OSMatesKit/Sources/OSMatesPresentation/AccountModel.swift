@@ -28,6 +28,8 @@ public final class AccountModel {
     public private(set) var reading = Reading.reading
     // Nil until osmatesd first answers; a later failure keeps what was read.
     public private(set) var status: AccountStatus?
+    // The report to the team the organization names; nil until read, or when it names none (ADR-0239).
+    public private(set) var team: TeamMacReportView?
     // The Macs… sheet's list, nil until it is read.
     public private(set) var macs: [AccountMac]?
     public private(set) var macsProblem: (any Error)?
@@ -39,6 +41,7 @@ public final class AccountModel {
 
     @ObservationIgnored private let source: any EditionSource
     @ObservationIgnored private let account: any AccountService
+    @ObservationIgnored private let teamReports: (any TeamMacReportReading)?
     @ObservationIgnored private let web: any WebAuthentication
     @ObservationIgnored private let updater: SoftwareUpdater?
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -46,11 +49,12 @@ public final class AccountModel {
 
     // `updater` takes the year of updates Sparkle's offers follow, and reads through this model while it has none.
     public init(
-        source: any EditionSource, account: any AccountService, web: any WebAuthentication,
-        updater: SoftwareUpdater? = nil, now: @escaping @Sendable () -> Date = { .now }
+        source: any EditionSource, account: any AccountService, teamReports: (any TeamMacReportReading)? = nil,
+        web: any WebAuthentication, updater: SoftwareUpdater? = nil, now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.source = source
         self.account = account
+        self.teamReports = teamReports
         self.web = web
         self.updater = updater
         self.now = now
@@ -126,6 +130,7 @@ public final class AccountModel {
             status = try await account.signOut(removingThisMac: removingThisMac)
             macs = nil
         }
+        await readTeam()
         await readEdition()
     }
 
@@ -171,6 +176,7 @@ public final class AccountModel {
         await perform(.refresh) {
             status = try await account.refresh()
         }
+        await readTeam()
         await readEdition()
     }
 
@@ -214,6 +220,18 @@ public final class AccountModel {
     private func readStatus() async {
         if let status = try? await account.accountStatus() {
             self.status = status
+        }
+        await readTeam()
+    }
+
+    // A build without the account sends no report, so it shows none.
+    private func readTeam() async {
+        guard let teamReports, status?.availability != .notInThisBuild else {
+            team = nil
+            return
+        }
+        if let view = try? await teamReports.teamReport() {
+            team = view.team == nil ? nil : view
         }
     }
 

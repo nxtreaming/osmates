@@ -56,7 +56,7 @@ extension DaemonRequest {
             .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .reportCloud,
             .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
             .cloudConsents, .imageRepositories, .organizationImages, .account, .beginBrowserSignIn,
-            .deviceCodeOutcome, .cancelSignIn, .accountMacs, .refreshAccount:
+            .deviceCodeOutcome, .cancelSignIn, .accountMacs, .refreshAccount, .teamReport:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -150,7 +150,7 @@ extension DaemonRequest {
             .cloudToken, .checkCloudToken, .cloudGrants, .revokeCloudGrant, .cloudConsents, .answerCloudConsent,
             .imageRepositories, .setImageRepositories, .organizationImages, .account, .beginBrowserSignIn,
             .finishBrowserSignIn, .beginDeviceCode, .deviceCodeOutcome, .cancelSignIn, .signOutAccount, .accountMacs,
-            .removeAccountMac, .refreshAccount, .importAccountFile:
+            .removeAccountMac, .refreshAccount, .importAccountFile, .teamReport:
             nil
         }
     }
@@ -309,7 +309,7 @@ extension DaemonRequest {
             .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
             .cloudConsents, .imageRepositories, .organizationImages, .account, .beginBrowserSignIn,
             .finishBrowserSignIn, .beginDeviceCode, .deviceCodeOutcome, .cancelSignIn, .accountMacs, .refreshAccount,
-            .importAccountFile:
+            .importAccountFile, .teamReport:
             [:]
         }
     }

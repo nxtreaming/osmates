@@ -15,8 +15,13 @@ import Testing
     static let schemas = APIBaselineTests.repository.appending(path: "docs/reference/schemas")
 
     // ATIF v1.6 names its own fields; OSMates' part is under `extra` (ADR-0101). A Mac's report to its team takes the
-    // names of the account's `/v2` API, which receives it (ADR-0239).
+    // names of the account's `/v2` API, which receives it, in its file and wherever a command prints it (ADR-0239).
     static let foreignNames = ["cli/recordings/show.json", "files/team-mac-report.json"]
+    static let foreignDefinitions = ["/$defs/TeamMacReport"]
+
+    static func isForeign(_ property: Property) -> Bool {
+        foreignDefinitions.contains { property.path == $0 || property.path.hasPrefix($0 + ".") }
+    }
 
     // Each file by its path below its major's folder, as `cli/vm/info.json`.
     static func files() throws -> [(path: String, schema: [String: Any])] {
@@ -115,7 +120,7 @@ import Testing
     @Test func outputKeysAreCamelCase() throws {
         for (file, schema) in try Self.files() where Self.isOutput(file) && !Self.foreignNames.contains(file) {
             let other = Self.properties(of: schema, file: file).filter {
-                $0.name.wholeMatch(of: /[a-z][A-Za-z0-9]*/) == nil
+                $0.name.wholeMatch(of: /[a-z][A-Za-z0-9]*/) == nil && !Self.isForeign($0)
             }
             #expect(other.isEmpty, "\(file): \(other.map { $0.path + "." + $0.name })")
         }

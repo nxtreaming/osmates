@@ -209,19 +209,20 @@ import Testing
         [
             "account", "beginBrowserSignIn", "finishBrowserSignIn", "beginDeviceCode", "deviceCodeOutcome",
             "cancelSignIn", "signOutAccount", "accountMacs", "removeAccountMac", "refreshAccount", "importAccountFile",
+            "teamReport",
         ].contains($0.caseName)
     }
 
     // A wait for a device code only watches, so it is sent again like a read.
     @Test func onlyTheAppAndThePersonReachTheAccount() async throws {
-        #expect(Self.accountRequests.count == 11)
+        #expect(Self.accountRequests.count == 12)
         for request in Self.accountRequests {
             let browser = ["beginBrowserSignIn", "finishBrowserSignIn"].contains(request.caseName)
             #expect(request.allowedCallers == (browser ? [.app] : [.app, .person]), "\(request.caseName)")
         }
         #expect(
             Set(Self.accountRequests.filter(\.isReadOnly).map(\.caseName)) == [
-                "account", "deviceCodeOutcome", "accountMacs",
+                "account", "deviceCodeOutcome", "accountMacs", "teamReport",
             ])
 
         var router = router
@@ -265,6 +266,26 @@ import Testing
         for request in [DaemonRequest.accountMacs, .beginDeviceCode, .refreshAccount] {
             #expect(Self.refusal(await send(request, from: peer(.commandLine))) == .accountUnavailable, "\(request)")
         }
+    }
+
+    // The report to the team comes from the reporter osmatesd composes; without one, no team shows (ADR-0239).
+    @Test func theRouterServesTheReportToTheTeam() async throws {
+        guard case .teamReport(let none) = await send(.teamReport, from: peer(.app)) else {
+            Issue.record("The app reads no report to the team.")
+            return
+        }
+        #expect(none == .none)
+        let reporter = TeamMacReporter(store: FakeTeamMacReportStore())
+        try await reporter.answered(TeamMacAnswer(status: .waiting), for: TeamMacReportSamples.team, named: "Acme")
+        var router = router
+        router.teamReports = reporter
+        let person = peer(.commandLine)
+        let reply = await router.respond(to: .success((.teamReport, nil)), from: person, isFirst: person.receive()).0
+        guard case .teamReport(let view) = reply else {
+            Issue.record("The person reads no report to the team.")
+            return
+        }
+        #expect(view.state?.teamName == "Acme" && view.state?.status == .waiting)
     }
 
     // A code's sign-in is recorded once, by the first wait that sees it.
@@ -350,6 +371,11 @@ import Testing
         let replies: [DaemonReply] = [
             .account(signedIn), .accountBrowserSignIn(browser), .accountDeviceCode(code),
             .accountDeviceCodeOutcome(.failed(.refused(code: "access_denied"))), .accountMacs(macs),
+            .teamReport(
+                TeamMacReportView(
+                    team: TeamMacReportSamples.team,
+                    state: TeamMacReportState(team: TeamMacReportSamples.team, teamName: "Acme", status: .active),
+                    report: TeamMacReportSamples.full, kind: .sent)),
         ]
         let crossed = try replies.map {
             try MessageEnvelope.decode(DaemonReply.self, from: try MessageEnvelope.encode($0)).body

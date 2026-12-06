@@ -28,7 +28,7 @@ struct AccountSignInCommand: AsyncParsableCommand, JSONCommand {
         defer { source.cancel() }
         let route = AccountSignInRoute.choose(
             device: device, environment: ProcessInfo.processInfo.environment, onConsole: ConsoleSession.isOnConsole)
-        let overview = try await AccountCommandLine(account: service, edition: service).signIn(
+        let overview = try await AccountCommandLine(account: service, edition: service, teamReports: service).signIn(
             route, interrupt: interrupt,
             openApp: { try await AppLinkOpener.opening($0, in: CommandBuild.launchPath) },
             show: { printError($0) })

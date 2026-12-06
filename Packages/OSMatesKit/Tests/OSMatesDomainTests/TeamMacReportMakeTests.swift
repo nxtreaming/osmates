@@ -42,8 +42,7 @@ import Testing
         auditExport: AuditExportScheduleStatus? = nil, libraryFree: UInt64? = 187_400_000_000
     ) -> TeamMacReport.Records {
         TeamMacReport.Records(
-            team: TeamMacReportSamples.team, now: now,
-            build: EditionBuild(version: "0.4.0", channel: "beta", released: nil),
+            now: now, build: EditionBuild(version: "0.4.0", channel: "beta", released: nil),
             entitlement: Entitlement(edition: .team, basis: .account, features: []), host: host,
             libraryFree: libraryFree, secureEnclave: true, policy: policy, auditExport: auditExport,
             machines: machines)
@@ -120,29 +119,34 @@ import Testing
 
     @Test func versionsComeFromHostRecordsInTheirPattern() {
         let report = TeamMacReport.make(from: Self.records(Self.library), key: Self.key)
-        let byImage = Dictionary(grouping: report.machines) { $0.source.image ?? $0.source.kind.rawValue }
-        #expect(byImage["macos"]?.first?.version == "27.1")
-        #expect(byImage["debian-13"]?.first?.version == nil)
+        let bySystem = Dictionary(grouping: report.machines, by: \.system)
+        #expect(bySystem[.macos]?.first?.version == "27.1")
+        #expect(report.machines.first { $0.catalogImage == "debian-13" }?.version == nil)
         let restore = Self.machine(
             "m", .macOS, source: ImageSource(image: "macos", build: "26A434", version: "27.0.1"))
         #expect(TeamMacReport.version(of: restore) == "27.0.1 (26A434)")
     }
 
-    @Test func eachSourceIsItsKindAndOnlyTheOrganizationsReferenceGoes() throws {
+    @Test func eachSourceIsItsKindAndOnlyTheOrganizationsImageGoes() throws {
         let policy = ManagedPolicy(values: ["ImageRepositories": Self.organizationRepositories])
-        let sources = Self.library.dropLast().map { TeamMacReport.source(of: $0, policy: policy) }
-        #expect(sources.map(\.kind) == [.restoreImage, .catalog, .diskImage, .registry, .registry])
-        #expect(sources[1].image == "debian-13")
-        #expect(sources[3] == TeamMacReport.Source(kind: .registry))
-        #expect(sources[4].reference == "ghcr.io/acme/templates@sha256:" + String(repeating: "f", count: 64))
-        #expect(sources[4].signer == String(repeating: "9", count: 64))
-        #expect(TeamMacReport.source(of: Self.library[4], policy: .unmanaged) == TeamMacReport.Source(kind: .registry))
+        let origins = Self.library.dropLast().map { TeamMacReport.origin(of: $0, policy: policy) }
+        #expect(origins.map(\.source) == [.restoreImage, .catalog, .import, .registry, .registry])
+        #expect(origins[0].catalogImage == nil)
+        #expect(origins[1].catalogImage == "debian-13")
+        #expect(origins[3] == TeamMacReport.Origin(source: .registry))
+        #expect(
+            origins[4].image
+                == TeamMacReport.Image(
+                    repository: "ghcr.io/acme/templates", digest: "sha256:" + String(repeating: "f", count: 64),
+                    signerKeyID: String(repeating: "9", count: 64)))
+        #expect(
+            TeamMacReport.origin(of: Self.library[4], policy: .unmanaged) == TeamMacReport.Origin(source: .registry))
         var imported = Self.machine("imported", .windows, source: ImageSource(image: "windows-import"))
         imported.imported = ImportRecord(
             from: "Jane's PC", format: .vmdkSparse, identity: .kept, leftBehind: [], bitLocker: false)
-        #expect(TeamMacReport.source(of: imported, policy: .unmanaged).kind == .otherApp)
+        #expect(TeamMacReport.origin(of: imported, policy: .unmanaged).source == .import)
         #expect(
-            TeamMacReport.source(of: Self.machine("none"), policy: .unmanaged) == TeamMacReport.Source(kind: .other))
+            TeamMacReport.origin(of: Self.machine("none"), policy: .unmanaged) == TeamMacReport.Origin(source: .other))
     }
 
     @Test func saysWhatRunsWithinTheKeys() {
@@ -155,7 +159,10 @@ import Testing
         #expect(narrowed.machines[0].egress == .blocked)
         #expect(!narrowed.machines[0].shares)
         #expect(narrowed.machines[0].clipboard == .off)
-        #expect(narrowed.policy.keys.map(\.key) == [.allowShares, .allowClipboard, .requiredEgress])
+        #expect(narrowed.managedKeys.map(\.name) == [.allowShares, .allowClipboard, .requiredEgress])
+        var sandbox = Self.machine("sandbox")
+        sandbox.preset = .agentSandbox
+        #expect(TeamMacReport.make(from: Self.records([sandbox]), key: Self.key).machines[0].sandbox == .agentSandbox)
     }
 
     @Test func aKeysHashIsOfItsValueAlone() {
@@ -166,14 +173,20 @@ import Testing
         #expect(TeamMacReport.digest(of: ManagedEntry(key: .allowShares, allowed: true)) != hash)
     }
 
-    @Test func roundsTheMacsFigures() {
-        let report = TeamMacReport.make(from: Self.records([]), key: Self.key)
-        #expect(report.mac.libraryFreeGB == 180)
-        #expect(report.mac.memoryGiB == 24)
-        #expect(report.mac.macOS == "27.0.1")
-        #expect(report.app == TeamMacReport.App(version: "0.4.0", channel: .beta, edition: .team, basis: .account))
-        #expect(report.day == ReportDay.text(Self.now))
-        #expect(TeamMacReport.make(from: Self.records([], libraryFree: nil), key: Self.key).mac.libraryFreeGB == nil)
+    @Test func roundsTheMacsFigures() throws {
+        let report = TeamMacReport.make(from: Self.records([Self.machine("a")]), key: Self.key)
+        #expect(report.libraryFreeGB == 180)
+        #expect(report.memoryGiB == 24)
+        #expect(report.macOS == "27.0.1 (26A434)")
+        #expect(report.model == "Mac16,10")
+        #expect(report.secureEnclave)
+        #expect(report.app == TeamMacReport.App(version: "0.4.0", channel: .beta))
+        #expect(report.edition == .team)
+        #expect(report.machines[0].memoryMiB == 8192 && report.machines[0].diskGiB == 64)
+        #expect(TeamMacReport.make(from: Self.records([], libraryFree: nil), key: Self.key).libraryFreeGB == 0)
+        let uuid = try #require(UUID(uuidString: report.id))
+        let milliseconds = withUnsafeBytes(of: uuid.uuid) { $0.prefix(6).reduce(UInt64(0)) { $0 << 8 | UInt64($1) } }
+        #expect(milliseconds == UInt64(Self.now.timeIntervalSince1970 * 1000))
     }
 
     @Test func givesTheAuditExportOnlyWhileAFolderIsSet() {
@@ -181,17 +194,29 @@ import Testing
         let set = AuditExportScheduleStatus(folder: "/Volumes/Audit", keep: 30, last: run)
         #expect(
             TeamMacReport.make(from: Self.records([], auditExport: set), key: Self.key).auditExport
-                == TeamMacReport.AuditExport(day: ReportDay.text(Self.now), outcome: .exported))
+                == TeamMacReport.AuditExport(lastDay: ReportDay.text(Self.now), ok: true))
+        let failed = AuditExportScheduleStatus(
+            folder: "/Volumes/Audit", keep: 30,
+            last: AuditExportRun(time: Self.now, outcome: .failed, folder: "/Volumes/Audit"))
+        #expect(TeamMacReport.make(from: Self.records([], auditExport: failed), key: Self.key).auditExport?.ok == false)
         let off = AuditExportScheduleStatus(folder: nil, keep: 30, last: run)
         #expect(TeamMacReport.make(from: Self.records([], auditExport: off), key: Self.key).auditExport == nil)
     }
 
-    @Test func leavesMachinesPastTheMostOutAndCountsThem() throws {
+    @Test func leavesMachinesPastTheMostOut() throws {
         let machines = (0..<(TeamMacReport.maximumMachines + 4)).map { Self.machine("m\($0)") }
         let report = TeamMacReport.make(from: Self.records(machines), key: Self.key)
         #expect(report.machines.count == TeamMacReport.maximumMachines)
-        #expect(report.omittedMachines == 4)
         try report.check()
         #expect(try report.encoded().count <= TeamMacReport.maximumBytes)
+    }
+
+    // The value an organization's OrganizationTeam names goes as a hash, as every other key's does.
+    @Test func theTeamsKeyGoesAsAHash() {
+        let policy = ManagedPolicy(values: ["OrganizationTeam": .string(TeamMacReportSamples.team.rawValue)])
+        let report = TeamMacReport.make(from: Self.records([], policy: policy), key: Self.key)
+        #expect(report.managedKeys.map(\.name) == [.organizationTeam])
+        let text = String(decoding: (try? report.encoded()) ?? Data(), as: UTF8.self)
+        #expect(!text.contains(TeamMacReportSamples.team.rawValue))
     }
 }

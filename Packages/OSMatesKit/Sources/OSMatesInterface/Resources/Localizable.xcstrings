@@ -79,6 +79,9 @@
     "%@ desktop that signs in by itself, for agents and you" : {
 
     },
+    "%@ doesn’t take reports from its Macs." : {
+
+    },
     "%@ downloaded while “%@” was away is on your startup disk." : {
       "localizations" : {
         "en" : {
@@ -171,6 +174,9 @@
       }
     },
     "%@ query parameter" : {
+
+    },
+    "%@ receives one report a day from this Mac: the app, the Mac, the managed keys in force and each machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote." : {
 
     },
     "%@ records could not be written from %@ to %@: %@" : {
@@ -3496,6 +3502,9 @@
     "Last confirmed" : {
 
     },
+    "Last report %@." : {
+
+    },
     "Last seen %@." : {
 
     },
@@ -4120,6 +4129,9 @@
     "No Recordings" : {
 
     },
+    "No Report" : {
+
+    },
     "No Report Selected" : {
 
     },
@@ -4170,6 +4182,9 @@
 
     },
     "No refusals are recorded in the machine’s recent traffic." : {
+
+    },
+    "No report yet." : {
 
     },
     "No rule allows it" : {
@@ -4224,6 +4239,9 @@
 
     },
     "Not responding" : {
+
+    },
+    "Not sent yet. This is exactly what goes." : {
 
     },
     "Not sent yet: osmates.com can’t be reached. OSMates tries again tomorrow." : {
@@ -5292,6 +5310,9 @@
     "Removed by Retention" : {
 
     },
+    "Removed from %@" : {
+
+    },
     "Removed: %@" : {
 
     },
@@ -5331,6 +5352,12 @@
     "Report a Problem…" : {
 
     },
+    "Report to %@" : {
+
+    },
+    "Report to Your Team" : {
+
+    },
     "Reports" : {
 
     },
@@ -5344,6 +5371,12 @@
 
     },
     "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier." : {
+
+    },
+    "Reports to %@" : {
+
+    },
+    "Reports to your organization’s team" : {
 
     },
     "Request %@" : {
@@ -5892,6 +5925,9 @@
 
     },
     "Show Reports…" : {
+
+    },
+    "Show Report…" : {
 
     },
     "Show Snapshots" : {
@@ -6492,6 +6528,9 @@
     "The account has no Pro or Team plan, so this Mac runs Free." : {
 
     },
+    "The account service doesn’t take reports from Macs yet." : {
+
+    },
     "The account’s Macs are all in use: %@. This Mac runs Free until one of them is removed from the account, and machines that run keep running." : {
 
     },
@@ -6698,6 +6737,12 @@
     "The last hour" : {
 
     },
+    "The last report the team took, exactly as it went on %@." : {
+
+    },
+    "The last report the team took, exactly as it went." : {
+
+    },
     "The link for a passkey couldn’t be made." : {
 
     },
@@ -6867,6 +6912,9 @@
     "The permission was not revoked" : {
 
     },
+    "The plan of %@ doesn’t include its Macs." : {
+
+    },
     "The pointer works on Display 1 only. OSMates reads the display layout of X11, GNOME, Plasma and Hyprland desktops." : {
 
     },
@@ -6935,6 +6983,9 @@
 
     },
     "The tailnet browser couldn’t change." : {
+
+    },
+    "The team removed this Mac. It asks again after you next sign in." : {
 
     },
     "The token couldn’t be made." : {
@@ -7860,6 +7911,9 @@
     "Waiting for your approval" : {
 
     },
+    "Waiting for your team’s approval." : {
+
+    },
     "Waiting to Start" : {
 
     },
@@ -7895,6 +7949,9 @@
 
     },
     "What Stays Behind" : {
+
+    },
+    "What a report holds now. Nothing was sent." : {
 
     },
     "What agents and you do with machines shows here." : {
@@ -8186,6 +8243,9 @@
     "Your Mac shows one screen. Connect another to use full screen on all displays." : {
 
     },
+    "Your account holds no seat in the team your organization names, so this Mac doesn’t report to it." : {
+
+    },
     "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are." : {
 
     },
@@ -8208,6 +8268,12 @@
     "Your machines run in OSMates’ background service, so they keep running when you close OSMates’ windows or quit it." : {
 
     },
+    "Your organization asks this Mac to report to its team after you sign in." : {
+
+    },
+    "Your organization asks this Mac to report to its team. OSMates asks the team at the next check." : {
+
+    },
     "Your organization turned reports off for this Mac." : {
 
     },
@@ -8215,6 +8281,18 @@
 
     },
     "Your ssh configuration or this Mac already uses these machines’ names." : {
+
+    },
+    "Your team doesn’t take reports from its Macs." : {
+
+    },
+    "Your team receives one report a day from this Mac: the app, the Mac, the managed keys in force and each machine’s system, version, source and settings. A report never holds a machine’s name, a path or what a guest wrote." : {
+
+    },
+    "Your team’s Macs on the web" : {
+
+    },
+    "Your team’s plan doesn’t include its Macs." : {
 
     },
     "Your year of updates starts at OSMates %@." : {
@@ -8695,6 +8773,9 @@
 
     },
     "osmatesd" : {
+
+    },
+    "osmatesd couldn’t make the report to your team now." : {
 
     },
     "output" : {

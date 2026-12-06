@@ -32,6 +32,12 @@
         "output": "schemas/0/cli/account/remove-mac.json"
       },
       {
+        "command": "account report",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/account/report.json"
+      },
+      {
         "command": "account show",
         "exitStatuses": [],
         "form": "value",

@@ -50,7 +50,7 @@ let application = AppSignature.launchPath(executable: executable)
 let installed = AppSignature(launchPath: application)
 
 // The login job, which launchd runs each time it loads it: once per login session it asks osmatesd to start the
-// machines set to start at login, and only when one is (ADR-0123 point 5).
+// machines set to start at login, and only when one is or the install's team approved its report (ADR-0123 point 5).
 if CommandLine.arguments.dropFirst() == [LoginJob.argument] {
     let loginLogger = Logger(subsystem: "com.osmates.OSMates", category: "login")
     guard installed.own != .replaced else {
@@ -62,6 +62,7 @@ if CommandLine.arguments.dropFirst() == [LoginJob.argument] {
         let connection = DaemonConnection.login(build: installed.own.signature)
         let outcome = await LoginJob.run(
             sessions: SystemLoginSessions(), machines: { try await store.machines() },
+            teamApproved: { (try? FileTeamMacReportStore().state())?.isApproved ?? false },
             ask: { try await connection.startAtLogin() })
         // launchctl names the program inside the app only; the path says which build launchd ran.
         loginLogger.notice(
@@ -609,6 +610,7 @@ do {
         credentials: supervisor,
         editions: editions,
         account: account,
+        teamReports: teamReports,
         policy: policy,
         ciRunners: ciRunners,
         auditExports: auditExports,

@@ -71,13 +71,22 @@ import Testing
         let encoded = try Self.object(try TeamMacReportSamples.full.encoded())
         let planted: [(String, (inout [String: Any]) -> Void)] = [
             ("version", { report in Self.setMachine(&report) { $0["version"] = "Ubuntu 26.04 LTS on jane-mbp" } }),
+            ("catalog_image", { report in Self.setMachine(&report, 1) { $0["catalog_image"] = "/Users/jane/x.img" } }),
             (
-                "image",
-                { report in Self.setMachine(&report, 1) { Self.setSource(&$0) { $0["image"] = "/Users/jane/x.img" } } }
+                "repository",
+                { report in
+                    Self.setMachine(&report, 2) { machine in
+                        var image = machine["image"] as? [String: Any] ?? [:]
+                        image["repository"] = "files.example/Jane Secret"
+                        machine["image"] = image
+                    }
+                }
             ),
             ("id", { report in Self.setMachine(&report) { $0["id"] = "jane-build-box" } }),
-            ("model", { report in Self.setMac(&report) { $0["model"] = "Jane's MacBook Pro" } }),
-            ("macos", { report in Self.setMac(&report) { $0["macos"] = "27.0.1 jane" } }),
+            ("model", { report in report["model"] = "Jane's MacBook Pro" }),
+            ("macos", { report in report["macos"] = "27.0.1 jane" }),
+            ("library_free_gb", { report in report["library_free_gb"] = 185 }),
+            ("name", { report in report["name"] = "Jane's MacBook Pro" }),
         ]
         for (name, plant) in planted {
             var report = encoded
@@ -91,17 +100,5 @@ import Testing
         var machines = report["machines"] as? [[String: Any]] ?? []
         change(&machines[index])
         report["machines"] = machines
-    }
-
-    static func setSource(_ machine: inout [String: Any], _ change: (inout [String: Any]) -> Void) {
-        var source = machine["source"] as? [String: Any] ?? [:]
-        change(&source)
-        machine["source"] = source
-    }
-
-    static func setMac(_ report: inout [String: Any], _ change: (inout [String: Any]) -> Void) {
-        var mac = report["mac"] as? [String: Any] ?? [:]
-        change(&mac)
-        report["mac"] = mac
     }
 }

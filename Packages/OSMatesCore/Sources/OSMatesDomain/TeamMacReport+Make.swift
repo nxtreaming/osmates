@@ -4,7 +4,6 @@ import Foundation
 extension TeamMacReport {
     // What a report is made of: osmatesd's own records, and nothing a guest reported (ADR-0239 point 7).
     public struct Records: Sendable {
-        public var team: AccountTeamID
         public var now: Date
         public var build: EditionBuild
         public var entitlement: Entitlement
@@ -18,11 +17,10 @@ extension TeamMacReport {
         public var machines: [MachineConfiguration]
 
         public init(
-            team: AccountTeamID, now: Date, build: EditionBuild, entitlement: Entitlement, host: HostDescription,
-            libraryFree: UInt64?, secureEnclave: Bool, policy: ManagedPolicy, auditExport: AuditExportScheduleStatus?,
+            now: Date, build: EditionBuild, entitlement: Entitlement, host: HostDescription, libraryFree: UInt64?,
+            secureEnclave: Bool, policy: ManagedPolicy, auditExport: AuditExportScheduleStatus?,
             machines: [MachineConfiguration]
         ) {
-            self.team = team
             self.now = now
             self.build = build
             self.entitlement = entitlement
@@ -36,52 +34,52 @@ extension TeamMacReport {
     }
 
     // `key` is this install's HMAC key for the team, which keeps each machine's `id` from one report to the next and
-    // ties it to no other team.
-    public static func make(
-        from records: Records, key: SymmetricKey, id: String = UUID().uuidString.lowercased()
-    ) -> TeamMacReport {
+    // ties it to no other team. Machines past the most a report holds are left out, by their `id`'s order.
+    public static func make(from records: Records, key: SymmetricKey, id: String? = nil) -> TeamMacReport {
         let kept = records.machines.filter { !$0.isEphemeral }
         let machines = kept.map { machine(of: $0, key: key, policy: records.policy) }.sorted { $0.id < $1.id }
-        let omitted = machines.count - maximumMachines
+        // The service takes no report without the member, so an unreadable volume reads as 0.
+        let freeGB = records.libraryFree.map { Int(min($0 / 10_000_000_000, 1_000_000)) * 10 } ?? 0
         return TeamMacReport(
-            id: id, team: records.team, day: ReportDay.text(records.now),
-            app: App(
-                version: records.build.version, channel: ReportChannel(infoPlistValue: records.build.channel),
-                edition: records.entitlement.edition, basis: records.entitlement.basis),
-            mac: mac(of: records),
-            policy: Policy(
-                keys: records.policy.entries.map { Policy.Key(key: $0.key, sha256: digest(of: $0)) },
-                problems: min(records.policy.problems.count, Limits.problems.upperBound)),
+            id: id ?? newID(at: records.now),
+            app: App(version: records.build.version, channel: Channel(infoPlistValue: records.build.channel)),
+            edition: records.entitlement.edition, macOS: macOS(of: records.host), model: records.host.model,
+            memoryGiB: clamped(records.host.memory >> 30, Limits.memoryGiB), libraryFreeGB: freeGB,
+            secureEnclave: records.secureEnclave,
+            managedKeys: records.policy.entries.prefix(maximumKeys).map {
+                Key(name: $0.key, valueSHA256: digest(of: $0))
+            },
+            managedProblems: min(records.policy.problems.count, Limits.problems.upperBound),
             auditExport: auditExport(of: records.auditExport),
-            ephemeralMachines: min(records.machines.count - kept.count, Limits.count.upperBound),
-            machines: Array(machines.prefix(maximumMachines)),
-            omittedMachines: omitted > 0 ? min(omitted, Limits.count.upperBound) : nil)
+            ephemeralMachines: min(records.machines.count - kept.count, Limits.ephemeralMachines.upperBound),
+            machines: Array(machines.prefix(maximumMachines)))
     }
 
-    static func mac(of records: Records) -> Mac {
-        let version = MacOSVersion(records.host.macOS).map { $0.components.prefix(3).map(String.init) }
-        let gigabytes = records.libraryFree.map { Int(min($0 / 10_000_000_000, 100_000)) * 10 }
-        return Mac(
-            macOS: version?.joined(separator: ".") ?? records.host.macOS, model: records.host.model,
-            memoryGiB: Int(min(records.host.memory >> 30, UInt64(Limits.memoryGiB.upperBound))),
-            libraryFreeGB: gigabytes, secureEnclave: records.secureEnclave)
+    // Up to three numbers of the Mac's macOS, with its build when it reads as one.
+    static func macOS(of host: HostDescription) -> String {
+        let numbers = MacOSVersion(host.macOS).map { $0.components.prefix(3).map(String.init).joined(separator: ".") }
+        guard let numbers else { return host.macOS }
+        let withBuild = "\(numbers) (\(host.macOSBuild))"
+        return matches(withBuild, Pattern.version) ? withBuild : numbers
     }
 
     // The last run's day and outcome, only while a folder is set.
     static func auditExport(of status: AuditExportScheduleStatus?) -> AuditExport? {
         guard let status, status.folder != nil, let last = status.last else { return nil }
-        return AuditExport(day: ReportDay.text(last.time), outcome: last.outcome)
+        return AuditExport(lastDay: ReportDay.text(last.time), ok: last.outcome == .exported)
     }
 
     static func machine(of machine: MachineConfiguration, key: SymmetricKey, policy: ManagedPolicy) -> Machine {
-        Machine(
-            id: identifier(of: machine.id, key: key), system: machine.operatingSystem, version: version(of: machine),
-            source: source(of: machine, policy: policy), egress: policy.narrowed(machine.egress ?? .open).mode,
+        let origin = origin(of: machine, policy: policy)
+        return Machine(
+            id: identifier(of: machine.id, key: key), system: System(machine.operatingSystem),
+            version: version(of: machine), source: origin.source, catalogImage: origin.catalogImage,
+            image: origin.image, egress: policy.narrowed(machine.egress ?? .open).mode,
             shares: !machine.shares.isEmpty && policy.allows(.allowShares),
-            clipboard: policy.allows(.allowClipboard) ? machine.clipboard : .off, preset: machine.preset,
-            cpus: min(max(machine.cpuCount, Limits.cpus.lowerBound), Limits.cpus.upperBound),
-            memory: min(machine.memorySize, Limits.machineMemory.upperBound),
-            disk: min(machine.diskSize, Limits.disk.upperBound))
+            clipboard: Clipboard(policy.allows(.allowClipboard) ? machine.clipboard : .off),
+            sandbox: Sandbox(machine.preset), cpus: clamped(machine.cpuCount, Limits.cpus),
+            memoryMiB: clamped(machine.memorySize >> 20, Limits.memoryMiB),
+            diskGiB: clamped(machine.diskSize >> 30, Limits.diskGiB))
     }
 
     public static func identifier(of machine: VirtualMachineID, key: SymmetricKey) -> String {
@@ -102,39 +100,46 @@ extension TeamMacReport {
             }
             candidates.append(version)
         }
-        return candidates.first { (try? match($0, Pattern.version, "")) != nil }
+        return candidates.first { matches($0, Pattern.version) }
     }
 
-    // What the machine was made from. A registry's reference and signer go only for a repository the organization
-    // names; a catalog's ID only for a template OSMates ships.
-    static func source(of machine: MachineConfiguration, policy: ManagedPolicy) -> Source {
-        let template = machine.source.flatMap { MachineTemplate.named($0.image) }
+    struct Origin: Hashable, Sendable {
+        var source: Source
+        var catalogImage: String?
+        var image: Image?
+    }
+
+    // What the machine was made from. A registry's repository, digest and signer go only for a repository the
+    // organization names; a catalog's ID only for a template OSMates ships.
+    static func origin(of machine: MachineConfiguration, policy: ManagedPolicy) -> Origin {
         if let pulled = machine.pulledFrom {
             guard let reference = try? RegistryReference(parsing: pulled.reference),
                 policy.imageRepositories?.contains(where: {
                     $0.registry == reference.registry && $0.repository == reference.repository
                 }) == true
-            else { return Source(kind: .registry) }
-            let named = "\(reference.registry)/\(reference.repository)@\(pulled.digest)"
-            guard (try? match(named, Pattern.reference, "")) != nil, named.count <= Limits.reference else {
-                return Source(kind: .registry)
-            }
-            let signer = pulled.signedBy.flatMap { (try? match($0, Pattern.sha256, "")) != nil ? $0 : nil }
-            return Source(kind: .registry, image: template?.id, reference: named, signer: signer)
+            else { return Origin(source: .registry) }
+            let repository = "\(reference.registry)/\(reference.repository)"
+            guard repository.count <= Limits.repository, matches(repository, Pattern.repository),
+                matches(pulled.digest, Pattern.digest)
+            else { return Origin(source: .registry) }
+            let signer = pulled.signedBy.flatMap { matches($0, Pattern.signerKeyID) ? $0 : nil }
+            return Origin(
+                source: .registry, image: Image(repository: repository, digest: pulled.digest, signerKeyID: signer))
         }
         if machine.imported != nil {
-            return Source(kind: .otherApp, image: template?.id)
+            return Origin(source: .import)
         }
-        guard let template else { return Source(kind: .other) }
-        let kind: Source.Kind =
-            switch template.source {
-            case .cloudImage: .catalog
-            case .restoreImage: .restoreImage
-            case .installationMedia, .installerDisc: .disc
-            case .diskImage: .diskImage
-            case .otherApp: .otherApp
-            }
-        return Source(kind: kind, image: template.id)
+        guard let template = machine.source.flatMap({ MachineTemplate.named($0.image) }) else {
+            return Origin(source: .other)
+        }
+        switch template.source {
+        case .cloudImage:
+            return Origin(
+                source: .catalog, catalogImage: matches(template.id, Pattern.catalogImage) ? template.id : nil)
+        case .restoreImage: return Origin(source: .restoreImage)
+        case .installationMedia, .installerDisc: return Origin(source: .disc)
+        case .diskImage, .otherApp: return Origin(source: .import)
+        }
     }
 
     // The SHA-256 of a key's value alone, as the policy read it, so its words can change and its hash stays.
@@ -142,6 +147,10 @@ extension TeamMacReport {
         let value = ManagedValueDigest(entry)
         let data = (try? JSONEncoder.sorted().encode(value)) ?? Data()
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func clamped<Value: BinaryInteger>(_ value: Value, _ range: ClosedRange<Int>) -> Int {
+        Int(min(max(value, Value(range.lowerBound)), Value(range.upperBound)))
     }
 }
 
@@ -153,6 +162,7 @@ private struct ManagedValueDigest: Encodable {
     var count: Int?
     var repositories: [String]?
     var keys: [String]?
+    var team: String?
 
     init(_ entry: ManagedEntry) {
         allowed = entry.allowed
@@ -162,29 +172,97 @@ private struct ManagedValueDigest: Encodable {
         count = entry.count
         repositories = entry.repositories
         keys = entry.keys
+        team = entry.team
     }
 }
 
 // Where an install stands with its team: what the service last answered and when the last report went, which the login
-// job and Settings read (ADR-0239 point 8).
+// job, Settings and `osmates account` read (ADR-0239 point 8).
 public struct TeamMacReportState: Codable, Hashable, Sendable {
     public enum Status: String, Codable, Hashable, Sendable, CaseIterable {
-        case waiting, active, removed
+        // Until an admin of the team approves the install.
+        case waiting
+        case active
+        // The team no longer takes this install's reports. It asks again only for another team or after the next
+        // sign-in.
+        case removed
+        // The service refused the request, for `refusal`; the next round asks again.
+        case refused
+    }
+
+    public enum Refusal: String, Codable, Hashable, Sendable, CaseIterable {
+        // The service takes no report, or none under this build's notice.
+        case service
+        // The team takes no report from its Macs.
+        case team
+        // The account holds no seat in the team.
+        case seat
+        // The team's plan doesn't include its Macs.
+        case plan
     }
 
     public var team: AccountTeamID
+    // As the account service names it, at most 100 characters.
+    public var teamName: String?
     public var status: Status
+    public var refusal: Refusal?
+    // The notice the request carried.
+    public var noticeVersion: String?
     public var lastReport: Date?
-    // The service's next_report_after: no report goes before it.
+    // The report the service last took, by its `id`.
+    public var sentReport: String?
+    // The service's next_report_after: no report goes much before it.
     public var nextReport: Date?
 
-    public init(team: AccountTeamID, status: Status, lastReport: Date? = nil, nextReport: Date? = nil) {
+    public init(
+        team: AccountTeamID, teamName: String? = nil, status: Status, refusal: Refusal? = nil,
+        noticeVersion: String? = nil, lastReport: Date? = nil, sentReport: String? = nil, nextReport: Date? = nil
+    ) {
         self.team = team
+        self.teamName = teamName.map { String($0.prefix(100)) }
         self.status = status
+        self.refusal = refusal
+        self.noticeVersion = noticeVersion
         self.lastReport = lastReport.map(MachineConfiguration.wholeSeconds)
+        self.sentReport = sentReport
         self.nextReport = nextReport.map(MachineConfiguration.wholeSeconds)
     }
 
     // An install the team approved, which the login job starts osmatesd for.
     public var isApproved: Bool { status == .active }
+}
+
+// What Settings > Account and `osmates account` show of this install's report to its team (ADR-0239 point 15).
+public struct TeamMacReportView: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
+        // Made now to show what a report holds; it is not kept or sent.
+        case preview
+        // Waiting to be sent.
+        case pending
+        // The last report the service took.
+        case sent
+    }
+
+    // The team the organization's OrganizationTeam names; nil when it names none.
+    public var team: AccountTeamID?
+    public var state: TeamMacReportState?
+    public var report: TeamMacReport?
+    public var kind: Kind?
+
+    public init(
+        team: AccountTeamID? = nil, state: TeamMacReportState? = nil, report: TeamMacReport? = nil, kind: Kind? = nil
+    ) {
+        self.team = team
+        self.state = state
+        self.report = report
+        self.kind = report == nil ? nil : kind
+    }
+
+    public static let none = TeamMacReportView()
+
+    // The state, while it is the named team's.
+    public var standing: TeamMacReportState? {
+        guard let state, state.team == team else { return nil }
+        return state
+    }
 }

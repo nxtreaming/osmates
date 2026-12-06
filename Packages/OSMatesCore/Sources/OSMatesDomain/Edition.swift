@@ -33,6 +33,9 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
     // The organization's images listed for new machines, a Team feature; their keys and signatures apply in every
     // edition (ADR-0197).
     case sharedImages
+    // A Mac's daily report to its team, which the team sees on the web, a Team feature. The account service checks the
+    // team's license; nothing on the Mac gates on it (ADR-0239).
+    case teamMacs
 
     // A protection keeps working once set, whatever the Mac runs later; turning it off never needs an edition
     // (ADR-0164 point 9).
@@ -40,7 +43,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         switch self {
         case .proxyCredentials: true
         case .recordingExport, .trajectories, .testMatrix, .templatePush, .watchdog, .unattendedUpdate, .auditExport,
-            .sharedImages:
+            .sharedImages, .teamMacs:
             false
         }
     }
@@ -57,6 +60,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .unattendedUpdate: "Updates finished without the app"
         case .auditExport: "Audit export"
         case .sharedImages: "Organization images"
+        case .teamMacs: "Your team's Macs on the web"
         }
     }
 
@@ -72,13 +76,14 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .unattendedUpdate: "Finishing an update without the app"
         case .auditExport: "Exporting the audit trail"
         case .sharedImages: "Listing your organization's images"
+        case .teamMacs: "Reporting this Mac to your team"
         }
     }
 
     // The edition that adds it: Team's own, or Pro's, which Team includes.
     public var edition: Edition {
         switch self {
-        case .auditExport, .sharedImages: .team
+        case .auditExport, .sharedImages, .teamMacs: .team
         case .proxyCredentials, .recordingExport, .trajectories, .testMatrix, .templatePush, .watchdog,
             .unattendedUpdate:
             .pro
@@ -97,6 +102,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .unattendedUpdate: "unattended_update"
         case .auditExport: "audit_export"
         case .sharedImages: "shared_images"
+        case .teamMacs: "team_macs"
         }
     }
 

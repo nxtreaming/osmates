@@ -5,7 +5,7 @@ import OSMatesPlatform
 import OSMatesTesting
 import Testing
 
-// The pending report, the state and each team's key are the person's files: 0600 in a 0700 folder, written whole, and
+// The last report, the state and each team's key are the person's files: 0600 in a 0700 folder, written whole, and
 // a file OSMates didn't write reads as none (ADR-0239 point 8).
 @Suite struct FileTeamMacReportStoreTests {
     let folder = FileManager.default.temporaryDirectory.appending(
@@ -33,18 +33,18 @@ import Testing
         #expect(try Data(contentsOf: file).count == 32)
     }
 
-    @Test func thePendingReportReadsBackOnlyAsWritten() throws {
+    @Test func theReportReadsBackOnlyAsWritten() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
-        try store.setPending(TeamMacReportSamples.full)
-        #expect(try store.pending() == TeamMacReportSamples.full)
+        try store.setReport(TeamMacReportSamples.full)
+        #expect(try store.report() == TeamMacReportSamples.full)
         let file = folder.appending(path: "report.json")
         #expect(try Self.mode(file) == 0o600)
         try Data(#"{"name":"Jane's MacBook"}"#.utf8).write(to: file)
-        #expect(try store.pending() == nil)
+        #expect(try store.report() == nil)
         #expect(!FileManager.default.fileExists(atPath: file.path))
-        try store.setPending(TeamMacReportSamples.minimal)
-        try store.setPending(nil)
-        #expect(try store.pending() == nil)
+        try store.setReport(TeamMacReportSamples.minimal)
+        try store.setReport(nil)
+        #expect(try store.report() == nil)
     }
 
     @Test func aLinkIsNeverFollowed() throws {
@@ -54,7 +54,7 @@ import Testing
         try TeamMacReportSamples.full.encoded().write(to: elsewhere)
         try FileManager.default.createSymbolicLink(
             at: folder.appending(path: "report.json"), withDestinationURL: elsewhere)
-        #expect(throws: (any Error).self) { try store.pending() }
+        #expect(throws: (any Error).self) { try store.report() }
     }
 
     @Test func forgettingATeamTakesOnlyItsFiles() throws {
@@ -63,13 +63,17 @@ import Testing
         let other = try #require(AccountTeamID("team_01jbvh7pn9e3sv4bzq4rqk4kzj"))
         let otherKey = try store.key(for: other)
         _ = try store.key(for: team)
-        try store.setPending(TeamMacReportSamples.full)
+        try store.setReport(TeamMacReportSamples.full)
         try store.setState(TeamMacReportState(team: team, status: .active, lastReport: .now))
         #expect(try store.state()?.isApproved == true)
+        try store.forget(other)
+        #expect(try store.report() == TeamMacReportSamples.full)
+        #expect(try store.state()?.team == team)
         try store.forget(team)
-        #expect(try store.pending() == nil)
+        #expect(try store.report() == nil)
         #expect(try store.state() == nil)
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "\(team.rawValue).key").path))
-        #expect(Self.bytes(try store.key(for: other)) == Self.bytes(otherKey))
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "\(other.rawValue).key").path))
+        #expect(Self.bytes(try store.key(for: other)) != Self.bytes(otherKey))
     }
 }
