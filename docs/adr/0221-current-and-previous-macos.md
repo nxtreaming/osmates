@@ -123,9 +123,8 @@ date: 2026-12-03
    app but the macOS guest's tools needs a later macOS (`vtool -show-build`), that none but Sparkle's universal
    framework has an x86_64 slice (`lipo`), and that every Mach-O that loads AccessoryAccess or DiskImageKit loads it
    weakly (`otool -l`). The appcast item's `minimumSystemVersion` is the floor. Each release passes the checklist "Check
-   on the previous macOS" of `docs/development/releasing.md` on the release Mac, and needs one passing soak record,
-   made on the macOS whose SDK it builds with, the current one
-   ([ADR-0118](0118-windows-overnight-soak-before-release.md) point 17).
+   on the previous macOS" of `docs/development/releasing.md` on the release Mac, and its one soak record is made on the
+   macOS whose SDK it builds with, the current one ([ADR-0118](0118-windows-overnight-soak-before-release.md) point 17).
 
 ## Consequences
 

@@ -129,7 +129,8 @@ date: 2026-12-05
 ## Consequences
 
 - A release takes about 2 hours on the runner after the release pull request merges, besides the soak's 4 to 6 hours
-  on the Mac before it.
+  on the Mac: before it for a release of the default channel, after it for a beta
+  ([ADR-0118](0118-windows-overnight-soak-before-release.md) point 17).
 - The release no longer needs the release Mac or its login keychain. The Mac keeps the soak and `make tag`.
 - Anyone can read a release's log and how it was built. GitHub's attestation ties each asset to its release.
 - Each release carries its own copy of the source archives its SBOM names.

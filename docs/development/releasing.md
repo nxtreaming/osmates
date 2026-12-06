@@ -28,8 +28,12 @@ a checkout of osmates/docs that `OSMATES_DOCS` names, and writes the commit to `
 
 ## Make a release
 
-1. Open the release's pull request with `MARKETING_VERSION`, `docs/releases/<version>.md` and the soak's record
-   ([Release soak](#release-soak)). From the soak's start until the merge, nothing that changes code merges into `main`.
+A release of the default channel is soaked before its tag, a beta right after it is published
+([Release soak](#release-soak)).
+
+1. Open the release's pull request with `MARKETING_VERSION` and `docs/releases/<version>.md`. For a release of the
+   default channel, it also carries the soak's record, and from the soak's start until the merge, nothing that changes
+   code merges into `main`. A beta's pull request carries no record.
 2. Merge it. From a checkout of `main` at `origin/main` with no changes, tag the merge commit:
 
    ```sh
@@ -39,13 +43,14 @@ a checkout of osmates/docs that `OSMATES_DOCS` names, and writes the commit to `
 
    `make tag` checks what needs no build: the tag's form against `MARKETING_VERSION`, with only the beta form below
    1.0.0, the notes, the soak record, a version newer than every item of the appcast and on no GitHub release, and for
-   the official app the pricing and the association of [Release checks](#release-checks). Then it makes a signed,
-   annotated tag with the message `OSMates <version>` and `Known issues: osmates/docs@<commit>`, pushes it, and prints
-   where to follow the run. The tag ruleset "release tags" lets only the repository's admins create, move or delete a
-   `v*` tag.
+   the official app the pricing and the association of [Release checks](#release-checks). For a beta with no record,
+   it prints that the soak runs after publishing. Then it makes a signed, annotated tag with the message
+   `OSMates <version>` and `Known issues: osmates/docs@<commit>`, pushes it, and prints where to follow the run. The
+   tag ruleset "release tags" lets only the repository's admins create, move or delete a `v*` tag.
 3. Follow the run with `gh run watch -R osmates/osmates`. A release takes about two hours.
 4. When the `site` job printed a `git push`, run it. Then update osmates.com's docs pin to the tag and deploy it the
    same day. Until that deploy, a page new in the release returns 404; the release notes include known issues in full.
+5. For a beta, soak the tag's commit now and commit its record ([Soak a published beta](#soak-a-published-beta)).
 
 ## The release job
 
@@ -92,13 +97,14 @@ gh workflow run release.yml -R osmates/osmates -f tag=v0.3.0-beta.1
 It runs in no environment, so no secret exists in it, and it uploads nothing. It builds without the private package,
 signed ad hoc rather than with the Developer ID and not notarized, writes the SBOM and the notes, and writes an appcast
 signed with a throwaway key from the one on the branch `appcast`. A check that would refuse the release, such as the
-soak, the version or the notes, is listed in the job's summary, and the job fails at its end after everything else has
-run.
+soak record, the version or the notes, is listed in the job's summary, and the job fails at its end after everything
+else has run.
 
 ### When a run fails
 
 - Before `publish`, nothing is public. Fix it on `main`, delete the tag with `git push origin :refs/tags/<tag>`, and run
-  `make tag` again on the new commit. A fix inside `scripts/release` needs no new soak; any other change to code does.
+  `make tag` again on the new commit. A fix inside `scripts/release` needs no new soak. Any other change to code needs
+  one for a release of the default channel; a beta is soaked after publishing either way.
 - When `publish`, `site` or `announce` failed, use Re-run failed jobs. Each part passes when it is done already: a
   published release with the same digests, a feed that serves the new bytes, `site` at the commit. The artifact lasts a
   day; after that, delete the tag and push it again.
@@ -156,14 +162,15 @@ carries `OSMatesReports`, not the other programs or the framework they share
 
 ## Release checks
 
-The release first checks the tag, that the tree is committed, with no untracked file in the folders the build reads,
-that `docs/soak/<version>` has a committed passing soak record of the release's code ([Release soak](#release-soak)),
-and that every credential is there, and names any that is not. The archive resolves packages only from the committed
-`Package.resolved`, and the release stops if the tree changed during the build. Before anything is notarized it builds
-`osmates-sbom` and fetches the source archives and `pyspdxtools` 0.8.5 into `.build/sbom`, with its dependencies, each
-pinned by SHA-256 in `scripts/build/spdx-tools-requirements.txt`; they need CPython 3.10 to 3.14 on the `PATH`
-(`brew install python@3.14`). After stapling it writes `OSMates-<version>.spdx.json` for the app in the DMG, which
-`pyspdxtools` validates, and stages it and each source archive it names as assets of the release.
+The release first checks the tag, that the tree is committed, with no untracked file in the folders the build reads, the
+soak records of `docs/soak/<version>`, one of which must vouch for the release's code unless it is a beta with none
+([Release soak](#release-soak)), and that every credential is there, and names any that is not. The archive resolves
+packages only from the committed `Package.resolved`, and the release stops if the tree changed during the build. Before
+anything is notarized it builds `osmates-sbom` and fetches the source archives and `pyspdxtools` 0.8.5 into
+`.build/sbom`, with its dependencies, each pinned by SHA-256 in `scripts/build/spdx-tools-requirements.txt`; they need
+CPython 3.10 to 3.14 on the `PATH` (`brew install python@3.14`). After stapling it writes `OSMates-<version>.spdx.json`
+for the app in the DMG, which `pyspdxtools` validates, and stages it and each source archive it names as assets of the
+release.
 
 A release of the default channel, a beta from 1.0.0, and a beta before 1.0.0 whose checkout has the private package are
 the official app ([ADR-0164](../adr/0164-free-pro-and-team-editions.md)), which follows the editions through its
@@ -439,12 +446,52 @@ None of the above runs macOS 26's own frameworks. Until testers' reports cover t
 
 ## Release soak
 
-Follow [Release soak](guest-tests.md#release-soak) to run the soak and commit its record. The release, in the job or
-with `make release`, refuses a version without a committed passing record of a commit whose code is the release's,
-made on the major of the macOS SDK it builds with, the current macOS
-([ADR-0118](../adr/0118-windows-overnight-soak-before-release.md) point 17). The job checks out the tag's whole history
-for that comparison. The soak never runs `scripts/release`, so a fix to the release scripts after the soak needs no new
-one. Keep the cumulative update pin in `scripts/test/fetch-test-tools.sh` current for the base's Windows version.
+[Release soak](guest-tests.md#release-soak) has how the soak runs. The release, in `make tag`, the job or
+`make release`, reads the records of `docs/soak/<version>`
+([ADR-0118](../adr/0118-windows-overnight-soak-before-release.md) point 17). A record vouches for the release when it
+is committed, passed, ran in full on a Release build of a tree with no changes in its code, was made on the major of
+the macOS SDK the release builds with, the current macOS, and names a commit whose code is the release's. The soak
+never runs `scripts/release`, so the release scripts, notes, known issues and records may change after it. The job
+checks out the tag's whole history for that comparison.
+
+- A release of the default channel is soaked before its tag, and the release refuses it without a record that vouches
+  for it. Commit the record with the release's pull request. From the soak's start until that merge, nothing that
+  changes code merges into `main`.
+- A beta ships first. With no committed record, the release prints that the soak runs after publishing and goes on. A
+  committed record of its version must still vouch for it, or the release stops: a record of other code is worse than
+  none.
+- When a beta's soak finds a bug in OSMates, fix it on `main` and release the fix as the next patch beta, whose soak
+  again follows its release.
+
+Keep the cumulative update pin in `scripts/test/fetch-test-tools.sh` current for the base's Windows version.
+
+### Soak a published beta
+
+Right after the release is published, soak the tag's commit on the release Mac from a worktree of its own, as the
+official app with the soak's activation file ([The official build](testing.md#the-official-build)):
+
+```sh
+git fetch origin --tags
+git worktree add --detach <folder> v<version>-beta.<n>
+cd <folder>
+git submodule update --init --checkout Packages/OSMatesEdition/Pro
+OSMATES_WINDOWS_ISO=<the ISO> OSMATES_SOAK_OFFLINE_FILE=<activation file> scripts/release/release-soak.sh
+```
+
+When it passes, copy its record into the tree and commit it to `main` in a pull request of its own. `git switch` keeps
+the untracked record:
+
+```sh
+scripts/release/release-soak.sh record .build/soak/<run>
+git switch -c soak-<version> origin/main
+git add docs/soak/<version>
+git commit -S -s -m "docs: add the <version> soak record"
+git push -u origin soak-<version>
+gh pr create -R osmates/osmates --fill
+```
+
+Remove the worktree with `git worktree remove --force <folder>` once the pull request merges; `--force` covers its
+submodule.
 
 ## Homebrew tap
 

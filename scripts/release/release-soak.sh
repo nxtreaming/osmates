@@ -8,8 +8,8 @@ set -euo pipefail
 # phases and app in the same boot of the Mac goes on where the first was cut. --only, or OSMATES_SOAK_ONLY, picks
 # phases. With --app it soaks an installed release, whose version is this tree's, from the repository at that
 # release's tag; its record documents the chip and gates nothing. `record` copies a passed, full record of a clean tree
-# to docs/soak/<version>/<chip>-macos-<major>.json; a release needs the one of the macOS whose SDK it builds with
-# (ADR-0221).
+# to docs/soak/<version>/<chip>-macos-<major>.json, of the macOS whose SDK the release builds with (ADR-0221): before
+# the tag for a release of the default channel, after publishing for a beta (ADR-0118 point 17).
 # Needs macOS 26.4 or later on Apple silicon, 16 GiB of memory, 60 GB free beside a base and about 50 GB more for the
 # base's install, Xcode 27.1 or later, which runs on macOS 26.6 or later, autoconf, automake and libtool, and
 # OSMATES_WINDOWS_ISO.
@@ -43,7 +43,8 @@ record() {
     target="$ROOT/docs/soak/$version/$chip-macos-${system%%.*}.json"
     mkdir -p "$(dirname "$target")"
     cp "$file" "$target"
-    echo "${target#"$ROOT/"}: commit it with the release's pull request."
+    echo "${target#"$ROOT/"}: commit it to main, in the release's pull request, or in one of its own for a published" \
+        "beta."
 }
 
 soak() {
