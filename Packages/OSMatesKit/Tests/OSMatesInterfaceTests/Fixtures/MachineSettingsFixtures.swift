@@ -15,9 +15,41 @@ import Testing
 final class MachineSettingsFixtures {
     // A machine's model in one state, with what its window would have around it.
     struct State {
-        let name: String
+        // Every kind of machine and every state that changes what the panes show.
+        enum Kind: String, CaseIterable, Sendable, CustomTestStringConvertible {
+            case linuxStopped = "linux stopped"
+            case linuxInFree = "linux in Free"
+            case linuxOnAManagedMac = "linux on a managed Mac"
+            case linuxSuspended = "linux suspended"
+            case linuxWithSound = "linux with sound"
+            case linuxWithoutADisplay = "linux without a display"
+            case linuxAllowlistStopped = "linux allowlist stopped"
+            case linuxOnTheEngineStopped = "linux on the engine stopped"
+            case windowsStopped = "windows stopped"
+            case macOS = "macOS"
+            case freeBSD = "FreeBSD"
+            case temporaryWindows = "temporary windows"
+            case windowsTemplate = "windows template"
+            case agentSandbox = "agent sandbox"
+            case linuxRunning = "linux running"
+            case linuxAllowlistRunning = "linux allowlist running"
+            case linuxOnTheEngineRunning = "linux on the engine running"
+            case windowsRunning = "windows running"
+            case usbDevices = "USB devices"
+            case nestedOffered = "nested offered"
+            case nestedWhereTheMacLacksIt = "nested where the Mac lacks it"
+            case linuxBeforeMacOS27 = "linux before macOS 27"
+            case linuxBeforeMacOS27WithBothOn = "linux before macOS 27 with both on"
+            case loginItemMissing = "login item missing"
+
+            var testDescription: String { rawValue }
+        }
+
+        let kind: Kind
         let model: MachineSettingsModel
         var environment: (AnyView) -> AnyView = { $0 }
+
+        var name: String { kind.rawValue }
     }
 
     static let gib: UInt64 = 1 << 30
@@ -196,126 +228,135 @@ final class MachineSettingsFixtures {
         MachineSettingsPaneView(pane: pane, model: model, host: host)
     }
 
-    // Every kind of machine and every state that changes what the panes show.
-    static func states() async throws -> [State] {
-        var states: [State] = []
-        let fixtures = MachineSettingsFixtures()
-
-        let debian = try await fixtures.debian()
-        states.append(State(name: "linux stopped", model: try await fixtures.model(debian)))
-        let account = AccountModel(source: FakeEditionSource(.free(.account)))
-        await account.refresh()
-        states.append(
-            State(name: "linux in Free", model: try await fixtures.model(debian)) { AnyView($0.environment(account)) })
-        let policy = ManagedPolicyModel(
-            source: FakeManagedPolicySource(ManagedPolicy(shares: false, clipboard: false, requiredEgress: .allowlist)))
-        await policy.refresh()
-        states.append(
-            State(name: "linux on a managed Mac", model: try await fixtures.model(debian)) {
-                AnyView($0.environment(policy))
-            })
-
-        let suspended = try await fixtures.debian("suspended")
-        await fixtures.suspend(suspended)
-        states.append(State(name: "linux suspended", model: try await fixtures.model(suspended)))
-
-        let sound = try await fixtures.debian("desk") { $0.sound = .standard }
-        states.append(State(name: "linux with sound", model: try await fixtures.model(sound)))
-
-        let headless = try await fixtures.debian("server") { $0.display = nil }
-        states.append(State(name: "linux without a display", model: try await fixtures.model(headless)))
-
-        let networked = try await fixtures.networked("lab")
-        try await fixtures.history(of: networked)
-        states.append(State(name: "linux allowlist stopped", model: try await fixtures.model(networked)))
-
-        let engine = try await fixtures.linuxOnTheEngine()
-        states.append(State(name: "linux on the engine stopped", model: try await fixtures.model(engine)))
-
-        let windows = try await fixtures.windows {
-            $0.egress = EgressPolicy(
-                mode: .allowlist, rules: [try EgressRule(transport: nil, destination: .preset(.github))])
+    // One state, its machine alone in a library of its own.
+    static func state(_ kind: State.Kind) async throws -> State {
+        let fixtures = MachineSettingsFixtures(
+            host: host(for: kind), loginJob: kind == .loginItemMissing ? .notRegistered : .enabled)
+        var environment: (AnyView) -> AnyView = { $0 }
+        let machine: any ConfiguredMachine
+        switch kind {
+        case .linuxStopped:
+            machine = try await fixtures.debian()
+        case .linuxInFree:
+            let account = AccountModel(source: FakeEditionSource(.free(.account)))
+            await account.refresh()
+            environment = { AnyView($0.environment(account)) }
+            machine = try await fixtures.debian()
+        case .linuxOnAManagedMac:
+            let policy = ManagedPolicyModel(
+                source: FakeManagedPolicySource(
+                    ManagedPolicy(shares: false, clipboard: false, requiredEgress: .allowlist)))
+            await policy.refresh()
+            environment = { AnyView($0.environment(policy)) }
+            machine = try await fixtures.debian()
+        case .linuxSuspended:
+            let suspended = try await fixtures.debian("suspended")
+            await fixtures.suspend(suspended)
+            machine = suspended
+        case .linuxWithSound:
+            machine = try await fixtures.debian("desk") { $0.sound = .standard }
+        case .linuxWithoutADisplay:
+            machine = try await fixtures.debian("server") { $0.display = nil }
+        case .linuxAllowlistStopped, .linuxAllowlistRunning:
+            let networked = try await fixtures.networked("lab")
+            try await fixtures.history(of: networked)
+            if kind == .linuxAllowlistRunning {
+                try await fixtures.run(networked)
+            }
+            machine = networked
+        case .linuxOnTheEngineStopped, .linuxOnTheEngineRunning:
+            let engine = try await fixtures.linuxOnTheEngine()
+            if kind == .linuxOnTheEngineRunning {
+                try await fixtures.run(engine)
+            }
+            machine = engine
+        case .windowsStopped, .windowsRunning, .agentSandbox:
+            let windows = try await fixtures.windows {
+                $0.egress = EgressPolicy(
+                    mode: .allowlist, rules: [try EgressRule(transport: nil, destination: .preset(.github))])
+            }
+            try await fixtures.grantGitHub(to: windows)
+            switch kind {
+            case .windowsRunning:
+                try await fixtures.run(windows)
+                machine = windows
+            case .agentSandbox:
+                machine = try await fixtures.supervisor.cloneMachine(
+                    CloneRequest(source: windows.name, name: "sandbox", preset: .agentSandbox))
+            default:
+                machine = windows
+            }
+        case .macOS:
+            machine = try await fixtures.debian("mac") { machine in
+                machine.operatingSystem = .macOS
+                machine.clipboard = .both
+                machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
+            }
+        case .freeBSD:
+            machine = try await fixtures.debian("freebsd") { machine in
+                machine.operatingSystem = .freeBSD
+                machine.processor = .standard
+                machine.display = DisplaySpec(width: 1280, height: 800)
+            }
+        case .temporaryWindows:
+            machine = try await fixtures.windows("temporary") { $0.isEphemeral = true }
+        case .windowsTemplate:
+            machine = try await fixtures.windows("template") { $0.templateSince = .now }
+        case .linuxRunning:
+            let debian = try await fixtures.debian()
+            try await fixtures.run(debian)
+            machine = debian
+        case .usbDevices:
+            let usb = try await fixtures.debian("usb") {
+                $0.usbDevices = [USBDeviceKey(vendorID: 0x1050, productID: 0x0407, name: "YubiKey OTP+FIDO+CCID")]
+            }
+            let drive = FakeUSBDevices.flashDrive()
+            fixtures.control.usb = FakeMachineControl.USBWorker(
+                listing: USBDeviceListing(
+                    machine: usb.name, availability: .ready,
+                    devices: [
+                        USBDeviceEntry(device: drive, attached: true, remembered: true),
+                        USBDeviceEntry(device: FakeUSBDevices.webcam()),
+                    ],
+                    remembered: [
+                        USBRememberedDevice(key: drive.key, present: true),
+                        USBRememberedDevice(
+                            key: USBDeviceKey(vendorID: 0x1050, productID: 0x0407, name: "YubiKey OTP+FIDO+CCID"),
+                            present: false),
+                    ]))
+            try await fixtures.run(usb)
+            machine = usb
+        case .nestedOffered, .nestedWhereTheMacLacksIt:
+            machine = try await fixtures.windows { $0.nestedVirtualization = kind == .nestedWhereTheMacLacksIt }
+        case .linuxBeforeMacOS27:
+            machine = try await fixtures.debian("made-here")
+        case .linuxBeforeMacOS27WithBothOn:
+            // As a Mac on macOS 27 made it (ADR-0221).
+            machine = try await fixtures.debian("made-on-27") { machine in
+                machine.acceleratedGraphics = true
+                machine.secureBoot = true
+            }
+        case .loginItemMissing:
+            machine = try await fixtures.debian { $0.startsAtLogin = true }
         }
-        try await fixtures.grantGitHub(to: windows)
-        states.append(State(name: "windows stopped", model: try await fixtures.model(windows)))
+        return State(kind: kind, model: try await fixtures.model(machine), environment: environment)
+    }
 
-        let mac = try await fixtures.debian("mac") { machine in
-            machine.operatingSystem = .macOS
-            machine.clipboard = .both
-            machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
-        }
-        states.append(State(name: "macOS", model: try await fixtures.model(mac)))
-
-        let freeBSD = try await fixtures.debian("freebsd") { machine in
-            machine.operatingSystem = .freeBSD
-            machine.processor = .standard
-            machine.display = DisplaySpec(width: 1280, height: 800)
-        }
-        states.append(State(name: "FreeBSD", model: try await fixtures.model(freeBSD)))
-
-        let temporary = try await fixtures.windows("temporary") { $0.isEphemeral = true }
-        states.append(State(name: "temporary windows", model: try await fixtures.model(temporary)))
-        let template = try await fixtures.windows("template") { $0.templateSince = .now }
-        states.append(State(name: "windows template", model: try await fixtures.model(template)))
-        let sandbox = try await fixtures.supervisor.cloneMachine(
-            CloneRequest(source: windows.name, name: "sandbox", preset: .agentSandbox))
-        states.append(State(name: "agent sandbox", model: try await fixtures.model(sandbox)))
-
-        // Running last, each with the worker's answers: shares, forwards, sound, USB.
-        try await fixtures.run(debian)
-        states.append(State(name: "linux running", model: try await fixtures.model(debian)))
-        try await fixtures.run(networked)
-        states.append(State(name: "linux allowlist running", model: try await fixtures.model(networked)))
-        try await fixtures.run(engine)
-        states.append(State(name: "linux on the engine running", model: try await fixtures.model(engine)))
-        try await fixtures.run(windows)
-        states.append(State(name: "windows running", model: try await fixtures.model(windows)))
-
-        let usb = try await fixtures.debian("usb") {
-            $0.usbDevices = [USBDeviceKey(vendorID: 0x1050, productID: 0x0407, name: "YubiKey OTP+FIDO+CCID")]
-        }
-        let drive = FakeUSBDevices.flashDrive()
-        fixtures.control.usb = FakeMachineControl.USBWorker(
-            listing: USBDeviceListing(
-                machine: usb.name, availability: .ready,
-                devices: [
-                    USBDeviceEntry(device: drive, attached: true, remembered: true),
-                    USBDeviceEntry(device: FakeUSBDevices.webcam()),
-                ],
-                remembered: [
-                    USBRememberedDevice(key: drive.key, present: true),
-                    USBRememberedDevice(
-                        key: USBDeviceKey(vendorID: 0x1050, productID: 0x0407, name: "YubiKey OTP+FIDO+CCID"),
-                        present: false),
-                ]))
-        try await fixtures.run(usb)
-        states.append(State(name: "USB devices", model: try await fixtures.model(usb)))
-
-        for (name, gives, on) in [("nested offered", true, false), ("nested where the Mac lacks it", false, true)] {
-            let host = HostCapacity(
+    // Nested virtualization offered by the Mac or not, and a Mac before macOS 27, where Apple Virtualization's 3D and
+    // Secure Boot are off (ADR-0221).
+    private static func host(for kind: State.Kind) -> HostCapacity {
+        switch kind {
+        case .nestedOffered, .nestedWhereTheMacLacksIt:
+            let gives = kind == .nestedOffered
+            return HostCapacity(
                 processorCount: 10, memorySize: 32 << 30,
                 virtualization: EngineLimits(
                     cpuCounts: 1...10, memorySizes: (128 << 20)...(28 << 30), nestedVirtualization: gives),
                 engineNestedVirtualization: gives)
-            let nested = MachineSettingsFixtures(host: host)
-            let machine = try await nested.windows { $0.nestedVirtualization = on }
-            states.append(State(name: name, model: try await nested.model(machine)))
+        case .linuxBeforeMacOS27, .linuxBeforeMacOS27WithBothOn:
+            return .fakeOnTheFloor
+        default:
+            return .fake
         }
-
-        // A Mac before macOS 27: Apple Virtualization's 3D and Secure Boot off, and on as a Mac on 27 made them
-        // (ADR-0221).
-        let floor = MachineSettingsFixtures(host: .fakeOnTheFloor)
-        let madeHere = try await floor.debian("made-here")
-        states.append(State(name: "linux before macOS 27", model: try await floor.model(madeHere)))
-        let madeOn27 = try await floor.debian("made-on-27") { machine in
-            machine.acceleratedGraphics = true
-            machine.secureBoot = true
-        }
-        states.append(State(name: "linux before macOS 27 with both on", model: try await floor.model(madeOn27)))
-
-        let loginItem = MachineSettingsFixtures(loginJob: .notRegistered)
-        let starts = try await loginItem.debian { $0.startsAtLogin = true }
-        states.append(State(name: "login item missing", model: try await loginItem.model(starts)))
-        return states
     }
 }

@@ -123,7 +123,7 @@ public struct Screenshots {
         content.addSubview(view)
         window.contentView = content
         for _ in 0..<3 {
-            settle(content)
+            spin(content)
             await Task.yield()
         }
         window.displayIfNeeded()
@@ -138,7 +138,7 @@ public struct Screenshots {
     }
 
     // SwiftUI lays out and draws on the main run loop's next turns.
-    private static func settle(_ view: NSView) {
+    private static func spin(_ view: NSView) {
         view.layoutSubtreeIfNeeded()
         CFRunLoopRunInMode(.defaultMode, 0.02, false)
     }

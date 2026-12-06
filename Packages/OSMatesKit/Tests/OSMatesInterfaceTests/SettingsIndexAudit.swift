@@ -1,4 +1,5 @@
 import AppKit
+import OSMatesTesting
 import SwiftUI
 
 @testable import OSMatesInterface
@@ -24,31 +25,33 @@ final class IndexReport<Entry: SettingsIndexEntry> {
 
     static func drawn(_ pane: AnyView) async throws -> IndexReport {
         let report = IndexReport()
-        let audited =
-            pane
-            .toggleStyle(AuditToggleStyle())
-            .labeledContentStyle(AuditLabeledContentStyle())
-            .onPreferenceChange(SettingsItemsKey<Entry>.self) { items in
-                MainActor.assumeIsolated { report.items = items }
-            }
-            .onPreferenceChange(AuditKey.self) { found in MainActor.assumeIsolated { report.findings = found } }
         let width = SettingsWindowSize.pane
-        let height = NSHostingView(rootView: pane.frame(width: width)).fittingSize.height
-        let host = NSHostingView(rootView: audited)
+        let host = NSHostingView(
+            rootView:
+                pane
+                .toggleStyle(AuditToggleStyle())
+                .labeledContentStyle(AuditLabeledContentStyle())
+                .onPreferenceChange(SettingsItemsKey<Entry>.self) { items in
+                    MainActor.assumeIsolated { report.items = items }
+                }
+                .onPreferenceChange(AuditKey.self) { found in MainActor.assumeIsolated { report.findings = found } }
+                .frame(width: width))
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: max(height, 400)), styleMask: [.borderless],
-            backing: .buffered, defer: false)
+            contentRect: NSRect(x: 0, y: 0, width: width, height: max(host.fittingSize.height, 400)),
+            styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer {
             window.contentView = nil
             window.close()
         }
-        for _ in 0..<15 {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(30))
-        }
+        try await Screenshots.settle(host) { Drawn(items: report.items, findings: report.findings) }
         return report
+    }
+
+    private struct Drawn: Equatable {
+        let items: Set<Entry>
+        let findings: [AuditFinding]
     }
 }
 
