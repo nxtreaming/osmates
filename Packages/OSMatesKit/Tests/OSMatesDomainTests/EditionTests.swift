@@ -62,7 +62,7 @@ import Testing
                 .proxyCredentials, .recordingExport, .trajectories, .testMatrix, .templatePush, .watchdog,
                 .unattendedUpdate,
             ])
-        #expect(EditionFeature.allCases.filter { $0.edition == .team } == [.auditExport, .sharedImages])
+        #expect(EditionFeature.allCases.filter { $0.edition == .team } == [.auditExport, .sharedImages, .teamMacs])
         #expect(!EditionBasis.allCases.map(\.rawValue).contains("trial"))
         #expect(Entitlement.free(.account).features.isEmpty)
     }
@@ -72,7 +72,7 @@ import Testing
         #expect(
             EditionFeature.allCases.map(\.code) == [
                 "proxy_credentials", "recording_export", "trajectories", "test_matrix", "template_push", "watchdog",
-                "unattended_update", "audit_export", "shared_images",
+                "unattended_update", "audit_export", "shared_images", "team_macs",
             ])
         for feature in EditionFeature.allCases {
             #expect(EditionFeature(code: feature.code) == feature, "\(feature)")

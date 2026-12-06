@@ -4,14 +4,17 @@ import OSMatesContracts
 import OSMatesDomain
 import Synchronization
 
-// What the account's commands print with --json: this Mac's account and the edition osmatesd decided with it.
+// What the account's commands print with --json: this Mac's account, the edition osmatesd decided with it, and the
+// report to the team the organization names, when it names one (ADR-0239).
 public struct AccountOverview: Codable, Hashable, Sendable {
     public var account: AccountStatus
     public var entitlement: Entitlement
+    public var team: TeamMacReportView?
 
-    public init(account: AccountStatus, entitlement: Entitlement) {
+    public init(account: AccountStatus, entitlement: Entitlement, team: TeamMacReportView? = nil) {
         self.account = account
         self.entitlement = entitlement
+        self.team = team
     }
 }
 
@@ -89,13 +92,16 @@ public struct AccountCommandLine: Sendable {
 
     let account: any AccountService
     let edition: any EditionSource
+    let teamReports: (any TeamMacReportReading)?
     let now: @Sendable () -> Date
 
     public init(
-        account: any AccountService, edition: any EditionSource, now: @escaping @Sendable () -> Date = { .now }
+        account: any AccountService, edition: any EditionSource, teamReports: (any TeamMacReportReading)? = nil,
+        now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.account = account
         self.edition = edition
+        self.teamReports = teamReports
         self.now = now
     }
 
@@ -103,9 +109,30 @@ public struct AccountCommandLine: Sendable {
         try await overview(of: account.accountStatus())
     }
 
-    // Read after the account's answer, so the edition is the one that answer gave.
+    // Read after the account's answer, so the edition is the one that answer gave. A build without the account sends
+    // no report, so it shows none.
     func overview(of status: AccountStatus) async throws -> AccountOverview {
-        AccountOverview(account: status, entitlement: try await edition.entitlement())
+        let entitlement = try await edition.entitlement()
+        guard status.availability != .notInThisBuild, let view = try? await teamReports?.teamReport(), view.team != nil
+        else { return AccountOverview(account: status, entitlement: entitlement) }
+        return AccountOverview(account: status, entitlement: entitlement, team: view)
+    }
+
+    // The report to the team the organization names, exactly as it goes, or as it would now.
+    public func teamReport() async throws -> TeamMacReportView {
+        _ = try await available()
+        guard let teamReports else { throw ServiceError.accountUnavailable }
+        let view = try await teamReports.teamReport()
+        guard view.team != nil, view.report != nil else {
+            throw CommandLineFailure.explained(
+                Explanation(
+                    problem: view.team == nil
+                        ? "Your organization names no team for this Mac, so it sends no report."
+                        : "osmatesd couldn't make the report to your team now.",
+                    suggestion: view.team == nil
+                        ? "An organization names one with the managed key OrganizationTeam." : nil))
+        }
+        return view
     }
 
     public func machineID() async throws -> AccountMachineID {

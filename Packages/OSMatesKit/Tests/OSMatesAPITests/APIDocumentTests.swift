@@ -41,7 +41,9 @@ import Testing
         let document = try APIDocument(version: "0.1.0", cli: Self.cli, mcp: Self.mcp)
         #expect(document.editionFeatures.map(\.code) == EditionFeature.allCases.map(\.code).sorted())
         #expect(
-            document.editionFeatures.filter { $0.edition == .team }.map(\.code) == ["audit_export", "shared_images"])
+            document.editionFeatures.filter { $0.edition == .team }.map(\.code) == [
+                "audit_export", "shared_images", "team_macs",
+            ])
         #expect(document.editionFeatures.allSatisfy { $0.edition != .free })
         let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

@@ -271,63 +271,58 @@ extension AuditExportLine: SchemaDescribed {
 // account service checks them (ADR-0239). A test holds its properties to what the report encodes.
 extension TeamMacReport: SchemaDescribed {
     public static func schema(in types: TypeSchema) throws -> JSONSchema {
-        let day = JSONSchema.string(pattern: Pattern.day)
         let sha256 = JSONSchema.string(pattern: Pattern.sha256)
+        let version = JSONSchema.string(pattern: Pattern.version)
         let app = JSONSchema.object(
-            [
-                "version": .string(pattern: Pattern.appVersion, maxLength: Limits.appVersion),
-                "channel": try types.schema(for: ReportChannel.self),
-                "edition": try types.schema(for: Edition.self),
-                "basis": try types.schema(for: EditionBasis.self),
-            ], required: ["version", "channel", "edition", "basis"])
-        let mac = JSONSchema.object(
-            [
-                "macos": .string(pattern: Pattern.macOS), "model": .string(pattern: Pattern.model),
-                "memory_gib": .bounded(Limits.memoryGiB), "library_free_gb": .bounded(Limits.libraryFreeGB),
-                "secure_enclave": .boolean,
-            ], required: ["macos", "model", "memory_gib", "secure_enclave"])
+            ["version": .string(pattern: Pattern.appVersion), "channel": try types.schema(for: Channel.self)],
+            required: ["version", "channel"])
         var keys = JSONSchema.array(
-            .object(["key": try types.schema(for: ManagedKey.self), "sha256": sha256], required: ["key", "sha256"]))
-        keys.maxItems = ManagedKey.allCases.count
-        let policy = JSONSchema.object(
-            ["keys": keys, "problems": .bounded(Limits.problems)], required: ["keys", "problems"])
+            .object(
+                ["name": try types.schema(for: ManagedKey.self), "value_sha256": sha256],
+                required: ["name", "value_sha256"]))
+        keys.maxItems = maximumKeys
         let auditExport = JSONSchema.object(
-            ["day": day, "outcome": try types.schema(for: AuditExportRun.Outcome.self)], required: ["day", "outcome"])
-        let source = JSONSchema.object(
+            ["last_day": .string(pattern: Pattern.day), "ok": .boolean], required: ["last_day", "ok"])
+        let image = JSONSchema.object(
             [
-                "kind": try types.schema(for: Source.Kind.self), "image": .string(pattern: Pattern.image),
-                "reference": .string(pattern: Pattern.reference, maxLength: Limits.reference), "signer": sha256,
-            ], required: ["kind"])
+                "repository": .string(pattern: Pattern.repository, maxLength: Limits.repository),
+                "digest": .string(pattern: Pattern.digest), "signer_key_id": .string(pattern: Pattern.signerKeyID),
+            ], required: ["repository", "digest"])
         let machine = JSONSchema.object(
             [
-                "id": sha256, "system": try types.schema(for: GuestOperatingSystem.self),
-                "version": .string(pattern: Pattern.version), "source": source,
+                "id": sha256, "system": try types.schema(for: System.self), "version": version,
+                "source": try types.schema(for: Source.self),
+                "catalog_image": .string(pattern: Pattern.catalogImage), "image": image,
                 "egress": try types.schema(for: EgressMode.self), "shares": .boolean,
-                "clipboard": try types.schema(for: ClipboardSharing.self),
-                "preset": try types.schema(for: MachinePreset.self), "cpus": .bounded(Limits.cpus),
-                "memory": .bounded(Limits.machineMemory), "disk": .bounded(Limits.disk),
+                "clipboard": try types.schema(for: Clipboard.self), "sandbox": try types.schema(for: Sandbox.self),
+                "cpus": .bounded(Limits.cpus), "memory_mib": .bounded(Limits.memoryMiB),
+                "disk_gib": .bounded(Limits.diskGiB),
             ],
-            required: ["id", "system", "source", "egress", "shares", "clipboard", "cpus", "memory", "disk"])
+            required: [
+                "id", "system", "source", "egress", "shares", "clipboard", "sandbox", "cpus", "memory_mib", "disk_gib",
+            ])
         var machines = JSONSchema.array(machine)
         machines.maxItems = maximumMachines
-        var schema = JSONSchema.integer
-        schema.values = [.integer(Int64(TeamMacReport.schema))]
+        var libraryFree = JSONSchema.bounded(Limits.libraryFreeGB)
+        libraryFree.multipleOf = 10
         return .object(
             [
-                "schema": schema, "id": .string(pattern: Pattern.id), "team": try types.schema(for: AccountTeamID.self),
-                "day": day, "app": app, "mac": mac, "policy": policy, "audit_export": auditExport,
-                "ephemeral_machines": .bounded(Limits.count), "machines": machines,
-                "omitted_machines": .bounded(1...Limits.count.upperBound),
+                "id": .string(pattern: Pattern.id), "app": app, "edition": try types.schema(for: Edition.self),
+                "macos": version, "model": .string(pattern: Pattern.model), "memory_gib": .bounded(Limits.memoryGiB),
+                "library_free_gb": libraryFree, "secure_enclave": .boolean, "managed_keys": keys,
+                "managed_problems": .bounded(Limits.problems), "audit_export": auditExport,
+                "ephemeral_machines": .bounded(Limits.ephemeralMachines), "machines": machines,
             ],
-            required: ["schema", "id", "team", "day", "app", "mac", "policy", "ephemeral_machines", "machines"])
+            required: [
+                "id", "app", "edition", "macos", "model", "memory_gib", "library_free_gb", "secure_enclave",
+                "managed_keys", "managed_problems", "ephemeral_machines", "machines",
+            ])
     }
 
     public static var schemaPlaceholder: TeamMacReport {
         TeamMacReport(
-            id: "00000000-0000-0000-0000-000000000000", team: AccountTeamID.schemaPlaceholder, day: "2026-12-06",
-            app: App(version: "0.0.0", channel: .release, edition: .team, basis: .account),
-            mac: Mac(macOS: "27.0", model: "Mac16,10", memoryGiB: 16, libraryFreeGB: 100, secureEnclave: true),
-            policy: Policy(keys: [], problems: 0))
+            id: "00000000-0000-7000-8000-000000000000", app: App(version: "0.0.0", channel: .stable), edition: .team,
+            macOS: "27.0", model: "Mac16,10", memoryGiB: 16, libraryFreeGB: 100, secureEnclave: true)
     }
 }
 

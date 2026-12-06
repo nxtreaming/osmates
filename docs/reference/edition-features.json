@@ -17,6 +17,10 @@
       "edition": "team"
     },
     {
+      "code": "team_macs",
+      "edition": "team"
+    },
+    {
       "code": "template_push",
       "edition": "pro"
     },

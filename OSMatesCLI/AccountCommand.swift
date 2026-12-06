@@ -13,13 +13,13 @@ struct AccountCommand: AsyncParsableCommand {
         discussion: AccountText.help,
         subcommands: [
             Show.self, AccountSignInCommand.self, SignOut.self, AccountMacsCommand.self, AccountRemoveMacCommand.self,
-            Refresh.self, MachineID.self, AccountImportCommand.self,
+            Refresh.self, MachineID.self, AccountImportCommand.self, Report.self,
         ],
         defaultSubcommand: Show.self)
 
     static func commandLine() -> AccountCommandLine {
         let service = makeService()
-        return AccountCommandLine(account: service, edition: service)
+        return AccountCommandLine(account: service, edition: service, teamReports: service)
     }
 
     struct Show: AsyncParsableCommand, JSONCommand {
@@ -63,6 +63,32 @@ struct AccountCommand: AsyncParsableCommand {
 
         func run() async throws {
             try output.printOverview(try await AccountCommand.commandLine().refresh())
+        }
+    }
+
+    struct Report: AsyncParsableCommand, JSONCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "report",
+            abstract: "Print the report this Mac sends its team, exactly as it goes.",
+            discussion: """
+                Your organization names the team with the managed key OrganizationTeam. Once you are signed in and an \
+                admin of the team approves this Mac, it sends the team one report a day: the app, the Mac, the \
+                managed keys in force, how the last daily audit export went, the number of temporary machines and \
+                each other machine's system, version, source and settings. It never holds a machine's name, a path \
+                or what a guest wrote. Before the first report this prints what one holds now, and nothing is sent.
+                """)
+
+        @OptionGroup var output: OutputOptions<TeamMacReportView>
+
+        func run() async throws {
+            let view = try await AccountCommand.commandLine().teamReport()
+            if output.json {
+                try output.printJSON(view)
+                return
+            }
+            for line in try AccountText.report(view) {
+                printNow(line)
+            }
         }
     }
 

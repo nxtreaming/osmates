@@ -22,6 +22,7 @@ enum EditionWords {
         case .unattendedUpdate: String(localized: "Updates finished without the app", bundle: .module)
         case .auditExport: String(localized: "Audit export", bundle: .module)
         case .sharedImages: String(localized: "Organization images", bundle: .module)
+        case .teamMacs: String(localized: "Your team’s Macs on the web", bundle: .module)
         }
     }
 

@@ -64,7 +64,7 @@ import Testing
                     + "macOS.",
                 "Pro adds: Credentials, Recording export, Trajectories, Test matrix, Pushing templates, Watchdog "
                     + "restarts, Updates finished without the app.",
-                "Team adds to Pro: Audit export, Organization images.",
+                "Team adds to Pro: Audit export, Organization images, Your team's Macs on the web.",
             ])
         for feature in EditionFeature.allCases {
             #expect(AccountText.help.contains(feature.title), "\(feature)")
@@ -86,7 +86,7 @@ import Testing
                 "This Mac runs OSMates Pro: before 1.0, a copy without account sign-in runs everything.",
                 "Pro features: Credentials, Recording export, Trajectories, Test matrix, Pushing templates, "
                     + "Watchdog restarts, Updates finished without the app",
-                "Team features: Audit export, Organization images",
+                "Team features: Audit export, Organization images, Your team's Macs on the web",
                 "This copy has no account sign-in, and needs none before 1.0.",
             ])
         let pro = Entitlement(

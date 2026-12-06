@@ -52,6 +52,8 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOaYm0u7HbmElysXyhgRM7/ohkEaY
 i39nnerRXuxy80uYJQGyl23jgTDSne+IqFT/trzDoGgFKeRPSuxPLZQWuQ==
 -----END PUBLIC KEY-----</string>
                                 </array>
+                                <key>OrganizationTeam</key>
+                                <string>team_01jbvh7pn9e3sv4bzq4rqk4kzh</string>
                                 <key>AllowsReports</key>
                                 <false/>
                             </dict>
@@ -72,7 +74,7 @@ i39nnerRXuxy80uYJQGyl23jgTDSne+IqFT/trzDoGgFKeRPSuxPLZQWuQ==
         </dict>
     </array>
     <key>PayloadDescription</key>
-    <string>Turns off shared folders, the clipboard, drag and drop and Remote except MCP on this Mac, keeps machines to package archives and GitHub, exports the audit trail each day, names the organization's image repository and the key its images are signed with, and turns off crash reports and usage statistics.</string>
+    <string>Turns off shared folders, the clipboard, drag and drop and Remote except MCP on this Mac, keeps machines to package archives and GitHub, exports the audit trail each day, names the organization's image repository and the key its images are signed with, names the team this Mac reports to, and turns off crash reports and usage statistics.</string>
     <key>PayloadDisplayName</key>
     <string>OSMates Policy</string>
     <key>PayloadIdentifier</key>

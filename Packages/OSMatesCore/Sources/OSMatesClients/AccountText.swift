@@ -6,8 +6,62 @@ public enum AccountText {
     public static func lines(_ overview: AccountOverview, now: Date = .now) -> [String] {
         let status = overview.account
         let entitlement = overview.entitlement
-        return [entitlement.standing] + account(status, entitlement, now: now) + edition(entitlement)
-            + next(status, entitlement.basis)
+        return [entitlement.standing] + account(status, entitlement, now: now) + team(overview.team, status)
+            + edition(entitlement) + next(status, entitlement.basis) + teamNext(overview.team, status)
+    }
+
+    // `osmates account report`: what it shows, then the report exactly as it goes.
+    public static func report(_ view: TeamMacReportView) throws -> [String] {
+        guard let report = view.report else { return [] }
+        let team = teamName(view.state)
+        let heading =
+            switch view.kind {
+            case .sent?:
+                "This Mac's last report to \(team)"
+                    + (view.state?.lastReport.map { ", sent \(day($0))" } ?? "") + ":"
+            case .pending?: "This Mac's report to \(team), not sent yet:"
+            case .preview?, nil: "What a report to \(team) holds now; nothing was sent:"
+            }
+        return [heading, String(decoding: try report.encoded(), as: UTF8.self)]
+    }
+
+    // The line of the report to the team the organization names (ADR-0239 point 4).
+    static func team(_ view: TeamMacReportView?, _ status: AccountStatus) -> [String] {
+        guard let view, view.team != nil, status.availability != .notInThisBuild else { return [] }
+        guard status.availability == .signedIn else {
+            return ["Your organization asks this Mac to report to its team after you sign in."]
+        }
+        guard let state = view.standing else {
+            return ["Your organization asks this Mac to report to its team at the next check."]
+        }
+        let team = teamName(state)
+        switch state.status {
+        case .waiting:
+            return ["Reports to \(team): waiting for your team's approval."]
+        case .active:
+            return ["Reports to \(team). Last report: " + (state.lastReport.map(day) ?? "not yet")]
+        case .removed:
+            return [
+                "\(teamName(state, starting: true)) removed this Mac from its Macs. It asks again after the next sign-in."
+            ]
+        case .refused:
+            switch state.refusal {
+            case .service?, nil: return ["The account service doesn't take reports from Macs yet."]
+            case .team?: return ["\(teamName(state, starting: true)) doesn't take reports from its Macs."]
+            case .seat?: return ["Your account holds no seat in the team your organization names."]
+            case .plan?: return ["The plan of \(team) doesn't include its Macs."]
+            }
+        }
+    }
+
+    static func teamNext(_ view: TeamMacReportView?, _ status: AccountStatus) -> [String] {
+        guard view?.team != nil, status.availability != .notInThisBuild else { return [] }
+        return ["To see the report this Mac sends its team: osmates account report"]
+    }
+
+    // The service names the team, so it reaches the terminal escaped.
+    static func teamName(_ state: TeamMacReportState?, starting: Bool = false) -> String {
+        state?.teamName.map(GuestText.escaped) ?? (starting ? "Your team" : "your team")
     }
 
     public static func lines(_ macs: [AccountMac], now: Date = .now) -> [String] {

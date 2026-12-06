@@ -32,7 +32,7 @@ import Testing
 
     func run(
         _ sessions: FakeLoginSessions, machines: [MachineConfiguration] = [machine("dev", startsAtLogin: true)],
-        ask: (@Sendable () throws -> Void)? = nil
+        teamApproved: Bool = false, ask: (@Sendable () throws -> Void)? = nil
     ) async -> LoginJob.Outcome {
         let calls = calls
         return await LoginJob.run(
@@ -41,6 +41,7 @@ import Testing
                 calls.reads += 1
                 return machines
             },
+            teamApproved: { teamApproved },
             ask: {
                 calls.asks += 1
                 calls.recordedAtAsk = sessions.recordedSession
@@ -67,6 +68,18 @@ import Testing
         #expect(outcome == .asked(machines: ["dev"]) && outcome.exitCode == 0)
         #expect(calls.recordedAtAsk == Self.session)
         #expect(sessions.calls == ["current", "recorded", "record"])
+    }
+
+    // osmatesd runs the daily round of the report to the team, so an install the team approved starts it (ADR-0239).
+    @Test func anApprovedTeamStartsTheDaemonWithNoMachine() async {
+        let sessions = FakeLoginSessions(current: Self.session)
+
+        let outcome = await run(sessions, machines: [Self.machine("dev", startsAtLogin: false)], teamApproved: true)
+
+        #expect(outcome == .askedForTheTeam && outcome.exitCode == 0)
+        #expect(outcome.description.contains("report to its team"))
+        #expect(calls.asks == 1)
+        #expect(await run(FakeLoginSessions(current: Self.session), teamApproved: true) == .asked(machines: ["dev"]))
     }
 
     @Test func nothingSetStartsNoDaemon() async {

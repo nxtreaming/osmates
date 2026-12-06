@@ -122,6 +122,19 @@ struct AppSettingsScreenshots {
             ideal: AccountMacsSheet.idealWidth, smallest: AccountMacsSheet.minimumWidth)
     }
 
+    // The team OrganizationTeam names: before sign-in, waiting, reporting and refused, and Show Report (ADR-0239).
+    @Test func accountTeamReport() async throws {
+        for (state, status, view) in AccountFixtures.teamStates {
+            let account = await AccountFixtures.model(status, .pro(), team: view)
+            try await shoot(Self.account(account), "settings-account", state)
+        }
+        let sent = try #require(AccountFixtures.teamStates.first { $0.0 == "team-active" })
+        let account = await AccountFixtures.model(sent.1, .pro(), team: sent.2)
+        try await shootSheet(
+            TeamReportSheet().environment(account), "team-report-sheet", "sent", ideal: TeamReportSheet.idealWidth,
+            smallest: TeamReportSheet.minimumWidth)
+    }
+
     @Test func activateWithoutInternet() async throws {
         let account = await AccountFixtures.model(FakeAccountService.signedOut, .free(.account))
         try await shootSheet(
@@ -478,14 +491,49 @@ enum AccountFixtures {
     nonisolated static let now = Date(timeIntervalSince1970: 1_800_000_000)
     nonisolated static let held = now.addingTimeInterval(200 * 86_400)
 
+    struct TeamReports: TeamMacReportReading {
+        var view: TeamMacReportView
+
+        func teamReport() -> TeamMacReportView { view }
+    }
+
     static func model(
         _ status: AccountStatus, _ entitlement: Entitlement,
-        macs: [AccountMac] = [FakeAccountService.thisMac, FakeAccountService.otherMac]
+        macs: [AccountMac] = [FakeAccountService.thisMac, FakeAccountService.otherMac], team: TeamMacReportView? = nil
     ) async -> AccountModel {
         let service = FakeAccountService(status: status, entitlement: entitlement, macs: macs)
-        let model = AccountModel(source: service, account: service, web: FakeWebAuthentication(.open), now: { now })
+        let model = AccountModel(
+            source: service, account: service, teamReports: team.map(TeamReports.init),
+            web: FakeWebAuthentication(.open),
+            now: { now })
         await model.refresh()
         return model
+    }
+
+    // A made-up team, Acme, and the sample report.
+    static var teamStates: [(String, AccountStatus, TeamMacReportView)] {
+        let team = TeamMacReportSamples.team
+        let view = { (state: TeamMacReportState?, kind: TeamMacReportView.Kind) in
+            TeamMacReportView(team: team, state: state, report: TeamMacReportSamples.full, kind: kind)
+        }
+        return [
+            ("team-signed-out", FakeAccountService.signedOut, view(nil, .preview)),
+            (
+                "team-waiting", FakeAccountService.signedIn,
+                view(.init(team: team, teamName: "Acme", status: .waiting), .preview)
+            ),
+            (
+                "team-active", FakeAccountService.signedIn,
+                view(
+                    .init(
+                        team: team, teamName: "Acme", status: .active, lastReport: now,
+                        sentReport: TeamMacReportSamples.full.id), .sent)
+            ),
+            (
+                "team-no-seat", FakeAccountService.signedIn,
+                view(.init(team: team, status: .refused, refusal: .seat), .preview)
+            ),
+        ]
     }
 
     static func signedIn(_ change: (inout AccountStatus) -> Void) -> AccountStatus {

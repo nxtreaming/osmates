@@ -6,7 +6,7 @@ import SwiftUI
 // No badge, countdown or nag, and no token: osmatesd signs in (ADR-0164 point 18).
 public struct AccountSettingsView: View {
     enum Sheet: String, Identifiable {
-        case macs, activate, signOut
+        case macs, activate, signOut, teamReport
 
         var id: String { rawValue }
     }
@@ -56,6 +56,7 @@ public struct AccountSettingsView: View {
             case .macs: AccountMacsSheet().environment(account)
             case .activate: ActivateWithoutInternetSheet().environment(account)
             case .signOut: AccountSignOutSheet().environment(account)
+            case .teamReport: TeamReportSheet().environment(account)
             }
         }
         .accountFailure(account, isActive: sheet == nil)
@@ -77,6 +78,9 @@ public struct AccountSettingsView: View {
             .settingsItem(.edition)
             if let status = account.status {
                 accountSection(status, entitlement)
+                if let team = account.team {
+                    teamSection(team, signedIn: status.availability == .signedIn)
+                }
             }
             if entitlement.updatesThrough != nil || entitlement.updatesFrom != nil || entitlement.validThrough != nil {
                 coverage(entitlement)
@@ -151,6 +155,39 @@ public struct AccountSettingsView: View {
             }
         }
         .settingsItem(.signIn)
+    }
+
+    // The team the organization's OrganizationTeam names, what it receives, and the report itself (ADR-0239 point 4).
+    private func teamSection(_ view: TeamMacReportView, signedIn: Bool) -> some View {
+        Section {
+            LabeledContent {
+                Button {
+                    sheet = .teamReport
+                } label: {
+                    Text("Show Report…", bundle: .module)
+                }
+                .disabled(view.report == nil)
+                .accessibilityIdentifier("settings.account.teamReport.show")
+            } label: {
+                Text(verbatim: TeamReportWords.title(view))
+                    .accessibilityIdentifier("settings.account.teamReport.title")
+                if TeamReportWords.isProblem(view) {
+                    Warning(Text(verbatim: TeamReportWords.detail(view, signedIn: signedIn)))
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("settings.account.teamReport.detail")
+                } else {
+                    Text(verbatim: TeamReportWords.detail(view, signedIn: signedIn))
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("settings.account.teamReport.detail")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings.account.teamReport")
+            Text(verbatim: TeamReportWords.notice(view))
+                .accessibilityIdentifier("settings.account.teamReport.notice")
+        } footer: {
+            ManagedFooter(identifier: "settings.account.teamReport")
+        }
     }
 
     @ViewBuilder private func signedOut(_ status: AccountStatus) -> some View {

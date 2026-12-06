@@ -7,7 +7,7 @@ import OSMatesDomain
 public final class FakeTeamMacReportStore: TeamMacReportStore {
     private struct State {
         var keys: [AccountTeamID: Data] = [:]
-        var pending: TeamMacReport?
+        var report: TeamMacReport?
         var state: TeamMacReportState?
     }
 
@@ -28,12 +28,12 @@ public final class FakeTeamMacReportStore: TeamMacReportStore {
         }
     }
 
-    public func pending() -> TeamMacReport? {
-        held.value.pending
+    public func report() -> TeamMacReport? {
+        held.value.report
     }
 
-    public func setPending(_ report: TeamMacReport?) {
-        held.withLock { $0.pending = report }
+    public func setReport(_ report: TeamMacReport?) {
+        held.withLock { $0.report = report }
     }
 
     public func state() -> TeamMacReportState? {
@@ -47,27 +47,35 @@ public final class FakeTeamMacReportStore: TeamMacReportStore {
     public func forget(_ team: AccountTeamID) {
         held.withLock { held in
             held.keys[team] = nil
-            if held.pending?.team == team { held.pending = nil }
-            if held.state?.team == team { held.state = nil }
+            guard held.state.map({ $0.team == team }) ?? true else { return }
+            held.report = nil
+            held.state = nil
         }
     }
 }
 
-// Records a test sets, as osmatesd reads them anew for each report.
+// Records and a named team a test sets, as osmatesd reads them anew for each report.
 public final class FakeTeamMacReportSources: TeamMacReportSources {
-    private let held: Locked<TeamMacReport.Records>
+    private let held: Locked<(records: TeamMacReport.Records, team: AccountTeamID?)>
 
-    public init(_ records: TeamMacReport.Records) {
-        held = Locked(records)
+    public init(_ records: TeamMacReport.Records, team: AccountTeamID? = TeamMacReportSamples.team) {
+        held = Locked((records, team))
     }
 
     public func set(_ change: (inout TeamMacReport.Records) -> Void) {
-        held.withLock { change(&$0) }
+        held.withLock { change(&$0.records) }
     }
 
-    public func records(for team: AccountTeamID, at now: Date) -> TeamMacReport.Records {
-        var records = held.value
-        records.team = team
+    public func name(_ team: AccountTeamID?) {
+        held.withLock { $0.team = team }
+    }
+
+    public func namedTeam() -> AccountTeamID? {
+        held.value.team
+    }
+
+    public func records(at now: Date) -> TeamMacReport.Records {
+        var records = held.value.records
         records.now = now
         return records
     }

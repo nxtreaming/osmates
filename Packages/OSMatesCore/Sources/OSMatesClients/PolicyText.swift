@@ -27,6 +27,7 @@ public enum PolicyText {
         if let keys = entry.keys {
             return keys.isEmpty ? "none" : keys.map { "sha256:\($0.prefix(12))" }.joined(separator: ", ")
         }
+        if let team = entry.team { return team }
         return ""
     }
 }

@@ -4,7 +4,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// ~/Library/Application Support/OSMates/TeamReport, 0700: `report.json`, the pending report; `state.json`; and
+// ~/Library/Application Support/OSMates/TeamReport, 0700: `report.json`, the last report made; `state.json`; and
 // `<team>.key`, each team's 32 bytes. Each file is 0600, written whole beside its name and renamed over it, and a link
 // is never followed (ADR-0239 point 8).
 public struct FileTeamMacReportStore: TeamMacReportStore {
@@ -37,7 +37,7 @@ public struct FileTeamMacReportStore: TeamMacReportStore {
         return key
     }
 
-    public func pending() throws -> TeamMacReport? {
+    public func report() throws -> TeamMacReport? {
         guard let data = try Self.read(reportFile, upTo: TeamMacReport.maximumBytes + 1) else { return nil }
         guard let report = try? TeamMacReport.decode(data) else {
             try Self.delete(reportFile)
@@ -46,7 +46,7 @@ public struct FileTeamMacReportStore: TeamMacReportStore {
         return report
     }
 
-    public func setPending(_ report: TeamMacReport?) throws {
+    public func setReport(_ report: TeamMacReport?) throws {
         guard let report else { return try Self.delete(reportFile) }
         try write(try report.encoded(), to: reportFile)
     }
@@ -67,12 +67,9 @@ public struct FileTeamMacReportStore: TeamMacReportStore {
 
     public func forget(_ team: AccountTeamID) throws {
         try Self.delete(keyFile(team))
-        if try pending()?.team == team {
-            try Self.delete(reportFile)
-        }
-        if try state()?.team == team {
-            try Self.delete(stateFile)
-        }
+        guard try state().map({ $0.team == team }) ?? true else { return }
+        try Self.delete(reportFile)
+        try Self.delete(stateFile)
     }
 
     private func write(_ data: Data, to url: URL) throws {

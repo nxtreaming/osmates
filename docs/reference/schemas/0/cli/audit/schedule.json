@@ -160,7 +160,8 @@
         "AuditExportKeep",
         "ImageRepositories",
         "AllowOtherMachineSources",
-        "ImageSigningKeys"
+        "ImageSigningKeys",
+        "OrganizationTeam"
       ],
       "type": "string"
     }

@@ -87,6 +87,23 @@ import Testing
         }
     }
 
+    // OrganizationTeam opens nothing, so a broken value asks no team rather than reading as the narrowest (ADR-0239).
+    @Test func organizationTeamTakesATeamsIDAndReadsAnythingElseAsNotSet() {
+        let team = "team_01jbvh7pn9e3sv4bzq4rqk4kzh"
+        let set = ManagedPolicy(values: Self.values([.organizationTeam: .string(team)]))
+        #expect(set.organizationTeam == AccountTeamID(team))
+        #expect(set.problems.isEmpty)
+        #expect(set.managedKeys == [.organizationTeam] && set.manages(.organizationTeam))
+        #expect(set.entries == [ManagedEntry(key: .organizationTeam, team: team)])
+        #expect(set.summary == nil)
+        for value in [ManagedValue.string("Acme"), .string(team.uppercased()), .boolean(true), .integer(7)] {
+            let policy = ManagedPolicy(values: Self.values([.organizationTeam: value]))
+            #expect(policy.organizationTeam == nil)
+            #expect(policy.problems.map(\.key) == [.organizationTeam])
+            #expect(policy.isEmpty)
+        }
+    }
+
     @Test func egressRulesKeepOnlyTheRulesThatParse() throws {
         let policy = ManagedPolicy(
             values: Self.values([

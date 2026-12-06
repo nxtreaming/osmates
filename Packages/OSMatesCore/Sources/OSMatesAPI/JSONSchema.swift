@@ -58,6 +58,7 @@ public struct JSONSchema: Codable, Hashable, Sendable {
     public var contentEncoding: String?
     public var minimum: Int64?
     public var maximum: Int64?
+    public var multipleOf: Int64?
     public var minItems: Int?
     public var maxItems: Int?
     public var uniqueItems: Bool?
@@ -80,7 +81,7 @@ public struct JSONSchema: Codable, Hashable, Sendable {
         case boxedAdditionalProperties = "additionalProperties"
         case boxedPropertyNames = "propertyNames"
         case type, properties, required, oneOf, anyOf, format, pattern, maxLength, contentEncoding, minimum, maximum
-        case minItems, maxItems
+        case multipleOf, minItems, maxItems
         case uniqueItems, title, description, deprecated
     }
 

@@ -13688,7 +13688,7 @@
         "arguments": [],
         "commandName": "account",
         "defaultSubcommand": "show",
-        "discussion": "osmatesd decides the edition at each check. The app from osmates.com follows its account, betas included. A build from source runs everything before 1.0, and OSMates Free from 1.0.\n\nOver SSH, `sign-in` prints a code to enter in any browser. A Mac without internet imports an activation file.\n\nOSMates Free is for any use. Every edition runs any number of machines at once, up to two of them macOS.\nPro adds: Credentials, Recording export, Trajectories, Test matrix, Pushing templates, Watchdog restarts, Updates finished without the app.\nTeam adds to Pro: Audit export, Organization images.\n\nWhen a license ends, nothing that runs stops, and what needs Pro or Team is refused from then on.\n\nSign-in, Macs and activation: https://osmates.com/docs/account\n\nExamples:\n$ osmates account\n$ osmates account sign-in --device",
+        "discussion": "osmatesd decides the edition at each check. The app from osmates.com follows its account, betas included. A build from source runs everything before 1.0, and OSMates Free from 1.0.\n\nOver SSH, `sign-in` prints a code to enter in any browser. A Mac without internet imports an activation file.\n\nOSMates Free is for any use. Every edition runs any number of machines at once, up to two of them macOS.\nPro adds: Credentials, Recording export, Trajectories, Test matrix, Pushing templates, Watchdog restarts, Updates finished without the app.\nTeam adds to Pro: Audit export, Organization images, Your team's Macs on the web.\n\nWhen a license ends, nothing that runs stops, and what needs Pro or Team is refused from then on.\n\nSign-in, Macs and activation: https://osmates.com/docs/account\n\nExamples:\n$ osmates account\n$ osmates account sign-in --device",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -13994,6 +13994,37 @@
             ],
             "commandName": "import",
             "discussion": "On the TablePro Account, Devices > Create offline file makes the file for this Mac's machine ID, which `osmates account machine-id` prints. The file holds the account's plan until it runs out, signed in or not, and needs no keychain.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "account"
+            ]
+          },
+          {
+            "abstract": "Print the report this Mac sends its team, exactly as it goes.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "report",
+            "discussion": "Your organization names the team with the managed key OrganizationTeam. Once you are signed in and an admin of the team approves this Mac, it sends the team one report a day: the app, the Mac, the managed keys in force, how the last daily audit export went, the number of temporary machines and each other machine's system, version, source and settings. It never holds a machine's name, a path or what a guest wrote. Before the first report this prints what one holds now, and nothing is sent.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

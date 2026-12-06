@@ -553,6 +553,13 @@ extension XPCVirtualMachineService: AccountService {
     }
 }
 
+// The report to the organization's team, read-only, for the app and the command line (ADR-0239).
+extension XPCVirtualMachineService: TeamMacReportReading {
+    public func teamReport() async throws -> TeamMacReportView {
+        try await send(.teamReport, "teamReport") { if case .teamReport(let view) = $0 { view } else { nil } }
+    }
+}
+
 // What the organization set, as osmatesd reads it, for the app, the command line and MCP (ADR-0195).
 extension XPCVirtualMachineService: ManagedPolicySource {
     public func managedPolicy() async throws -> ManagedPolicy {

@@ -4,28 +4,55 @@ import OSMatesDomain
 
 // What the official account calls to send a Mac's report to its team, and what Settings and the command line read. The
 // report is built and kept here, under MIT; the private package only carries it (ADR-0239 point 13).
-public protocol TeamMacReporting: Sendable {
-    // A new report for the team from this Mac's records now. It replaces the pending report until it is sent.
+public protocol TeamMacReporting: TeamMacReportReading {
+    func namedTeam() async throws -> AccountTeamID?
+    // A new report from this Mac's records now, only for the team that approved this install. It replaces the kept
+    // report, and is what goes.
     func prepare(for team: AccountTeamID) async throws -> TeamMacReport
-    // The report waiting to be sent, exactly as it goes.
+    // The kept report while the service hasn't taken it, exactly as it goes.
     func pending() async throws -> TeamMacReport?
     func state() async throws -> TeamMacReportState?
-    // The service's answer to the team's request or report: `sent` names the report it took, which is no longer
-    // pending, and `removed` forgets the team.
-    func answered(
-        _ status: TeamMacReportState.Status, for team: AccountTeamID, nextReportAfter: TimeInterval?, sent: String?
-    ) async throws
-    // The person signed out: the pending report and the state go, and each team's key stays.
+    // The service's standing for the team, after a request, a status or a report. Removed forgets the team's key and
+    // report, and the install asks the team again only after the next sign-in.
+    func answered(_ answer: TeamMacAnswer, for team: AccountTeamID, named name: String?) async throws
+    func refused(_ refusal: TeamMacReportState.Refusal, for team: AccountTeamID, named name: String?) async throws
+    // The install stopped reporting to the team, as it withdrew or the key no longer names it: its key, report and
+    // state go.
+    func withdrew(from team: AccountTeamID) async throws
+    // The report and the state go, and each team's key stays.
     func signedOut() async throws
+}
+
+// What the service answered: `waiting`, `active` or `removed`, and when to report next.
+public struct TeamMacAnswer: Hashable, Sendable {
+    public var status: TeamMacReportState.Status
+    public var nextReportAfter: TimeInterval?
+    // The report the service took, by its `id`.
+    public var sent: String?
+    // The notice the request carried.
+    public var noticeVersion: String?
+
+    public init(
+        status: TeamMacReportState.Status, nextReportAfter: TimeInterval? = nil, sent: String? = nil,
+        noticeVersion: String? = nil
+    ) {
+        self.status = status
+        self.nextReportAfter = nextReportAfter
+        self.sent = sent
+        self.noticeVersion = noticeVersion
+    }
 }
 
 public enum TeamMacReporterProblem: Error, Hashable, Sendable, CustomStringConvertible {
     // osmatesd hasn't connected the reporter's sources yet.
     case notReady
+    // The service last said the team hasn't approved this install, or it isn't this team's.
+    case notApproved
 
     public var description: String {
         switch self {
         case .notReady: "osmatesd isn't ready to make a report to the team yet."
+        case .notApproved: "The team hasn't approved this Mac's report."
         }
     }
 }
@@ -52,51 +79,103 @@ public actor TeamMacReporter: TeamMacReporting {
         self.sources = sources
     }
 
-    public func prepare(for team: AccountTeamID) async throws -> TeamMacReport {
+    public func namedTeam() async throws -> AccountTeamID? {
         guard let sources else { throw TeamMacReporterProblem.notReady }
-        let records = try await sources.records(for: team, at: now())
-        let report = TeamMacReport.make(from: records, key: try store.key(for: team))
-        try report.check()
-        try store.setPending(report)
-        if try store.state()?.team != team {
-            try store.setState(TeamMacReportState(team: team, status: .waiting))
+        return try await sources.namedTeam()
+    }
+
+    public func prepare(for team: AccountTeamID) async throws -> TeamMacReport {
+        guard let state = try store.state(), state.team == team, state.isApproved else {
+            throw TeamMacReporterProblem.notApproved
         }
+        let report = try await make(key: try store.key(for: team))
+        try store.setReport(report)
         return report
     }
 
     public func pending() throws -> TeamMacReport? {
-        try store.pending()
+        guard let report = try store.report(), report.id != (try store.state())?.sentReport else { return nil }
+        return report
     }
 
     public func state() throws -> TeamMacReportState? {
         try store.state()
     }
 
-    public func answered(
-        _ status: TeamMacReportState.Status, for team: AccountTeamID, nextReportAfter: TimeInterval?, sent: String?
-    ) throws {
-        if status == .removed {
+    // The kept report while it is the named team's, else one made now that is neither kept nor sent. A preview's
+    // machine IDs come from a key of its own, so it writes no team's key.
+    public func teamReport() async throws -> TeamMacReportView {
+        let team = try? await namedTeam()
+        let state = try store.state()
+        if let team, let state, state.team == team, let report = try store.report() {
+            return TeamMacReportView(
+                team: team, state: state, report: report, kind: report.id == state.sentReport ? .sent : .pending)
+        }
+        guard let team else { return TeamMacReportView(state: state) }
+        let preview = try? await make(key: SymmetricKey(size: .bits256))
+        return TeamMacReportView(team: team, state: state, report: preview, kind: .preview)
+    }
+
+    public func answered(_ answer: TeamMacAnswer, for team: AccountTeamID, named name: String?) throws {
+        let earlier = try held(for: team)
+        if answer.status == .removed {
             try store.forget(team)
+            try store.setState(
+                TeamMacReportState(
+                    team: team, teamName: name ?? earlier?.teamName, status: .removed,
+                    noticeVersion: earlier?.noticeVersion))
             return
         }
         let time = now()
-        var state =
-            try store.state().flatMap { $0.team == team ? $0 : nil } ?? TeamMacReportState(team: team, status: status)
-        state.status = status
-        if let sent, let pending = try store.pending(), pending.team == team, pending.id == sent {
-            try store.setPending(nil)
+        var state = earlier ?? TeamMacReportState(team: team, status: answer.status)
+        state.status = answer.status
+        state.refusal = nil
+        state.teamName = name.map { String($0.prefix(100)) } ?? state.teamName
+        state.noticeVersion = answer.noticeVersion ?? state.noticeVersion
+        if let sent = answer.sent, try store.report()?.id == sent {
+            state.sentReport = sent
             state.lastReport = MachineConfiguration.wholeSeconds(time)
         }
-        state.nextReport = nextReportAfter.map { after in
+        state.nextReport = answer.nextReportAfter.map { after in
             let held = min(max(after, Self.nextReport.lowerBound), Self.nextReport.upperBound)
             return MachineConfiguration.wholeSeconds(time.addingTimeInterval(held))
         }
         try store.setState(state)
     }
 
+    public func refused(_ refusal: TeamMacReportState.Refusal, for team: AccountTeamID, named name: String?) throws {
+        var state = try held(for: team) ?? TeamMacReportState(team: team, status: .refused)
+        state.status = .refused
+        state.refusal = refusal
+        state.teamName = name.map { String($0.prefix(100)) } ?? state.teamName
+        state.nextReport = nil
+        try store.setState(state)
+    }
+
+    public func withdrew(from team: AccountTeamID) throws {
+        try store.forget(team)
+    }
+
     public func signedOut() throws {
-        try store.setPending(nil)
+        try store.setReport(nil)
         try store.setState(nil)
+    }
+
+    // The team's state; another team's goes with its report and its key, which that team alone was to get.
+    private func held(for team: AccountTeamID) throws -> TeamMacReportState? {
+        guard let state = try store.state() else { return nil }
+        guard state.team == team else {
+            try store.forget(state.team)
+            return nil
+        }
+        return state
+    }
+
+    private func make(key: SymmetricKey) async throws -> TeamMacReport {
+        guard let sources else { throw TeamMacReporterProblem.notReady }
+        let report = TeamMacReport.make(from: try await sources.records(at: now()), key: key)
+        try report.check()
+        return report
     }
 }
 
@@ -128,9 +207,13 @@ public struct TeamMacReportInputs: TeamMacReportSources {
         self.libraryFree = libraryFree
     }
 
-    public func records(for team: AccountTeamID, at now: Date) async throws -> TeamMacReport.Records {
+    public func namedTeam() async throws -> AccountTeamID? {
+        try await policy.managedPolicy().organizationTeam
+    }
+
+    public func records(at now: Date) async throws -> TeamMacReport.Records {
         TeamMacReport.Records(
-            team: team, now: now, build: build, entitlement: try await edition.entitlement(), host: host.facts(),
+            now: now, build: build, entitlement: try await edition.entitlement(), host: host.facts(),
             libraryFree: await libraryFree(), secureEnclave: secureEnclave, policy: try await policy.managedPolicy(),
             auditExport: try? await auditExport.auditExportSchedule(), machines: try await machines())
     }

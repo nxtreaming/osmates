@@ -38,6 +38,7 @@ import Testing
         expected.imageRepositories = [RegistryReference(registry: "ghcr.io", repository: "acme/templates")]
         expected.otherMachineSources = true
         expected.imageSigningKeys = [try ImageSigningKey(pem: Self.sampleKey)]
+        expected.organizationTeam = AccountTeamID("team_01jbvh7pn9e3sv4bzq4rqk4kzh")
         #expect(policy == expected)
         #expect(policy.managedKeys == ManagedKey.allCases)
     }
@@ -100,6 +101,9 @@ import Testing
                 #expect(property["type"] as? String == "integer", "\(key)")
                 #expect(property["minimum"] as? Int == AuditExportSetting.keepRange.lowerBound)
                 #expect(property["maximum"] as? Int == AuditExportSetting.keepRange.upperBound)
+            case .team:
+                #expect(property["type"] as? String == "string", "\(key)")
+                #expect(property["pattern"] as? String == TeamMacReport.Pattern.team)
             }
         }
     }

@@ -28,6 +28,34 @@ import Testing
         #expect(source.reads == 2)
     }
 
+    struct Reports: TeamMacReportReading {
+        var view: TeamMacReportView
+
+        func teamReport() -> TeamMacReportView { view }
+    }
+
+    // The report to the team shows only when the organization names one, and never in a build without the account.
+    @Test func readsTheReportToTheTeamTheOrganizationNames() async {
+        let account = FakeAccountService(status: FakeAccountService.signedIn)
+        let view = TeamMacReportView(
+            team: TeamMacReportSamples.team,
+            state: TeamMacReportState(team: TeamMacReportSamples.team, teamName: "Acme", status: .waiting),
+            report: TeamMacReportSamples.full, kind: .preview)
+        let model = AccountModel(
+            source: source, account: account, teamReports: Reports(view: view), web: FakeWebAuthentication(.open))
+        await model.refresh()
+        #expect(model.team == view)
+        let none = AccountModel(
+            source: source, account: account, teamReports: Reports(view: .none), web: FakeWebAuthentication(.open))
+        await none.refresh()
+        #expect(none.team == nil)
+        let build = AccountModel(
+            source: source, account: UnavailableAccount(), teamReports: Reports(view: view),
+            web: FakeWebAuthentication(.open))
+        await build.refresh()
+        #expect(build.team == nil)
+    }
+
     @Test func aFirstReadThatFailsSaysSoAndALaterFailureKeepsWhatWasRead() async {
         let model = AccountModel(source: source)
         source.fail(with: ServiceError.launchFailed("osmatesd"))

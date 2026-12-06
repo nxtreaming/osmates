@@ -45,6 +45,9 @@
         },
         "setting": {
           "type": "string"
+        },
+        "team": {
+          "type": "string"
         }
       },
       "required": [
@@ -68,7 +71,8 @@
         "AuditExportKeep",
         "ImageRepositories",
         "AllowOtherMachineSources",
-        "ImageSigningKeys"
+        "ImageSigningKeys",
+        "OrganizationTeam"
       ],
       "type": "string"
     },

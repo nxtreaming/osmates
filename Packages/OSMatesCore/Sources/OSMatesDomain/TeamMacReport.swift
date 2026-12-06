@@ -2,183 +2,250 @@ import Foundation
 
 // What a Mac its team approved sends the team once a day: the app, the Mac, the managed keys in force and each library
 // machine as enums, versions, counts and opaque identifiers, never a name, a path or anything a guest wrote
-// (ADR-0239). Its names are those of the account's `/v2` API, which takes it as it is encoded here.
+// (ADR-0239). It is the body of the account service's `PUT /v2/devices/{id}/report` as it is encoded here, so its
+// members, enums and bounds are the service's.
 public struct TeamMacReport: Codable, Hashable, Sendable {
-    public static let schema = 1
-    public static let maximumBytes = 64 << 10
+    public static let maximumBytes = 256 << 10
     public static let maximumMachines = 256
+    public static let maximumKeys = 64
+    // The version of the notice Settings > Account shows, which the request to the team carries and the service's
+    // metadata must name (ADR-0239 point 12). A change to the notice's words changes it.
+    public static let noticeVersion = "2026-12-06"
+
+    public enum Channel: String, Codable, Hashable, Sendable, CaseIterable {
+        case stable, beta
+
+        public init(infoPlistValue: String?) {
+            self = infoPlistValue == "beta" ? .beta : .stable
+        }
+    }
 
     public struct App: Codable, Hashable, Sendable {
         public var version: String
-        public var channel: ReportChannel
-        public var edition: Edition
-        public var basis: EditionBasis
+        public var channel: Channel
 
-        public init(version: String, channel: ReportChannel, edition: Edition, basis: EditionBasis) {
+        public init(version: String, channel: Channel) {
             self.version = version
             self.channel = channel
-            self.edition = edition
-            self.basis = basis
         }
     }
 
-    public struct Mac: Codable, Hashable, Sendable {
-        public var macOS: String
-        public var model: String
-        public var memoryGiB: Int
-        // In steps of 10 GB, rounded down; nil when the library's volume couldn't be read.
-        public var libraryFreeGB: Int?
-        // Whether the account's key can live in a Secure Enclave rather than in software.
-        public var secureEnclave: Bool
+    // A key in force and the SHA-256 of its value as the policy read it, so the team can tell its own profile.
+    public struct Key: Codable, Hashable, Sendable {
+        public var name: ManagedKey
+        public var valueSHA256: String
 
-        public init(macOS: String, model: String, memoryGiB: Int, libraryFreeGB: Int?, secureEnclave: Bool) {
-            self.macOS = macOS
-            self.model = model
-            self.memoryGiB = memoryGiB
-            self.libraryFreeGB = libraryFreeGB
-            self.secureEnclave = secureEnclave
+        public init(name: ManagedKey, valueSHA256: String) {
+            self.name = name
+            self.valueSHA256 = valueSHA256
         }
 
         enum CodingKeys: String, CodingKey {
-            case macOS = "macos"
-            case model
-            case memoryGiB = "memory_gib"
-            case libraryFreeGB = "library_free_gb"
-            case secureEnclave = "secure_enclave"
-        }
-    }
-
-    public struct Policy: Codable, Hashable, Sendable {
-        // A key in force and the SHA-256 of its value as the policy read it, so the team can tell its own profile.
-        public struct Key: Codable, Hashable, Sendable {
-            public var key: ManagedKey
-            public var sha256: String
-
-            public init(key: ManagedKey, sha256: String) {
-                self.key = key
-                self.sha256 = sha256
-            }
-        }
-
-        public var keys: [Key]
-        public var problems: Int
-
-        public init(keys: [Key], problems: Int) {
-            self.keys = keys
-            self.problems = problems
+            case name
+            case valueSHA256 = "value_sha256"
         }
     }
 
     public struct AuditExport: Codable, Hashable, Sendable {
-        public var day: String
-        public var outcome: AuditExportRun.Outcome
+        // The UTC day of the last run.
+        public var lastDay: String
+        public var ok: Bool
 
-        public init(day: String, outcome: AuditExportRun.Outcome) {
-            self.day = day
-            self.outcome = outcome
+        public init(lastDay: String, ok: Bool) {
+            self.lastDay = lastDay
+            self.ok = ok
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case lastDay = "last_day"
+            case ok
         }
     }
 
-    public struct Source: Codable, Hashable, Sendable {
-        public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-            case catalog
-            case restoreImage = "restore-image"
-            case disc
-            case diskImage = "disk-image"
-            case otherApp = "other-app"
-            case registry
-            case other
+    public enum System: String, Codable, Hashable, Sendable, CaseIterable {
+        case macos, linux, windows, freebsd
+
+        public init(_ system: GuestOperatingSystem) {
+            switch system {
+            case .macOS: self = .macos
+            case .linux: self = .linux
+            case .windows: self = .windows
+            case .freeBSD: self = .freebsd
+            }
+        }
+    }
+
+    public enum Source: String, Codable, Hashable, Sendable, CaseIterable {
+        // A template of OSMates' catalog, named by `catalog_image`.
+        case catalog
+        case restoreImage = "restore_image"
+        case disc
+        // A disk image the person handed over, or a machine another app made.
+        case `import`
+        case registry
+        case other
+    }
+
+    // An image pulled from a repository the organization's ImageRepositories names, by its digest, and the ID of the
+    // organization's key whose signature the pull verified.
+    public struct Image: Codable, Hashable, Sendable {
+        public var repository: String
+        public var digest: String
+        public var signerKeyID: String?
+
+        public init(repository: String, digest: String, signerKeyID: String? = nil) {
+            self.repository = repository
+            self.digest = digest
+            self.signerKeyID = signerKeyID
         }
 
-        public var kind: Kind
-        // The template of OSMates' own catalog it was made from, by its ID.
-        public var image: String?
-        // `registry/repository@sha256:<hex>` and the ID of the key that verified it, only from a repository the
-        // organization's ImageRepositories names; another registry's pull is its kind alone.
-        public var reference: String?
-        public var signer: String?
+        enum CodingKeys: String, CodingKey {
+            case repository, digest
+            case signerKeyID = "signer_key_id"
+        }
+    }
 
-        public init(kind: Kind, image: String? = nil, reference: String? = nil, signer: String? = nil) {
-            self.kind = kind
-            self.image = image
-            self.reference = reference
-            self.signer = signer
+    public enum Clipboard: String, Codable, Hashable, Sendable, CaseIterable {
+        case off
+        case toGuest = "to_guest"
+        case toMac = "to_mac"
+        case both
+
+        public init(_ sharing: ClipboardSharing) {
+            switch sharing {
+            case .off: self = .off
+            case .toGuest: self = .toGuest
+            case .toMac: self = .toMac
+            case .both: self = .both
+            }
+        }
+    }
+
+    public enum Sandbox: String, Codable, Hashable, Sendable, CaseIterable {
+        case none
+        case agentSandbox = "agent_sandbox"
+
+        public init(_ preset: MachinePreset?) {
+            switch preset {
+            case .agentSandbox: self = .agentSandbox
+            case nil: self = .none
+            }
         }
     }
 
     public struct Machine: Codable, Hashable, Sendable {
         // HMAC-SHA256 of the machine's identifier under this install's key for the team.
         public var id: String
-        public var system: GuestOperatingSystem
+        public var system: System
         public var version: String?
         public var source: Source
+        public var catalogImage: String?
+        public var image: Image?
         // What runs, within the organization's keys.
         public var egress: EgressMode
         public var shares: Bool
-        public var clipboard: ClipboardSharing
-        public var preset: MachinePreset?
+        public var clipboard: Clipboard
+        public var sandbox: Sandbox
         public var cpus: Int
-        public var memory: UInt64
-        public var disk: UInt64
+        public var memoryMiB: Int
+        public var diskGiB: Int
 
         public init(
-            id: String, system: GuestOperatingSystem, version: String? = nil, source: Source, egress: EgressMode,
-            shares: Bool, clipboard: ClipboardSharing, preset: MachinePreset? = nil, cpus: Int, memory: UInt64,
-            disk: UInt64
+            id: String, system: System, version: String? = nil, source: Source, catalogImage: String? = nil,
+            image: Image? = nil, egress: EgressMode, shares: Bool, clipboard: Clipboard, sandbox: Sandbox = .none,
+            cpus: Int, memoryMiB: Int, diskGiB: Int
         ) {
             self.id = id
             self.system = system
             self.version = version
             self.source = source
+            self.catalogImage = catalogImage
+            self.image = image
             self.egress = egress
             self.shares = shares
             self.clipboard = clipboard
-            self.preset = preset
+            self.sandbox = sandbox
             self.cpus = cpus
-            self.memory = memory
-            self.disk = disk
+            self.memoryMiB = memoryMiB
+            self.diskGiB = diskGiB
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case id, system, version, source
+            case catalogImage = "catalog_image"
+            case image, egress, shares, clipboard, sandbox, cpus
+            case memoryMiB = "memory_mib"
+            case diskGiB = "disk_gib"
         }
     }
 
-    public var schema: Int
-    // A random UUID in lower case, which makes a resend idempotent.
+    // A UUIDv7 of the hour it was made, which makes a resend idempotent.
     public var id: String
-    public var team: AccountTeamID
-    // The UTC day it was made.
-    public var day: String
     public var app: App
-    public var mac: Mac
-    public var policy: Policy
+    public var edition: Edition
+    public var macOS: String
+    public var model: String
+    public var memoryGiB: Int
+    // In steps of 10 GB, rounded down.
+    public var libraryFreeGB: Int
+    // Whether the account's key can live in a Secure Enclave rather than in software.
+    public var secureEnclave: Bool
+    public var managedKeys: [Key]
+    public var managedProblems: Int
     public var auditExport: AuditExport?
     public var ephemeralMachines: Int
     public var machines: [Machine]
-    // How many machines past the most a report holds were left out; nil when none were.
-    public var omittedMachines: Int?
 
     public init(
-        id: String = UUID().uuidString.lowercased(), team: AccountTeamID, day: String, app: App, mac: Mac,
-        policy: Policy, auditExport: AuditExport? = nil, ephemeralMachines: Int = 0, machines: [Machine] = [],
-        omittedMachines: Int? = nil
+        id: String = TeamMacReport.newID(), app: App, edition: Edition, macOS: String, model: String, memoryGiB: Int,
+        libraryFreeGB: Int, secureEnclave: Bool, managedKeys: [Key] = [], managedProblems: Int = 0,
+        auditExport: AuditExport? = nil, ephemeralMachines: Int = 0, machines: [Machine] = []
     ) {
-        schema = Self.schema
         self.id = id
-        self.team = team
-        self.day = day
         self.app = app
-        self.mac = mac
-        self.policy = policy
+        self.edition = edition
+        self.macOS = macOS
+        self.model = model
+        self.memoryGiB = memoryGiB
+        self.libraryFreeGB = libraryFreeGB
+        self.secureEnclave = secureEnclave
+        self.managedKeys = managedKeys
+        self.managedProblems = managedProblems
         self.auditExport = auditExport
         self.ephemeralMachines = ephemeralMachines
         self.machines = machines
-        self.omittedMachines = omittedMachines
     }
 
     enum CodingKeys: String, CodingKey {
-        case schema, id, team, day, app, mac, policy
+        case id, app, edition
+        case macOS = "macos"
+        case model
+        case memoryGiB = "memory_gib"
+        case libraryFreeGB = "library_free_gb"
+        case secureEnclave = "secure_enclave"
+        case managedKeys = "managed_keys"
+        case managedProblems = "managed_problems"
         case auditExport = "audit_export"
         case ephemeralMachines = "ephemeral_machines"
         case machines
-        case omittedMachines = "omitted_machines"
+    }
+
+    // RFC 9562's version 7: the milliseconds since 1970 in its first 48 bits, then random bits. The time is the start
+    // of the UTC hour, since the service keeps a report's time to the hour and the id must say no more.
+    public static func newID(at now: Date = .now) -> String {
+        var generator = SystemRandomNumberGenerator()
+        var bytes = (0..<16).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
+        let hour = (max(0, now.timeIntervalSince1970) / 3600).rounded(.down) * 3600
+        let milliseconds = UInt64(hour * 1000)
+        for index in 0..<6 {
+            bytes[index] = UInt8(truncatingIfNeeded: milliseconds >> (8 * (5 - index)))
+        }
+        bytes[6] = 0x70 | (bytes[6] & 0x0F)
+        bytes[8] = 0x80 | (bytes[8] & 0x3F)
+        let hex = bytes.map { String(format: "%02x", $0) }.joined()
+        return [0..<8, 8..<12, 12..<16, 16..<20, 20..<32].map { range in
+            String(hex.dropFirst(range.lowerBound).prefix(range.count))
+        }.joined(separator: "-")
     }
 
     // Sorted keys, as the service and Show Report take it.
@@ -189,7 +256,7 @@ public struct TeamMacReport: Codable, Hashable, Sendable {
         return data
     }
 
-    // The pending file: checked, and exactly what the encoder writes, so no key the encoder doesn't write goes.
+    // The kept report: checked, and exactly what the encoder writes, so no key the encoder doesn't write goes.
     public static func decode(_ data: Data) throws -> TeamMacReport {
         guard data.count <= maximumBytes else { throw TeamMacReportProblem.tooLarge(data.count) }
         let report = try JSONDecoder().decode(TeamMacReport.self, from: data)
@@ -197,37 +264,31 @@ public struct TeamMacReport: Codable, Hashable, Sendable {
         return report
     }
 
-    // The bounds and patterns the published schema holds.
+    // The bounds and patterns the published schema and the account service hold.
     public func check() throws(TeamMacReportProblem) {
-        guard schema == Self.schema else { throw .field("schema", "is not \(Self.schema)") }
         try Self.match(id, Pattern.id, "id")
-        try Self.match(day, Pattern.day, "day")
-        guard ReportDay.interval(day) != nil else { throw .field("day", "is not a day") }
         try Self.match(app.version, Pattern.appVersion, "app.version")
-        try Self.match(mac.macOS, Pattern.macOS, "mac.macos")
-        try Self.match(mac.model, Pattern.model, "mac.model")
-        try Self.within(mac.memoryGiB, Limits.memoryGiB, "mac.memory_gib")
-        if let free = mac.libraryFreeGB {
-            try Self.within(free, Limits.libraryFreeGB, "mac.library_free_gb")
-            guard free % 10 == 0 else { throw .field("mac.library_free_gb", "is not in steps of 10") }
+        try Self.match(macOS, Pattern.version, "macos")
+        try Self.match(model, Pattern.model, "model")
+        try Self.within(memoryGiB, Limits.memoryGiB, "memory_gib")
+        try Self.within(libraryFreeGB, Limits.libraryFreeGB, "library_free_gb")
+        guard libraryFreeGB % 10 == 0 else { throw .field("library_free_gb", "is not in steps of 10") }
+        guard managedKeys.count <= Self.maximumKeys, Set(managedKeys.map(\.name)).count == managedKeys.count else {
+            throw .field("managed_keys", "names a key twice")
         }
-        guard policy.keys.count <= ManagedKey.allCases.count,
-            Set(policy.keys.map(\.key)).count == policy.keys.count
-        else { throw .field("policy.keys", "names a key twice") }
-        for (index, key) in policy.keys.enumerated() {
-            try Self.match(key.sha256, Pattern.sha256, "policy.keys[\(index)].sha256")
+        for (index, key) in managedKeys.enumerated() {
+            try Self.match(key.valueSHA256, Pattern.sha256, "managed_keys[\(index)].value_sha256")
         }
-        try Self.within(policy.problems, Limits.problems, "policy.problems")
+        try Self.within(managedProblems, Limits.problems, "managed_problems")
         if let auditExport {
-            try Self.match(auditExport.day, Pattern.day, "audit_export.day")
-            guard ReportDay.interval(auditExport.day) != nil else { throw .field("audit_export.day", "is not a day") }
+            try Self.match(auditExport.lastDay, Pattern.day, "audit_export.last_day")
+            guard ReportDay.interval(auditExport.lastDay) != nil else {
+                throw .field("audit_export.last_day", "is not a day")
+            }
         }
-        try Self.within(ephemeralMachines, Limits.count, "ephemeral_machines")
+        try Self.within(ephemeralMachines, Limits.ephemeralMachines, "ephemeral_machines")
         guard machines.count <= Self.maximumMachines else {
             throw .field("machines", "holds more than \(Self.maximumMachines)")
-        }
-        if let omittedMachines {
-            try Self.within(omittedMachines, 1...Limits.count.upperBound, "omitted_machines")
         }
         guard Set(machines.map(\.id)).count == machines.count else { throw .field("machines", "names a machine twice") }
         for (index, machine) in machines.enumerated() {
@@ -236,30 +297,32 @@ public struct TeamMacReport: Codable, Hashable, Sendable {
     }
 
     public enum Limits {
-        public static let memoryGiB = 0...16_384
-        public static let libraryFreeGB = 0...1_000_000
+        public static let memoryGiB = 1...4_096
+        public static let libraryFreeGB = 0...10_000_000
         public static let problems = 0...1_000
-        public static let count = 0...100_000
+        public static let ephemeralMachines = 0...10_000
         public static let cpus = 1...1_024
-        public static let machineMemory: ClosedRange<UInt64> = 0...(1 << 44)
-        public static let disk: ClosedRange<UInt64> = 0...(1 << 50)
-        public static let appVersion = 32
-        public static let reference = 400
+        public static let memoryMiB = 1...4_194_304
+        public static let diskGiB = 1...1_048_576
+        public static let repository = 255
     }
 
-    // ECMA-262 patterns, which JSON Schema doesn't anchor, so each holds its own anchors.
+    // ECMA-262 patterns, which JSON Schema doesn't anchor, so each holds its own anchors. They are the account
+    // service's, so a report that passes here passes there.
     public enum Pattern {
-        public static let id = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        public static let id = "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         public static let team = "^team_[0-7][0-9a-hjkmnp-tv-z]{25}$"
         public static let day = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-        public static let appVersion = "^[0-9]+(\\.[0-9]+){0,3}([-+][0-9A-Za-z.-]+)?$"
-        public static let macOS = "^[0-9]{2}(\\.[0-9]{1,2}){0,2}$"
-        public static let model = "^[A-Za-z]{1,24}[0-9]{1,3},[0-9]{1,3}$"
+        public static let appVersion = "^[0-9]{1,4}(\\.[0-9]{1,4}){1,3}(-[0-9A-Za-z.]{1,24})?$"
+        public static let model = "^[A-Za-z]{1,20}[0-9]{1,3},[0-9]{1,3}$"
         public static let sha256 = "^[0-9a-f]{64}$"
+        // The Mac's macOS and a machine's system: digits, with a build in brackets.
         public static let version = "^[0-9]{1,4}(\\.[0-9]{1,4}){0,3}( \\([0-9A-Za-z]{1,12}\\))?$"
-        public static let image = "^[a-z0-9][a-z0-9.-]{0,63}$"
-        public static let reference =
-            "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+@sha256:[0-9a-f]{64}$"
+        public static let catalogImage = "^[a-z0-9][a-z0-9.-]{0,63}$"
+        public static let repository =
+            "^[a-z0-9]([a-z0-9.-]{0,252}[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]+([._-][a-z0-9]+)*){1,16}$"
+        public static let digest = "^sha256:[0-9a-f]{64}$"
+        public static let signerKeyID = "^[A-Za-z0-9._:-]{1,128}$"
     }
 
     static func match(_ value: String, _ pattern: String, _ field: String) throws(TeamMacReportProblem) {
@@ -268,9 +331,11 @@ public struct TeamMacReport: Codable, Hashable, Sendable {
         }
     }
 
-    static func within<Value: Comparable>(_ value: Value, _ range: ClosedRange<Value>, _ field: String)
-        throws(TeamMacReportProblem)
-    {
+    static func matches(_ value: String, _ pattern: String) -> Bool {
+        (try? match(value, pattern, "")) != nil
+    }
+
+    static func within(_ value: Int, _ range: ClosedRange<Int>, _ field: String) throws(TeamMacReportProblem) {
         guard range.contains(value) else { throw .field(field, "is out of its bounds") }
     }
 }
@@ -281,33 +346,27 @@ extension TeamMacReport.Machine {
         if let version {
             try TeamMacReport.match(version, TeamMacReport.Pattern.version, field + ".version")
         }
-        try source.check(field + ".source")
-        try TeamMacReport.within(cpus, TeamMacReport.Limits.cpus, field + ".cpus")
-        try TeamMacReport.within(memory, TeamMacReport.Limits.machineMemory, field + ".memory")
-        try TeamMacReport.within(disk, TeamMacReport.Limits.disk, field + ".disk")
-    }
-}
-
-extension TeamMacReport.Source {
-    func check(_ field: String) throws(TeamMacReportProblem) {
+        if let catalogImage {
+            guard source == .catalog else { throw .field(field + ".catalog_image", "goes with a catalog source alone") }
+            try TeamMacReport.match(catalogImage, TeamMacReport.Pattern.catalogImage, field + ".catalog_image")
+            guard MachineTemplate.named(catalogImage) != nil else {
+                throw .field(field + ".catalog_image", "is no template of OSMates' catalog")
+            }
+        }
         if let image {
-            try TeamMacReport.match(image, TeamMacReport.Pattern.image, field + ".image")
-            guard MachineTemplate.named(image) != nil else {
-                throw .field(field + ".image", "is no template of OSMates' catalog")
+            guard source == .registry else { throw .field(field + ".image", "goes with a registry source alone") }
+            guard image.repository.count <= TeamMacReport.Limits.repository else {
+                throw .field(field + ".image.repository", "is longer than \(TeamMacReport.Limits.repository)")
+            }
+            try TeamMacReport.match(image.repository, TeamMacReport.Pattern.repository, field + ".image.repository")
+            try TeamMacReport.match(image.digest, TeamMacReport.Pattern.digest, field + ".image.digest")
+            if let signer = image.signerKeyID {
+                try TeamMacReport.match(signer, TeamMacReport.Pattern.signerKeyID, field + ".image.signer_key_id")
             }
         }
-        guard reference == nil || kind == .registry, signer == nil || reference != nil else {
-            throw .field(field + ".reference", "goes with a registry's source alone")
-        }
-        if let reference {
-            guard reference.count <= TeamMacReport.Limits.reference else {
-                throw .field(field + ".reference", "is longer than \(TeamMacReport.Limits.reference)")
-            }
-            try TeamMacReport.match(reference, TeamMacReport.Pattern.reference, field + ".reference")
-        }
-        if let signer {
-            try TeamMacReport.match(signer, TeamMacReport.Pattern.sha256, field + ".signer")
-        }
+        try TeamMacReport.within(cpus, TeamMacReport.Limits.cpus, field + ".cpus")
+        try TeamMacReport.within(memoryMiB, TeamMacReport.Limits.memoryMiB, field + ".memory_mib")
+        try TeamMacReport.within(diskGiB, TeamMacReport.Limits.diskGiB, field + ".disk_gib")
     }
 }
 

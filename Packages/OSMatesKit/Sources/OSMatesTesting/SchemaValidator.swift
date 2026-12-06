@@ -151,6 +151,11 @@ public struct SchemaValidator {
             if let maximum = schema["maximum"] as? NSNumber, number.doubleValue > maximum.doubleValue {
                 found.append(Violation(path: path, message: "\(number) is above \(maximum)"))
             }
+            if let step = schema["multipleOf"] as? NSNumber, step.int64Value > 0,
+                number.int64Value % step.int64Value != 0 || number.doubleValue != Double(number.int64Value)
+            {
+                found.append(Violation(path: path, message: "\(number) is no multiple of \(step)"))
+            }
         }
         if let text = instance as? String {
             if let pattern = schema["pattern"] as? String,
