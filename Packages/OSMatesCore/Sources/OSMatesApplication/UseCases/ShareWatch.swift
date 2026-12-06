@@ -314,7 +314,11 @@ public actor ShareWatch: MachineEventSink {
             }
         }
         while timing.readClock() < deadline, reads.contains(where: { repositoryReads[$0] != nil }) {
-            try? await Task.sleep(for: .milliseconds(20))
+            do {
+                try await Task.sleep(for: .milliseconds(20))
+            } catch {
+                break
+            }
         }
         return writable.filter { repositories[Self.path(of: $0.folder)] == true }.map(\.name)
     }

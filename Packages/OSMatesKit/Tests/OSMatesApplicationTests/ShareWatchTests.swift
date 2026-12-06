@@ -342,4 +342,18 @@ import Testing
         #expect(fresh == ["repo", "projects", "notes"])
         #expect(files.listings(in: "/Users/me/docs").isEmpty)
     }
+
+    // A cancelled wait answers with what was read, none while listings are held, and the read it started goes on.
+    @Test func aCancelledWaitForReadsAnswersAtOnce() async throws {
+        repository()
+        let watch = makeWatch()
+        try await files.withListingsHeld { () async throws in
+            let waiting = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return await watch.repositoryShares(among: [Self.share], waiting: .seconds(3600))
+            }
+            #expect(try await value(of: waiting, within: .seconds(5)) == [])
+        }
+        try await eventually { await watch.repositoryShares(among: [Self.share]) == ["repo"] }
+    }
 }
