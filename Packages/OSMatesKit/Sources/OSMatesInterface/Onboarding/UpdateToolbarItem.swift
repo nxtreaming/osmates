@@ -40,7 +40,8 @@ public struct UpdateToolbarItem: ToolbarContent {
 
     public var body: some ToolbarContent {
         if let call = UpdateCall(available: updater?.available, canFinish: update?.canFinish ?? false) {
-            ToolbarSpacer(.fixed, placement: .primaryAction)
+            // Flexible: in the Welcome, which shows no title, a primary action otherwise sits right after Back.
+            ToolbarSpacer(.flexible, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     switch call {
