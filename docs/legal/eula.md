@@ -81,28 +81,10 @@ When a Mac signs in to an account, and while it stays signed in, the official ap
 - once a day: the Mac's sign-in tokens with a proof signed by a key the Mac made at sign-in, the identifier the
   account gave the Mac, and the app and macOS versions.
 
-Your organization can ask a Mac to report to its team, through its device management. The Mac then asks the team
-once you sign in with an account that holds a seat in that team, and sends the team its first report only after one
-of the team's admins approves it. From then on, while you stay signed in, it sends the team one report a day through
-the account service:
-
-- the app's version, channel and edition, and the Mac's model, macOS version, memory, the free space where your
-  machines are kept, and whether it has a Secure Enclave;
-- the names of the settings your organization manages on the Mac, each with a hash of its value, and how many of them
-  have a problem;
-- the day and the outcome of the last daily audit export, when your organization set one;
-- how many temporary machines there are, and for each other machine an identifier that doesn't reveal the machine,
-  its system and version, what it was made from, its network access, whether it shares folders, its clipboard
-  setting, its preset, and its processors, memory and disk size.
-
-A report never holds the names of your machines, anything a machine says about itself, file or folder paths, or how
-you use the app. Settings > Account names the team, shows the exact report, and says when it waits for approval. The
-team's admins see the reports on their account's Macs page. Signing out stops the reports.
-
-Each request carries the IP address any internet connection carries. Apart from a team's reports, the app sends
-nothing about your machines, what runs in them or how you use it. A Mac that isn't signed in sends nothing to an
-account, and an activation file needs no network. The hardware UUID itself never leaves the Mac. A proof carries the
-public half of the key that signed it, never the private half.
+Each request carries the IP address any internet connection carries. The app sends nothing about your machines, what
+runs in them or how you use it. A Mac that isn't signed in sends nothing to an account, and an activation file needs no
+network. The hardware UUID itself never leaves the Mac. A proof carries the public half of the key that signed it,
+never the private half.
 
 ## Beta versions
 
