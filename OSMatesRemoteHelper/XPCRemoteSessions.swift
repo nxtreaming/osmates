@@ -59,7 +59,6 @@ final class XPCRemoteSessionLink: RemoteSessionLink {
     var service: any VirtualMachineService { xpc }
     var jobs: any JobService { xpc }
     var access: (any AgentAccessService)? { xpc }
-    var edition: (any EditionSource)? { xpc }
     var policy: (any ManagedPolicySource)? { xpc }
 
     func end() async {

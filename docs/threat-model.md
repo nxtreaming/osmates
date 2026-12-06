@@ -587,7 +587,7 @@ side:
 ### The setup assistant's model to the creator
 
 - What crosses: Apple's on-device model's draft of a machine, filled by guided generation from the person's own words
-  and the answers of three tools that read the creator's catalog, this Mac's limits and its edition.
+  and the answers of two tools that read the creator's catalog and this Mac's limits.
 - Entry points: `OSMatesLanguageModel/SystemLanguageModelDrafter.swift` and `DraftOutput.swift`;
   `OSMatesDomain/MachineDraft.swift` checks it, `OSMatesPresentation/SetupAssistantModel.swift` hands it to the form.
 - Process: the app; the model runs in Apple's system services, on the Mac, with no network

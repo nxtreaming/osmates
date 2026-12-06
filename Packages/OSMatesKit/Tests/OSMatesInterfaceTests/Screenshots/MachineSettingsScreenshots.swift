@@ -49,7 +49,8 @@ struct MachineSettingsScreenshots {
         try await panes(try await fixtures.debian(), [.hardware, .storage, .power])
     }
 
-    // A Free Mac's Power pane: each toggle off and disabled, with the footer that says it needs Pro (ADR-0164).
+    // A Free Mac's Power pane: keep-awake and Start at Login as in every edition, and the watchdog off and disabled,
+    // with the footer that says it needs Pro (ADR-0164, ADR-0238).
     @Test func powerInFree() async throws {
         let account = AccountModel(source: FakeEditionSource(.free(.account)))
         await account.refresh()

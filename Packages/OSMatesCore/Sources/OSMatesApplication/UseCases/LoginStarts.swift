@@ -3,8 +3,7 @@ import OSMatesDomain
 
 // osmatesd's side of a login: once its own start is done, one round at a time starts the library machines set to start
 // at login, one by one in name order, without a window, and tells the person of each it leaves out (ADR-0123 points 8
-// to 11). Without the edition's Start at Login the round starts none and records why, with their settings kept
-// (ADR-0164 point 9).
+// to 11).
 public actor LoginStarts {
     public struct Timing: Sendable {
         public var startWait: Duration
@@ -71,14 +70,6 @@ public actor LoginStarts {
         guard await !gate.isOutdated() else { return }
         lastStart = nil
         let candidates = StartAtLogin.candidates((try? await library.machines()) ?? [])
-        let entitlement = await supervisor.editions.entitlement()
-        guard entitlement.allows(.startAtLogin, .keep) else {
-            let refusal = ServiceError.editionRequired(.startAtLogin, entitlement).explanation
-            for machine in candidates {
-                await supervisor.announce(.notStartedAtLogin(refusal), for: machine)
-            }
-            return
-        }
         var again: [MachineConfiguration] = []
         for machine in candidates {
             switch await start(machine) {

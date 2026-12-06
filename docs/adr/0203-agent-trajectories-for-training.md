@@ -37,8 +37,8 @@ date: 2026-11-13
 - A request osmatesd serves for an agent has its trail record's `seq` while it is served (ADR-0098).
 - A clone the person makes gives agents nothing on it: a client holds what the person granted it on that machine, or
   what making the machine gave it (ADR-0077 point 4). Throwaway clones of a run are new machines each time.
-- Free has two machines at once; Virtualization.framework two macOS machines; the test matrix counts the Mac's memory
-  less 4 GiB and the machines that run (ADR-0185 point 4).
+- Virtualization.framework runs two macOS machines; the test matrix counts the Mac's memory less 4 GiB and the
+  machines that run (ADR-0185 point 4).
 
 ## Decision
 
@@ -152,3 +152,5 @@ date: 2026-11-13
   second and counts the clone deleted once it is gone there, within its stop's bound of 200 seconds; one still listed
   after that fails the delete with an error that says so. A guest check had reported two such clones as stayed
   although they went.
+- The context's line on what runs at once is rewritten in place by [ADR-0238](0238-free-for-every-use.md) on
+  2026-12-06: the edition sets no limit on machines.

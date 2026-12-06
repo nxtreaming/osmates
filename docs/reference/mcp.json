@@ -3408,18 +3408,8 @@
             ],
             "type": "object"
           },
-          "StartLimit": {
-            "enum": [
-              "macOS",
-              "edition"
-            ],
-            "type": "string"
-          },
           "StartWait": {
             "properties": {
-              "limit": {
-                "$ref": "#/$defs/StartLimit"
-              },
               "place": {
                 "type": "integer"
               },
@@ -3435,7 +3425,6 @@
               }
             },
             "required": [
-              "limit",
               "place",
               "running",
               "since"
@@ -19226,18 +19215,8 @@
             ],
             "type": "object"
           },
-          "StartLimit": {
-            "enum": [
-              "macOS",
-              "edition"
-            ],
-            "type": "string"
-          },
           "StartWait": {
             "properties": {
-              "limit": {
-                "$ref": "#/$defs/StartLimit"
-              },
               "place": {
                 "type": "integer"
               },
@@ -19253,7 +19232,6 @@
               }
             },
             "required": [
-              "limit",
               "place",
               "running",
               "since"
@@ -21354,12 +21332,6 @@
                 "type": "string"
               },
               {
-                "enum": [
-                  "waitingForMachine"
-                ],
-                "type": "string"
-              },
-              {
                 "properties": {
                   "installingMacOS": {
                     "properties": {
@@ -22666,18 +22638,8 @@
             ],
             "type": "string"
           },
-          "StartLimit": {
-            "enum": [
-              "macOS",
-              "edition"
-            ],
-            "type": "string"
-          },
           "StartWait": {
             "properties": {
-              "limit": {
-                "$ref": "#/$defs/StartLimit"
-              },
               "place": {
                 "type": "integer"
               },
@@ -22693,7 +22655,6 @@
               }
             },
             "required": [
-              "limit",
               "place",
               "running",
               "since"
@@ -26274,18 +26235,8 @@
             ],
             "type": "string"
           },
-          "StartLimit": {
-            "enum": [
-              "macOS",
-              "edition"
-            ],
-            "type": "string"
-          },
           "StartWait": {
             "properties": {
-              "limit": {
-                "$ref": "#/$defs/StartLimit"
-              },
               "place": {
                 "type": "integer"
               },
@@ -26301,7 +26252,6 @@
               }
             },
             "required": [
-              "limit",
               "place",
               "running",
               "since"
@@ -26749,7 +26699,7 @@
             "type": "array"
           },
           "queue": {
-            "description": "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.",
+            "description": "Waits while two macOS machines run, Apple's limit; false refuses. Default true.",
             "type": "boolean"
           },
           "snapshot": {
@@ -29020,7 +28970,7 @@
             "type": "boolean"
           },
           "queue": {
-            "description": "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.",
+            "description": "Waits while two macOS machines run, Apple's limit; false refuses. Default true.",
             "type": "boolean"
           },
           "recovery": {
@@ -29508,18 +29458,8 @@
             ],
             "type": "string"
           },
-          "StartLimit": {
-            "enum": [
-              "macOS",
-              "edition"
-            ],
-            "type": "string"
-          },
           "StartWait": {
             "properties": {
-              "limit": {
-                "$ref": "#/$defs/StartLimit"
-              },
               "place": {
                 "type": "integer"
               },
@@ -29535,7 +29475,6 @@
               }
             },
             "required": [
-              "limit",
               "place",
               "running",
               "since"
@@ -30250,18 +30189,8 @@
             ],
             "type": "string"
           },
-          "StartLimit": {
-            "enum": [
-              "macOS",
-              "edition"
-            ],
-            "type": "string"
-          },
           "StartWait": {
             "properties": {
-              "limit": {
-                "$ref": "#/$defs/StartLimit"
-              },
               "place": {
                 "type": "integer"
               },
@@ -30277,7 +30206,6 @@
               }
             },
             "required": [
-              "limit",
               "place",
               "running",
               "since"

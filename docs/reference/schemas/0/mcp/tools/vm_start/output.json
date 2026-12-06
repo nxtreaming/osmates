@@ -458,18 +458,8 @@
       ],
       "type": "string"
     },
-    "StartLimit": {
-      "enum": [
-        "macOS",
-        "edition"
-      ],
-      "type": "string"
-    },
     "StartWait": {
       "properties": {
-        "limit": {
-          "$ref": "#/$defs/StartLimit"
-        },
         "place": {
           "type": "integer"
         },
@@ -485,7 +475,6 @@
         }
       },
       "required": [
-        "limit",
         "place",
         "running",
         "since"

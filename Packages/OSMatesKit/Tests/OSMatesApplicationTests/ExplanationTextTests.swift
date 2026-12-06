@@ -65,7 +65,7 @@ import Testing
             "macOSMachineLimit", "previousWorkerRunning", "workerNotReady", "machinePaused", "guestAgentBusy",
             "guestAgentSilent", "diskBeingCompacted", "diskBeingGrown", "machineBeingReverted", "updatePending",
             "otherBuild", "approvalPending", "approvalExpired", "controlHeld", "controlPausedByPerson",
-            "machineOffline", "machineBeingMoved", "editionMachineLimit", "machineIdentifierInUse",
+            "machineOffline", "machineBeingMoved", "machineIdentifierInUse",
             "accountUnreachable", "accountKeychainUnavailable",
         ]
         let wrongInput: Set<String> = [

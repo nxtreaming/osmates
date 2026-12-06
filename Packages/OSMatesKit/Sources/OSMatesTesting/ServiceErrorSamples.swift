@@ -551,16 +551,7 @@ public enum ServiceErrorSamples {
             ]
         case .editionRequired:
             EditionFeature.allCases.map { .editionRequired($0, .free(.account)) }
-                + editionStandings.map { .editionRequired(.keepMacAwake, $0) }
-        case .editionMachineLimit:
-            [
-                .editionMachineLimit(machine: "dev3", running: ["dev1", "dev2"], .free(.account), canWait: true),
-                .editionMachineLimit(
-                    machine: "dev3", running: ["dev1", "dev2"], .free(.builtFromSource), canWait: false),
-            ]
-                + editionStandings.map {
-                    .editionMachineLimit(machine: "dev3", running: ["dev1", "dev2"], $0, canWait: true)
-                }
+                + editionStandings.map { .editionRequired(.watchdog, $0) }
         case .installationMediaRefused:
             [
                 .installationMediaRefused(creation: "win", file: "Win11_x64.iso", .setupDidNotStart("Not Found"))

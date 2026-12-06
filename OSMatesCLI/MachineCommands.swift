@@ -216,8 +216,8 @@ extension VirtualMachineCommand {
                     + "Xcode accepts.",
                 discussion: """
                     macos-xcode copies in this Mac's Xcode, runs its first launch and downloads the iOS Simulator, \
-                    for `xcodebuild test` through `osmates run --desktop`. It ends as a template, needs OSMates Pro \
-                    and signs in to no Apple Account.
+                    for `xcodebuild test` through `osmates run --desktop`. It ends as a template and signs in to no \
+                    Apple Account.
                     """))
         var agreeToXcodeLicense = false
 

@@ -45,7 +45,7 @@ public struct Editions: EditionSource {
     private let now: @Sendable () -> Date
     private let log: @Sendable (String) -> Void
 
-    // What a part made without one runs: every feature, no limit.
+    // What a part made without one runs: every feature.
     public static let everything = Editions(
         source: BetaEdition(), build: EditionBuild(version: "0.0.0", channel: nil, released: nil))
 

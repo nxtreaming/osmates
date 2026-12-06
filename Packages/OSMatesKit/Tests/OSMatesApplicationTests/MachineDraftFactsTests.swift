@@ -4,10 +4,9 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// What the setup assistant's tools answer the model: the creator's images, this Mac's limits and its edition
-// (ADR-0201).
+// What the setup assistant's tools answer the model: the creator's images and this Mac's limits (ADR-0201).
 struct MachineDraftFactsTests {
-    let facts = MachineDraftFacts(templates: MachineTemplate.catalog(), host: .fake, entitlement: .free(.account))
+    let facts = MachineDraftFacts(templates: MachineTemplate.catalog(), host: .fake)
 
     @Test func imagesAreTheCreatorsOwn() {
         #expect(facts.templates.map(\.id).contains("debian-13"))
@@ -48,12 +47,8 @@ struct MachineDraftFactsTests {
         #expect(facts.limits(image: MachineTemplate.agentLinuxID, engine: nil).hasPrefix("No image"))
     }
 
-    @Test func theEditionSaysHowManyMachinesRunAtOnce() {
-        #expect(facts.edition().hasPrefix("This Mac runs OSMates Free: 2 machines at once."))
-        let pro = MachineDraftFacts(templates: [], host: .fake, entitlement: .beta)
-        #expect(pro.edition().hasPrefix("This Mac runs OSMates Pro: any number of machines at once."))
-        let unknown = MachineDraftFacts(templates: [], host: .fake, entitlement: nil)
-        #expect(unknown.edition().hasPrefix("This Mac's edition isn't known yet."))
-        #expect(unknown.images(for: .linux) == "No image of that system.")
+    @Test func aSystemWithoutImagesSaysSo() {
+        let none = MachineDraftFacts(templates: [], host: .fake)
+        #expect(none.images(for: .linux) == "No image of that system.")
     }
 }

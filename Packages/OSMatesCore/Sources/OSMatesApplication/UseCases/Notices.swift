@@ -197,11 +197,8 @@ public actor Notices: MachineEventSink, NoticeService {
                 states[id] = state
                 await readMachines()
             }
-        // The round reads a machine's state before it announces, so the machine may run by now. A start the edition
-        // left out is in the trail only: no notice asks for Pro (ADR-0164).
-        case .notStartedAtLogin(let explanation)
-        where states[id] != .running && states[id] != .paused
-            && explanation.code != ServiceError.EncodedCase.editionRequired.rawValue:
+        // The round reads a machine's state before it announces, so the machine may run by now.
+        case .notStartedAtLogin(let explanation) where states[id] != .running && states[id] != .paused:
             publish(.login(id), .notStartedAtLogin(machine: id, name: event.name, explanation: explanation))
         case .notStartedWhenReady(let explanation):
             if startingWhenReady.remove(id) != nil {

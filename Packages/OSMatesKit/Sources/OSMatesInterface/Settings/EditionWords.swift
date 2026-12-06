@@ -13,20 +13,13 @@ enum EditionWords {
 
     static func feature(_ feature: EditionFeature) -> String {
         switch feature {
-        case .moreMachines: String(localized: "More than two machines at once", bundle: .module)
-        case .startAtLogin: String(localized: "Start at Login", bundle: .module)
-        case .keepMacAwake: String(localized: "Keep the Mac awake", bundle: .module)
-        case .unattendedUpdate: String(localized: "Updates finished without the app", bundle: .module)
-        case .watchdog: String(localized: "Restart when not responding", bundle: .module)
-        case .recordingExport: String(localized: "Recording export", bundle: .module)
         case .proxyCredentials: String(localized: "Credentials", bundle: .module)
-        case .agentSandbox: String(localized: "Agent sandboxes", bundle: .module)
-        case .templates: String(localized: "Making templates", bundle: .module)
-        case .templatePush: String(localized: "Pushing templates", bundle: .module)
-        case .testMatrix: String(localized: "Test matrix", bundle: .module)
-        case .ciRunners: String(localized: "CI runners", bundle: .module)
+        case .recordingExport: String(localized: "Recording export", bundle: .module)
         case .trajectories: String(localized: "Trajectories", bundle: .module)
-        case .managedPolicy: String(localized: "Organization policy", bundle: .module)
+        case .testMatrix: String(localized: "Test matrix", bundle: .module)
+        case .templatePush: String(localized: "Pushing templates", bundle: .module)
+        case .watchdog: String(localized: "Restart when not responding", bundle: .module)
+        case .unattendedUpdate: String(localized: "Updates finished without the app", bundle: .module)
         case .auditExport: String(localized: "Audit export", bundle: .module)
         case .sharedImages: String(localized: "Organization images", bundle: .module)
         }
@@ -107,10 +100,6 @@ enum EditionWords {
     // Mac and team names as a sentence lists them: “Studio” and “Attic”.
     static func names(_ names: [String]) -> String {
         names.map { "“\($0)”" }.formatted(.list(type: .and))
-    }
-
-    static func machinesAtOnce(_ entitlement: Entitlement) -> String {
-        entitlement.machineLimit.map { $0.formatted() } ?? String(localized: "Any number", bundle: .module)
     }
 
     // Pro bought before the release that starts its year, which `Entitlement.updatesFromName` names (ADR-0222).

@@ -45,12 +45,14 @@ class CLITest < Minitest::Test
 
   def test_a_failure_without_json_keeps_the_text
     @library.add("base")
-    @library.fail("vm start", "message" => "OSMates Free runs two machines at once.", "status" => 75)
+    @library.fail(
+      "vm start", "message" => "Apple Virtualization runs at most two macOS machines at once.", "status" => 75
+    )
     error = assert_raises(OSM::Core::CommandFailed) { @library.cli.run("vm", "start", "base") }
     assert_equal 75, error.status
     assert error.temporary?
     assert_nil error.code
-    assert_equal "Error: OSMates Free runs two machines at once.", error.problem
+    assert_equal "Error: Apple Virtualization runs at most two macOS machines at once.", error.problem
   end
 
   def test_output_that_is_not_json_is_a_failure

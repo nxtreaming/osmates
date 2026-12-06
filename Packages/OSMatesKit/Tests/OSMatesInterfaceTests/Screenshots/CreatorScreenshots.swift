@@ -214,10 +214,10 @@ struct CreatorScreenshots {
     // Each state has its own assistant: a view that goes away stops the draft of the assistant it showed.
     @Test func setupAssistant() async throws {
         let first = try await model()
-        let shown = SetupAssistantModel(drafter: FakeMachineDrafter()) { .free(.account) }
+        let shown = SetupAssistantModel(drafter: FakeMachineDrafter())
         try await shoot(first, "creator-assistant", "default", full: 900, assistant: shown)
 
-        let declined = SetupAssistantModel(drafter: FakeMachineDrafter(answer: .failure(.declined))) { .free(.account) }
+        let declined = SetupAssistantModel(drafter: FakeMachineDrafter(answer: .failure(.declined)))
         declined.words = "Something the model declines"
         await declined.start(into: first)?.value
         try #require(declined.failure == .declined)
@@ -229,7 +229,7 @@ struct CreatorScreenshots {
             egress: EgressPolicy(mode: .allowlist, rules: [try EgressRule(destination: .preset(.packages))]),
             shares: [ShareSuggestion(name: "Builds", readOnly: true, purpose: "The installer’s builds")],
             note: "A Debian server for your builds, with only package registries on its network.")
-        let drafting = SetupAssistantModel(drafter: FakeMachineDrafter(answer: .draft(draft))) { .free(.account) }
+        let drafting = SetupAssistantModel(drafter: FakeMachineDrafter(answer: .draft(draft)))
         drafting.words = "A Linux server that reads my builds folder, only package registries"
         await drafting.start(into: drafted)?.value
         try #require(drafted.draft != nil)

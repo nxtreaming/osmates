@@ -488,7 +488,6 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
         var service: any VirtualMachineService { opener.supervisor }
         var jobs: any JobService { opener.jobs }
         var access: (any AgentAccessService)? { nil }
-        var edition: (any EditionSource)? { opener.supervisor.editions }
         var policy: (any ManagedPolicySource)? { opener.supervisor.policy }
 
         func end() async {

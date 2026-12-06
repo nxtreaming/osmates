@@ -9,16 +9,10 @@ public actor CIRunnerPools: CIRunnerService {
     public struct Timing: Sendable {
         public var firstRetry: Duration
         public var longestRetry: Duration
-        // How often a slot that the edition holds back asks again.
-        public var editionCheck: Duration
 
-        public init(
-            firstRetry: Duration = .seconds(30), longestRetry: Duration = .seconds(300),
-            editionCheck: Duration = .seconds(60)
-        ) {
+        public init(firstRetry: Duration = .seconds(30), longestRetry: Duration = .seconds(300)) {
             self.firstRetry = firstRetry
             self.longestRetry = longestRetry
-            self.editionCheck = editionCheck
         }
     }
 
@@ -50,7 +44,6 @@ public actor CIRunnerPools: CIRunnerService {
     private let machines: any CIRunnerMachines
     private let registry: any GitHubRunnerRegistry
     private let credentials: CredentialLibrary
-    private let editions: any EditionSource
     private let store: (any CIRunnerStore)?
     private let places: CIRunnerPlaces
     private let timing: Timing
@@ -68,14 +61,13 @@ public actor CIRunnerPools: CIRunnerService {
 
     public init(
         machines: any CIRunnerMachines, registry: any GitHubRunnerRegistry, credentials: CredentialLibrary,
-        editions: any EditionSource, store: (any CIRunnerStore)? = nil, places: CIRunnerPlaces = CIRunnerPlaces(),
+        store: (any CIRunnerStore)? = nil, places: CIRunnerPlaces = CIRunnerPlaces(),
         timing: Timing = Timing(), now: @escaping @Sendable () -> Date = { .now },
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.machines = machines
         self.registry = registry
         self.credentials = credentials
-        self.editions = editions
         self.store = store
         self.places = places
         self.timing = timing
@@ -126,7 +118,6 @@ public actor CIRunnerPools: CIRunnerService {
 
     public func addCIRunner(_ definition: CIRunnerPool) async throws -> CIRunnerPoolStatus {
         await load()
-        try await editions.require(.ciRunners, .add)
         try checked { try definition.validate() }
         let source = try await machines.source(named: definition.source)
         try checked { try definition.validate(for: source.system) }
@@ -189,13 +180,6 @@ public actor CIRunnerPools: CIRunnerService {
     private func serve(_ name: String, slot index: Int) async {
         var retry = timing.firstRetry
         while !Task.isCancelled, let definition = pools[name]?.definition {
-            do {
-                try await editions.require(.ciRunners, .keep)
-            } catch {
-                set(name, index, .waiting, detail: ServiceError.text(of: error).description)
-                try? await Task.sleep(for: timing.editionCheck)
-                continue
-            }
             do {
                 try await runOnce(definition, slot: index)
                 retry = timing.firstRetry

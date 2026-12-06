@@ -157,7 +157,7 @@ config.vm.synced_folder "data", "/srv/data", osmates__read_only: true
 ## Limits
 
 - Forwarded ports listen on `127.0.0.1` and `::1` only. Ports below 1024 are refused.
-- OSMates Free runs two machines at once. Set `queue = true` to wait for one to stop.
+- Two macOS machines run at once, Apple's limit. Set `queue = true` to wait for one to stop.
 - `vagrant box remove` leaves the template a disk box made. Delete it with `osmates vm delete <template>`.
 
 ## Run the tests

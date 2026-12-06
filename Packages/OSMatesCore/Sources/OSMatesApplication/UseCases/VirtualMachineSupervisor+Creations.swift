@@ -201,18 +201,9 @@ extension VirtualMachineSupervisor {
             media?.closeAll()
             throw ServiceError.imageCacheRefused(.moving)
         }
-        // Making a template needs the edition; agent-linux is OSMates' own, which every edition makes (ADR-0179).
-        let setsUpXcode = (try? library.template(named: request.image))?.setsUpXcode == true
-        if setsUpXcode {
-            do {
-                try await editions.require(.templates, .add)
-            } catch {
-                media?.closeAll()
-                throw error
-            }
-        }
         // A new machine records network access within the organization's from its first start (ADR-0195).
         var request = request
+        let setsUpXcode = (try? library.template(named: request.image))?.setsUpXcode == true
         do {
             let managed = try await policy.managedPolicy()
             if let key = managed.refusal(of: request, sharesXcode: setsUpXcode) {

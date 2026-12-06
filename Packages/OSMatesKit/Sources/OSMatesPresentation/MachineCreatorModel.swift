@@ -894,11 +894,11 @@ public final class MachineCreatorModel {
 
     // MARK: - The setup assistant's draft (ADR-0201)
 
-    // What the assistant's tools answer from: the systems this form offers, this Mac and its edition.
-    public func draftFacts(entitlement: Entitlement?) -> MachineDraftFacts {
+    // What the assistant's tools answer from: the systems this form offers, and this Mac.
+    public func draftFacts() -> MachineDraftFacts {
         var seen = Set<String>()
         let templates = choices.map(\.template).filter { seen.insert($0.id).inserted }
-        return MachineDraftFacts(templates: templates, host: host, entitlement: entitlement)
+        return MachineDraftFacts(templates: templates, host: host)
     }
 
     // The form as the draft fills it, which the person changes and creates; the system's own choice for the rest, as

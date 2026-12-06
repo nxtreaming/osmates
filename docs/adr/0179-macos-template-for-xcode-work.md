@@ -79,13 +79,11 @@ date: 2026-11-11
    records it. The copy is the whole app, unaltered, into a machine of the Mac the person controls, within 2.2 A and
    2.5. OSMates never uploads, hosts or hands it on. A later feature that pushes templates or images refuses a machine
    whose `source.xcode` is set, and its export stays the person's own copy, for 2.7.
-7. **Editions and agents.** `EditionFeature.templates`, "Making templates": `template make` and a macos-xcode creation
-   need it (`add`), and are refused with `editionRequired` before anything is recorded. The app's Make Template is off
-   while the edition leaves it out, and the library's context menu leaves it out. A clone, `osmates run` and the
-   creator's New Machine from Template use one in every edition. agent-linux stays OSMates' own, in every edition
-   ([ADR-0162](0162-template-for-agents.md)); making it a template again after Turn Back into Machine is `template
-   make`, which needs the edition, while the next command that needs one makes a new agent-linux in any. An agent's
-   creation of macos-xcode is refused with `notPermitted`, as agent-linux's is.
+7. **Editions and agents.** Making templates and a macos-xcode creation are in every edition
+   ([ADR-0238](0238-free-for-every-use.md)). A clone, `osmates run` and the creator's New Machine from Template use
+   one. agent-linux stays OSMates' own ([ADR-0162](0162-template-for-agents.md)); making it a template again after
+   Turn Back into Machine is `template make`, while the next command that needs one makes a new agent-linux. An
+   agent's creation of macos-xcode is refused with `notPermitted`, as agent-linux's is.
 8. **Tests on it.** `osmates run <template> --desktop --copy-in <project>:<guest> --copy-out <bundle>:<local> --
    <xcodebuild test ... -resultBundlePath <bundle>>` runs on a throwaway clone and exits with `xcodebuild`'s status;
    the result bundle comes back where `--copy-out` says. `IntegrationTests.XcodeTemplate` runs the repository's sample,
@@ -125,3 +123,5 @@ date: 2026-11-11
 
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the set-up needs macOS 27 on the Mac too.
   On a Mac before it, `macos-xcode` is refused with `needsMacOS(.macGuestProvisioning)` before any IPSW is read.
+- Point 7 is rewritten in place by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: `EditionFeature.templates`
+  is gone, and making templates and macos-xcode are in every edition.

@@ -13,7 +13,6 @@ struct MachineCreatorSheet: View {
     @Environment(WelcomeWindowModel.self) private var welcome
     @Environment(WindowRequests.self) private var requests
     @Environment(\.dismiss) private var dismiss
-    @Environment(AccountModel.self) private var account
     @State private var creator: MachineCreatorModel?
     // Apple's on-device model drafts from the person's words; the sheet hides it while the model is unavailable
     // (ADR-0201).
@@ -57,8 +56,7 @@ struct MachineCreatorSheet: View {
                     defaultUser: GuestUserName.suggested(from: NSUserName()), availableKeys: PublicKeys.available())
             else { return }
             creator = model
-            let account = account
-            assistant = SetupAssistantModel(drafter: SystemLanguageModelDrafter()) { account.entitlement }
+            assistant = SetupAssistantModel(drafter: SystemLanguageModelDrafter())
             if let id = requests.takeCreatorTemplate(),
                 let template = model.templateMachines.first(where: { $0.id == id })
             {

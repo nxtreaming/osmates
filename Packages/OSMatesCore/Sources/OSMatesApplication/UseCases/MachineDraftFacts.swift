@@ -1,18 +1,15 @@
 import Foundation
 import OSMatesDomain
 
-// What the setup assistant's tools answer the model: the images the creator offers, this Mac's limits for one, and
-// the Mac's edition. Short lines, since the on-device model's context is a few thousand tokens (ADR-0201).
+// What the setup assistant's tools answer the model: the images the creator offers, and this Mac's limits for one.
+// Short lines, since the on-device model's context is a few thousand tokens (ADR-0201).
 public struct MachineDraftFacts: Sendable {
     public let templates: [MachineTemplate]
     public let host: HostCapacity
-    // Nil until osmatesd said.
-    public let entitlement: Entitlement?
 
-    public init(templates: [MachineTemplate], host: HostCapacity, entitlement: Entitlement?) {
+    public init(templates: [MachineTemplate], host: HostCapacity) {
         self.templates = templates.filter(MachineDraft.offers)
         self.host = host
-        self.entitlement = entitlement
     }
 
     // One line an image, of every system when `system` is nil.
@@ -82,13 +79,6 @@ public struct MachineDraftFacts: Sendable {
             && host.offers(.acceleratedGraphics, engine: onEngine.engine, system: .linux)
         text += graphics ? " 3D: yes." : " 3D: no."
         return text
-    }
-
-    public func edition() -> String {
-        let every = "Every edition makes every image listed, with 3D, network limits and shared folders."
-        guard let entitlement else { return "This Mac's edition isn't known yet. \(every)" }
-        let atOnce = entitlement.machineLimit.map { "\($0) machines at once" } ?? "any number of machines at once"
-        return "This Mac runs OSMates \(entitlement.edition.title): \(atOnce). \(every)"
     }
 
     // Whole GiB, else MiB.

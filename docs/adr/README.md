@@ -245,3 +245,4 @@ and 0137 to 0140 were never used.
 | 0235 | [A machine has a name people choose and a host name for ssh and its guest, and both can change](0235-machine-names-and-host-names.md) | accepted |
 | 0236 | [The first run is a Welcome window that asks the goal and creates a first machine from it](0236-welcome-window-asks-the-goal.md) | proposed |
 | 0237 | [A shut-down macOS machine starts once in macOS Recovery](0237-macos-machines-start-in-recovery.md) | accepted |
+| 0238 | [OSMates Free is for every use, and what a company needs first is in every edition](0238-free-for-every-use.md) | accepted |

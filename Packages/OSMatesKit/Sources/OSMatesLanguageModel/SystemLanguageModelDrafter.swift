@@ -25,7 +25,7 @@ public struct SystemLanguageModelDrafter: MachineDrafter {
         guard model.isAvailable else { throw .unavailable }
         let session = LanguageModelSession(
             model: model,
-            tools: [ImagesTool(facts: facts), LimitsTool(facts: facts), EditionTool(facts: facts)],
+            tools: [ImagesTool(facts: facts), LimitsTool(facts: facts)],
             instructions: Self.instructions(for: .current))
         let words = String(words.prefix(MachineDraft.maximumWordsLength))
         let options = GenerationOptions(samplingMode: .greedy)
@@ -61,7 +61,7 @@ public struct SystemLanguageModelDrafter: MachineDrafter {
         }
         lines += [
             "You draft one new virtual machine on this Mac for the person's request. You create nothing.",
-            "Call images, then limits for the image you choose, and edition.",
+            "Call images, then limits for the image you choose.",
             "Choose only an image id that images lists. A Windows machine needs the windows image.",
             "Keep CPUs, memory and disk within the limits, and leave this Mac its memory.",
             "3D needs a Linux desktop image. Turn it on only when the person needs 3D graphics.",

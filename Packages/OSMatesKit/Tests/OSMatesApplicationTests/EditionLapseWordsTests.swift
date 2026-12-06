@@ -40,7 +40,7 @@ import Testing
             "Its settings stay, and it works again once the account is unlocked.",
         ]
         for (lapse, suggestion) in zip(Self.onTheAccount, suggestions) {
-            for feature in [EditionFeature.keepMacAwake, .auditExport] {
+            for feature in [EditionFeature.watchdog, .auditExport] {
                 let entitlement = Entitlement.free(.account, lapse: lapse)
                 let explanation = ServiceError.editionRequired(feature, entitlement).explanation
                 #expect(explanation.problem.description.hasSuffix(entitlement.standing), "\(lapse)")
@@ -51,37 +51,11 @@ import Testing
         }
     }
 
-    @Test func theMachineLimitSaysTheAccountLiftsIt() {
-        let suggestions = [
-            "Shut one of them down, or wait for one to stop. This Mac runs any number again once one of the account's "
-                + "Macs is removed: Build Mac, Studio or Ada's MacBook Pro.",
-            "Shut one of them down, or wait for one to stop. This Mac runs any number again once one of the account's "
-                + "Macs is removed.",
-            "Shut one of them down, or wait for one to stop. This Mac runs any number again once it signs in again.",
-            "Shut one of them down, or wait for one to stop. This Mac runs any number again once the account is "
-                + "unlocked.",
-        ]
-        for (lapse, suggestion) in zip(Self.onTheAccount, suggestions) {
-            let entitlement = Entitlement.free(.account, lapse: lapse)
-            let explanation = ServiceError.editionMachineLimit(
-                machine: "dev3", running: ["dev1", "dev2"], entitlement, canWait: true
-            ).explanation
-            #expect(
-                explanation.problem.description
-                    == "dev3 can't start while dev1 and dev2 run: OSMates Free runs two machines at once. "
-                    + entitlement.standing)
-            #expect(explanation.suggestion == suggestion, "\(lapse)")
-            #expect(
-                explanation.actions == [.start(machine: "dev3", withoutNetwork: false, queue: true), .accountSettings])
-            #expect(explanation.kind == .temporary)
-        }
-    }
-
     // A renewal paid now covers releases dated from that day, so it never gives Pro to the release that runs.
     @Test func aReleasePastTheYearPromisesNoRenewalForIt() {
         let entitlement = Entitlement.free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.day))
         #expect(
-            ServiceError.editionRequired(.keepMacAwake, entitlement).explanation.suggestion
+            ServiceError.editionRequired(.watchdog, entitlement).explanation.suggestion
                 == "Its settings stay. A release from before that date turns it on, and a renewal gives Pro to releases "
                 + "dated from the day you pay.")
     }
@@ -94,15 +68,12 @@ import Testing
             entitlement.standing
                 == "This Mac runs OSMates Free: this release came out between the end of its Pro updates on 2026-12-01 "
                 + "and their renewal on 2026-12-21.")
-        let refusal = ServiceError.editionRequired(.keepMacAwake, entitlement).explanation
+        let refusal = ServiceError.editionRequired(.watchdog, entitlement).explanation
         #expect(
             refusal.suggestion
                 == "Its settings stay. Renewing doesn't change this release, and a later one dated within the current "
                 + "year of updates turns it on.")
         #expect(refusal.actions == [.accountSettings, .openPage(.plans)])
-        let limit = ServiceError.editionMachineLimit(
-            machine: "dev3", running: ["dev1", "dev2"], entitlement, canWait: false)
-        #expect(limit.explanation.problem.description.hasSuffix(entitlement.standing))
     }
 
     // A release dated in a year the token left out runs Free whatever is renewed now; a later release is the step.
@@ -112,7 +83,7 @@ import Testing
             entitlement.standing
                 == "This Mac runs OSMates Free: this release came out before the oldest year of Pro updates its "
                 + "account lists, from 2026-12-21.")
-        let refusal = ServiceError.editionRequired(.keepMacAwake, entitlement).explanation
+        let refusal = ServiceError.editionRequired(.watchdog, entitlement).explanation
         #expect(
             refusal.suggestion
                 == "Its settings stay. Renewing doesn't change this release, and a later one dated within the current "
@@ -122,7 +93,7 @@ import Testing
 
     // A Mac that never had a plan still hears what adds it.
     @Test func aMacWithoutALapseStillHearsThePlans() {
-        let explanation = ServiceError.editionRequired(.keepMacAwake, .free(.account)).explanation
+        let explanation = ServiceError.editionRequired(.watchdog, .free(.account)).explanation
         #expect(explanation.suggestion == "OSMates Pro and Team add it.")
         #expect(explanation.actions == [.openPage(.plans), .accountSettings])
     }

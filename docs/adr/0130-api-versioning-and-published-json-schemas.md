@@ -306,9 +306,10 @@ The contracts cover points 1, 2, 6, 8, 9, 11 and 12, the input schemas of point 
   `remote pair`, `remote unpair`, `remote key allow` and `remote key new` (both with `--json`), `deviceKey` in
   `remote status`, and the codes `deviceNotAllowed` and `deviceProtocolMismatch`.
 
-- Amended by [ADR-0164](0164-free-pro-and-team-editions.md): the codes `editionRequired` (`failed`, exit status 1) and `editionMachineLimit`
-  (`temporary`, 75), `osmates account` with its `Entitlement` schema, the action `accountSettings` and the link
-  `plans`; `macOSWait` is `startWait` with `limit`.
+- Amended by [ADR-0164](0164-free-pro-and-team-editions.md): the code `editionRequired` (`failed`, exit status 1),
+  `osmates account` with its `Entitlement` schema, the action `accountSettings` and the link `plans`; `macOSWait` is
+  `startWait`. `editionMachineLimit` and `startWait`'s `limit` went in 0.3.0
+  ([ADR-0238](0238-free-for-every-use.md)).
 
 - Amended by [ADR-0169](0169-api-shapes-before-version-one.md) on 2026-11-10, the review this decision's consequences
   named: every value has a label and a case without values is its name; `HostText` is one string on both surfaces; an

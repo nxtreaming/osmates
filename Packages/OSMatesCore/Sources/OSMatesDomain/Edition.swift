@@ -13,33 +13,21 @@ public enum Edition: String, Codable, Hashable, Sendable, CaseIterable {
     }
 }
 
-// What Pro adds to Free, which Team includes; everything else, safety and the egress allowlist included, is in every
-// edition (ADR-0164 point 2).
+// What Pro adds to Free, which Team includes; everything else is in every edition (ADR-0164 point 2, ADR-0238).
+// Declared in the order Settings > Account and `osmates account --help` list them.
 public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, Comparable {
-    // More than Free's two machines at once.
-    case moreMachines
-    // Start at Login, which also starts machines again after a power failure.
-    case startAtLogin
-    case keepMacAwake
-    // `OSMates --finish-update`, an update finished with nobody at the Mac.
-    case unattendedUpdate
-    // A machine's watchdog, which restarts it when its guest agent stops answering.
-    case watchdog
-    case recordingExport
     case proxyCredentials
-    case agentSandbox
-    // `template make` and the template for Xcode work; machines from a template are in every edition (ADR-0179).
-    case templates
-    // `template push`, a template to an OCI registry; pulling one is in every edition (ADR-0186).
-    case templatePush
-    // `osmates matrix`, one program in clones of several machines with a JUnit report (ADR-0185).
-    case testMatrix
-    // `osmates runner`, GitHub Actions and GitLab jobs each in a throwaway clone (ADR-0184).
-    case ciRunners
+    case recordingExport
     // `osmates trajectory`, an agent's task in throwaway clones as trajectories, and their export (ADR-0203).
     case trajectories
-    // An organization's policy through its MDM, a Team feature; its keys apply in every edition (ADR-0195).
-    case managedPolicy
+    // `osmates matrix`, one program in clones of several machines with a JUnit report (ADR-0185).
+    case testMatrix
+    // `template push`, a template to an OCI registry; pulling one is in every edition (ADR-0186).
+    case templatePush
+    // A machine's watchdog, which restarts it when its guest agent stops answering.
+    case watchdog
+    // `OSMates --finish-update`, an update finished with nobody at the Mac.
+    case unattendedUpdate
     // `audit export` and the daily export to a folder, a Team feature (ADR-0196).
     case auditExport
     // The organization's images listed for new machines, a Team feature; their keys and signatures apply in every
@@ -50,9 +38,8 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
     // (ADR-0164 point 9).
     public var keepsWhatIsSet: Bool {
         switch self {
-        case .proxyCredentials, .managedPolicy: true
-        case .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
-            .agentSandbox, .templates, .templatePush, .testMatrix, .ciRunners, .trajectories, .auditExport,
+        case .proxyCredentials: true
+        case .recordingExport, .trajectories, .testMatrix, .templatePush, .watchdog, .unattendedUpdate, .auditExport,
             .sharedImages:
             false
         }
@@ -61,42 +48,28 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
     // As `osmates account` lists it.
     public var title: String {
         switch self {
-        case .moreMachines: "More than \(StartWait.count(Entitlement.freeMachineLimit)) at once"
-        case .startAtLogin: "Start at Login"
-        case .keepMacAwake: "Keep the Mac awake"
-        case .unattendedUpdate: "Updates finished without the app"
-        case .watchdog: "Watchdog restarts"
-        case .recordingExport: "Recording export"
         case .proxyCredentials: "Credentials"
-        case .agentSandbox: "Agent sandboxes"
-        case .templates: "Making templates"
-        case .templatePush: "Pushing templates"
-        case .testMatrix: "Test matrix"
-        case .ciRunners: "CI runners"
+        case .recordingExport: "Recording export"
         case .trajectories: "Trajectories"
-        case .managedPolicy: "Organization policy"
+        case .testMatrix: "Test matrix"
+        case .templatePush: "Pushing templates"
+        case .watchdog: "Watchdog restarts"
+        case .unattendedUpdate: "Updates finished without the app"
         case .auditExport: "Audit export"
         case .sharedImages: "Organization images"
         }
     }
 
-    // What a refusal says needs Pro: "Keeping the Mac awake while a machine runs needs OSMates Pro."
+    // What a refusal says needs Pro: "Exporting a recording needs OSMates Pro."
     public var activity: String {
         switch self {
-        case .moreMachines: "Running more than \(StartWait.count(Entitlement.freeMachineLimit)) at once"
-        case .startAtLogin: "Starting machines at login"
-        case .keepMacAwake: "Keeping the Mac awake while a machine runs"
-        case .unattendedUpdate: "Finishing an update without the app"
-        case .watchdog: "Restarting a machine whose guest agent stopped answering"
-        case .recordingExport: "Exporting a recording"
         case .proxyCredentials: "Giving a machine a credential"
-        case .agentSandbox: "Making an agent sandbox"
-        case .templates: "Making a template"
-        case .templatePush: "Pushing a template to a registry"
-        case .testMatrix: "Running a test matrix"
-        case .ciRunners: "Running CI jobs in throwaway clones"
+        case .recordingExport: "Exporting a recording"
         case .trajectories: "Collecting and exporting agent trajectories"
-        case .managedPolicy: "Applying an organization's policy"
+        case .testMatrix: "Running a test matrix"
+        case .templatePush: "Pushing a template to a registry"
+        case .watchdog: "Restarting a machine whose guest agent stopped answering"
+        case .unattendedUpdate: "Finishing an update without the app"
         case .auditExport: "Exporting the audit trail"
         case .sharedImages: "Listing your organization's images"
         }
@@ -105,9 +78,9 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
     // The edition that adds it: Team's own, or Pro's, which Team includes.
     public var edition: Edition {
         switch self {
-        case .managedPolicy, .auditExport, .sharedImages: .team
-        case .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
-            .proxyCredentials, .agentSandbox, .templates, .templatePush, .testMatrix, .ciRunners, .trajectories:
+        case .auditExport, .sharedImages: .team
+        case .proxyCredentials, .recordingExport, .trajectories, .testMatrix, .templatePush, .watchdog,
+            .unattendedUpdate:
             .pro
         }
     }
@@ -115,26 +88,19 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
     // The account service's name for it, in its products and entitlements; spelled out so renaming a case keeps it.
     public var code: String {
         switch self {
-        case .moreMachines: "more_machines"
-        case .startAtLogin: "start_at_login"
-        case .keepMacAwake: "keep_mac_awake"
-        case .unattendedUpdate: "unattended_update"
-        case .watchdog: "watchdog"
-        case .recordingExport: "recording_export"
         case .proxyCredentials: "proxy_credentials"
-        case .agentSandbox: "agent_sandbox"
-        case .templates: "templates"
-        case .templatePush: "template_push"
-        case .testMatrix: "test_matrix"
-        case .ciRunners: "ci_runners"
+        case .recordingExport: "recording_export"
         case .trajectories: "trajectories"
-        case .managedPolicy: "managed_policy"
+        case .testMatrix: "test_matrix"
+        case .templatePush: "template_push"
+        case .watchdog: "watchdog"
+        case .unattendedUpdate: "unattended_update"
         case .auditExport: "audit_export"
         case .sharedImages: "shared_images"
         }
     }
 
-    // Nil for a code this build doesn't know, such as one a later release gates on.
+    // Nil for a code this build doesn't know, such as one a later release gates on or an earlier one did.
     public init?(code: String) {
         guard let feature = Self.allCases.first(where: { $0.code == code }) else { return nil }
         self = feature
@@ -149,8 +115,6 @@ extension MachineSettingChange {
     // The Pro feature a change turns on or takes away; a grant renewed is a change of what is set (ADR-0164 point 9).
     public var editionUse: (feature: EditionFeature, use: FeatureUse)? {
         switch self {
-        case .keepsMacAwake(let on): (.keepMacAwake, on ? .add : .remove)
-        case .startsAtLogin(let on): (.startAtLogin, on ? .add : .remove)
         case .watchdog(let on): (.watchdog, on ? .add : .remove)
         case .grantCredential: (.proxyCredentials, .add)
         case .revokeCredential, .endCredential: (.proxyCredentials, .remove)
@@ -161,9 +125,9 @@ extension MachineSettingChange {
 
 // What a gate asks of a feature.
 public enum FeatureUse: Sendable, Hashable, CaseIterable {
-    // Turning it on, or a new use: a setting switched on, an export, a new grant, a new sandbox.
+    // Turning it on, or a new use: a setting switched on, an export, a new grant.
     case add
-    // What is set already, applied again: a start, a login, a restart with the setting on.
+    // What is set already, applied again: a restart with the setting on, a grant renewed.
     case keep
     // Turning it off or taking it away.
     case remove
@@ -262,9 +226,6 @@ public struct RenewalPrice: Codable, Hashable, Sendable {
 
 // What this Mac may run, which osmatesd decides at each check and its clients read (ADR-0164 point 3).
 public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible {
-    // Machines at once without `moreMachines`.
-    public static let freeMachineLimit = 2
-
     public var edition: Edition
     public var basis: EditionBasis
     // Sorted, each once; the only thing a gate reads.
@@ -319,11 +280,6 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
 
     // Everything, with no account and no end, in a build without the private package before 1.0.0.
     public static let beta = Entitlement(edition: .pro, basis: .beta, features: Set(EditionFeature.allCases))
-
-    // Nil: any number.
-    public var machineLimit: Int? {
-        features.contains(.moreMachines) ? nil : Self.freeMachineLimit
-    }
 
     public func allows(_ feature: EditionFeature, _ use: FeatureUse) -> Bool {
         switch use {

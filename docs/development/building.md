@@ -101,7 +101,7 @@ The official build, with access to `osmates/pro`:
 In a checkout with the private package, a Debug `osmatesd` follows the account too. There, the integration tests set
 `TestEdition` to a Pro entitlement in `.cache/integration/pro-edition.json` for the run, and put back what it named
 before as the run ends. If a run is cut short, the next run in any checkout clears it. Run the UI tests that need Pro
-or more than two machines in a checkout without it, or set `TestEdition` to a Pro entitlement.
+in a checkout without it, or set `TestEdition` to a Pro entitlement.
 
 Tests choose an edition in a Debug build: write an `Entitlement` as JSON to a file, then run
 

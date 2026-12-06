@@ -228,23 +228,21 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.records.isEmpty)
     }
 
-    // Using a template is in every edition; making one is Pro's (ADR-0164).
-    @Test func makingTemplatesNeedsTheEditionAndCloningOneDoesNot() async throws {
-        let free = Entitlement.free(.account)
-        let supervisor = makeSupervisor(editions: .over(FakeEditionSource(free)))
-        let machine = try await createMachine("dev", in: supervisor)
+    // Making templates, the template for Xcode among them, is in every edition (ADR-0238).
+    @Test func aFreeMacMakesTemplatesAndClonesThem() async throws {
+        let supervisor = makeSupervisor(editions: .over(FakeEditionSource(.free(.account))))
+        try await createMachine("dev", in: supervisor)
+        var request = Self.xcodeRequest
+        request.xcode = XcodeRequest()
 
-        await #expect(throws: ServiceError.editionRequired(.templates, free)) {
-            try await supervisor.createMachine(Self.xcodeRequest)
+        await #expect(
+            throws: ServiceError.machineRequestRefused(MachineRequestProblem(.xcode, .xcodeLicenseNotAgreed))
+        ) {
+            try await supervisor.createMachine(request)
         }
-        await #expect(throws: ServiceError.editionRequired(.templates, free)) {
-            try await supervisor.makeTemplate(of: "dev")
-        }
-        #expect(await store.records.isEmpty)
-        #expect(await store.configurations[machine.id]?.templateSince == nil)
-
-        let template = try await library.makeTemplate(try await createMachine("base", in: supervisor))
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "base", name: "work"))
+        let template = try await supervisor.makeTemplate(of: "dev")
+        #expect(template.templateSince != nil)
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "work"))
         #expect(clone.origin?.machine == template.id)
     }
 }

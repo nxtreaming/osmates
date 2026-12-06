@@ -51,8 +51,8 @@ date: 2026-11-12
    fewer than `MacOSSlots.count` macOS clones of the matrix run; and the configured memory of the matrix's clones that
    run, with this one's, stays within the Mac's memory less 4 GiB and less the configured memory of the machines that
    ran when the matrix was planned. While none of its clones run, the next one starts whatever its size. Machines go in
-   the order named, and one that waits for a macOS place or memory holds back none behind it. A place held by another
-   machine, and the Free edition's two machines, are osmatesd's line's to wait for.
+   the order named, and one that waits for a macOS place or memory holds back none behind it. A macOS place held by
+   another machine is osmatesd's line's to wait for.
 5. **Steps.** A run job logs its steps in `JobStatus.steps`: `clone`, `start` (the queue's wait, the boot and the
    guest agent), `signIn`, `workspace`, `copyIn`, `program`, `copyOut`, `diff` and `delete`, each with when it began
    and ended. A step the run has nothing for is left out. The delete step carries the problem of a clone it could not
@@ -107,3 +107,8 @@ date: 2026-11-12
 - A folder of the matrix's own in each guest: a copy into a folder that does not exist fails, and `/tmp/` and
   `C:\Users\Public\` exist on every system.
 - Stopping the other machines at the first failure: a matrix exists to see every system's result.
+
+## Amendments
+
+- Point 4 is rewritten in place by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: the edition sets no limit on
+  machines, so only a macOS place held by another machine is the line's to wait for.

@@ -89,8 +89,8 @@ import Testing
         #expect(StartWait(running: [], place: 1).summary == "waiting for a macOS machine to stop")
     }
 
-    // Every machine holds the edition's place as a macOS machine holds the framework's (ADR-0164).
-    @Test func anyMachineHoldsAPlaceTheEditionCounts() {
+    // A macOS machine holds a place from its worker's launch until it reports stopped, failed or suspended.
+    @Test func aMachineHoldsAPlaceUntilItsWorkerLetsGo() {
         for state in [VirtualMachineState.starting, .running, .paused, .stopping] {
             #expect(MachinePlaces.holdsOne(state: state, endingWorkerRuns: false))
         }
@@ -98,13 +98,6 @@ import Testing
         for state in [VirtualMachineState.stopped, .failed, .suspended] {
             #expect(!MachinePlaces.holdsOne(state: state, endingWorkerRuns: false))
         }
-    }
-
-    @Test func aWaitForTheEditionNamesFreesTwoMachines() {
-        let wait = StartWait(limit: .edition, running: ["dev1", "dev2"], place: 1)
-        #expect(wait.description == "Waiting for dev1 or dev2 to stop: OSMates Free runs two machines at once")
-        #expect(
-            StartWait(limit: .edition, running: [], place: 3).summary == "waiting for a machine to stop, third in line")
     }
 }
 

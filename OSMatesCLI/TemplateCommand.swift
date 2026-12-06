@@ -29,8 +29,7 @@ struct TemplateCommand: AsyncParsableCommand {
                 `vm compact` are refused. It can be cloned, exported and deleted, and its snapshots listed, \
                 renamed and deleted. Deleting it leaves the machines made from it as they are: each keeps its own \
                 disk. A running, suspended or temporary machine, and one a program owns, is refused. It no longer \
-                starts at login. Making a template of a template changes nothing. Making a template needs OSMates \
-                Pro.
+                starts at login. Making a template of a template changes nothing.
                 """)
 
         @Argument(help: MachineArgument.help)

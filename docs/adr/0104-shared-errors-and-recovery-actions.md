@@ -317,14 +317,10 @@ What the platforms give:
   suggestion follows its detail; `ServiceError.exportRefused` and `SpacePurpose.export` are new, and
   `guestAgentNeverAnswered` says whether the machine was imported.
 
-- Points 3 and 7 to 10 and 16 are amended by [ADR-0164](0164-free-pro-and-team-editions.md): the line holds every start, with the edition's places beside the
-  framework's two: a machine of any system holds one of the edition's places as point 7 counts a macOS machine's,
-  and while the edition has a limit a start past it is refused with `editionMachineLimit`, `temporary`, or waits as
-  point 8 has it. A macOS start past the framework hears of the framework first. The line hands on the first entry
-  every limit it needs has room for, and a refusal of the framework holds back macOS entries only. `macOSWait`
-  becomes `startWait` with its `limit`, and a creation waits with `waitingForMachine` for the edition's place.
-  `RecoveryAction` gains `accountSettings` and `OSMatesLink` gains `plans`; a start once a machine stops is
-  purposed so.
+- Points 3 and 7 to 10 and 16 are amended by [ADR-0164](0164-free-pro-and-team-editions.md) and
+  [ADR-0238](0238-free-for-every-use.md): the line holds every start, and only the framework's two macOS places hold
+  one back; the edition sets no limit. `macOSWait` is `startWait`. `RecoveryAction` gains `accountSettings` and
+  `OSMatesLink` gains `plans`; a start once a machine stops is purposed so.
 - Amended by [ADR-0165](0165-linux-creation-sets-locale-time-zone-and-keyboard.md) on 2026-11-10: `notTypeable`
   gains a Linux guest's layout, marked as the guest's, and a Linux machine's layouts when its agent does not answer;
   the request's Linux locale problems are explanations.

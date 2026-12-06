@@ -13,8 +13,9 @@ date: 2026-12-03
   ([ADR-0216](0216-one-public-appcast-for-both-channels.md) point 7), and their Macs run Free.
 - Pro's year of updates starts at purchase ([ADR-0164](0164-free-pro-and-team-editions.md) point 10). Bought during the
   beta, it would be spent on betas and could run out before 1.0.
-- Early access costs what the renewal costs, 49 USD once, and never more than any 1.0 launch offer. Team isn't sold
-  until 1.0, since its subscription would bill during the beta. A refund stays possible for 14 days, and buyers are
+- Early access costs 49 USD once, what Pro and its renewal cost. Pro keeps that price at 1.0 unless a later decision
+  changes it, and never costs less than early access. Team isn't sold until 1.0, since its subscription would bill
+  during the beta. A refund stays possible for 14 days, and buyers are
   told that a beta may need their machines made again before 1.0.
 - The account service grants a license from its product's metadata, never from a discount. A license's year is the
   list of `update_windows` in its entitlement, and a license without one covers every release. 0.1.0 reads the
@@ -27,7 +28,7 @@ date: 2026-12-03
 1. **The product.** Early access is a product of its own in the account service's catalog, "OSMates Pro (early
    access)": one-time, 49 USD, plan `starter`, cycle `lifetime`, kind `license`, Pro's feature codes, and
    `updates_from` `1.0.0` in its metadata. While it sells, Pro, its renewal and Team are archived, so the prices list
-   one OSMates plan. At 1.0 it is archived and the other three come back. Each product is sold once per person, so a
+   one OSMates plan. At 1.0 it is archived and the other three come back, Pro at early access's price. Each product is sold once per person, so a
    holder who tries Pro after 1.0 is offered the renewal.
 2. **The year waits for 1.0.** A license bought from it holds a year of updates with no dates, waiting for 1.0.0. Once
    1.0.0 is out, the service records its `OSMatesReleaseDate` and dates every waiting year from that day for 12
@@ -77,7 +78,7 @@ date: 2026-12-03
 ## Alternatives
 
 - A discount on Pro: a discount carries no metadata the service grants from, it would have to be applied to every
-  checkout and ended at 1.0, and the license would read as 79 USD Pro with its year from purchase.
+  checkout and ended at 1.0, and the license would read as Pro at full price, with its year from purchase.
 - A second price on Pro: the catalog keeps one price per currency on a product.
 - Adding the months from purchase to 1.0 to the year: the length would depend on when 1.0 comes, and the windows would
   still need 1.0's date.
@@ -89,3 +90,5 @@ date: 2026-12-03
 
 - The consequence on recording 1.0's date is rewritten in place by
   [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: the release job publishes releases.
+- The context's line on the price, point 1 and the first alternative are rewritten in place by
+  [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: Pro keeps early access's price at 1.0.

@@ -54,7 +54,7 @@ extension VirtualMachineToolbox {
     private static let usbDevice = string("vendor:product in hex.")
     private static let usbSerial = string("If two share the ID.")
     private static let queue = boolean(
-        "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.")
+        "Waits while two macOS machines run, Apple's limit; false refuses. Default true.")
     private static let waitSeconds = integer(
         "Seconds to wait before answering with a job to follow; default 20.", 0...30)
     private static let coordinateSpace = string(

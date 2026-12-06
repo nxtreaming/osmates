@@ -110,7 +110,6 @@ public enum SettingsItem: String, SettingsIndexEntry {
                 LocalizedStringResource("Pro", bundle: Self.bundle),
                 LocalizedStringResource("Team", bundle: Self.bundle),
                 LocalizedStringResource("license", bundle: Self.bundle),
-                LocalizedStringResource("machines at once", bundle: Self.bundle),
             ]
         case .signIn:
             [

@@ -84,10 +84,9 @@ Some facts shape the decision:
    to Remote, which stops what went off and ends its sessions, and to the supervisor, which has each running
    machine's worker take the clipboard off, the shares away and the narrowed network access, in that machine's turn
    for settings, without recording them.
-7. **Every edition.** `EditionFeature.managedPolicy`, "Organization policy", is a Team feature that Settings > Account
-   lists, under a header that now reads "What Pro and Team Add". It is a protection (`keepsWhatIsSet`), and the
-   policy service never reads the edition: a managed key applies on Free, Pro and a lapsed Team, as the organization
-   set it, and a source of the edition that fails changes nothing.
+7. **Every edition.** The policy service never reads the edition: a managed key applies on Free, Pro and a lapsed
+   Team as the organization set it, and a source of the edition that fails changes nothing. Organization policy is no
+   `EditionFeature` ([ADR-0238](0238-free-for-every-use.md)).
 8. **Where it shows.** Settings > Remote and Machine Settings > Sharing and Network disable a control a key manages,
    with the footer "Managed by your organization."; `ManagedPolicyModel` reads the port at each view's appearance.
    `osmates policy` prints the domain, each managed key with its value and what it governs, and the problems, and
@@ -143,3 +142,6 @@ Some facts shape the decision:
   check saw it taken and printed as Open, although each start narrows it.
 - Point 8 is amended on 2026-11-28: an MCP session reads the keys within the same 5 seconds as the edition
   ([ADR-0164](0164-free-pro-and-team-editions.md) point 15); keys not read by then add nothing to its instructions.
+- Point 7 is rewritten in place by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: `EditionFeature.managedPolicy`
+  is gone, and Settings > Account doesn't list organization policy. Point 8's instructions read the keys alone, within
+  the same 5 seconds.

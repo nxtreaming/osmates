@@ -56,9 +56,8 @@ final class AccountSettingsUITests: UITestCase {
         XCTAssertEqual(text("settings.account.edition"), "OSMates Pro")
         let standing = text("settings.account.standing")
         XCTAssertTrue(standing.contains("Before OSMates 1.0, a copy without account sign-in runs everything"))
-        XCTAssertEqual(text("settings.account.machines"), "Any number")
         XCTAssertFalse(element("settings.account.updatesThrough").exists, "a build before 1.0.0 has no year of updates")
-        XCTAssertTrue(text("settings.account.feature.keepMacAwake").contains("Included"))
+        XCTAssertTrue(text("settings.account.feature.watchdog").contains("Included"))
         XCTAssertTrue(element("settings.account.plans").exists)
         XCTAssertFalse(element("settings.account.licenseAgreement").exists, "the agreement covers the private package")
     }
@@ -70,8 +69,7 @@ final class AccountSettingsUITests: UITestCase {
         SettingsUITestSupport.open("Account", in: app)
 
         XCTAssertEqual(text("settings.account.edition"), "OSMates Free")
-        XCTAssertEqual(text("settings.account.machines"), 2.formatted())
-        XCTAssertTrue(text("settings.account.free").contains("egress allowlist"))
+        XCTAssertTrue(text("settings.account.free").contains("for any use"))
         for feature in EditionFeature.allCases {
             XCTAssertTrue(text("settings.account.feature.\(feature.rawValue)").contains("Not included"), "\(feature)")
         }
@@ -121,10 +119,10 @@ final class AccountSettingsUITests: UITestCase {
         XCTAssertTrue(text("settings.account.standing").contains("license ended"))
     }
 
-    // Free: each Power toggle is off and dimmed, with the footer and its actions; Account Settings… turns Settings to
-    // Account.
+    // Free: keep-awake and Start at Login are enabled; the watchdog is off and dimmed, with the footer and its actions.
+    // Account Settings… turns Settings to Account.
     @MainActor
-    func testFreeDisablesThePowerTogglesWithTheFooter() throws {
+    func testFreeDisablesTheWatchdogWithTheFooter() throws {
         try launch(.free(.account))
         let name = UITestSupport.uniqueName()
         made.append(name)
@@ -132,17 +130,21 @@ final class AccountSettingsUITests: UITestCase {
         let window = MachineSettingsUITestSupport.open(name, in: app)
         window.pane("Power").click()
 
-        for identifier in ["settings.keepAwake", "settings.startAtLogin", "settings.watchdog"] {
+        for identifier in ["settings.keepAwake", "settings.startAtLogin"] {
             let toggle = MachineSettingsUITestSupport.element(identifier, in: window)
             XCTAssertTrue(toggle.waitForExistence(timeout: 10), identifier)
-            XCTAssertFalse(toggle.isEnabled, identifier)
-            let requirement = MachineSettingsUITestSupport.element("\(identifier).requirement", in: window)
-            XCTAssertEqual(UITestSupport.text(of: requirement), "Requires OSMates Pro.")
-            XCTAssertTrue(MachineSettingsUITestSupport.element("\(identifier).openPage", in: window).exists)
+            XCTAssertTrue(toggle.isEnabled, identifier)
+            XCTAssertFalse(MachineSettingsUITestSupport.element("\(identifier).requirement", in: window).exists)
         }
+        let watchdog = MachineSettingsUITestSupport.element("settings.watchdog", in: window)
+        XCTAssertTrue(watchdog.waitForExistence(timeout: 10))
+        XCTAssertFalse(watchdog.isEnabled)
+        let requirement = MachineSettingsUITestSupport.element("settings.watchdog.requirement", in: window)
+        XCTAssertEqual(UITestSupport.text(of: requirement), "Requires OSMates Pro.")
+        XCTAssertTrue(MachineSettingsUITestSupport.element("settings.watchdog.openPage", in: window).exists)
 
         MachineSettingsUITestSupport.click(
-            MachineSettingsUITestSupport.element("settings.keepAwake.accountSettings", in: window), in: window)
+            MachineSettingsUITestSupport.element("settings.watchdog.accountSettings", in: window), in: window)
         XCTAssertTrue(element("settings.account.edition").waitForExistence(timeout: 10))
     }
 
@@ -153,21 +155,21 @@ final class AccountSettingsUITests: UITestCase {
         let name = UITestSupport.uniqueName()
         made.append(name)
         try UITestSupport.createMachine(name)
-        try UITestSupport.osmates("vm", "set", name, "--keep-awake")
+        try UITestSupport.osmates("vm", "set", name, "--watchdog")
         let window = MachineSettingsUITestSupport.open(name, in: app)
         window.pane("Power").click()
-        let toggle = MachineSettingsUITestSupport.element("settings.keepAwake", in: window)
+        let toggle = MachineSettingsUITestSupport.element("settings.watchdog", in: window)
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         XCTAssertTrue(toggle.isEnabled)
-        XCTAssertFalse(MachineSettingsUITestSupport.element("settings.keepAwake.requirement", in: window).exists)
+        XCTAssertFalse(MachineSettingsUITestSupport.element("settings.watchdog.requirement", in: window).exists)
 
         MachineSettingsUITestSupport.click(toggle, in: window)
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
-                (try? MachineSettingsUITestSupport.configuration(of: name))??.keepsMacAwake == false
+                (try? MachineSettingsUITestSupport.configuration(of: name))??.watchdog == false
             })
         XCTAssertTrue(
-            MachineSettingsUITestSupport.element("settings.keepAwake.requirement", in: window).waitForExistence(
+            MachineSettingsUITestSupport.element("settings.watchdog.requirement", in: window).waitForExistence(
                 timeout: 10))
         XCTAssertFalse(toggle.isEnabled)
     }

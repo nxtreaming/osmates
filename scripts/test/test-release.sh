@@ -495,11 +495,11 @@ takes "$DOWNLOADS" beta priced 1.2.0
 prices "$early_access" "$(license team yearly "$every_code")"
 takes "" "" priced 0.4.0
 prices "$early_access" "$(license team yearly "$pro_codes")"
-refuses "Team's license in https://api.osmates.com/v2/pricing leaves out audit_export, managed_policy, shared_images" \
+refuses "Team's license in https://api.osmates.com/v2/pricing leaves out audit_export, shared_images" \
     "" "" priced 0.4.0
-prices "$(license starter lifetime "$(jq -c '. - ["watchdog", "templates"]' <<<"$pro_codes")" 1.0.0)"
-refuses "Pro's license in https://api.osmates.com/v2/pricing leaves out templates, watchdog" "" "" priced 0.4.0
-refuses "Pro's license in https://api.osmates.com/v2/pricing leaves out templates, watchdog" "" "" priced 1.0.0
+prices "$(license starter lifetime "$(jq -c '. - ["watchdog", "test_matrix"]' <<<"$pro_codes")" 1.0.0)"
+refuses "Pro's license in https://api.osmates.com/v2/pricing leaves out test_matrix, watchdog" "" "" priced 0.4.0
+refuses "Pro's license in https://api.osmates.com/v2/pricing leaves out test_matrix, watchdog" "" "" priced 1.0.0
 prices "$renewal" "$(license team yearly "$every_code")"
 refuses "sells no Pro license" "" "" priced 0.4.0
 refuses "sells no Pro license" "" "" priced 1.0.0
