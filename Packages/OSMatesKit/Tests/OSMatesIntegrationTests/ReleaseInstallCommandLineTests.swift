@@ -163,7 +163,7 @@ extension IntegrationTests.ReleaseInstall {
                 Issue.record("OSMates runs from AppTranslocation: \(process)")
             }
         }
-        try await guest.registersByItself()
+        try await guest.registersFromTheWelcome()
         try await guest.closesTheWelcome()
 
         try await guest.opensCommandLineSettings(until: "/opt/homebrew/bin/osmates")

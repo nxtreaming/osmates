@@ -358,7 +358,7 @@ public enum WelcomeWords {
     static var reportsFooterWithoutUpdates: String {
         String(
             localized:
-                "This build doesn’t update itself. Updates come to the copy of OSMates downloaded from osmates.com. Change what OSMates sends in Settings\u{A0}>\u{A0}Privacy.",
+                "This build doesn’t update itself. Updates come to the copy of OSMates downloaded from osmates.com. Change these in Settings\u{A0}>\u{A0}Privacy and Settings\u{A0}>\u{A0}Updates.",
             bundle: .module)
     }
 

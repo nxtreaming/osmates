@@ -95,13 +95,17 @@ import Testing
         #expect(!unknown.contains("background service"))
     }
 
-    // Return shows the copy in Finder and Escape quits; the words name the place the release test reads (ADR-0213).
+    // Return shows the original in Finder and Escape quits; the title is what the release test reads (ADR-0213,
+    // ADR-0236 point 15).
     @Test func theMoveAlertShowsTheCopyByDefaultAndEscapeQuits() {
         let alert = MoveToApplicationsAlert.make()
 
         #expect(alert.buttons.map(\.title) == ["Show in Finder", "Quit"])
         #expect(alert.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"])
-        #expect(alert.messageText.hasPrefix("Move OSMates to the Applications folder"))
-        #expect(alert.informativeText.contains("drag it to the Applications folder in Finder"))
+        #expect(alert.messageText == "Move OSMates to Applications")
+        #expect(
+            alert.informativeText
+                == "OSMates is open from its disk image, so it can’t run machines or update itself. Drag OSMates to the Applications folder, then open it from there."
+        )
     }
 }

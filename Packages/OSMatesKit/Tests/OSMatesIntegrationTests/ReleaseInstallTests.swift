@@ -29,8 +29,17 @@ extension IntegrationTests {
         static let installed = "/Applications/OSMates.app"
         static let downloaded = "/Users/\(user)/Downloads/OSMates.app"
         static let volume = "/Volumes/OSMates"
+        // What `--register-daemon` says from a disk image, and the title of the alert a copy there shows (ADR-0236).
         static let moveMessage = "Move OSMates to the Applications folder"
+        static let moveAlert = "Move OSMates to Applications"
+        // Page 1 of the Welcome window, whose title the window doesn't draw (ADR-0236).
         static let welcome = "Welcome to OSMates"
+        static let servicePage = "Run Machines in the Background"
+        static let welcomePages = [
+            "Choose Your Desktop", "Set Up a Machine for Your Agents", "run virtual machines",
+            "Sign In for OSMates Pro",
+            "Help Improve OSMates", "Connect Your AI Agents", "OSMates Is Ready",
+        ]
         // The library's and the welcome's title for a service that is off (ADR-0232).
         static let off = "Background Service Is Off"
 
@@ -400,7 +409,7 @@ extension IntegrationTests {
             try await guest.answersGatekeepersQuestion()
             #expect(try await guest.showsTheWelcome(), "the first launch offline: \(guest.screen.textOrError())")
             #expect(try !guest.isTranslocated(), "the copy Finder made in Applications was translocated")
-            try await guest.registersByItself()
+            try await guest.registersFromTheWelcome()
             let crashed = try guest.crashReports()
             #expect(crashed.isEmpty, "crash reports \(crashed.sorted())")
             try guest.network(on: true)
@@ -412,7 +421,7 @@ extension IntegrationTests {
             try await guest.answersGatekeepersQuestion()
             #expect(
                 try await guest.screen.shows(timeout: .seconds(60)) {
-                    $0.contains { $0.text.contains(Self.moveMessage) }
+                    $0.contains { $0.text.contains(Self.moveAlert) }
                 }, "a copy opened from Downloads: \(guest.screen.textOrError())")
             #expect(try guest.isTranslocated(), "the copy in Downloads was not translocated")
             // launchd can keep the unregistered job for a few seconds; one this copy registered stays.
@@ -432,7 +441,7 @@ extension IntegrationTests {
                     return asked || lines.contains { $0.text.contains("OSMates Is Not Running") }
                         || lines.contains { $0.text.contains(Self.off) }
                         || lines.contains { $0.text.contains(Self.welcome) }
-                        || lines.contains { $0.text.contains(Self.moveMessage) }
+                        || lines.contains { $0.text.contains(Self.moveAlert) }
                 }, "the second launch from Downloads: \(guest.screen.textOrError())")
             if asked {
                 try await guest.answersGatekeepersQuestion()
@@ -442,7 +451,7 @@ extension IntegrationTests {
             }
             let again = try guest.isTranslocated() ? "translocated" : "in place"
             var offer = "shows neither the move message nor Register"
-            if try guest.screen.lines().contains(where: { $0.text.contains(Self.moveMessage) }) {
+            if try guest.screen.lines().contains(where: { $0.text.contains(Self.moveAlert) }) {
                 offer = "says to move it"
             } else if try guest.offersRegister() {
                 offer = "offers Register"
@@ -459,22 +468,18 @@ extension IntegrationTests {
             try guest.asUser("open -a \(Self.installed)")
             #expect(try await guest.showsTheWelcome(), "the copy in Applications: \(guest.screen.textOrError())")
             #expect(try !guest.isTranslocated(), "the copy in Applications was translocated")
-            let status = try await guest.registersByItself()
+            let status = try await guest.registersFromTheWelcome()
             #expect(
                 try await guest.screen.shows(timeout: .seconds(60)) { lines in
                     lines.contains { $0.text.contains("run virtual machines") }
                 }, "the welcome in a macOS guest: \(guest.screen.textOrError())")
-            #expect(
-                try !guest.screen.lines().contains { $0.text.contains("without a desktop") },
-                "the welcome offered a machine in a macOS guest: \(guest.screen.textOrError())")
             print("The first machine in a macOS guest: \(guest.firstMachineWords())")
-            let lines = try guest.screen.lines().map(\.text)
             #expect(
-                lines.contains { $0.contains("Send crash reports") }
-                    && lines.contains { $0.contains("Send usage statistics") },
+                try await guest.walksTheWelcome(to: "Send usage statistics")
+                    && guest.screen.lines().contains { $0.text.contains("Send crash reports") },
                 "the welcome's report switches: \(guest.screen.textOrError())")
             try await guest.closesTheWelcome()
-            print("Registered without a click: \(status)")
+            print("Registered from the welcome: \(status)")
 
             try guest.root("pkill -x OSMates; sleep 1; true")
             try guest.asUser("open -a \(Self.installed)")
@@ -613,7 +618,7 @@ extension IntegrationTests {
                 #expect(try await other.showsTheWelcome(), "\(Self.otherUser): \(other.screen.textOrError())")
             }
             #expect(try !other.isTranslocated(), "\(Self.otherUser)'s launch was translocated")
-            let status = try await other.registersByItself()
+            let status = try await other.registersFromTheWelcome()
             let pid = try #require(status.firstMatch(of: /pid (\d+)/)?.output.1, "\(status)")
             #expect(
                 try other.root("ps -o user= -p \(pid)") == Self.otherUser, "osmatesd \(pid) is not \(Self.otherUser)'s")
@@ -776,15 +781,39 @@ extension IntegrationTests {
                 }
             }
 
-            // Not Now, or Done once the library has a machine, when the welcome shows.
+            // The Welcome window's close, which finishes it later and opens the library (ADR-0236 point 14); a release
+            // before it had a sheet with Not Now, or Done once the library had a machine.
             func closesTheWelcome() async throws {
                 let lines = try screen.lines()
-                guard lines.contains(where: { $0.text.contains(ReleaseInstall.welcome) }) else { return }
-                try screen.clicks(lines.contains { $0.text == "Not Now" } ? "Not Now" : "Done")
+                let pages = [ReleaseInstall.welcome, ReleaseInstall.servicePage] + ReleaseInstall.welcomePages
+                guard lines.contains(where: { line in pages.contains { line.text.contains($0) } }) else { return }
+                if lines.contains(where: { $0.text == "Not Now" }) {
+                    try screen.clicks("Not Now")
+                } else if lines.contains(where: { $0.text == "Create Debian Machine" }) {
+                    try screen.clicks("Done")
+                } else {
+                    try await screen.key("cmd+w", to: "OSMates")
+                }
                 #expect(
                     try await environment.eventually(timeout: .seconds(10)) {
-                        try !screen.lines().contains { $0.text.contains(ReleaseInstall.welcome) }
+                        let lines = try screen.lines()
+                        return !lines.contains { $0.text.contains(ReleaseInstall.welcome) }
+                            && !lines.contains { $0.text.contains(ReleaseInstall.servicePage) }
                     }, "the welcome stayed: \(screen.textOrError())")
+            }
+
+            // Each page's skip, or Continue where it has none, until `text` shows (ADR-0236 point 2).
+            func walksTheWelcome(to text: String) async throws -> Bool {
+                for _ in 0..<6 {
+                    let lines = try screen.lines()
+                    if lines.contains(where: { $0.text.contains(text) }) { return true }
+                    let skip = ["Create Later", "Sign In Later", "Set Up Later"].first { skip in
+                        lines.contains { $0.text == skip }
+                    }
+                    try screen.clicks(skip ?? "Continue")
+                    try await Task.sleep(for: .seconds(2))
+                }
+                return try screen.lines().contains { $0.text.contains(text) }
             }
 
             // What the welcome says of the first machine; in a macOS guest, that this Mac runs none.
@@ -797,17 +826,25 @@ extension IntegrationTests {
                 return words.map(\.text).joined(separator: " ")
             }
 
-            // The first run registers osmatesd with no click: `osmates status` answers and Register never showed.
+            // Page 1's Continue, then the background service's, which registers osmatesd: `osmates status` answers and
+            // nothing registered before the second click (ADR-0236 point 5).
             @discardableResult
-            func registersByItself() async throws -> String {
+            func registersFromTheWelcome() async throws -> String {
                 let version = try version()
+                try screen.clicks("Continue")
+                #expect(
+                    try await screen.shows(timeout: .seconds(30)) { lines in
+                        lines.contains { $0.text.contains(ReleaseInstall.servicePage) }
+                    }, "the welcome's service page: \(screen.textOrError())")
+                #expect(try !hasTheJob(), "osmatesd registered before Continue")
+                try screen.clicks("Continue")
                 var status = ""
                 #expect(
                     try await environment.eventually(timeout: .seconds(60)) {
                         status = try asUser("\(ReleaseInstall.installed)/Contents/Helpers/osmates status 2>&1 || true")
                         return status.hasPrefix("osmatesd \(version), pid ")
-                    }, "\(user)'s osmates status without a click: \(status)")
-                #expect(try !offersRegister(), "Register showed: \(screen.textOrError())")
+                    }, "\(user)'s osmates status after Continue: \(status)")
+                #expect(try !offersRegister(), "Turn On showed: \(screen.textOrError())")
                 return status
             }
 
