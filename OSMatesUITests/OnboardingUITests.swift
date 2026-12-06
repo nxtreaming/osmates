@@ -4,10 +4,10 @@ import OSMatesPresentation
 import OSMatesStorage
 import XCTest
 
-// The first launch: osmatesd registered without a click, one welcome sheet whose background service part shows only a
-// problem, a Debian machine in one click (ADR-0106), and a copy on a disk image that asks to be moved and registers
-// nothing (ADR-0213).
-// Each test puts the person's WelcomeShown back, and the build `make uitest` registered.
+// The first run: the Welcome window alone at launch, one decision a page, osmatesd registered on page 2's Continue, a
+// first machine from the goal, and the library once the window goes (ADR-0236); a copy on a disk image asks to be moved
+// and registers nothing (ADR-0213). Each test puts the person's WelcomeFinished and WelcomeGoal back, and the build
+// `make uitest` registered.
 final class OnboardingUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -17,8 +17,9 @@ final class OnboardingUITests: UITestCase {
     private static let defaults = UITestSupport.defaults
 
     override func setUp() async throws {
-        restoresDefault(UITestSupport.appDomain, WelcomePreference.key)
-        // A first run records the same build again; a test that ended before it leaves the build make uitest wrote.
+        restoresDefault(UITestSupport.appDomain, WelcomeRecord.finishedKey)
+        restoresDefault(UITestSupport.appDomain, WelcomeRecord.goalKey)
+        // A registration records the same build again; a test that ended before it leaves the build make uitest wrote.
         restoresDefault(UITestSupport.appDomain, "RegisteredDaemonBuild")
         let app = await MainActor.run { XCUIApplication() }
         self.app = app
@@ -27,7 +28,8 @@ final class OnboardingUITests: UITestCase {
             await app.terminate()
             _ = try? UITestSupport.run(Self.executable, ["--register-daemon"])
         }
-        UITestSupport.SavedDefault.remove(domain: UITestSupport.appDomain, key: WelcomePreference.key)
+        UITestSupport.SavedDefault.remove(domain: UITestSupport.appDomain, key: WelcomeRecord.finishedKey)
+        UITestSupport.SavedDefault.remove(domain: UITestSupport.appDomain, key: WelcomeRecord.goalKey)
     }
 
     override func tearDown() async throws {
@@ -37,8 +39,8 @@ final class OnboardingUITests: UITestCase {
     }
 
     @MainActor
-    private var sheet: XCUIElement {
-        app.descendants(matching: .any)["welcome.sheet"].firstMatch
+    private var window: XCUIElement {
+        app.windows.containing(.any, identifier: "welcome.window").firstMatch
     }
 
     @MainActor
@@ -46,13 +48,13 @@ final class OnboardingUITests: UITestCase {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
-    // The sheet's form scrolls; its buttons stay below it.
     @MainActor
-    private func revealed(_ identifier: String) -> XCUIElement {
-        let element = element(identifier)
-        UITestSupport.reveal(element, in: app.sheets.firstMatch)
-        return element
+    private func page(_ name: String) -> XCUIElement {
+        element("welcome.page.\(name)")
     }
+
+    @MainActor
+    private var primary: XCUIElement { element("welcome.primary") }
 
     // `osmates status`'s process, or nil while osmatesd does not answer.
     private func daemonProcess() -> String? {
@@ -71,16 +73,24 @@ final class OnboardingUITests: UITestCase {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // Not Now with an empty library, else Done.
+    private func finished() -> Bool {
+        let value = try? UITestSupport.run(Self.defaults, ["read", "com.osmates.OSMates", WelcomeRecord.finishedKey])
+        return value?.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
+    }
+
+    // Through each later page with its skip, or Continue where it has none, to the last page.
     @MainActor
-    private func closeTheWelcome() {
-        let notNow = element("welcome.notNow")
-        if notNow.exists {
-            notNow.click()
-        } else {
-            element("welcome.done").click()
+    private func skipToTheLastPage() {
+        for _ in 0..<6 where !page("finish").exists {
+            let skip = element("welcome.skip")
+            if skip.exists, skip.isEnabled {
+                skip.click()
+            } else {
+                primary.click()
+            }
+            XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.primary.isEnabled })
         }
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !self.sheet.exists })
+        XCTAssertTrue(page("finish").waitForExistence(timeout: 10))
     }
 
     @MainActor
@@ -90,74 +100,108 @@ final class OnboardingUITests: UITestCase {
         help.menuItems[item].click()
     }
 
+    // A first run: the welcome alone, nothing registered until page 2's Continue, then Create Later and Done, which
+    // opens the library and finishes the welcome for good.
     @MainActor
-    func testRegistersAndWelcomesOnTheFirstRun() throws {
+    func testRegistersOnPageTwoAndEndsInTheLibrary() throws {
         try UITestSupport.run(Self.executable, ["--unregister-daemon"])
         _ = try? UITestSupport.run(Self.defaults, ["delete", "com.osmates.OSMates", "RegisteredDaemonBuild"])
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.hasTheJob() }, "launchd kept the unregistered job")
 
         app.launch()
 
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.daemonProcess() != nil }, "osmatesd without a click")
-        XCTAssertFalse(app.buttons["service.turnOn"].exists)
-        XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 10) { !self.element("welcome.service").exists },
-            "a registered service shows no part of its own")
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.element("welcome.machineName").exists })
+        XCTAssertTrue(page("start").waitForExistence(timeout: 30))
+        XCTAssertFalse(UITestSupport.library(of: app).exists, "the library stays hidden while the welcome shows")
+        XCTAssertFalse(element("welcome.back").isEnabled, "Back is there and off on the first page")
+        element("welcome.goal.desktop").click()
+        primary.click()
+        XCTAssertTrue(page("service").waitForExistence(timeout: 10))
+        XCTAssertFalse(hasTheJob(), "nothing registers before Continue")
+
+        primary.click()
+
+        XCTAssertTrue(page("machine").waitForExistence(timeout: 60), "the page goes on once the service is on")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.daemonProcess() != nil })
         XCTAssertNotNil(recordedBuild())
+        XCTAssertEqual(
+            try? UITestSupport.run(Self.defaults, ["read", "com.osmates.OSMates", WelcomeRecord.goalKey])
+                .trimmingCharacters(in: .whitespacesAndNewlines), "desktop")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.element("welcome.machine.password").exists })
+        element("welcome.skip").click()
+        skipToTheLastPage()
+        XCTAssertTrue(element("welcome.back").isEnabled)
 
-        SettingsUITestSupport.open("General", in: app)
-        XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 10) {
-                UITestSupport.text(of: self.element("settings.service.status")) == "On"
-            })
-        app.typeKey("w", modifierFlags: .command)
+        primary.click()
 
-        closeTheWelcome()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 30))
+        XCTAssertTrue(finished())
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["toolbar.newMachine"].waitForExistence(timeout: 30))
-        XCTAssertFalse(sheet.waitForExistence(timeout: 5))
+        XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 30))
+        XCTAssertFalse(window.waitForExistence(timeout: 5))
     }
 
-    // One click after the image was forgotten: the sheet closes, the row shows the download, and the machine starts
-    // once made, with its agent and Open in Terminal, within 10 minutes. Run it with no other machine running.
+    // A quit leaves the welcome to the next launch; the window's close finishes it later and opens the library, and the
+    // app stays.
     @MainActor
-    func testCreatesAndStartsTheFirstMachineInOneClick() throws {
+    func testAQuitKeepsTheWelcomeAndACloseOpensTheLibrary() throws {
+        app.launch()
+        XCTAssertTrue(window.waitForExistence(timeout: 30))
+        app.terminate()
+        XCTAssertFalse(finished(), "a quit isn't a choice to skip")
+
+        app.launch()
+        XCTAssertTrue(window.waitForExistence(timeout: 30))
+        window.typeKey("w", modifierFlags: .command)
+
+        XCTAssertTrue(window.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 10))
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(finished())
+    }
+
+    // Window > Library opens the library while the welcome shows.
+    @MainActor
+    func testTheLibraryOpensFromTheWindowMenu() throws {
+        app.launch()
+        XCTAssertTrue(window.waitForExistence(timeout: 30))
+        app.typeKey("0", modifierFlags: .command)
+        XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(window.exists)
+    }
+
+    // The template for agents from the agents' goal: the bar follows its creation on the later pages, and the last page
+    // says when agents can use it. Run it with no other machine running.
+    @MainActor
+    func testCreatesTheTemplateForAgents() throws {
         UITestSupport.forget(GuestImage.defaultID)
         app.launch()
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        let create = element("welcome.create")
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { create.isEnabled })
-        let name = UITestSupport.text(of: element("welcome.machineName"))
-        XCTAssertNotNil(name.wholeMatch(of: #/[a-z0-9-]+/#), name)
+        XCTAssertTrue(page("start").waitForExistence(timeout: 30))
+        element("welcome.goal.agents").click()
+        primary.click()
+        XCTAssertTrue(page("machine").waitForExistence(timeout: 30))
+        XCTAssertTrue(element("welcome.machine.agentsForm").waitForExistence(timeout: 30))
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.primary.isEnabled })
+        let before = Set(try UITestSupport.listing().creations.map(\.name))
+
+        primary.click()
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.page("machine").exists }, "Create moves on")
+        let name = try XCTUnwrap(UITestSupport.listing().creations.map(\.name).first { !before.contains($0) })
         made.append(name)
-
-        let clicked = Date.now
-        create.click()
-
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { !self.sheet.exists })
-        XCTAssertTrue(app.row(name).waitForExistence(timeout: 10))
-        XCTAssertTrue(element("creation.progress").waitForExistence(timeout: 10))
-        XCTAssertTrue(element("creation.startsWhenReady").exists)
-        var info: MachineInfo?
+        if !page("finish").exists {
+            XCTAssertTrue(element("welcome.creations").waitForExistence(timeout: 10))
+        }
+        skipToTheLastPage()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 600) {
-                info = try? self.info(of: name)
-                return info?.status.state == .running && info?.agent?.identity != nil
-            }, "\(String(describing: info))")
-        let configuration = try XCTUnwrap(info?.configuration)
-        XCTAssertEqual(configuration.source?.image, GuestImage.defaultID)
-        XCTAssertEqual(configuration.cpuCount, 4)
-        XCTAssertEqual(configuration.memorySize, 4 << 30)
-        XCTAssertEqual(configuration.diskSize, 32 << 30)
-        let terminal = app.buttons["toolbar.openTerminal"]
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { terminal.isEnabled })
-        print("The first machine's agent answered \(Int(Date.now.timeIntervalSince(clicked))) seconds after the click.")
+                UITestSupport.text(of: self.page("finish").staticTexts.firstMatch) == "Your Agents Are Ready"
+            })
     }
 
     // A copy on a read-only disk image, on an account where nothing registered osmatesd: before any window it asks to
-    // be moved, registers nothing, and quits from its alert, leaving the key unset (ADR-0213).
+    // be moved, registers nothing, and quits from its alert, leaving the welcome unfinished (ADR-0213).
     @MainActor
     func testAsksToMoveFromADiskImage() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "onboarding-\(UUID().uuidString)")
@@ -192,113 +236,91 @@ final class OnboardingUITests: UITestCase {
         let alert = copy.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
         XCTAssertTrue(
-            alert.staticTexts.containing(UITestSupport.texts("CONTAINS", "Move OSMates to the Applications folder"))
-                .firstMatch.exists)
+            alert.staticTexts.containing(UITestSupport.texts("CONTAINS", "Move OSMates to Applications")).firstMatch
+                .exists)
         XCTAssertTrue(alert.buttons["Show in Finder"].exists && alert.buttons["Quit"].exists)
-        XCTAssertFalse(copy.descendants(matching: .any)["welcome.sheet"].firstMatch.exists)
+        XCTAssertFalse(copy.descendants(matching: .any)["welcome.window"].firstMatch.exists)
         XCTAssertFalse(UITestSupport.waitUntil(timeout: 5) { self.hasTheJob() }, "the copy registered osmatesd")
         XCTAssertNil(recordedBuild(), "the copy recorded a registration")
 
         alert.buttons["Quit"].click()
         XCTAssertTrue(copy.wait(for: .notRunning, timeout: 10), "the copy did not quit")
-        XCTAssertNil(try? UITestSupport.run(Self.defaults, ["read", "com.osmates.OSMates", WelcomePreference.key]))
+        XCTAssertFalse(finished())
     }
 
+    // Help > Welcome to OSMates: every page of the build in its live state, the service on without a new registration,
+    // and a close that leaves the library as it was.
     @MainActor
-    func testReopensFromHelp() throws {
-        app.launchArguments += ["-\(WelcomePreference.key)", "YES"]
+    func testReopensFromHelpWithEveryPage() throws {
+        app.launchArguments += ["-\(WelcomeRecord.finishedKey)", "YES"]
         app.launch()
-        XCTAssertTrue(app.buttons["toolbar.newMachine"].waitForExistence(timeout: 30))
-        XCTAssertFalse(sheet.exists)
+        XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 30))
+        XCTAssertFalse(window.exists)
         let daemon = try XCTUnwrap(daemonProcess())
 
         help("Welcome to OSMates")
 
-        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        XCTAssertFalse(element("welcome.service").exists)
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "Escape closes it")
+        XCTAssertTrue(page("start").waitForExistence(timeout: 10))
+        primary.click()
+        XCTAssertTrue(page("service").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("welcome.service.on").exists)
+        primary.click()
+        XCTAssertTrue(page("machine").waitForExistence(timeout: 10))
+        window.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(page("service").waitForExistence(timeout: 10), "Command-Left Bracket goes back")
+        window.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(window.waitForNonExistence(timeout: 5))
         XCTAssertEqual(daemonProcess(), daemon, "a reopen registers nothing again")
     }
 
-    // ⌘N and Collect Diagnostics… close the welcome and open in its place; the close is kept.
+    // The empty library's Get Started… opens the welcome at the first machine with the goal remembered.
     @MainActor
-    func testAnotherSheetTakesTheWelcomesPlace() throws {
+    func testGetStartedOpensTheFirstMachine() throws {
+        try UITestSupport.run(Self.defaults, ["write", "com.osmates.OSMates", WelcomeRecord.goalKey, "agents"])
+        app.launchArguments += ["-\(WelcomeRecord.finishedKey)", "YES", "-TestEmptyLibrary", "YES"]
         app.launch()
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.element("welcome.chooseSystem").isEnabled })
+        let getStarted = element("library.getStarted")
+        XCTAssertTrue(getStarted.waitForExistence(timeout: 30))
 
-        app.typeKey("n", modifierFlags: .command)
+        getStarted.click()
 
-        XCTAssertTrue(app.buttons["creator.continue"].waitForExistence(timeout: 10))
-        XCTAssertFalse(sheet.exists)
-        app.buttons["Cancel"].firstMatch.click()
-
-        help("Welcome to OSMates")
-        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        help("Collect Diagnostics…")
-
-        XCTAssertTrue(element("diagnostics.sheet").waitForExistence(timeout: 10))
-        XCTAssertFalse(sheet.exists)
-        app.typeKey(.escape, modifierFlags: [])
-
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.buttons["toolbar.newMachine"].waitForExistence(timeout: 30))
-        XCTAssertFalse(sheet.waitForExistence(timeout: 5))
-    }
-
-    // The links are there, not followed: no browser opens. A Debug build has no Sparkle. The buttons stay in the sheet
-    // while its form scrolls to the privacy part's links.
-    @MainActor
-    func testLinksSwitchAndAudit() throws {
-        app.launch()
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        try UITestSupport.audit(app)
-
-        let shown = [
-            "welcome.connectAgent", "welcome.noUpdates", "welcome.noReports", "welcome.privacy", "welcome.terms",
-        ]
-        for identifier in shown {
-            XCTAssertTrue(revealed(identifier).exists, identifier)
-        }
-        XCTAssertEqual(UITestSupport.text(of: element("welcome.noUpdates")), "This build never checks for updates.")
-        XCTAssertFalse(element("welcome.updates").exists)
-        XCTAssertFalse(element("welcome.crashReports").exists, "a Debug build has no OSMatesReportsURL")
-        let frame = app.sheets.firstMatch.frame
-        XCTAssertTrue(frame.contains(element("welcome.create").frame))
-        try UITestSupport.audit(app)
-        closeTheWelcome()
+        XCTAssertTrue(page("machine").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("welcome.machine.agentsForm").waitForExistence(timeout: 30))
+        XCTAssertFalse(element("welcome.back").isEnabled)
+        window.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(page("finish").waitForExistence(timeout: 10), "Escape is Create Later")
     }
 
     // With osmates.com in a folder the welcome has both report switches, off; nothing is written until one is turned
     // on. The switches are in TestReports' suite for the folder (ADR-0126). A Debug build is no beta, so it doesn't ask
-    // testers for crash reports (ADR-0216).
+    // testers for crash reports (ADR-0216). The links are there, not followed: no browser opens.
     @MainActor
-    func testReportSwitchesStartOff() throws {
+    func testReportSwitchesStartOffAndEachPagePassesTheAudit() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "welcome-reports-\(UUID().uuidString)")
         let suite = "com.osmates.tests.\(folder.lastPathComponent)"
         addTeardownBlock {
             try? FileManager.default.removeItem(at: folder)
             _ = try? UITestSupport.run(Self.defaults, ["delete", suite])
         }
-        app.launchArguments += ["-TestReportsFolder", folder.path]
+        app.launchArguments += ["-TestReportsFolder", folder.path, "-\(LibraryNavigation.selectionKey)", ""]
         app.launch()
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        XCTAssertEqual(revealed("welcome.crashReports").value as? Int, 0)
-        XCTAssertEqual(revealed("welcome.usageStatistics").value as? Int, 0)
-        XCTAssertFalse(element("welcome.noReports").exists)
-        XCTAssertFalse(element("welcome.betaCrashReports").exists)
-        closeTheWelcome()
+        XCTAssertTrue(window.waitForExistence(timeout: 30))
+        try UITestSupport.audit(app, window: window, surface: "Welcome")
+        for _ in 0..<6 where !page("reports").exists {
+            let skip = element("welcome.skip")
+            skip.exists ? skip.click() : primary.click()
+            XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.primary.isEnabled })
+            try UITestSupport.audit(app, window: window, surface: "Welcome")
+        }
+        XCTAssertTrue(page("reports").exists)
+        XCTAssertEqual(element("welcome.reports.crash").value as? Int, 0)
+        XCTAssertEqual(element("welcome.reports.usage").value as? Int, 0)
+        XCTAssertFalse(element("welcome.reports.beta").exists)
+        XCTAssertTrue(element("welcome.reports.privacyPolicy").exists && element("welcome.reports.terms").exists)
+        window.typeKey("w", modifierFlags: .command)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "Reports").path))
         for key in ["SendsCrashReports", "SendsUsageStatistics"] {
             XCTAssertNil(try? UITestSupport.run(Self.defaults, ["read", suite, key]), key)
         }
-    }
-
-    private func info(of name: String) throws -> MachineInfo {
-        let decoder = PublishedJSON.decoder()
-        return try decoder.decode(
-            MachineInfo.self, from: Data(UITestSupport.osmates("vm", "info", name, "--json").utf8))
     }
 }

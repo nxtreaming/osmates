@@ -143,9 +143,8 @@ date: 2026-10-31
 - [ADR-0095](0095-paid-builds-and-license-files.md) point 8: a
   license file dropped on the library is installed as one opened from Finder.
 
-- [ADR-0106](0106-first-launch-setup-and-machine-creation.md) point 1: the
-  welcome yields to a creator opened for a file as to the other sheets, without `WelcomeShown`, and comes back
-  after it.
+- [ADR-0236](0236-welcome-window-asks-the-goal.md) point 14: a file opened while the Welcome window shows opens
+  the creator on the library beside it, and the creation it starts becomes the welcome's first machine.
 
 - [ADR-0115](0115-windows-installation-media-and-regional-settings.md)
   point 10: the file row takes a file of its form's kind and refuses another under the row; the reading

@@ -134,6 +134,9 @@
         }
       }
     },
+    "%@ is asking to use a machine." : {
+
+    },
     "%@ is for an OSMates that is no longer at %@. Turn this on to use this copy." : {
       "localizations" : {
         "en" : {
@@ -379,9 +382,6 @@
     "%@, with your product key" : {
 
     },
-    "%@, without a desktop" : {
-
-    },
     "%@. %@" : {
       "comment" : "A clause without its period, then a sentence",
       "localizations" : {
@@ -451,6 +451,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$lld CPUs, %2$@ memory, %3$@ disk"
+          }
+        }
+      }
+    },
+    "%lld CPUs, %@ memory, up to %@ of disk" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld CPUs, %2$@ memory, up to %3$@ of disk"
           }
         }
       }
@@ -607,7 +617,16 @@
     "A client sends its token as “Authorization: Bearer” and the token. Each client asks you before it uses a machine." : {
 
     },
+    "A connected agent can create machines and use them. The first time it uses a machine, OSMates asks you in a separate window." : {
+
+    },
     "A credential is granted for the host" : {
+
+    },
+    "A desktop for me" : {
+
+    },
+    "A desktop for you, and machines your agents can use." : {
 
     },
     "A device goes to OSMates once you choose it in the Virtual Machine Accessories menu. An attached device is remembered and attached again whenever it comes back." : {
@@ -716,6 +735,12 @@
     "A seat in %@" : {
 
     },
+    "A small Linux machine agents copy for each task. It downloads about %@." : {
+
+    },
+    "A small Linux machine agents copy for each task. It shares the Debian download." : {
+
+    },
     "A system UUID is Windows'; this machine keeps its identity or takes a new one." : {
 
     },
@@ -737,15 +762,8 @@
     "API keys" : {
 
     },
-    "About %@, %@ unpacked" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "About %1$@, %2$@ unpacked"
-          }
-        }
-      }
+    "About %@" : {
+
     },
     "Access Limit" : {
 
@@ -907,7 +925,10 @@
     "Agents" : {
 
     },
-    "Agents use machines through the osmates command. OSMates asks you before an agent touches a machine." : {
+    "Agents now start copies of Debian 13 for Agents." : {
+
+    },
+    "Agents start a copy of this small Linux machine for each task, so they never run code on your Mac. OSMates makes it now, once." : {
 
     },
     "All" : {
@@ -1071,6 +1092,9 @@
     "Also remove this Mac from the account" : {
 
     },
+    "Also set up %@" : {
+
+    },
     "Alt+Print Screen" : {
 
     },
@@ -1174,6 +1198,9 @@
     "Apple did not answer" : {
 
     },
+    "Apple didn’t answer." : {
+
+    },
     "Applying…" : {
 
     },
@@ -1211,6 +1238,9 @@
 
     },
     "Asking Apple for the newest macOS…" : {
+
+    },
+    "Asking Apple for the size…" : {
 
     },
     "Asking the background service…" : {
@@ -1351,6 +1381,9 @@
     },
     "Blocked" : {
 
+    },
+    "Both" : {
+      "comment" : "The welcome's goal: a desktop and agents"
     },
     "Both Ways" : {
 
@@ -1494,6 +1527,9 @@
     "Change backups of machines" : {
 
     },
+    "Change connections later in Settings > Agents. Agents that only run shell commands use the osmates command, which you turn on in Settings > Command Line." : {
+
+    },
     "Change it, and add other destinations, in the machine’s settings." : {
 
     },
@@ -1513,9 +1549,6 @@
 
     },
     "Change the machine’s settings" : {
-
-    },
-    "Change these in Settings > Privacy." : {
 
     },
     "Change what the agent may do on the machine" : {
@@ -1603,9 +1636,6 @@
     "Checking the image…" : {
 
     },
-    "Checking the room the machine needs…" : {
-
-    },
     "Checking the video…" : {
 
     },
@@ -1618,7 +1648,7 @@
     "Choices" : {
 
     },
-    "Choose Another System…" : {
+    "Choose Another System" : {
 
     },
     "Choose Folder…" : {
@@ -1633,10 +1663,16 @@
     "Choose I/O > Release Pointer to release the pointer" : {
 
     },
+    "Choose ISO…" : {
+
+    },
     "Choose Program…" : {
 
     },
     "Choose Program… allows a program that hasn’t asked yet. OSMates reads its signature when you allow it." : {
+
+    },
+    "Choose Your Desktop" : {
 
     },
     "Choose a Folder for “%@”" : {
@@ -1700,6 +1736,9 @@
 
     },
     "Chosen when the machine was created." : {
+
+    },
+    "Claude Code, Codex and other agents run code in machines instead of on your Mac." : {
 
     },
     "Click %lld times at %@, %@" : {
@@ -1818,7 +1857,7 @@
     "Connect %@ to OSMates" : {
 
     },
-    "Connect an Agent…" : {
+    "Connect Your AI Agents" : {
 
     },
     "Connect to a Mac" : {
@@ -1892,6 +1931,9 @@
 
     },
     "Converting the disk" : {
+
+    },
+    "Copied" : {
 
     },
     "Copies in “%@”" : {
@@ -2010,19 +2052,28 @@
     "Create" : {
 
     },
-    "Create Debian Machine" : {
+    "Create Later" : {
+
+    },
+    "Create Machine" : {
+
+    },
+    "Create Machines" : {
 
     },
     "Create Passkey" : {
 
     },
+    "Create a desktop for yourself or machines for your AI agents, or drop an ISO or IPSW file here." : {
+
+    },
     "Create a machine" : {
 
     },
-    "Create a machine from this file" : {
+    "Create a machine any time with File > New Machine." : {
 
     },
-    "Create a machine, or drop an ISO or IPSW file here." : {
+    "Create a machine from this file" : {
 
     },
     "Create a passkey for “%@”?" : {
@@ -2089,6 +2140,9 @@
     "Custom Size" : {
 
     },
+    "Customize…" : {
+
+    },
     "Custom…" : {
 
     },
@@ -2099,6 +2153,9 @@
 
     },
     "Date and Time" : {
+
+    },
+    "Debian 13 with Xfce" : {
 
     },
     "Delete" : {
@@ -2144,6 +2201,9 @@
 
     },
     "Description" : {
+
+    },
+    "Desktop" : {
 
     },
     "Destination" : {
@@ -2259,10 +2319,16 @@
     "Download" : {
 
     },
+    "Download OSMates again." : {
+
+    },
     "Download and install updates automatically" : {
 
     },
     "Download from Microsoft" : {
+
+    },
+    "Download from Microsoft…" : {
 
     },
     "Downloaded" : {
@@ -2287,6 +2353,24 @@
 
     },
     "Downloads about %@" : {
+
+    },
+    "Downloads about %@, then packages. Setup can take up to an hour." : {
+
+    },
+    "Downloads about %@." : {
+
+    },
+    "Downloads about %@. Ready a minute or two after the download." : {
+
+    },
+    "Downloads about %@. Ready in a few minutes." : {
+
+    },
+    "Downloads from Apple, then sets up its account and signs in by itself." : {
+
+    },
+    "Downloads from Apple. In its window, you finish Setup Assistant, then install OSMates Agent." : {
 
     },
     "Draft" : {
@@ -2324,6 +2408,9 @@
 
     },
     "EDR" : {
+
+    },
+    "Each Copy Uses" : {
 
     },
     "Each display opens in its own window. A change applies at once while the machine runs." : {
@@ -2468,6 +2555,9 @@
     "Failed: %@" : {
 
     },
+    "Fedora Workstation 44 with GNOME" : {
+
+    },
     "File" : {
 
     },
@@ -2504,9 +2594,6 @@
     "Firmware updated" : {
 
     },
-    "First Machine" : {
-
-    },
     "First Seen" : {
 
     },
@@ -2526,6 +2613,9 @@
 
     },
     "For This Session" : {
+
+    },
+    "For Your Agents" : {
 
     },
     "For its session" : {
@@ -2655,6 +2745,12 @@
 
     },
     "General" : {
+
+    },
+    "Get Started…" : {
+
+    },
+    "Getting the systems from OSMates’ background service" : {
 
     },
     "GitHub" : {
@@ -2806,6 +2902,9 @@
     "Held while an agent drives the machine: the machine sees black" : {
 
     },
+    "Help Improve OSMates" : {
+
+    },
     "HiDPI" : {
 
     },
@@ -2878,6 +2977,9 @@
     "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders." : {
 
     },
+    "If you bought OSMates Pro, sign in with the TablePro Account you bought it on. Your purchase is on that account, which TablePro uses too." : {
+
+    },
     "If you set %@ for %@, it reads its settings from another file. Connect it from Terminal instead." : {
       "localizations" : {
         "en" : {
@@ -2906,7 +3008,13 @@
     "Importing the Activation File" : {
 
     },
+    "In %@, start a new session and ask:" : {
+
+    },
     "In Progress" : {
+
+    },
+    "In its window, finish Setup Assistant, then install OSMates Agent from My Shared Files." : {
 
     },
     "In pixels: %@ to %@ wide and %@ to %@ high." : {
@@ -3061,6 +3169,9 @@
     "It has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the machine:" : {
 
     },
+    "It has no window. Agents can also use any machine you create, once you allow them." : {
+
+    },
     "It is being created." : {
 
     },
@@ -3145,6 +3256,9 @@
 
     },
     "It sends its codes only to a computer’s own address, which any program there can take. Allow it only if you started this on that computer." : {
+
+    },
+    "It starts when it’s ready, even if you quit OSMates." : {
 
     },
     "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
@@ -3272,6 +3386,12 @@
 
     },
     "Its volume isn’t attached." : {
+
+    },
+    "Its window opens when it’s ready." : {
+
+    },
+    "Its window opens when you click Done." : {
 
     },
     "Its workspace’s changes come out when it shuts down after a start, which then deletes it. Delete Machine… deletes them with it." : {
@@ -3406,6 +3526,9 @@
     "Later" : {
 
     },
+    "Learn More" : {
+
+    },
     "Leave full screen on every screen and go back to the machine’s number of displays." : {
 
     },
@@ -3505,6 +3628,9 @@
 
     },
     "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their x86_64 libraries in the machine." : {
+
+    },
+    "Linux, Windows or macOS in a window on your Mac." : {
 
     },
     "List USB devices" : {
@@ -3639,6 +3765,9 @@
     "Machine ID" : {
 
     },
+    "Machine Name" : {
+
+    },
     "Machine Settings…" : {
 
     },
@@ -3652,6 +3781,9 @@
 
     },
     "Machines at once" : {
+
+    },
+    "Machines for my AI agents" : {
 
     },
     "Machines on it lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts." : {
@@ -3720,6 +3852,9 @@
     "Manage Account" : {
 
     },
+    "Manage Macs…" : {
+
+    },
     "Manage the passkeys on the security key?" : {
 
     },
@@ -3783,7 +3918,7 @@
     "Move Here" : {
 
     },
-    "Move OSMates to the Applications folder" : {
+    "Move OSMates to Applications" : {
 
     },
     "Move Them to “%@”" : {
@@ -3842,6 +3977,9 @@
 
     },
     "Needed" : {
+
+    },
+    "Needs Microsoft’s Windows 11 for Arm ISO and a Windows license. Setup runs about 20 minutes on its own." : {
 
     },
     "Needs macOS 27 or later" : {
@@ -4065,7 +4203,7 @@
 
     },
     "None" : {
-
+      "comment" : "No installation file chosen"
     },
     "None (headless)" : {
 
@@ -4083,9 +4221,6 @@
 
     },
     "Not Found" : {
-
-    },
-    "Not Now" : {
 
     },
     "Not available: %@" : {
@@ -4259,6 +4394,9 @@
     "OSMates Is Missing a Part" : {
 
     },
+    "OSMates Is Ready" : {
+
+    },
     "OSMates Needs Your Approval" : {
 
     },
@@ -4275,6 +4413,9 @@
 
     },
     "OSMates adds this rule to the allowed destinations of “%@”, which Machine Settings lists. It applies while Network Access is Allowed Destinations Only." : {
+
+    },
+    "OSMates also checks for updates once a day and downloads the systems you choose. Change these in Settings > Privacy and Settings > Updates." : {
 
     },
     "OSMates cannot read where the connection goes" : {
@@ -4345,7 +4486,13 @@
     "OSMates did not resolve the name to that address" : {
 
     },
+    "OSMates didn’t find an agent app on this Mac. It works with Claude Code, Codex, Cursor, VS Code, Zed and others." : {
+
+    },
     "OSMates downloads the image and checks it against the checksum before it makes the machine." : {
+
+    },
+    "OSMates downloads the system, sets it up and opens its window when it’s ready." : {
 
     },
     "OSMates ends what you chose, then starts its new service and brings the machines back." : {
@@ -4355,9 +4502,6 @@
 
     },
     "OSMates found none of these apps on this Mac." : {
-
-    },
-    "OSMates goes online for updates and for the systems you install." : {
 
     },
     "OSMates hasn’t reached the account service since %@." : {
@@ -4376,7 +4520,7 @@
     "OSMates is open from a disk image or a temporary copy, so it can’t link osmates. Move OSMates to the Applications folder and open it from there." : {
 
     },
-    "OSMates is open from a disk image or a temporary copy, so it can’t run its background service or install updates. Quit OSMates, drag it to the Applications folder in Finder, and open it from there." : {
+    "OSMates is open from its disk image, so it can’t run machines or update itself. Drag OSMates to the Applications folder, then open it from there." : {
 
     },
     "OSMates keeps it in your Keychain, creates your account with it and uses it once to install its guest agent. An IPSW older than macOS 27 runs Setup Assistant instead." : {
@@ -4395,6 +4539,9 @@
 
     },
     "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
+
+    },
+    "OSMates runs Linux, Windows and macOS on this Mac, in machines you and your AI agents can use." : {
 
     },
     "OSMates runs from a disk image or a read-only volume. Move OSMates to the Applications folder and open it from there." : {
@@ -4460,6 +4607,9 @@
     "OSMates’ background service isn’t responding, so these settings are the last it gave, and they can’t change until it answers again." : {
 
     },
+    "OSMates’ background service isn’t responding." : {
+
+    },
     "OSMates’ login item isn’t registered, so “%@” won’t start at login." : {
 
     },
@@ -4476,6 +4626,9 @@
 
     },
     "Old snapshots deleted" : {
+
+    },
+    "Omarchy with Hyprland" : {
 
     },
     "On" : {
@@ -4568,9 +4721,6 @@
     "Open Machine Settings…" : {
 
     },
-    "Open Settings > Agents" : {
-
-    },
     "Open Settings at ssh by Name" : {
 
     },
@@ -4641,6 +4791,9 @@
 
     },
     "Other Machine…" : {
+
+    },
+    "Other Systems…" : {
 
     },
     "Other machines use a host-only network of this name." : {
@@ -4823,6 +4976,9 @@
 
     },
     "Pro" : {
+
+    },
+    "Pro runs any number of machines at once and adds templates, credentials and agent sandboxes. OSMates Free needs no account." : {
 
     },
     "Pro stays, for good, on every release dated up to the end of your first year of updates and within each later one. A later release runs as Free unless you renew before it comes out." : {
@@ -5196,6 +5352,9 @@
     "Report" : {
 
     },
+    "Report a Problem…" : {
+
+    },
     "Reports" : {
 
     },
@@ -5393,7 +5552,7 @@
     "Rosetta for Linux isn’t installed on this Mac." : {
 
     },
-    "Run Linux, macOS and Windows machines on this Mac, for you and your AI agents." : {
+    "Run Machines in the Background" : {
 
     },
     "Run a program" : {
@@ -5418,6 +5577,9 @@
 
     },
     "Running Networks" : {
+
+    },
+    "Runs %@" : {
 
     },
     "Runs OSMates %@; suspend or quit it to finish the update" : {
@@ -5663,7 +5825,16 @@
     "Set Password…" : {
 
     },
+    "Set Up Later" : {
+
+    },
+    "Set Up a Machine for Your Agents" : {
+
+    },
     "Set the password" : {
+
+    },
+    "Setting Up Machines for Your Agents" : {
 
     },
     "Setting Up Xcode" : {
@@ -5819,6 +5990,9 @@
     "Show what agents did on the machine" : {
 
     },
+    "Show “%@” in Library" : {
+
+    },
     "Showing what it last sent." : {
 
     },
@@ -5862,6 +6036,12 @@
 
     },
     "Sign In" : {
+
+    },
+    "Sign In Later" : {
+
+    },
+    "Sign In for OSMates Pro" : {
 
     },
     "Sign In…" : {
@@ -5916,6 +6096,12 @@
 
     },
     "Signed in" : {
+
+    },
+    "Signed in as %@." : {
+
+    },
+    "Signed in." : {
 
     },
     "Signed without a developer’s certificate" : {
@@ -6033,9 +6219,6 @@
 
     },
     "Starting macOS for the first time" : {
-
-    },
-    "Starting the background service…" : {
 
     },
     "Starting “%@”…" : {
@@ -6611,9 +6794,6 @@
     "The machine lacked %@, so its set-up left them." : {
 
     },
-    "The machine needs the background service." : {
-
-    },
     "The machine restarts from the snapshot’s disk." : {
 
     },
@@ -6841,10 +7021,16 @@
     "This Mac" : {
 
     },
+    "This Mac can’t run virtual machines." : {
+
+    },
     "This Mac connects to it at %@" : {
 
     },
     "This Mac couldn’t sign out." : {
+
+    },
+    "This Mac doesn’t install or run macOS %lld, which needs macOS 26.6 or later. Update this Mac, or choose an IPSW file of macOS 26 in Other Systems." : {
 
     },
     "This Mac doesn’t install or run macOS 27, which needs macOS 26.6 or later." : {
@@ -6918,6 +7104,9 @@
 
     },
     "This Mac lacks the layout, so OSMates pastes text there." : {
+
+    },
+    "This Mac runs %@." : {
 
     },
     "This Mac signs out of %@." : {
@@ -7019,7 +7208,7 @@
     "This build doesn’t update itself. Updates come to the copy of OSMates downloaded from osmates.com." : {
 
     },
-    "This build never checks for updates." : {
+    "This build doesn’t update itself. Updates come to the copy of OSMates downloaded from osmates.com. Change these in Settings > Privacy and Settings > Updates." : {
 
     },
     "This copy has no account sign-in. The official app from osmates.com signs in." : {
@@ -7029,6 +7218,9 @@
 
     },
     "This copy lacks its background service. Download OSMates again." : {
+
+    },
+    "This copy of OSMates is missing its background service." : {
 
     },
     "This copy of OSMates was replaced while it ran. Relaunch to use the new one." : {
@@ -7077,6 +7269,9 @@
 
     },
     "This machine doesn’t take that size. Choose one within the sizes below." : {
+
+    },
+    "This page continues by itself once OSMates is allowed." : {
 
     },
     "This range holds more than 100,000 records. Choose a shorter range to see the oldest." : {
@@ -7158,6 +7353,12 @@
     "To pair, choose Pair a Mac… here. On the other Mac, choose Connect to a Mac… in Settings > Remote and pick this Mac, then type here the code it shows. Pair a Mac… needs This Network on." : {
 
     },
+    "To sign in later, choose OSMates > Settings, then Account. A Mac without internet can be activated there too." : {
+
+    },
+    "To turn it off, choose OSMates > Settings, then General." : {
+
+    },
     "To “%@”" : {
 
     },
@@ -7235,6 +7436,9 @@
     "Try Again at Next Start" : {
 
     },
+    "Try It" : {
+
+    },
     "Turn Back into Machine" : {
 
     },
@@ -7275,9 +7479,6 @@
 
     },
     "Turn on a browser’s notifications" : {
-
-    },
-    "Turn on the background service to create a machine." : {
 
     },
     "Turn on “Displays have separate Spaces” to use full screen on every display." : {
@@ -7347,6 +7548,9 @@
 
     },
     "USB device not attached" : {
+
+    },
+    "Ubuntu 26.04 LTS with GNOME" : {
 
     },
     "Undo %@’s session on “%@”?" : {
@@ -7482,6 +7686,12 @@
     "Use Default Folder" : {
 
     },
+    "Use OSMates to run uname -a in a new machine." : {
+
+    },
+    "Use OSMates to take a screenshot of %@." : {
+
+    },
     "Use a password without a line break." : {
 
     },
@@ -7549,6 +7759,9 @@
 
     },
     "User-data is for Linux machines." : {
+
+    },
+    "Uses" : {
 
     },
     "Uses OSMates’ command line." : {
@@ -7714,6 +7927,9 @@
     "What agents and you do with machines shows here." : {
 
     },
+    "What do you want to use OSMates for?" : {
+
+    },
     "What happens to %@" : {
 
     },
@@ -7763,6 +7979,9 @@
     "When its guest agent doesn’t answer for 3 minutes while the machine runs and the Mac is awake, OSMates shuts the machine down, turning it off if it doesn’t shut down in time, and starts it again. After 3 restarts in an hour, the next time it stays shut down and you’re notified." : {
 
     },
+    "When you click Continue, macOS adds OSMates to Login Items & Extensions and may show a notification about it. You can turn it off there or in Settings > General." : {
+
+    },
     "When you quit a machine" : {
 
     },
@@ -7779,6 +7998,9 @@
 
     },
     "Windows" : {
+
+    },
+    "Windows 11" : {
 
     },
     "Windows 11 Pro installs, and its first sign-in upgrades it to %@ with Microsoft's setup key, which activates nothing. Enter a product key for it in Settings > System > Activation once Windows runs." : {
@@ -7928,6 +8150,12 @@
     "You added the Include to ~/.ssh/config yourself, so remove it there to turn this off." : {
 
     },
+    "You can close this window; creating goes on." : {
+
+    },
+    "You can create any kind of machine later." : {
+
+    },
     "You can’t undo this action." : {
 
     },
@@ -7943,7 +8171,7 @@
     "You made this link, so remove it yourself:" : {
 
     },
-    "You reach it from Terminal, and agents can use it. OSMates downloads its image when you create it, and starts it once it’s ready." : {
+    "You make the account in Setup Assistant, in the machine’s window." : {
 
     },
     "You stopped the agent." : {
@@ -7953,6 +8181,12 @@
 
     },
     "You took control at %@." : {
+
+    },
+    "You use this password to sign in and unlock the screen." : {
+
+    },
+    "You use this password to sign in and unlock the screen. SSH takes your keys from ~/.ssh." : {
 
     },
     "You used the machine’s window" : {
@@ -7971,6 +8205,9 @@
 
     },
     "You, through Shortcuts" : {
+
+    },
+    "Your Agents Are Ready" : {
 
     },
     "Your Mac shows one screen. Connect another to use full screen on all displays." : {
@@ -8005,6 +8242,9 @@
 
     },
     "Your ssh configuration or this Mac already uses these machines’ names." : {
+
+    },
+    "Your year of updates starts at OSMates %@." : {
 
     },
     "Your year of updates starts on the day OSMates %@ comes out. Until then, every beta runs as Pro." : {
@@ -8361,6 +8601,9 @@
     "macOS %@ is offered as an upgrade. Install it from System Settings in the machine." : {
 
     },
+    "macOS %@, the newest for this Mac" : {
+
+    },
     "macOS Recovery" : {
 
     },
@@ -8389,6 +8632,9 @@
 
     },
     "macOS didn’t turn it off: %@" : {
+
+    },
+    "macOS didn’t turn on OSMates’ background service: %@" : {
 
     },
     "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
@@ -8771,6 +9017,12 @@
     "“%@” (unverified)" : {
 
     },
+    "“%@” Couldn’t Be Created" : {
+
+    },
+    "“%@” Is Ready" : {
+
+    },
     "“%@” Is Stopped" : {
 
     },
@@ -8934,6 +9186,9 @@
 
     },
     "“%@” is gone. Images download to your startup disk until you choose a folder again." : {
+
+    },
+    "“%@” is in your library." : {
 
     },
     "“%@” is moving to another volume." : {

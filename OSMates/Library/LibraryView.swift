@@ -11,7 +11,7 @@ struct LibraryView: View {
     @Environment(LibraryModel.self) private var model
     @Environment(LibraryNavigation.self) private var navigation
     @Environment(ServiceRegistration.self) private var registration
-    @Environment(WelcomeModel.self) private var welcome
+    @Environment(WelcomeWindowModel.self) private var welcome
     @Environment(WindowRequests.self) private var requests
     @Environment(ApprovalModel.self) private var approvals
     @Environment(AgentQuestions.self) private var questions
@@ -35,16 +35,8 @@ struct LibraryView: View {
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var showsCreator = false
     @State private var diagnostics: DiagnosticsModel?
-    // The sheet that takes the welcome's place once it has gone: one sheet at a time (ADR-0106).
-    @State private var afterWelcome: AfterWelcome?
-    // Only a welcome on screen calls welcomeDismissed; one about to show just yields.
-    @State private var welcomeOnScreen = false
     // A question's link that came before the library met osmatesd, for the copy that runs it.
     @State private var unshownQuestion: URL?
-
-    private enum AfterWelcome {
-        case creator, diagnostics
-    }
 
     var body: some View {
         LibraryShell(
@@ -103,23 +95,10 @@ struct LibraryView: View {
                 DiagnosticsSheet(model: diagnostics)
             }
         }
-        // The welcome yields to every other sheet and comes back after them (ADR-0106).
-        .sheet(isPresented: welcomePresented, onDismiss: welcomeDismissed) {
-            WelcomeSheet { leaveWelcome(for: .creator) }
-                .onAppear { welcomeOnScreen = true }
-        }
-        // Help > Collect Diagnostics…, with the selected machine (ADR-0100 point 14), once the welcome has gone.
+        // Help > Collect Diagnostics…, with the selected machine (ADR-0100 point 14).
         .onChange(of: requests.diagnostics, initial: true) { _, asked in
-            guard asked else { return }
-            if welcomeShows {
-                leaveWelcome(for: .diagnostics)
-            } else {
+            if asked {
                 openDiagnostics()
-            }
-        }
-        .onChange(of: requests.welcome, initial: true) { _, asked in
-            if asked, requests.takeWelcome() {
-                welcome.reopen()
             }
         }
         // New Machine from Template… opens the creator at the template's form (ADR-0161).
@@ -176,12 +155,6 @@ struct LibraryView: View {
                 MachineSettingsMemory().forget(besides: Set(ids))
             }
         }
-        // The first run registers osmatesd before the update reads it, which then finds this build recorded
-        // (ADR-0106).
-        .task {
-            await registration.registerOnFirstRun()
-            await update.check()
-        }
         // The model follows osmatesd for the app's life; the window asks for what it shows (ADR-0111).
         .onAppear {
             model.isActive = scenePhase == .active
@@ -233,7 +206,7 @@ struct LibraryView: View {
                 guard model.isAvailable else { return }
                 Task { await model.performPrimaryAction(on: entry) }
             },
-            newMachine: newMachine, open: chooseFile,
+            newMachine: newMachine, getStarted: { welcome.open(.emptyLibrary, with: openWindow) }, open: chooseFile,
             openRemote: { mac, machine in
                 openWindow(id: RemoteMachineWindow.id, value: RemoteMachineWindow.Key(mac: mac, machine: machine.id))
             },
@@ -347,10 +320,6 @@ struct LibraryView: View {
             .open, machine: url.deletingPathExtension().lastPathComponent, error: ServiceFailure(explanation: copy))
     }
 
-    private var blocksWelcome: Bool {
-        showsCreator || afterWelcome != nil || othersBlockTheCreator
-    }
-
     // A question waits in a window of its own, which blocks no sheet.
     private var othersBlockTheCreator: Bool {
         diagnostics != nil || update.isSheetShown || update.showsPending
@@ -358,16 +327,11 @@ struct LibraryView: View {
 
     // A file waits for the creator, which opens once osmatesd answers and no other sheet is up (ADR-0122).
     private var fileWaits: Bool {
-        requests.creationFile != nil && model.status != nil && afterWelcome == nil && !othersBlockTheCreator
+        requests.creationFile != nil && model.status != nil && !othersBlockTheCreator
     }
 
-    // The welcome yields without being marked shown, and comes back after the creator (ADR-0106 point 1).
     private func openCreatorForFile() {
-        if welcomeOnScreen {
-            afterWelcome = .creator
-        } else {
-            showsCreator = true
-        }
+        showsCreator = true
     }
 
     private func creatorDismissed() {
@@ -376,52 +340,8 @@ struct LibraryView: View {
         }
     }
 
-    private var welcomeShows: Bool {
-        welcome.isPresented(blocked: blocksWelcome)
-    }
-
-    // Set to false only by the person's close, Escape among them; another sheet hides it without a set.
-    private var welcomePresented: Binding<Bool> {
-        Binding(
-            get: { welcomeShows },
-            set: { shown in
-                if !shown, welcomeShows {
-                    welcome.close()
-                }
-            })
-    }
-
-    private func leaveWelcome(for next: AfterWelcome) {
-        welcome.close()
-        if welcomeOnScreen {
-            afterWelcome = next
-        } else {
-            show(next)
-        }
-    }
-
-    private func welcomeDismissed() {
-        welcomeOnScreen = false
-        if let next = afterWelcome {
-            afterWelcome = nil
-            show(next)
-        }
-    }
-
-    private func show(_ next: AfterWelcome) {
-        switch next {
-        case .creator: showsCreator = true
-        case .diagnostics: openDiagnostics()
-        }
-    }
-
-    // New Machine… with the welcome up closes it first, and the creator opens once it has gone.
     private func newMachine() {
-        if welcomeShows {
-            leaveWelcome(for: .creator)
-        } else {
-            showsCreator = true
-        }
+        showsCreator = true
     }
 
     // File > Open…, which also takes another app's machine, as Import Machine… did (ADR-0117, ADR-0122).

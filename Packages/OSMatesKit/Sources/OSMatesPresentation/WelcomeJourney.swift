@@ -161,11 +161,12 @@ public final class WelcomeJourney {
             return opening == .help || !service.registration.isEnabled
         case .machine:
             return opening != .firstLaunch || !hadMachines
+        // Get Started… is about a machine: the first run asked these, and Settings keeps them.
         case .account:
-            guard let account, account.isInThisBuild else { return false }
+            guard let account, account.isInThisBuild, opening != .emptyLibrary else { return false }
             return opening == .help || account.model.offersSignIn
         case .reports:
-            return reports.canChange
+            return opening != .emptyLibrary && reports.canChange
         case .agents:
             return opening == .help || (goalAnswered && goal.includesAgents) || agents.offersConnect
         case .finish:

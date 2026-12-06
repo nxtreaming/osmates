@@ -8,4 +8,6 @@ public enum HelpLinks {
     public static let reportProblem = URL(string: "https://osmates.com/docs/report-a-problem") ?? URL(filePath: "/")
     // The newest release, or the newest beta while there is none (ADR-0230 point 13).
     public static let download = URL(string: "https://osmates.com/download") ?? URL(filePath: "/")
+    // The guide's page on connecting agents, which the welcome's agents page offers when it finds none.
+    public static let agents = URL(string: "https://osmates.com/docs/agents") ?? URL(filePath: "/")
 }

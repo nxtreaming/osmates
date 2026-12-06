@@ -144,17 +144,17 @@ final class OpenedFileUITests: UITestCase {
         cancelTheCreator()
         app.terminate()
 
-        // The welcome yields to the creator, comes back after it, and is not marked shown (ADR-0106 point 1).
-        restoresDefault(UITestSupport.appDomain, WelcomePreference.key)
-        UITestSupport.SavedDefault.remove(domain: UITestSupport.appDomain, key: WelcomePreference.key)
+        // A file opened while the welcome shows opens the library's creator beside the welcome, which stays and is not
+        // finished; a file the form does not take waits for it (ADR-0236, ADR-0122).
+        restoresDefault(UITestSupport.appDomain, WelcomeRecord.finishedKey)
+        UITestSupport.SavedDefault.remove(domain: UITestSupport.appDomain, key: WelcomeRecord.finishedKey)
         app = XCUIApplication()
         app.launch()
-        let welcome = element("welcome.sheet")
-        XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+        let welcome = element("welcome.window")
+        XCTAssertTrue(welcome.waitForExistence(timeout: 30))
         try UITestSupport.open(ipsw)
         expectTheMacOSForm(with: ipsw.lastPathComponent, timeout: 30)
-        XCTAssertFalse(welcome.exists)
-        // A file the form does not take waits, and its creator opens once the form goes, before the welcome.
+        XCTAssertTrue(welcome.exists)
         try UITestSupport.open(notes())
         XCTAssertTrue(element("creator.nextFile").waitForExistence(timeout: 10))
         element("creator.cancel").click()
@@ -164,12 +164,11 @@ final class OpenedFileUITests: UITestCase {
         XCTAssertTrue(
             UITestSupport.text(of: line).hasPrefix("notes.txt is neither an ISO image nor an IPSW file"),
             UITestSupport.text(of: line))
-        XCTAssertFalse(welcome.exists)
         element("creator.cancel").click()
         XCTAssertTrue(line.waitForNonExistence(timeout: 10), "the creator of notes.txt goes")
-        XCTAssertTrue(welcome.waitForExistence(timeout: 10), "the welcome comes back once the creators went")
+        XCTAssertTrue(welcome.exists, "the welcome stays")
         XCTAssertNil(
-            try? UITestSupport.run(UITestSupport.defaults, ["read", "com.osmates.OSMates", WelcomePreference.key]))
+            try? UITestSupport.run(UITestSupport.defaults, ["read", "com.osmates.OSMates", WelcomeRecord.finishedKey]))
     }
 
     // Launch Services may ask once before it hands a quarantined file to an app; the guide says what it asked.

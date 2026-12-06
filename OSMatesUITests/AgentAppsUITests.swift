@@ -161,19 +161,26 @@ final class AgentAppsUITests: UITestCase {
         try UITestSupport.audit(app, window: window)
     }
 
-    // The welcome's Connect an Agent… opens this pane.
+    // The welcome's agents page connects through the same sheet as this pane (ADR-0236 point 12).
     @MainActor
-    func testTheWelcomeOpensAgents() throws {
+    func testTheWelcomeConnectsThroughTheSameSheet() throws {
         app.launch()
         XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 30))
         app.menuBars.menuBarItems["Help"].click()
         app.menuItems["Welcome to OSMates"].click()
-        let connect = app.descendants(matching: .any)["welcome.connectAgent"].firstMatch
+        let welcome = app.windows.containing(.any, identifier: "welcome.window").firstMatch
+        XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+        let primary = welcome.descendants(matching: .any)["welcome.primary"].firstMatch
+        let agents = welcome.descendants(matching: .any)["welcome.page.agents"].firstMatch
+        for _ in 0..<6 where !agents.exists {
+            let skip = welcome.descendants(matching: .any)["welcome.skip"].firstMatch
+            skip.exists ? skip.click() : primary.click()
+            XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { primary.isEnabled || agents.exists })
+        }
+        let connect = welcome.descendants(matching: .any)["welcome.agents.cursor.connect"].firstMatch
         XCTAssertTrue(connect.waitForExistence(timeout: 10))
-        UITestSupport.reveal(connect, in: app.sheets.firstMatch)
         connect.click()
-        XCTAssertTrue(
-            SettingsUITestSupport.window(of: app).descendants(matching: .any)["agents.apps"].firstMatch
-                .waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["agents.connect.sheet"].firstMatch.waitForExistence(timeout: 10))
+        app.typeKey(.escape, modifierFlags: [])
     }
 }

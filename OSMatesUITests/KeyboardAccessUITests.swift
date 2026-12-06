@@ -138,23 +138,30 @@ final class KeyboardAccessUITests: UITestCase {
         step(diskStepper)
     }
 
-    // First launch: the welcome, opened again from Help, reaches its first machine's offer, the other system, the agents'
-    // link, the switches and its buttons; Escape closes it, as Not Now or Done does.
+    // The Welcome window, opened again from Help: Tab reaches the goal tiles and the bar's buttons, the arrows change
+    // the goal, Return is Continue, Command-Left Bracket is Back, and Escape is a page's skip (ADR-0236).
     @MainActor
     func testTheWelcomeByKeyboard() throws {
         app.launch()
         _ = UITestSupport.library(of: app)
         UITestSupport.chooseWithKeyboard("Help", "Welcome to OSMates", in: app)
-        XCTAssertTrue(element("welcome.sheet").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("welcome.page.start").waitForExistence(timeout: 10))
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.element("welcome.create").isEnabled })
-        // Done while the library has machines, Not Now while it is empty.
-        let close = element("welcome.done").exists ? "welcome.done" : "welcome.notNow"
-        for control in ["welcome.chooseSystem", "welcome.connectAgent", "welcome.create", close] {
-            tab(to: control)
-        }
+        tab(to: "welcome.goal.agents")
+        app.typeKey(.upArrow, modifierFlags: [])
+        tab(to: "welcome.primary")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(element("welcome.page.service").waitForExistence(timeout: 10), "Return is Continue")
+        app.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(element("welcome.page.start").waitForExistence(timeout: 10), "Command-Left Bracket is Back")
+        app.typeKey(.return, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(element("welcome.page.machine").waitForExistence(timeout: 10))
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.element("welcome.skip").isEnabled })
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(element("welcome.sheet").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { !self.element("welcome.page.machine").exists })
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(element("welcome.window").waitForNonExistence(timeout: 5))
     }
 
     // Create a Linux machine: ⌘N, the arrows to Debian 13, Return to Continue, the name typed, each resource's control
@@ -400,10 +407,7 @@ final class KeyboardAccessUITests: UITestCase {
         app.launch()
         _ = UITestSupport.library(of: app)
 
-        UITestSupport.chooseWithKeyboard("Help", "Welcome to OSMates", in: app)
-        XCTAssertTrue(element("welcome.sheet").waitForExistence(timeout: 10))
-        tab(to: "welcome.connectAgent")
-        app.typeKey(" ", modifierFlags: [])
+        SettingsUITestSupport.open("Agents", in: app)
         XCTAssertTrue(element("agents.apps").waitForExistence(timeout: 10), "Settings > Agents")
         tab(to: "agents.apps.cursor.connect")
         app.typeKey(" ", modifierFlags: [])
@@ -415,8 +419,6 @@ final class KeyboardAccessUITests: UITestCase {
         XCTAssertTrue(element("agents.connect.sheet").waitForNonExistence(timeout: 10))
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(element("agents.apps").waitForNonExistence(timeout: 5))
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(element("welcome.sheet").waitForNonExistence(timeout: 5))
 
         let allowed = try machine(display: true)
         try UITestSupport.osmates("vm", "start", allowed, "--wait", "agent")

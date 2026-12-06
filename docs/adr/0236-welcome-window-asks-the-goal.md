@@ -40,9 +40,13 @@ date: 2026-12-05
 
 1. **A window.** The first run is the Welcome to OSMates window, an auxiliary `Window` scene that opens at launch while
    the app's defaults have no true `WelcomeFinished`, is never restored, and keeps the library hidden at launch until
-   it is finished; Window > Library still opens it. It shows one page at a time with one decision each, Back in the
-   title bar, and at most two buttons at the bottom: the page's skip or other action, then its primary one, which
-   Return takes. Escape takes a skip. Its look follows [ADR-0231](0231-current-macos-design-language.md).
+   it is finished. Window > Library still opens the library, and so does an update that needs the person, whose sheet
+   is the library's: the launch's update check runs from the app, not from a window. The window is 640 points wide and
+   as tall as its page, with a 480-point column; it shows one page at a time with one decision each, Back in the
+   title bar, present and off on the first page shown, and at most two buttons floating at the bottom: the page's
+   skip or other action, then its primary one, which Return takes. Escape takes a skip. From the first machine's
+   page on, the bar's leading side shows the creations, half the window wide on every page. Its look follows
+   [ADR-0231](0231-current-macos-design-language.md).
 2. **Seven pages, in order.** What the person wants to use OSMates for; the background service; the first machine,
    whose download starts there; sign in for Pro, with Sign In Later; crash reports and usage statistics; connect AI
    agents, with Set Up Later; done. The later pages are answered while the download runs, and a status line at the
@@ -50,9 +54,12 @@ date: 2026-12-05
 3. **Only what is left.** At the first launch a page shows only while it has something to ask: the goal and the first
    machine while the library has no machine, read again once the service is on, the service while it is not on,
    sign-in in a build with the account while the Mac is signed out, reports while the person can change them, agents
-   while agent apps are on this Mac and none is connected or the goal includes agents, and the last page always. A
-   page once shown stays in the journey, and Back returns along the pages shown. The old `WelcomeShown` is not read, so
-   a person who passed the old welcome sees this one once, with the pages still to do.
+   while agent apps are on this Mac and none is connected or the goal includes agents, and the last page always.
+   Help > Welcome to OSMates shows every page of the build. The library's Get Started… is about a machine: the goal
+   when none is remembered, the service while it is off, the first machine, agents as at the first launch, and the
+   last page; sign-in and reports, which the first run asked, stay in Settings. A page once shown stays in the
+   journey, and Back returns along the pages shown. The old `WelcomeShown` is not read, so a person who passed the
+   old welcome sees this one once, with the pages still to do.
 4. **The goal.** A desktop for me, machines for my AI agents, or both. Both is selected when an agent app OSMates knows
    is on this Mac, from local files only; otherwise a desktop. Continue keeps it as `WelcomeGoal` in the app's
    defaults.
@@ -92,7 +99,8 @@ date: 2026-12-05
     official build turns Sparkle's automatic checks on unless the person or a profile chose; the switch lives in
     Settings > Updates alone.
 12. **Agents.** Page 6 lists the agent apps found with Connect… or Change…, through Settings > Agents' model and
-    sheet. The first Connect asks whether OSMates may notify, as agents' questions do. Disconnect stays in Settings.
+    sheet, which scrolls inside the window's height. The first Connect asks whether OSMates may notify, as agents'
+    questions do. Disconnect stays in Settings.
 13. **The last page.** It says whether the first machine is creating, ready or failed, offers a prompt to copy into a
     connected agent, and shows an agent's question with Answer… while it is open. When a creation stopped, this page
     and the first machine's have Try Again, which resumes it, and Choose Another System, which deletes it and asks
@@ -101,10 +109,12 @@ date: 2026-12-05
     creation detail does ([ADR-0122](0122-file-opening-selects-machine-creator.md)), and its Try Again stays off. One
     `osmatesd` refused before listing it has nothing to resume and only Choose Another System. A creation made again
     from there returns to the last page, and the desktop's line stays above the template's.
-14. **Leaving and coming back.** Done and the window's close set `WelcomeFinished`; a quit does not, so the next
-    launch opens the welcome again. A profile or `-WelcomeFinished YES` skips it. Help > Welcome to OSMates opens the
-    window with every page of the build in its live state, the remembered goal selected. The library's empty state
-    has Get Started…, which opens it at the first machine with the remembered goal, or at the goal without one.
+14. **Leaving and coming back.** Done and the window's close set `WelcomeFinished`, and the close opens the library on
+    the first machine, so the app stays; a quit does not set it, so the next launch opens the welcome again. A
+    profile or `-WelcomeFinished YES` skips it. Help > Welcome to OSMates opens the window with every page of the build
+    in its live state, the remembered goal selected. The library's empty state has Get Started…, which opens it at
+    the first machine with the remembered goal, or at the goal without one. A file opened while the window shows
+    opens New Machine on the library beside it, and the creation it starts becomes the first machine.
 15. **A copy that has to move.** ADR-0213's alert stays the one alert before any window, titled Move OSMates to
     Applications: "OSMates is open from its disk image, so it can't run machines or update itself. Drag OSMates to the
     Applications folder, then open it from there." Show in Finder selects the original when a mounted volume holds an
@@ -112,8 +122,11 @@ date: 2026-12-05
 16. **Code.** `WelcomeGoal` and `FirstMachineOffer` in `OSMatesDomain`; `WelcomeRecord`, `WelcomeJourney`,
     `ServiceStep`, `FirstMachineStep`, `AccountStep`, `AgentsStep` and `DownloadPace` in `OSMatesPresentation`, over
     `ServiceRegistration`, `LibraryModel`, `MachineCreatorModel`, `AccountModel`, `ReportsModel`, `AgentAppsModel` and
-    `AgentQuestions`. The journey's buttons are actions that `OSMatesInterface` words, and its clock is injected. No
-    new port, request or tool.
+    `AgentQuestions`. The journey's buttons are actions that `OSMatesInterface` words, and its clock is injected.
+    `WelcomeWindowView` and a view for each page in `OSMatesInterface/Onboarding/Welcome` draw it over
+    `WelcomeHandlers`, what only the app has; the app's `WelcomeWindow` scene adds New Machine and Collect Diagnostics
+    as sheets on the window, Settings > Account, the question window and the library. No new port, request or
+    tool.
 17. **Earlier decisions.** This replaces points 1, 2 and 4 to 8 of
     [ADR-0106](0106-first-launch-setup-and-machine-creation.md) and the welcome's sheet of point 15 of
     [ADR-0155](0155-library-window-and-shared-engine.md), and amends point 3 of

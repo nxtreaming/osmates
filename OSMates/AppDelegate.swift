@@ -1,5 +1,6 @@
 import AppKit
 import OSMatesApplication
+import OSMatesDomain
 import OSMatesInterface
 import OSMatesPlatform
 import OSMatesPresentation
@@ -59,9 +60,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate()
         if MoveToApplicationsAlert.ask() == .showInFinder {
-            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+            NSWorkspace.shared.activateFileViewerSelecting([Self.original()])
         }
         Darwin.exit(EXIT_SUCCESS)
+    }
+
+    // The copy on the mounted disk image Gatekeeper translocated this one from, or this one (ADR-0236 point 15).
+    private static func original() -> URL {
+        let files = FileManager.default
+        let volumes = files.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
+        let copies = volumes.flatMap { volume in
+            ((try? files.contentsOfDirectory(at: volume, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.pathExtension == "app" }
+                .map { app in
+                    let bundle = Bundle(url: app)
+                    return AppLocation.Copy(
+                        path: app.path(percentEncoded: false), identifier: bundle?.bundleIdentifier,
+                        build: bundle?.infoDictionary?["CFBundleVersion"] as? String)
+                }
+        }
+        let path = OSMatesApp.installed.location.original(
+            among: copies, identifier: Bundle.main.bundleIdentifier,
+            build: Bundle.main.infoDictionary?["CFBundleVersion"] as? String)
+        return URL(filePath: path)
     }
 
     @objc private func ignoreLaunchEvent(_ event: NSAppleEventDescriptor, withReply reply: NSAppleEventDescriptor) {}
@@ -104,9 +125,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // While the menu bar extra shows, closing the library keeps OSMates open with its Dock icon (ADR-0111).
+    // While the menu bar extra shows, closing the library keeps OSMates open with its Dock icon (ADR-0111). Closing the
+    // welcome opens the library, so the app stays (ADR-0236).
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !(MenuBarPreference().isShown && !OSMatesApp.endsBeforeWindows)
+        if WelcomeWindowModel.handsOver {
+            return false
+        }
+        return !(MenuBarPreference().isShown && !OSMatesApp.endsBeforeWindows)
     }
 
     private func finish(_ operation: () throws -> Void) {

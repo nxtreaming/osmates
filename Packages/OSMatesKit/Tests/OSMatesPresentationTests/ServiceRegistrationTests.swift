@@ -5,7 +5,8 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// ADR-0106: the first run registers osmatesd by itself and records the build; after it, Register is the person's.
+// ADR-0106, ADR-0236: osmatesd registers when the person asks, on the welcome's page 2 or with Turn On, and records
+// the build.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ServiceRegistrationTests {
     final class App {
@@ -27,65 +28,25 @@ import Testing
             whenRegistered: { [app] in app.reloads += 1 }, registerRetry: (.milliseconds(10), within))
     }
 
-    @Test func registersOnTheFirstRunAndRecordsTheBuild() async {
+    // The welcome's page 2 Continue, or Turn On: the build is recorded for the update's check.
+    @Test func registersAndRecordsTheBuild() async {
         let control = FakeLaunchAgentControl(status: .notRegistered)
         let registration = registration(control)
 
-        #expect(await registration.registerOnFirstRun())
+        await registration.register()
 
         #expect(control.calls == ["register"])
         #expect(control.registeredBuild == "build-1")
         #expect(registration.isEnabled && registration.problem == nil)
         #expect(app.reloads == 1, "the library loads from the osmatesd it started")
-        #expect(await !registration.registerOnFirstRun(), "once registered, never again by itself")
-        #expect(control.calls == ["register"])
     }
 
-    @Test func leavesAnUnregisterAlone() async {
-        let control = FakeLaunchAgentControl(status: .notRegistered, registeredBuild: "build-0")
-        let registration = registration(control)
-
-        #expect(await !registration.registerOnFirstRun())
-
-        #expect(control.calls.isEmpty)
-        #expect(registration.status == .notRegistered && registration.problem == nil)
-    }
-
-    // Registered by hand or waiting in Login Items, before any build of the app recorded it.
-    @Test(arguments: [LaunchAgentStatus.enabled, .requiresApproval])
-    func leavesAnAgentMacOSKnowsAlone(_ status: LaunchAgentStatus) async {
-        let control = FakeLaunchAgentControl(status: status)
-        let registration = registration(control)
-
-        #expect(await !registration.registerOnFirstRun())
-
-        #expect(control.calls.isEmpty && control.registeredBuild == nil)
-    }
-
-    @Test func registersNothingFromAReadOnlyVolume() async {
-        let control = FakeLaunchAgentControl(status: .notRegistered)
-        let registration = registration(control, readOnly: true)
-
-        #expect(await !registration.registerOnFirstRun())
-
-        #expect(control.calls.isEmpty && control.registeredBuild == nil)
-        #expect(registration.problem == .readOnlyVolume)
-    }
-
-    @Test func registersNothingWithoutItsOwnBuild() async {
-        let control = FakeLaunchAgentControl(status: .notRegistered)
-
-        #expect(await !registration(control, build: nil).registerOnFirstRun())
-
-        #expect(control.calls.isEmpty)
-    }
-
-    @Test func aFirstRunThatWaitsForApprovalSaysSoAndRecordsTheBuild() async {
+    @Test func aRegistrationThatWaitsForApprovalSaysSoAndRecordsTheBuild() async {
         let control = FakeLaunchAgentControl(status: .notRegistered)
         control.requireApproval()
         let registration = registration(control)
 
-        #expect(await registration.registerOnFirstRun())
+        await registration.register()
 
         #expect(control.registeredBuild == "build-1")
         #expect(registration.problem == .waitingForApproval)

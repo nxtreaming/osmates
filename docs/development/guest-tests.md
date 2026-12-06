@@ -802,8 +802,10 @@ in `.build/soak-week/<run>`.
 `IntegrationTests.ReleaseInstall` checks a release on a clean Mac: with `OSMATES_MACOS_IPSW`, it installs a new macOS
 machine and opens `OSMATES_RELEASE_APP`, a release's app, from its published disk image or from `make release`, for
 the first time with the system in German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, adds
-Gatekeeper's checks of a download dragged to Applications in Finder, offline too, Register, a machine's worker launched
-from that copy, and a second account that registers its own `osmatesd`. `OSMATES_RELEASE_PREVIOUS_DMG`, a release
+Gatekeeper's checks of a download dragged to Applications in Finder, offline too, the background service registered
+from the Welcome window's second page, its pages up to the report switches, a machine's worker launched from that copy,
+and a second account that registers its own `osmatesd`
+([ADR-0236](../adr/0236-welcome-window-asks-the-goal.md)). `OSMATES_RELEASE_PREVIOUS_DMG`, a release
 older than the feed's newest beta, runs `updatesThroughSparkle` and `anUpdateGoesOnWithADownload`, each on a machine of
 its own: that release installed, then updated through Sparkle from its feed, idle or with a creation's download going
 at 1 MB/s. With `OSMATES_RELEASE_PREVIOUS_DMG=OSMates-0.1.0.dmg`, whose feed is osmates.com's old address, the update

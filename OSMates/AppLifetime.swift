@@ -46,6 +46,9 @@ final class AppLifetime {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.becameActive() }
         }
+        // The launch's check, whichever window opens first: the library or the welcome, which keeps the library hidden
+        // (ADR-0236). It finds osmatesd of an earlier build and says which copy runs the service.
+        Task { await update.check() }
         Task { await followOtherBuilds() }
         Task { await followTheUpdate() }
         Task { await repairTheCommandLine() }

@@ -37,6 +37,8 @@ struct OSMatesApp: App {
     static let endsBeforeWindows = runsCommand || mustMove
     // The app delegate starts it once a launch with windows finishes (ADR-0083).
     static let updater = SoftwareUpdater.sparkle()
+    // The welcome opens at launch, alone, until the person finishes it (ADR-0236).
+    static let opensWelcome = !isHeadless && WelcomeWindowModel.opensAtLaunch
 
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var library: LibraryModel
@@ -50,7 +52,7 @@ struct OSMatesApp: App {
     @State private var activity: ActivityModel
     @State private var recordings: RecordingsModel
     @State private var registration: ServiceRegistration
-    @State private var welcome: WelcomeModel
+    @State private var welcome: WelcomeWindowModel
     @State private var requests = WindowRequests()
     @State private var update: UpdateModel
     @AppStorage(MenuBarPreference.key) private var showsMenuBarExtra = false
@@ -124,11 +126,6 @@ struct OSMatesApp: App {
                 await account.refresh()
             })
         _registration = State(initialValue: registration)
-        _welcome = State(
-            initialValue: WelcomeModel(
-                library: library, registration: registration, preference: WelcomePreference(suite: nil),
-                defaultUser: GuestUserName.suggested(from: NSUserName()), availableKeys: { PublicKeys.available() },
-                updates: Self.updateChecks()))
         let approvals = ApprovalModel(
             access: service,
             alerts: ApprovalModel.Alerts(
@@ -139,11 +136,11 @@ struct OSMatesApp: App {
         if !Self.endsBeforeWindows {
             Task { await notices.run() }
         }
-        _agentApps = State(
-            initialValue: AgentAppsModel(
-                setup: AgentAppsFactory.setup(
-                    osmates: Bundle.main.bundleURL.appending(path: "Contents/Helpers/osmates"),
-                    canRegister: !Self.launchAgent.isOnReadOnlyVolume)))
+        let agentApps = AgentAppsModel(
+            setup: AgentAppsFactory.setup(
+                osmates: Bundle.main.bundleURL.appending(path: "Contents/Helpers/osmates"),
+                canRegister: !Self.launchAgent.isOnReadOnlyVolume))
+        _agentApps = State(initialValue: agentApps)
         _permissions = State(initialValue: PermissionsModel(access: service))
         _credentials = State(initialValue: CredentialsModel(service: service))
         let activity = ActivityModel(
@@ -174,7 +171,8 @@ struct OSMatesApp: App {
         _commandLine = State(initialValue: commandLine)
         let switches = Self.reportSwitches()
         let reporter = Self.reporter(switches: switches, service: service)
-        _reports = State(initialValue: ReportsModel(switches: switches, reporter: reporter))
+        let reports = ReportsModel(switches: switches, reporter: reporter)
+        _reports = State(initialValue: reports)
         _remote = State(
             initialValue: RemoteSettingsModel(service: service, devices: service, passkeys: service, cloud: service))
         // A cloud client waits for the person's approval here, in a window of its own (ADR-0194).
@@ -211,6 +209,17 @@ struct OSMatesApp: App {
         if !Self.endsBeforeWindows, let reporter {
             Task { await reporter.run() }
         }
+        _welcome = State(
+            initialValue: WelcomeWindowModel { opening in
+                WelcomeJourney(
+                    opening: opening, record: WelcomeRecord(suite: nil), library: library, registration: registration,
+                    account: account, reports: reports, agentApps: agentApps, questions: questions,
+                    updates: Self.updater, defaultUser: GuestUserName.suggested(from: NSUserName()),
+                    availableKeys: { PublicKeys.available() },
+                    open: { link in
+                        NSWorkspace.shared.open(link == .downloadPage ? HelpLinks.download : HelpLinks.reportProblem)
+                    })
+            })
         AppLifetime.current = AppLifetime(
             library: library, approvals: approvals, update: update, registration: registration,
             commandLine: commandLine, askToFinishUpdate: { notifications.update.askToFinish() },
@@ -283,15 +292,6 @@ struct OSMatesApp: App {
             context: NoticeModel.Context(
                 appIsActive: { NSApp.isActive },
                 frontmostProcess: { NSWorkspace.shared.frontmostApplication?.processIdentifier }))
-    }
-
-    // Sparkle's setting, as Settings > Updates writes it; nil in a build without Sparkle (ADR-0106).
-    private static func updateChecks() -> WelcomeModel.UpdateChecks? {
-        guard updater.isAvailable else { return nil }
-        return WelcomeModel.UpdateChecks(
-            isOn: { updater.automaticallyChecksForUpdates },
-            set: { updater.setAutomaticallyChecksForUpdates($0) },
-            isUnchosen: { !updater.hasChosenAutomaticChecks })
     }
 
     static func transition(build: String, service: XPCVirtualMachineService) -> UpdateTransition {
@@ -428,16 +428,44 @@ struct OSMatesApp: App {
         }
         .defaultSize(width: 1040, height: 700)
         .keyboardShortcut("0")
-        .defaultLaunchBehavior(Self.isHeadless ? .suppressed : .automatic)
+        // Hidden at launch while the welcome isn't finished, restored window included; Window > Library still opens it
+        // (ADR-0236).
+        .defaultLaunchBehavior(Self.isHeadless || Self.opensWelcome ? .suppressed : .automatic)
+        .restorationBehavior(Self.opensWelcome ? .disabled : .automatic)
         .handlesExternalEvents(matching: [AppLink.scheme, Self.openedFiles])
         .commands {
             AboutCommands()
             UpdateCommands(updater: Self.updater)
             SettingsCommands()
             LibraryCommands()
-            HelpCommands(requests: requests)
+            HelpCommands(welcome: welcome, requests: requests)
             InspectorCommands()
         }
+
+        // The first run, one decision a page, as tall as each page and never restored; Help > Welcome to OSMates and the
+        // library's Get Started… open it again (ADR-0236).
+        Window("Welcome to OSMates", id: WelcomeWindowModel.windowID) {
+            if !Self.isHeadless {
+                WelcomeWindow()
+                    .environment(welcome)
+                    .environment(library)
+                    .environment(navigation)
+                    .environment(settings)
+                    .environment(questions)
+                    .environment(update)
+                    .environment(account)
+                    .environment(requests)
+                    .environment(Self.updater)
+                    .environment(\.diagnostics, diagnostics)
+            }
+        }
+        .windowResizability(.contentSize)
+        .windowBackgroundDragBehavior(.enabled)
+        .defaultPosition(.center)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(Self.opensWelcome ? .presented : .suppressed)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
 
         // A waiting question in a window of its own, so the library stays usable while it waits. Opened by the
         // question's link, the notification, the menu bar extra or Answer…, never at launch; sized for the nine scopes

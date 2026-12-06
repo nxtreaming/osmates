@@ -11,6 +11,8 @@ public struct LibraryHandlers {
     // Return and a double-click on a row.
     public var primary: @MainActor (LibraryEntry) -> Void
     public var newMachine: @MainActor () -> Void
+    // The empty library's Get Started…, which opens the Welcome window at the first machine (ADR-0236).
+    public var getStarted: @MainActor () -> Void
     public var open: @MainActor () -> Void
     // A running machine of a paired Mac, in a window of its own (ADR-0174).
     public var openRemote: @MainActor (RemoteDeviceID, RemoteMachine) -> Void
@@ -28,7 +30,8 @@ public struct LibraryHandlers {
         offers: @escaping @MainActor (MachineAction, LibraryEntry) -> Bool = { _, _ in true },
         perform: @escaping @MainActor (MachineAction, LibraryEntry) -> Void = { _, _ in },
         primary: @escaping @MainActor (LibraryEntry) -> Void = { _ in },
-        newMachine: @escaping @MainActor () -> Void = {}, open: @escaping @MainActor () -> Void = {},
+        newMachine: @escaping @MainActor () -> Void = {}, getStarted: @escaping @MainActor () -> Void = {},
+        open: @escaping @MainActor () -> Void = {},
         openRemote: @escaping @MainActor (RemoteDeviceID, RemoteMachine) -> Void = { _, _ in },
         isAvailable: Bool = true, renaming: LibraryRenaming? = nil,
         rename: @escaping @MainActor (LibraryEntry, String) -> Void = { _, _ in },
@@ -40,6 +43,7 @@ public struct LibraryHandlers {
         self.perform = perform
         self.primary = primary
         self.newMachine = newMachine
+        self.getStarted = getStarted
         self.open = open
         self.openRemote = openRemote
         self.isAvailable = isAvailable

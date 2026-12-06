@@ -10,6 +10,7 @@ struct MachineCreatorSheet: View {
     // File > Import Machine… opens the import's form and its panel; a dropped machine comes as a file (ADR-0117).
     var importing = false
     @Environment(LibraryModel.self) private var library
+    @Environment(WelcomeWindowModel.self) private var welcome
     @Environment(WindowRequests.self) private var requests
     @Environment(\.dismiss) private var dismiss
     @Environment(AccountModel.self) private var account
@@ -25,7 +26,12 @@ struct MachineCreatorSheet: View {
                     creator: creator, host: .app(for: creator), waitingFile: requests.creationFile?.name,
                     assistant: assistant
                 ) { job in
-                    Task { await library.handOff(job, from: creator) }
+                    // A file opened while the welcome shows makes its first machine (ADR-0236).
+                    if let journey = welcome.journey, journey.machine.creations.isEmpty {
+                        Task { await journey.machine.adopt(job, from: creator) }
+                    } else {
+                        Task { await library.handOff(job, from: creator) }
+                    }
                     dismiss()
                 } cancel: {
                     dismiss()
