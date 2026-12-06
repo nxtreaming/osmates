@@ -108,20 +108,20 @@ extension LibraryModelTests {
         running.cancel()
     }
 
-    // A start from the command line shows in the menu as soon as its event comes, with the default timing.
-    @Test func listsAMachineWithinOneSecondOfItsEvent() async throws {
+    // A start from the command line shows in the menu as soon as its event comes: every poll and the event request's
+    // own wait are an hour, longer than the suite's time limit.
+    @Test func listsAMachineOnItsEvent() async throws {
         let dev = try await machine("dev")
-        let model = makeModel(timing: LibraryModel.Timing())
+        let hour = Duration.seconds(3600)
+        let model = makeModel(
+            timing: LibraryModel.Timing(
+                eventWait: hour, creationPoll: hour, thumbnailPoll: hour, retry: hour, personWindowWait: hour))
         let running = try await run(model)
 
-        let started = ContinuousClock.now
         _ = try await supervisor.startMachine(named: "dev")
-        while menu(model).running.first?.item.id != dev.id, ContinuousClock.now - started < .seconds(2) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually { menu(model).running.first?.item.id == dev.id }
 
         #expect(menu(model).running.map(\.item.id) == [dev.id])
-        #expect(ContinuousClock.now - started < .seconds(1))
         running.cancel()
     }
 
