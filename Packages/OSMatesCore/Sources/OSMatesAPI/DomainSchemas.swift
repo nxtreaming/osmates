@@ -273,6 +273,8 @@ extension TeamMacReport: SchemaDescribed {
     public static func schema(in types: TypeSchema) throws -> JSONSchema {
         let sha256 = JSONSchema.string(pattern: Pattern.sha256)
         let version = JSONSchema.string(pattern: Pattern.version)
+        let memory = CodingKeys.memoryGiB.stringValue
+        let disk = Machine.CodingKeys.diskGiB.stringValue
         let app = JSONSchema.object(
             ["version": .string(pattern: Pattern.appVersion), "channel": try types.schema(for: Channel.self)],
             required: ["version", "channel"])
@@ -296,10 +298,10 @@ extension TeamMacReport: SchemaDescribed {
                 "egress": try types.schema(for: EgressMode.self), "shares": .boolean,
                 "clipboard": try types.schema(for: Clipboard.self), "sandbox": try types.schema(for: Sandbox.self),
                 "cpus": .bounded(Limits.cpus), "memory_mib": .bounded(Limits.memoryMiB),
-                "disk_gib": .bounded(Limits.diskGiB),
+                disk: .bounded(Limits.diskGiB),
             ],
             required: [
-                "id", "system", "source", "egress", "shares", "clipboard", "sandbox", "cpus", "memory_mib", "disk_gib",
+                "id", "system", "source", "egress", "shares", "clipboard", "sandbox", "cpus", "memory_mib", disk,
             ])
         var machines = JSONSchema.array(machine)
         machines.maxItems = maximumMachines
@@ -308,13 +310,13 @@ extension TeamMacReport: SchemaDescribed {
         return .object(
             [
                 "id": .string(pattern: Pattern.id), "app": app, "edition": try types.schema(for: Edition.self),
-                "macos": version, "model": .string(pattern: Pattern.model), "memory_gib": .bounded(Limits.memoryGiB),
+                "macos": version, "model": .string(pattern: Pattern.model), memory: .bounded(Limits.memoryGiB),
                 "library_free_gb": libraryFree, "secure_enclave": .boolean, "managed_keys": keys,
                 "managed_problems": .bounded(Limits.problems), "audit_export": auditExport,
                 "ephemeral_machines": .bounded(Limits.ephemeralMachines), "machines": machines,
             ],
             required: [
-                "id", "app", "edition", "macos", "model", "memory_gib", "library_free_gb", "secure_enclave",
+                "id", "app", "edition", "macos", "model", memory, "library_free_gb", "secure_enclave",
                 "managed_keys", "managed_problems", "ephemeral_machines", "machines",
             ])
     }
