@@ -95,9 +95,10 @@ date: 2026-12-05
     tokens. A closed page asks again without a failure. The rest of the account stays in Settings > Account.
 11. **Reports and updates.** Page 5 has the two report switches of
     [ADR-0126](0126-optional-crash-reports-and-usage-statistics.md), off, with Settings > Privacy's words and the
-    links to the privacy policy and the terms of service. When it first shows, or at the last page without it, an
-    official build turns Sparkle's automatic checks on unless the person or a profile chose; the switch lives in
-    Settings > Updates alone.
+    links to the privacy policy and the terms of service. Its footer says that OSMates checks for updates once a day
+    from its first launch. The welcome turns nothing on for updates: `SUEnableAutomaticChecks` is YES in
+    `OSMates/Info.plist`, so an official build checks from its first launch, also when the welcome closes early, and
+    the switch lives in Settings > Updates alone, where the person or a profile turns it off.
 12. **Agents.** Page 6 lists the agent apps found, a Mac app with its own icon and a command with a terminal symbol,
     each with Connect… or Change…, through Settings > Agents' model and sheet, which scrolls inside the window's
     height. The first Connect asks whether OSMates may notify, as agents' questions do. Disconnect stays in Settings.
@@ -161,3 +162,12 @@ date: 2026-12-05
 - Keeping `WelcomeShown`: testers and early access buyers would never meet sign-in or Connect.
 - Making the template for agents after the desktop when the two share an image: the image cache already shares the
   download, and a quit before the desktop is made would leave the template unmade with nothing to say so.
+- Turning automatic checks on when page 5 shows: a welcome closed before it left them off for good, and the first
+  check waited for the page. Sparkle sends no system profile, so the check before page 5 sends nothing the footer
+  doesn't name.
+
+## Amendments
+
+- Point 11 is amended in place on 2026-12-06: `OSMates/Info.plist` turns automatic checks on from the first launch,
+  in place of page 5, and the footer says so. This takes up the alternative of `SUEnableAutomaticChecks` in the
+  Info.plist that [ADR-0106](0106-first-launch-setup-and-machine-creation.md) set aside.

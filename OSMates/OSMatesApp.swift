@@ -35,7 +35,7 @@ struct OSMatesApp: App {
     // The launches AppDelegate ends before any window, which follow neither notices nor questions and show neither the
     // updater nor the menu bar extra (ADR-0111).
     static let endsBeforeWindows = runsCommand || mustMove
-    // The app delegate starts it once a launch with windows finishes (ADR-0083).
+    // Started once a launch with windows first reads the edition (ADR-0083, ADR-0164 point 19).
     static let updater = SoftwareUpdater.sparkle()
     // The welcome opens at launch, alone, until the person finishes it (ADR-0236).
     static let opensWelcome = !isHeadless && WelcomeWindowModel.opensAtLaunch
@@ -114,8 +114,12 @@ struct OSMatesApp: App {
         _account = State(initialValue: account)
         // The organization's keys as osmatesd reads them, for the controls they manage (ADR-0195).
         _managedPolicy = State(initialValue: ManagedPolicyModel(source: service))
+        // Sparkle starts once the first read ends, told or not, so that its launch check doesn't race it.
         if !Self.endsBeforeWindows {
-            Task { await account.refresh() }
+            Task {
+                await account.refresh()
+                Self.updater.start()
+            }
         }
         let registration = ServiceRegistration(
             control: Self.launchAgent, loginJob: Self.loginAgent, remoteHelper: Self.remoteHelper,
@@ -214,7 +218,7 @@ struct OSMatesApp: App {
                 WelcomeJourney(
                     opening: opening, record: WelcomeRecord(suite: nil), library: library, registration: registration,
                     account: account, reports: reports, agentApps: agentApps, questions: questions,
-                    updates: Self.updater, defaultUser: GuestUserName.suggested(from: NSUserName()),
+                    defaultUser: GuestUserName.suggested(from: NSUserName()),
                     availableKeys: { PublicKeys.available() },
                     open: { link in
                         NSWorkspace.shared.open(link == .downloadPage ? HelpLinks.download : HelpLinks.reportProblem)

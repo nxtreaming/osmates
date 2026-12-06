@@ -3,13 +3,11 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// Sparkle never asks whether to check: the welcome turns checks on next to the line that says so (ADR-0106).
+// Sparkle never asks whether to check: the app's Info.plist turns checks on from the first launch (ADR-0236).
 @MainActor
 @Observable
 public final class SoftwareUpdater {
     public static let includesBetaVersionsKey = "includesBetaVersions"
-    // Sparkle's own key, which its setting writes into the app's defaults.
-    public static let automaticChecksKey = "SUEnableAutomaticChecks"
 
     public let isAvailable: Bool
     // A beta's release built it: Include beta versions is on until the person turns it off (ADR-0216).
@@ -91,8 +89,11 @@ public final class SoftwareUpdater {
         if changedYear {
             uncovered = nil
         }
-        if deferredCheck || changedYear {
+        if deferredCheck {
             deferredCheck = false
+            // Sparkle dated the refused check, so a reset would schedule the next one a day after it.
+            sparkle?.checkForUpdatesInBackground()
+        } else if changedYear {
             resetUpdateCycle()
         }
     }
@@ -139,11 +140,6 @@ public final class SoftwareUpdater {
     public func setAutomaticallyChecksForUpdates(_ on: Bool) {
         sparkle?.automaticallyChecksForUpdates = on
         refresh()
-    }
-
-    // The person or a profile set automatic checks: Sparkle writes the key once its setting changes.
-    public var hasChosenAutomaticChecks: Bool {
-        UserDefaults(suiteName: suite)?.object(forKey: Self.automaticChecksKey) != nil
     }
 
     public func setAutomaticallyDownloadsUpdates(_ on: Bool) {

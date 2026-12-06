@@ -130,16 +130,6 @@ import Testing
         updater.refresh()
         #expect(updater.includesBetaVersions)
     }
-
-    @Test func automaticChecksAreChosenOnceSparkleWritesTheKey() {
-        defer { clean() }
-        let updater = make()
-        #expect(!updater.hasChosenAutomaticChecks)
-
-        UserDefaults(suiteName: suite)?.set(false, forKey: SoftwareUpdater.automaticChecksKey)
-
-        #expect(updater.hasChosenAutomaticChecks)
-    }
 }
 
 // The default channel always, and beta while Include beta versions is on (ADR-0216).

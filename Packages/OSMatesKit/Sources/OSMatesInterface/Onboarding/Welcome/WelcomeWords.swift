@@ -351,7 +351,7 @@ public enum WelcomeWords {
     static var reportsFooter: String {
         String(
             localized:
-                "OSMates also checks for updates once a day and downloads the systems you choose. Change these in Settings\u{A0}>\u{A0}Privacy and Settings\u{A0}>\u{A0}Updates.",
+                "From its first launch, OSMates checks for updates once a day and downloads the systems you choose. Change these in Settings\u{A0}>\u{A0}Privacy and Settings\u{A0}>\u{A0}Updates.",
             bundle: .module)
     }
 

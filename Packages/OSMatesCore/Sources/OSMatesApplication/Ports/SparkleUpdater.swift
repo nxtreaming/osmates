@@ -10,6 +10,7 @@ public protocol SparkleUpdater: AnyObject {
     var automaticallyDownloadsUpdates: Bool { get set }
     func start() throws
     func checkForUpdates()
+    func checkForUpdatesInBackground()
     func resetUpdateCycleAfterShortDelay()
     // `changed` runs after a property above changes, while the observations are kept.
     func observeSettings(_ changed: @escaping @MainActor () -> Void) -> [NSKeyValueObservation]

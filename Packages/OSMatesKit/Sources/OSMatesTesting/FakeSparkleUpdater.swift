@@ -7,6 +7,7 @@ public final class FakeSparkleUpdater: SparkleUpdater {
     public enum Event: Hashable, Sendable {
         case started
         case checked
+        case checkedInBackground
         case reset
     }
 
@@ -43,6 +44,10 @@ public final class FakeSparkleUpdater: SparkleUpdater {
 
     public func checkForUpdates() {
         events.append(.checked)
+    }
+
+    public func checkForUpdatesInBackground() {
+        events.append(.checkedInBackground)
     }
 
     public func resetUpdateCycleAfterShortDelay() {
