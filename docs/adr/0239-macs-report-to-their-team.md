@@ -45,9 +45,11 @@ date: 2026-12-06
    approval. A Mac whose account holds a seat only in another team sends nothing, and Settings says why.
 3. **Asking and approval.** Only the MDM's key asks: once the person is signed in and `OrganizationTeam` is forced,
    osmatesd asks the team to take this install's reports, with the version of the notice the person was shown. The
-   install waits, and sends nothing, until an admin approves it in the portal, one Mac or all waiting Macs at once. A
-   forced key alone doesn't prove the organization set it, since a person can install a profile by hand; an admin's
-   approval is the organization's own act on that Mac. No enrollment secret goes in a profile.
+   install waits, and sends nothing, until an admin approves it in the portal, one Mac or all waiting Macs at once.
+   `TeamMacReporter` makes no report and writes no team's key until the service's last answer for that team is
+   `active`, so the MIT side holds the rule as well as the service. A forced key alone doesn't prove the organization
+   set it, since a person can install a profile by hand; an admin's approval is the organization's own act on that
+   Mac. No enrollment secret goes in a profile.
 4. **The person's part.** Every path needs the person's own sign-in. Before it, Settings > Account says "Your
    organization asks this Mac to report to its team after you sign in." and nothing is fetched. After it, Settings >
    Account names the team ("Reports to Acme"), says what goes, and shows the exact report (Show Report): the kept one,
@@ -58,7 +60,8 @@ date: 2026-12-06
 5. **The report.** `TeamMacReport` in `OSMatesDomain` is the body of the account service's
    `PUT /v2/devices/{id}/report`, encoded with sorted keys and the `/v2` API's snake_case names, at most 256 KiB. Its
    members, enums, patterns and bounds are the service's, so a report that passes `check()` passes there:
-   - `id`, a UUIDv7 that makes a resend idempotent;
+   - `id`, a UUIDv7 that makes a resend idempotent, whose time is the start of the UTC hour it was made, so it says
+     no more than the hour the service keeps;
    - `app`: `version` and `channel` (`stable` or `beta`); `edition` (`free`, `pro` or `team`);
    - `macos`, digits with the build in brackets, such as `27.0.1 (26A434)`; `model`, the model code such as
      `Mac16,10`; `memory_gib`; `library_free_gb` in steps of 10 GB rounded down; `secure_enclave`, whether the
@@ -107,17 +110,17 @@ date: 2026-12-06
      of the next, which the login job and Settings read.
 
    The report file is exactly what `encoded()` writes; a file that isn't, or fails `check()`, is deleted. Signing out
-   deletes the report and the state and keeps the keys. A key that no longer names the team, once the service heard
-   it, deletes the team's key, report and state. Removal from the team deletes the key and the report, and the state
-   keeps `removed` until the next sign-in.
+   deletes the report and the state and keeps the keys. A key that names another team or none, once the service heard
+   the withdrawal, deletes the earlier team's key, report and state, and so does an answer for another team. Removal
+   from the team deletes the key and the report, and the state keeps `removed` until the next sign-in.
 9. **The managed key.** `OrganizationTeam`, a string: the team's ID as the portal shows it, `team_` and 26 lowercase
    base32 digits. A value of the wrong type or form reads as not set, with a `ManagedProblem`, so a broken profile asks
    nothing. It names a team, opens nothing, and is no secret. `osmates policy` prints it.
 10. **When it goes.**
     - In the account's daily round, after the entitlement, the account and its Macs, with the same access token, so
-      it adds no refresh: the request while the install holds none under this build's notice, the standing while it
-      waits, and once approved a new report, the first at once and each later one from an hour before the service's
-      `next_report_after`.
+      it adds no refresh: the withdrawal of a request to a team the key no longer names, the request while the
+      install holds none under this build's notice, the standing while it waits, and once approved a new report, the
+      first at once and each later one from an hour before the service's `next_report_after`.
     - At osmatesd's start without a refresh due, only when the last report is more than 24 hours old and an access
       token under 15 minutes old is in memory.
     - A failed connection, a 429 or a 5xx tries again with full jitter, from 60 seconds doubling up to 6 hours, or

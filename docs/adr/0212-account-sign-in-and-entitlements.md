@@ -274,9 +274,11 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
     - Daily: the refresh token, the access token and this Mac's ID on the account, and the app and macOS versions,
       with the IP address any HTTPS request carries.
     - On an install whose organization's `OrganizationTeam` names a team the account holds a seat in: the request to
-      report, with the version of the notice the person was shown, and once an admin of the team approved it, one
-      report a day ([ADR-0239](0239-macs-report-to-their-team.md) point 5). A report holds enums, versions, counts and
-      opaque identifiers, and never a machine's name, a path or a guest's words.
+      report, with the version of the notice the person was shown, its standing while it waits, its withdrawal at
+      sign-out or once the key names another team or none, and once an admin of the team approved it, one report a
+      day ([ADR-0239](0239-macs-report-to-their-team.md) points 5 and 10). Before any of it, the API's RFC 9728
+      metadata, read without a token. A report holds enums, versions, counts and opaque identifiers, and never a
+      machine's name, a path or a guest's words.
     - Nothing else about machines or guests, and nothing about usage, features in use or crashes.
     - A Mac that isn't signed in sends nothing, and an activation file needs no network.
     - The guide, the agreement and osmates.com's privacy page say so.
