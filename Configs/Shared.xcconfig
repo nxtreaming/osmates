@@ -10,7 +10,7 @@ MACOSX_DEPLOYMENT_TARGET = 26.4
 // release's archive pass their own on the command line, which replaces this one, with x86_64 in it too (ADR-0221).
 EXCLUDED_ARCHS = x86_64
 // The release version, which a release's tag repeats (ADR-0083).
-MARKETING_VERSION = 0.3.0
+MARKETING_VERSION = 0.3.1
 // Sparkle compares CFBundleVersion, so it is the release version too.
 CURRENT_PROJECT_VERSION = $(MARKETING_VERSION)
 // Sparkle's channel of the release, empty for the default one; a beta's tag sets it (ADR-0092).
