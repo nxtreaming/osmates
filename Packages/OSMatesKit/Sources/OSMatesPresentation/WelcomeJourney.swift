@@ -539,8 +539,9 @@ public final class WelcomeJourney {
 
     // MARK: - Leaving
 
-    // Done, or the window's close, which is finishing later: the welcome no longer opens by itself, and the window of
-    // each desktop osmatesd started comes forward. A quit calls neither.
+    // Done, or the window's close, which is finishing later: the first run's welcome no longer opens by itself, and the
+    // window of each desktop osmatesd started comes forward. Help's and Get Started's write nothing new. A quit calls
+    // neither.
     public func closed() async -> Exit {
         await leave()
     }
@@ -552,7 +553,9 @@ public final class WelcomeJourney {
         }
         isClosed = true
         machine.abandon()
-        record.markFinished()
+        if opening == .firstLaunch {
+            record.markFinished()
+        }
         await library.welcomeEnded()
         return Exit(selection: Self.selection(in: creations))
     }

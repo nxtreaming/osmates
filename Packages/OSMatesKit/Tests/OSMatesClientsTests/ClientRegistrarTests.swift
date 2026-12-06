@@ -751,6 +751,16 @@ import Testing
         #expect(try read(".cursor/mcp.json") == original)
     }
 
+    // The welcome's agents page shows a Mac app's own icon, and a command's symbol.
+    @Test func macAppsNameTheirBundles() throws {
+        #expect(try client("cursor").applications == ["com.todesktop.230313mzl4w4u92"])
+        #expect(try client("vscode").applications == ["com.microsoft.VSCode"])
+        #expect(try client("zed").applications.first == "dev.zed.Zed")
+        #expect(try client("claude-desktop").applications == ["com.anthropic.claudefordesktop"])
+        #expect(try client("xcode").applications == ["com.apple.dt.Xcode"])
+        #expect(try client("claude-code").applications.isEmpty && client("codex").applications.isEmpty)
+    }
+
     @Test func reportsWhetherAClientLooksInstalled() throws {
         #expect(try registrar().status(of: client("cursor")).isInstalled == false)
         try FileManager.default.createDirectory(at: file(".cursor"), withIntermediateDirectories: true)

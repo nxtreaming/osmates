@@ -44,6 +44,10 @@ struct WelcomeCreation: Identifiable {
         }
     }
 
+    var isUnderWay: Bool {
+        kind != .ready && kind != .failed
+    }
+
     static func shown(_ creations: [FirstMachineStep.Creation]) -> [WelcomeCreation] {
         creations.filter { $0.state != .gone }.map(WelcomeCreation.init)
     }
@@ -55,7 +59,7 @@ struct WelcomeCreationStrip: View {
     let show: () -> Void
 
     var body: some View {
-        if creations.count == 1, let creation = creations.first, creation.kind != .ready, creation.kind != .failed {
+        if creations.count == 1, let creation = creations.first, creation.isUnderWay {
             VStack(alignment: .leading, spacing: 6) {
                 WelcomeStatusText(creation.text)
                 WelcomeCreationBar(fraction: creation.fraction)
@@ -95,7 +99,7 @@ struct WelcomeCreationRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             WelcomeStatusText(creation.text)
-            if creation.kind != .ready, creation.kind != .failed {
+            if creation.isUnderWay {
                 WelcomeCreationBar(fraction: creation.fraction)
             }
         }

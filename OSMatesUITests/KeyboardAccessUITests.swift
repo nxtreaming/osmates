@@ -142,6 +142,7 @@ final class KeyboardAccessUITests: UITestCase {
     // the goal, Return is Continue, Command-Left Bracket is Back, and Escape is a page's skip (ADR-0236).
     @MainActor
     func testTheWelcomeByKeyboard() throws {
+        restoresDefault(UITestSupport.appDomain, WelcomeRecord.goalKey)
         app.launch()
         _ = UITestSupport.library(of: app)
         UITestSupport.chooseWithKeyboard("Help", "Welcome to OSMates", in: app)

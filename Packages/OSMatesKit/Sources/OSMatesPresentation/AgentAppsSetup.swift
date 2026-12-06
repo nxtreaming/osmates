@@ -85,9 +85,12 @@ public struct AgentApp: Identifiable, Hashable, Sendable {
     // Environment variables that can move its files, which an app opened from the Finder does not have.
     public var locatedBy: [String]
     public var nextStep: NextStep
+    // The Mac app that is the agent, whose icon its row shows; nil for a command.
+    public var application: URL?
 
     public init(
-        id: String, name: String, installed: Installed, files: [File], locatedBy: [String] = [], nextStep: NextStep
+        id: String, name: String, installed: Installed, files: [File], locatedBy: [String] = [], nextStep: NextStep,
+        application: URL? = nil
     ) {
         self.id = id
         self.name = name
@@ -96,6 +99,7 @@ public struct AgentApp: Identifiable, Hashable, Sendable {
         self.files = files
         self.locatedBy = locatedBy
         self.nextStep = nextStep
+        self.application = application
     }
 
     // What a file's entry says to this app, whose osmates is `osmates`.

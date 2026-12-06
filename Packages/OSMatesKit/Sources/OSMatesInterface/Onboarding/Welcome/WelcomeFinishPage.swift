@@ -58,13 +58,14 @@ struct WelcomeFinishPage: View {
                     }
                 }
                 .padding(.top, 28)
-            } else if showsProgress {
+            }
+            if !progress.isEmpty {
                 VStack(alignment: .leading, spacing: 16) {
-                    ForEach(creations) { creation in
+                    ForEach(progress) { creation in
                         WelcomeCreationRow(creation: creation)
                     }
                 }
-                .padding(.top, journey.agents.question == nil ? 28 : 20)
+                .padding(.top, journey.agents.question == nil && !isFailed ? 28 : 20)
                 .accessibilityIdentifier("welcome.finish.progress")
             }
             if let tryIt = journey.tryIt {
@@ -84,11 +85,14 @@ struct WelcomeFinishPage: View {
         }
     }
 
-    private var showsProgress: Bool {
-        switch finish {
-        case .creating, .agentsCreating: !creations.isEmpty
-        case .ready, .agentsReady, .noMachine, .failed: false
-        }
+    // The bar hides here, and with Both the template for agents can still be setting up after the desktop.
+    private var progress: [WelcomeCreation] {
+        guard creations.contains(where: \.isUnderWay) else { return [] }
+        return isFailed ? creations.filter(\.isUnderWay) : creations
+    }
+
+    private var isFailed: Bool {
+        if case .failed = finish { true } else { false }
     }
 
     private static let symbolColumn: CGFloat = 32

@@ -1,9 +1,10 @@
+import AppKit
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// Page 6: a Connect… per agent app found, through Settings > Agents' model and sheet, which scrolls inside the window's
-// height. Disconnect stays in Settings (ADR-0236 point 12).
+// Page 6: a Connect… per agent app found, a Mac app with its own icon, through Settings > Agents' model and sheet,
+// which scrolls inside the window's height. Disconnect stays in Settings (ADR-0236 point 12).
 struct WelcomeAgentsPage: View {
     let agents: AgentsStep
     // The sheet stays inside the window and scrolls, as the page is shorter than the sheet's form.
@@ -58,11 +59,19 @@ struct WelcomeAgentRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "apple.terminal")
-                .font(.title2)
-                .symbolRenderingMode(.hierarchical)
-                .frame(width: Self.symbolColumn)
-                .accessibilityHidden(true)
+            Group {
+                if let application = app.application {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: application.path(percentEncoded: false)))
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    Image(systemName: "apple.terminal")
+                        .font(.title2)
+                        .symbolRenderingMode(.hierarchical)
+                }
+            }
+            .frame(width: Self.symbolColumn, height: Self.symbolColumn)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: app.name)
                     .font(.headline)

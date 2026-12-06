@@ -71,6 +71,8 @@ public struct MCPClient: Hashable, Sendable, Identifiable {
     public let nextStep: NextStep
     // The environment variables that can move the client's files, which an app opened from the Finder does not have.
     public let locatedBy: [String]
+    // The bundle identifiers of the Mac app that is the client, whose icon the app shows; empty for a command.
+    public let applications: [String]
     let files: [ConfigurationFile]
     let aliases: [String]
     let markers: [URL]
@@ -89,12 +91,14 @@ public struct MCPClient: Hashable, Sendable, Identifiable {
 
     init(
         id: String, name: String, nextStep: NextStep, files: [ConfigurationFile], locatedBy: [String] = [],
-        aliases: [String] = [], markers: [URL]? = nil, caches: [URL] = [], registersThroughClaude: Bool = false
+        applications: [String] = [], aliases: [String] = [], markers: [URL]? = nil, caches: [URL] = [],
+        registersThroughClaude: Bool = false
     ) {
         self.id = id
         self.name = name
         self.nextStep = nextStep
         self.locatedBy = locatedBy
+        self.applications = applications
         self.files = files
         self.aliases = aliases
         self.markers = markers ?? files.prefix(1).map { $0.url.deletingLastPathComponent() }
@@ -252,7 +256,8 @@ extension MCPClient {
                 markers: [claude ?? home.appending(path: ".claude"), claudeFile], registersThroughClaude: true),
             MCPClient(
                 id: "claude-desktop", name: "Claude Desktop", nextStep: .restart,
-                files: [.json(support.appending(path: "Claude/claude_desktop_config.json"), at: "mcpServers")]),
+                files: [.json(support.appending(path: "Claude/claude_desktop_config.json"), at: "mcpServers")],
+                applications: ["com.anthropic.claudefordesktop"]),
             MCPClient(
                 id: "codex", name: "Codex", nextStep: .newSession,
                 files: [
@@ -274,11 +279,13 @@ extension MCPClient {
                 locatedBy: ["GROK_HOME"]),
             MCPClient(
                 id: "cursor", name: "Cursor", nextStep: .restart,
-                files: [.json(home.appending(path: ".cursor/mcp.json"), at: "mcpServers", shape: .stdio)]),
+                files: [.json(home.appending(path: ".cursor/mcp.json"), at: "mcpServers", shape: .stdio)],
+                applications: ["com.todesktop.230313mzl4w4u92"]),
             MCPClient(
                 id: "vscode", name: "VS Code",
                 nextStep: .reloadThenStart,
-                files: [.json(support.appending(path: "Code/User/mcp.json"), at: "servers", shape: .stdio)]),
+                files: [.json(support.appending(path: "Code/User/mcp.json"), at: "servers", shape: .stdio)],
+                applications: ["com.microsoft.VSCode"]),
             MCPClient(
                 id: "devin", name: "Devin", nextStep: .restart,
                 files: [.json(config.appending(path: "devin/mcp_config.json"), at: "mcpServers")],
@@ -290,7 +297,8 @@ extension MCPClient {
             // Zed reads ~/.config/zed on macOS whatever XDG_CONFIG_HOME says.
             MCPClient(
                 id: "zed", name: "Zed", nextStep: .restart,
-                files: [.json(home.appending(path: ".config/zed/settings.json"), at: "context_servers", shape: .zed)]),
+                files: [.json(home.appending(path: ".config/zed/settings.json"), at: "context_servers", shape: .zed)],
+                applications: ["dev.zed.Zed", "dev.zed.Zed-Preview"]),
             MCPClient(
                 id: "opencode", name: "OpenCode", nextStep: .newSession,
                 files: [
@@ -304,7 +312,7 @@ extension MCPClient {
                     .json(xcode.appending(path: "ClaudeAgentConfig/.claude.json"), at: "mcpServers", shape: .stdio),
                     .toml(xcode.appending(path: "codex/config.toml")),
                 ],
-                markers: [xcode]),
+                applications: ["com.apple.dt.Xcode"], markers: [xcode]),
             MCPClient(
                 id: "hermes", name: "Hermes Agent", nextStep: .newSession,
                 files: [hermesConfiguration(home: home, environment: environment)],
