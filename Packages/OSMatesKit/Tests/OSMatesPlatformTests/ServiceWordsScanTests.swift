@@ -34,7 +34,7 @@ import Testing
                 }
                 continue
             }
-            if line.hasPrefix("//") { continue }
+            if line.hasPrefix("//") || !line.contains("\"") { continue }
             if line.hasSuffix("\"\"\"") {
                 block = (index + 1, [])
                 continue
