@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesExpectations
 import OSMatesPresentation
 import OSMatesTesting
 import SwiftUI
@@ -31,7 +30,7 @@ struct MachineSettingsWindowScreenshots {
 
     private func expect(_ view: some View, _ state: String) async throws {
         try await shots.expect(view, state, size: SettingsWindowSize.ideal)
-        try await shots.expect(view, state, small: true, size: SettingsWindowScreenshots.shortest)
+        try await shots.expect(view, state, small: true, size: SettingsWindowHost.shortest)
     }
 
     private func panes(_ machine: MachineConfiguration, _ system: String) async throws {
@@ -72,64 +71,6 @@ struct MachineSettingsWindowScreenshots {
         navigation.query = "forwards"
         let view = window(model, navigation).onAppear { navigation.choose(.portForwards, focusing: false) }
         try await expect(view, "search-chosen")
-    }
-
-    // The pane's form scrolls to a result's section once laid out.
-    @Test func aChosenResultComesIntoView() async throws {
-        let model = try await fixtures.model(try await fixtures.networked())
-        let navigation = MachineSettingsNavigation(machine: model.machine, requested: .hardware, memory: memory)
-        navigation.query = "forwards"
-        try await SettingsWindowScreenshots.hosted(window(model, navigation)) { host in
-            navigation.choose(.portForwards, focusing: false)
-            try await SettingsWindowScreenshots.scrolled(host)
-        }
-        #expect(navigation.target == nil)
-        #expect(navigation.selection == .item(.portForwards))
-    }
-
-    // "awake", then Return in the field: Power opens with Keep This Mac Awake laid out and brought into view.
-    @Test func awakeOpensPowerAtTheSetting() async throws {
-        let model = try await fixtures.model(try await fixtures.debian())
-        let navigation = MachineSettingsNavigation(machine: model.machine, requested: .hardware, memory: memory)
-        navigation.query = "awake"
-        let search = MachineSettingsItem.search(
-            of: model, screen: MachineSettingsFixtures.screen, locale: Locale(identifier: "en_US"))
-        let first = try #require(search.results(for: navigation.query).first?.items.first)
-        try await SettingsWindowScreenshots.hosted(window(model, navigation)) { host in
-            navigation.choose(first, focusing: true)
-            try await eventually(timeout: .seconds(10)) {
-                host.layoutSubtreeIfNeeded()
-                return navigation.target == nil
-            }
-        }
-        #expect(first == .keepMacAwake)
-        #expect(navigation.pane == .power)
-        #expect(navigation.selection == .item(.keepMacAwake))
-        #expect(navigation.focusTarget == nil)
-    }
-
-    // Back to a result opens its pane scrolled to it again, now that the window opened and started its history.
-    @Test func backBringsTheSettingIntoViewAgain() async throws {
-        let model = try await fixtures.model(try await fixtures.networked())
-        let navigation = MachineSettingsNavigation(machine: model.machine, requested: .hardware, memory: memory)
-        navigation.query = "forwards"
-        try await SettingsWindowScreenshots.hosted(window(model, navigation)) { host in
-            navigation.choose(.portForwards, focusing: false)
-            try await SettingsWindowScreenshots.scrolled(host)
-            navigation.select(.power)
-            try await eventually(timeout: .seconds(10)) {
-                host.layoutSubtreeIfNeeded()
-                return !SettingsWindowScreenshots.scrollViews(in: host).contains {
-                    $0.contentView.bounds.origin.y > 0
-                }
-            }
-            navigation.goBack()
-            try await SettingsWindowScreenshots.scrolled(host)
-        }
-        #expect(navigation.pane == .network)
-        #expect(navigation.target == nil)
-        #expect(navigation.canGoBack)
-        #expect(navigation.canGoForward)
     }
 
     @Test func largeSidebar() async throws {

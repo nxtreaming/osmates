@@ -125,4 +125,15 @@ import Testing
         #expect(LibraryWords.engineNote(mac) == "With \(macHas).")
         #expect(LibraryWords.engineNote(mac.distinguishing(for: .macOS)) == nil)
     }
+
+    // Of two drives with one name, the one the machine is on is told by its UUID.
+    @Test func theVolumeItIsOnIsToldByItsUUID() {
+        var entry = LibraryFixtures.movable(.linux)
+        entry.volume = "Samsung T7"
+        entry.volumeID = "drive"
+        let twin = MachineVolume(id: "twin", name: "Samsung T7")
+
+        #expect(MoveMachineSheet.isCurrent(LibraryFixtures.volumes[1], of: entry))
+        #expect(!MoveMachineSheet.isCurrent(twin, of: entry) && MoveMachineSheet.takes(twin, from: entry))
+    }
 }

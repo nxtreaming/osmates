@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesExpectations
 import Testing
 
 @testable import OSMatesInterface
@@ -175,5 +176,41 @@ import Testing
         navigation.goBack()
         #expect(navigation.pane == .storage)
         #expect(!navigation.canGoBack)
+    }
+
+    // The pane's form scrolls to a result's section once laid out, which a mark under a branch of a modifier breaks.
+    @Test func aChosenResultComesIntoView() async throws {
+        let fixture = try await SettingsWindowFixture()
+        let navigation = fixture.navigation
+        navigation.query = "token"
+        try await SettingsWindowHost.hosted(fixture.view()) { host in
+            navigation.choose(.remoteTokens, focusing: false)
+            try await SettingsWindowHost.scrolled(host)
+        }
+        #expect(navigation.target == nil)
+        #expect(navigation.selection == .item(.remoteTokens))
+    }
+
+    // Back to a result opens its pane scrolled to it again, now that the window opened and started its history.
+    @Test func backBringsTheSettingIntoViewAgain() async throws {
+        let fixture = try await SettingsWindowFixture()
+        let navigation = fixture.navigation
+        navigation.select(.general)
+        navigation.query = "token"
+        try await SettingsWindowHost.hosted(fixture.view()) { host in
+            navigation.choose(.remoteTokens, focusing: false)
+            try await SettingsWindowHost.scrolled(host)
+            navigation.select(.privacy)
+            try await eventually(timeout: .seconds(10)) {
+                host.layoutSubtreeIfNeeded()
+                return !SettingsWindowHost.scrollViews(in: host).contains { $0.contentView.bounds.origin.y > 0 }
+            }
+            navigation.goBack()
+            try await SettingsWindowHost.scrolled(host)
+        }
+        #expect(navigation.pane == .remote)
+        #expect(navigation.target == nil)
+        #expect(navigation.canGoBack)
+        #expect(navigation.canGoForward)
     }
 }
