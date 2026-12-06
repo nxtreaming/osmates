@@ -80,6 +80,8 @@ final class ScriptedAgent: Sendable {
         case send([Message])
         // Answers after the host has stopped waiting.
         case late(Message, after: Duration)
+        // Answers once the test signals, or after 10 seconds.
+        case held(Message, until: DispatchSemaphore)
         // Bytes as they are, for what no message is.
         case raw(Data)
         case silence
@@ -141,6 +143,9 @@ final class ScriptedAgent: Sendable {
                 case .late(let message, let delay):
                     Thread.sleep(
                         forTimeInterval: Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18)
+                    Self.write(Self.frame(message), to: guest)
+                case .held(let message, let release):
+                    _ = release.wait(timeout: .now() + 10)
                     Self.write(Self.frame(message), to: guest)
                 case .raw(let bytes):
                     Self.write(bytes, to: guest)
