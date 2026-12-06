@@ -97,6 +97,73 @@
       }
     },
     {
+      "skippedTests" : {
+        "suites" : [
+          {
+            "name" : "ActivityRecordingsScreenshots"
+          },
+          {
+            "name" : "AgentsRemoteScreenshots"
+          },
+          {
+            "name" : "AppSettingsScreenshots"
+          },
+          {
+            "name" : "CreatorScreenshots"
+          },
+          {
+            "name" : "CredentialsScreenshots"
+          },
+          {
+            "name" : "LibraryScreenshots"
+          },
+          {
+            "name" : "LocalAgentScreenshots"
+          },
+          {
+            "name" : "MachineOverviewScreenshots"
+          },
+          {
+            "name" : "MachineSettingsNetworkScreenshots"
+          },
+          {
+            "name" : "MachineSettingsScreenshots"
+          },
+          {
+            "name" : "MachineSettingsWindowScreenshots"
+          },
+          {
+            "name" : "MachineWindowMenusScreenshots"
+          },
+          {
+            "name" : "MachineWindowScreenshots"
+          },
+          {
+            "name" : "MenuBarScreenshots"
+          },
+          {
+            "name" : "MoveMachineScreenshots"
+          },
+          {
+            "name" : "OnboardingScreenshots"
+          },
+          {
+            "name" : "PermissionsScreenshots"
+          },
+          {
+            "name" : "SecurityKeyScreenshots"
+          },
+          {
+            "name" : "SettingsWindowScreenshots"
+          },
+          {
+            "name" : "SharedViewsScreenshots"
+          },
+          {
+            "name" : "SnapshotsScreenshots"
+          }
+        ]
+      },
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesInterfaceTests",

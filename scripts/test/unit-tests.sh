@@ -12,7 +12,9 @@ events="--event-stream-version 0 --event-stream-output-path"
 package_test="swift test --package-path $PACKAGE --skip-build"
 
 swift build --package-path $PACKAGE --build-tests
-$deadline 3000 $package_test --skip OSMatesIntegrationTests --skip FuzzTests $events "$results/unit.jsonl"
+# The screenshot suites draw in make test-render.
+$deadline 3000 $package_test --skip OSMatesIntegrationTests --skip FuzzTests --skip "${SCREENSHOT_SUITES:?}" \
+	$events "$results/unit.jsonl"
 OSMATES_ACTIVITY_TIMING=$CURDIR/$PACKAGE/.build/activity-timing.txt \
 	$deadline 600 $package_test --filter ActivityTableTimingTests $events "$results/timing.jsonl"
 # The backtracer only here: in the other runs it upsets exit tests and the output of macOS tools (testing.md).

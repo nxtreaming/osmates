@@ -20,7 +20,7 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 | `OSMatesSBOMTool/` | `osmates-sbom`, the build tool that writes the SPDX document of the app and of a release |
 | `Packages/OSMatesCore/` | `Sources/<Module>` of the modules a helper shares with another program, the one product `OSMatesCore`, which the app embeds as `OSMatesCore.framework` ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)); no tests of its own |
 | `Packages/OSMatesEdition/` | the official app's edition: `OfficialEdition`, which only `osmatesd` links, and `Pro`, the private package only the official build's checkout has ([Editions](building.md#editions)) |
-| `Packages/OSMatesKit/` | `Sources/<Module>` of every other module, and `Tests/<Module>Tests` of both packages; `Fuzz/<target>` holds seeds and fixed findings; `Frameworks/` the binary targets `make libtpms` and `make virgl` build; screenshot suites are in `Tests/OSMatesInterfaceTests/Screenshots` |
+| `Packages/OSMatesKit/` | `Sources/<Module>` of every other module, and `Tests/<Module>Tests` of both packages; `Fuzz/<target>` holds seeds and fixed findings; `Frameworks/` the binary targets `make libtpms` and `make virgl` build; screenshot suites are in `Tests/OSMatesInterfaceTests/Screenshots` and the fixtures they share with the target's other suites in `Tests/OSMatesInterfaceTests/Fixtures` |
 | `osmates-agent/` | the guest agent, in Rust; `macos/` has its app metadata, launchd jobs and installer scripts, and `macos/capture/` the Swift package of `osmates-capture`; `src/lib.rs` exposes parsers and `src/tree/` the accessibility code; `fuzz/` is the cargo-fuzz crate |
 | `plugins/osmates/` | the agent plugin: a skill for `osmates agent`; `.claude-plugin/` is its marketplace |
 | `sdk/` | the SDKs for programs that drive machines: `python/`, the `osmates` package, and `typescript/`, `@osmates/sdk`, each with its computer-use drivers, examples and tests ([ADR-0182](../adr/0182-outside-programs-drive-the-command-line.md)) |
@@ -29,7 +29,7 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 | `Configs/` | build settings shared by every target, and a release's export options |
 | `scripts/` | `build/` for build inputs, `check/` for checks, `test/` for test tools, `release/` for publishing and `probes/` for platform diagnostics |
 | `docs/` | architecture, threat model, decisions and development docs; `reference/`, the generated CLI and MCP reference with `api.json`, `schemas/<major>/` and `requirements.json`; `releases/`, release notes; `soak/`, release soak records by chip; `legal/`, the official app's license agreement, which osmates.com publishes |
-| `.github/` | `workflows/ci.yml` and `workflows/cask.yml`, the [CI checks](testing.md#ci-checks); `dependabot.yml`, which proposes new versions of the actions they pin; the issue forms and the pull request template |
+| `.github/` | `workflows/ci.yml`, `workflows/screenshots.yml` and `workflows/cask.yml`, the [CI checks](testing.md#ci-checks); `dependabot.yml`, which proposes new versions of the actions they pin; the issue forms and the pull request template |
 
 ## Target metadata
 

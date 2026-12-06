@@ -68,8 +68,10 @@ make check
 ```
 
 It runs `make lint` (formatting, interface rules, String Catalog keys, schemas, local links and clippy) and `make test`
-(unit, timing, fuzz corpus and script tests). Regenerate the [reference](docs/development/docs.md#generated-reference)
-with `make docs-reference` when a command or an MCP tool changes; CI fails if it differs from what the build prints.
+(unit, timing, fuzz corpus and script tests). A change to a view or its model also needs `make test-render`, which
+draws the [screenshot suites](docs/development/testing.md#screenshots) that `make test` skips. Regenerate the
+[reference](docs/development/docs.md#generated-reference) with `make docs-reference` when a command or an MCP tool
+changes; CI fails if it differs from what the build prints.
 
 A change in behavior also needs the [user guide](https://github.com/osmates/docs) updated. Open a draft pull request in
 osmates/docs that names yours, such as `osmates/osmates#123`.
