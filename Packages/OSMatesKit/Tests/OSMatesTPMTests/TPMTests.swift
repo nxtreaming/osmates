@@ -162,19 +162,18 @@ import Testing
         #expect(try TPMStateFile.decode(Data(contentsOf: permanent)).count > 1000)
     }
 
+    // The next try is an hour away, past the suite's time limit, so only the stop can end the wait.
     @Test func stopsWaitingWhenStopped() async throws {
         let reports = Mutex(0)
-        let tpm = try TPM(state: directory, retryInterval: .seconds(30)) { _ in reports.withLock { $0 += 1 } }
+        let tpm = try TPM(state: directory, retryInterval: .seconds(3600)) { _ in reports.withLock { $0 += 1 } }
         #expect(tpm.execute(Self.startup, locality: 0) == Self.succeeded)
         let saved = try Data(contentsOf: permanent)
         #expect(chmod(directory.path, 0o555) == 0)
 
         let response = Task { await Self.execute(Self.shutdown, on: tpm) }
         try await eventually(timeout: .seconds(5)) { reports.withLock { $0 } == 1 }
-        let stopped = ContinuousClock.now
         tpm.stop()
         #expect(await response.value != Self.succeeded)
-        #expect(ContinuousClock.now - stopped < .milliseconds(200))
         #expect(try Data(contentsOf: permanent) == saved, "the last state saved stays")
     }
 
