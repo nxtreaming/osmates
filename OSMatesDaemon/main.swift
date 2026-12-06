@@ -1,5 +1,6 @@
 // osmatesd: the per-user LaunchAgent; launchd starts it on the first message to any of its Mach services.
 
+import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesClients
@@ -260,11 +261,14 @@ let credentialLibrary = CredentialLibrary(store: credentialStore)
 // The official account decides the edition where the build has one; without it, Free from 1.0.0 (ADR-0164).
 let editionBuild = EditionBuild.installed(at: application, version: version)
 let accountLogger = Logger(subsystem: "com.osmates.OSMates", category: "account")
+// A Mac's report to its team, which MIT code builds from the library, the policy and the audit export's schedule once
+// they exist below, and the account only carries (ADR-0239).
+let teamReports = TeamMacReporter(store: FileTeamMacReportStore())
 let accountContext = AccountContext(
     build: editionBuild, secrets: KeychainSecretStore(service: "com.osmates.OSMates.account", quiet: true),
     machine: SystemHostIdentity(),
     directory: URL.applicationSupportDirectory.appending(path: "OSMates/Account", directoryHint: .isDirectory),
-    log: { accountLogger.notice("\($0, privacy: .public)") })
+    log: { accountLogger.notice("\($0, privacy: .public)") }, teamReports: teamReports)
 let officialAccount: (any OfficialAccount)?
 let account: any AccountService
 #if DEBUG
@@ -523,6 +527,11 @@ let auditExports = AuditExportScheduler(
 if installed.own != .replaced {
     Task { await auditExports.start() }
 }
+let teamReportInputs = TeamMacReportInputs(
+    build: editionBuild, edition: editions, policy: policy, host: SystemHostFacts(), auditExport: auditExports,
+    secureEnclave: SecureEnclave.isAvailable, machines: { try await library.machines() },
+    libraryFree: { try? await library.freeSpace().free })
+Task { await teamReports.connect(teamReportInputs) }
 // The machines set to start at login, after the start above, when the login job asks (ADR-0123 point 8).
 let loginStarts = LoginStarts(
     supervisor: supervisor, library: library, host: host, gate: gate, afterStartup: { await startup.value })
