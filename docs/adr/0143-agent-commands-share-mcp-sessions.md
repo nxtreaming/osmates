@@ -288,3 +288,5 @@ date: 2026-11-02
 - Point 5 is amended by [ADR-0169](0169-api-shapes-before-version-one.md) on 2026-11-10: structured content's keys are
   camelCase, `frameId`, `displayWidth`, `displayHeight` and `workspaceDiff` among them, and each `osmates agent` command
   prints the same.
+- Point 11 is amended by [ADR-0241](0241-mcp-serves-the-agent-skill.md) on 2026-12-08: `osmates mcp` serves the
+  same `SKILL.md` through the MCP skills extension, and its front matter is one `key: <JSON value>` a line.

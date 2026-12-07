@@ -248,3 +248,4 @@ and 0137 to 0140 were never used.
 | 0238 | [OSMates Free is for every use, and what a company needs first is in every edition](0238-free-for-every-use.md) | accepted |
 | 0239 | [A Mac its team approved sends the team a daily report of its machines, which MIT code builds and shows](0239-macs-report-to-their-team.md) | proposed |
 | 0240 | [osmatesd finds a newer release and tells it once, and the app shows it without a window of its own](0240-osmatesd-finds-newer-releases.md) | accepted |
+| 0241 | [`osmates mcp` serves the agent skill through the MCP skills extension](0241-mcp-serves-the-agent-skill.md) | accepted |

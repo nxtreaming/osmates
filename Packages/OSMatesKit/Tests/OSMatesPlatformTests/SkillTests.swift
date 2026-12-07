@@ -2,8 +2,8 @@ import Foundation
 import OSMatesMCP
 import Testing
 
-// The Claude Code plugin's skill: within its budget, naming only `osmates agent` commands and tools that exist (ADR-0143
-// point 11).
+// The Claude Code plugin's skill, which `osmates mcp` also serves: within its budget, naming only `osmates agent`
+// commands and tools that exist (ADR-0143 point 11, ADR-0241).
 @Suite(.timeLimit(.minutes(1))) struct SkillTests {
     static func skill() throws -> String {
         try String(
@@ -11,24 +11,23 @@ import Testing
             encoding: .utf8)
     }
 
-    static func frontMatter(_ text: String) -> [String] {
-        Array(text.components(separatedBy: "\n").dropFirst().prefix { $0 != "---" })
-    }
-
     @Test func keepsWithinItsBudget() throws {
         let skill = try Self.skill()
-        let front = Self.frontMatter(skill)
-        let description = try #require(front.first { $0.hasPrefix("description: ") })
-            .dropFirst("description: ".count).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        let front = try #require(MCPSkill.frontmatter(of: skill), "front matter of one JSON value a line")
+        let description = try #require(front["description"]?.stringValue)
 
         #expect(skill.utf8.count <= 4096)
+        #expect(Set(front.keys) == ["name", "description", "allowed-tools"])
         #expect(description.count <= 512 && description.contains("use it when"))
         #expect(description.contains("`osmates agent`"))
-        let allowed = front.drop { $0 != "allowed-tools:" }.dropFirst().prefix { $0.hasPrefix("  - ") }
         #expect(
-            allowed.map { String($0.dropFirst(4)) } == [
-                "Bash(osmates agent *)", "Read(~/Library/Caches/com.osmates.OSMates/agent/**)",
-            ])
+            front["allowed-tools"] == ["Bash(osmates agent *)", "Read(~/Library/Caches/com.osmates.OSMates/agent/**)"])
+    }
+
+    // The copy `osmates mcp` serves is this file, byte for byte.
+    @Test func isWhatTheServerServes() throws {
+        #expect(VirtualMachineToolbox.skillText == (try Self.skill()))
+        #expect(MCPSkill(path: "osmates", files: ["SKILL.md": try Self.skill()]) != nil)
     }
 
     @Test func namesCommandsAndToolsThatExist() throws {

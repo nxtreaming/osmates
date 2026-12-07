@@ -1,9 +1,7 @@
 ---
-name: osmates
+name: "osmates"
 description: "Drive macOS, Linux and Windows virtual machines on this Mac with `osmates agent`: use it when a task needs a machine to run commands in, to test or build something away from the Mac, to try a risky change, or to use a desktop app by its screen."
-allowed-tools:
-  - Bash(osmates agent *)
-  - Read(~/Library/Caches/com.osmates.OSMates/agent/**)
+allowed-tools: ["Bash(osmates agent *)", "Read(~/Library/Caches/com.osmates.OSMates/agent/**)"]
 ---
 
 # OSMates

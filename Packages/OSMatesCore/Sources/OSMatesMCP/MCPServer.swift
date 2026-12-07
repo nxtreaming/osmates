@@ -321,6 +321,13 @@ public protocol MCPToolbox: Sendable {
 
     // `.public` only for a result that is the same for every caller and holds none of the person's data.
     func cacheScope(of result: MCPCacheable) -> MCPCacheScope
+
+    // Served through the MCP skills extension, each the same for every caller.
+    var skills: [MCPSkill] { get }
+}
+
+extension MCPToolbox {
+    public var skills: [MCPSkill] { [] }
 }
 
 // An MCP server that supports both protocol eras (ADR-0012):
@@ -329,8 +336,9 @@ public protocol MCPToolbox: Sendable {
 //   keeps no session;
 // - legacy (2025-11-25 and earlier): an `initialize` handshake selects a version for the rest of the connection.
 //
-// It serves tools, with tasks for the long ones (the 2026-07-28 tasks extension and 2025-11-25's tasks), and
-// resources with subscriptions. Requests are handled concurrently, and `notifications/cancelled` cancels one.
+// It serves tools, with tasks for the long ones (the 2026-07-28 tasks extension and 2025-11-25's tasks), resources
+// with subscriptions, and skills (the skills extension). Requests are handled concurrently, and
+// `notifications/cancelled` cancels one.
 public actor MCPServer {
     public static let modernVersions = ["2026-07-28"]
     public static let legacyVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
@@ -341,6 +349,7 @@ public actor MCPServer {
     public static let subscriptionKey = "io.modelcontextprotocol/subscriptionId"
     static let relatedTaskKey = "io.modelcontextprotocol/related-task"
     static let tasksExtension = "io.modelcontextprotocol/tasks"
+    static let skillsExtension = "io.modelcontextprotocol/skills"
     // The first legacy version with tasks.
     static let legacyTasksVersion = "2025-11-25"
     // How long a finished task stays readable, and how often a client should ask about it.
@@ -811,16 +820,22 @@ public actor MCPServer {
         let isModern = request.isModern
         let legacyTasks = !isModern && request.version == Self.legacyTasksVersion
         let modernTasks = isModern && request.capabilities?["extensions"]?[Self.tasksExtension] != nil
+        // Every modern client finds skills in server/discover, where the extension declares them; a legacy client
+        // gets them when its initialize asked (ADR-0241).
+        let skills =
+            isModern || request.capabilities?["extensions"]?[Self.skillsExtension] != nil ? toolbox.skills : []
 
         var result: JSONValue
         var scope = MCPCacheScope.public
         switch method {
         case "server/discover":
+            var extensions: [String: JSONValue] = [Self.tasksExtension: [:]]
+            if !skills.isEmpty {
+                extensions[Self.skillsExtension] = [:]
+            }
             result = [
                 "supportedVersions": .array((Self.modernVersions + Self.legacyVersions).map(JSONValue.string)),
-                "capabilities": [
-                    "tools": [:], "resources": ["subscribe": true], "extensions": .object([Self.tasksExtension: [:]]),
-                ],
+                "capabilities": ["tools": [:], "resources": ["subscribe": true], "extensions": .object(extensions)],
                 "instructions": .string(await sessionsInstructions()),
             ]
         case "ping" where !isModern:
@@ -839,9 +854,24 @@ public actor MCPServer {
         case "resources/templates/list":
             result = ["resourceTemplates": .array(toolbox.resourceTemplates.map(\.json))]
             scope = toolbox.cacheScope(of: .resourceTemplates)
+        case "skills/list" where !skills.isEmpty:
+            result = ["skills": .array(skills.map(\.entry))]
+        case "skills/get" where !skills.isEmpty:
+            guard let uri = params?["uri"]?.stringValue else {
+                throw JSONRPCError(code: JSONRPCError.invalidParams, message: "skills/get needs a uri.")
+            }
+            guard let skill = skills.first(where: { $0.uri == uri }) else {
+                throw JSONRPCError(
+                    code: JSONRPCError.invalidParams, message: "There is no skill \(uri).", data: ["uri": .string(uri)])
+            }
+            result = ["skill": skill.entry]
         case "resources/read":
             guard let uri = params?["uri"]?.stringValue else {
                 throw JSONRPCError(code: JSONRPCError.invalidParams, message: "resources/read needs a uri.")
+            }
+            if let contents = skills.lazy.compactMap({ $0.contents(of: uri) }).first {
+                result = ["contents": [contents.json]]
+                break
             }
             do {
                 result = ["contents": .array(try await toolbox.readResource(uri).map(\.json))]
@@ -1079,6 +1109,9 @@ public actor MCPServer {
             capabilities = capabilities.merging([
                 "tasks": ["list": [:], "cancel": [:], "requests": ["tools": ["call": [:]]]]
             ])
+        }
+        if params?["capabilities"]?["extensions"]?[Self.skillsExtension] != nil, !toolbox.skills.isEmpty {
+            capabilities = capabilities.merging(["extensions": [Self.skillsExtension: [:]]])
         }
         return [
             "protocolVersion": .string(version),

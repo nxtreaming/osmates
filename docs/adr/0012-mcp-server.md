@@ -91,3 +91,6 @@ It reads a finished task's result from `tasks/get`. Codex 0.167.0 still opens wi
   call `osmatesd` never answered, as when launchd cannot spawn it, kept the process for good. A regular file as
   standard input is read as lines are asked for, since kqueue never reports a file's end; a pipe, a socket, a terminal
   or `/dev/null` is read when kqueue says it is readable. Before, `osmates mcp serve < file` never exited.
+- [ADR-0241](0241-mcp-serves-the-agent-skill.md) adds the skills extension on 2026-12-08: `server/discover` declares
+  it to every 2026-07-28 client, `initialize` only to a client that declared it, and the server answers
+  `skills/list`, `skills/get` and `resources/read` of `skill://osmates/SKILL.md`.
