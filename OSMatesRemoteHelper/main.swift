@@ -165,7 +165,7 @@ let tailnet = TailnetService(
 // The listeners and the helper's life meet the MCP endpoints here (ADR-0004 rule 2).
 let helper = RemoteHelper(
     daemon: daemon, endpoint: endpoint,
-    listen: { try await RemoteHTTPServer(host: LocalListener.host, port: Int(LocalListener.port), endpoint: endpoint) },
+    listen: { host in try await RemoteHTTPServer(host: host, port: Int(LocalListener.port), endpoint: endpoint) },
     network: network, tailnet: tailnet, cloud: cloud)
 
 // launchd's SIGTERM at a logout, an unregister or an update: the sessions go to osmatesd for the next helper.

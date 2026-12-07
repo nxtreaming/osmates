@@ -102,7 +102,7 @@ import Testing
             opener: opener, makeServer: MCPEndpoint.sessionServer(version: "1", recognizer: FakeTextRecognizer()))
         return RemoteHelper(
             daemon: service, hello: RemoteHelperHello(fingerprint: nil), endpoint: FakeRemoteEndpoint(),
-            listen: { FakeRemoteListener() },
+            listen: { _ in FakeRemoteListener() },
             network: RemoteHelper.Network(
                 service: devices,
                 listen: { state in

@@ -72,10 +72,10 @@ struct RemoteCommand: AsyncParsableCommand {
             commandName: "set",
             abstract: "Turn MCP over HTTP on this Mac, This Network, the tailnet browser or Cloud Clients on or off.",
             discussion: """
-                `set local on` listens on \(LocalListener.host):\(LocalListener.port) alone, out of reach of machines \
-                and other computers. `set network on` listens on port \(DeviceProtocol.port) of every interface for \
-                your paired Macs alone, and announces this Mac as \(DeviceProtocol.serviceType). Machines are shut out \
-                before any TLS.
+                `set local on` listens on port \(LocalListener.port) of \(LocalListener.host) and \
+                \(LocalListener.ipv6Host) alone, out of reach of machines and other computers. `set network on` \
+                listens on port \(DeviceProtocol.port) of every interface for your paired Macs alone, and announces \
+                this Mac as \(DeviceProtocol.serviceType). Machines are shut out before any TLS.
 
                 `set tailnet on` serves HTTPS on port \(TailnetListener.port) of this Mac's tailnet addresses, with a \
                 certificate Tailscale issues; the tailnet must issue HTTPS certificates. `set cloud-clients on` needs \

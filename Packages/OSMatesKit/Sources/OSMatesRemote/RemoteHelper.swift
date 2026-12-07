@@ -87,13 +87,15 @@ public actor RemoteHelper {
     private let daemon: any RemoteHelperService
     private let hello: RemoteHelperHello
     private let endpoint: any RemoteEndpoint
-    private let listen: @Sendable () async throws -> any RemoteListener
+    // Local's listener on one loopback address, at LocalListener's port.
+    private let listen: @Sendable (_ host: String) async throws -> any RemoteListener
     private let network: Network?
     // The browser at the tailnet name (ADR-0174), and cloud clients at its Funnel name (ADR-0194).
     private let tailnet: TailnetService?
     private let cloud: CloudService?
     private let timing: Timing
     private var listener: (any RemoteListener)?
+    private var ipv6Listener: (any RemoteListener)?
     private var networkListener: (any DeviceListening)?
     private var reported: RemoteNetworkState?
     private var dialing: [RemoteDialID: Task<Void, Never>] = [:]
@@ -108,7 +110,7 @@ public actor RemoteHelper {
 
     public init(
         daemon: any RemoteHelperService, hello: RemoteHelperHello = RemoteHelperHello(fingerprint: nil),
-        endpoint: any RemoteEndpoint, listen: @escaping @Sendable () async throws -> any RemoteListener,
+        endpoint: any RemoteEndpoint, listen: @escaping @Sendable (_ host: String) async throws -> any RemoteListener,
         network: Network? = nil, tailnet: TailnetService? = nil, cloud: CloudService? = nil,
         timing: Timing = Timing()
     ) {
@@ -189,23 +191,21 @@ public actor RemoteHelper {
         guard draining == nil else { return nil }
         await cloud?.follow(state)
         guard draining == nil else { return nil }
-        if !state.settings.local, let open = listener {
-            listener = nil
-            await open.close()
+        if !state.settings.local, listener != nil {
+            await closeLocal()
         }
         guard state.settings.local, listener == nil else { return nil }
         let deadline = ContinuousClock.now + timing.bind
         while true {
             do {
-                let opened = try await listen()
+                let opened = try await listen(LocalListener.host)
                 // A drain that began meanwhile has closed the listeners already.
                 guard draining == nil else {
                     await opened.close()
                     return nil
                 }
                 listener = opened
-                Self.logger.notice("osmates-remoted listens on \(LocalListener.url, privacy: .public)")
-                return nil
+                break
             } catch {
                 guard ContinuousClock.now < deadline else {
                     Self.logger.fault("osmates-remoted cannot listen: \(String(describing: error), privacy: .public)")
@@ -214,6 +214,34 @@ public actor RemoteHelper {
                 try? await Task.sleep(for: timing.bindRetry)
             }
         }
+        await listenOnIPv6()
+        return nil
+    }
+
+    // A program that holds [::1]:7330 leaves Local on 127.0.0.1 alone (ADR-0150 point 4).
+    private func listenOnIPv6() async {
+        let local = "\(LocalListener.host) and [\(LocalListener.ipv6Host)] port \(LocalListener.port)"
+        do {
+            let opened = try await listen(LocalListener.ipv6Host)
+            guard draining == nil, listener != nil else {
+                await opened.close()
+                return
+            }
+            ipv6Listener = opened
+            Self.logger.notice("osmates-remoted listens on \(local, privacy: .public)")
+        } catch {
+            let reason = String(describing: error)
+            Self.logger.error(
+                "osmates-remoted listens on \(LocalListener.url, privacy: .public) alone: \(reason, privacy: .public)")
+        }
+    }
+
+    // ::1 first, so that a helper that binds 127.0.0.1 after this one finds [::1] free too.
+    private func closeLocal() async {
+        let (ipv4, ipv6) = (listener, ipv6Listener)
+        (listener, ipv6Listener) = (nil, nil)
+        await ipv6?.close()
+        await ipv4?.close()
     }
 
     // A port 7331 another program holds fails This Network alone, which osmatesd shows; Local goes on. The listener has
@@ -312,8 +340,7 @@ public actor RemoteHelper {
     }
 
     private func closeListeners() async {
-        await listener?.close()
-        listener = nil
+        await closeLocal()
         await networkListener?.close()
         networkListener = nil
         await tailnet?.close()

@@ -214,8 +214,14 @@ struct StreamableHTTPExchangeTests {
         fields["Host"] = "localhost:7330"
         fields["Origin"] = "http://localhost:7330"
         #expect(StreamableHTTPExchange.screen(Self.head(fields), rules: .local) == nil)
+        fields["Host"] = "[::1]:7330"
+        fields["Origin"] = "http://[::1]:7330"
+        #expect(StreamableHTTPExchange.screen(Self.head(fields), rules: .local) == nil)
 
-        for host in ["evil.example:7330", "127.0.0.1", "127.0.0.1:80", "[::1]:7330", "192.168.1.2:7330"] {
+        for host in [
+            "evil.example:7330", "127.0.0.1", "127.0.0.1:80", "[::1]", "[::1]:80", "::1:7330", "[0:0:0:0:0:0:0:1]:7330",
+            "192.168.1.2:7330",
+        ] {
             var rebound = Self.modern
             rebound["Host"] = host
             #expect(StreamableHTTPExchange.screen(Self.head(rebound), rules: .local)?.status == 421, "\(host)")
@@ -223,7 +229,7 @@ struct StreamableHTTPExchangeTests {
         let noHost = HTTPHead(method: "POST", target: "/mcp", fields: [])
         #expect(StreamableHTTPExchange.screen(noHost, rules: .local)?.status == 421)
 
-        for origin in ["https://evil.example", "http://127.0.0.1:8080", "null", "http://localhost"] {
+        for origin in ["https://evil.example", "http://127.0.0.1:8080", "null", "http://localhost", "http://[::1]"] {
             var cross = Self.modern
             cross["Origin"] = origin
             #expect(StreamableHTTPExchange.screen(Self.head(cross), rules: .local)?.status == 403, "\(origin)")

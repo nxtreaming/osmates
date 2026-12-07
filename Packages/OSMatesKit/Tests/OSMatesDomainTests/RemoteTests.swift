@@ -114,10 +114,12 @@ struct RemoteTests {
         #expect(RemoteTokenID("tok-ABCDEF012345") == nil && RemoteTokenID("tok-12") == nil)
     }
 
+    // ADR-0150 point 4: both loopback addresses, and the URL clients are given stays on 127.0.0.1.
     @Test func localListensOnLoopbackPort7330Alone() {
         #expect(LocalListener.url == "http://127.0.0.1:7330/mcp")
-        #expect(LocalListener.hosts == ["127.0.0.1:7330", "localhost:7330"])
-        #expect(LocalListener.origins == ["http://127.0.0.1:7330", "http://localhost:7330"])
+        #expect(LocalListener.host == "127.0.0.1" && LocalListener.ipv6Host == "::1")
+        #expect(LocalListener.hosts == ["127.0.0.1:7330", "[::1]:7330", "localhost:7330"])
+        #expect(LocalListener.origins == ["http://127.0.0.1:7330", "http://[::1]:7330", "http://localhost:7330"])
         #expect(!RemoteSettings().local && !RemoteSettings().servesAnything, "off until the person turns it on")
     }
 

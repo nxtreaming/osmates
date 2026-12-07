@@ -301,6 +301,43 @@ import Testing
         #expect(endpoint.requests == 2)
     }
 
+    // ADR-0150 point 4: a client that resolves localhost to ::1 gets the same checks: Host `[::1]:7330`, then the token.
+    @Test func aClientAtIPv6LoopbackNeedsAToken() async throws {
+        let endpoint = MCPEndpoint(
+            rules: .local, opener: daemon,
+            makeServer: MCPEndpoint.sessionServer(version: "1.0", recognizer: FakeTextRecognizer()))
+        let server = try await RemoteHTTPServer(host: LocalListener.ipv6Host, port: 0, endpoint: endpoint)
+        defer { Task { await server.close() } }
+        func exchange(_ token: RemoteTokenSecret?, host: String = "[::1]:7330") async throws -> String {
+            let body = String(
+                decoding: try JSONEncoder().encode(
+                    [
+                        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                        "params": [
+                            "protocolVersion": "2025-03-26", "capabilities": [:],
+                            "clientInfo": ["name": "node", "version": "1"],
+                        ],
+                    ] as JSONValue), as: UTF8.self)
+            let bearer = token.map { "Authorization: Bearer \($0.text)\r\n" } ?? ""
+            let connection = try LoopbackPeer(.ipv6)
+            try await connection.connect(UInt16(server.port))
+            try await connection.send(
+                "POST /mcp HTTP/1.1\r\nHost: \(host)\r\nContent-Type: application/json\r\n"
+                    + "Accept: application/json, text/event-stream\r\n\(bearer)Connection: close\r\n"
+                    + "Content-Length: \(body.utf8.count)\r\n\r\n\(body)")
+            return await connection.readUntilClosed().text
+        }
+
+        let refused = try await exchange(nil)
+        #expect(refused.hasPrefix("HTTP/1.1 401") && refused.contains(#"WWW-Authenticate: Bearer realm="OSMates""#))
+        #expect(try await exchange(daemon.secret, host: "evil.example:7330").hasPrefix("HTTP/1.1 421"))
+        let initialized = try await exchange(daemon.secret)
+        #expect(initialized.hasPrefix("HTTP/1.1 200") && initialized.contains("Mcp-Session-Id: "), "\(initialized)")
+        #expect(initialized.contains(#""protocolVersion":"2025-03-26""#))
+        let addresses = daemon.opened.map(\.hello.address)
+        #expect(addresses.count == 1 && addresses.allSatisfy { $0.hasPrefix("[::1]:") }, "\(addresses)")
+    }
+
     // A head the endpoint refuses is answered before its body, which is never read, and the connection closes.
     @Test func aRefusedHeadIsAnsweredBeforeItsBody() async throws {
         let endpoint = FakeRemoteEndpoint(refusing: true)
