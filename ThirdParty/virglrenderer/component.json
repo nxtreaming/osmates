@@ -1,11 +1,11 @@
 {
   "name": "virglrenderer",
   "supplier": "Organization: TablePro",
-  "version": "a467bc2733bfe197e925a06a6a6bfd11f156317f",
+  "version": "c226ce71bc39bd3645074a8f322f30bef1f27932",
   "homepage": "https://gitlab.freedesktop.org/virgl/virglrenderer",
   "source": {
-    "url": "https://github.com/osmates/virglrenderer/archive/a467bc2733bfe197e925a06a6a6bfd11f156317f.tar.gz",
-    "sha256": "6b8bb3881e9fc66edc00efe4c68081f188d6191fe0e560bdfd1f2a9d87762961"
+    "url": "https://github.com/osmates/virglrenderer/archive/c226ce71bc39bd3645074a8f322f30bef1f27932.tar.gz",
+    "sha256": "09351c8b185b87abbca8b2370c23a0ff0d47444fccfe12128874ba4211a28b3f"
   },
   "fork": {
     "repository": "https://github.com/osmates/virglrenderer",
@@ -20,14 +20,15 @@
   },
   "files": {
     "COPYING": "3b32caf16e2402c2aff2b716858713f3e1feded85c25e71bf829816ee5009402",
+    "LICENSE-apache-2.0": "5f5b0e521f9908618907ebd975fa4b281b969c9a00f96ad4382a554853074f31",
     "LICENSE-virgl-iov": "b85c51bf0ee7a142c2fb8e00b2ab8e9b5a1ca6c70c321881efb3be6b169c6990",
     "LICENSE-xxhash": "07ab483e553e0d2e5e03480127bce6d80db2d94a8411171785c875affc5cdfa9"
   },
   "purl": "pkg:github/osmates/virglrenderer",
-  "license": "MIT AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0",
-  "licenseComments": "vrend, Venus' renderer, the proxy and the render server, and the Mesa code they take, are MIT, as COPYING says. src/virgl_iov.c is BSD-3-Clause and Mesa's copy of xxHash in src/mesa/util/xxhash.h BSD-2-Clause; LICENSE-virgl-iov and LICENSE-xxhash are their header comments, unchanged. Mesa's C11 threads emulation in src/mesa/compat/c11/threads_posix.h is BSL-1.0, which asks for no notice in object code. Built from OSMates' fork: the library into CVirgl, and the render server, virgl_render_server, which the worker's bundle carries.",
-  "copyright": "Copyright (C) 2014 Red Hat Inc., and the other holders its sources name; Copyright (C) 2002 Michael Ringgaard; xxHash Copyright (C) 2012-2016, Yann Collet",
-  "notices": ["COPYING", "LICENSE-virgl-iov", "LICENSE-xxhash"],
+  "license": "MIT AND Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0",
+  "licenseComments": "vrend, Venus' renderer, the Direct3D renderer, the proxy and the render server, and the Mesa code they take, are MIT, as COPYING and the Direct3D renderer's SPDX lines say. The Direct3D renderer's protocol headers, generated, are Apache-2.0, whose text is LICENSE-apache-2.0, the same as the fork's own copy. src/virgl_iov.c is BSD-3-Clause and Mesa's copy of xxHash in src/mesa/util/xxhash.h BSD-2-Clause; LICENSE-virgl-iov and LICENSE-xxhash are their header comments, unchanged. Mesa's C11 threads emulation in src/mesa/compat/c11/threads_posix.h is BSL-1.0, which asks for no notice in object code. Built from OSMates' fork: the library into CVirgl, and the render server, virgl_render_server, which the worker's bundle carries.",
+  "copyright": "Copyright (C) 2014 Red Hat Inc., and the other holders its sources name; Copyright (C) 2002 Michael Ringgaard; xxHash Copyright (C) 2012-2016, Yann Collet; Copyright 2026 Turing Software LLC",
+  "notices": ["COPYING", "LICENSE-apache-2.0", "LICENSE-virgl-iov", "LICENSE-xxhash"],
   "usage": ["linkedIntoOSMates", "inOSMates"],
   "binaryTargets": ["CVirgl", "virgl_render_server"]
 }

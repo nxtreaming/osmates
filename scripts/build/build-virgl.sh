@@ -1,10 +1,10 @@
 #!/bin/sh
-# Builds the renderer of accelerated Linux guests: CVirgl.xcframework, virglrenderer with vrend and Venus and libepoxy
-# as one static library with its headers and module map, and the Vulkan headers as the module CVulkan for the driver's
-# tests; beside it libEGL.xcframework and libGLESv2.xcframework, ANGLE's EGL and OpenGL ES on Metal,
-# libvulkan.xcframework, the Khronos Vulkan loader, and libvulkan_kosmickrisp.xcframework, Mesa's Vulkan driver on
-# Metal, as dynamic libraries signed ad hoc; and the folder RenderServer, with virglrenderer's render server signed ad
-# hoc and the driver manifest the loader reads.
+# Builds the renderer of accelerated guests: CVirgl.xcframework, virglrenderer with vrend, Venus and the Direct3D
+# renderer, and libepoxy, as one static library with its headers and module map, and the Vulkan headers as the module
+# CVulkan for the driver's tests; beside it libEGL.xcframework and libGLESv2.xcframework, ANGLE's EGL and OpenGL ES on
+# Metal, libvulkan.xcframework, the Khronos Vulkan loader, and libvulkan_kosmickrisp.xcframework, Mesa's Vulkan driver
+# on Metal, as dynamic libraries signed ad hoc; and the folder RenderServer, with virglrenderer's render server signed
+# ad hoc and the driver manifest the loader reads.
 # Needs CPython 3.10 to 3.14, meson, ninja, cmake, pkg-config, LLVM with SPIRV-LLVM-Translator and SPIRV-Tools for
 # Mesa's OpenCL C compiler, and Xcode's Metal Toolchain; ANGLE takes up to 30 GB of disk.
 # Usage: scripts/build/build-virgl.sh <path of CVirgl.xcframework>
@@ -88,6 +88,9 @@ VIRGL_SHA256=$(manifest virglrenderer source.sha256)
 VENUS_REVISION=$(manifest venus-protocol version)
 VENUS_URL=$(manifest venus-protocol source.url)
 VENUS_SHA256=$(manifest venus-protocol source.sha256)
+DXN_REVISION=$(manifest directx-native version)
+DXN_URL=$(manifest directx-native source.url)
+DXN_SHA256=$(manifest directx-native source.sha256)
 MESA_REVISION=$(manifest mesa version)
 MESA_URL=$(manifest mesa source.url)
 MESA_SHA256=$(manifest mesa source.sha256)
@@ -276,17 +279,23 @@ logged epoxy-install meson install -C "$work/build/libepoxy"
 
 fetch "$VIRGL_URL" "virglrenderer-$VIRGL_REVISION.tar.gz" "$VIRGL_SHA256"
 unpack virglrenderer "virglrenderer-$VIRGL_REVISION.tar.gz"
-# Venus' protocol where virglrenderer's wrap file expects it; Meson downloads nothing.
+# Venus' protocol and directx-native's headers where virglrenderer's wrap files expect them; Meson downloads nothing.
+subproject() {
+    folder=$(sed -n 's/^directory *= *//p' "$work/source/virglrenderer/subprojects/$1.wrap")
+    [ -n "$folder" ] || fail "virglrenderer's $1.wrap names no directory"
+    unpack "$1" "$2" "$work/source/virglrenderer/subprojects/$folder"
+}
 fetch "$VENUS_URL" "venus-protocol-$VENUS_REVISION.tar.gz" "$VENUS_SHA256"
-venus_folder=$(sed -n 's/^directory *= *//p' "$work/source/virglrenderer/subprojects/venus-protocol.wrap")
-[ -n "$venus_folder" ] || fail "virglrenderer's venus-protocol.wrap names no directory"
-unpack venus-protocol "venus-protocol-$VENUS_REVISION.tar.gz" "$work/source/virglrenderer/subprojects/$venus_folder"
-step "building virglrenderer $VIRGL_REVISION with Venus and its render server"
+subproject venus-protocol "venus-protocol-$VENUS_REVISION.tar.gz"
+fetch "$DXN_URL" "directx-native-$DXN_REVISION.tar.gz" "$DXN_SHA256"
+subproject directx-native "directx-native-$DXN_REVISION.tar.gz"
+step "building virglrenderer $VIRGL_REVISION with Venus, the Direct3D renderer and its render server"
 # The library forks and execs a render server from its prefix when the worker hands it none: /var/empty has none.
 logged virgl-setup env PKG_CONFIG_LIBDIR="$work/prefix/lib/pkgconfig:$pkgconfig" meson setup \
     "$work/build/virglrenderer" "$work/source/virglrenderer" --prefix /var/empty --buildtype release \
-    --default-library static --wrap-mode nodownload -Dplatforms=egl -Dvenus=true -Drender-server-mode=process \
-    -Drender-server-worker=process '-Ddrm-renderers=[]' -Dvideo=false -Dtests=false -Dfuzzer=false -Dtracing=none
+    --default-library static --wrap-mode nodownload -Dplatforms=egl -Dvenus=true -Ddirect3d=true \
+    -Drender-server-mode=process -Drender-server-worker=process '-Ddrm-renderers=[]' -Dvideo=false -Dtests=false \
+    -Dfuzzer=false -Dtracing=none
 # Meson puts the objects of virglrenderer's internal static libraries into this one; its test server is not needed.
 logged virgl-compile meson compile -C "$work/build/virglrenderer" virglrenderer server/virgl_render_server
 
