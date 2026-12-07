@@ -197,8 +197,8 @@ final class VirglDevice {
     static let formats2D: Set<UInt32> = [1, 2, 3, 4, 67, 68, 121, 134]
     // The formats of a scanout's blob the display copies as they lie: B8G8R8A8, B8G8R8X8, R8G8B8A8 and R8G8B8X8.
     static let blobFormats: [UInt32: GPUPixelOrder] = [1: .bgra, 2: .bgra, 67: .rgba, 134: .rgba]
-    // What a driver takes before it gets a Venus context.
-    static let venusFeatures: GPUFeatures = [.resourceBlob, .contextInit, .blobAlignment]
+    // What a driver takes before it gets a Venus context, and BLOB_ALIGNMENT unless the region's pages are its own.
+    static let venusFeatures: GPUFeatures = [.resourceBlob, .contextInit]
 
     let renderer: any GPURenderer
     let limits: GPULimits
@@ -774,10 +774,7 @@ final class VirglDevice {
             guard contextInit == capset, capset == 0 || (features.contains(.contextInit) && capsets.contains(capset))
             else { return reply(GPUResponse.invalidParameter) }
             let isVenus = capset == GPUProtocol.Capset.venus
-            // Venus maps in 16 KiB pages, which only a driver that took BLOB_ALIGNMENT keeps to.
-            guard !isVenus || (features.isSuperset(of: Self.venusFeatures) && sharedMemory != nil) else {
-                return reply(GPUResponse.invalidParameter)
-            }
+            guard !isVenus || takesVenus else { return reply(GPUResponse.invalidParameter) }
             guard contexts.count < limits.contexts, !isVenus || counters.venusContexts < limits.venusContexts else {
                 return reply(GPUResponse.outOfMemory)
             }
@@ -818,6 +815,13 @@ final class VirglDevice {
         case .updateCursor, .moveCursor:
             return reply(GPUResponse.unspecified)
         }
+    }
+
+    // Venus maps all a context's host-visible memory on the region's pages: those of the Mac only a driver that took
+    // BLOB_ALIGNMENT keeps to, and 4 KiB ones any driver does.
+    private var takesVenus: Bool {
+        guard features.isSuperset(of: Self.venusFeatures), let sharedMemory else { return false }
+        return features.contains(.blobAlignment) || sharedMemory.page <= GPUProtocol.driverPage
     }
 
     private func createResource(_ description: GPUResourceDescription, bytes largest: Int) -> UInt32 {

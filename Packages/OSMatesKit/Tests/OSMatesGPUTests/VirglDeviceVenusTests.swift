@@ -63,6 +63,29 @@ import Testing
         #expect(device.counters.contexts == 2 && device.counters.venusContexts == 1)
     }
 
+    // A Windows 3D driver that takes no BLOB_ALIGNMENT places Venus memory on its own 4 KiB pages, which a region of
+    // 4 KiB pages maps where the driver put it; without the region there is still no Venus.
+    @Test func makesAVenusContextForAnyBlobDriverOnARegionOf4KiBPages() {
+        let small = FakeGPUSharedMemory(size: 1 << 20, page: 4096)
+        renderer.region = small
+        let device = makeDevice()
+        device.sharedMemory = small
+        device.features = [.virgl, .edid, .resourceBlob, .contextInit]
+        #expect(type(device, R.contextCreate(1, contextInit: 4)) == 0x1100)
+        #expect(type(device, R.createBlob(2, size: 12288)) == 0x1100)
+        #expect(send(device, R.mapBlob(2, at: 4096)) == nil)
+        small.answer()
+        #expect(replies.withLock { $0.last.map(R.type) } == 0x1106)
+        #expect(small.current.mapped[4096]?.length == 12288 && small.current.violations.isEmpty)
+        device.features = [.virgl, .edid, .contextInit]
+        #expect(type(device, R.contextCreate(3, contextInit: 4)) == 0x1205, "no blobs")
+        device.features = [.virgl, .edid, .resourceBlob, .contextInit]
+        let regionless = makeDevice(hostVisible: false)
+        regionless.features = device.features
+        #expect(type(regionless, R.contextCreate(4, contextInit: 4)) == 0x1205)
+        #expect(device.counters.venusContexts == 1 && renderer.current.violations.isEmpty)
+    }
+
     @Test func boundsVenusContexts() {
         let device = makeDevice(
             limits: GPULimits(

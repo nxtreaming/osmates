@@ -26,6 +26,8 @@ public enum GPUProtocol {
     public static let hostVisibleRegion: UInt8 = 1
     // The Mac's page, which every mapping into the guest's region keeps to: a blob's size and offset in it.
     public static let blobAlignment: UInt32 = 16384
+    // The page a driver that takes no BLOB_ALIGNMENT places and sizes blobs on.
+    public static let driverPage: UInt64 = 4096
     // VIRTIO_GPU_MAP_CACHE_CACHED, _UNCACHED and _WC, what a map's reply may tell the guest.
     public static let cacheModes: Set<UInt32> = [1, 2, 3]
 

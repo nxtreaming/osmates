@@ -145,6 +145,34 @@ import Testing
         #expect(harness.space.current.violations.isEmpty && harness.renderer.current.violations.isEmpty)
     }
 
+    // A Windows 3D driver that takes no BLOB_ALIGNMENT gets Venus on a VM of 4 KiB pages, and its blobs reach the guest
+    // where it placed them, from half the region up as it places its own; on the Mac's pages it gets no Venus context.
+    @Test func givesVenusToADriverWithoutBlobAlignmentOn4KiBPages() throws {
+        let features = AcceleratedGPUHarness.features & ~UInt64(GPUFeatures.blobAlignment.rawValue)
+        let windows = try AcceleratedGPUHarness(system: .windows, page: 4096)
+        defer { windows.device.stop() }
+        windows.start(features: features)
+        let base = windows.window.lowerBound
+        windows.placeRegion(at: base)
+        let half = GPULimits.hostVisibleSize / 2
+        #expect(windows.type(V.contextCreate(1, capset: 4)) == 0x1100)
+        #expect(windows.type(V.createBlob(1, size: 4096)) == 0x1100)
+        #expect(windows.type(V.createBlob(2, size: 3 * 4096)) == 0x1100)
+        #expect(windows.type(V.mapBlob(1, at: half + 4096)) == 0x1106)
+        #expect(windows.type(V.mapBlob(2, at: half + 8192)) == 0x1106, "the page after blob 1")
+        #expect(windows.type(V.mapBlob(2, at: half + 2048)) == 0x1200, "blob 2 is mapped")
+        #expect(
+            windows.space.current.mapped.mapValues { $0.length } == [
+                base + half + 4096: 4096, base + half + 8192: 12288,
+            ])
+        #expect(windows.space.current.violations.isEmpty && windows.renderer.current.violations.isEmpty)
+
+        let mac = try AcceleratedGPUHarness(system: .windows)
+        defer { mac.device.stop() }
+        mac.start(features: features)
+        #expect(mac.type(V.contextCreate(1, capset: 4)) == 0x1205, "16 KiB pages need BLOB_ALIGNMENT")
+    }
+
     // The region checks what it is handed itself, whatever the device checked before.
     @Test func refusesWhatIsNotWholePagesInsideOrIsMappedAlready() {
         let space = RecordedAddressSpace()
