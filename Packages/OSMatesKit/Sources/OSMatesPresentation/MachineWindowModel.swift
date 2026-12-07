@@ -11,10 +11,18 @@ public final class MachineWindowModel {
         // How long one request for the machine's events waits, and how long a start waits for the new worker.
         public var eventWait: Duration
         public var startWait: Duration
+        // Windows' shut-down before Shut Down and Compact, read every `retry`.
+        public var shutdownWait: Duration
+        public var retry: Duration
 
-        public init(eventWait: Duration = .seconds(30), startWait: Duration = .seconds(120)) {
+        public init(
+            eventWait: Duration = .seconds(30), startWait: Duration = .seconds(120),
+            shutdownWait: Duration = .seconds(600), retry: Duration = .seconds(2)
+        ) {
             self.eventWait = eventWait
             self.startWait = startWait
+            self.shutdownWait = shutdownWait
+            self.retry = retry
         }
     }
 
@@ -30,20 +38,22 @@ public final class MachineWindowModel {
     public let spec: VirtualMachineSpec
     private let runner: VirtualMachineRunner
     private let service: any VirtualMachineService
+    private let jobs: (any JobService)?
     private let worker: Int32
     private let timing: Timing
     private let discChoice: @Sendable (URL) throws -> URL
 
     // `origin` is known without osmatesd for an installation, from its assignment.
     public init(
-        spec: VirtualMachineSpec, runner: VirtualMachineRunner, service: any VirtualMachineService, worker: Int32,
-        origin: MachineTraits.Origin? = nil, timing: Timing = Timing(),
+        spec: VirtualMachineSpec, runner: VirtualMachineRunner, service: any VirtualMachineService,
+        jobs: (any JobService)? = nil, worker: Int32, origin: MachineTraits.Origin? = nil, timing: Timing = Timing(),
         discChoice: @escaping @Sendable (URL) throws -> URL = { $0 }
     ) {
         self.discChoice = discChoice
         self.spec = spec
         self.runner = runner
         self.service = service
+        self.jobs = jobs
         self.worker = worker
         self.timing = timing
         report = MachineReport(state: .starting, display: spec.display)
@@ -347,6 +357,16 @@ public final class MachineWindowModel {
             of: spec.id.description, named: name, includingMemory: includingMemory, force: force)
     }
 
+    // Shut Down and Compact of a refusal for a disk that may stall Windows (ADR-0053). The window stays once the
+    // machine stops, so the wait runs on in this worker.
+    public func shutDownAndCompact() async throws {
+        guard let jobs else { return }
+        try await shutDown()
+        _ = try await CompactionAfterShutDown.start(
+            of: spec.id.description, named: name, service: service, jobs: jobs, waiting: timing.shutdownWait,
+            every: timing.retry)
+    }
+
     // The names the sheet keeps a new snapshot from; none when osmatesd does not answer, which then refuses a taken one.
     public func snapshotNames() async -> Set<String> {
         guard let info = try? await service.info(of: spec.id.description) else { return [] }
@@ -485,11 +505,15 @@ public final class MachineWindowModel {
     // Account Settings… opens Settings > Account in the app (ADR-0164 point 18), and Insert Disc… the window's Open
     // panel (ADR-0204).
     public static let windowActions: Set<RecoveryAction.Kind> = [
-        .start, .startFromDisk, .changeDiscAnyway, .insertDisc, .openPage, .accountSettings, .goAheadWhileRunning,
+        .start, .startFromDisk, .changeDiscAnyway, .insertDisc, .openPage, .accountSettings, .compactDisk,
+        .goAheadWhileRunning,
     ]
 
+    // Without a job service, as in a window of osmatesd's tests, no compaction is offered.
     public func recoverable(title: String, _ error: any Error) -> RecoverableFailure {
-        RecoverableFailure(title: title, error: error, performing: Self.windowActions)
+        RecoverableFailure(
+            title: title, error: error,
+            performing: jobs == nil ? Self.windowActions.subtracting([.compactDisk]) : Self.windowActions)
     }
 
     // A failure's action, run from the window: a start, once without its network or waiting in line, or a start from

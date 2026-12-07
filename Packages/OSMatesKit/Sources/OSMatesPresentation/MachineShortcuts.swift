@@ -225,20 +225,23 @@ public struct MachineShortcuts: Sendable {
         }
     }
 
-    // No name is the date and time, as the Snapshots sheet takes it (ADR-0079).
+    // No name is the date and time, as the Snapshots sheet takes it (ADR-0079). A running Windows machine whose disk
+    // may stall it is snapshotted once the person says to go ahead (ADR-0053).
     public func takeSnapshot(
         of id: VirtualMachineID, named name: String?, includingMemory: Bool, asking asker: Asker
     ) async throws -> Done {
-        try await action(asking: asker, retrying: [.snapshotWithoutMemory]) { chosen in
+        try await action(asking: asker, retrying: [.snapshotWithoutMemory, .goAheadWhileRunning]) { chosen in
             let machine = try await settled(id, for: .takeSnapshot)
             let actions = machine.actions
             if let refusal = actions.refusal(of: .takeSnapshot) {
                 throw ShortcutFailure.refused(.takeSnapshot, refusal, machine: machine)
             }
-            let memory = includingMemory && chosen == nil && actions.snapshotMemory.canInclude
+            let memory =
+                includingMemory && chosen?.kind != .snapshotWithoutMemory && actions.snapshotMemory.canInclude
             let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let request = JobRequest.snapshot(
-                machine: id.description, name: trimmed.isEmpty ? nil : trimmed, includingMemory: memory)
+                machine: id.description, name: trimmed.isEmpty ? nil : trimmed, includingMemory: memory,
+                force: chosen?.kind == .goAheadWhileRunning)
             guard case .snapshot(let record)? = try await finish(jobs.startJob(request)) else {
                 throw ServiceError.snapshotFailed("The snapshot's job ended without its snapshot.")
             }
@@ -256,6 +259,7 @@ public struct MachineShortcuts: Sendable {
             switch action {
             case .start(_, let withoutNetwork, let queue): kinds.contains(.start) && (withoutNetwork || queue)
             case .snapshotWithoutMemory: kinds.contains(.snapshotWithoutMemory)
+            case .goAheadWhileRunning(_, .snapshot): kinds.contains(.goAheadWhileRunning)
             case .openLoginItems, .openPage, .accountSettings: true
             default: false
             }

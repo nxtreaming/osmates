@@ -353,7 +353,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 hostMacOS = assignment.macOS
                 // An installation's window never stays: the worker ends with its creation (ADR-0063).
                 let model = MachineWindowModel(
-                    spec: assignment.spec, runner: runner, service: service, worker: getpid(),
+                    spec: assignment.spec, runner: runner, service: service, jobs: service, worker: getpid(),
                     origin: assignment.isInstallation ? .installation : nil, discChoice: HostDiscImages.chosen)
                 self.model = model
                 Task { await model.follow() }

@@ -369,6 +369,29 @@ import Testing
         #expect(record.name == "before" && !record.includesMemory)
     }
 
+    // A running Windows machine whose disk may stall it (ADR-0053).
+    @Test func aDiskThatMayStallWindowsOffersTakeSnapshotAnyway() async throws {
+        let dev = MachineConfiguration(
+            name: "dev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
+            account: GuestAccount(user: "me"))
+        try await store.update(dev)
+        let layout = DiskLayout(extents: 812_345, compactedSize: 48 << 30)
+        await store.setDiskUsage(DiskUsage(size: 64 << 30, allocated: 49_896 << 20), of: dev.id)
+        await store.setLayout(layout, of: dev.id)
+        try await eventually { try await supervisor.info(of: "dev").disk?.layout == layout }
+        try await run(dev)
+
+        let done = try await shortcuts().takeSnapshot(
+            of: dev.id, named: "before", includingMemory: false, asking: asker.asker)
+
+        #expect(asker.offered == [[.goAheadWhileRunning(machine: "dev", .snapshot(name: "before", memory: false))]])
+        guard case .snapshot(let record) = done.outcome else {
+            Issue.record("\(done.outcome)")
+            return
+        }
+        #expect(record.name == "before")
+    }
+
     @Test func aNameInUseIsOsmatesdsRefusal() async throws {
         let dev = try await machine()
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
