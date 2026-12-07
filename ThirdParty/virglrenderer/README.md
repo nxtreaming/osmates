@@ -10,8 +10,8 @@ subprojects: the library with libepoxy into `CVirgl.xcframework`, the vrend rend
 proxy, and the render server, `RenderServer/virgl_render_server`, which the worker's bundle carries in
 `Contents/Helpers` and starts itself. The DRM native-context renderers, video, tests and tracing are off. The library's
 prefix is `/var/empty`, so the render server path it would fork and exec when the worker handed it none names nothing.
-Each Direct3D context's process opens DXMT, `libdxmt-native.dylib`, by name from the server's rpath. No build of
-OSMates makes DXMT yet, and a bundle without it offers no Direct3D
+Each Direct3D context's process opens [DXMT](../dxmt/README.md), `libdxmt-native.dylib`, by name from the server's
+rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle without it offers no Direct3D
 ([ADR-0193](../../docs/adr/0193-accelerated-gpu-on-the-engine.md), amendment of 2026-11-14).
 
 - Upstream: <https://gitlab.freedesktop.org/virgl/virglrenderer>, `main` at `7b0f9d6ad3a8` (2026-12-01), after

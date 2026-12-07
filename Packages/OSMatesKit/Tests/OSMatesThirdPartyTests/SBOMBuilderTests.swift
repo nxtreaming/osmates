@@ -107,7 +107,8 @@ import Testing
             Self.related(document, OSMatesElement.app, .dynamicLink)
                 == [
                     "SPDXRef-Component-sparkle", "SPDXRef-Component-angle", "SPDXRef-Component-mesa",
-                    "SPDXRef-Component-vulkan-loader",
+                    "SPDXRef-Component-vulkan-loader", "SPDXRef-Component-dxmt", "SPDXRef-Component-llvm",
+                    "SPDXRef-Component-directx-native",
                 ])
         #expect(
             Self.related(document, OSMatesElement.agent(.linux), .staticLink) == [
@@ -189,7 +190,7 @@ import Testing
         #expect(document.relationships.filter { $0.relatedSpdxElement == upstream.spdxID }.count == 1)
         #expect(
             Set(document.packages.filter { $0.originator != nil }.map(\.spdxID))
-                == ["SPDXRef-Component-mesa", "SPDXRef-Component-virglrenderer"])
+                == ["SPDXRef-Component-dxmt", "SPDXRef-Component-mesa", "SPDXRef-Component-virglrenderer"])
         let listed = Acknowledgments(document: document, folder: FileManager.default.temporaryDirectory).components
         #expect(listed.contains { $0.id == package.spdxID } && !listed.contains { $0.id == upstream.spdxID })
     }
@@ -220,7 +221,8 @@ import Testing
         #expect(bundle.files["crates/memchr-2.8.3/UNLICENSE"] != nil)
         #expect(
             document.hasExtractedLicensingInfos.map(\.licenseId).sorted() == [
-                "LicenseRef-edk2-debian", "LicenseRef-libtpms-TCG", "LicenseRef-mingw-w64-runtime",
+                "LicenseRef-Unicode-ConvertUTF", "LicenseRef-edk2-debian", "LicenseRef-libtpms-TCG",
+                "LicenseRef-mingw-w64-runtime",
             ])
     }
 

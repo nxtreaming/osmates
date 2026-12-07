@@ -82,12 +82,21 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
    one fails the build. Cargo's legacy `A/B` is `A OR B`. `IntegrationTests.Acknowledgments` checks the document's
    crates against `cargo tree`, which shares no code with the reader.
 5. **License policy.** Code linked into anything OSMates ships is under MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause,
-   BSD-2-Clause-Patent, ISC, Zlib, Unicode-3.0, Apache-2.0 WITH LLVM-exception, Apache-2.0 WITH Swift-exception, or the
-   reviewed `LicenseRef-libtpms-TCG` and `LicenseRef-mingw-w64-runtime`. OR passes when one side does, AND when both
-   do. `LicenseRef-WinFsp` passes only for what OSMates carries unlinked (`CONTAINS`). A downloaded component is not
-   checked. Every `LicenseRef-` needs its text, which is the component's notices. Anything else fails the build and
-   CI. Identifiers match in any case, as SPDX 2.3 annex D.2 says, and the document spells a term the policy names as
-   the policy does.
+   BSD-2-Clause-Patent, ISC, Zlib, Unicode-3.0, NCSA, BSL-1.0, Apache-2.0 WITH LLVM-exception, Apache-2.0 WITH
+   Swift-exception, or the reviewed `LicenseRef-libtpms-TCG`, `LicenseRef-mingw-w64-runtime` and
+   `LicenseRef-Unicode-ConvertUTF`. OR passes when one side does, AND when both do. Two copyleft licenses pass only for
+   what OSMates keeps apart from its own code:
+   - `LGPL-2.1-or-later` only for a dynamic library that OSMates loads at run time and links into nothing of its own
+     (`DYNAMIC_LINK`), in Debug and official Release builds, with its license notice and, as its source, the pinned
+     commit of its fork in the `osmates` organization, which its manifest and the window link: DXMT, which the render
+     server's Direct3D contexts open by name. It keeps its own install name and interface, so a build of the same
+     source can take its place, with the bundle signed again.
+   - `GPL-3.0-only` only for what OSMates carries unlinked and unmodified (`CONTAINS`), with its source beside each
+     release: WinFsp's installer.
+
+   A downloaded component is not checked. Every `LicenseRef-` needs its text, which is the component's notices.
+   Anything else fails the build and CI. Identifiers match in any case, as SPDX 2.3 annex D.2 says, and the document
+   spells a term the policy names as the policy does.
 6. **The app's document.** The build phase "Write Acknowledgments", after "Build Guest Agent", runs
    `scripts/build/write-acknowledgments.sh`, which reads `cargo metadata` offline for the three targets, the toolchains'
    versions, Rust's `COPYRIGHT-library` as text from `textutil` and the commit, and runs `osmates-sbom bundle`. That
@@ -232,3 +241,8 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   2026-12-05: each release's GitHub assets carry its SBOM and its own copy of each source archive, and GitHub's
   attestation of the immutable release covers them. The amendment of 2026-12-01 and ADR-0229's on point 10 no longer
   apply.
+- Point 5 is rewritten in place on 2026-12-07: the worker carries DXMT, under LGPL-2.1-or-later, as a dynamic library
+  the render server loads and nothing of OSMates links, in Debug and official Release builds, with its notice and a link
+  to its source at the pinned commit of `osmates/dxmt`. LLVM 15's libraries linked into DXMT bring NCSA and Unicode,
+  Inc.'s terms of `ConvertUTF.cpp`, `LicenseRef-Unicode-ConvertUTF`. The point now also names BSL-1.0 and
+  `GPL-3.0-only`, which the amendment of 2026-11-09 and ADR-0164 point 17 allowed.

@@ -26,6 +26,7 @@ follow [Troubleshooting](troubleshooting.md).
 | `make update-variant` | Build the next app variant in `.build/xcode-update-variant` for update tests. |
 | `make libtpms` | Build libtpms and OpenSSL's libcrypto for the TPM. Swift build targets make it first. |
 | `make virgl` | Build the [renderer of accelerated Linux guests](#renderer-for-accelerated-linux-guests), with Vulkan. |
+| `make dxmt` | Build [DXMT](#direct3d-on-metal), Direct3D 11 on Metal, with the LLVM libraries it links. Swift build targets make it first. |
 | `make format` | Format Swift with `swift-format` and Rust with `cargo fmt` and `rustfmt` for fuzz targets. |
 | `make lint` | Check shell syntax, ADR indexing, formatting, interface rules, catalog keys, schemas, local links and the agent with clippy. |
 | `make docs-reference` | Generate `docs/reference`: CLI and MCP reference, `api.json`, schemas and feature codes. |
@@ -34,7 +35,7 @@ follow [Troubleshooting](troubleshooting.md).
 | `make tag TAG=v0.3.0-beta.1` | Check a release's tag and push it, which starts the release job. |
 | `make release TAG=v0.3.0-beta.1` | Build, sign and notarize that tag's release and appcast on this Mac in `.build/release/publish`, publishing nothing. |
 | `make sbom DMG=<image> TAG=<tag>` | Write the disk image's SPDX document and the source archives it names beside it. |
-| `make clean` | Remove `.build`, the package build folder, libtpms, the renderer and the agent's `target` folder. |
+| `make clean` | Remove `.build`, the package build folder, libtpms, the renderer, DXMT and the agent's `target` folder. |
 
 ## Shared framework
 
@@ -177,6 +178,27 @@ the manifest in `Contents/Resources/vulkan/icd.d`. The revisions and checksums a
 
 It stops at the first missing tool with the command that installs it, keeps each step's output in `.build/virgl/logs`,
 and replaces the outputs only once all of them are built.
+
+## Direct3D on Metal
+
+`make dxmt` runs `scripts/build/build-dxmt.sh`, which builds `libdxmt-native.xcframework` into
+`Packages/OSMatesKit/Frameworks`: DXMT, which a Direct3D context's process of the render server opens by name to replay
+a Windows guest's Direct3D 11 on Metal. The library is dynamic and signed ad hoc. The worker's bundle embeds it in
+`Contents/Frameworks`, signed with the bundle's identity, where the render server's rpath finds it. The revisions and
+checksums are in `ThirdParty/dxmt`, `ThirdParty/directx-native` and `ThirdParty/llvm`. DXMT comes from OSMates' fork
+with its changes as commits on its `osmates` branch ([Forks](../../ThirdParty/README.md#forks)).
+
+Its shader converter links LLVM 15 and no other version, so the script first builds the LLVM 15 libraries DXMT names
+from LLVM's source release, without targets, tools, zstd, zlib, libxml2 or terminfo, and keeps them in
+`.build/dxmt/llvm` until the pin, the libraries or the options change: about five minutes on an M-series Mac, and the
+library itself about a minute more. It needs:
+
+- Meson, Ninja and CMake: `brew install meson ninja cmake`.
+- Xcode's Metal Toolchain, for DXMT's own shaders: `xcodebuild -downloadComponent MetalToolchain`.
+- About 2 GB of free disk while LLVM builds; `rm -rf .build/dxmt` frees what stays.
+
+It keeps each step's output in `.build/dxmt/logs`, checks that the library links nothing but macOS, and replaces the
+xcframework only once it is built.
 
 See [Releasing](releasing.md) for credentials and publishing, [Guest agent development](guest-agent.md) for its builds,
 and [Writing docs](docs.md) for generated reference updates.

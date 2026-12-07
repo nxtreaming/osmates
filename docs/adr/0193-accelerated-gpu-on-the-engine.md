@@ -266,9 +266,11 @@ date: 2026-11-12
     the server's rpath. Fences of a context's rings 0 to 31 retire as its commands reach them; those of rings 32 to 63
     wait for the Windows event the guest's commands arm on that ring and reach the context's process on a socket of
     their own, so they never queue behind the commands that arm them. The worker's polling retires both, as it retires
-    Venus' (point 2). No build of OSMates carries DXMT yet, so the device offers the set only where a bundle has it.
-    Debug and Release builds link the same renderer and render server, so a Release build carries the Direct3D
-    renderer's code and its notices, directx-native's among them, but offers the set to no machine.
+    Venus' (point 2). `make dxmt` builds DXMT from OSMates' fork with the LLVM 15 libraries it links, and every build
+    embeds it in the worker's `Contents/Frameworks`, signed as the libraries beside it are, since the render server's
+    library validation refuses any other. Debug and Release builds carry the same renderer, render server and DXMT, so
+    a Release build carries their code and notices, DXMT's, LLVM's and directx-native's among them, but offers the set
+    to no machine: a Release build gives a Windows machine no accelerated GPU.
   - Drivers: a start with the GPU still installs the app's driver set after its snapshot
     ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 4 and 5). Its viogpudo binds the
     accelerated GPU only where no Windows 3D driver is installed. viogpu3d matches the accelerated GPU's revision

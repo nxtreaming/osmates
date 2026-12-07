@@ -1,0 +1,37 @@
+{
+  "name": "DXMT",
+  "supplier": "Organization: TablePro",
+  "version": "50db4cc0fe1236ec4720ec9b419d8e059a094abb",
+  "homepage": "https://github.com/3Shain/dxmt",
+  "source": {
+    "url": "https://github.com/osmates/dxmt/archive/50db4cc0fe1236ec4720ec9b419d8e059a094abb.tar.gz",
+    "sha256": "08b60a9ceab1146f96d2c1ec389be6cb102410a2cd5b7c14bdddf52d380f6c5a"
+  },
+  "fork": {
+    "repository": "https://github.com/osmates/dxmt",
+    "branch": "osmates",
+    "upstream": {
+      "supplier": "Person: Feifan He",
+      "repository": "https://github.com/3Shain/dxmt",
+      "branch": "main",
+      "commit": "0060b56d03e841f345dd6c261342b43a8cf8ad4a",
+      "purl": "pkg:github/3shain/dxmt"
+    }
+  },
+  "files": {
+    "COPYING.LIB": "e237fa56668030e928551ddd60f05df5fe957f75eab874bbd017e085ed722e7c",
+    "LICENSE": "b87c35aef7b2cf14de854118ca55ce5c4b284c85b5f002421fb8d46d868c2d17",
+    "LICENSE-DXBCParser": "903df5512f7d02609fed0c780a9b704f5a3eeb6e4d84ebe42a29845c81899a3c",
+    "LICENSE-bcdec": "1adfb5474b64efe84e406e303112ebf0d5ff7984b874356f4293ac712d7e5375",
+    "LICENSE-dxbc-spirv": "0f8a5e687bea942a30a8e39b9915294fbe44eca866e71307a9b7083ee0e69ad8",
+    "LICENSE-dxvk": "03ca4af84f5cd28cef3ed3f1ef4d17996992d35ccdbe82b29cc020ca02c16f3d",
+    "LICENSE.OLD": "3422f02eb18f1e598731b586832afab8b322badd61d45a4b95674ceec4b6108d"
+  },
+  "purl": "pkg:github/osmates/dxmt",
+  "license": "LGPL-2.1-or-later AND MIT AND Zlib",
+  "licenseComments": "libdxmt-native as built for macOS from OSMates' fork. DXMT's Direct3D 11, DXGI and Metal layers and its shader converter, airconv, are LGPL-2.1-or-later: LICENSE, with the license's text in COPYING.LIB. Code from DXMT's releases before it moved to the LGPL is MIT, LICENSE.OLD. The files based on DXVK are Zlib, LICENSE-dxvk, which is src/util/dxvk.LICENSE unchanged. src/util/util_md5 and util_svector come from dxbc-spirv under MIT, LICENSE-dxbc-spirv being that repository's LICENSE at 4d57904509a0; libs/DXBCParser comes from Microsoft's D3D12TranslationLayer under MIT, LICENSE-DXBCParser being that repository's LICENSE at 81f92db74cfc. src/util/bcdec/bcdec.h is offered under MIT or the Unlicense and taken under MIT; LICENSE-bcdec is its lines 1434 to 1489. airconv's SHA-256 is Brad Conte's, in the public domain. The mingw-w64 DirectX headers it compiles against declare types and interfaces and put no code of their own into it. LLVM's libraries and directx-native's are linked into it and are components of their own. It is a dynamic library apart, which the render server's Direct3D contexts load at run time and nothing of OSMates links; its source is GitHub's archive of this commit of OSMates' fork, which the source link points to.",
+  "copyright": "Copyright (c) 2023-2026 Feifan He for CodeWeavers, and the other holders its sources name; DXVK Copyright (c) 2017 Philip Rebohle, Copyright (c) 2019 Joshua Ashton; dxbc-spirv Copyright (c) 2025 Philip Rebohle; DXBCParser Copyright (c) Microsoft Corporation; bcdec Copyright (c) 2022 Sergii Kudlai",
+  "notices": ["LICENSE", "COPYING.LIB", "LICENSE.OLD", "LICENSE-dxvk", "LICENSE-dxbc-spirv", "LICENSE-DXBCParser", "LICENSE-bcdec"],
+  "usage": ["loadedByOSMates"],
+  "binaryTargets": ["libdxmt-native"]
+}

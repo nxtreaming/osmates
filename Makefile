@@ -18,6 +18,8 @@ VULKAN        := $(PACKAGE)/Frameworks/libvulkan.xcframework $(PACKAGE)/Framewor
 	$(PACKAGE)/Frameworks/RenderServer
 VIRGL_INPUTS  := scripts/build/virgl-requirements.txt \
 	$(foreach id,angle libepoxy virglrenderer venus-protocol directx-native mesa vulkan-loader,ThirdParty/$(id)/component.json)
+DXMT          := $(PACKAGE)/Frameworks/libdxmt-native.xcframework
+DXMT_INPUTS   := $(foreach id,dxmt directx-native llvm,ThirdParty/$(id)/component.json)
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
 	Packages/OSMatesCore/Package.swift Packages/OSMatesCore/Sources $(PACKAGE)/Package.swift $(PACKAGE)/Sources \
 	$(PACKAGE)/Tests Packages/OSMatesEdition/Package.swift Packages/OSMatesEdition/Sources osmates-agent/macos/capture \
@@ -108,8 +110,8 @@ SBOM_OUTPUT   ?= $(dir $(DMG))
 # The disk image `make dmg` lays out APP in, the tree's build unless APP names another (ADR-0213).
 OUT           ?= .build/dmg/OSMates.dmg
 
-.PHONY: help all build edition build-tests agent agent-variant update-variant libtpms virgl test fuzz fuzz-names fuzz-swift \
-	fuzz-agent integration windows-base macos-base \
+.PHONY: help all build edition build-tests agent agent-variant update-variant libtpms virgl dxmt test fuzz fuzz-names \
+	fuzz-swift fuzz-agent integration windows-base macos-base \
 	uitest contract soak soak-week benchmark mcp-conformance format lint check clean integration-locked \
 	windows-base-locked macos-base-locked uitest-locked contract-locked soak-locked soak-week-locked benchmark-locked \
 	mcp-conformance-locked tag release dmg sbom docs-reference api-baseline cask-check shell-check
@@ -118,7 +120,7 @@ all: build ## Build the app.
 
 ## The app, then each String Catalog brought in step with the strings the build extracted, which only an Xcode IDE build
 ## writes by itself (ADR-0047 point 2).
-build: $(LIBTPMS) $(VIRGL) ## Build the app and sync string catalogs.
+build: $(LIBTPMS) $(VIRGL) $(DXMT) ## Build the app and sync string catalogs.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_PACKAGES) $(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build
@@ -139,7 +141,7 @@ edition: ## Build the official app with its private package.
 
 ## The unit tests as Xcode and its test tools build them, through the scheme's test plan (ADR-0038), and the UI tests
 ## of its second plan, which CI compiles and does not run (ADR-0047).
-build-tests: $(LIBTPMS) $(VIRGL) ## Build the unit and UI tests.
+build-tests: $(LIBTPMS) $(VIRGL) $(DXMT) ## Build the unit and UI tests.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_PACKAGES) $(XCODEBUILD_FLAGS) $(XCODEBUILD_SETTINGS) -quiet build-for-testing
@@ -165,7 +167,7 @@ agent-variant: ## Build agents with another protocol for integration tests.
 
 ## The app as the next build of this tree: MARKETING_VERSION's patch 99 and agents of another build with the same
 ## protocol, the engine as it is. IntegrationTests.Update installs this build and swaps the variant in (ADR-0093).
-update-variant: $(LIBTPMS) $(VIRGL) ## Build an app variant for update tests.
+update-variant: $(LIBTPMS) $(VIRGL) $(DXMT) ## Build an app variant for update tests.
 	version="$$(sed -n 's/^MARKETING_VERSION *= *//p' Configs/Shared.xcconfig)" && \
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(UPDATE_VARIANT) -destination "platform=macOS,arch=arm64" \
@@ -186,11 +188,18 @@ virgl: $(VIRGL) ## Build virglrenderer, libepoxy, ANGLE, the Vulkan loader and K
 $(VIRGL): scripts/build/build-virgl.sh $(VIRGL_INPUTS)
 	scripts/build/build-virgl.sh $@
 
+## DXMT, Direct3D 11 on Metal, which the render server's Direct3D contexts load, with the LLVM 15 libraries it links,
+## built from source and kept in .build/dxmt for the next build.
+dxmt: $(DXMT) ## Build DXMT and the LLVM libraries it links.
+
+$(DXMT): scripts/build/build-dxmt.sh $(DXMT_INPUTS)
+	scripts/build/build-dxmt.sh $@
+
 ## The unit tests, then on the same build the timing tests alone, the Activity table's and the marks on 5,000 copied
 ## files, which no other suite's work may count in (ADR-0107 point 7, ADR-0129), and the fuzz targets' corpus and fixed
 ## mutations, whose children then have the processors to themselves; a child that traps prints where; cargo test
 ## replays the agent's fuzz corpus (ADR-0103).
-test: $(LIBTPMS) $(VIRGL) ## Run unit, timing, fuzz corpus and script tests.
+test: $(LIBTPMS) $(VIRGL) $(DXMT) ## Run unit, timing, fuzz corpus and script tests.
 	PACKAGE="$(PACKAGE)" AGENT="$(AGENT)" CURDIR="$(CURDIR)" scripts/test/unit-tests.sh
 
 ## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in
@@ -449,7 +458,7 @@ tag: ## Check a release and push its tag.
 
 ## The release job's build and appcast on this Mac, with the credentials of its login keychain, in
 ## .build/release/publish; publishes nothing (ADR-0083).
-release: $(LIBTPMS) $(VIRGL) ## Build a signed, notarized release and its appcast on this Mac.
+release: $(LIBTPMS) $(VIRGL) $(DXMT) ## Build a signed, notarized release and its appcast on this Mac.
 	@test -n "$(TAG)" || { echo "Set TAG to the release's, such as make release TAG=v0.3.0-beta.1." >&2; exit 64; }
 	scripts/release/release.sh build $(TAG)
 	scripts/release/release.sh feed $(TAG)
@@ -461,7 +470,7 @@ dmg: ## Lay out a disk image of APP at OUT.
 
 ## A disk image's SPDX document and the source archives beside it, as the release writes them, named in TAG's release
 ## (ADR-0087).
-sbom: $(LIBTPMS) $(VIRGL) ## Write a disk image’s SPDX document and sources.
+sbom: $(LIBTPMS) $(VIRGL) $(DXMT) ## Write a disk image’s SPDX document and sources.
 	@test -n "$(DMG)" -a -n "$(TAG)" || { echo "Set DMG to a disk image with OSMates.app and TAG to its release's," \
 		"such as make sbom DMG=OSMates-0.3.0.dmg TAG=v0.3.0-beta.1." >&2; exit 64; }
 	OSMATES_DOWNLOADS="https://github.com/osmates/osmates/releases/download/$(TAG)/" \
@@ -510,7 +519,7 @@ lint: shell-check ## Check source formatting and conventions.
 check: lint test ## Run lint and unit tests.
 
 clean: ## Remove build outputs.
-	rm -rf .build $(PACKAGE)/.build $(LIBTPMS) $(VIRGL) $(ANGLE) $(VULKAN) $(AGENT)/target
+	rm -rf .build $(PACKAGE)/.build $(LIBTPMS) $(VIRGL) $(ANGLE) $(VULKAN) $(DXMT) $(AGENT)/target
 
 help: ## List all named targets.
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)

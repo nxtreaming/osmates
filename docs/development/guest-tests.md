@@ -511,11 +511,12 @@ GPUs by the generic `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, a
 accelerated GPU, so install it only on a clone without viogpu3d, with `pnputil /add-driver <inf> /install`. Remove it
 with `pnputil /delete-driver <oemN.inf> /uninstall` before the clone starts with `--no-3d`: Windows puts it on the 2D
 GPU too, where it fails to start with code 43, and the desktop falls back to the firmware's framebuffer. Its Vulkan
-runs through Venus. Its Direct3D needs the device's capability set 7, which the Debug app offers only where its
-worker's `Contents/Frameworks` holds DXMT's `libdxmt-native.dylib`, signed with the same team and hardened runtime as
-the libraries beside it, as the render server refuses any other; no build makes DXMT yet (ADR-0193, amendment of
-2026-11-14). Without it the desktop's compositor and every Direct3D program get no device: the desktop stays black,
-and Windows stops the GPU about two minutes after it starts. With it the desktop composes on the GPU, Direct3D 11
+runs through Venus. Its Direct3D needs the device's capability set 7, which the Debug app offers through DXMT's
+`libdxmt-native.dylib`: `make dxmt` builds it and the build embeds it in the worker's `Contents/Frameworks`, signed
+with the same team and hardened runtime as the libraries beside it, as the render server refuses any other (ADR-0193,
+amendment of 2026-11-14). A bundle without it offers no set, and then the desktop's compositor and every Direct3D
+program get no device: the desktop stays black, and Windows stops the GPU about two minutes after it starts. With it
+the desktop composes on the GPU, Direct3D 11
 programs for ARM64, x64 and x86 get feature level 11_1 and present at the display's 60 frames a second, and Direct3D
 12 and Direct3D 9 report no device. The package sets `TdrDebugMode` to 1 for every adapter, so a GPU that stops
 answering holds its programs until it answers again instead of Windows resetting it. Without the value, a stall of 4

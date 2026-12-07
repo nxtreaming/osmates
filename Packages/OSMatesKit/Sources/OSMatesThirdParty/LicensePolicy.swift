@@ -5,25 +5,31 @@ import OSMatesSBOM
 public struct LicensePolicy: Sendable {
     public enum Carriage: Sendable {
         case linked
+        case loaded
         case contained
         case downloaded
     }
 
     // A license identifier, or "<identifier> WITH <exception>".
     public var linkable: Set<String>
+    public var loadedOnly: Set<String>
     public var containedOnly: Set<String>
 
-    public init(linkable: Set<String>, containedOnly: Set<String>) {
+    public init(linkable: Set<String>, loadedOnly: Set<String>, containedOnly: Set<String>) {
         self.linkable = linkable
+        self.loadedOnly = loadedOnly
         self.containedOnly = containedOnly
     }
 
     public static let osmates = LicensePolicy(
         linkable: [
             "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSD-2-Clause-Patent", "ISC", "Zlib", "Unicode-3.0",
-            "Apache-2.0 WITH LLVM-exception", "Apache-2.0 WITH Swift-exception", "LicenseRef-libtpms-TCG",
-            "LicenseRef-mingw-w64-runtime", "BSL-1.0",
+            "NCSA", "Apache-2.0 WITH LLVM-exception", "Apache-2.0 WITH Swift-exception", "LicenseRef-libtpms-TCG",
+            "LicenseRef-mingw-w64-runtime", "LicenseRef-Unicode-ConvertUTF", "BSL-1.0",
         ],
+        // A dynamic library apart, which OSMates loads and never links, with its notice and its fork's commit as its
+        // source: DXMT (ADR-0087 point 5).
+        loadedOnly: ["LGPL-2.1-or-later"],
         // An unmodified program handed on beside OSMates, never linked, with its source beside each release: WinFsp's
         // installer (ADR-0164 point 17).
         containedOnly: ["GPL-3.0-only"])
@@ -34,6 +40,7 @@ public struct LicensePolicy: Sendable {
             let term = canonical(expression).description
             return switch carriage {
             case .linked: linkable.contains(term)
+            case .loaded: linkable.contains(term) || loadedOnly.contains(term)
             case .contained: linkable.contains(term) || containedOnly.contains(term)
             case .downloaded: true
             }
@@ -47,7 +54,8 @@ public struct LicensePolicy: Sendable {
         switch expression {
         case .license, .exception:
             let term = expression.description.lowercased()
-            guard let spelling = linkable.union(containedOnly).first(where: { $0.lowercased() == term }),
+            let named = linkable.union(loadedOnly).union(containedOnly)
+            guard let spelling = named.first(where: { $0.lowercased() == term }),
                 let known = try? LicenseExpression(parsing: spelling)
             else { return expression }
             return known
@@ -63,7 +71,8 @@ public struct LicensePolicy: Sendable {
         for relationship in document.relationships where relationship.relatedSpdxElement != OSMatesElement.app {
             let carriage: Carriage
             switch relationship.relationshipType {
-            case .staticLink, .dynamicLink: carriage = .linked
+            case .staticLink: carriage = .linked
+            case .dynamicLink: carriage = .loaded
             case .contains: carriage = .contained
             default: continue
             }

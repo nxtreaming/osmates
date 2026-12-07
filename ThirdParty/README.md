@@ -34,6 +34,7 @@ OSMates changes another project's code only in a fork in the `osmates` GitHub or
 
 | Component | Fork | Branch | Upstream |
 | --- | --- | --- | --- |
+| [DXMT](dxmt/README.md) | <https://github.com/osmates/dxmt> | `osmates` | `main` of <https://github.com/3Shain/dxmt> |
 | [Mesa](mesa/README.md) | <https://github.com/osmates/mesa> | `osmates` | `main` of <https://gitlab.freedesktop.org/mesa/mesa> |
 | [virglrenderer](virglrenderer/README.md) | <https://github.com/osmates/virglrenderer> | `osmates` | `main` of <https://gitlab.freedesktop.org/virgl/virglrenderer> |
 
@@ -62,6 +63,9 @@ The transport brings in Swift Collections, under Apache 2.0 with its Runtime Lib
 `osmatesd` and `osmates-remoted` link swift-certificates, SwiftASN1, Swift Crypto and the BoringSSL it builds, under
 Apache 2.0.
 The worker links libtpms and OpenSSL's libcrypto.
+Its bundle carries DXMT, under LGPL-2.1-or-later, as a dynamic library apart that the render server loads, with
+LLVM 15's libraries and directx-native's inside it. Its entry links its source, GitHub's archive of the pinned commit
+of <https://github.com/osmates/dxmt>.
 OSMates links musl's SHA-512-crypt, one file carried unchanged, for an installer's password hashes.
 
 The guest agents link Rust's standard library and their crates, plus LLVM's compiler-rt and libunwind.
@@ -106,17 +110,26 @@ patches, or a fork's source is not GitHub's archive of its commit. `WindowsDrive
 ## License policy
 
 The build fails, in CI too, when code linked into anything OSMates ships is under anything but MIT, Apache-2.0,
-BSD-2-Clause, BSD-3-Clause, BSD-2-Clause-Patent, ISC, Zlib, Unicode-3.0, Apache-2.0 WITH LLVM-exception,
-Apache-2.0 WITH Swift-exception, `LicenseRef-libtpms-TCG` or `LicenseRef-mingw-w64-runtime`. OR passes when one side
-does, AND when both do. A crate of the agent comes in through `Cargo.lock`, so a new dependency needs no manifest here,
-only an allowed license and a license file in its package.
+BSD-2-Clause, BSD-3-Clause, BSD-2-Clause-Patent, ISC, Zlib, Unicode-3.0, NCSA, BSL-1.0, Apache-2.0 WITH LLVM-exception,
+Apache-2.0 WITH Swift-exception, `LicenseRef-libtpms-TCG`, `LicenseRef-mingw-w64-runtime` or
+`LicenseRef-Unicode-ConvertUTF`. OR passes when one side does, AND when both do. A crate of the agent comes in through
+`Cargo.lock`, so a new dependency needs no manifest here, only an allowed license and a license file in its package.
 
+Two copyleft licenses pass only for what OSMates keeps apart from its own code:
+
+- `LGPL-2.1-or-later` is allowed only for a dynamic library OSMates loads at run time and links into nothing of its
+  own, in Debug and official Release builds alike, with its license notice and its source: the pinned commit of its
+  fork in the `osmates` organization, which its `component.json` and Help > Acknowledgments link. That library is
+  DXMT, which the render server's Direct3D contexts open by name. It keeps its own install name and interface, so a
+  build of the same source can replace it in the worker's `Contents/Frameworks`; a replacement then needs the bundle
+  signed again, as the render server's library validation takes only libraries signed with the bundle's team.
+  `ComponentManifestTests` checks that every LGPL component is loaded alone and built from its fork's commit.
 - `GPL-3.0-only` is allowed only for a component OSMates carries unlinked and unmodified, whose source each release
   puts beside its disk image: WinFsp's installer. `ComponentManifestTests` checks that every GPL component names its
   `sourceArchive`. WinFsp's own exception for free and open source software doesn't cover an app with a proprietary
   part, so the official app doesn't rely on it.
-- What OSMates downloads on first use, EDK2, is not checked.
-- The mingw-w64 runtime's headers and IDLs taken from Wine are LGPL-2.1-or-later. None reaches the agent, which
-  compiles no C and imports Windows through `windows-link`'s `raw-dylib`, so no library built from an IDL is linked.
-- Identifiers match in any case, as SPDX 2.3 annex D.2 says; the document spells a term the policy names as the policy
-  does.
+
+What OSMates downloads on first use, EDK2, is not checked. The mingw-w64 runtime's headers and IDLs taken from Wine are
+LGPL-2.1-or-later; none reaches the agent, which compiles no C and imports Windows through `windows-link`'s
+`raw-dylib`, so no library built from an IDL is linked. Identifiers match in any case, as SPDX 2.3 annex D.2 says; the
+document spells a term the policy names as the policy does.

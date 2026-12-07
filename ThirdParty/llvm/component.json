@@ -1,0 +1,23 @@
+{
+  "name": "LLVM",
+  "supplier": "Organization: LLVM Project",
+  "version": "15.0.7",
+  "homepage": "https://llvm.org",
+  "source": {
+    "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.7/llvm-project-15.0.7.src.tar.xz",
+    "sha256": "8b5fcb24b4128cf04df1b0b9410ce8b1a729cb3c544e6da885d234280dedeac6"
+  },
+  "files": {
+    "LICENSE-ConvertUTF": "47e27f87477adf7e9a6cab4f5dceadb82f40cc2f211dc7fc6496b98a1bbee859",
+    "LICENSE-regex": "44988ade80a58015fbc236273afe55e6b67335b60cea16221f039611bc415889",
+    "LICENSE-strlcpy": "f9c6f4386edbba118287f5c7689aaf63eb4e407c3011314731348052c67d255e",
+    "LICENSE.TXT": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+  },
+  "purl": "pkg:github/llvm/llvm-project",
+  "license": "Apache-2.0 WITH LLVM-exception AND NCSA AND BSD-3-Clause AND ISC AND LicenseRef-Unicode-ConvertUTF",
+  "licenseComments": "The libraries DXMT's shader converter links, linked statically into libdxmt-native, from the symbols the library defines: LLVM's own code under Apache-2.0 with the LLVM exception, and the legacy NCSA terms of code from before the relicensing, both in LICENSE.TXT, llvm/LICENSE.TXT unchanged. The exception waives attribution only for what a compiler embeds, not for libraries linked in. Three files of lib/Support carry other terms in their header comments, which LLVM ships in no separate file: the regular expressions from OpenBSD under BSD-3-Clause, LICENSE-regex being lines 1 to 36 of regcomp.c; their strlcpy under ISC, LICENSE-strlcpy being lines 1 to 17 of regstrlcpy.c; and Unicode, Inc.'s UTF conversions, LICENSE-ConvertUTF being lines 8 to 28 of ConvertUTF.cpp, which ask that the notice stay attached. MD5.cpp and SHA1.cpp are in the public domain. Built without zstd, zlib, libxml2 or terminfo, so it links nothing else.",
+  "copyright": "Copyright (c) 2003-2019 University of Illinois at Urbana-Champaign, and the LLVM contributors; Copyright (c) 1992, 1993, 1994 Henry Spencer; Copyright (c) 1992, 1993, 1994 The Regents of the University of California; Copyright (c) 1998 Todd C. Miller; Copyright 2001-2004 Unicode, Inc.",
+  "notices": ["LICENSE.TXT", "LICENSE-regex", "LICENSE-strlcpy", "LICENSE-ConvertUTF"],
+  "usage": ["loadedByOSMates"],
+  "binaryTargets": ["libdxmt-native"]
+}

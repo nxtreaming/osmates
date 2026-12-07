@@ -43,6 +43,38 @@ struct RenderServerTests {
         #expect(library.lastPathComponent == RenderServer.direct3DLibrary)
     }
 
+    // What a Direct3D context's process gets from `make dxmt`'s DXMT, with no guest: directx-native's DXN_ABI_VERSION,
+    // which virglrenderer's Direct3D renderer checks, and a Direct3D 11 device on this Mac's GPU.
+    @Test(.enabled(if: DXMTLibrary.path != nil)) func dxmtMakesADeviceForTheRenderer() throws {
+        // DXMT otherwise writes a log file into the working directory.
+        setenv("DXMT_LOG_PATH", "none", 1)
+        let handle = try #require(
+            dlopen(try #require(DXMTLibrary.path), RTLD_NOW | RTLD_LOCAL),
+            "\(dlerror().map { String(cString: $0) } ?? "")")
+        typealias Version = @convention(c) () -> UInt32
+        let version = unsafeBitCast(try #require(dlsym(handle, "dxmt_native_abi_version")), to: Version.self)
+        #expect(version() == 1)
+
+        typealias CreateDevice =
+            @convention(c) (
+                OpaquePointer?, Int32, OpaquePointer?, UInt32, UnsafePointer<UInt32>?, UInt32, UInt32,
+                UnsafeMutablePointer<UnsafeMutableRawPointer?>?, UnsafeMutablePointer<UInt32>?,
+                UnsafeMutablePointer<UnsafeMutableRawPointer?>?
+            ) -> Int32
+        let create = unsafeBitCast(try #require(dlsym(handle, "D3D11CreateDevice")), to: CreateDevice.self)
+        var device: UnsafeMutableRawPointer?
+        var context: UnsafeMutableRawPointer?
+        var level: UInt32 = 0
+        // D3D_DRIVER_TYPE_HARDWARE, every feature level it has, D3D11_SDK_VERSION.
+        let result = create(nil, 1, nil, 0, nil, 0, 7, &device, &level, &context)
+
+        #expect(result == 0)
+        #expect(level >= 0xB000, "D3D_FEATURE_LEVEL_11_0 or above")
+        for object in [context, device].compactMap(\.self) {
+            DXMTLibrary.release(object)
+        }
+    }
+
     @Test func namesWhatKeepsVenusOff() throws {
         let server = try StandIn.server(script: "exit 0")
         let missing = RenderServer(executable: server.executable, driverManifest: server.driverManifest)
@@ -154,6 +186,25 @@ struct RenderServerTests {
         let server = try StandIn.server(script: "exit 0")
         try FileManager.default.removeItem(at: server.executable)
         #expect(throws: RenderServerError.self) { _ = try RenderServerProcess.launch(server) }
+    }
+}
+
+// `make dxmt`'s library, on a GPU DXMT takes: Apple7 and later, or Mac2.
+enum DXMTLibrary {
+    static let path: String? = {
+        let library = ANGLELibraries.frameworks.appending(
+            path: "libdxmt-native.xcframework/macos-arm64/\(RenderServer.direct3DLibrary)")
+        guard FileManager.default.fileExists(atPath: library.path), let device = MTLCreateSystemDefaultDevice(),
+            device.supportsFamily(.apple7) || device.supportsFamily(.mac2)
+        else { return nil }
+        return library.path
+    }()
+
+    // IUnknown::Release, the third entry of a COM object's table.
+    static func release(_ object: UnsafeMutableRawPointer) {
+        typealias Release = @convention(c) (UnsafeMutableRawPointer) -> UInt32
+        let table = object.load(as: UnsafePointer<UnsafeRawPointer>.self)
+        _ = unsafeBitCast(table[2], to: Release.self)(object)
     }
 }
 
