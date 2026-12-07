@@ -69,15 +69,17 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor)
+        let clock = ManualClock()
+        control.clock = clock
         control.settingDelay = .milliseconds(200)
         let inner = SharedFolder(name: "inner", folder: URL(filePath: "/Users/me/work/inner"))
 
         let first = Task { try await supervisor.change(.share(Self.work), of: machine.name) }
-        for _ in 0..<1000 where control.requestedChanges.isEmpty {
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        try await eventually { !control.requestedChanges.isEmpty && clock.sleepers == 1 }
+        let second = Task { try await supervisor.change(.share(inner), of: machine.name) }
+        clock.advance(by: .milliseconds(200))
         await #expect(throws: ServiceError.invalidShare(SharedFolderError.overlapping("work", "inner").description)) {
-            _ = try await supervisor.change(.share(inner), of: machine.name)
+            _ = try await second.value
         }
 
         _ = try await first.value

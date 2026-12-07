@@ -81,6 +81,14 @@ public final class FakeGuestTunnels: Sendable {
         state.withLock { $0.services[Self.key(transport, port)] = service }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     // A first open's answer comes this late, after the agent opened the tunnel, so that a caller that gives up on it
     // leaves the tunnel open.
     public var openAnswerDelay: Duration? {
@@ -209,7 +217,7 @@ public final class FakeGuestTunnels: Sendable {
             return address
         }
         if !request.again, let delay = openAnswerDelay {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         return address
     }

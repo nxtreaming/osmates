@@ -300,7 +300,8 @@ import Testing
     // An open given up on may still go through in the agent, which would hold the tunnel for 2 minutes.
     @Test func closesATunnelWhoseOpenWasGivenUp() async throws {
         guest.tunnels.serve(.datagramEcho, on: 53, transport: .udp)
-        // Longer than the test: only the removal ends the wait.
+        // On a clock that never moves: only the removal ends the wait.
+        guest.tunnels.clock = ManualClock()
         guest.tunnels.openAnswerDelay = .seconds(120)
         let forwarding = forwarding()
         await forwarding.start([Self.dns])

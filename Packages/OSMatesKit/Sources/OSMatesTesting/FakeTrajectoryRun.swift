@@ -54,6 +54,14 @@ public final class FakeTrajectoryMachines: TrajectoryMachines, Sendable {
         state.withLock { $0.checkExit[machine] = code }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     public func setStartDelay(_ delay: Duration) {
         state.withLock { $0.startDelay = delay }
     }
@@ -89,7 +97,7 @@ public final class FakeTrajectoryMachines: TrajectoryMachines, Sendable {
     public func start(_ machine: String) async throws {
         let (delay, fails) = state.withLock { ($0.startDelay, $0.startFailures.contains(machine)) }
         if delay > .zero {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         if fails { throw ServiceError.workerNotReady(VirtualMachineID()) }
         state.withLock { _ = $0.started.insert(machine) }
@@ -142,9 +150,12 @@ public final class FakeAgentPrograms: AgentPrograms, Sendable {
 
     private let state = Mutex(State())
     private let takes: Duration
+    private let clock: any Clock<Duration>
 
-    public init(takes: Duration = .milliseconds(20)) {
+    // Each program takes `takes` of `clock`.
+    public init(takes: Duration = .milliseconds(20), clock: any Clock<Duration> = ContinuousClock()) {
         self.takes = takes
+        self.clock = clock
     }
 
     public func setExit(_ exit: AgentProgramExit, for machine: String) {
@@ -170,7 +181,7 @@ public final class FakeAgentPrograms: AgentPrograms, Sendable {
         }
         defer { state.withLock { $0.running -= 1 } }
         do {
-            try await Task.sleep(for: min(takes, limit))
+            try await clock.sleep(for: min(takes, limit))
         } catch {
             state.withLock { $0.cancelled.append(machine) }
             throw error

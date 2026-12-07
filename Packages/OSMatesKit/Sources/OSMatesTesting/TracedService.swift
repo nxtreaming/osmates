@@ -34,6 +34,14 @@ public final class TracedService: VirtualMachineService {
         set { state.withLock { $0.status = newValue } }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     public func delay(_ call: String, by duration: Duration) {
         state.withLock { $0.delays[call] = duration }
     }
@@ -83,7 +91,7 @@ public final class TracedService: VirtualMachineService {
             return state.delays[name]
         }
         if let delay {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         return service
     }

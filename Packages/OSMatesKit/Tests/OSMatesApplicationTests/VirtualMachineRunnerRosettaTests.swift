@@ -55,13 +55,18 @@ import Testing
     // `vm start --wait agent`, `vm exec` and `osmates run` wait for a ready agent, so none meets a guest without its
     // entry.
     @Test func theAgentIsReadyOnlyAfterRegistration() async throws {
-        let (runner, machine, run, coordinator) = try await running(before: { $0.rosettaDelay = .seconds(2) })
+        let clock = ManualClock()
+        let (runner, machine, run, coordinator) = try await running(before: { guest in
+            guest.rosettaDelay = .seconds(2)
+            guest.clock = clock
+        })
 
-        try await eventually { machine.guest.rosettaRequests == [false] }
+        try await eventually { machine.guest.rosettaRequests == [false] && clock.sleepers == 1 }
         #expect(coordinator.events.contains { if case .agentConnected = $0 { true } else { false } })
         #expect(await runner.agentStatus().identity == nil, "not handed out while the guest registers")
         #expect(Self.registrations(coordinator).isEmpty)
 
+        clock.advance(by: .seconds(2))
         try await eventually { await runner.agentStatus().identity != nil }
         #expect(Self.registrations(coordinator) == [.rosettaRegistered(byGuest: false)])
         machine.finish(with: .stopped)
@@ -69,13 +74,19 @@ import Testing
     }
 
     @Test func aSlowRegistrationHandsTheAgentOutAfterTheWait() async throws {
+        let clock = ManualClock()
         let (runner, machine, run, coordinator) = try await running(
-            rosettaWait: .milliseconds(200), before: { $0.rosettaDelay = .seconds(3) })
+            rosettaWait: .milliseconds(200),
+            before: { guest in
+                guest.rosettaDelay = .seconds(3)
+                guest.clock = clock
+            })
 
         try await eventually { await runner.agentStatus().identity != nil }
         #expect(machine.guest.rosettaRequests == [false])
         #expect(Self.registrations(coordinator).isEmpty, "the answer has not come yet")
 
+        clock.advance(by: .seconds(3))
         try await eventually { Self.registrations(coordinator) == [.rosettaRegistered(byGuest: false)] }
         machine.finish(with: .stopped)
         await run.value

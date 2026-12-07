@@ -84,12 +84,17 @@ import Testing
 
     @Test func releasesOnceTheHoldIsTaken() async throws {
         let (machine, run) = try await world.run()
+        let clock = ManualClock()
+        machine.clock = clock
         machine.hostSleepHoldDelay = .milliseconds(300)
         let follower = world.follow(answerLimit: .milliseconds(50))
 
         await world.hostSleep.sleep()
         world.hostSleep.wake()
+        try await eventually { clock.sleepers == 1 }
+        #expect(machine.sleepCalls == ["hold"], "the release waits for the hold")
 
+        clock.advance(by: .milliseconds(300))
         try await eventually { machine.sleepCalls == ["hold", "release"] }
         #expect(!machine.isHeldForSleep)
         follower.cancel()

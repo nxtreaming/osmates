@@ -39,6 +39,14 @@ public final class FakeAuditRecorder: AuditRecorder, Sendable {
         entries.compactMap { if case .recording(let note) = $0 { note } else { nil } }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     // Each recording's record waits this long first, as a trail that syncs its file.
     public func delayRecordings(_ delay: Duration) {
         state.withLock { $0.recordingDelay = delay }
@@ -77,7 +85,7 @@ public final class FakeAuditRecorder: AuditRecorder, Sendable {
     public func recording(_ note: RecordingNote) async {
         let delay = state.withLock { $0.recordingDelay }
         if delay > .zero {
-            try? await Task.sleep(for: delay)
+            try? await clock.sleep(for: delay)
         }
         state.withLock { $0.entries.append(.recording(note)) }
     }

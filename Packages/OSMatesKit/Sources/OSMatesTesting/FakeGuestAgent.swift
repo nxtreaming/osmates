@@ -203,7 +203,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var networkCheckTimeouts: [Duration] = []
         var networkCheckDurations: [Duration] = []
         var networkLookupDelay: Duration = .zero
-        var networkCheckClock: any Clock<Duration> = ContinuousClock()
+        var clock: any Clock<Duration> = ContinuousClock()
         var drops: [(paths: [String], point: DisplayPoint)] = []
         var dropEffect = DropEffect.copy
         var dropRefusal: ServiceError?
@@ -865,7 +865,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         case .atOnce:
             break
         case .late(let delay):
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         case .silent:
             // A request the host gives up on ends, as the channel abandons it.
             let token = UUID()
@@ -1120,10 +1120,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.networkLookupDelay = newValue } }
     }
 
-    // The clock a check's lookup delay and its duration count on.
-    public var networkCheckClock: any Clock<Duration> {
-        get { state.withLock { $0.networkCheckClock } }
-        set { state.withLock { $0.networkCheckClock = newValue } }
+    // The clock its answers' delays, and a network check's lookup delay and duration, pass on; tests move it.
+    public var clock: any Clock<Duration> {
+        get { state.withLock { $0.clock } }
+        set { state.withLock { $0.clock = newValue } }
     }
 
     private let networkCheckGate = FakeGate()
@@ -1139,7 +1139,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         let (delay, clock) = state.withLock {
             $0.networkChecks.append(targets)
             $0.networkCheckTimeouts.append(timeout)
-            return ($0.networkLookupDelay, $0.networkCheckClock)
+            return ($0.networkLookupDelay, $0.clock)
         }
         let took = try await Self.elapsed(on: clock) {
             try await networkCheckGate.pass()
@@ -1616,7 +1616,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             return state.localeDelay
         }
         if delay > .zero {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         return try state.withLock { state in
             guard let locale = state.locale else { throw state.localeFailure }
@@ -1666,7 +1666,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             return state.keyboardLayoutDelay
         }
         if delay > .zero {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         return try state.withLock { state in
             guard let layout = state.keyboardLayout else { throw state.keyboardLayoutFailure }
@@ -1788,7 +1788,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             return state.trustDelay
         }
         if delay > .zero {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         try checkConnected()
         return try state.withLock { state in
@@ -1811,7 +1811,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             return state.rosettaDelay
         }
         if delay > .zero {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         try checkConnected()
         return try state.withLock { state in

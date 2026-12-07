@@ -156,7 +156,9 @@ import Testing
         #expect(entries.written.isEmpty)
     }
 
+    // The start waits on a clock that never moves: only the cancel ends it.
     @Test func aCancelWhileAStartWaitsStillDeletesTheClone() async throws {
+        machines.clock = ManualClock()
         machines.setStartDelay(.seconds(30))
         let batch = batch(FakeAgentPrograms())
         let plan = try await plan(batch, request(count: 1))

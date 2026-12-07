@@ -30,6 +30,14 @@ public final class FakeNetworkProvider: NetworkProvider {
         state.withLock { $0.failure = nil }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     // Each later `acquire` takes this long, as a create of vmnet's does.
     public var delay: Duration {
         get { state.withLock { $0.delay } }
@@ -82,7 +90,7 @@ public final class FakeNetworkProvider: NetworkProvider {
             await withCheckedContinuation { continuation in state.withLock { $0.holding.append(continuation) } }
         }
         if delay > .zero {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         return try state.withLock { state in
             if let failure = state.failure { throw failure }

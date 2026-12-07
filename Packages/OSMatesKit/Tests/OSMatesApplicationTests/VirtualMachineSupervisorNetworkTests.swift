@@ -261,15 +261,17 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let spec = Fixtures.sharedNetworkSpec()
         _ = try await supervisor.start(spec)
+        let clock = ManualClock()
+        networks.clock = clock
         networks.delay = .milliseconds(200)
         let checkIn = Task { try await supervisor.checkIn(spec.id, worker: 4242, control: control) }
-        while try await supervisor.virtualMachines().first(where: { $0.id == spec.id })?.workerProcessIdentifier
-            != 4242
-        {
-            try await Task.sleep(for: .milliseconds(5))
+        try await eventually {
+            try await supervisor.virtualMachines().first(where: { $0.id == spec.id })?.workerProcessIdentifier
+                == 4242 && clock.sleepers == 1
         }
 
         try await supervisor.report(WorkerReport(.stopped, worker: 4242), for: spec.id)
+        clock.advance(by: .milliseconds(200))
         let assignment = try await checkIn.value
 
         #expect(assignment.sharedNetwork == nil)
