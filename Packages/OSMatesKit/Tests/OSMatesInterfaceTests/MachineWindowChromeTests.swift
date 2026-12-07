@@ -53,6 +53,7 @@ import Testing
     @Test func theStatusComesBeforeTheAgentAndTheAgentBeforeClickToType() {
         let paused = MachineReport(state: .paused, pauseReason: .volumeFull(path: "/Volumes/Data"))
         #expect(subtitle(paused, capture: .clickToType) == "Paused: the Mac’s disk is full")
+        #expect(subtitle(MachineReport(state: .running, network: .off), capture: .clickToType) == "No Network")
         let driven = MachineReport(state: .running, control: ControlState(Self.lease))
         #expect(subtitle(driven, capture: .clickToType) == "claude-code is using it")
         #expect(subtitle(MachineReport(state: .running), capture: .clickToType) == "Click to type")

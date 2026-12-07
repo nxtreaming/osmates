@@ -423,10 +423,17 @@ enum UITestSupport {
         return condition()
     }
 
+    // NSWorkspace learns of a new app in front from a notification the main run loop delivers, and the runner's waits
+    // sleep, so the loop first handles what is pending: after ⌘Tab it still named the library 5 seconds on.
+    static func frontmostApplication() -> NSRunningApplication? {
+        _ = CFRunLoopRunInMode(.defaultMode, 0, false)
+        return NSWorkspace.shared.frontmostApplication
+    }
+
     // The worker in front, and its windows on screen, from the window list's required keys, which need no Screen
     // Recording permission.
     static func frontmostProcess() -> pid_t? {
-        NSWorkspace.shared.frontmostApplication?.processIdentifier
+        frontmostApplication()?.processIdentifier
     }
 
     static func windowsOnScreen(of process: pid_t) -> [CGRect] {
