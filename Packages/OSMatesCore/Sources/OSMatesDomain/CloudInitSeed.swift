@@ -483,6 +483,8 @@ public struct CloudInitSeed: Hashable, Sendable {
                     printf '\\n%s\\n' "$line" >> "$defaults"
                 fi
                 set -- "$mkconfig" -o "$menu"
+            else
+                exit 0
             fi
             if [ $# -gt 0 ]; then
                 mkdir -p "$defaults.d"

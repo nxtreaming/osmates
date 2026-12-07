@@ -350,6 +350,18 @@ import Testing
         #expect(try String(contentsOf: folder.appending(path: "updates"), encoding: .utf8) == "add-all\nadd-all\n")
     }
 
+    // Alpine's Limine has none of the tools, so nothing changes and nothing is frozen.
+    @Test(.timeLimit(.minutes(1))) func anImageWithoutAToolIsLeftAlone() async throws {
+        let folder = try Self.bootFolder("none")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Self.tool("fsfreeze", "echo \"$*\" >> \"$PWD/frozen\"", in: folder)
+
+        #expect(try await Self.runShell(Self.inFolder(CloudInitSeed.consoleScript, folder), in: folder) == 0)
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        #expect(left == ["bin", "boot", "default"], "\(left)")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "default").path).isEmpty)
+    }
+
     // A folder whose bin has findmnt and fsfreeze, for the console script with its paths moved into it.
     static func bootFolder(_ name: String) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-\(name)-\(UUID().uuidString)")
