@@ -612,7 +612,7 @@ extension MachineConfigurationTests {
     }
 
     // Absent is off; only a Linux machine with a display takes it, and the spec carries it (ADR-0157).
-    @Test func onlyALinuxMachineWithADisplayTakesAcceleration() throws {
+    @Test func aLinuxOrWindowsMachineWithADisplayTakesAcceleration() throws {
         var linux = configuration()
         let bundle = MachineBundle(library: URL(filePath: "/M"), id: linux.id)
         let object = try #require(JSONSerialization.jsonObject(with: try linux.encoded()) as? [String: Any])
@@ -626,15 +626,18 @@ extension MachineConfigurationTests {
         #expect(linux.takesAcceleratedGraphics && linux.spec(in: bundle).hasAcceleratedGraphics)
         #expect(try MachineConfiguration.decode(try linux.encoded()).acceleratedGraphics == true)
 
-        for system in [GuestOperatingSystem.macOS, .windows] {
-            var machine = configuration(system: system)
-            machine.display = DisplaySpec(width: 1920, height: 1080)
-            #expect(!machine.takesAcceleratedGraphics)
-            machine.acceleratedGraphics = true
-            #expect(throws: VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)) {
-                try machine.validate()
-            }
-        }
+        var macOS = configuration(system: .macOS)
+        macOS.display = DisplaySpec(width: 1920, height: 1080)
+        #expect(!macOS.takesAcceleratedGraphics)
+        macOS.acceleratedGraphics = true
+        #expect(throws: VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)) { try macOS.validate() }
+
+        // Windows on the engine has it without the setting (ADR-0193).
+        var windows = configuration(system: .windows)
+        windows.display = DisplaySpec(width: 1920, height: 1080)
+        #expect(windows.takesAcceleratedGraphics && windows.acceleratedGraphics == nil)
+        try windows.validate()
+        #expect(windows.spec(in: bundle).hasAcceleratedGraphics)
     }
 
     // config.json without sound is quiet on a macOS machine as on the engine, and Linux has none (ADR-0144).

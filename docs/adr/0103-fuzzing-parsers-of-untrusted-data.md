@@ -375,3 +375,6 @@ Tools on this platform:
 - Point 4 is amended by [ADR-0220](0220-shared-framework-and-arm64e-helpers.md) on 2026-12-03: `fetch-libfuzzer.sh`
   builds libFuzzer as `libFuzzer.dylib`, which `make fuzz` links into the test bundle and into `libOSMatesCore.dylib`
   alike, so one libFuzzer counts the shared modules' coverage with the rest.
+- Point 7 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-12-07: `agent-replies` gains
+  `device/drivers` and `device/install`, in the program that also asks for BitLocker, now named for Windows' requests,
+  with the seed `device-drivers`.

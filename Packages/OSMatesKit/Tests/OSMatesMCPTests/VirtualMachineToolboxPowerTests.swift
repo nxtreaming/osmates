@@ -127,74 +127,61 @@ import Testing
         #expect(desktop.contains(line + " Desktops made on the OSMates engine have it."), "\(desktop)")
     }
 
-    // What a Release build says of a Windows clone a Debug build gave 3D, through a machine no build takes it on.
-    @Test func saysAMachineThatDoesNotTakeItWontStart() {
-        var base = MachineConfiguration(
-            name: "winbase", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+    // A Windows machine has 3D unless it is turned off, and its line names Direct3D and Vulkan (ADR-0193).
+    @Test func saysWhatAWindowsMachinesGPURuns() {
+        var machine = MachineConfiguration(
+            name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "me"))
-        base.acceleratedGraphics = true
-        let status = VirtualMachineStatus(id: base.id, name: "winbase", state: .stopped)
-        let info = VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: base)).description
+        let status = VirtualMachineStatus(id: machine.id, name: "win", state: .stopped)
+        let info = VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
+        #expect(info.contains(VirtualMachineToolbox.windowsAcceleratedGraphics), "\(info)")
         #expect(
-            info.contains(
-                "3D acceleration: on, from a Debug build; this build won't start the machine until a Debug build turns "
-                    + "3D off."))
-        #expect(!info.contains("OpenGL ES") && !info.contains("Debug builds only"))
+            VirtualMachineToolbox.windowsAcceleratedGraphics
+                == "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; the machine can't be suspended or "
+                + "keep its memory in a snapshot.")
+        #expect(!info.contains("OpenGL ES") && !info.contains("snapshots with memory and suspend"))
+
+        MachineSettingChange.acceleratedGraphics(false).apply(to: &machine)
+        let off = VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
+        #expect(!off.contains("3D acceleration"), "\(off)")
+        #expect(
+            VirtualMachineToolbox.describe(acceleratedGraphics: false, of: MachineDetails(machine))
+                == "3D acceleration: off.")
     }
 
-    #if DEBUG
-        // A test-signed driver's GPU, not OpenGL ES (ADR-0193, amendment of 2026-11-14).
-        @Test func saysWhatAWindowsClonesGPUIsFor() {
-            var clone = MachineConfiguration(
-                name: "gpu3d-dev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-                network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2),
-                account: GuestAccount(user: "me"), origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
-            clone.acceleratedGraphics = true
-            let status = VirtualMachineStatus(id: clone.id, name: "gpu3d-dev", state: .stopped)
-            let info = VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: clone)).description
-            #expect(info.contains(DeveloperAcceleratedGraphics.description))
-            #expect(!info.contains("OpenGL ES") && !info.contains("snapshots with memory and suspend"))
-            #expect(
-                VirtualMachineToolbox.describe(acceleratedGraphics: false, of: MachineDetails(clone))
-                    == "3D acceleration: off.")
-        }
+    // Where this Mac's GPU would skew the guest's surfaces, the line says why the machine starts on the 2D GPU, as for
+    // a bundle from another Mac (ADR-0193, amendment of 2026-11-15).
+    @Test(.timeLimit(.minutes(1))) func saysWhyThisMacStartsAWindowsMachineOnThe2DGPU() async throws {
+        let machine = MachineConfiguration(
+            name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "me"))
+        let other = LinearTextureAlignment(format: "R10G10B10A2", bytes: 8)
+        let refusal = AcceleratedGraphicsError.windowsSurfaceRows(other)
+        let line =
+            "3D acceleration: on, but the machine starts on the 2D GPU here. This Mac's GPU aligns the rows of a "
+            + "linear R10G10B10A2 texture to 8 bytes, and the Windows 3D driver aligns its surfaces' rows to 16, "
+            + "so every Direct3D process that opened one would read it skewed."
+        #expect(
+            VirtualMachineToolbox.describe(acceleratedGraphics: true, of: MachineDetails(machine), refusal: refusal)
+                == line)
 
-        // Where this Mac's GPU would skew the guest's surfaces, the line says why the machine starts on the 2D GPU, as
-        // for a clone of such a clone or a bundle from another Mac (ADR-0193, amendment of 2026-11-15).
-        @Test(.timeLimit(.minutes(1))) func saysWhyThisMacStartsAWindowsCloneOnThe2DGPU() async throws {
-            var clone = MachineConfiguration(
-                name: "gpu3d-dev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-                network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2),
-                account: GuestAccount(user: "me"), origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
-            clone.acceleratedGraphics = true
-            let other = LinearTextureAlignment(format: "R10G10B10A2", bytes: 8)
-            let refusal = AcceleratedGraphicsError.windowsSurfaceRows(other)
-            let line =
-                "3D acceleration: on, but the machine starts on the 2D GPU here. This Mac's GPU aligns the rows of a "
-                + "linear R10G10B10A2 texture to 8 bytes, and the Windows 3D driver aligns its surfaces' rows to 16, "
-                + "so every Direct3D process that opened one would read it skewed."
-            #expect(
-                VirtualMachineToolbox.describe(acceleratedGraphics: true, of: MachineDetails(clone), refusal: refusal)
-                    == line)
+        let store = FakeMachineStore()
+        try await store.update(machine)
+        let skewing = Harness(
+            store: store,
+            host: HostCapacity(
+                processorCount: 10, memorySize: 32 << 30, virtualization: HostCapacity.fake.virtualization,
+                engineLinearTextureAlignments: FakeLinearTextureSupport(aligning: other.format, to: 8).alignments))
+        let info = try await skewing.callTool("vm_info", ["vm": "win"])
+        let text = (info["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined()
+        #expect(text.contains(line), "\(text)")
+        #expect(!text.contains(VirtualMachineToolbox.windowsAcceleratedGraphics))
 
-            let store = FakeMachineStore()
-            try await store.update(clone)
-            let skewing = Harness(
-                store: store,
-                host: HostCapacity(
-                    processorCount: 10, memorySize: 32 << 30, virtualization: HostCapacity.fake.virtualization,
-                    engineLinearTextureAlignments: FakeLinearTextureSupport(aligning: other.format, to: 8).alignments))
-            let info = try await skewing.callTool("vm_info", ["vm": "gpu3d-dev"])
-            let text = (info["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined()
-            #expect(text.contains(line), "\(text)")
-            #expect(!text.contains(DeveloperAcceleratedGraphics.description))
-
-            let drawing = Harness(store: store)
-            let drawn = try await drawing.callTool("vm_info", ["vm": "gpu3d-dev"])
-            let drawnText = (drawn["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined()
-            #expect(drawnText.contains(DeveloperAcceleratedGraphics.description), "\(drawnText)")
-        }
-    #endif
+        let drawing = Harness(store: store)
+        let drawn = try await drawing.callTool("vm_info", ["vm": "win"])
+        let drawnText = (drawn["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined()
+        #expect(drawnText.contains(VirtualMachineToolbox.windowsAcceleratedGraphics), "\(drawnText)")
+    }
 
     // Only when it is on (ADR-0158).
     @Test func saysWhenAWatchdogRestartsTheMachine() {

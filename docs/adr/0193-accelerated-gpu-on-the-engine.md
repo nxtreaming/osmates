@@ -62,8 +62,9 @@ date: 2026-11-12
    The machine reads the setting from its spec, `hasAcceleratedGraphics`, so the engine capability table decides
    which machines may have it ([ADR-0187](0187-linux-on-the-engine.md)): a Linux machine with a display on the
    engine has it, as on Virtualization.framework, and Machine Settings, `vm set --3d`, `vm create --3d` and `vm info`
-   follow from the table. Windows has none until a 3D driver of its own exists. The machine knows its GPU as
-   `MachineGPU`: a size for a scanout, the state of that change, the guest's pointer, quiesce, resume and stop.
+   follow from the table. A Windows machine with a display has it too, on by default (the amendment of 2026-12-07).
+   The machine knows its GPU as `MachineGPU`: a size for a scanout, the state of that change, the guest's pointer,
+   quiesce, resume and stop.
 2. **The renderer.** The worker's composition root hands `HypervisorEngine` the closure that makes the renderer,
    the same `VirglRenderer` and render server as on Virtualization.framework, and the machine starts it on the GPU's
    thread before it creates the VM. No closure, a renderer that does not start, or a display no EDID describes
@@ -117,10 +118,10 @@ date: 2026-11-12
    - The VM's page is Hypervisor.framework's IPA granule, fixed when the VM is made, before any driver runs. A 3D
      driver that takes no `BLOB_ALIGNMENT`, Linux's before 7.2 or the Windows 3D driver package, places and sizes
      blobs on its own 4 KiB pages, which a stage 2 of 16 KiB pages cannot map. A machine whose GPU has the region has
-     its VM made with `hv_vm_config_set_ipa_granule` at 4 KiB when it is a Windows clone in a Debug build, or a Linux
-     machine whose configuration records `fourKiBPages`; the region, `blob_alignment` and the device's checks then
-     keep to 4 KiB. Every other machine keeps the framework's default, the Mac's 16 KiB, and a driver with
-     `BLOB_ALIGNMENT` keeps to either. The worker's log names the page at each start.
+     its VM made with `hv_vm_config_set_ipa_granule` at 4 KiB when it is a Windows machine, or a Linux machine whose
+     configuration records `fourKiBPages`; the region, `blob_alignment` and the device's checks then keep to 4 KiB.
+     Every other machine keeps the framework's default, the Mac's 16 KiB, and a driver with `BLOB_ALIGNMENT` keeps to
+     either. The worker's log names the page at each start.
    - The record. At `DRIVER_OK` the device knows the features the driver took. A driver that took `RESOURCE_BLOB` and
      `CONTEXT_INIT` where the device offers `VENUS` can have Venus contexts, and the device tells the worker whether it
      took `BLOB_ALIGNMENT`; the firmware's driver takes neither, and a device without the region offers no `VENUS`.
@@ -209,9 +210,9 @@ date: 2026-11-12
   3D on waits for Windows' driver and the reset on restore of point 8.
 - A driver that scans out a blob costs a copy of its rectangle at each flush on the renderer's thread, up to 64 MiB,
   and the upload of it; a scanout of a vrend resource costs nothing more.
-- A test-signed driver loads in a Debug build's clone, never in a Release build's machine.
-- The machine's windows show the scanouts through the presenter both engines share; Windows needs a 3D driver of its
-  own before this device serves it.
+- A test-signed driver loads in a Debug build's clone, never in a Release build's machine. Every build installs the
+  Microsoft-signed Windows 3D driver package on a Windows machine's accelerated GPU (the amendment of 2026-12-07).
+- The machine's windows show the scanouts through the presenter both engines share.
 
 ## Alternatives
 
@@ -259,39 +260,43 @@ date: 2026-11-12
   `fillModeNonSolid` covers points and lines alike. Metal draws a triangle's edges as lines, which the fork's
   `polygon-mode` branch does, but has no fill mode for points, so the feature stays off until the driver emulates
   points, and DXVK refuses the device until then. A Linux guest sees the new features through Venus.
-- Windows on the accelerated GPU in a Debug build (2026-11-14, and on 2026-12-07 its memory, BAR 0, limits and
-  Direct3D), for a Windows 3D driver under test: the one of OSMates' fork of kvm-guest-drivers-windows
-  ([ADR-0183](0183-third-party-changes-in-forks.md)), which needs a host before it can run, or a Microsoft-signed
-  Windows 3D driver package, which installs with Secure Boot on, takes no `BLOB_ALIGNMENT`, and runs Vulkan through
-  Venus and Direct3D through capability set 7. Point 1's table stays as it is: no Windows machine has 3D in a Release
-  build.
-  - In a Debug build, `vm set <clone> --3d` on a shut-down clone of a Windows machine on the engine, or of its
-    snapshot, with a display and not a template, gives it the accelerated GPU from its next start; `--no-3d` takes it
-    back to the 2D GPU. As point 11's switch: `DeveloperAcceleratedGraphics` lies inside `#if DEBUG`, the setting's
-    change skips its check only there, and `DebugOnlySwitchTests` reads both. A running clone refuses it as every
-    hardware change, and a suspended one as its memory holds the 2D GPU. A spec names no origin, so the configuration's
-    check keeps the setting to clones; a Windows spec file in a Debug build may name it. A Release build compiles none
-    of it, refuses both with "3D acceleration is for Linux machines with a display.", and refuses to start a clone a
-    Debug build left with 3D on, as any Windows machine with the setting. The app never offers it.
-  - `vm set`, `vm info` and `vm_info` say "3D acceleration: on, the accelerated GPU for a test-signed 3D driver, in
-    Debug builds only; the machine can't be suspended or keep its memory in a snapshot." Of a machine with the setting
-    on that the build does not take, as a Release build's clone a Debug build left with 3D on, `vm info` and `vm_info`
-    say "3D acceleration: on, from a Debug build; this build won't start the machine until a Debug build turns 3D
-    off." `release.sh` refuses a Release app whose programs name `DeveloperAcceleratedGraphics` or
-    `DeveloperSecureBoot`.
+- Windows on the accelerated GPU (2026-11-14 for a Debug build's clones; from 2026-12-07 every Windows machine, in
+  every build). The driver is a Microsoft-signed Windows 3D driver package, which installs with Secure Boot on and
+  test signing off, takes no `BLOB_ALIGNMENT`, and runs Vulkan through Venus and Direct3D 11 through capability set 7.
+  OSMates carries it as its release's zip, unchanged, and installs it on the accelerated GPU at each boot that needs it.
+  The test-signed driver of OSMates' fork of kvm-guest-drivers-windows
+  ([ADR-0183](0183-third-party-changes-in-forks.md)) stays a Debug clone's, with point 11's Secure Boot switch.
+  - The setting: the engine capability table gives Windows on the engine `acceleratedGraphics`, so Machine Settings'
+    Display pane, `vm set --3d` and `--no-3d`, `vm create --3d` and `--no-3d`, `vm_create`'s `acceleratedGraphics`,
+    `vm info` and `vm_info` follow from it ([ADR-0187](0187-linux-on-the-engine.md)). A Windows machine has it unless
+    the person turns it off: `config.json` records only the choice that differs from the system's default, so a
+    Windows machine writes `false` when it is turned off and nothing when it is on, and every machine made before has
+    it from its next cold start. A Linux machine still writes `true` alone. `vm info`'s JSON gives a Windows machine's
+    `acceleratedGraphics` as true or false. A machine without a display has none. A running machine refuses the change
+    as every hardware change, and a suspended one as its memory holds the 2D GPU. The off switch is for
+    troubleshooting: the Display pane's footer says to turn it off if Windows shows a black or frozen screen.
+  - `vm set`, `vm info` and `vm_info` say "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; the machine
+    can't be suspended or keep its memory in a snapshot." `DeveloperAcceleratedGraphics` and its Debug-only switch are
+    gone, and `release.sh` checks a Release app for `DeveloperSecureBoot` alone.
   - The device is point 1's, with the PCI revision of [ADR-0057](0057-device-ids.md)'s amendment of 2026-11-14, so
     Windows binds viogpu3d to it and keeps viogpudo on the 2D GPU. Its BARs: Windows assigns them within the root
     bridge's `_CRS`, which names the high window with a QWord memory descriptor as QEMU's virt machine does, and only
     the high window holds BAR 2's 4 GiB, so the region maps under point 7 whether Windows keeps EDK2's placement or
     makes its own. BAR 0 keeps its 64 MiB, but the virtio structures and the MSI-X table take its last 32 KiB, where
-    the capabilities point, and the rest is memory, as a VGA device's framebuffer BAR. The signed Windows 3D package
-    takes BAR 0 for that framebuffer: when it stops, it hands BAR 0's start to Windows' basic display, which writes a
-    1024 x 768 frame there, partly with store pairs, which carry no instruction syndrome. On registers at BAR 0's start
-    that stopped the machine with "does not handle" at BAR 0's address, during a `pnputil /restart-device` and during
-    a stop of the driver while Vulkan programs ran. The memory is anonymous host memory, committed only as the guest
+    the capabilities point, and the rest is memory, as a VGA device's framebuffer BAR. The signed package takes BAR 0
+    for that framebuffer: when it stops, it hands BAR 0's start to Windows' basic display, which writes a 1024 x 768
+    frame there, partly with store pairs, which carry no instruction syndrome. On registers at BAR 0's start that
+    stopped the machine with "does not handle" at BAR 0's address, during a `pnputil /restart-device` and during a
+    stop of the driver while Vulkan programs ran. The memory is anonymous host memory, committed only as the guest
     touches it, mapped where BAR 0 decodes inside the high window and moved with it under point 7's rules, with point
     7's scratch page at BAR 0's last place while it does not decode; BAR 0 outside the window is registers alone, and
     the GPU's stop line counts the scratch pages BAR 0 took. A Linux guest keeps the structures at BAR 0's start.
+  - Only with Direct3D: a Windows guest gets the accelerated GPU only when it offers capability set 7, which needs the
+    region of point 5 and a render server whose bundle carries DXMT. Without it the signed package's desktop has no
+    Direct3D device: DWM crashes every few seconds and Windows stops the GPU about two minutes after the boot. So a run
+    whose window does not fit this Mac's guest addresses, or whose renderer fills no set 7, keeps the 2D GPU and
+    viogpudo, with the reason in the worker's log, as a run on a Mac whose Metal skews the guest's surfaces does
+    (the amendment of 2026-11-15).
   - Displays: the EDID gives the Windows physical size of ADR-0206 point 2, and the sizes Windows' rule takes, up to
     8184 a side and 16,777,216 pixels. The engine checked what a guest's scanout shows, and read an accelerated
     scanout, against the engine's rule for Linux, 4088 x 4095. Both now take `DisplaySpec.engineLargest`, every
@@ -301,7 +306,8 @@ date: 2026-11-12
     last reset: the signed package's driver asks for line-based interrupts, reads the ISR status on each, and reads
     the size on bit 1. A driver that has read none, as the firmware's, which polls, gets the size at the next start.
   - Saved state follows point 8: no suspend and no snapshot with memory; automatic snapshots take the disks alone, and
-    a revert to memory saved before 3D runs the 2D GPU.
+    a revert to memory saved before 3D runs the 2D GPU. With 3D on by default, a Windows machine loses suspend and
+    memory snapshots until the person turns it off; a machine suspended before restores on the 2D GPU once.
   - Memory: with the region, the VM has 4 KiB pages (point 7), whichever driver the guest has.
   - Limits: `GPULimits.windows`, the standard limits with 64 contexts in the render server in place of 32 and 256
     contexts in place of 64. Every Windows process that draws has a context in the render server: in a guest run with
@@ -322,16 +328,68 @@ date: 2026-11-12
     their own, so they never queue behind the commands that arm them. The worker's polling retires both, as it retires
     Venus' (point 2). `make dxmt` builds DXMT from OSMates' fork with the LLVM 15 libraries it links, and every build
     embeds it in the worker's `Contents/Frameworks`, signed as the libraries beside it are, since the render server's
-    library validation refuses any other. Debug and Release builds carry the same renderer, render server and DXMT, so
-    a Release build carries their code and notices, DXMT's, LLVM's and directx-native's among them, but offers the set
-    to no machine: a Release build gives a Windows machine no accelerated GPU.
-  - Drivers: a start with the GPU still installs the app's driver set after its snapshot
-    ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 4 and 5). Its viogpudo binds the
-    accelerated GPU only where no Windows 3D driver is installed. viogpu3d matches the accelerated GPU's revision
-    alone. The signed package matches both GPUs by `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, so it
-    takes the 2D GPU too, where it fails to start and Windows shows the firmware's framebuffer; viogpu3d outranks it on
-    the accelerated GPU. The way back to 2D is `--no-3d`, whose 2D GPU is the device instance that kept viogpudo, once
-    the signed package is removed, or a start on the basic display, or a revert.
+    library validation refuses any other. Direct3D 12 and Direct3D 9, which the package runs on Direct3D 12, have no
+    device: programs that need them fail to start or fall back as on a PC without them.
+  - The package: `ThirdParty/viogpu3d` pins its release's zip by SHA-256, and `scripts/build/build-guest-agent.sh`
+    downloads it into the app's `WindowsDrivers/viogpu3d`; `WindowsGraphicsDriver.current` names the zip, where it
+    keeps the INF and the INF's DriverVer version, by which Windows shows the package on a device. Windows checks each
+    file against the package's catalog, signed by Microsoft for an attested submission, so OSMates changes none of
+    them, and Device Manager names the device and the provider as the INF does. Help > Acknowledgments carries its
+    notices.
+  - Each boot: at the agent's first hand-out after a guest start or restart, after the driver set's pass
+    ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 4 to 7) and before the agent serves, the
+    worker of a Windows run with a virtio GPU asks the agent for the drivers of the device instances, present or not,
+    that have `PCI\VEN_1AF4&DEV_1050` among their IDs (`device/drivers`), and decides from the GPU the engine gave the
+    run (`RunningMachine.virtioGPU`) and what Windows reports (`WindowsGraphicsDriver.step`):
+    - On the accelerated GPU without the package, the worker writes the zip to
+      `C:\Program Files\OSMates\Drivers\viogpu3d`, reads its SHA-256 back, unpacks it with Windows' own `tar.exe`,
+      and has the agent install the INF on the present devices of the accelerated GPU's hardware ID,
+      `PCI\VEN_1AF4&DEV_1050&SUBSYS_11011AF4&REV_02` (`device/install`, `UpdateDriverForPlugAndPlayDevices` with
+      `INSTALLFLAG_FORCE`), so no other present instance takes it and a newer viogpudo cannot keep it out. The device
+      restarts on the package at the firmware's 1024 x 768, and the window's size reaches it once the agent serves;
+      in guest runs the install took 2 to 6 seconds, and Direct3D worked without a restart of Windows. Windows' basic
+      display, which takes the framebuffer while the device restarts, stays started until Windows restarts, with a
+      monitor but no part of the desktop, and `dxdiag` lists it as a second display device until then. Older
+      versions of the package the device had go out of the driver store, and the staged files go.
+    - On the accelerated GPU with the package, nothing is installed.
+    - In both cases the worker deletes `GraphicsDrivers\TdrDebugMode`, which the package writes as 1, "ignore any
+      timeout", for every adapter. Without it Windows resets a GPU that stops answering, its default: in a guest run
+      whose render server was held for 4 s, the program got `DXGI_ERROR_DEVICE_REMOVED` and the desktop came back;
+      held for 10 s, a second timeout during the recovery ended in bug check 0x116 and Windows restarted, as the
+      package's kernel driver tells the host nothing of a reset. With the value, a held render server froze the
+      program until it went on, and nothing restarted. A stuck host should cost a restart of Windows rather than a
+      desktop that never comes back. The package's `Scheduler\EnablePreemption` 0 stays, as no run showed a reason to
+      change it. A reinstall by Windows writes the value again, and the next boot deletes it again.
+    - On the 2D GPU, every published INF of a package version OSMates shipped that drives either GPU's instance goes,
+      with `pnputil /delete-driver <inf> /uninstall`, which also takes the package's two values away. The package
+      matches both GPUs through `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, and Windows gives it to the
+      2D GPU's instance as that instance starts: a new one, as in a machine made with 3D on that starts with 3D off,
+      and one that had viogpudo, as Windows marks an absent instance for the better driver. In guest runs the instance
+      started on the package, failed with code 43 and showed the firmware's 1024 x 768 framebuffer for about 4
+      seconds, until the removal put viogpudo back, before the agent served. While Windows still restarts the
+      instance on viogpudo it refuses the delete as in use (`ERROR_INF_IN_USE_BY_DEVICES`), so the worker tries
+      again every second, 10 times at most; the second try went through in each run. With the package out of the
+      store, the next start on the 2D GPU kept viogpudo from the boot's start. An absent instance keeps its driver's
+      INF name after the package left the store, and Windows gives that name to the next package it publishes, so
+      the worker deletes an INF only while `C:\Windows\INF\<inf>`, which Windows publishes unchanged, has the
+      SHA-256 of the INF of a package OSMates shipped.
+    - Nothing happens without a virtio GPU, as on the basic display, or in an installation's runs, whose first normal
+      start does it.
+
+    The changes run as the driver set's do: as LocalSystem through the agent, every Microsoft tool by its full path,
+    within the pass's 15 minutes; meanwhile the agent is `installingDrivers`, guest requests wait, display reports
+    are held and the window's subtitle says Installing Windows Drivers. Nothing restarts Windows; when Windows asks
+    for a restart, the log says so. A failure leaves the machine on viogpudo, which draws on the accelerated GPU too,
+    with Direct3D on Windows' basic render driver, and the worker's log says why. No snapshot comes before: the change
+    is the accelerated GPU's driver alone, and the way back is turning 3D off, whose next start removes the package
+    and runs the 2D GPU on viogpudo. An agent of another build is updated before the hand-out
+    ([ADR-0040](0040-guest-agent-updates-itself.md)) or refused, and a machine without the agent never gets the step:
+    either way it starts with the accelerated GPU on viogpudo, as above, and nothing breaks.
+  - A Windows 3D driver of OSMates' own, test-signed in a Debug build's clone, matches the accelerated GPU's revision
+    alone and outranks the signed package there in Windows' ranking. The boot step does not rank: it finds another
+    version on the accelerated GPU and installs the signed package over it with `INSTALLFLAG_FORCE`, so such a driver
+    drives the GPU from its own `pnputil /add-driver /install` until Windows restarts. A start with 3D off leaves it
+    in the store, as it is no package OSMates shipped, and its 2D GPU is the device instance that kept viogpudo.
 - Point 2's renderer is amended again on 2026-11-14: the fork draws polygon modes too, so KosmicKrisp has
   `fillModeNonSolid` and meets every device requirement of DXVK for Direct3D 11 and 9. Lines are Metal's lines fill
   mode; points are drawn by a geometry shader, the application's or a passthrough one, as the vertices of each triangle
@@ -388,25 +446,25 @@ date: 2026-11-12
   stand. Shaders compile the checks only when a device enables a sparse residency feature, as vkd3d-proton and DXVK
   do; then a read with residency of a sparse image costs a second read, a store to a sparse storage image about half
   as much again, and other accesses a uniform branch.
-- Point 2 is amended on 2026-11-15 for Windows in a Debug build: a Windows clone's 3D needs a Mac whose Metal aligns
-  the rows of a linear B8G8R8A8, R8G8B8A8, R10G10B10A2 and R16G16B16A16 float texture to 16 bytes. The Windows 3D
+- Point 2 is amended on 2026-11-15 for Windows: a Windows machine's 3D needs a Mac whose Metal aligns the rows of a
+  linear B8G8R8A8, R8G8B8A8, R10G10B10A2 and R16G16B16A16 float texture to 16 bytes. The Windows 3D
   driver lays out its surfaces in rows aligned to 16 bytes, and KosmicKrisp reads a linear image with Metal's
   alignment in every process that opens one ([ADR-0166](0166-vulkan-through-venus-on-kosmickrisp.md)'s amendment of
   2026-11-14), so any other alignment, larger or smaller, would skew those rows. Every Mac measured so far gives 16.
   - `MetalLinearTextures` in OSMatesPlatform asks Metal. osmatesd reads it at its start into the engine's
     `EngineLimits`, and `ResourceLimits` carries the machine's engine's, as with nested virtualization
     ([ADR-0205](0205-nested-virtualization-at-el2.md) point 1). Virtualization.framework's limits never ask.
-  - `vm set <clone> --3d` on another Mac refuses, with the reason: "This Mac's GPU aligns the rows of a linear
+  - `vm set <machine> --3d` on another Mac refuses, with the reason: "This Mac's GPU aligns the rows of a linear
     R16G16B16A16 float texture to 64 bytes, and the Windows 3D driver aligns its surfaces' rows to 16, so every
     Direct3D process that opened one would read it skewed." `--no-3d` is always taken.
-  - A clone that has the setting already, from a clone or template it was made of or from another Mac, keeps it. On
-    such a Mac, `vm info` and `vm_info` say "3D acceleration: on, but the machine starts on the 2D GPU here." and the
-    reason, in place of the line of the amendment of 2026-11-14. They ask for the machine's `ResourceLimits` for that
-    line; their JSON does not change.
+  - A machine that has the setting already, as every Windows machine has by default, keeps it. On such a Mac,
+    `vm info` and `vm_info` say "3D acceleration: on, but the machine starts on the 2D GPU here." and the reason, in
+    place of the line of the Windows amendment. They ask for the machine's `ResourceLimits` for that line; their JSON
+    does not change.
   - At a start, the engine asks again through the `LinearTextureSupport` port, which the worker gives it, before the
     renderer starts, and runs a Windows machine on the 2D GPU, with the reason in the worker's log, where the
     alignment differs or no port was given. A Linux guest asks Venus for each image's layout and is never asked.
-- Point 2's renderer is amended a sixth time on 2026-11-19, for Windows in a Debug build: the fork takes linear 2D
+- Point 2's renderer is amended a sixth time on 2026-11-19, for Windows: the fork takes linear 2D
   images as color attachments and compiles `fcanonicalize`. The Windows 3D driver makes every shared texture of one
   level, layer and sample linear, as a host that shares Venus memory as host memory binds only linear images to it, and
   Direct3D renders to them, LogonUI's shared render targets among them. KosmicKrisp refused color attachment usage on

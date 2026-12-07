@@ -1,12 +1,20 @@
 import Foundation
 
-// A Linux machine's display drawn by the app's virgl GPU in place of its engine's 2D one (ADR-0157, ADR-0193).
+// A machine's display drawn by the app's virgl GPU in place of its engine's 2D one: a Linux machine's once the person
+// turns it on, a Windows machine's unless the person turns it off (ADR-0157, ADR-0193).
 public enum AcceleratedGraphics {
     // Why a run with the GPU saves no memory, for a suspend's and a snapshot's refusal.
     public static let memoryNotSaved =
         "3D acceleration is on, and the GPU's state is not saved; turn 3D acceleration off to save its memory"
     // After the refusal on a Mac older than macOS 27, for a desktop someone put on Apple Virtualization (ADR-0223).
     public static let desktopsOnTheEngine = "Desktops made on the OSMates engine have it."
+}
+
+extension GuestOperatingSystem {
+    // What a machine without the setting in its configuration has.
+    public var acceleratedGraphicsByDefault: Bool {
+        self == .windows
+    }
 }
 
 public enum AcceleratedGraphicsError: Error, Equatable, Sendable, CustomStringConvertible {
@@ -23,7 +31,7 @@ public enum AcceleratedGraphicsError: Error, Equatable, Sendable, CustomStringCo
     public var description: String {
         switch self {
         case .notOnThisMachine:
-            "3D acceleration is for Linux machines with a display."
+            "3D acceleration is for Linux and Windows machines with a display."
         case .needsMacOS:
             HostMacOS.unavailable(.linuxGraphicsOnVirtualization)
         case .windowsSurfaceRows(let alignment):

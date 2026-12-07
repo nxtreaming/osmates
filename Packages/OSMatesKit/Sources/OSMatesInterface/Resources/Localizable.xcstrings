@@ -5609,6 +5609,9 @@
     "Runs %@" : {
 
     },
+    "Runs Direct3D 11 and Vulkan on the Mac’s GPU. Turn it off if Windows shows a black or frozen screen; Windows then draws with its processors. A machine with it on can’t be suspended or keep its memory in a snapshot." : {
+
+    },
     "Runs OSMates %@; suspend or quit it to finish the update" : {
 
     },

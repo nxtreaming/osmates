@@ -1185,11 +1185,11 @@ extension MachineLibrary {
             machine.shares = shares
         }
         // A request that asks for it where it can't be is refused by the check below; a template's default needs this
-        // Mac to offer it (ADR-0221).
+        // Mac to offer it (ADR-0221). Windows has it unless the request turns it off (ADR-0193).
         let offersGraphics = host.offers(.acceleratedGraphics, engine: machine.engine, system: machine.operatingSystem)
-        if request.acceleratedGraphics
-            ?? (template.acceleratedGraphics && machine.takesAcceleratedGraphics && offersGraphics)
-        {
+        if let asked = request.acceleratedGraphics {
+            MachineSettingChange.acceleratedGraphics(asked).apply(to: &machine)
+        } else if template.acceleratedGraphics, machine.takesAcceleratedGraphics, offersGraphics {
             machine.acceleratedGraphics = true
         }
         do {

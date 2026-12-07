@@ -15,6 +15,7 @@ public final class FakeEngine: VirtualMachineEngine {
     private let restoreFails = Mutex<(any Error)?>(nil)
     private let startFailure = Mutex<(error: any Error, staysRunning: Bool)?>(nil)
     private let saving = Mutex(MemorySaving.supported)
+    private let gpuKind = Mutex<VirtioGPUKind?>(nil)
     private let hasInput = Mutex(true)
 
     private struct Preparation {
@@ -34,6 +35,12 @@ public final class FakeEngine: VirtualMachineEngine {
     public var memorySaving: MemorySaving {
         get { saving.withLock { $0 } }
         set { saving.withLock { $0 = newValue } }
+    }
+
+    // The virtio GPU new machines run with; nil, as without a display (ADR-0193).
+    public var virtioGPU: VirtioGPUKind? {
+        get { gpuKind.withLock { $0 } }
+        set { gpuKind.withLock { $0 = newValue } }
     }
 
     // What restores of new machines throw: `MachineRestoreFailure.notRestored` leaves the machine as it was (ADR-0079).
@@ -204,6 +211,7 @@ public final class FakeEngine: VirtualMachineEngine {
         machine.restoredDisplay = restoredDisplay
         machine.restoreFailure = restoreFailure
         machine.setMemorySaving(memorySaving)
+        machine.virtioGPU = virtioGPU
         machine.buildSound(macHasInput: macHasInput)
         machine.loadDiscs(discs, takes: takesDiscs, guest: discGuest)
         if holdsStarts {
@@ -309,6 +317,7 @@ public final class FakeMachine: RunningMachine {
         var releases = 0
         var order: EventOrder?
         var memorySaving = MemorySaving.supported
+        var virtioGPU: VirtioGPUKind?
         var suspends: [URL] = []
         var suspendFailure: (any Error)?
         var suspendHold = Hold()
@@ -553,6 +562,12 @@ public final class FakeMachine: RunningMachine {
 
     public func setMemorySaving(_ saving: MemorySaving) {
         state.withLock { $0.memorySaving = saving }
+    }
+
+    // A restart of the guest keeps it; the next start of the machine is the engine's choice again.
+    public var virtioGPU: VirtioGPUKind? {
+        get { state.withLock { $0.virtioGPU } }
+        set { state.withLock { $0.virtioGPU = newValue } }
     }
 
     // The folders suspends saved into.

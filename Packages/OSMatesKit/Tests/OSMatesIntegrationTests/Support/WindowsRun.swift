@@ -272,12 +272,17 @@ final class WindowsRun {
         try clone(base, manifest)
     }
 
+    // With 3D off, which every Windows machine has by default: the steps suspend it and take snapshots with memory
+    // (ADR-0193).
     private func clone(_ base: WindowsBase, _ manifest: WindowsBaseManifest) throws {
         let started = ContinuousClock.now
         let output = try environment.run(
             environment.cli, "vm", "clone", base.name, name, "--clipboard", "off", "--json")
         cloneSeconds = (ContinuousClock.now - started).seconds
-        try made(decoder.decode(MachineDetails.self, from: Data(output.utf8)))
+        _ = try environment.run(environment.cli, "vm", "set", name, "--no-3d")
+        var machine = try decoder.decode(MachineDetails.self, from: Data(output.utf8))
+        machine.acceleratedGraphics = false
+        try made(machine)
         self.base = base
         origin = manifest
     }

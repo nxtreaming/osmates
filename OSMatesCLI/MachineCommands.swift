@@ -86,8 +86,9 @@ extension VirtualMachineCommand {
         @Flag(
             name: .customLong("3d"), inversion: .prefixedNo,
             help: ArgumentHelp(
-                "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0. Default: on for ubuntu-26.04-desktop, "
-                    + "debian-13-desktop, omarchy and fedora-44-workstation-iso.",
+                "Draw the display with the Mac's GPU: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and Vulkan on "
+                    + "Windows. Default: on for Windows, ubuntu-26.04-desktop, debian-13-desktop, omarchy and "
+                    + "fedora-44-workstation-iso.",
                 discussion: "A machine with 3D can't be suspended or keep its memory in a snapshot."))
         var graphics3D: Bool?
 

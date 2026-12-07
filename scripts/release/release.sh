@@ -943,13 +943,13 @@ check_remote_reach() {
     done
 }
 
-# Debug builds alone have the Secure Boot and 3D switches for Windows clones (ADR-0193 point 11 and its amendment).
+# Debug builds alone have the Secure Boot switch for Windows clones (ADR-0193 point 11).
 check_debug_switches() {
     local app="$1" file
     for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates" \
         "$app/Contents/Helpers/osmates-remoted" "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" \
         "$app/$CORE"; do
-        if grep -q -e DeveloperAcceleratedGraphics -e DeveloperSecureBoot "$file"; then
+        if grep -q DeveloperSecureBoot "$file"; then
             die "$file carries a Windows clone's switch, which only a Debug build has (ADR-0193)"
         fi
     done

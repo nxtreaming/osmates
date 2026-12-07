@@ -192,10 +192,19 @@ struct DisplayPane: View {
             }
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(
-                    "Draws the display with the Mac’s GPU, with OpenGL ES 3.0. A machine with it on can’t be suspended or keep its memory in a snapshot.",
-                    bundle: .module
-                )
+                Group {
+                    if model.isWindows {
+                        Text(
+                            "Runs Direct3D 11 and Vulkan on the Mac’s GPU. Turn it off if Windows shows a black or frozen screen; Windows then draws with its processors. A machine with it on can’t be suspended or keep its memory in a snapshot.",
+                            bundle: .module
+                        )
+                    } else {
+                        Text(
+                            "Draws the display with the Mac’s GPU, with OpenGL ES 3.0. A machine with it on can’t be suspended or keep its memory in a snapshot.",
+                            bundle: .module
+                        )
+                    }
+                }
                 .accessibilityIdentifier("settings.acceleratedGraphicsFooter")
                 if let waits = MachineSettingsWords.accelerationWaits(model) {
                     Text(verbatim: waits)

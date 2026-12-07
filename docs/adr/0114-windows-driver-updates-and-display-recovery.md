@@ -71,7 +71,9 @@ date: 2026-10-31
 1. **What triggers a snapshot.** A change OSMates makes to a guest's drivers: the app's driver set reaching a
    machine whose record names another, and a start the person asks to install it. Changes Windows Update or the
    person make are not triggers. The snapshots before agent sessions and reverts, Windows' own Roll Back Driver, the
-   fallback below and a start on the basic display cover them.
+   fallback below and a start on the basic display cover them. The Windows 3D driver package, which each boot
+   installs on the accelerated GPU or removes on the 2D GPU after the pass, is no trigger either: its way back is the
+   3D setting's off switch ([ADR-0193](0193-accelerated-gpu-on-the-engine.md)'s amendment of 2026-12-07).
 2. **The driver set.** `WindowsDriverSet.current` is what the first logon installs, named "virtio-win 0.1.302 and
    WinFsp 2.1", in one ordered list of steps, the first logon's order: `viogpudo`, `netkvm`, `viofs`, WinFsp, then the
    shares' service (`virtiofs.exe`, its two registry values, its service and its failure actions). Its id is the first
@@ -317,3 +319,6 @@ date: 2026-10-31
 - Point 11 is amended on 2026-12-06 by [ADR-0237](0237-macos-machines-start-in-recovery.md) point 4: Start's Option
   alternate is also in the library's context menu, which leaves it out while it is off, and a macOS machine has Start
   in Recovery in its place.
+- Point 1 is amended on 2026-12-07 by [ADR-0193](0193-accelerated-gpu-on-the-engine.md)'s Windows amendment: the
+  Windows 3D driver package takes no snapshot; its step runs at each boot after the pass, with the pass's tools,
+  bound and agent state, and a start with 3D off removes it.

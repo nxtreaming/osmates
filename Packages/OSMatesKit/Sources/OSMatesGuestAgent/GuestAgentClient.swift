@@ -482,6 +482,32 @@ public final class GuestAgentClient: GuestAgent {
         }
     }
 
+    // MARK: - Device drivers (ADR-0193)
+
+    // SetupAPI installs a display driver and restarts the device in seconds; an install that waits on Windows' own
+    // driver installation can take minutes.
+    static let installDriverDeadline = Duration.seconds(5 * 60)
+
+    // Instances of PCI's form, file names and versions only, at most 64; anything else closes the connection.
+    public func deviceDrivers(matching id: String) async throws -> [GuestDeviceDriver] {
+        let reply: DeviceDriversReply = try await channel.call("device/drivers", DeviceDriversParams(id: id))
+        guard reply.devices.count <= GuestDeviceDriver.mostDevices else {
+            throw channel.violation("The agent named \(reply.devices.count) devices.")
+        }
+        for device in reply.devices {
+            if let violation = device.violation {
+                throw channel.violation("The agent answered device/drivers with \(violation).")
+            }
+        }
+        return reply.devices
+    }
+
+    public func installDriver(_ inf: String, on id: String) async throws -> Bool {
+        let reply: DeviceInstallReply = try await channel.call(
+            "device/install", DeviceInstallParams(inf: inf, id: id), timeout: Self.installDriverDeadline)
+        return reply.restart
+    }
+
     private func status(of reply: BitLockerStatusReply) throws -> BitLockerStatus {
         let status = BitLockerStatus(
             present: reply.present, conversion: reply.conversion, protection: reply.protection,
@@ -1120,6 +1146,23 @@ private struct BitLockerStatusReply: Decodable {
     let protection: Int?
     let tpmProtector: Bool?
     let suspendCount: Int?
+}
+
+private struct DeviceDriversParams: Encodable {
+    let id: String
+}
+
+private struct DeviceDriversReply: Decodable {
+    let devices: [GuestDeviceDriver]
+}
+
+private struct DeviceInstallParams: Encodable {
+    let inf: String
+    let id: String
+}
+
+private struct DeviceInstallReply: Decodable {
+    let restart: Bool
 }
 
 private struct BitLockerSuspendParams: Encodable {

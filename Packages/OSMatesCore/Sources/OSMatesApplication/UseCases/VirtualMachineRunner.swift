@@ -89,6 +89,8 @@ public actor VirtualMachineRunner {
         public var driverDisplayWait: Duration
         public var installerRetryEvery: Duration
         public var installerRetryFor: Duration
+        // How long apart the Windows 3D driver's delete is tried while Windows holds it in use (ADR-0193).
+        public var driverRemovalRetryEvery: Duration
         // How long after a boot's login screen or sign-in its GPU may still draw first (ADR-0114).
         public var gpuDrawsAfterLogin: Duration
         // How long the agent's hand-out waits for the guest to register Rosetta (ADR-0134).
@@ -142,7 +144,8 @@ public actor VirtualMachineRunner {
             lossJoinEvery: Duration = .seconds(60), uplinkSettle: Duration = .seconds(1),
             uplinkPoll: Duration = .seconds(10), driverPassLimit: Duration = .seconds(15 * 60),
             driverDisplayWait: Duration = .seconds(30), installerRetryEvery: Duration = .seconds(15),
-            installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10),
+            installerRetryFor: Duration = .seconds(2 * 60), driverRemovalRetryEvery: Duration = .seconds(1),
+            gpuDrawsAfterLogin: Duration = .seconds(10),
             rosettaWait: Duration = .seconds(10), guestDNSRetry: Duration = .seconds(1),
             guestDNSRefusedRetry: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval,
             discOpen: Duration = DiscDrive.openLimit, discGuestWait: Duration = DiscDrive.guestWait,
@@ -200,6 +203,7 @@ public actor VirtualMachineRunner {
             self.driverDisplayWait = driverDisplayWait
             self.installerRetryEvery = installerRetryEvery
             self.installerRetryFor = installerRetryFor
+            self.driverRemovalRetryEvery = driverRemovalRetryEvery
             self.gpuDrawsAfterLogin = gpuDrawsAfterLogin
             self.rosettaWait = rosettaWait
             self.guestDNSRetry = guestDNSRetry
@@ -307,6 +311,11 @@ public actor VirtualMachineRunner {
     var driverPassCuts = 0
     var driverPassSettled = false
     var isInstallingDrivers = false
+    // The Windows 3D driver package, the guest restart its last check was in, and what the agent does with it while
+    // it changes the guest's drivers (ADR-0193).
+    let graphicsDriver: WindowsGraphicsDriver
+    var graphicsDriverBoot: Int?
+    var graphicsDriverWork: String?
     var guestRestarts = 0
     var heldDisplaySource: DisplaySource?
     var bootDisplay = BootDisplay()
@@ -526,6 +535,7 @@ public actor VirtualMachineRunner {
         internetPath: (any HostInternetPath)? = nil,
         windowsDriverFiles: (any WindowsDriverFiles)? = nil,
         driverSet: WindowsDriverSet = .current,
+        graphicsDriver: WindowsGraphicsDriver = .current,
         hostLocale: (any HostLocaleSource)? = nil,
         processMemory: (any ProcessMemory)? = nil,
         memoryAllowance: @escaping @Sendable () -> UInt64? = { nil },
@@ -544,6 +554,7 @@ public actor VirtualMachineRunner {
         self.egressLog = egressLog
         self.windowsDriverFiles = windowsDriverFiles
         self.driverSet = driverSet
+        self.graphicsDriver = graphicsDriver
         self.hostLocale = hostLocale
         self.shareEvents = shareEvents
         self.idleSleep = idleSleep
@@ -701,6 +712,8 @@ public actor VirtualMachineRunner {
             } else {
                 try await machine.start()
             }
+            // The engine picks the run's GPU as it builds the machine, and with it whether the memory saves (ADR-0193).
+            await learnMemorySaving(of: machine)
             startMemoryWatch()
             await startForwards(assignment.spec.forwards ?? [])
             let started = guestNow
@@ -2148,6 +2161,11 @@ public actor VirtualMachineRunner {
                 return false
             }
         }
+        // After the set, whose viogpudo may have taken the accelerated GPU, and before the agent serves (ADR-0193).
+        if graphicsDriverCheckIsDue {
+            await checkGraphicsDriver(with: agent, identity: identity)
+            guard agent.isConnected else { return false }
+        }
         // Before the agent is ready, so that whoever waits for it finds the event.
         if announcedAgent != identity.build {
             announcedAgent = identity.build
@@ -2257,7 +2275,7 @@ public actor VirtualMachineRunner {
             failedUpdate: reason, connection: connection)
     }
 
-    private func setAgent(_ state: AgentState) {
+    func setAgent(_ state: AgentState) {
         agent = state
         agentChanged()
     }

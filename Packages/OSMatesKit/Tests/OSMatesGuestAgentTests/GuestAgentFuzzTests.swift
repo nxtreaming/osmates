@@ -152,7 +152,8 @@ enum AgentRepliesFuzz {
 
     enum Program: Int, CaseIterable {
         case hello, info, files, process, clipboard, tree, tunnel, shares, disk, network, controllers, session, drag
-        case keyboard, rosetta, host, locale, bitLocker, appWindows
+        // `windows` is BitLocker's and the device drivers' requests, which the Windows agent alone answers.
+        case keyboard, rosetta, host, locale, windows, appWindows
     }
 
     // The guest's end, which answers each request with the next reply and hangs up once they run out, or once no
@@ -386,11 +387,16 @@ enum AgentRepliesFuzz {
                 Call(name: "locale/get") { _ = try await $0.locale() },
                 Call(name: "locale/set") { _ = try await $0.setLocale(FakeHostLocale.london) },
             ]
-        case .bitLocker:
+        case .windows:
             [
                 Call(name: "bitlocker/status") { _ = try await $0.bitLocker(.status) },
                 Call(name: "bitlocker/suspend") { _ = try await $0.bitLocker(.suspend(reboots: 1)) },
                 Call(name: "bitlocker/resume") { _ = try await $0.bitLocker(.resume) },
+                Call(name: "device/drivers") { _ = try await $0.deviceDrivers(matching: WindowsGraphicsDriver.gpuID) },
+                Call(name: "device/install") {
+                    _ = try await $0.installDriver(
+                        WindowsGraphicsDriver.current.stagedSetupFile, on: WindowsGraphicsDriver.acceleratedGPUID)
+                },
             ]
         case .appWindows:
             [
@@ -567,12 +573,36 @@ enum AgentRepliesFuzz {
             FuzzSeed(
                 "bitlocker",
                 program(
-                    .bitLocker,
+                    .windows,
                     [
                         result(2, ["present": true, "conversion": 1, "protection": 1, "tpmProtector": true]),
                         result(3, ["result": "suspended", "reboots": 1]),
                         result(
                             4, ["present": true, "conversion": 1, "protection": 1, "tpmProtector": true]),
+                    ])),
+            FuzzSeed(
+                "device-drivers",
+                program(
+                    .windows,
+                    [
+                        result(2, ["present": true, "conversion": 0]),
+                        result(3, ["result": "notNeeded", "reason": "notEncrypted"]),
+                        result(4, ["present": true, "conversion": 0]),
+                        result(
+                            5,
+                            [
+                                "devices": [
+                                    [
+                                        "instance": "PCI\\VEN_1AF4&DEV_1050&SUBSYS_11011AF4&REV_02\\3&11583659&0&18",
+                                        "present": true, "inf": "oem4.inf", "version": "100.6.101.58000",
+                                    ],
+                                    [
+                                        "instance": "PCI\\VEN_1AF4&DEV_1050&SUBSYS_11011AF4&REV_01\\3&11583659&0&18",
+                                        "present": false, "inf": "oem0.inf", "version": "100.103.104.30200",
+                                    ],
+                                ]
+                            ]),
+                        result(6, ["restart": false]),
                     ])),
             FuzzSeed(
                 "hello-older-version",

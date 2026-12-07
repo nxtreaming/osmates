@@ -137,6 +137,15 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var bitLockerFailures: [BitLockerRequestKind: ServiceError] = [:]
         var restartsAfterSuspending = false
         var suspensionFailureAfterRestart: ServiceError?
+        // Windows' device instances with their drivers, which `installDriver` changes as Windows would; each install
+        // as "<inf> on <id>", and a failure for either request (ADR-0193).
+        var devices: [GuestDeviceDriver] = []
+        var deviceDriverReads = 0
+        var driverInstalls: [String] = []
+        var installedDriverVersion = "100.6.101.58000"
+        var publishedDriver = "oem9.inf"
+        var devicesFailure: ServiceError?
+        var installFailure: ServiceError?
         var diskGrowthAnswers: [GuestDiskGrowth] = []
         var diskGrowthRefusal: ServiceError?
         var diskGrowths: [UInt64] = []
@@ -1782,6 +1791,62 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                 }
                 return .suspended(reboots: reboots)
             }
+        }
+    }
+
+    public var devices: [GuestDeviceDriver] {
+        get { state.withLock { $0.devices } }
+        set { state.withLock { $0.devices = newValue } }
+    }
+
+    public var driverInstalls: [String] {
+        state.withLock { $0.driverInstalls }
+    }
+
+    public var deviceDriverReads: Int {
+        state.withLock { $0.deviceDriverReads }
+    }
+
+    // What an install gives the present devices that match: the published INF and DriverVer's version.
+    public func installsDriver(as inf: String, version: String) {
+        state.withLock { state in
+            state.publishedDriver = inf
+            state.installedDriverVersion = version
+        }
+    }
+
+    public func failDeviceDrivers(with error: ServiceError?) {
+        state.withLock { $0.devicesFailure = error }
+    }
+
+    public func failDriverInstall(with error: ServiceError?) {
+        state.withLock { $0.installFailure = error }
+    }
+
+    public func deviceDrivers(matching id: String) async throws -> [GuestDeviceDriver] {
+        try await answer("device/drivers")
+        return try state.withLock { state in
+            state.deviceDriverReads += 1
+            if let failure = state.devicesFailure { throw failure }
+            return state.devices.filter { $0.instance.lowercased().hasPrefix(id.lowercased()) }
+        }
+    }
+
+    // As UpdateDriverForPlugAndPlayDevices with INSTALLFLAG_FORCE: the present devices whose instance starts with the
+    // ID take the INF's driver.
+    public func installDriver(_ inf: String, on id: String) async throws -> Bool {
+        try await answer("device/install")
+        return try state.withLock { state in
+            state.driverInstalls.append("\(inf) on \(id)")
+            if let failure = state.installFailure { throw failure }
+            let prefix = id.lowercased() + "\\"
+            for index in state.devices.indices
+            where state.devices[index].present && state.devices[index].instance.lowercased().hasPrefix(prefix) {
+                state.devices[index].inf = state.publishedDriver
+                state.devices[index].version = state.installedDriverVersion
+                state.devices[index].problem = nil
+            }
+            return false
         }
     }
 

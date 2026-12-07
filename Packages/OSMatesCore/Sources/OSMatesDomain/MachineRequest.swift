@@ -41,7 +41,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var importOtherDisks: Bool?
     // The new machine's egress policy; nil is open (ADR-0086).
     public var egress: EgressPolicy?
-    // 3D acceleration; nil takes the template's (ADR-0157).
+    // 3D acceleration; nil takes the template's, or Windows' default, on (ADR-0157, ADR-0193).
     public var acceleratedGraphics: Bool?
     // A Linux machine's Secure Boot; nil turns it on when the image's loader is signed with a key of the framework's
     // defaults (ADR-0167).

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-// ADR-0193 point 11 and its amendment of 2026-11-14: a Release build compiles none of the Windows clones' switches.
+// ADR-0193 point 11: a Release build compiles none of the Windows clones' Secure Boot switch.
 @Suite(.timeLimit(.minutes(1))) struct DebugOnlySwitchTests {
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -9,7 +9,6 @@ import Testing
     // The names only the switches' code has.
     static let names = [
         "DeveloperSecureBoot", "setDeveloperSecureBoot", "setSecureBootEnable", "secureBootEnable",
-        "DeveloperAcceleratedGraphics",
     ]
     // Every product's sources.
     static let folders = [
@@ -97,7 +96,7 @@ import Testing
                 }
             }
         }
-        #expect(found >= 20, "the scan found the switches")
+        #expect(found >= 15, "the scan found the switch")
         #expect(named == Set(Self.names), "each name is used")
     }
 
@@ -119,7 +118,7 @@ import Testing
         #expect(outcome.status == 0, "\(outcome.error)")
     }
 
-    @Test(arguments: ReleaseReportsTests.programs, ["28DeveloperAcceleratedGraphicsO", "19DeveloperSecureBootO"])
+    @Test(arguments: ReleaseReportsTests.programs, ["19DeveloperSecureBootO"])
     func aReleaseThatCarriesASwitchIsRefused(_ program: String, _ name: String) throws {
         let outcome = try Self.checkRelease(carrying: [program: " $s13OSMatesDomain" + name])
         #expect(outcome.status == 1 && outcome.error.contains("only a Debug build has"), "\(outcome.error)")

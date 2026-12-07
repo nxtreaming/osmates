@@ -28,6 +28,16 @@ import Testing
         return renderer
     }
 
+    // A render server whose bundle carries DXMT fills Direct3D's set too.
+    static let direct3D: HypervisorEngine.GPURendererMaker = {
+        let renderer = FakeGPURenderer()
+        renderer.update {
+            $0.capsets[4] = (0, 160)
+            $0.capsets[7] = (2, 8)
+        }
+        return renderer
+    }
+
     static func graphics(
         _ spec: VirtualMachineSpec = spec(), accelerated: Bool = true, displays: Int = 1, restoring: Bool = false,
         limits: HypervisorLimits = HypervisorLimitsTests.mac,
@@ -72,28 +82,39 @@ import Testing
     }
 
     // A 3D driver without BLOB_ALIGNMENT places the GPU's memory on its own 4 KiB pages: Windows' always, so its VM maps
-    // the guest's addresses in pages of that size where the GPU has the region, and a Linux guest's before 7.2, which
-    // its machine records. Any other Linux VM, and one without the region, keeps the Mac's 16 KiB.
+    // the guest's addresses in pages of that size, and a Linux guest's before 7.2, which its machine records. Any other
+    // Linux VM, and one without the region, keeps the Mac's 16 KiB.
     @Test func gives4KiBPagesToWindowsAndToALinuxGuestWhoseDriverNeedsThem() throws {
-        let linux = try #require(Self.graphics())
+        let linux = try #require(Self.graphics(makeRenderer: Self.direct3D))
         linux.gpu.stop()
         #expect(linux.granule == .sixteenKiB && linux.granule.bytes == 16384 && linux.gpu.limits == .standard)
+        #expect(!linux.gpu.capsets.contains(GPUProtocol.Capset.direct3D))
         var needs = Self.spec()
         needs.fourKiBPages = true
         let small = try #require(Self.graphics(needs))
         small.gpu.stop()
         #expect(small.granule == .fourKiB && small.granule.bytes == 4096 && small.gpu.capsets == [1, 2, 4])
-        let windows = try #require(Self.graphics(Self.spec(system: .windows)))
+        let windows = try #require(Self.graphics(Self.spec(system: .windows), makeRenderer: Self.direct3D))
         windows.gpu.stop()
         #expect(windows.granule == .fourKiB && windows.gpu.limits == .windows)
+        #expect(windows.gpu.capsets.contains(GPUProtocol.Capset.direct3D))
         let limits = HypervisorLimits(
             maximumCPUCount: 64, redistributorRegionSize: 256 * (128 << 10), defaultAddressBits: 33,
             maximumAddressBits: 33)
-        for (spec, system) in [(needs, "Linux"), (Self.spec(system: .windows), "Windows")] {
-            let regionless = try #require(Self.graphics(spec, limits: limits))
-            regionless.gpu.stop()
-            #expect(regionless.highWindow == nil && regionless.granule == .sixteenKiB, "\(system)")
-        }
+        let regionless = try #require(Self.graphics(needs, limits: limits))
+        regionless.gpu.stop()
+        #expect(regionless.highWindow == nil && regionless.granule == .sixteenKiB)
+    }
+
+    // The Windows 3D driver's desktop has no Direct3D device without capability set 7, and Windows then stops the GPU,
+    // so a Windows guest keeps the 2D GPU and viogpudo where the set is missing: without DXMT, or without the region it
+    // needs on a Mac whose guest addresses stop short of the window.
+    @Test func keepsWindowsOnThe2DGPUWithoutDirect3D() {
+        #expect(Self.graphics(Self.spec(system: .windows), makeRenderer: Self.venus) == nil)
+        let small = HypervisorLimits(
+            maximumCPUCount: 64, redistributorRegionSize: 256 * (128 << 10), defaultAddressBits: 33,
+            maximumAddressBits: 33)
+        #expect(Self.graphics(Self.spec(system: .windows), limits: small, makeRenderer: Self.direct3D) == nil)
     }
 
     // The Windows 3D driver aligns its surfaces' rows to 16 bytes, so a Mac whose Metal aligns a linear texture of
@@ -101,16 +122,19 @@ import Testing
     // asks Venus for each image's layout.
     @Test(arguments: [64, 8]) func refusesWindowsWhereLinearRowsDoNotAlignTo16Bytes(_ bytes: Int) throws {
         let other = FakeLinearTextureSupport(aligning: "R16G16B16A16 float", to: bytes)
-        #expect(Self.graphics(Self.spec(system: .windows), linearTextures: other) == nil)
-        #expect(Self.graphics(Self.spec(system: .windows), linearTextures: nil) == nil)
+        #expect(Self.graphics(Self.spec(system: .windows), linearTextures: other, makeRenderer: Self.direct3D) == nil)
+        #expect(Self.graphics(Self.spec(system: .windows), linearTextures: nil, makeRenderer: Self.direct3D) == nil)
         #expect(
             AcceleratedGraphicsError.windowsSurfaces(other.alignments)
                 == .windowsSurfaceRows(LinearTextureAlignment(format: "R16G16B16A16 float", bytes: bytes)))
 
-        let windows = try #require(Self.graphics(Self.spec(system: .windows)), "16 bytes for every format")
+        let windows = try #require(
+            Self.graphics(Self.spec(system: .windows), makeRenderer: Self.direct3D), "16 bytes for every format")
         windows.gpu.stop()
         let unknown = try #require(
-            Self.graphics(Self.spec(system: .windows), linearTextures: FakeLinearTextureSupport(alignments: [])),
+            Self.graphics(
+                Self.spec(system: .windows), linearTextures: FakeLinearTextureSupport(alignments: []),
+                makeRenderer: Self.direct3D),
             "no Metal GPU")
         unknown.gpu.stop()
         let linux = try #require(Self.graphics(linearTextures: other))

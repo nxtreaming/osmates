@@ -89,7 +89,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     // Secure Boot from a Linux machine's next cold start: absent leaves its variable store as the firmware makes it,
     // true turns it on with Virtualization.framework's default keys, false off (ADR-0167).
     public var secureBoot: Bool?
-    // 3D acceleration from its next start, for a Linux machine with a display; absent is off (ADR-0157).
+    // 3D acceleration from its next start, for a Linux or Windows machine with a display; absent is the system's
+    // default, off for Linux and on for Windows (ADR-0157, ADR-0193).
     public var acceleratedGraphics: Bool?
     // A Windows machine's displays from its next start, each a window of its own; absent is one (ADR-0188).
     public var displayCount: Int?
@@ -293,7 +294,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         spec.securityKey = securityKey == true && takesSecurityKey ? bundle.securityKey : nil
         spec.keepsMacAwake = keepsMacAwake
         spec.rosetta = rosetta
-        spec.acceleratedGraphics = acceleratedGraphics
+        spec.acceleratedGraphics = acceleratedGraphics == true || hasAcceleratedGraphics ? true : nil
         spec.displayCount = displayCount
         spec.nestedVirtualization = nestedVirtualization
         // A Linux machine whose 3D acceleration went off keeps the setting for when it is back.
@@ -413,12 +414,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
             throw MachineConfigurationError.engineNotForSystem(chosenEngine, operatingSystem)
         }
         try spec(in: MachineBundle(library: URL(filePath: "/"), id: id)).validate()
-        // The spec names no origin, so a Debug build's 3D switch is held to clones here.
-        #if DEBUG
-            if acceleratedGraphics == true, !hasAcceleratedGraphics {
-                throw VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)
-            }
-        #endif
         guard diskSize >= Self.minimumDiskSize, diskSize % 512 == 0 else {
             throw MachineConfigurationError.invalidDiskSize(diskSize)
         }

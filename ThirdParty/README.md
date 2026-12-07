@@ -53,6 +53,9 @@ The app carries these Windows guest components unchanged:
 - The installer of WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos,
   <https://github.com/winfsp/winfsp>, under GPLv3, handed on unmodified as an aggregate beside OSMates.
   Each release that carries WinFsp puts `winfsp-2.1-source.tar.gz`, an archive of tag `v2.1`, beside the disk image.
+- The Microsoft-signed Windows 3D driver package [viogpu3d](viogpu3d/README.md), its release's zip, under BSD
+  2-Clause, BSD 3-Clause, MIT and Apache 2.0, with Mesa's notices, which OSMates installs on a Windows machine's
+  accelerated GPU.
 
 The app updates itself with [Sparkle](https://github.com/sparkle-project/Sparkle).
 Sparkle uses MIT and the other licenses in its `LICENSE`, including bsdiff's BSD license.

@@ -11,6 +11,7 @@ mod clipboard;
 mod clock;
 #[cfg(any(target_os = "linux", all(test, unix)))]
 mod desktop;
+mod device;
 mod disks;
 mod display;
 #[cfg(target_os = "linux")]

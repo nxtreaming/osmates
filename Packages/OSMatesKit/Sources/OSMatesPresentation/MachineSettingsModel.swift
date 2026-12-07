@@ -1021,7 +1021,12 @@ public final class MachineSettingsModel {
     }
 
     public var acceleratedGraphics: Bool {
-        configuration?.acceleratedGraphics == true
+        configuration?.isAcceleratedGraphicsOn == true
+    }
+
+    // Windows' footer names Direct3D and how to get back to its basic render driver (ADR-0193).
+    public var isWindows: Bool {
+        configuration?.operatingSystem == .windows
     }
 
     public func setAcceleratedGraphics(_ on: Bool) async {

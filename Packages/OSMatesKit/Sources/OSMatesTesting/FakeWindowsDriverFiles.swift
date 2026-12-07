@@ -36,6 +36,16 @@ public final class FakeWindowsDriverFiles: WindowsDriverFiles {
             }, installer: installer, service: current.service)
     }()
 
+    // The Windows 3D driver package with a file and a published INF of its own (ADR-0193).
+    public static let graphicsDriver: WindowsGraphicsDriver = {
+        var package = WindowsGraphicsDriver.current
+        package.file.sha256 = sha256(contents(of: package.file.folder, package.file.name))
+        package.setupFileDigests = [sha256(publishedSetupFile)]
+        return package
+    }()
+
+    public static let publishedSetupFile = contents(of: "viogpu3d", "viogpu3d.inf")
+
     public var reads: [String] {
         state.withLock { $0.reads }
     }

@@ -155,21 +155,12 @@ extension VirtualMachineSupervisor {
 
     static let repositoryRead = Duration.seconds(2)
 
-    // A Release build has neither switch (ADR-0193 point 11 and its amendment of 2026-11-14).
+    // A Release build has no such switch (ADR-0193 point 11).
     private func developerSwitch(_ change: MachineSettingChange, of configuration: MachineConfiguration?) -> Bool {
         #if DEBUG
-            configuration.map {
-                DeveloperSecureBoot.isSwitch(change, for: $0) || DeveloperAcceleratedGraphics.isSwitch(change, for: $0)
-            } ?? false
+            configuration.map { DeveloperSecureBoot.isSwitch(change, for: $0) } ?? false
         #else
             false
-        #endif
-    }
-
-    // What this Mac allows a switch (ADR-0193, amendment of 2026-11-15).
-    private func checkDeveloperSwitch(_ change: MachineSettingChange, limits: ResourceLimits?) throws {
-        #if DEBUG
-            try DeveloperAcceleratedGraphics.check(change, limits: limits)
         #endif
     }
 
@@ -238,9 +229,7 @@ extension VirtualMachineSupervisor {
         let isDeveloperSwitch = developerSwitch(change, of: configuration)
         let limits = configuration.map(library.resourceLimits(of:))
         do {
-            if isDeveloperSwitch {
-                try checkDeveloperSwitch(change, limits: limits)
-            } else {
+            if !isDeveloperSwitch {
                 try change.validate(for: current, limits: limits)
             }
         } catch let error as ClipboardError {

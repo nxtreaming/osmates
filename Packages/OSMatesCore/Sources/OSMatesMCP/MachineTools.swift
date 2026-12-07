@@ -77,17 +77,15 @@ extension VirtualMachineToolbox {
     }
 
     // Why this Mac starts a machine with 3D on on the 2D GPU, which `vm info` and `vm_info` say: its macOS lacks
-    // Apple Virtualization's (ADR-0221), or a Debug build's Windows clone's GPU skews its surfaces (ADR-0193, amendment
-    // of 2026-11-15); nil for any other machine.
+    // Apple Virtualization's (ADR-0221), or a Windows machine's GPU skews its surfaces (ADR-0193, amendment of
+    // 2026-11-15); nil for any other machine.
     public static func acceleratedGraphicsRefusal(of info: MachineInfo, service: any VirtualMachineService)
         async throws -> AcceleratedGraphicsError?
     {
-        guard let machine = info.configuration, machine.acceleratedGraphics == true else { return nil }
-        #if DEBUG
-            if DeveloperAcceleratedGraphics.takes(machine) {
-                return try await service.resourceLimits(of: info.status.name).windowsAcceleratedGraphicsRefusal
-            }
-        #endif
+        guard let machine = info.configuration, machine.hasAcceleratedGraphics else { return nil }
+        if machine.operatingSystem == .windows {
+            return try await service.resourceLimits(of: info.status.name).windowsAcceleratedGraphicsRefusal
+        }
         guard
             let feature = MachineCapability.acceleratedGraphics.macOSFeature(
                 engine: machine.engine, system: machine.operatingSystem)
@@ -316,7 +314,7 @@ extension VirtualMachineToolbox {
             if machine.watchdog == true {
                 lines.append(HostText(host: describe(watchdog: true)))
             }
-            if machine.acceleratedGraphics == true {
+            if machine.hasAcceleratedGraphics {
                 lines.append(
                     HostText(
                         host: describe(acceleratedGraphics: true, of: machine, refusal: acceleratedGraphicsRefusal)))
@@ -626,9 +624,8 @@ extension VirtualMachineToolbox {
             : "3D acceleration: off."
     }
 
-    // A Windows clone a Debug build gave 3D has no OpenGL ES line in either build (ADR-0193, amendment of 2026-11-14),
-    // and `refusal` says why this Mac starts it on the 2D GPU (amendment of 2026-11-15), or a Linux machine on Apple
-    // Virtualization on the 2D display (ADR-0221).
+    // A Windows machine's line names Direct3D and Vulkan (ADR-0193), and `refusal` says why this Mac starts it on the
+    // 2D GPU (amendment of 2026-11-15), or a Linux machine on Apple Virtualization on the 2D display (ADR-0221).
     public static func describe(
         acceleratedGraphics: Bool, of machine: MachineDetails?, refusal: AcceleratedGraphicsError? = nil
     ) -> String {
@@ -637,17 +634,14 @@ extension VirtualMachineToolbox {
             let desktops = machine.isLinuxDesktop ? " \(AcceleratedGraphics.desktopsOnTheEngine)" : ""
             return "3D acceleration: on, but the machine starts on the 2D display here. \(refusal)\(desktops)"
         }
-        #if DEBUG
-            if DeveloperAcceleratedGraphics.takes(machine) {
-                guard let refusal else { return DeveloperAcceleratedGraphics.description }
-                return DeveloperAcceleratedGraphics.refusalDescription(refusal)
-            }
-        #endif
-        return machine.hasAcceleratedGraphics
-            ? describe(acceleratedGraphics: true)
-            : "3D acceleration: on, from a Debug build; this build won't start the machine until a Debug build "
-                + "turns 3D off."
+        guard machine.operatingSystem == .windows else { return describe(acceleratedGraphics: true) }
+        guard let refusal else { return windowsAcceleratedGraphics }
+        return "3D acceleration: on, but the machine starts on the 2D GPU here. \(refusal)"
     }
+
+    public static let windowsAcceleratedGraphics =
+        "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; the machine can't be suspended or keep its "
+        + "memory in a snapshot."
 
     // The pages the engine maps the guest's addresses in, for a machine whose 3D runs there: 4 KiB where its 3D driver
     // takes no blob alignment, as Windows' and Linux's before 7.2, the Mac's 16 KiB otherwise (ADR-0193 point 7).

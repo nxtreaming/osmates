@@ -6,8 +6,8 @@ set -euo pipefail
 # OSMates Agent.app with the LaunchDaemon and the session's LaunchAgent, with the agent signed on its own beside it,
 # which a new macOS machine's set-up runs (ADR-0016, ADR-0019, ADR-0028, ADR-0080, ADR-0081), GuestAgents.json, which
 # lists them with their SHA-256 (ADR-0040), and
-# WindowsDrivers with virtio-win's display, network and file system drivers and their license, and WinFsp's installer
-# and license (ADR-0030, ADR-0042, ADR-0043).
+# WindowsDrivers with virtio-win's display, network and file system drivers and their license, WinFsp's installer
+# and license (ADR-0030, ADR-0042, ADR-0043), and the Windows 3D driver package's zip (ADR-0193).
 # When OSMATES_WINDOWS_AGENT, a build setting or an environment variable, names a file, it ships as the Windows agent
 # once scripts/build/check-authenticode.sh has found it to be this build with one Authenticode signature (ADR-0089).
 # OSMATES_AGENT_FEATURES names Cargo features, built in a target folder of their own: `make update-variant` sets
@@ -72,22 +72,31 @@ for driver in viogpudo netkvm viofs; do
     install -m 0644 "$DRIVERS/$driver"/* "$OUTPUT/WindowsDrivers/$driver/"
 done
 install -m 0644 "$DRIVERS/LICENSE" "$OUTPUT/WindowsDrivers/virtio-win-LICENSE.txt"
-WINFSP="$CRATE/../ThirdParty/winfsp"
-WINFSP_URL="$(plutil -extract source.url raw -o - "$WINFSP/component.json")"
-WINFSP_SHA256="$(plutil -extract source.sha256 raw -o - "$WINFSP/component.json")"
-INSTALLER="$CRATE/../.build/winfsp/$(basename "$WINFSP_URL")"
-if ! echo "$WINFSP_SHA256  $INSTALLER" | shasum -a 256 -c -s 2>/dev/null; then
-    mkdir -p "$(dirname "$INSTALLER")"
-    curl --fail --silent --show-error --location --output "$INSTALLER.download" "$WINFSP_URL"
-    if ! echo "$WINFSP_SHA256  $INSTALLER.download" | shasum -a 256 -c -s; then
-        echo "error: $WINFSP_URL does not have the SHA-256 ThirdParty/winfsp/component.json names" >&2
-        rm -f "$INSTALLER.download"
-        exit 1
+# The file a component's manifest names under `source`, downloaded once into .build/<component> and kept while its
+# SHA-256 is the manifest's; prints its path.
+release_file() {
+    local manifest="$CRATE/../ThirdParty/$1/component.json" url sha256 file
+    url="$(plutil -extract source.url raw -o - "$manifest")"
+    sha256="$(plutil -extract source.sha256 raw -o - "$manifest")"
+    file="$CRATE/../.build/$1/$(basename "$url")"
+    if ! echo "$sha256  $file" | shasum -a 256 -c -s 2>/dev/null; then
+        mkdir -p "$(dirname "$file")"
+        curl --fail --silent --show-error --location --output "$file.download" "$url"
+        if ! echo "$sha256  $file.download" | shasum -a 256 -c -s; then
+            echo "error: $url does not have the SHA-256 ThirdParty/$1/component.json names" >&2
+            rm -f "$file.download"
+            exit 1
+        fi
+        mv "$file.download" "$file"
     fi
-    mv "$INSTALLER.download" "$INSTALLER"
-fi
+    printf '%s\n' "$file"
+}
+INSTALLER="$(release_file winfsp)"
 mkdir -p "$OUTPUT/WindowsDrivers/winfsp"
-install -m 0644 "$INSTALLER" "$WINFSP/License.txt" "$OUTPUT/WindowsDrivers/winfsp/"
+install -m 0644 "$INSTALLER" "$CRATE/../ThirdParty/winfsp/License.txt" "$OUTPUT/WindowsDrivers/winfsp/"
+PACKAGE="$(release_file viogpu3d)"
+mkdir -p "$OUTPUT/WindowsDrivers/viogpu3d"
+install -m 0644 "$PACKAGE" "$OUTPUT/WindowsDrivers/viogpu3d/"
 
 UNSIGNED="$CRATE/$TARGET_DIR/aarch64-apple-darwin/release/osmates-agent"
 mkdir -p target/macos-signed
