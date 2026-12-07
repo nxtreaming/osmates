@@ -108,9 +108,10 @@ alone, uses free options only, and applies to no programme.
   new file. OSMates then has no agent in that machine: no commands, copies, controls or updates through it, while the
   window, the display and the power button still work. The person turns Smart App Control off to use the agent there;
   OSMates never does.
-- If `ProtectYourPC` 3 leaves optional diagnostic data off, Smart App Control is off in every Windows that OSMates
-  installs, and Microsoft names only a reset or a reinstall to turn it on there. This ADR leaves the answer file as it
-  is; changing it requires a separate decision.
+- `ProtectYourPC` 3 does not leave Smart App Control off: a clone of the suite's base installed on 2026-12-04 reads
+  `VerifiedAndReputablePolicyState` 2 and has Code Integrity load `VerifiedAndReputableDesktopEvaluation`, so Windows
+  is still deciding, and Microsoft says it later turns the setting on or off by itself. Turned on, it blocks the
+  unsigned agent. This ADR leaves the answer file as it is; changing it requires a separate decision.
 - Windows guests get a new agent with every change of `MARKETING_VERSION`, and update to it once (ADR-0040).
 - `make lint` and every Windows build need llvm-mingw's `windres`.
 - A release that ships a signed agent has to change `scripts/release/release.sh` and its notes; the check and the build
