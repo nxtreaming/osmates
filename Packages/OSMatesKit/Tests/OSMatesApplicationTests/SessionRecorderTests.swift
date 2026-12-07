@@ -293,20 +293,25 @@ import Testing
         #expect(screens(.after).map(\.seq) == [30], "taken before the next call acts")
     }
 
+    // The capture and its limit count on a clock only the test moves.
     @Test func keepsTheHoldOfOneCallShort() async throws {
+        let manual = ManualClock()
+        source.clock = manual
         var limits = Self.limits
         limits.captureLimit = .seconds(2)
-        let recorder = recorder(limits)
+        let recorder = recorder(limits, limitClock: manual)
         hold()
         source.delayCaptures(.seconds(1))
         show(4)
         await serve(recorder, call(40, "perform", id: "9", changes: true))
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.screenshots == 1 }
-        try await Task.sleep(for: .milliseconds(100))
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            source.screenshots == 1 && manual.sleepers > 0
+        }
         // The key down's screen is being taken, for 1 s; the key up does not wait for it.
-        let keyUp = ContinuousClock.now
-        await serve(recorder, call(41, "perform", id: "9", changes: true))
-        #expect(ContinuousClock.now - keyUp < .milliseconds(500), "a key up of the same call waits for nothing")
+        let keyUp = manual.now
+        try await value(of: Task { await serve(recorder, call(41, "perform", id: "9", changes: true)) })
+        #expect(keyUp.duration(to: manual.now) < .milliseconds(500), "a key up of the same call waits for nothing")
+        manual.advance(by: .seconds(1))
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !screens(.after).isEmpty }
     }
 

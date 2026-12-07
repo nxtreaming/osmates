@@ -17,6 +17,14 @@ import Testing
 
     static let short = Notices.Timing(hangWait: .milliseconds(100), roomCheck: .milliseconds(20))
 
+    // The short timing on a clock only the test moves, which the hang waits sleep on.
+    static func onManualClock() -> (ManualClock, Notices.Timing) {
+        let clock = ManualClock()
+        var timing = short
+        timing.waitClock = clock
+        return (clock, timing)
+    }
+
     func makeNotices(_ timing: Notices.Timing = short) -> (Notices, Task<Void, Never>) {
         let changes = changes
         let notices = Notices(
@@ -298,12 +306,15 @@ import Testing
     func anAnswerARestartOrAResumeFromMemoryCancelsTheWait(_ kind: VirtualMachineEvent.Kind) async throws {
         let id = VirtualMachineID()
         source.set([listed(id, "dev")])
-        let (notices, running) = makeNotices()
+        let (clock, timing) = Self.onManualClock()
+        let (notices, running) = makeNotices(timing)
         defer { running.cancel() }
 
         note(notices, .guestUnresponsive, id, "dev")
+        try await eventually { clock.sleepers == 1 }
         note(notices, kind, id, "dev")
-        try await Task.sleep(for: Self.short.hangWait * 3)
+        try await eventually { clock.sleepers == 0 }
+        clock.advance(by: Self.short.hangWait * 3)
         try await settle(notices)
 
         #expect(seen.isEmpty)
@@ -313,20 +324,23 @@ import Testing
     @Test func aPauseCancelsTheWaitAndAHangStillThereAfterItIsDueAgain() async throws {
         let id = VirtualMachineID()
         source.set([listed(id, "dev")])
-        let (notices, running) = makeNotices()
+        let (clock, timing) = Self.onManualClock()
+        let (notices, running) = makeNotices(timing)
         defer { running.cancel() }
 
         note(notices, .guestUnresponsive, id, "dev")
+        try await eventually { clock.sleepers == 1 }
         source.set([listed(id, "dev", state: .paused, pause: .person)])
         note(notices, .state(.paused, detail: "the person paused it"), id, "dev")
-        try await Task.sleep(for: Self.short.hangWait * 3)
+        try await eventually { clock.sleepers == 0 }
+        clock.advance(by: Self.short.hangWait * 3)
         try await settle(notices)
         #expect(seen.isEmpty)
 
         source.set([listed(id, "dev")])
         note(notices, .state(.running, detail: nil), id, "dev")
         note(notices, .guestUnresponsive, id, "dev")
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.contains { $0.id == .hang(id) } }
+        try await drive(clock, by: Self.short.hangWait) { seen.contains { $0.id == .hang(id) } }
     }
 
     // The Mac's sleep holds a machine, but not for room, so it warns of nothing (ADR-0109).
@@ -371,11 +385,13 @@ import Testing
     @Test func anAgentsMachineGetsNoHangNotice() async throws {
         let id = VirtualMachineID()
         source.set([listed(id, "clone-1", creator: "claude")])
-        let (notices, running) = makeNotices()
+        let (clock, timing) = Self.onManualClock()
+        let (notices, running) = makeNotices(timing)
         defer { running.cancel() }
 
         note(notices, .guestUnresponsive, id, "clone-1")
-        try await Task.sleep(for: Self.short.hangWait * 3)
+        try await settle(notices)
+        clock.advance(by: Self.short.hangWait * 3)
         try await settle(notices)
 
         #expect(seen.isEmpty)
