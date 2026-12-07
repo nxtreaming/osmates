@@ -3,6 +3,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "force": {
+      "description": "Go ahead even if it may stall Windows; default false.",
+      "type": "boolean"
+    },
     "include_memory": {
       "description": "Save memory too, so that reverting resumes the machine; default false.",
       "type": "boolean"
