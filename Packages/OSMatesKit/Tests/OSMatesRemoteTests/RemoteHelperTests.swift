@@ -13,14 +13,18 @@ import Testing
     let daemon = FakeRemoteSessionOpener()
     let service = FakeRemoteHelperService()
     let listener = FakeRemoteListener()
+    let ipv6 = FakeRemoteListener()
     let timing = RemoteHelper.Timing(
         silence: .milliseconds(300), wait: .milliseconds(50), sweep: .seconds(60), bind: .milliseconds(200),
         bindRetry: .milliseconds(20))
 
+    // `listening` makes 127.0.0.1's listener; ::1's is `ipv6`.
     func helper(_ endpoint: any RemoteEndpoint, listening: @escaping @Sendable () throws -> any RemoteListener)
         -> RemoteHelper
     {
-        RemoteHelper(daemon: service, endpoint: endpoint, listen: { try listening() }, timing: timing)
+        RemoteHelper(
+            daemon: service, endpoint: endpoint,
+            listen: { host in host == LocalListener.ipv6Host ? self.ipv6 : try listening() }, timing: timing)
     }
 
     func endpoint() -> MCPEndpoint {
@@ -55,7 +59,7 @@ import Testing
 
     @Test func exitsWhenNothingIsOn() async {
         let off = FakeRemoteHelperService(settings: RemoteSettings(local: false))
-        let helper = RemoteHelper(daemon: off, endpoint: endpoint(), listen: { self.listener }, timing: timing)
+        let helper = RemoteHelper(daemon: off, endpoint: endpoint(), listen: { _ in self.listener }, timing: timing)
         #expect(await helper.run() == .nothingOn)
         #expect(RemoteHelper.Exit.nothingOn.status == 0 && RemoteHelper.Exit.cannotListen("x").status == 1)
     }
@@ -70,7 +74,56 @@ import Testing
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { listens.value == 1 }
         service.change { $0.settings.local = false }
         #expect(await running == .nothingOn)
-        #expect(listener.closed == 1 && listens.value == 1)
+        #expect(listener.closed == 1 && ipv6.closed == 1 && listens.value == 1)
+    }
+
+    // ADR-0150 point 4: both loopback addresses, and ::1 closes first, so that the next helper to bind 127.0.0.1 finds
+    // it free too.
+    @Test func listensOnBothLoopbackAddressesAndClosesIPv6First() async throws {
+        final class Recorded: RemoteListener {
+            let host: String
+            let log: Locked<[String]>
+
+            init(_ host: String, _ log: Locked<[String]>) {
+                self.host = host
+                self.log = log
+            }
+
+            func close() async {
+                log.withLock { $0.append("close \(host)") }
+            }
+        }
+        let log = Locked<[String]>([])
+        let helper = RemoteHelper(
+            daemon: service, endpoint: endpoint(),
+            listen: { host in
+                log.withLock { $0.append("listen \(host)") }
+                return Recorded(host, log)
+            }, timing: timing)
+        async let running = helper.run()
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { log.value.count == 2 }
+        service.change { $0.settings.local = false }
+        #expect(await running == .nothingOn)
+        #expect(log.value == ["listen 127.0.0.1", "listen ::1", "close ::1", "close 127.0.0.1"])
+    }
+
+    // Another program on [::1]:7330 costs Local nothing on 127.0.0.1, and is not tried again until Local turns on again.
+    @Test func aHeldIPv6PortLeavesLocalOnIPv4() async throws {
+        let tries = Locked<[String]>([])
+        let helper = RemoteHelper(
+            daemon: service, endpoint: endpoint(),
+            listen: { host in
+                tries.withLock { $0.append(host) }
+                guard host == LocalListener.host else { throw POSIXError(.EADDRINUSE) }
+                return self.listener
+            }, timing: timing)
+        async let running = helper.run()
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { tries.value.count == 2 }
+        try await Task.sleep(for: timing.bind * 2)
+        #expect(tries.value == [LocalListener.host, LocalListener.ipv6Host] && listener.closed == 0)
+        service.change { $0.settings.local = false }
+        #expect(await running == .nothingOn)
+        #expect(listener.closed == 1)
     }
 
     @Test func aPortStillHeldIsTriedAgainThenItGivesUp() async {
@@ -79,6 +132,7 @@ import Testing
             Issue.record("it listened")
             return
         }
+        #expect(ipv6.closed == 0, "::1 is never bound without 127.0.0.1")
     }
 
     @Test func exitsWhenOsmatesdIsSilentAndHandsItsSessionsOver() async throws {
@@ -100,7 +154,7 @@ import Testing
         let started = ContinuousClock.now
         #expect(await running == .osmatesdSilent)
         #expect(ContinuousClock.now - started < .seconds(5))
-        #expect(listener.closed == 1 && service.handed.first?.count == 1)
+        #expect(listener.closed == 1 && ipv6.closed == 1 && service.handed.first?.count == 1)
     }
 
     // ADR-0150 point 9: exit 0 so launchd starts the new build's helper.
@@ -146,7 +200,8 @@ import Testing
         patient.silence = .seconds(10)
         let helper = RemoteHelper(
             daemon: service, endpoint: endpoint,
-            listen: {
+            listen: { host in
+                guard host == LocalListener.host else { return self.ipv6 }
                 listens.withLock { $0 += 1 }
                 return self.listener
             }, timing: patient)
@@ -179,7 +234,7 @@ import Testing
             funnel: funnel, service: clients, macName: "Studio", makeMCP: { _ in self.endpoint() },
             listen: { _, _ in FakeRemoteListener() })
         let helper = RemoteHelper(
-            daemon: off, endpoint: endpoint(), listen: { self.listener }, cloud: cloud, timing: timing)
+            daemon: off, endpoint: endpoint(), listen: { _ in self.listener }, cloud: cloud, timing: timing)
         async let running = helper.run()
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             funnel.steps == [.remove(record)] && clients.calls.records == [nil]

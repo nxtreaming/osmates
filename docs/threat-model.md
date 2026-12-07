@@ -123,7 +123,7 @@ side:
 | `virgl_render_server`, the render server of Venus and Direct3D, and its contexts' processes | the person; the worker of a machine with 3D acceleration starts it ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | hardened runtime, no entitlement, no App Sandbox: virglrenderer names its shared memory after the process and starts its contexts' processes from its own program, which App Sandbox allows a program the worker starts neither; three variables of environment and its socket alone, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT`, in a process group the worker ends | a guest's Vulkan commands and shaders, which Venus decodes and KosmicKrisp compiles for Metal; for a Windows guest with 3D, on by default, the guest's Direct3D calls and shaders, which the Direct3D renderer decodes and DXMT runs and compiles for Metal; and the worker's requests | that context's Vulkan or Direct3D programs, or with the server every such context until the machine starts again; the machine goes on with OpenGL | the person's account, without the worker's entitlements |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime, Enhanced Security's runtime protections | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; the environment and scripts GitLab Runner gives `osmates runner gitlab`, whose job numbers alone name a clone ([ADR-0184](adr/0184-ci-jobs-in-throwaway-clones.md)); a recording's index; the logs and console text diagnostics collects; an activation file `osmates account import` reads up to 16 KiB and hands to `osmatesd` ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | that command, or that agent's session | the person's account |
-| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local, This Network, the tailnet browser or Cloud Clients is on, or a funnel OSMates added waits to be removed, or with all off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime, Enhanced Security's runtime protections; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)); while the tailnet browser is on, TLS and HTTP requests from the person's tailnet on port 7332, WebAuthn data, push subscriptions, a signed-in page's view messages, and the output of Tailscale's own commands ([ADR-0174](adr/0174-remote-view-and-control.md)); while Cloud Clients are on, TLS and HTTP requests from anyone on the internet through the Funnel on 127.0.0.1:7333, OAuth forms, registrations, access tokens and MCP, and the client ID metadata documents it fetches ([ADR-0194](adr/0194-cloud-clients-through-tailscale-funnel.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper; the browsers' sign-ins; the authorization requests a page waits on | the person's account, the helper's keychain items (this Mac's device key and certificate, the Web Push key), and the requests of every token's, paired Mac's, passkey's and cloud client's sessions |
+| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local, This Network, the tailnet browser or Cloud Clients is on, or a funnel OSMates added waits to be removed, or with all off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime, Enhanced Security's runtime protections; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` | HTTP requests on port 7330 of 127.0.0.1 and ::1 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)); while the tailnet browser is on, TLS and HTTP requests from the person's tailnet on port 7332, WebAuthn data, push subscriptions, a signed-in page's view messages, and the output of Tailscale's own commands ([ADR-0174](adr/0174-remote-view-and-control.md)); while Cloud Clients are on, TLS and HTTP requests from anyone on the internet through the Funnel on 127.0.0.1:7333, OAuth forms, registrations, access tokens and MCP, and the client ID metadata documents it fetches ([ADR-0194](adr/0194-cloud-clients-through-tailscale-funnel.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper; the browsers' sign-ins; the authorization requests a page waits on | the person's account, the helper's keychain items (this Mac's device key and certificate, the Web Push key), and the requests of every token's, paired Mac's, passkey's and cloud client's sessions |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helpers' frames, the login screen helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
@@ -751,9 +751,10 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
 
 ### Local programs to `osmates-remoted` over HTTP
 
-- What crosses: HTTP/1.1 requests to 127.0.0.1:7330 while the person has Local on: a request line, header fields and a
-  body of up to 16 MiB; MCP's `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` and `Mcp-Session-Id`; a bearer token;
-  JSON-RPC messages, which then cross as for `osmates mcp` ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)).
+- What crosses: HTTP/1.1 requests to port 7330 of 127.0.0.1 and ::1 while the person has Local on: a request line,
+  header fields and a body of up to 16 MiB; MCP's `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` and
+  `Mcp-Session-Id`; a bearer token; JSON-RPC messages, which then cross as for `osmates mcp`
+  ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)).
 - Entry points: `OSMatesRemote/RemoteHTTPServer.swift` over NIOHTTP1's decoder and llhttp,
   `OSMatesMCP/StreamableHTTPExchange.swift`, `OSMatesMCP/MCPEndpoint.swift` and `OSMatesMCP/MCPHTTPSession.swift`;
   then `MCPServer` and the toolbox as for stdio.
@@ -761,22 +762,21 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   SHA-256, never the token.
 - A crash costs the sessions of its clients; `osmatesd` keeps them 2 minutes and launchd starts the helper again.
 - Code execution runs as the person, outside App Sandbox, with the requests of every token's sessions until they end.
-- Controls: the listener binds 127.0.0.1 alone, so machines and other computers can't connect, and no Local Network
-  access is used; `[::1]` stays out: a filtered run never reaches it (ADR-0153), but the guest of a machine on the
-  direct path can send it datagrams and SYNs, whose answers macOS never sends.
-  Host must be `127.0.0.1:7330` or `localhost:7330`, else 421, which stops a page that rebound a name to 127.0.0.1; an Origin other than the two
-  loopback origins is 403. Every request carries a token: `osm_` and 256 random bits, shown once, kept by `osmatesd`
-  as SHA-256 in a 0600 file of its protected folder, compared in constant time, revocable and, if the person chose,
-  expiring; one `osmatesd` doesn't know gets 401, and tokens no session holds reach `osmatesd` at most 20 times a
-  second. At a token's revocation or expiry `osmatesd` ends its sessions with their grants and leases, also one it was
-  opening meanwhile, and the helper answers the next request 401. A token's sessions are agent sessions held to its
-  profile, the person's grants, questions and leases
-  ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md) point 8). An older
-  client's `Mcp-Session-Id` is 128 random bits and found only with its token. A head is checked, Host, Origin and a
-  bearer token's form included, before any of its body is read, and a Content-Length or an Accept quality with a sign
-  is none; 256 connections, 16 MiB a body, the body within 30 seconds of its head and a connection waiting for a
-  request closed after 120 seconds, so a request that stalls holds no connection. The helper opens no file of the Mac
-  for a client.
+- Controls: the listener binds 127.0.0.1 and ::1 alone, so other computers can't connect, and no Local Network access is
+  used. No guest gets a connection: a filtered run never reaches loopback, and a direct run's SYN to `::1` never
+  completes (ADR-0153). Such a guest can still fill the `::1` listener's queue of half-open connections, which costs a
+  client `::1` only: 127.0.0.1 serves as before. Host must be `127.0.0.1:7330`, `[::1]:7330` or `localhost:7330`, else
+  421, which stops a page that rebound a name to loopback; an Origin other than the three loopback origins is 403. Every
+  request carries a token: `osm_` and 256 random bits, shown once, kept by `osmatesd` as SHA-256 in a 0600 file of its
+  protected folder, compared in constant time, revocable and, if the person chose, expiring; one `osmatesd` doesn't know
+  gets 401, and tokens no session holds reach `osmatesd` at most 20 times a second. At a token's revocation or expiry
+  `osmatesd` ends its sessions with their grants and leases, also one it was opening meanwhile, and the helper answers
+  the next request 401. A token's sessions are agent sessions held to its profile, the person's grants, questions and
+  leases ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md) point 8). An older client's `Mcp-Session-Id` is 128
+  random bits and found only with its token. A head is checked, Host, Origin and a bearer token's form included, before
+  any of its body is read, and a Content-Length or an Accept quality with a sign is none; 256 connections, 16 MiB a
+  body, the body within 30 seconds of its head and a connection waiting for a request closed after 120 seconds, so a
+  request that stalls holds no connection. The helper opens no file of the Mac for a client.
 - Left: any process of the person's user can connect, as it can run `osmates mcp`; without a token it gets nothing,
   and a token it read from the client's settings is the client. A fault in the helper gives what it holds unsandboxed.
 

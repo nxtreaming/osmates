@@ -487,12 +487,14 @@ public enum RemoteNetworkState: Codable, Hashable, Sendable {
     case off
     case starting
     case listening
+    // Listening, but macOS keeps OSMates off the local network, so Bonjour doesn't announce this Mac (TN3179).
+    case localNetworkDenied
     // The port is held, or macOS refused it, and why.
     case failed(String)
     // This Mac's device key doesn't serve without the person.
     case keyRefused(DeviceKeyProblem)
 
-    public var isListening: Bool { self == .listening }
+    public var isListening: Bool { self == .listening || self == .localNetworkDenied }
 }
 
 // Read with the keychain's dialogs off: the helper never waits on one in the background (ADR-0151 point 3).

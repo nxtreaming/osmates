@@ -109,7 +109,7 @@ What the probes measured, on macOS 27.0.1 (26A434), xnu-12377.121.6 being the ne
    GitHub's virtual macOS runners, the connection goes out that interface to the Mac as `host`, which point 6 decides
    before any relay connects. A refusal resets the guest before its first byte is read. The HTTPS relay upstream takes
    the same connector.
-10. **What stays.** DNS through the Mac, port forwards, ssh, readiness, Remote (7330 on 127.0.0.1 alone, 7331 behind
+10. **What stays.** DNS through the Mac, port forwards, ssh, readiness, Remote (7330 on 127.0.0.1 and ::1, 7331 behind
     `DevicePeerFilter`), the divert listeners, vmnet's configuration, and IPv4 broadcast and multicast in Open, which
     XNU gives no loopback-bound socket.
 11. **What people see.** `MacReach` (`allButLoopback`, `onlyHostRules`, `none`, `kernel`) and
@@ -132,9 +132,9 @@ What the probes measured, on macOS 27.0.1 (26A434), xnu-12377.121.6 being the ne
     the same read. No new port.
 15. **Not built.** An IPv4 source-route check, a Routing-header check, a walk through AH, refusing direct connections to
     the divert listener, a check of other interfaces' directed broadcasts, a monitor in `osmatesd`.
-16. **Downstream.** A decision on listening at `[::1]:7330` depends on the direct-run measurements: a guest's SYN to `::1` never completes on a direct run,
-    while its datagrams and multicast do land. The HTTPS relay registers its endpoints before the boundary and connects upstream
-    through the connector.
+16. **Downstream.** Remote's Local listener takes `[::1]:7330` on the direct-run measurements: a guest's SYN to `::1`
+    never completes on a direct run, while its datagrams and multicast, which an HTTP listener doesn't read, do land.
+    The HTTPS relay registers its endpoints before the boundary and connects upstream through the connector.
 17. **DNS answers in allowlist.** `CompiledPolicy.keepsAnswer`: a never address is stripped whatever the rules, a Mac
     address is kept under any `host` rule, any other address not globally reachable under a range; one path for
     forwarded replies, answers through the Mac's resolver and the worker's own lookups.
@@ -190,4 +190,4 @@ What the probes measured, on macOS 27.0.1 (26A434), xnu-12377.121.6 being the ne
   decisions 8, 9, 10, 11, 12 and 16, and its consequence on direct runs (its dated section of 2026-11-05);
 - This decision changes [ADR-0078](0078-network-start-and-readiness.md): the setup step `readHostAddresses`;
 - This decision changes [ADR-0084](0084-port-forwards-through-the-guest-agent.md): the context's point on `::1` holds for direct runs;
-- This decision changes [ADR-0150](0150-local-mcp-over-authenticated-http.md) point 4: whether `[::1]:7330` joins depends on the direct-run measurements and a remote-access decision.
+- This decision changes [ADR-0150](0150-local-mcp-over-authenticated-http.md) point 4: `[::1]:7330` waits for no filter, and joins on the direct-run measurements.

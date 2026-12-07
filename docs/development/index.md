@@ -16,7 +16,7 @@ Use these pages to build OSMates, check a change and prepare a release. Start wi
 | Design or change a screen in the current macOS design language | [Interface conventions](conventions.md#interface-conventions) |
 | Update the generated reference and decisions | [Writing docs](docs.md) |
 | Find targets and folders | [Repository layout](layout.md) |
-| Fix daemon registration and build mismatches | [Troubleshooting](troubleshooting.md) |
+| Fix daemon registration, build mismatches and a device key the keychain asks for again | [Troubleshooting](troubleshooting.md) |
 
 The [ADRs](../adr/README.md) explain design decisions. The [threat model](../threat-model.md) records
 security boundaries and parser coverage. The [user guide](https://osmates.com/docs) explains how to use OSMates.

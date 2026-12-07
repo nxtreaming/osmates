@@ -3,6 +3,7 @@ import NIOCore
 import NIOHTTP1
 import NIOTransportServices
 import NIOWebSocket
+import Network
 import OSMatesApplication
 import OSMatesDomain
 import Synchronization
@@ -92,10 +93,17 @@ public final class RemoteHTTPServer: RemoteListener, Sendable {
         return .nanoseconds(seconds * 1_000_000_000 + attoseconds / 1_000_000_000)
     }
 
-    // 127.0.0.1:52144, as osmatesd records a remote session's address.
+    // 127.0.0.1:52144 or [::1]:52144, as osmatesd records a remote session's address. The connection hasn't started
+    // yet, so only its endpoint names the peer: the channel's remote address comes once it is ready.
     static func peer(of channel: any Channel) -> String {
-        guard let address = channel.remoteAddress, let ip = address.ipAddress else { return "unknown" }
-        return "\(ip):\(address.port ?? 0)"
+        guard let connection = try? channel.syncOptions?.getOption(NIOTSChannelOptions.connection),
+            case .hostPort(let host, let port) = connection.endpoint
+        else { return "unknown" }
+        switch host {
+        case .ipv4(let address): return "\(address):\(port)"
+        case .ipv6(let address): return "[\(String(describing: address).prefix { $0 != "%" })]:\(port)"
+        default: return "unknown"
+        }
     }
 }
 

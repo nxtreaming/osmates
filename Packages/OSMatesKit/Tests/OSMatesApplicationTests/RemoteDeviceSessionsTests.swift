@@ -248,6 +248,22 @@ import Testing
         #expect(try await remote.remoteStatus().networkListening)
     }
 
+    // The listener serves while Bonjour can't announce it; status says so until macOS lets OSMates on the local
+    // network, and not once This Network is off (TN3179).
+    @Test func statusSaysWhenMacOSKeepsOSMatesOffTheLocalNetwork() async throws {
+        let remote = remote()
+        await remote.helperConnected()
+        try await remote.reportNetwork(.localNetworkDenied)
+        let denied = try await remote.remoteStatus()
+        #expect(denied.networkListening && denied.localNetworkDenied && denied.networkProblem == nil)
+
+        try await remote.reportNetwork(.listening)
+        #expect(try await !remote.remoteStatus().localNetworkDenied)
+        try await remote.reportNetwork(.localNetworkDenied)
+        let off = try await remote.changeRemoteSettings(RemoteSettingsChange(network: false))
+        #expect(!off.networkListening && !off.localNetworkDenied)
+    }
+
     // The old key goes with every pairing, both ways, and the paired Macs' sessions end with their leases and grants.
     @Test func aNewKeyDropsEveryPairingAndThePairedMacsSessions() async throws {
         let remote = remote()

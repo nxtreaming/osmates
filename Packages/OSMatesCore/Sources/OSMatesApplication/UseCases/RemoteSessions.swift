@@ -246,15 +246,17 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             switch network {
             case .failed(let reason): problem = reason
             case .keyRefused(let refused): (problem, key) = (refused.reason, refused)
-            case .off, .starting, .listening: break
+            case .off, .starting, .listening, .localNetworkDenied: break
             }
         }
+        let listening = settings.network && network.isListening && helpers > 0
         return RemoteStatus(
             settings: settings, tokens: try tokens().tokens.count,
             connections: sessions.values.compactMap(\.session).count, helperRunning: helpers > 0,
-            networkListening: settings.network && network.isListening && helpers > 0, networkProblem: problem,
-            fingerprint: book.thisMac, deviceKey: key ?? outgoingKey, pairedMacs: book.paired.count,
-            reachedMacs: book.reached.count, tailnet: settings.tailnet && helpers > 0 ? tailnet : .off,
+            networkListening: listening, networkProblem: problem,
+            localNetworkDenied: listening && network == .localNetworkDenied, fingerprint: book.thisMac,
+            deviceKey: key ?? outgoingKey, pairedMacs: book.paired.count, reachedMacs: book.reached.count,
+            tailnet: settings.tailnet && helpers > 0 ? tailnet : .off,
             passkeys: book.passkeys.count, cloud: settings.cloudClients && helpers > 0 ? cloud : .off,
             cloudGrants: try cloudClients().grants.count)
     }

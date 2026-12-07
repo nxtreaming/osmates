@@ -96,13 +96,14 @@ import Testing
 
     func helper(
         _ service: FakeRemoteHelperService, listening: Listening, dials: Dials = Dials(),
-        failing: Bool = false, keychain: Keychain = Keychain(), timing: RemoteHelper.Timing? = nil
+        failing: Bool = false, keychain: Keychain = Keychain(), nearby: FakeNearbyMacs? = nil,
+        timing: RemoteHelper.Timing? = nil
     ) -> RemoteHelper {
         let sessions = DeviceMCPSessions(
             opener: opener, makeServer: MCPEndpoint.sessionServer(version: "1", recognizer: FakeTextRecognizer()))
         return RemoteHelper(
             daemon: service, hello: RemoteHelperHello(fingerprint: nil), endpoint: FakeRemoteEndpoint(),
-            listen: { FakeRemoteListener() },
+            listen: { _ in FakeRemoteListener() },
             network: RemoteHelper.Network(
                 service: devices,
                 listen: { state in
@@ -120,7 +121,7 @@ import Testing
                     keychain.refused.withLock { $0 = nil }
                     return .ready(DeviceFingerprint(spki: Data("this Mac".utf8)))
                 },
-                sessions: sessions),
+                sessions: sessions, nearby: nearby),
             timing: timing ?? self.timing)
     }
 
@@ -148,6 +149,32 @@ import Testing
             listening.closes.withLock { $0 } == 1 && devices.reports == [.listening, .off]
         }
         service.change { $0.settings.local = false }
+        #expect(await running == .nothingOn)
+    }
+
+    // TN3179: the listener's announcement fails without a word, so a browse while it listens tells osmatesd, which
+    // `osmates remote status` and Settings > Remote then say.
+    @Test func aBrowseMacOSRefusesSaysThisMacIsNotAnnounced() async throws {
+        let service = FakeRemoteHelperService(settings: RemoteSettings(local: true, network: true))
+        let nearby = FakeNearbyMacs()
+        let listening = Listening()
+        let helper = helper(service, listening: listening, nearby: nearby)
+        async let running = helper.run()
+        try await eventually(timeout: .seconds(10)) { nearby.browsing && devices.reports == [.listening] }
+        nearby.denyLocalNetwork()
+        try await eventually(timeout: .seconds(10)) { devices.reports == [.listening, .localNetworkDenied] }
+        nearby.announce(["Studio"])
+        try await eventually(timeout: .seconds(10)) {
+            devices.reports == [.listening, .localNetworkDenied, .listening]
+        }
+        nearby.announce(["Studio", "Laptop"])
+
+        service.change { $0.settings.network = false }
+        try await eventually(timeout: .seconds(10)) {
+            !nearby.browsing && devices.reports == [.listening, .localNetworkDenied, .listening, .off]
+        }
+        #expect(listening.closes.withLock { $0 } == 1)
+        service.change { $0.settings = RemoteSettings() }
         #expect(await running == .nothingOn)
     }
 

@@ -64,6 +64,9 @@ public actor RemoteHelper {
         // May wait on the keychain's dialog for as long as the person takes.
         public var key: @Sendable (DeviceKeyRequest, _ thisMac: DeviceFingerprint?) async -> DeviceKeyOutcome
         public var sessions: any DeviceSessionEndpoint
+        // Browsed while the listener listens: a browse macOS refuses says Bonjour doesn't announce this Mac either,
+        // since the listener's own announcement fails without a word (TN3179).
+        public var nearby: (any NearbyMacs)?
 
         public init(
             service: any RemoteDeviceHelperService,
@@ -72,13 +75,14 @@ public actor RemoteHelper {
             key: @escaping @Sendable (DeviceKeyRequest, _ thisMac: DeviceFingerprint?) async -> DeviceKeyOutcome = {
                 _, _ in .refused(.unreadable)
             },
-            sessions: any DeviceSessionEndpoint
+            sessions: any DeviceSessionEndpoint, nearby: (any NearbyMacs)? = nil
         ) {
             self.service = service
             self.listen = listen
             self.dial = dial
             self.key = key
             self.sessions = sessions
+            self.nearby = nearby
         }
     }
 
@@ -87,14 +91,19 @@ public actor RemoteHelper {
     private let daemon: any RemoteHelperService
     private let hello: RemoteHelperHello
     private let endpoint: any RemoteEndpoint
-    private let listen: @Sendable () async throws -> any RemoteListener
+    // Local's listener on one loopback address, at LocalListener's port.
+    private let listen: @Sendable (_ host: String) async throws -> any RemoteListener
     private let network: Network?
     // The browser at the tailnet name (ADR-0174), and cloud clients at its Funnel name (ADR-0194).
     private let tailnet: TailnetService?
     private let cloud: CloudService?
     private let timing: Timing
     private var listener: (any RemoteListener)?
+    private var ipv6Listener: (any RemoteListener)?
     private var networkListener: (any DeviceListening)?
+    // The browse of the listener that listens now; an update of an earlier one that was already under way says nothing.
+    private var browsing: (task: Task<Void, Never>, number: Int)?
+    private var browses = 0
     private var reported: RemoteNetworkState?
     private var dialing: [RemoteDialID: Task<Void, Never>] = [:]
     // The dials that began to hand osmatesd their socket, which its state then drops; a dial it drops otherwise, it
@@ -108,7 +117,7 @@ public actor RemoteHelper {
 
     public init(
         daemon: any RemoteHelperService, hello: RemoteHelperHello = RemoteHelperHello(fingerprint: nil),
-        endpoint: any RemoteEndpoint, listen: @escaping @Sendable () async throws -> any RemoteListener,
+        endpoint: any RemoteEndpoint, listen: @escaping @Sendable (_ host: String) async throws -> any RemoteListener,
         network: Network? = nil, tailnet: TailnetService? = nil, cloud: CloudService? = nil,
         timing: Timing = Timing()
     ) {
@@ -189,23 +198,21 @@ public actor RemoteHelper {
         guard draining == nil else { return nil }
         await cloud?.follow(state)
         guard draining == nil else { return nil }
-        if !state.settings.local, let open = listener {
-            listener = nil
-            await open.close()
+        if !state.settings.local, listener != nil {
+            await closeLocal()
         }
         guard state.settings.local, listener == nil else { return nil }
         let deadline = ContinuousClock.now + timing.bind
         while true {
             do {
-                let opened = try await listen()
+                let opened = try await listen(LocalListener.host)
                 // A drain that began meanwhile has closed the listeners already.
                 guard draining == nil else {
                     await opened.close()
                     return nil
                 }
                 listener = opened
-                Self.logger.notice("osmates-remoted listens on \(LocalListener.url, privacy: .public)")
-                return nil
+                break
             } catch {
                 guard ContinuousClock.now < deadline else {
                     Self.logger.fault("osmates-remoted cannot listen: \(String(describing: error), privacy: .public)")
@@ -214,6 +221,34 @@ public actor RemoteHelper {
                 try? await Task.sleep(for: timing.bindRetry)
             }
         }
+        await listenOnIPv6()
+        return nil
+    }
+
+    // A program that holds [::1]:7330 leaves Local on 127.0.0.1 alone (ADR-0150 point 4).
+    private func listenOnIPv6() async {
+        let local = "\(LocalListener.host) and [\(LocalListener.ipv6Host)] port \(LocalListener.port)"
+        do {
+            let opened = try await listen(LocalListener.ipv6Host)
+            guard draining == nil, listener != nil else {
+                await opened.close()
+                return
+            }
+            ipv6Listener = opened
+            Self.logger.notice("osmates-remoted listens on \(local, privacy: .public)")
+        } catch {
+            let reason = String(describing: error)
+            Self.logger.error(
+                "osmates-remoted listens on \(LocalListener.url, privacy: .public) alone: \(reason, privacy: .public)")
+        }
+    }
+
+    // ::1 first, so that a helper that binds 127.0.0.1 after this one finds [::1] free too.
+    private func closeLocal() async {
+        let (ipv4, ipv6) = (listener, ipv6Listener)
+        (listener, ipv6Listener) = (nil, nil)
+        await ipv6?.close()
+        await ipv4?.close()
     }
 
     // A port 7331 another program holds fails This Network alone, which osmatesd shows; Local goes on. The listener has
@@ -232,6 +267,7 @@ public actor RemoteHelper {
                     networkListener = opened
                     Self.logger.notice("osmates-remoted listens on port \(DeviceProtocol.port, privacy: .public)")
                     await report(.listening, to: network)
+                    browse(network)
                 } catch let failure as DeviceKeyFailure {
                     // Asking again won't change it: the person allows the key or makes a new one.
                     Self.logger.error("This Network waits for its key: \(failure.problem.rawValue, privacy: .public)")
@@ -249,6 +285,7 @@ public actor RemoteHelper {
             }
         } else if !state.settings.network, let open = networkListener {
             networkListener = nil
+            stopBrowsing()
             await open.close()
             await network.sessions.closeAll()
             await report(.off, to: network)
@@ -280,8 +317,32 @@ public actor RemoteHelper {
         keying = nil
         guard renewed, let open = networkListener else { return }
         networkListener = nil
+        stopBrowsing()
         reported = nil
         await open.close()
+    }
+
+    private func browse(_ network: Network) {
+        guard let nearby = network.nearby else { return }
+        stopBrowsing()
+        browses += 1
+        let number = browses
+        let task = Task {
+            for await update in nearby.browse() {
+                await self.browsed(update, number: number, network)
+            }
+        }
+        browsing = (task, number)
+    }
+
+    private func browsed(_ update: NearbyMacsUpdate, number: Int, _ network: Network) async {
+        guard browsing?.number == number, networkListener != nil, draining == nil else { return }
+        await report(update == .localNetworkDenied ? .localNetworkDenied : .listening, to: network)
+    }
+
+    private func stopBrowsing() {
+        browsing?.task.cancel()
+        browsing = nil
     }
 
     private func answers(_ id: RemoteDialID) {
@@ -312,8 +373,8 @@ public actor RemoteHelper {
     }
 
     private func closeListeners() async {
-        await listener?.close()
-        listener = nil
+        await closeLocal()
+        stopBrowsing()
         await networkListener?.close()
         networkListener = nil
         await tailnet?.close()

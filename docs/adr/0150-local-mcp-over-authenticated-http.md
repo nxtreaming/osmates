@@ -20,9 +20,11 @@ date: 2026-11-04
   and DELETE. A request without `MCP-Protocol-Version` is 2025-03-26. 2024-11-05's HTTP transport was HTTP+SSE.
 - The specification says a local server should bind 127.0.0.1, check Origin and authenticate: a page in the person's
   browser can post to loopback, and DNS rebinding gives it a name that resolves there.
-- Before the loopback filtering of ADR-0153, XNU hands a guest's IPv6 to `::1` from any interface while the machine's network access is open,
-  which ADR-0086's filter passes; 127/8 never comes off the wire. Accepting TCP on loopback needs no Local Network
-  access.
+- 127/8 never comes off the wire. A filtered run never reaches `::1`, and on a direct run a guest's SYN to `::1` never
+  completes, though its datagrams land ([ADR-0153](0153-guest-isolation-from-host-loopback.md)). Accepting TCP on
+  loopback needs no Local Network access.
+- Node.js 17 and later resolve `localhost` to `::1` first. A client on Node 17 to 19, or one that turns off Node 20's
+  trying of both families, fails on a listener that has 127.0.0.1 alone.
 - `MCPServer` keeps one negotiated version per instance and writes every message to one sink.
 - The initial remote-access implementation reserved the `.remote` Mach service, the helper's signing identifier and its LaunchAgent in the
   bootstrap, and `osmatesd` refused every request on that service.
@@ -55,10 +57,17 @@ date: 2026-11-04
    launchd starts it again. `osmatesd` wakes it with a message on its Mach service when Local turns on, at its own
    start when Local is on, and 2 seconds after its session ended while Local is on, at most every 10 seconds.
 
-4. **The Local listener.** `127.0.0.1:7330`, plain HTTP/1.1 through SwiftNIO on Network.framework, path `/mcp`.
-   - Host must be `127.0.0.1:7330` or `localhost:7330`, else 421; an Origin other than `http://127.0.0.1:7330` or
-     `http://localhost:7330` is 403; a request without Origin, as clients that are not browsers send, passes.
-   - `[::1]:7330` joins once the loopback filtering of ADR-0153 is in place. No other address, so no Local Network prompt and no guest reaches it.
+4. **The Local listener.** Port 7330 of `127.0.0.1` and `::1`, plain HTTP/1.1 through SwiftNIO on Network.framework,
+   path `/mcp`. Clients are given `http://127.0.0.1:7330/mcp`; one that resolves `localhost` to `::1` reaches the same
+   endpoint with the same checks.
+   - `127.0.0.1:7330` must bind, as point 3 says. `[::1]:7330` binds next: when another program holds it, Local serves
+     on `127.0.0.1` alone, the helper logs why, and `::1` is tried again the next time the listener opens. The helper
+     closes `::1` first, so a helper that binds `127.0.0.1` after it finds `::1` free too.
+   - Host must be `127.0.0.1:7330`, `[::1]:7330` or `localhost:7330`, else 421; an Origin other than
+     `http://127.0.0.1:7330`, `http://[::1]:7330` or `http://localhost:7330` is 403; a request without Origin, as
+     clients that are not browsers send, passes. A client's address is `127.0.0.1:<port>` or `[::1]:<port>`.
+   - No other address, so no Local Network prompt, and no guest gets a connection: a filtered run never reaches
+     loopback, and a direct run's SYN to `::1` never completes (ADR-0153).
    - A request's head is checked before its body is read: Host, path, Origin, method and a bearer token of a token's
      form; a refusal is answered at once and the connection closes.
    - 256 connections, 16 MiB a request body (413 past it), the body within 30 seconds of its head (408 past it), a
@@ -171,7 +180,8 @@ date: 2026-11-04
 ## Consequences
 
 - An MCP client on the Mac connects with a URL and a header, `http://127.0.0.1:7330/mcp` and `Authorization: Bearer`
-  with the token; the guide shows Claude Code's `claude mcp add --transport http` and an SDK's form.
+  with the token; the guide shows Claude Code's `claude mcp add --transport http` and an SDK's form. A URL with
+  `localhost` works whichever address the client tries first.
 - A program of the person's account can reach the listener, as it can run `osmates mcp`; the token is what tells a
   client the person set up apart from one that wasn't. A page in a browser can't: its Host is refused or its Origin is.
 - Two chats of one token share a lease and an Undo; a second token separates them.
@@ -181,7 +191,8 @@ date: 2026-11-04
 
 ## Alternatives
 
-- Listening on `[::1]` before the loopback filtering of ADR-0153: the guest of a machine whose network access is open reaches it today.
+- `127.0.0.1` alone, with a known issue that sends people to it: a client that resolves `localhost` to `::1` and
+  doesn't fall back fails to connect, and `[::1]:7330` lets in no one `127.0.0.1:7330` keeps out.
 - Keeping tokens in the helper: `osmatesd` checks every session's token, so a fault in the helper can't make one.
 - A session per TCP connection for 2026-07-28 clients, which reads the design's "connection" as a socket: an HTTP
   client opens connections as it likes (curl and Python's urllib one for each request, a pooled client another one
@@ -220,9 +231,10 @@ date: 2026-11-04
   `Remote/devices.json` sits beside the settings and the tokens; a session's credential is a token or a paired Mac,
   and the 2-minute keep, the drain and the resume apply to both; NIOWebSocket, swift-certificates, swift-asn1,
   swift-crypto and BoringSSL join the helper alone; and the threat model gains other computers on the network.
-- Point 4 is amended on 2026-11-05: `[::1]:7330` no longer waits for a filter, as a filtered run never reaches `::1`
-  ([ADR-0153](0153-guest-isolation-from-host-loopback.md)). On a direct run a guest's SYN to `[::1]` never completes,
-  while its datagrams land. Whether `[::1]:7330` joins is left to a later remote-access decision.
+- Point 4 is amended on 2026-11-05 and 2026-12-08: `[::1]:7330` waits for no filter, as a filtered run never reaches
+  `::1` and a direct run's SYN to it never completes ([ADR-0153](0153-guest-isolation-from-host-loopback.md)). It
+  joins `127.0.0.1:7330`, with its Host and Origin, since clients that resolve `localhost` to `::1` first could not
+  connect.
 - [ADR-0150](0150-local-mcp-over-authenticated-http.md) changes point 6 on 2026-11-06: a client sends only the switches it
   turns, `RemoteSettingsChange`, which `osmatesd` applies to the settings it has, with the same ends of sessions and
   wakes of the helper; a client that read the settings before another changed them turns back nothing of that

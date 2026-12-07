@@ -183,7 +183,15 @@ public protocol LineChannel: AnyObject, Sendable {
 // A paired Mac's events or a pairing, through this Mac's helper.
 public typealias RemoteMacLines = @Sendable (RemoteMacRequest) async throws -> any LineChannel
 
+// What a browse of Bonjour's `_osmates._tcp` says.
+public enum NearbyMacsUpdate: Hashable, Sendable {
+    // The instances' names, sorted.
+    case found([String])
+    // macOS keeps OSMates off the local network, so Bonjour finds nothing and announces nothing (TN3179).
+    case localNetworkDenied
+}
+
 // Bonjour's `_osmates._tcp` instances; browsing ends with the stream's consumer (ADR-0151 point 10).
 public protocol NearbyMacs: Sendable {
-    func names() -> AsyncStream<[String]>
+    func browse() -> AsyncStream<NearbyMacsUpdate>
 }

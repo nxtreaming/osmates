@@ -3,7 +3,7 @@ import Foundation
 
 // What Remote serves; everything is off until the person turns it on (ADR-0150, ADR-0151).
 public struct RemoteSettings: Codable, Hashable, Sendable {
-    // MCP over HTTP on 127.0.0.1:7330.
+    // MCP over HTTP on port 7330 of 127.0.0.1 and ::1.
     public var local: Bool
     // This Network: the Device listener on port 7331 of every interface, for the person's paired Macs.
     public var network: Bool
@@ -45,14 +45,16 @@ public struct RemoteSettingsChange: Codable, Hashable, Sendable {
     }
 }
 
-// The Local listener: plain HTTP on loopback, IPv4 only until the egress work keeps guests off ::1 (ADR-0150 point 4).
+// The Local listener: plain HTTP on both loopback addresses, which no guest reaches (ADR-0150 point 4, ADR-0153).
 public enum LocalListener {
     public static let host = "127.0.0.1"
+    // Beside `host` when it binds: clients such as Node's try localhost at ::1 first.
+    public static let ipv6Host = "::1"
     public static let port: UInt16 = 7330
     public static let path = "/mcp"
-    // The Host headers and Origins it takes; anything else could be a page that rebound a name to 127.0.0.1.
-    public static let hosts: Set<String> = ["127.0.0.1:7330", "localhost:7330"]
-    public static let origins: Set<String> = ["http://127.0.0.1:7330", "http://localhost:7330"]
+    // The Host headers and Origins it takes; anything else could be a page that rebound a name to loopback.
+    public static let hosts: Set<String> = ["127.0.0.1:7330", "[::1]:7330", "localhost:7330"]
+    public static let origins: Set<String> = ["http://127.0.0.1:7330", "http://[::1]:7330", "http://localhost:7330"]
 
     public static var url: String { "http://\(host):\(port)\(path)" }
 }
@@ -486,6 +488,8 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
     // This Network's listener on port 7331, as osmates-remoted last reported it, and why it fails when it does.
     public var networkListening: Bool
     public var networkProblem: String?
+    // It listens, but macOS keeps OSMates off the local network, so Bonjour doesn't announce this Mac (TN3179).
+    public var localNetworkDenied: Bool
     // This Mac's device certificate, which a paired Mac pins.
     public var fingerprint: DeviceFingerprint?
     // Set when the key needs the person, as This Network's listener or a connection out found it: Allow… for
@@ -503,9 +507,10 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
 
     public init(
         settings: RemoteSettings, url: String = LocalListener.url, tokens: Int, connections: Int, helperRunning: Bool,
-        networkListening: Bool = false, networkProblem: String? = nil, fingerprint: DeviceFingerprint? = nil,
-        deviceKey: DeviceKeyProblem? = nil, pairedMacs: Int = 0, reachedMacs: Int = 0, tailnet: TailnetState = .off,
-        passkeys: Int = 0, cloud: CloudState = .off, cloudGrants: Int = 0
+        networkListening: Bool = false, networkProblem: String? = nil, localNetworkDenied: Bool = false,
+        fingerprint: DeviceFingerprint? = nil, deviceKey: DeviceKeyProblem? = nil, pairedMacs: Int = 0,
+        reachedMacs: Int = 0, tailnet: TailnetState = .off, passkeys: Int = 0, cloud: CloudState = .off,
+        cloudGrants: Int = 0
     ) {
         self.settings = settings
         self.url = url
@@ -514,6 +519,7 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
         self.helperRunning = helperRunning
         self.networkListening = networkListening
         self.networkProblem = networkProblem
+        self.localNetworkDenied = localNetworkDenied
         self.fingerprint = fingerprint
         self.deviceKey = deviceKey
         self.pairedMacs = pairedMacs

@@ -1,6 +1,7 @@
 # Troubleshoot a development build
 
-Use this page when the CLI reaches an older daemon, a service is missing or a rebuilt app refuses launches.
+Use this page when the CLI reaches an older daemon, a service is missing, a rebuilt app refuses launches or the
+keychain asks for this Mac's device key again.
 
 Set `APP` to the build you want to run, for example:
 
@@ -44,6 +45,21 @@ refuses new launches until the new app finishes the update: run the app, or
 workers of the earlier build: the new `osmatesd` lists them with that build and ends them only through `vm suspend`,
 `vm stop` or a finish. Any change to the engine's sources changes its revision (`scripts/build/engine-revision.sh`, written
 into the app's Info.plist by the last build phase), and the engine refuses memory another revision saved.
+
+## Keychain asks for the device key after a rebuild
+
+This Network and connections to paired Macs use this Mac's device key in the login keychain
+([ADR-0151](../adr/0151-mac-pairing-and-remote-machine-control.md) point 3). The key's access list names the helper
+that made it, and each rebuild of a Debug or source build is a new program to the keychain, so the keychain refuses
+the key until you allow it. This Network stops listening, connections to paired Macs fail, and `osmates remote status`
+and Settings > Remote say the key needs your permission. Your pairings stay.
+
+```sh
+"$APP/Contents/Helpers/osmates" remote key allow
+```
+
+Choose Always Allow in the keychain's dialog on this Mac's screen. Allow… in Settings > Remote does the same. Don't
+use `osmates remote key new` for this: it makes a new key, and every paired Mac has to pair again.
 
 ## An agent's question does not show
 
