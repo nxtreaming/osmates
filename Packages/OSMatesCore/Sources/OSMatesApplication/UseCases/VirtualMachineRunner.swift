@@ -712,6 +712,8 @@ public actor VirtualMachineRunner {
             } else {
                 try await machine.start()
             }
+            // The engine picks the run's GPU as it builds the machine, and with it whether the memory saves (ADR-0193).
+            await learnMemorySaving(of: machine)
             startMemoryWatch()
             await startForwards(assignment.spec.forwards ?? [])
             let started = guestNow

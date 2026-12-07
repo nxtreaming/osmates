@@ -626,6 +626,25 @@ import Testing
         await run.value
     }
 
+    // The engine picks the run's GPU as it builds the machine, and a run on the accelerated GPU saves no memory.
+    @Test func learnsWhetherTheMemorySavesOnceTheMachineIsBuilt() async throws {
+        engine.holdsStarts = true
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator, spec: spec)
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { await runner.machine != nil }
+        engine.holdsStarts = false
+        let machine = try #require(engine.machines.last)
+        machine.setMemorySaving(.unsupported(AcceleratedGraphics.memoryNotSaved))
+        machine.releaseStart()
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        #expect(await runner.suspendRefusal() == .unsupported(AcceleratedGraphics.memoryNotSaved))
+        #expect(Self.suspendable(coordinator).last != true)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func recordsAMachineThatSavesItsMemoryFromItsStart() async throws {
         let (_, machine, run, coordinator) = try await running()
         #expect(Self.suspendable(coordinator) == [true])
