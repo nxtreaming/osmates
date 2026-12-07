@@ -357,8 +357,7 @@ public final class MachineWindowModel {
             of: spec.id.description, named: name, includingMemory: includingMemory, force: force)
     }
 
-    // Shut Down and Compact of a refusal for a disk that may stall Windows (ADR-0053). The window stays once the
-    // machine stops, so the wait runs on in this worker.
+    // The worker keeps its window once the machine stops, so the wait runs on here (ADR-0053).
     public func shutDownAndCompact() async throws {
         guard let jobs else { return }
         try await shutDown()
@@ -509,7 +508,7 @@ public final class MachineWindowModel {
         .goAheadWhileRunning,
     ]
 
-    // Without a job service, as in a window of osmatesd's tests, no compaction is offered.
+    // A model without jobs, as in tests, offers no compaction.
     public func recoverable(title: String, _ error: any Error) -> RecoverableFailure {
         RecoverableFailure(
             title: title, error: error,

@@ -487,7 +487,6 @@ public final class SnapshotsModel {
         }
     }
 
-    // Windows shuts down as Shut Down has it.
     private func shutDownAndCompact() async {
         do {
             try await service.stop(machine)

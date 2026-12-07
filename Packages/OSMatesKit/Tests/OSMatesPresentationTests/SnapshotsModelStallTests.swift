@@ -6,8 +6,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// A running Windows machine whose disk may stall it: the Snapshots window's alert takes the step again, forced, or shuts
-// Windows down and starts the compaction (ADR-0053).
+// The Snapshots window's alert on a running Windows machine whose disk may stall it (ADR-0053).
 extension SnapshotsModelTests {
     func runningWindowsOnAStallingDisk() async throws -> (MachineConfiguration, SnapshotsModel) {
         let machine = MachineConfiguration(

@@ -225,8 +225,7 @@ public struct MachineShortcuts: Sendable {
         }
     }
 
-    // No name is the date and time, as the Snapshots sheet takes it (ADR-0079). A running Windows machine whose disk
-    // may stall it is snapshotted once the person says to go ahead (ADR-0053).
+    // No name is the date and time, as the Snapshots sheet takes it (ADR-0079).
     public func takeSnapshot(
         of id: VirtualMachineID, named name: String?, includingMemory: Bool, asking asker: Asker
     ) async throws -> Done {

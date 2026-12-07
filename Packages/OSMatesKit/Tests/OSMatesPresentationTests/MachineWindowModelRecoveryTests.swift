@@ -23,8 +23,7 @@ extension MachineWindowModelTests {
         #expect(signIn.actions.isEmpty, "the window signs nobody in")
     }
 
-    // Shut Down and Compact from the window of a running Windows machine whose disk may stall it: Windows shuts down
-    // as Shut Down has it, and osmatesd compacts once the machine is off (ADR-0053).
+    // Shut Down and Compact: osmatesd compacts once the machine is off (ADR-0053).
     @Test func shutsDownAndThenCompactsFromTheWindow() async throws {
         let jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         let (model, machine, run) = try await running(jobs: jobs)

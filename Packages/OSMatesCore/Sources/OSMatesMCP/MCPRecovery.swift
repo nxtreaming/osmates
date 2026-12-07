@@ -136,9 +136,7 @@ public enum MCPRecovery {
             if memory { arguments["include_memory"] = true }
             return ([Call(tool: "vm_snapshot", arguments: arguments)], [])
 
-        // A disc is the person's, which no tool changes (ADR-0152), and so is a machine's firmware (ADR-0172), and on a
-        // disk that may stall Windows its compaction and its snapshots' deletion (ADR-0053). A clone's call is the
-        // agent's own again, whose arguments the refusal does not keep.
+        // The person's steps (ADR-0152, ADR-0172, ADR-0053); a refused clone keeps none of the agent's other arguments.
         case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems, .changeDiscAnyway, .insertDisc,
             .accountSettings, .updateFirmwareWithoutAgent, .compactDisk, .goAheadWhileRunning(_, .clone),
             .goAheadWhileRunning(_, .deleteSnapshot):

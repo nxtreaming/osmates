@@ -2,9 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// Shut Down and Compact, which a refusal for a disk that may stall Windows offers (ADR-0053): once the shut-down the
-// caller asked for has ended the run, osmatesd compacts the disk as a job the library follows. Windows' shut-down waits
-// out its servicing (ADR-0060), so the wait is long.
+// Windows' shut-down can wait out its servicing (ADR-0060), so the wait for the run's end is minutes long.
 enum CompactionAfterShutDown {
     static func start(
         of machine: String, named name: String, service: any VirtualMachineService, jobs: any JobService,
