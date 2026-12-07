@@ -232,22 +232,19 @@ import Testing
         #expect(try await booted() == asked + "enable --no-reload osmates-rosetta.service\n")
     }
 
-    // A clone's new instance finds the console settings and a menu made after them, so update-grub does not run again;
-    // settings that changed, or a menu older than them, run it.
+    // A clone's new instance finds the console settings and a menu made after them and the image's settings, so
+    // update-grub does not run again; settings that changed, or a menu older than either, run it.
     @Test(.timeLimit(.minutes(1))) func aCloneKeepsTheMenuItsSourceMade() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-grub-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = try Self.bootFolder("grub")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let menu = folder.appending(path: "grub.cfg").path
+        let menu = folder.appending(path: "boot/grub/grub.cfg").path
         // The menu update-grub writes is an hour newer than the settings, whatever the clock's resolution.
         try Self.tool(
             "update-grub", "echo ran >> \"$PWD/updates\"; touch -t \"$(date -v+1H +%Y%m%d%H%M)\" \"\(menu)\"",
             in: folder)
-        try Self.tool("findmnt", "echo /", in: folder)
-        try Self.tool("fsfreeze", "exit 0", in: folder)
-        let script = CloudInitSeed.consoleScript
-            .replacingOccurrences(of: "/etc/default/grub.d", with: folder.appending(path: "grub.d").path)
-            .replacingOccurrences(of: "/boot/grub/grub.cfg", with: menu)
+        let defaults = folder.appending(path: "default/grub")
+        try Data("GRUB_CMDLINE_LINUX_DEFAULT=\"quiet\"\n".utf8).write(to: defaults)
+        let script = Self.inFolder(CloudInitSeed.consoleScript, folder)
         let updates = folder.appending(path: "updates")
 
         #expect(try await Self.runShell(script, in: folder) == 0)
@@ -255,9 +252,128 @@ import Testing
         #expect(try String(contentsOf: updates, encoding: .utf8) == "ran\n")
 
         try Data("GRUB_CMDLINE_LINUX_DEFAULT=quiet\n".utf8)
-            .write(to: folder.appending(path: "grub.d/90-osmates-console.cfg"))
+            .write(to: folder.appending(path: "default/grub.d/90-osmates-console.cfg"))
         #expect(try await Self.runShell(script, in: folder) == 0)
         #expect(try String(contentsOf: updates, encoding: .utf8) == "ran\nran\n")
+
+        try Self.touch(defaults, hours: 2)
+        #expect(try await Self.runShell(script, in: folder) == 0)
+        #expect(try String(contentsOf: updates, encoding: .utf8) == "ran\nran\nran\n")
+    }
+
+    // openSUSE's pbl edits the command line of whichever boot loader the image has, GRUB, GRUB with BLS or
+    // systemd-boot, and makes its menu. It keeps one value for each key, so the consoles go in as one option.
+    @Test(.timeLimit(.minutes(1)), arguments: LinuxConsole.allCases)
+    func openSUSEsPBLTakesTheConsoles(console: LinuxConsole) async throws {
+        let folder = try Self.bootFolder("pbl")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Self.tool("pbl", "for argument in \"$@\"; do echo \"$argument\" >> \"$PWD/calls\"; done", in: folder)
+        try Self.tool("grub2-mkconfig", "echo ran >> \"$PWD/updates\"", in: folder)
+        try Data().write(to: folder.appending(path: "boot/grub2/grub.cfg"))
+
+        #expect(
+            try await Self.runShell(Self.inFolder(CloudInitSeed.consoleScript(for: console), folder), in: folder) == 0)
+        let sizes = console.sizes.flatMap { ["--add-option", $0] }
+        let calls = try String(contentsOf: folder.appending(path: "calls"), encoding: .utf8)
+        #expect(
+            calls.split(separator: "\n").map(String.init)
+                == ["--del-option", "console", "--add-option", "console=\(console.rawValue) console=tty0"] + sizes
+                + ["--config"])
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "updates").path), "pbl makes the menu")
+    }
+
+    // grub-mkconfig without Debian's grub.d reads the settings through a line in /etc/default/grub, which takes the
+    // image's consoles out of both command lines and adds OSMates' last, and writes the menu the image has.
+    @Test(.timeLimit(.minutes(1))) func plainGRUBReadsTheSettingsThroughItsDefaults() async throws {
+        let folder = try Self.bootFolder("grub2")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // As grub-mkconfig does: the settings sourced with sh, the menu written where -o says, an hour later.
+        try Self.tool(
+            "grub2-mkconfig",
+            """
+            echo "$*" >> "$PWD/updates"
+            . "$PWD/default/grub"
+            echo "linux /vmlinuz $GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT" > "$2"
+            touch -t "$(date -v+1H +%Y%m%d%H%M)" "$2"
+            """, in: folder)
+        let defaults = folder.appending(path: "default/grub")
+        let script = Self.inFolder(CloudInitSeed.consoleScript, folder)
+        let menu = folder.appending(path: "boot/grub2/grub.cfg")
+
+        #expect(try await Self.runShell(script, in: folder) == 0)
+        #expect(!FileManager.default.fileExists(atPath: defaults.path), "no menu, no change")
+
+        try Data().write(to: menu)
+        let image = "GRUB_CMDLINE_LINUX=\"console=ttyAMA0,115200\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"quiet console=tty1\""
+        try Data(image.utf8).write(to: defaults)
+        #expect(try await Self.runShell(script, in: folder) == 0)
+        #expect(try await Self.runShell(script, in: folder) == 0)
+        #expect(
+            try String(contentsOf: folder.appending(path: "updates"), encoding: .utf8) == "-o \(menu.path)\n",
+            "a clone makes no menu")
+        let settings = folder.appending(path: "default/grub.d/90-osmates-console.cfg").path
+        #expect(
+            try String(contentsOf: defaults, encoding: .utf8)
+                == image + "\n[ ! -f \(settings) ] || . \(settings)\n")
+        let line = try String(contentsOf: menu, encoding: .utf8).split(separator: " ", omittingEmptySubsequences: true)
+        #expect(
+            line.joined(separator: " ")
+                == "linux /vmlinuz quiet console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 "
+                + "systemd.tty.columns.hvc0=80\n")
+    }
+
+    // systemd-boot's kernel-install writes each entry with /etc/kernel/cmdline: the line the image had, from that
+    // file, the vendor's or the running kernel's, without the loader's own arguments and the image's consoles.
+    @Test(.timeLimit(.minutes(1))) func systemdBootTakesTheArgumentsThroughKernelInstall() async throws {
+        let folder = try Self.bootFolder("sd-boot")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Self.tool("bootctl", "[ \"$1\" = is-installed ]", in: folder)
+        try Self.tool("kernel-install", "echo \"$*\" >> \"$PWD/updates\"", in: folder)
+        try Data(
+            #"BOOT_IMAGE=/vmlinuz root=UUID=1 console=ttyAMA0,115200 quiet initrd=\initrd systemd.machine_id=0a console=tty1"#
+                .utf8
+        ).write(to: folder.appending(path: "proc-cmdline"))
+        let script = Self.inFolder(CloudInitSeed.consoleScript, folder)
+
+        #expect(try await Self.runShell(script, in: folder) == 0)
+        #expect(try await Self.runShell(script, in: folder) == 0)
+        #expect(
+            try String(contentsOf: folder.appending(path: "kernel/cmdline"), encoding: .utf8)
+                == "root=UUID=1 quiet console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80\n")
+        #expect(try String(contentsOf: folder.appending(path: "updates"), encoding: .utf8) == "add-all\n")
+
+        try Data("root=UUID=2 rw systemd.tty.rows.hvc0=50\n".utf8).write(to: folder.appending(path: "kernel/cmdline"))
+        #expect(try await Self.runShell(script, in: folder) == 0)
+        #expect(
+            try String(contentsOf: folder.appending(path: "kernel/cmdline"), encoding: .utf8)
+                == "root=UUID=2 rw console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80\n")
+        #expect(try String(contentsOf: folder.appending(path: "updates"), encoding: .utf8) == "add-all\nadd-all\n")
+    }
+
+    // A folder whose bin has findmnt and fsfreeze, for the console script with its paths moved into it.
+    static func bootFolder(_ name: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-\(name)-\(UUID().uuidString)")
+        for path in ["boot/grub", "boot/grub2", "default"] {
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: path), withIntermediateDirectories: true)
+        }
+        try tool("findmnt", "echo /", in: folder)
+        try tool("fsfreeze", "exit 0", in: folder)
+        return folder
+    }
+
+    static func inFolder(_ script: String, _ folder: URL) -> String {
+        script
+            .replacingOccurrences(of: "/etc/default/grub", with: folder.appending(path: "default/grub").path)
+            .replacingOccurrences(of: "/boot/", with: folder.appending(path: "boot").path + "/")
+            .replacingOccurrences(of: "/etc/kernel", with: folder.appending(path: "kernel").path)
+            .replacingOccurrences(of: "/usr/lib/kernel/cmdline", with: folder.appending(path: "lib-cmdline").path)
+            .replacingOccurrences(of: "/proc/cmdline", with: folder.appending(path: "proc-cmdline").path)
+    }
+
+    static func touch(_ file: URL, hours: Int) throws {
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(Double(hours) * 3600)], ofItemAtPath: file.path)
     }
 
     // The OSMATES disc's copy, for an imported machine: no account is touched (ADR-0147 point 3).
@@ -439,7 +555,7 @@ import Testing
 
     // ADR-0073: grubby puts the consoles in place of the image's; the grub.d settings take the image's out and add
     // them last. tty0 stays /dev/console.
-    @Test func logsTheKernelConsoleFromTheSecondBoot() {
+    @Test func logsTheKernelConsoleFromTheSecondBoot() throws {
         let script = CloudInitSeed.consoleScript
         #expect(script.hasPrefix("#!/bin/sh\n"))
         #expect(
@@ -449,7 +565,11 @@ import Testing
         #expect(
             script.contains(
                 "    cat > \"$settings.new\" << 'EOF'\n\(CloudInitSeed.consoleGrubSettings)EOF\n"))
-        #expect(script.contains("    mv \"$settings.new\" \"$settings\"\n    update-grub\nfi\n"))
+        #expect(script.contains("    mv \"$settings.new\" \"$settings\"\n    \"$@\"\nfi\n"))
+        // Plain grub-mkconfig last, as Fedora and Debian have it beside their own tools.
+        let tools = ["grubby", "update-grub", "pbl", "kernel-install", "grub-mkconfig"]
+        let places = try tools.map { try #require(script.range(of: "command -v \($0)")).lowerBound }
+        #expect(places == places.sorted())
         // ADR-0079: GRUB, which reads the disk without the journal, finds the new menu after a power cut.
         #expect(
             script.hasSuffix(
