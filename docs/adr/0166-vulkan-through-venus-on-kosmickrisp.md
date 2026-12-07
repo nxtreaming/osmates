@@ -64,10 +64,11 @@ date: 2026-11-10
 4. **What the device offers.** `VENUS` after `VIRGL` and `VIRGL2` when the renderer runs Venus and the device has the
    host-visible region. A Venus context is made only for a driver that took `RESOURCE_BLOB` and `CONTEXT_INIT`, and
    `BLOB_ALIGNMENT` too where the region's pages are the Mac's 16 KiB, as they are on Virtualization.framework; any
-   other gets `ERR_INVALID_PARAMETER` before a process starts. Only the engine's region for a Windows guest has 4 KiB
-   pages ([ADR-0193](0193-accelerated-gpu-on-the-engine.md) point 7). `GPULimits` allows 32 contexts in the render
-   server among its 64; a Windows guest's limits allow 64 among 256, as the render server runs its Direct3D contexts
-   too and counts them with the Venus ones (ADR-0193, amendment of 2026-11-14).
+   other gets `ERR_INVALID_PARAMETER` before a process starts. The engine's region has 4 KiB pages for every guest
+   ([ADR-0193](0193-accelerated-gpu-on-the-engine.md) point 7), so there a driver without `BLOB_ALIGNMENT` gets a
+   Venus context too. `GPULimits` allows 32 contexts in the render server among its 64; a Windows guest's limits allow
+   64 among 256, as the render server runs its Direct3D contexts too and counts them with the Venus ones (ADR-0193,
+   amendment of 2026-11-14).
 5. **The server's word.** What the server sends is the guest's. The worker maps a Venus blob only from a descriptor the
    server calls shared memory, of at least the blob's length, never through virglrenderer's own map of a dma-buf or an
    opaque descriptor the server names, which would load Vulkan into the worker, and tells the guest only a cache mode
@@ -81,9 +82,12 @@ date: 2026-11-10
 
 ## Consequences
 
-- A guest with Linux 7.2, Mesa 26.2.4 or later and Mesa's Venus driver has a Vulkan 1.4 device on the Mac's GPU, and
-  GTK 4 programs draw with it by default. On Omarchy the person installs the driver, as the user guide says. Debian 13 lists the capability set, gets no Venus context and stays on OpenGL; no context's
-  process starts for it.
+- On Virtualization.framework, a guest with Linux 7.2, Mesa 26.2.4 or later and Mesa's Venus driver has a Vulkan
+  device on the Mac's GPU, and GTK 4 programs draw with it by default; Debian 13 lists the capability set, gets no
+  Venus context and stays on OpenGL, and no context's process starts for it. On the engine every Linux guest with
+  Mesa's Venus driver has the device, Debian 13 too (ADR-0193 point 7), though Debian 13's Mesa 25.0.7 offers no
+  swapchain on it, so its Vulkan programs with a window take lavapipe. On Omarchy the person installs the driver, as
+  the user guide says.
 - A machine with 3D acceleration has one more process, and one per Vulkan program in its guest, 32 at most; a Windows
   guest in a Debug build has one per Vulkan or Direct3D program too, 64 at most.
 - A fault in KosmicKrisp or in Venus' decoder gives the guest the person's rights in that process, without the worker's

@@ -25,7 +25,8 @@ date: 2026-11-12
   EDK2's `FdtPciHostBridgeLib` takes a 64-bit range of space code `0x0300_0000`; with the prefetchable bit it reads
   another type. It then combines prefetchable memory with the rest and puts every 64-bit BAR above 4 GiB.
 - Hypervisor.framework maps host memory into the guest with `hv_vm_map` and takes it out with `hv_vm_unmap`, page
-  aligned on both sides: 16 KiB on the Mac. An access the guest makes where nothing is mapped exits to the engine.
+  aligned on both sides: 16 KiB on the Mac, or 4 KiB in a VM made with `hv_vm_config_set_ipa_granule` at 4 KiB, which
+  macOS 26 added. An access the guest makes where nothing is mapped exits to the engine.
   This Mac's guest addresses are 36 bits by default and 40 at most (`HypervisorLimits`).
 - virglrenderer keeps its contexts and resources without any serialization (ADR-0157 point 6). A driver learns that
   its device lost them only from `VIRTIO_CONFIG_S_NEEDS_RESET` (VIRTIO 1.4, 2.1.2). Linux's `virtio_gpu` has no
@@ -51,10 +52,10 @@ date: 2026-11-12
 1. **The device.** A run whose spec has 3D acceleration on, with a display that is not the basic one, gets
    `AcceleratedVirtioGPU` in the display's PCI slot in place of `VirtioGPU`: `1af4:1050`, subsystem `1af4:1101`,
    class 03:80:00, BAR 0 of 64 MiB as the 2D GPU's, a control and a cursor queue of 256, the features `VIRGL`,
-   `EDID`, `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT` with the region's page of point 7 in
-   `blob_alignment`, 16384 or a Windows guest's 4096, a scanout for each of the machine's displays, and the capability
-   sets the renderer fills: `VENUS` only with the region of point 5, and Direct3D's, capability set 7, only with that
-   region and for a Windows guest (the amendment of 2026-11-14).
+   `EDID`, `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT` with the VM's page of point 7 in `blob_alignment`,
+   4096 with the region of point 5 and 16384 without it, a scanout for each of the machine's displays, and the
+   capability sets the renderer fills: `VENUS` only with the region of point 5, and Direct3D's, capability set 7, only
+   with that region and for a Windows guest (the amendment of 2026-11-14).
    The machine reads the setting from its spec, `hasAcceleratedGraphics`, so the engine capability table decides
    which machines may have it ([ADR-0187](0187-linux-on-the-engine.md)): a Linux machine with a display on the
    engine has it, as on Virtualization.framework, and Machine Settings, `vm set --3d`, `vm create --3d` and `vm info`
@@ -66,11 +67,12 @@ date: 2026-11-12
    leaves the run on the 2D GPU, with the reason in the worker's log. A restore always builds the 2D GPU: no run with
    this device saves its memory (point 8), so saved memory is a 2D run's. With the region of point 5 and a render
    server that started, the renderer runs Venus: the device offers `VENUS` and makes a Venus context for a driver that
-   took `RESOURCE_BLOB` and `CONTEXT_INIT`, and `BLOB_ALIGNMENT` too where the region's pages are the Mac's 16 KiB, as
-   on Virtualization.framework (ADR-0166). Where they are 4 KiB (point 7), a driver that places and sizes blobs on its
-   own 4 KiB pages keeps to the region's, so it gets a Venus context without `BLOB_ALIGNMENT`. A fence on a context's
-   ring is that context's: the renderer's polling reads the ring from the render server's shared memory, and the reply
-   goes back to its chain through the device's queue, as every reply does.
+   took `RESOURCE_BLOB` and `CONTEXT_INIT`. The region's pages are 4 KiB (point 7), so a driver without
+   `BLOB_ALIGNMENT`, which places and sizes blobs on its own 4 KiB pages, keeps to them: Debian 13's Linux 6.12 gets a
+   Venus context as Linux 7.2 does. Virtualization.framework's region has the Mac's 16 KiB pages, where Venus still
+   needs `BLOB_ALIGNMENT` (ADR-0166). A fence on a context's ring is that context's: the renderer's polling reads the
+   ring from the render server's shared memory, and the reply goes back to its chain through the device's queue, as
+   every reply does.
 3. **The transport.** A doorbell schedules the work on the device's queue, which takes the chains with `deviceLock`
    held. A request of fewer bytes than a header or more than `GPULimits.requestBytes` is refused with
    `ERR_UNSPEC` without a fence; any other is copied out of guest memory once and goes to `VirglGPU.receive`, which
@@ -110,17 +112,23 @@ date: 2026-11-12
    `ERR_UNSPEC`; the renderer lets a blob's memory go only after `hv_vm_unmap` took it out of the guest (ADR-0157).
    Hypervisor.framework refuses an unmap only of a VM that is gone, as Virtualization.framework's region does, so a
    refused unmap leaves the guest nothing to see either.
-   - The VM's page is Hypervisor.framework's IPA granule. Every machine keeps the framework's default, the Mac's
-     16 KiB, but a Windows machine whose GPU has the region: its VM is made with `hv_vm_config_set_ipa_granule` at
-     4 KiB, as a Windows 3D driver that takes no `BLOB_ALIGNMENT` places and sizes blobs on its own 4 KiB pages, which a
-     stage 2 of 16 KiB pages cannot map. The region, `blob_alignment` and the device's checks then keep to 4 KiB, and
-     the worker's log says so at the start.
+   - The VM's page is Hypervisor.framework's IPA granule. A machine whose GPU has the region, a Linux machine or a
+     Windows clone in a Debug build, has its VM made with `hv_vm_config_set_ipa_granule` at 4 KiB: a 3D driver that
+     takes no `BLOB_ALIGNMENT`, Linux's before 7.2 or the Windows 3D driver package, places and sizes blobs on its own
+     4 KiB pages, which a stage 2 of 16 KiB pages cannot map. The region, `blob_alignment` and the device's checks then
+     keep to 4 KiB, and the worker's log says so at the start. Every other machine, one whose GPU has no region among
+     them, keeps the framework's default, the Mac's 16 KiB. The rule asks nothing of the guest: the granule is fixed
+     when the VM is made, before any driver runs, and a driver with `BLOB_ALIGNMENT` keeps to 4 KiB as well.
    - At 4 KiB, `hv_vm_map` takes offsets and lengths of 4 KiB pages, and host memory that starts on one, also 4 KiB
      into a page of the Mac's; the guest reads the host's words at each such page. Measured on an M4 Pro with macOS 27,
      a vCPU with its stage 1 in 4 KiB pages: the first store to each 4 KiB page of fresh memory takes 1.1 to 1.2 µs
-     where 16 KiB pages take 0.3 to 0.45 µs, and the second 0.35 to 0.43 µs where they take 0.12 to 0.14, about a
-     quarter of a second more for each GiB the guest touches, once; after that, loads that miss the TLB at every access
-     take up to a tenth longer, and others the same.
+     where 16 KiB pages take 0.3 to 0.45 µs, and the second 0.35 to 0.43 µs where they take 0.12 to 0.14.
+   - In a clone of a Debian 13 desktop with 4 vCPUs and 4 GiB on the same Mac, medians of 4 to 10 runs at 16 and at
+     4 KiB: start to the agent 7.1 and 7.5 s; a first touch of 2 GiB 226 and 615 ms, about 0.19 s more a GiB; `xz -6`
+     on one thread 12.5 and 12.8 s; random lookups in a Python dict of 3 M entries 1,059 and 1,120 ms. Random 8-byte
+     loads take the same over 8 MiB, and over 16, 32, 128 MiB and 1 GiB 1.5 and 1.9, 2.2 and 4.7, 3.5 and 4.2, 4.1 and
+     4.7 ns. On an Omarchy clone glmark2 and vkcube kept their rates, 474 and 445 against 437 and 446, and 478 against
+     488 frames a second.
 8. **Saved state.** A run with this device saves no memory: suspend and snapshots with memory are refused with
    ADR-0157's words, "3D acceleration is on, and the GPU's state is not saved; turn 3D acceleration off to save its
    memory", and the device's capture throws them too. The machine runs on, and automatic snapshots take its disks
@@ -155,8 +163,13 @@ date: 2026-11-12
 
 ## Consequences
 
-- A Linux guest on the engine whose machine has 3D acceleration draws OpenGL through vrend and, with Linux 7.2 and
-  Mesa 26.2.4 or later, Vulkan through Venus, with its stock drivers. Debian 13's Linux 6.12 stays on OpenGL.
+- A Linux guest on the engine whose machine has 3D acceleration draws OpenGL through vrend and, with Mesa's Venus
+  driver, Vulkan through Venus, with its stock drivers and whatever its kernel: Debian 13's Linux 6.12 too. On
+  Virtualization.framework Vulkan still needs Linux 7.2 and Mesa 26.2.4.
+- Such a machine pays point 7's cost of 4 KiB pages: a desktop starts about 0.4 s later, work on the guest's processors
+  takes a few percent longer, random access over a few tens of MiB up to twice as long, and drawing is unchanged.
+- Debian 13's Mesa 25.0.7 offers no swapchain on its Venus device here, where Omarchy's Mesa 26.3.1 does, so a Vulkan
+  program with a window there takes lavapipe; Vulkan without a window runs on the Mac's GPU.
 - In a run with the device, the firmware puts every 64-bit BAR in the high window, so the guest finds the other
   devices at other addresses than in a 2D run of the same machine. A guest reads its BARs at each boot, and memory
   saved by a run without the device restores without the window.
@@ -179,6 +192,12 @@ date: 2026-11-12
   36 bits this Mac gives by default for up to 55 GiB of RAM.
 - **A window for every machine.** EDK2 would move every 64-bit BAR of every machine, Windows' saved memory with them.
 - **Exits for the region's accesses.** Each access of the guest's Vulkan memory would stop a vCPU.
+- **4 KiB pages only for a guest whose driver needs them.** The granule is fixed when the VM is made, before the
+  guest's driver negotiates. Its kernel's version, from the agent or the image's metadata, tells only of the last run
+  or of the image as made, and `BLOB_ALIGNMENT` is the fact that counts, which the device learns once the driver starts.
+  A record of it for each machine would spare Linux 7.2 and later point 7's cost, for state kept per machine and a run
+  without Venus each time it is wrong; a setting would ask the person about pages. Outside random access over tens of
+  MiB the cost is a few percent.
 - **The 2D GPU with the features switched on.** It keeps its own resources and saved state for Windows' 2D driver;
   the renderer holds a virgl GPU's, which nothing saves.
 - **A reset on restore for Linux.** Neither the kernel's driver nor Mesa's come back from it; the guest's desktop
@@ -406,3 +425,6 @@ date: 2026-11-12
 - Point 2 is amended by [ADR-0226](0226-displays-extend-one-desktop.md) (proposed, 2026-12-04): for a Linux guest the
   scanouts are 4 ports, each connected or not through `pmodes[i].enabled` with one display event for a change, each with
   its EDID serial and its own cursor.
+- Points 1, 2 and 7 are amended on 2026-12-07: a Linux machine whose GPU has the region gets 4 KiB pages too, where
+  only a Windows clone did, so a driver without `BLOB_ALIGNMENT`, Debian 13's Linux 6.12 among them, gets Venus on the
+  engine. Point 7 has the measurements, Alternatives the rule for guests that need it alone.

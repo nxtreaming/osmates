@@ -276,8 +276,9 @@ MCP rows check that the agent answers and that `vm_info` names the engine.
 Linux machines on the engine, so that the same agent checks run on both engines
 ([ADR-0187](../adr/0187-linux-on-the-engine.md)).
 `IntegrationTests.LinuxOnTheEngine/drawsWithTheMacsGPU` makes a Debian 13 machine on the engine with a display and 3D
-acceleration, installs `mesa-utils`, `kmscube` and `glmark2-es2-drm` from Debian's mirror, and checks virgl on ANGLE,
-kmscube and glmark2 on the GPU's scanout, a screenshot at the display's size and the refusals to save memory. It then
+acceleration, installs `mesa-utils`, `mesa-vulkan-drivers`, `vulkan-tools`, `kmscube` and `glmark2-es2-drm` from
+Debian's mirror, and checks virgl on ANGLE, Venus in `vulkaninfo` from a kernel without blob alignment, kmscube and
+glmark2 on the GPU's scanout, a screenshot at the display's size and the refusals to save memory. It then
 names the machine in the worker's `TestFailingGPURenderers` default, which a Debug build reads, and checks that the
 next run keeps the 2D GPU ([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.md)).
 `IntegrationTests.LinuxOnTheEngine/runsVulkanThroughVenusOnADesktop` boots a copy of a prepared Omarchy disk on the
