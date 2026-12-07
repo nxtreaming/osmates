@@ -68,8 +68,8 @@ public struct SystemHostNetwork: HostNetwork {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    public func mtu(of interface: String) -> Int? {
-        RoutingSocket.interfaceMTU(interface)
+    public func mtu(toward destination: IPv4Address) -> Int? {
+        RoutingSocket.mtu(toward: .ipv4(destination))
     }
 
     public func pathChanges() -> AsyncStream<Void> {

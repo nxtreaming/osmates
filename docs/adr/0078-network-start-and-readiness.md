@@ -195,30 +195,38 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     `scripts/test/network-matrix.sh` does, at a fixed address.
 
   How it works:
-  - The uplink is the interface of point 5's route lookup when it is point-to-point, with its MTU, else the routing
-    table's default (`NetworkUplink`). The worker reads it as it makes a network of its own, NAT or a spec's shared
-    network that names no interface, and gives that network the tunnel as its external interface.
+  - The uplink is the interface of point 5's route lookup when it is point-to-point, else the routing table's default
+    (`NetworkUplink`). The worker reads it as it makes a network of its own, NAT or a spec's shared network that names
+    no interface, and gives that network the tunnel as its external interface.
   - The runner reads it again 1 s after each change Network.framework's path monitor reports, as a VPN adds routes
     after its interface, and every 10 s besides. A new uplink is a join (`NetworkJoin.uplinkChanged`): on
     Virtualization.framework a new network and attachment after point 4's 2-second detach, on the engine a new
     network and interface behind the filter's port, whose link goes down and up (`JoinedNetwork` keys on the
     uplink). The guest asks for a lease again and has the network back well within 30 s. A detached run joins
     nothing; host-only networks and a spec's network that names an interface keep theirs.
-  - MTU: a direct Virtualization.framework run's network carries the tunnel's MTU, clamped to 1280 to 1500, through
-    `vmnet_network_configuration_set_mtu`, so the guest's link takes it at its start; later networks of the run keep
-    the first one's MTU, since a link takes its MTU only as it starts. An engine's device and a filtered run's file
-    handle stay at 1500, and the filter clamps TCP to the route's MTU (ADR-0086, 2026-11-09). `NetworkSpec.mtu` is
-    the worker's alone and never encoded: a spec file, a lease and a listing carry no MTU.
+  - MTU: vmnet's NAT sends a guest no ICMP fragmentation-needed, so a guest at 1500 behind a smaller uplink loses
+    every full-size packet it sends out. A direct Virtualization.framework run's network of its own therefore carries
+    the MTU of the Mac's internet route whenever it is below 1500, a VPN's tunnel and a PPPoE link's 1492 alike, raised
+    to 1280 at least, through `vmnet_network_configuration_set_mtu`, so the guest's link takes it at its start. The MTU
+    is the route's from an RTM_GET, or its interface's when the route sets none, as ADR-0086's clamp reads it. Later
+    networks of the run keep the first one's MTU, since a link takes its MTU only as it starts, and a new MTU on the
+    same route is no new uplink. An engine's device and a filtered run's file handle stay at 1500, and the filter
+    clamps TCP to the route's MTU (ADR-0086, 2026-11-09). osmatesd's shared networks stay at 1500 too: machines of
+    both engines share them, and an engine's device sends 1500-byte frames. `NetworkSpec.mtu` is the worker's alone
+    and never encoded: a spec file, a lease and a listing carry no MTU.
   - DNS: the guest asks the network's DNS proxy, which answers through the Mac's resolver and so takes the VPN's
     name servers and split DNS.
   - osmatesd makes its shared networks with the uplink's tunnel too, while their spec names no interface; the spec it
     compares leases with stays the one asked. One that runs as the uplink changes keeps its own until its machines
     stop: moving it would move every worker on it, which is not built.
   - Point 8's `tunnelUnchecked` now says the Mac has no name server behind the tunnel to check.
-  - Not measured yet, for the WireGuard bed of `scripts/test/network-matrix.sh` and the guest checks: that vmnet
-    translates into `utun` with the interface named, that a Virtualization.framework guest's link takes the
-    network's MTU, and that a macOS guest passes `IntegrationTests.MacOS` on the worker's network. If vmnet does not
-    translate into `utun`, filtered runs take the divert way and open runs keep the known issue.
+  - Measured on 2026-12-08, on a Mac whose Wi-Fi route has MTU 1492: a Debian 13 guest and a macOS 27.2.1 guest on
+    Virtualization.framework, Open, start with their links at 1492, and Debian's cannot be raised past it. Each
+    reaches 1.1.1.1 over TLS, Debian with curl's default X25519MLKEM768 hello, which a Debian guest at 1500 on the
+    same Mac fails (curl exits 35). A restart starts at 1492 again. Not measured yet, for the WireGuard bed of
+    `scripts/test/network-matrix.sh` and the guest checks: that vmnet translates into `utun` with the interface named,
+    and that a macOS guest passes `IntegrationTests.MacOS` on the worker's network. If vmnet does not translate into
+    `utun`, filtered runs take the divert way and open runs keep the known issue.
 
 - 2026-11-11: IPv6 on NAT. A network of the worker's own keeps vmnet's defaults: NAT66 on, router advertisements of
   the network's ULA prefix, M 0, O 1 and A 1 as [ADR-0153](0153-guest-isolation-from-host-loopback.md) measured, so

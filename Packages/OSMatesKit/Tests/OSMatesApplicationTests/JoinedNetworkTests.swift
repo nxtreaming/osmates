@@ -34,7 +34,7 @@ import Testing
     @Test func aNewUplinkTakesANewNetworkMadeForIt() async throws {
         let networks = FakeJoinedNetworks()
         let joined = networks.joined()
-        let tunnel = NetworkUplink.tunnel(interface: "utun4", mtu: 1420)
+        let tunnel = NetworkUplink.tunnel(interface: "utun4")
         let first = try await joined.join(lease: nil) { try networks.start(on: $0) }
         let through = try await joined.join(lease: nil, uplink: tunnel) { try networks.start(on: $0) }
         #expect(through.network !== first.network)

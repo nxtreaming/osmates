@@ -54,10 +54,11 @@ struct NetworkBinder {
         let uplink = hostNetwork.uplink()
         if path == .filtered {
             return try await relay(
-                on: try await network(for: attachment, lease: lease, uplink: uplink, carriesMTU: false),
+                on: try await network(for: attachment, lease: lease, uplink: uplink, link: .fixedMTU),
                 for: attachment)
         }
-        return binding(for: try await network(for: attachment, lease: lease, uplink: uplink, carriesMTU: true))
+        let link = RunNetworkSpecs.Link.networkMTU(route: hostNetwork.internetMTU())
+        return binding(for: try await network(for: attachment, lease: lease, uplink: uplink, link: link))
     }
 
     // For the Hypervisor.framework engine, whose virtio-net device exchanges frames with the filter's port in front of
@@ -68,7 +69,7 @@ struct NetworkBinder {
     func link(_ attachment: NetworkAttachment, lease: NetworkLease?) async throws -> HypervisorEngine.NetworkBinding {
         let networks = JoinedNetwork<VmnetNetwork>(
             make: { [self] lease, uplink in
-                try await network(for: attachment, lease: lease, uplink: uplink, carriesMTU: false)
+                try await network(for: attachment, lease: lease, uplink: uplink, link: .fixedMTU)
             },
             refused: { error in
                 Self.logger.notice(
@@ -107,10 +108,8 @@ struct NetworkBinder {
             stop: port.stop)
     }
 
-    // A link whose MTU the network sets is a direct Virtualization.framework run's; an engine's device and a filtered
-    // run's file handle stay at 1500, and the filter clamps TCP to the route's MTU (ADR-0086).
     private func network(
-        for attachment: NetworkAttachment, lease: NetworkLease?, uplink: NetworkUplink, carriesMTU: Bool
+        for attachment: NetworkAttachment, lease: NetworkLease?, uplink: NetworkUplink, link: RunNetworkSpecs.Link
     ) async throws -> VmnetNetwork {
         let own: NetworkSpec
         switch attachment {
@@ -118,7 +117,7 @@ struct NetworkBinder {
         case .vmnet(let spec, .worker, _): own = spec
         case .vmnet(let spec, .daemon, _): return try await sharedNetwork(spec, lease: lease)
         }
-        return try await Self.network(runNetworks.spec(own, for: uplink, carriesMTU: carriesMTU))
+        return try await Self.network(runNetworks.spec(own, for: uplink, link: link))
     }
 
     private static func followsUplink(_ attachment: NetworkAttachment) -> Bool {

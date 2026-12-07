@@ -196,41 +196,38 @@ import Testing
 // The Mac's uplink a shared network's NAT sends through (ADR-0078 point 12, amended).
 @Suite struct NetworkUplinkTests {
     @Test func aTunnelRouteIsTheUplinkAndAnyOtherIsTheDefault() {
-        #expect(
-            NetworkUplink(route: HostRoute(interface: "utun4", isTunnel: true), mtu: 1420)
-                == .tunnel(interface: "utun4", mtu: 1420))
-        #expect(NetworkUplink(route: HostRoute(interface: "en0", isTunnel: false), mtu: 1500) == .default)
-        #expect(NetworkUplink(route: nil, mtu: nil) == .default)
+        #expect(NetworkUplink(route: HostRoute(interface: "utun4", isTunnel: true)) == .tunnel(interface: "utun4"))
+        #expect(NetworkUplink(route: HostRoute(interface: "en0", isTunnel: false)) == .default)
+        #expect(NetworkUplink(route: nil) == .default)
     }
 
     @Test func aPlainSharedNetworkSendsThroughTheTunnel() {
-        let tunnel = NetworkUplink.tunnel(interface: "utun4", mtu: 1420)
+        let tunnel = NetworkUplink.tunnel(interface: "utun4")
 
-        #expect(
-            NetworkSpec(name: "nat").following(tunnel, carriesMTU: false)
-                == NetworkSpec(name: "nat", externalInterface: "utun4"))
-        #expect(
-            NetworkSpec(name: "nat").following(tunnel, carriesMTU: true)
-                == NetworkSpec(name: "nat", externalInterface: "utun4", mtu: 1420))
-        #expect(NetworkSpec(name: "nat").following(.default, carriesMTU: true) == NetworkSpec(name: "nat"))
+        #expect(NetworkSpec(name: "nat").following(tunnel) == NetworkSpec(name: "nat", externalInterface: "utun4"))
+        #expect(NetworkSpec(name: "nat").following(.default) == NetworkSpec(name: "nat"))
     }
 
     @Test func hostOnlyAndANamedInterfaceStayAsTheyAre() {
-        let tunnel = NetworkUplink.tunnel(interface: "utun4", mtu: 1420)
+        let tunnel = NetworkUplink.tunnel(interface: "utun4")
         let hostOnly = NetworkSpec(name: "lab", mode: .hostOnly)
         let named = NetworkSpec(name: "x", externalInterface: "utun2")
 
-        #expect(hostOnly.following(tunnel, carriesMTU: true) == hostOnly)
-        #expect(named.following(tunnel, carriesMTU: true) == named)
+        #expect(hostOnly.following(tunnel) == hostOnly)
+        #expect(named.following(tunnel) == named)
         #expect(!hostOnly.followsUplink && !named.followsUplink && NetworkSpec(name: "nat").followsUplink)
     }
 
-    @Test func theTunnelsMTUStaysWithinWhatALinkTakes() {
-        #expect(NetworkUplink.tunnel(interface: "utun4", mtu: 1280).mtu == 1280)
-        #expect(NetworkUplink.tunnel(interface: "utun4", mtu: 1000).mtu == 1280)
-        #expect(NetworkUplink.tunnel(interface: "utun4", mtu: 16384).mtu == 1500)
-        #expect(NetworkUplink.tunnel(interface: "utun4", mtu: nil).mtu == nil)
-        #expect(NetworkUplink.default.mtu == nil)
+    // A PPPoE uplink's 1492 and a VPN's 1420 are carried; Ethernet's 1500, loopback's 16384 and an unread one leave
+    // vmnet's 1500.
+    @Test func aRouteBelow1500GivesTheLinkItsMTU() {
+        #expect(NetworkSpec.linkMTU(route: 1492) == 1492)
+        #expect(NetworkSpec.linkMTU(route: 1420) == 1420)
+        #expect(NetworkSpec.linkMTU(route: 1280) == 1280)
+        #expect(NetworkSpec.linkMTU(route: 1000) == 1280)
+        #expect(NetworkSpec.linkMTU(route: 1500) == nil)
+        #expect(NetworkSpec.linkMTU(route: 16384) == nil)
+        #expect(NetworkSpec.linkMTU(route: nil) == nil)
     }
 
     @Test func aSpecsMTUIsChecked() throws {

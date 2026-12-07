@@ -165,6 +165,13 @@ enum RoutingSocket {
         return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
+    // The route's MTU, or its interface's when the route sets none; nil without a route.
+    static func mtu(toward destination: IPAddress) -> Int? {
+        guard let route = get(destination) else { return nil }
+        if route.mtu > 0 { return route.mtu }
+        return route.interface.flatMap(interfaceMTU)
+    }
+
     // The interface's MTU from its link entry's if_data, for a route that sets none.
     static func interfaceMTU(_ interface: String) -> Int? {
         var addresses: UnsafeMutablePointer<ifaddrs>?
