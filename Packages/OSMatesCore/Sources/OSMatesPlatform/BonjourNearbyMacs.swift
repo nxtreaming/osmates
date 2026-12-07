@@ -11,8 +11,11 @@ public struct BonjourNearbyMacs: NearbyMacs {
     public func browse() -> AsyncStream<NearbyMacsUpdate> {
         AsyncStream { continuation in
             let browser = NWBrowser(for: .bonjour(type: DeviceProtocol.serviceType, domain: nil), using: .tcp)
+            // Results that drain once the person turns the permission off don't clear the refusal.
             browser.browseResultsChangedHandler = { results, _ in
-                continuation.yield(.found(Self.names(results)))
+                if let update = Self.update(for: browser.state, results: results) {
+                    continuation.yield(update)
+                }
             }
             browser.stateUpdateHandler = { state in
                 if case .cancelled = state {
@@ -26,8 +29,7 @@ public struct BonjourNearbyMacs: NearbyMacs {
         }
     }
 
-    // A browse without Local Network access waits with kDNSServiceErr_PolicyDenied, and is ready again once the person
-    // allows it (TN3179).
+    // TN3179: without Local Network access a browse waits with kDNSServiceErr_PolicyDenied until the person allows it.
     static func update(for state: NWBrowser.State, results: Set<NWBrowser.Result>) -> NearbyMacsUpdate? {
         switch state {
         case .waiting(.dns(let code)) where Int(code) == kDNSServiceErr_PolicyDenied: .localNetworkDenied
