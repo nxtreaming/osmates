@@ -29,7 +29,7 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
     }
 
     var libraryIsInUse: Bool {
-        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.osmates.OSMates"
+        UITestSupport.frontmostApplication()?.bundleIdentifier == "com.osmates.OSMates"
     }
 
     var displayCentre: CGPoint {
@@ -131,7 +131,7 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
 
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 5) { UITestSupport.frontmostProcess() == process },
-            "⌘Tab brought \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing") forward, not the "
+            "⌘Tab brought \(UITestSupport.frontmostApplication()?.bundleIdentifier ?? "nothing") forward, not the "
                 + "worker \(process); the windows on screen, front to back: \(UITestSupport.windowOrder())")
         XCTAssertFalse(isCaptured, "\(displayValue ?? "no value")")
         XCTAssertTrue(announcements.waitFor(clickToType, since: said), "\(announcements.heard)")
