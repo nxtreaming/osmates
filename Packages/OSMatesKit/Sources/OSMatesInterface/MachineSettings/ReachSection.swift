@@ -39,6 +39,7 @@ struct ReachSection: View {
                 .help(MachineAction.isolate.help)
                 .accessibilityIdentifier("settings.isolate")
             }
+            SettingProblem(model.error(of: .isolate))
         } header: {
             Text(MachineSettingsItem.reach.title)
         } footer: {

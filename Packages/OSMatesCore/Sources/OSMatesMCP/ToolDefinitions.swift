@@ -133,7 +133,7 @@ extension VirtualMachineToolbox {
             // A removal resets the forward's connections, and an addition replaces the forward of its port.
             annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(
-            name: "vm_egress", title: "Narrow a virtual machine's network access",
+            name: "vm_egress", title: "Narrow or ask for a virtual machine's network access",
             description: """
                 Narrows what a machine may reach: mode allowlist lets out only its rules, blocked nothing; remove \
                 takes rules out. Only the person widens it: request asks them for one rule. Alone it says the mode, \

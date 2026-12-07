@@ -32,6 +32,7 @@ extension AgentGateTests {
         try await world.access.answer(ticket.id, with: .allow(duration: nil))
         let info = try await gate.change(.egress(.request(request)), of: machine.name)
         #expect(info.egress?.policy.rules.contains(request.rule) == true)
+        #expect(info.reach != nil && info.reach?.agents == nil, "the change's answer names no client's grants")
         #expect(try await world.library.machine(named: "dev").egress?.rules.contains(request.rule) == true)
 
         // The answer was for that request: the next destination asks again.

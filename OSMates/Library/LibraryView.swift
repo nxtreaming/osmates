@@ -394,7 +394,7 @@ struct LibraryView: View {
         case .makeTemplate: String(localized: "\(name) could not become a template")
         case .removeTemplate: String(localized: "\(name) could not become a machine again")
         case .rename: String(localized: "\(name) could not be renamed")
-        case .isolate: String(localized: "Some of \(name) was not isolated")
+        case .isolate: String(localized: "\(name) could not be fully isolated")
         }
     }
 }

@@ -335,7 +335,6 @@ extension VirtualMachineToolbox {
         port, name or protocol, or a proxy. Ask with `vm_egress` `request` and a `reason` the person reads on the \
         Mac; once they allow it, the rule is added and the same command goes through. The person may refuse.
         - `vm_info` says in one place what a machine reaches past its disks: shared folders, the clipboard, drag and \
-        drop, its network, credentials, USB devices and port forwards. Only the person changes them, and only the \
-        person isolates a machine.
+        drop, its network, credentials, USB devices and port forwards. Only the person isolates a machine.
         """
 }

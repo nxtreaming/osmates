@@ -34,8 +34,9 @@ date: 2026-12-08
    clipboard and drag and drop off, and a network that isn't open; it reaches nothing when, isolated, its network is
    blocked and no credential is granted.
 2. **Where it shows.** Machine Settings' General pane, in a What It Reaches section with Isolate…, and `vm info` and
-   `vm_info`: "What dev reaches past its disks:" and a line a part, or one line when it reaches nothing. An agent's
-   `vm_info` has no agents line: other clients' grants are the person's to read (ADR-0077 point 11).
+   `vm_info`: "What dev reaches past its disks:" and a line a part, or one line when it reaches nothing. What an agent
+   reads, in `vm_info` and in the answer to a change it makes, has no agents: other clients' grants are the person's
+   to read (ADR-0077 point 11).
 3. **Drag and drop per machine.** `dragAndDrop` in a machine's configuration and spec: absent is on, and only off is
    written. `MachineSettingChange.dragAndDrop` applies at once; on is only for Windows and macOS guests, and the
    organization's `AllowDragAndDrop` refuses it. While it is off the worker refuses a drop on the window and carries

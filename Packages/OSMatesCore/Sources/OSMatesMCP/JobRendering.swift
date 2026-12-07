@@ -422,12 +422,17 @@ extension VirtualMachineToolbox {
         return MCPToolResult(content: [.text(text)], structuredContent: .object(structured))
     }
 
-    // The filter records a destination's first refusal at once (ADR-0086 decision 16).
+    // The filter records a destination's first refusal at once (ADR-0086 decision 16). Read across machines, which
+    // leaves out the ones a session doesn't observe rather than asking the person for the scope (ADR-0242).
     private func refusals(during status: JobStatus) async -> [EgressBlock] {
-        guard let events = try? await service.events(after: nil, of: status.machine, waiting: .zero) else { return [] }
+        guard status.kind == .execute,
+            let events = try? await service.events(after: nil, of: nil, waiting: .zero)
+        else { return [] }
         let window = status.createdAt.addingTimeInterval(-1)...status.updatedAt.addingTimeInterval(1)
         return events.compactMap { event in
-            guard case .egressBlocked(let block) = event.kind, window.contains(event.date) else { return nil }
+            guard event.name == status.machine || event.machine.description == status.machine,
+                case .egressBlocked(let block) = event.kind, window.contains(event.date)
+            else { return nil }
             return block
         }
     }

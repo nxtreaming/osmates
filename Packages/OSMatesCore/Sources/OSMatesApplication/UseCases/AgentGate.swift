@@ -115,11 +115,12 @@ extension AgentGate: VirtualMachineService {
     public func info(of machine: String, includingSpace: Bool) async throws -> MachineInfo {
         let facts = try await lookUp(machine)
         try await authorize(.observe(facts), facts)
-        return try await agentsInfo(of: machine, facts: facts, includingSpace: includingSpace)
+        return try await seen(try await supervisor.info(of: machine, includingSpace: includingSpace), facts)
     }
 
-    private func agentsInfo(of machine: String, facts: MachineFacts, includingSpace: Bool) async throws -> MachineInfo {
-        var info = try await supervisor.info(of: machine, includingSpace: includingSpace)
+    // What an agent reads of a machine, in vm_info and in a change's answer.
+    private func seen(_ info: MachineInfo, _ facts: MachineFacts) async throws -> MachineInfo {
+        var info = info
         info.access = try await access.machineAccess(for: session, on: [facts]).first
         // An agent learns no name of the Mac's sound devices, through any tool or resource (ADR-0099 point 13).
         info.sound = info.sound?.withoutMacDevices
@@ -143,13 +144,13 @@ extension AgentGate: VirtualMachineService {
         case .egress:
             let facts = try await lookUp(machine)
             try await authorize(.egress(facts), facts)
-            return try await supervisor.change(change, of: machine, narrowingOnly: true)
+            return try await seen(try await supervisor.change(change, of: machine, narrowingOnly: true), facts)
         case .rename(_, _?):
             throw Self.personOnly("Changing a machine's host name")
         case .rename(_?, nil):
             let facts = try await lookUp(machine)
             try await authorize(.rename(facts), facts)
-            return try await supervisor.change(change, of: machine)
+            return try await seen(try await supervisor.change(change, of: machine), facts)
         default:
             throw Self.personOnly("Changing a machine's settings or shares")
         }
@@ -172,13 +173,13 @@ extension AgentGate: VirtualMachineService {
         case .open,
             .allowlist where policy.rules.contains(request.rule):
             try await authorize(.egress(facts), facts)
-            return try await agentsInfo(of: facts.id.description, facts: facts, includingSpace: false)
+            return try await seen(try await supervisor.info(of: facts.id.description, includingSpace: false), facts)
         case .blocked:
-            throw ServiceError.notPermitted(
-                PermissionDenial(operation: "Opening a blocked machine's network", reason: .personOnly))
+            throw Self.personOnly("Opening a blocked machine's network")
         case .allowlist:
             try await authorize(.egress(facts, requesting: request), facts)
-            return try await supervisor.change(.egress(.allow([request.rule])), of: facts.id.description)
+            return try await seen(
+                try await supervisor.change(.egress(.allow([request.rule])), of: facts.id.description), facts)
         }
     }
 

@@ -138,9 +138,7 @@ import Testing
         #expect(subject.encodedCase == .egress)
     }
 
-    @Test func refusalsARuleWouldLiftAreRequestable() {
-        #expect(EgressReason.noRule.isRequestable && EgressReason.blockedMode.isRequestable)
-        #expect(!EgressReason.loopback.isRequestable && !EgressReason.spoofed.isRequestable)
+    @Test func aRefusalSaysItIsMeant() {
         let block = EgressBlock(destination: "example.com", port: 443, transport: .tcp, reason: .noRule)
         #expect(block.description == "its network access refused tcp example.com:443 on purpose: no rule allows it")
     }

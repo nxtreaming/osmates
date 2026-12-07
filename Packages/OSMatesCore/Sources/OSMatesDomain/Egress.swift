@@ -498,18 +498,6 @@ public enum EgressReason: String, Codable, Hashable, Sendable, CaseIterable {
         case .upstream: "the service could not be reached under the machine's network access"
         }
     }
-
-    // A refusal a rule the person adds would lift, which an agent may ask for (ADR-0242).
-    public var isRequestable: Bool {
-        switch self {
-        case .noRule, .unresolved, .nameMismatch, .addressMismatch, .noServerName, .notInspectable, .rebinding,
-            .blockedMode, .host:
-            true
-        case .open, .rule, .policyChanged, .localName, .spoofed, .limit, .link, .detached, .loopback, .credential,
-            .grantEnded, .refusedRequest, .upstream:
-            false
-        }
-    }
 }
 
 // A flow or a name the filter refused, coalesced: the first for a destination at once, then at most one a destination

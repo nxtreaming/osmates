@@ -26,6 +26,9 @@
     "%@ could not be forced to stop" : {
 
     },
+    "%@ could not be fully isolated" : {
+
+    },
     "%@ could not be moved" : {
 
     },
@@ -264,9 +267,6 @@
 
     },
     "Shutting Down" : {
-
-    },
-    "Some of %@ was not isolated" : {
 
     },
     "Start ${machine}" : {

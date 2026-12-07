@@ -176,19 +176,19 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
    none of, so a snapshot leaves the service alone. This amends ADR-0032, point 5.
 10. **Drag and drop, Mac to guest.** While the machine's drag and drop is on, its setting since
     [ADR-0243](0243-machine-reach-and-isolation.md), the display of a Windows machine on the engine takes file URLs
-    dragged from the Mac, at the pixel of the display under the drop. The runner keeps the machine's input turn, gives a file in a
-    share the guest can open there as its path on the share's drive, copies the others into a new folder of the
-    user's staging folder as ADR-0045 does (its limits), and has the agent drop them: `drop/files` `{paths, x, y}`
+    dragged from the Mac, at the pixel of the display under the drop. The runner keeps the machine's input turn, gives a
+    file in a share the guest can open there as its path on the share's drive, copies the others into a new folder of
+    the user's staging folder as ADR-0045 does (its limits), and has the agent drop them: `drop/files` `{paths, x, y}`
     answers `{effect}`, `none`, `copy`, `move` or `link`. A helper for that one request, in the user's session, makes
     the shell's own data object with `CF_HDROP` and `Preferred DropEffect` copy, puts the pointer at the pixel and
     presses the left button there with `SendInput`, on a window of its own, topmost and never activated. OLE brings a
     drag to another program's window only while a button is down, and `DoDragDrop` begins only once its thread has a
     mouse message, as an app calling it on a press has: the press stays queued until `DoDragDrop` takes it, and the
     helper's window closes at the drag's first turn, leaving the window below under the pointer. The helper's drop
-    source lets the button go and drops once that window takes the files, and cancels when it has not within 2
-    seconds; it offers copy and link, so a share's file is never moved. Explorer copies the files before the drop
-    ends. `-32008` when nobody is signed in or the screen is locked. The window's subtitle says how the copy goes, and
-    an alert why a drop failed. This amends ADR-0041, point 4.
+    source lets the button go and drops once that window takes the files, and cancels when it has not within 2 seconds;
+    it offers copy and link, so a share's file is never moved. Explorer copies the files before the drop ends. `-32008`
+    when nobody is signed in or the screen is locked. The window's subtitle says how the copy goes, and an alert why a
+    drop failed. This amends ADR-0041, point 4.
 11. **The person's pointer.** While its window is key, the display's view of a machine on the engine hands the
     person's pointer to the guest's USB tablet, in order: moves over the frame, the five buttons, and the wheel, a
     mouse's line or a trackpad's 40 points to a notch. A press takes a button down at the pixel under it; while a
@@ -197,22 +197,22 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
     the input turn as any caller's input, so the pointer a resize puts back is where the person left it (ADR-0044).
     After a drop the tablet goes to the drop's pixel, where the agent left Windows' pointer. The Mac's pointer hides
     over the frame, where the guest draws its own. Keys, modifiers among them, need keyboard support.
-12. **Drag and drop, guest to Mac.** While the machine's drag and drop is on, when a drag of the left button leaves
-    the view, the runner keeps the input turn and asks the agent once: `drag/files` `{x, y}` answers `{files}`, each `{path, folder, count, bytes}` measured as
-    the clipboard's files are, none when nothing drags files. A helper for that one request opens a window over every
-    display, topmost and never activated, of alpha 1, since one of alpha 0 lets the pointer through, registers it as
-    an OLE drop target, and moves the pointer a pixel and back so that OLE brings it the drag. It reads `CF_HDROP` in
-    `DragEnter`, answers `DROPEFFECT_NONE` throughout, and lets the left button go with `SendInput`, so the drag
-    ends there with nothing dropped; a source that goes on gets Escape. A drag without `CF_HDROP` goes on. The host
-    refuses more than 1000 files, a path that is not absolute, a drive, and two names that are one ignoring case. A
-    file in a share that folders lead to goes to the Mac as its own path there, by the names its folders contain, which
-    the host reads with `getattrlist`: Explorer gives the names of a share's folders in capitals. The others, within
-    the clipboard's limits together, go as file promises: once the person drops one, the agent's archive packs it as
-    the user, and it unpacks into a hidden folder beside where it was dropped and moves there. The view lets the
-    guest's button go and begins the Mac's drag from its last move. When another app takes the file, AppKit asks the
-    promise's delegate for its queue on a queue of File Coordination's, though the SDK marks the method main actor, so
-    the view answers it, and the file's name, off the main actor. The window's subtitle says how the copy goes, and an
-    alert why a drag or a copy failed. This amends ADR-0041, point 4.
+12. **Drag and drop, guest to Mac.** While the machine's drag and drop is on, when a drag of the left button leaves the
+    view, the runner keeps the input turn and asks the agent once: `drag/files` `{x, y}` answers `{files}`, each
+    `{path, folder, count, bytes}` measured as the clipboard's files are, none when nothing drags files. A helper for
+    that one request opens a window over every display, topmost and never activated, of alpha 1, since one of alpha 0
+    lets the pointer through, registers it as an OLE drop target, and moves the pointer a pixel and back so that OLE
+    brings it the drag. It reads `CF_HDROP` in `DragEnter`, answers `DROPEFFECT_NONE` throughout, and lets the left
+    button go with `SendInput`, so the drag ends there with nothing dropped; a source that goes on gets Escape. A drag
+    without `CF_HDROP` goes on. The host refuses more than 1000 files, a path that is not absolute, a drive, and two
+    names that are one ignoring case. A file in a share that folders lead to goes to the Mac as its own path there, by
+    the names its folders contain, which the host reads with `getattrlist`: Explorer gives the names of a share's
+    folders in capitals. The others, within the clipboard's limits together, go as file promises: once the person drops
+    one, the agent's archive packs it as the user, and it unpacks into a hidden folder beside where it was dropped and
+    moves there. The view lets the guest's button go and begins the Mac's drag from its last move. When another app
+    takes the file, AppKit asks the promise's delegate for its queue on a queue of File Coordination's, though the SDK
+    marks the method main actor, so the view answers it, and the file's name, off the main actor. The window's subtitle
+    says how the copy goes, and an alert why a drag or a copy failed. This amends ADR-0041, point 4.
 13. **Clipboard.** Through the window's clipboard, a file in a share crosses as its path both ways, without a copy,
     when folders lead to it there with no symbolic link on the way: the guest's `CF_HDROP` names it on the share's
     drive when no name on the way is one Windows cannot represent, a device's among them, and the Mac's pasteboard gets the

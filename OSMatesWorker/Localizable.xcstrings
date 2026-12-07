@@ -4,6 +4,9 @@
     "%@ could not be copied from the guest." : {
 
     },
+    "%@ could not be fully isolated" : {
+
+    },
     "%@ could not be suspended" : {
 
     },
@@ -261,9 +264,6 @@
 
     },
     "Shut down “%@”?" : {
-
-    },
-    "Some of %@ was not isolated" : {
 
     },
     "Sound" : {

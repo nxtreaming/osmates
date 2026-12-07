@@ -34,7 +34,9 @@ date: 2026-12-08
 2. **In the result of the program that met it.** A finished `vm_exec`, and `job_status` of one, lists before its
    output the refusals the machine's events recorded from a second before the job was created to a second after it
    last changed, with the same sentence, and in structured content as `egressRefused`, each destination marked as
-   the guest's (ADR-0102). The window is by time: a refusal of another program running then shows too.
+   the guest's (ADR-0102). The window is by time: a refusal of another program running then shows too. The result
+   reads the events across machines, which leaves out a machine the session doesn't hold `observe` on, so a session
+   with only `exec_user` or `exec_admin` gets no list and the person no question for `observe`.
 3. **`vm_egress` `request`.** `request` is one rule, `reason` why the task needs it, 1 to 500 characters, and it goes
    alone, without `mode` or `remove`. It is `EgressEdit.request` on `changeSetting`. The agent's gate:
    - on an open machine, or an allowlist that has the rule, asks nothing and answers the access as it is, under
@@ -66,6 +68,8 @@ date: 2026-12-08
 - The reason is the model's text on the person's screen: escaped, bounded and labeled as the agent's, it can still
   try to persuade. The window says what Allow adds.
 - A refusal that came while a parallel program ran on the same machine shows in each result of that time.
+- A destination refused again within 30 seconds of its first refusal waits for the coalesced event, which can come
+  after that program's result: the first result is the one that lists it.
 - The question needs scope `network` first; a session without it is asked for the scope, then for the rule.
 - `tools/list` grows by the two parameters and the longer description; the instructions by one sentence.
 
