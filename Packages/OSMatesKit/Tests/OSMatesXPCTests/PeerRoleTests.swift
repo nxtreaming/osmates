@@ -88,9 +88,15 @@ import Testing
             .record(.personTookControl, machine: VirtualMachineID()), .reportProgress(0.5, machine: VirtualMachineID()),
             .reportStep(.installingGuestAgent, worker: 7, machine: VirtualMachineID()),
             .reportSetUp(MacOSLocale.NotSet(timeZone: "Europe/London"), worker: 7, machine: VirtualMachineID()),
+            .credentialRoutes(gateway: try #require(IPAddress("fd00::1")), worker: 7, machine: VirtualMachineID()),
+            .admitCredentialFlow(
+                sourcePort: 1, host: CredentialHost(name: "api.github.com"), worker: 7, machine: VirtualMachineID()),
         ] {
             #expect(request.allowedCallers == [.worker], "\(request)")
         }
+        #expect(DaemonRequest.restartMachine(named: "dev").allowedCallers == [.app, .person, .worker])
+        #expect(
+            DaemonRequest.trustCredentialAuthority(machine: "dev", remove: false).allowedCallers == [.app, .person])
         #expect(DaemonRequest.personControl(.pause, machine: "dev").allowedCallers.contains(.worker))
         #expect(DaemonRequest.undoAgentSession(machine: "dev", expecting: UUID()).allowedCallers.contains(.worker))
         #expect(!DaemonRequest.answerApproval(ApprovalID(), .deny).allowedCallers.contains(.worker))

@@ -70,7 +70,7 @@ public enum DaemonCaller: String, Hashable, Sendable, CaseIterable {
 }
 
 // The first group serves VirtualMachineService, the second JobService, the third WorkerCoordinator.
-public indirect enum DaemonRequest: Codable, Sendable {
+public indirect enum DaemonRequest: Codable, Equatable, Sendable {
     case status
     case start(VirtualMachineSpec)
     // An ephemeral machine with a workspace takes its diff first unless `workspace` says otherwise (ADR-0082). A
@@ -444,7 +444,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
     }
 }
 
-public enum DaemonReply: Codable, Sendable {
+public enum DaemonReply: Codable, Equatable, Sendable {
     case status(ServiceStatus)
     case virtualMachine(VirtualMachineStatus)
     case virtualMachines([VirtualMachineStatus])
@@ -554,7 +554,7 @@ public enum DaemonReply: Codable, Sendable {
 }
 
 // Sent on the session the worker opened.
-public enum WorkerRequest: Codable, Sendable {
+public enum WorkerRequest: Codable, Equatable, Sendable {
     case screenshot(maxPixelSize: Int?, display: Int)
     case displayState(display: Int)
     case waitForDisplay(DisplayCondition, timeout: Duration, display: Int)
@@ -615,7 +615,7 @@ public enum WorkerRequest: Codable, Sendable {
     case waitForWindowsBoot(timeout: Duration)
 }
 
-public enum WorkerReply: Codable, Sendable {
+public enum WorkerReply: Codable, Equatable, Sendable {
     case screenshot(Screenshot)
     case displayState(DisplayState)
     case displayWait(DisplayWait)
