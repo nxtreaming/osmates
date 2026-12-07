@@ -293,6 +293,9 @@
     "The disc of %@ did not change" : {
 
     },
+    "The disk of %@ was not compacted" : {
+
+    },
     "The files could not be dragged out of the guest." : {
 
     },

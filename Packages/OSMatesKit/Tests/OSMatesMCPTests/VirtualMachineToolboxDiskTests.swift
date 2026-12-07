@@ -33,6 +33,55 @@ import Testing
                     + "`osmates vm compact windev` while it is stopped to rewrite it."))
     }
 
+    @Test func describesADiskThatMayStallWindows() {
+        let text = VirtualMachineToolbox.describe(
+            Self.info(DiskUsage(size: 64 << 30, allocated: 49_896 << 20, layout: Self.layout(812_345)))
+        ).description
+
+        #expect(
+            text.contains(
+                "Its disk image is in 812,345 pieces on the Mac, so snapshots and clones pause it longer. While Windows "
+                    + "runs, a snapshot, a clone or a snapshot's deletion can stall it, so each is refused unless "
+                    + "forced. Run `osmates vm compact windev` while it is stopped to rewrite it."),
+            "\(text)")
+    }
+
+    // The refusal names the step with force, and a clone's is the agent's own call again (ADR-0053).
+    @Test(.timeLimit(.minutes(1))) func snapshotsAndClonesRunningWindowsOnAStallingDiskOnlyWithForce() async throws {
+        let store = FakeMachineStore()
+        let harness = Harness(store: store)
+        let supervisor = harness.supervisor
+        try await store.update(Self.machine)
+        await store.setDiskUsage(DiskUsage(size: 64 << 30, allocated: 49_896 << 20), of: Self.machine.id)
+        await store.setLayout(Self.layout(812_345), of: Self.machine.id)
+        while try await supervisor.info(of: "windev").disk?.layout == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        _ = try await supervisor.startMachine(named: "windev")
+        _ = try await supervisor.checkIn(Self.machine.id, worker: 7, control: FakeMachineControl())
+        try await supervisor.report(.running, detail: nil, for: Self.machine.id)
+        func text(_ result: JSONValue) -> String {
+            (result["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined()
+        }
+
+        let refused = try await harness.callTool("vm_snapshot", ["vm": "windev", "name": "before"])
+        #expect(refused["structuredContent"]?["error"]?["code"] == "fragmentedDiskWhileRunning")
+        #expect(
+            text(refused).contains(
+                "To take the snapshot of windev anyway, call vm_snapshot with "
+                    + #"{"force":true,"name":"before","vm":"windev"}."#), "\(text(refused))")
+        let taken = try await harness.callTool("vm_snapshot", ["vm": "windev", "name": "before", "force": true])
+        #expect(taken["isError"] != true, "\(text(taken))")
+
+        let clone = try await harness.callTool("vm_clone", ["source": "windev", "name": "copy"])
+        #expect(clone["structuredContent"]?["error"]?["code"] == "fragmentedDiskWhileRunning")
+        #expect(
+            text(clone).contains("To clone windev anyway, call vm_clone again with the same arguments and force true."),
+            "\(text(clone))")
+        let cloned = try await harness.callTool("vm_clone", ["source": "windev", "name": "copy", "force": true])
+        #expect(cloned["isError"] != true, "\(text(cloned))")
+    }
+
     // In the unit the disk is set in, after the resources (ADR-0075).
     @Test(.timeLimit(.minutes(1))) func describesWhatTheDiskTakes() async throws {
         let disk = DiskUsage(size: 64 << 30, allocated: 13_314_398_618)

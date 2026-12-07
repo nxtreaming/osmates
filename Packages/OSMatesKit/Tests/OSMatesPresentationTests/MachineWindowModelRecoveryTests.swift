@@ -23,6 +23,35 @@ extension MachineWindowModelTests {
         #expect(signIn.actions.isEmpty, "the window signs nobody in")
     }
 
+    // Shut Down and Compact: osmatesd compacts once the machine is off (ADR-0053).
+    @Test func shutsDownAndThenCompactsFromTheWindow() async throws {
+        let jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
+        let (model, machine, run) = try await running(jobs: jobs)
+        let refusal = ServiceError.fragmentedDiskWhileRunning(
+            machine: "dev", extents: 812_345, step: .snapshot(name: nil, memory: false))
+        #expect(model.recoverable(title: "t", refusal).actions.map(\.kind) == [.compactDisk, .goAheadWhileRunning])
+
+        let compacting = Task { try await model.shutDownAndCompact() }
+        await run.value
+        #expect(machine.stopRequests == 1)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try await jobs.jobs().isEmpty, "osmatesd still has it running")
+        try await supervisor.report(.stopped, detail: nil, for: model.spec.id)
+        try await compacting.value
+
+        #expect(try await jobs.jobs().map(\.kind) == [.compactDisk])
+    }
+
+    // A window without osmatesd's jobs offers the step forced only.
+    @Test func aWindowWithoutJobsOffersNoCompaction() async throws {
+        let (model, machine, run) = try await running()
+        let refusal = ServiceError.fragmentedDiskWhileRunning(
+            machine: "dev", extents: 812_345, step: .snapshot(name: nil, memory: false))
+
+        #expect(model.recoverable(title: "t", refusal).actions.map(\.kind) == [.goAheadWhileRunning])
+        try await stop(model, machine, run)
+    }
+
     // A refusal for the edition offers See Plans and Account Settings… in the window as in the library, the account
     // first on a Mac whose Pro lapsed, within the two actions a failure has.
     @Test func anEditionRefusalOffersThePlansAndTheAccountAsTheLibraryDoes() async throws {

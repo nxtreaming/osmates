@@ -25,7 +25,7 @@ import Testing
     }
 
     // A library machine that osmatesd runs in worker 7, and this worker's runner of it.
-    func running(service: (any VirtualMachineService)? = nil) async throws
+    func running(service: (any VirtualMachineService)? = nil, jobs: (any JobService)? = nil) async throws
         -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>)
     {
         var request = MachineRequest(
@@ -38,14 +38,14 @@ import Testing
                 id: configuration.id, name: "dev", cpuCount: 2, memorySize: 2 << 30,
                 boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/dev/nvram.bin"))),
                 display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux),
-            service: service)
+            service: service, jobs: jobs)
     }
 
     // A machine osmatesd started in worker 7, and the window this worker shows of it.
     func window(
         of spec: VirtualMachineSpec, startWait: Duration = .seconds(5),
         hostNetwork: FakeHostNetwork = FakeHostNetwork(),
-        service: (any VirtualMachineService)? = nil, discImages: FakeDiscImages? = nil
+        service: (any VirtualMachineService)? = nil, jobs: (any JobService)? = nil, discImages: FakeDiscImages? = nil
     ) async throws -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>) {
         _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: spec.id)
@@ -54,8 +54,10 @@ import Testing
             engine: engine, hostNetwork: hostNetwork, guestAgents: .success(FakeGuestAgent.packages),
             discImages: discImages)
         let model = MachineWindowModel(
-            spec: spec, runner: runner, service: service ?? supervisor, worker: 7,
-            timing: MachineWindowModel.Timing(eventWait: .milliseconds(100), startWait: startWait))
+            spec: spec, runner: runner, service: service ?? supervisor, jobs: jobs, worker: 7,
+            timing: MachineWindowModel.Timing(
+                eventWait: .milliseconds(100), startWait: startWait, shutdownWait: .seconds(5),
+                retry: .milliseconds(20)))
         Task { await model.follow() }
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually(timeout: .seconds(3)) { model.report.state == .running }

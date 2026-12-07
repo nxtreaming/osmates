@@ -162,6 +162,9 @@ public enum AuditDetail {
         if request.keepsIdentifier {
             detail["keepsIdentifier"] = true
         }
+        if request.force {
+            detail["force"] = true
+        }
         if let clipboard = request.clipboard {
             detail["clipboard"] = AuditValue(clipboard.rawValue)
         }

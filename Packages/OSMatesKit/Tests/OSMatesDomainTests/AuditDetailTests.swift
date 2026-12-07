@@ -93,6 +93,15 @@ import Testing
         #expect(AuditDetail.clone(CloneRequest(source: "mac", name: "copy"))["keepsIdentifier"] == nil)
     }
 
+    // A step forced past a disk that may stall Windows is in the trail (ADR-0053).
+    @Test func recordsAForcedCloneAndSnapshot() {
+        #expect(AuditDetail.clone(CloneRequest(source: "win", name: "copy", force: true))["force"] == true)
+        #expect(AuditDetail.clone(CloneRequest(source: "win", name: "copy"))["force"] == nil)
+        let forced = AuditDetail.job(.snapshot(machine: "win", name: nil, includingMemory: false, force: true))
+        #expect(forced == ["memory": false, "force": true])
+        #expect(AuditDetail.job(.snapshot(machine: "win", name: nil, includingMemory: false))["force"] == nil)
+    }
+
     @Test func recordsAProgramByPathAndArgumentCount() {
         let detail = AuditDetail.exec(
             GuestProcessRequest(

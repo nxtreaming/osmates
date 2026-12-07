@@ -487,16 +487,12 @@ public final class SnapshotsModel {
         }
     }
 
-    // Windows shuts down as Shut Down has it; the compaction is then a job the library follows.
     private func shutDownAndCompact() async {
         do {
             try await service.stop(machine)
-            let deadline = ContinuousClock.now + timing.shutdownWait
-            while try await service.info(of: machine.description).status.state != .stopped {
-                guard ContinuousClock.now < deadline else { throw ServiceError.compactingRunningMachine(name) }
-                try await Task.sleep(for: timing.retry)
-            }
-            _ = try await jobs.startJob(.compactDisk(machine: machine.description))
+            _ = try await CompactionAfterShutDown.start(
+                of: machine.description, named: name, service: service, jobs: jobs, waiting: timing.shutdownWait,
+                every: timing.retry)
             try await reload()
         } catch {
             failure = Failure(action: .compact, error: error)

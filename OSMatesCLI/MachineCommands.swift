@@ -923,11 +923,12 @@ extension VirtualMachineCommand {
             abstract:
                 "Rewrite a stopped machine's disk image in fewer pieces, so snapshots and clones pause it for less time.",
             discussion: """
-                `vm info` says when a disk is in many pieces. The machine keeps its identity, snapshots and clones, \
-                which keep the old blocks until they are deleted. It needs room for the disk's data while it works, \
-                and takes minutes for a disk of tens of GB; Control-C cancels it and keeps the disk as it was. The \
-                copy takes the pieces the free space comes in: with less than 20 GiB left after it, the disk may stay \
-                fragmented, and the command says so before it starts.
+                `vm info` says when a disk is in many pieces. It waits for a machine that `vm stop` is shutting down, \
+                so `osmates vm stop dev && osmates vm compact dev` works. The machine keeps its identity, snapshots \
+                and clones, which keep the old blocks until they are deleted. It needs room for the disk's data while \
+                it works, and takes minutes for a disk of tens of GB; Control-C cancels it and keeps the disk as it \
+                was. The copy takes the pieces the free space comes in: with less than 20 GiB left after it, the disk \
+                may stay fragmented, and the command says so before it starts.
                 """)
 
         @Argument(help: MachineArgument.help)
@@ -937,6 +938,12 @@ extension VirtualMachineCommand {
 
         func run() async throws {
             let service = makeService()
+            if (try? await service.info(of: machine))?.status.state == .stopping {
+                printError("Waiting for \(machine) to shut down.")
+                while (try? await service.info(of: machine))?.status.state == .stopping {
+                    try await Task.sleep(for: .seconds(1))
+                }
+            }
             if let disk = try? await service.info(of: machine).disk, disk.compactionMayStayFragmented,
                 let left = disk.roomAfterCompaction
             {

@@ -136,8 +136,7 @@ public enum MCPRecovery {
             if memory { arguments["include_memory"] = true }
             return ([Call(tool: "vm_snapshot", arguments: arguments)], [])
 
-        // A disc is the person's, which no tool changes (ADR-0152), and so is a machine's firmware (ADR-0172), and on a
-        // disk that may stall Windows its compaction, a clone of it running and its snapshots' deletion (ADR-0053).
+        // The person's steps (ADR-0152, ADR-0172, ADR-0053); a refused clone keeps none of the agent's other arguments.
         case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems, .changeDiscAnyway, .insertDisc,
             .accountSettings, .updateFirmwareWithoutAgent, .compactDisk, .goAheadWhileRunning(_, .clone),
             .goAheadWhileRunning(_, .deleteSnapshot):
@@ -156,6 +155,8 @@ public enum MCPRecovery {
                 return "Ask the person to turn on OSMates in System Settings > General > Login Items & Extensions."
             case .accountSettings:
                 return "Ask the person to look at OSMates Settings > Account."
+            case .goAheadWhileRunning(_, .clone):
+                return "To \(action.purpose), call vm_clone again with the same arguments and force true."
             case .changeDiscAnyway, .insertDisc:
                 return "Ask the person to \(action.purpose), in its window or the library."
             default: return "Ask the person to \(action.purpose)."

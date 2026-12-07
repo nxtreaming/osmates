@@ -295,8 +295,7 @@ extension VirtualMachineToolbox {
                 disk. A running source keeps running, held while its disk is copied. The clone has a new name and \
                 MAC address, a new identity unless keep_identifier, keeps its source's shared folders of the Mac, \
                 which it can change, does not share the clipboard, has none of its source's forwards of this Mac's \
-                ports, and is muted on the Mac. A template's clone is a machine like any other, and the template \
-                stays as it is.
+                ports, and is muted on the Mac. A template's clone is a machine like any other.
                 """,
             inputSchema: object(
                 [
@@ -317,6 +316,7 @@ extension VirtualMachineToolbox {
                         "The source's rules, or a sandbox's, under a narrower mode; default the source's network "
                             + "access, or a sandbox's.",
                         ["allowlist", "blocked"]),
+                    "force": boolean("Go ahead even if it may stall Windows; default false."),
                 ], required: ["name"]),
             annotations: annotations(readOnly: false)),
         MCPTool(
