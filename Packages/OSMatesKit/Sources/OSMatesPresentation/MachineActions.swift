@@ -12,6 +12,8 @@ public enum MachineAction: String, Hashable, Sendable, CaseIterable {
     case showWindow, openTerminal, openVSCode
     case takeControl, resumeAgent, endAgentSession, undoAgentSession
     case takeSnapshot, showSnapshots, openSettings
+    // After a question; each part goes back on by hand (ADR-0243).
+    case isolate
     // A running library macOS machine saved, then updated by Software Update (ADR-0133).
     case updateMacOS
     case insertDisc, ejectDisc, compactDisk
@@ -218,6 +220,7 @@ public struct MachineActions: Hashable, Sendable {
         case .takeSnapshot: snapshotRefusal
         case .showSnapshots: origin(in: [.library, .temporary, .template])
         case .openSettings: origin(in: [.library, .temporary])
+        case .isolate: origin(in: [.library, .temporary])
         case .updateMacOS:
             first(
                 origin(in: [.library]), condition.system == .macOS ? nil : .notMacOS, phase(is: .running), worker)
@@ -472,7 +475,9 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                     .action(.takeSnapshot), .action(.updateMacOS), .action(.insertDisc), .action(.ejectDisc),
                     .action(.compactDisk), .action(.exportDisk)),
                 shown(.template, .action(.newFromTemplate)),
-                shown(.action(.openSettings), .action(.showActivity), .action(.showRecordings), .action(.askAgent)),
+                shown(
+                    .action(.openSettings), .action(.isolate), .action(.showActivity), .action(.showRecordings),
+                    .action(.askAgent)),
                 shown(.action(.rename), .action(.showInFinder), .action(.moveToVolume)),
                 shown(.action(.delete)),
             ]
@@ -489,7 +494,8 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
         case .machineWindowMenu:
             [
                 shown(.primary, .action(.suspend), .action(.shutDown), .action(.restart), .action(.forceStop)),
-                shown(.action(.takeSnapshot), .action(.showSnapshots)), shown(.action(.openSettings)),
+                shown(.action(.takeSnapshot), .action(.showSnapshots)),
+                shown(.action(.openSettings), .action(.isolate)),
                 shown(.action(.showInLibrary), .action(.showActivity), .action(.showRecordings), .action(.askAgent)),
                 shown(
                     .action(.takeControl), .action(.resumeAgent), .action(.endAgentSession),

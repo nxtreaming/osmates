@@ -72,6 +72,8 @@ public final class LibraryModel {
         case makeTemplate, removeTemplate
         // A new name from the sidebar (ADR-0235).
         case rename
+        // What a machine reaches cut, a part that stayed on said with why (ADR-0243).
+        case isolate
     }
 
     // The room a compaction needs, once the disk is counted, what the old blocks keep when snapshots or clones share
@@ -818,6 +820,21 @@ public final class LibraryModel {
             try await reloadListing()
         } catch {
             fail(.restart, item, error)
+        }
+    }
+
+    // A part left on is reported as the isolation's failure (ADR-0243).
+    public func isolate(_ item: LibraryEntry, network: IsolationNetwork) async -> IsolationReport? {
+        do {
+            let report = try await service.isolate(item.id.description, network: network)
+            try await reloadListing()
+            if !report.failed.isEmpty {
+                fail(.isolate, item, IsolationLeftOn(report: report))
+            }
+            return report
+        } catch {
+            fail(.isolate, item, error)
+            return nil
         }
     }
 
@@ -1710,5 +1727,33 @@ extension LibraryEntry.State {
     // The job of a creation that runs.
     var job: JobID? {
         if case .creating(_, let job) = self { job } else { nil }
+    }
+}
+
+// The parts an isolation left on, as the failure the library and the window show (ADR-0243).
+public struct IsolationLeftOn: Error, HostTextConvertible, CustomStringConvertible {
+    public var report: IsolationReport
+
+    public init(report: IsolationReport) {
+        self.report = report
+    }
+
+    public var text: HostText {
+        HostText(host: description)
+    }
+
+    public var description: String {
+        report.failed.map { "\(Self.name($0.part)) stayed on: \($0.reason)" }.joined(separator: "\n")
+    }
+
+    static func name(_ part: IsolationPart) -> String {
+        switch part {
+        case .shares: "Shared folders"
+        case .clipboard: "The clipboard"
+        case .dragAndDrop: "Drag and drop"
+        case .usbDevices: "USB devices"
+        case .forwards: "Port forwards"
+        case .network: "The network"
+        }
     }
 }

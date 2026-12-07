@@ -15,6 +15,9 @@
     "%@ (Display %lld)" : {
 
     },
+    "%@ (Read Only)" : {
+
+    },
     "%@ (unverified)" : {
 
     },
@@ -1059,6 +1062,9 @@
     "Allow a paired Mac’s key" : {
 
     },
+    "Allow adds the destination to the machine’s allowed destinations, which you can remove in its Network settings. The agent can’t add one itself." : {
+
+    },
     "Allow an Agent" : {
 
     },
@@ -1080,6 +1086,16 @@
     "Allow the selected row’s agent elsewhere, or revoke everything it may do" : {
 
     },
+    "Allow “%@” to reach %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow “%1$@” to reach %2$@?"
+          }
+        }
+      }
+    },
     "Allow “%@” to use OSMates?" : {
 
     },
@@ -1090,6 +1106,9 @@
 
     },
     "Allowed Destinations Only" : {
+
+    },
+    "Allowed Destinations Only, ^[%lld rule](inflect: true)" : {
 
     },
     "Allow…" : {
@@ -2388,6 +2407,12 @@
     "Drafting…" : {
 
     },
+    "Drag and Drop" : {
+
+    },
+    "Drag files between this Mac and the machine’s window." : {
+
+    },
     "Drag from %@, %@ to %@, %@" : {
       "localizations" : {
         "en" : {
@@ -2568,6 +2593,9 @@
 
     },
     "Files" : {
+
+    },
+    "Finder" : {
 
     },
     "Finish Moving" : {
@@ -3151,6 +3179,18 @@
     "Intel" : {
 
     },
+    "Isolate" : {
+
+    },
+    "Isolate turns off the shared folders, clipboard, drag and drop, USB devices and port forwards, and blocks the network or keeps its allowed destinations." : {
+
+    },
+    "Isolate “%@”?" : {
+
+    },
+    "Isolate…" : {
+
+    },
     "It Did" : {
 
     },
@@ -3382,6 +3422,12 @@
     "Its sessions end now, with their hold on machines, and its tokens stop working. Add it again in the client to connect." : {
 
     },
+    "Its shared folders, clipboard, drag and drop, USB devices and port forwards turn off, and its network is blocked. Credentials stay granted. You turn each part back on in the machine’s settings." : {
+
+    },
+    "Its shared folders, clipboard, drag and drop, USB devices and port forwards turn off. Isolate also blocks its network, and Keep Allowed Destinations leaves the destinations it may reach. Credentials stay granted. You turn each part back on in the machine’s settings." : {
+
+    },
     "Its signature does not name who made it, so it can be allowed for 24 hours at most." : {
 
     },
@@ -3425,6 +3471,9 @@
 
     },
     "Keep %lld of each kind?" : {
+
+    },
+    "Keep Allowed Destinations" : {
 
     },
     "Keep Its Identifier" : {
@@ -3574,6 +3623,16 @@
     },
     "Let your other Macs connect" : {
 
+    },
+    "Let “%@” reach %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Let “%1$@” reach %2$@"
+          }
+        }
+      }
     },
     "Lets ssh, scp and editors reach machines by name: adds two lines at the top of ~/.ssh/config, after copying it to %@. Turning this off removes exactly those lines." : {
 
@@ -3976,7 +4035,7 @@
     "Name or Address" : {
 
     },
-    "Narrow network access" : {
+    "Narrow or ask for network access" : {
 
     },
     "Nearby" : {
@@ -6489,6 +6548,9 @@
     "The Account’s Macs" : {
 
     },
+    "The Agent Says" : {
+
+    },
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
 
     },
@@ -7532,6 +7594,9 @@
     "Turn off the security key of “%@”?" : {
       "comment" : "The machine's name"
     },
+    "Turn off what the machine shares with this Mac and block its network" : {
+
+    },
     "Turn on Add %@ to the PATH too, unless your shell already looks there." : {
 
     },
@@ -7596,6 +7661,9 @@
 
     },
     "USB" : {
+
+    },
+    "USB Devices" : {
 
     },
     "USB Devices Unavailable" : {
@@ -7985,6 +8053,9 @@
 
     },
     "What It May Do" : {
+
+    },
+    "What It Reaches" : {
 
     },
     "What Pro and Team Add" : {
@@ -8430,6 +8501,9 @@
     "boot loader" : {
 
     },
+    "boundary" : {
+
+    },
     "brightness" : {
 
     },
@@ -8523,6 +8597,9 @@
 
     },
     "drives" : {
+
+    },
+    "drop" : {
 
     },
     "egress" : {
@@ -8631,6 +8708,9 @@
 
     },
     "internet" : {
+
+    },
+    "isolate" : {
 
     },
     "keep" : {
@@ -8925,6 +9005,9 @@
     "run programs as an administrator" : {
 
     },
+    "sandbox" : {
+
+    },
     "scale" : {
 
     },
@@ -8941,6 +9024,9 @@
 
     },
     "secrets" : {
+
+    },
+    "security" : {
 
     },
     "see the screen" : {
@@ -9453,6 +9539,9 @@
       }
     },
     "“%@” quit." : {
+
+    },
+    "“%@” reaches nothing past its disks. Turn each part back on in its pane." : {
 
     },
     "“%@” said: %@" : {

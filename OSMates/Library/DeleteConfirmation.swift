@@ -68,6 +68,15 @@ enum Confirmation {
         await model.delete(item)
     }
 
+    static func isolate(_ item: LibraryEntry, in model: LibraryModel) {
+        let library = NSApp.windows.first { $0.identifier?.rawValue == OSMatesApp.libraryWindow }
+        let mode = item.configuration?.egress?.mode ?? .open
+        IsolateQuestion.ask(machine: item.name, mode: mode, on: library ?? NSApp.keyWindow) { network in
+            guard let network else { return }
+            Task { _ = await model.isolate(item, network: network) }
+        }
+    }
+
     static func compact(_ item: LibraryEntry, in model: LibraryModel) async {
         let plan = await model.compactionPlan(for: item)
         guard await ask(.compact(machine: item.name, plan: plan), style: .ordinary) else { return }

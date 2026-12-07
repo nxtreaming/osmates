@@ -266,6 +266,20 @@ enum ElementReadRules {
         #expect(file?.inputSchema["properties"]?["max_bytes"]?["maximum"] == 32768)
     }
 
+    // ADR-0242: the instructions, the guide and the skill say a refusal is the person's choice.
+    @Test func theInstructionsSayARefusalIsThePersonsChoice() {
+        #expect(
+            VirtualMachineToolbox.instructions.contains(
+                "A destination a machine's network access refuses is the person's choice, not a network fault: ask "
+                    + "for it with vm_egress request and a reason, and never look for a way around it."))
+        #expect(VirtualMachineToolbox.guide.contains("Ask with `vm_egress` `request` and a `reason`"))
+        #expect(VirtualMachineToolbox.skillText.contains("That is the person's choice, not a network fault"))
+        let egress = VirtualMachineToolbox.allTools.first { $0.name == "vm_egress" }
+        #expect(egress?.inputSchema["properties"]?["request"]?["type"] == "string")
+        #expect(egress?.inputSchema["properties"]?["reason"]?["type"] == "string")
+        #expect(egress?.description.contains("Only the person widens it: request asks them for one rule.") == true)
+    }
+
     // The tree first, the pointer where the tree cannot act and a screenshot after it, typing through OSMates, and the
     // word an unconfirmed input's result starts with (ADR-0143 points 11 and 14).
     @Test func theInstructionsAndTheGuideSayHowToDriveADesktop() throws {

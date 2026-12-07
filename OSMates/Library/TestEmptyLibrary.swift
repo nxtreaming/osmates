@@ -55,6 +55,10 @@
             try await service.remountShares(of: machine)
         }
 
+        func isolate(_ machine: String, network: IsolationNetwork) async throws -> IsolationReport {
+            try await service.isolate(machine, network: network)
+        }
+
         func usbDevices(of machine: String) async throws -> USBDeviceListing {
             try await service.usbDevices(of: machine)
         }

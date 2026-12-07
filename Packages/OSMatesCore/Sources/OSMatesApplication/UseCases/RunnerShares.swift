@@ -173,7 +173,15 @@ extension VirtualMachineRunner {
 // The guests whose own drag and drop takes files across the window (ADR-0043).
 extension VirtualMachineRunner {
     private var dragSystem: GuestOperatingSystem? {
-        assignment?.spec.system.flatMap { [.windows, .macOS].contains($0) ? $0 : nil }
+        assignment?.spec.system.flatMap { DragAndDrop.takesFiles($0) ? $0 : nil }
+    }
+
+    // The organization's policy, then the machine's own switch, which an isolation turns off (ADR-0243).
+    private func requireDragAndDrop() async throws {
+        try await policy.require(.allowDragAndDrop)
+        guard assignment?.spec.dragAndDrop != false else {
+            throw ServiceError.invalidInput(DragAndDropError.off(machine: machineName).description)
+        }
     }
 
     // How long each step of the host's input waits for the guest to take the one before.
@@ -192,7 +200,7 @@ extension VirtualMachineRunner {
             throw ServiceError.guestFeatureUnavailable("only Windows and macOS guests take files dropped on the window")
         }
         guard !files.isEmpty else { throw ServiceError.invalidInput("Nothing was dropped.") }
-        try await policy.require(.allowDragAndDrop)
+        try await requireDragAndDrop()
         return try await withInputTurnWhileRunning {
             let shown = try await withRunningMachine { try await $0.displayState() }
             guard (0..<shown.width).contains(point.x), (0..<shown.height).contains(point.y) else {
@@ -268,7 +276,8 @@ extension VirtualMachineRunner {
             throw ServiceError.guestFeatureUnavailable("only Windows and macOS guests give files dragged out")
         }
         try await policy.require(.allowDragAndDrop)
-        guard pauseReason == nil else { return [] }
+        // A drag that leaves the window of a machine with drag and drop off carries nothing, without an alert.
+        guard pauseReason == nil, assignment?.spec.dragAndDrop != false else { return [] }
         return try await withInputTurn {
             guard pauseReason == nil else { return [] }
             return try await withGuestAgent(waiting: timing.pasteWait) { agent in
@@ -322,7 +331,7 @@ extension VirtualMachineRunner {
         guard let host = clipboardHost?.files, let system = dragSystem else {
             throw ServiceError.guestFeatureUnavailable("only Windows and macOS guests give files dragged out")
         }
-        try await policy.require(.allowDragAndDrop)
+        try await requireDragAndDrop()
         try refuseWhilePaused()
         let folder = URL(filePath: destination).deletingLastPathComponent()
             .appending(path: ".\(ClipboardFiles.folderName()).partial").path

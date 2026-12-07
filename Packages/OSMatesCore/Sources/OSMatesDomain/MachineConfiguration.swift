@@ -30,6 +30,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var ownedByRun: Bool?
     public var origin: MachineOrigin?
     public var clipboard: ClipboardSharing
+    // Absent is on; only off is written (ADR-0243).
+    public var dragAndDrop: Bool?
     // Folders of the Mac the guest sees (ADR-0043, ADR-0082).
     public var shares: [SharedFolder]
     // How Command reaches a Windows or Linux guest from its window; unset is Mac Style (ADR-0054).
@@ -151,6 +153,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         ownedByRun: Bool? = nil,
         origin: MachineOrigin? = nil,
         clipboard: ClipboardSharing = .off,
+        dragAndDrop: Bool? = nil,
         shares: [SharedFolder] = [],
         shortcuts: ShortcutProfile? = nil,
         generation: MachineGeneration? = nil,
@@ -212,6 +215,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.ownedByRun = ownedByRun
         self.origin = origin
         self.clipboard = clipboard
+        self.dragAndDrop = dragAndDrop
         self.shares = shares
         self.shortcuts = shortcuts
         self.generation = generation
@@ -285,6 +289,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
         var spec = bootSpec(in: bundle)
         spec.clipboard = clipboard
+        spec.dragAndDrop = dragAndDrop
         spec.shares = shares
         spec.shortcuts = shortcuts
         spec.generation = generation

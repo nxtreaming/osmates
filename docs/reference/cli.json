@@ -1885,6 +1885,46 @@
                 "valueName": "clipboard"
               },
               {
+                "abstract": "Drag files between this Mac and a Windows or macOS machine's window.",
+                "discussion": "It's on for new machines. --no-drag-and-drop refuses a drop on the window and carries nothing dragged out of it, at once. `osmates vm isolate` turns it off too.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "drag-and-drop"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "drag-and-drop"
+                },
+                "shouldDisplay": true,
+                "valueName": "drag-and-drop"
+              },
+              {
+                "abstract": "Drag files between this Mac and a Windows or macOS machine's window.",
+                "discussion": "It's on for new machines. --no-drag-and-drop refuses a drop on the window and carries nothing dragged out of it, at once. `osmates vm isolate` turns it off too.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-drag-and-drop"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-drag-and-drop"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-drag-and-drop"
+              },
+              {
                 "abstract": "How Command reaches a Windows or Linux guest: mac or pc.",
                 "allValues": [
                   "mac",
@@ -2708,7 +2748,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "Most settings change at once, also while the machine runs. --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, --hdr and --nested-virtualization change only while it's shut down, and so does --displays, except on a Linux machine, which plugs its displays in at once.\n\n--disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply once the disk has grown.\n\nA machine from a spec file changes only while it runs. Then only its clipboard, shortcuts, shares, forwards and --keep-awake change, and on the OSMates engine its mute, microphone and camera. A clone made with --preset agent-sandbox takes no clipboard and no share.\n\nEach setting in the app: https://osmates.com/docs/settings\n\nExamples:\n$ osmates vm set dev --cpus 8 --memory 16G\n$ osmates vm set dev --share code=$HOME/src --forward 8080:80\n$ osmates vm set dev --clipboard off",
+            "discussion": "Most settings change at once, also while the machine runs. --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, --hdr and --nested-virtualization change only while it's shut down, and so does --displays, except on a Linux machine, which plugs its displays in at once.\n\n--disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply once the disk has grown.\n\nA machine from a spec file changes only while it runs. Then only its clipboard, drag and drop, shortcuts, shares, forwards and --keep-awake change, and on the OSMates engine its mute, microphone and camera. A clone made with --preset agent-sandbox takes no clipboard and no share.\n\nEach setting in the app: https://osmates.com/docs/settings\n\nExamples:\n$ osmates vm set dev --cpus 8 --memory 16G\n$ osmates vm set dev --share code=$HOME/src --forward 8080:80\n$ osmates vm set dev --clipboard off",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -3674,6 +3714,65 @@
             ],
             "commandName": "egress",
             "discussion": "--mode open lets everything out; allowlist only what a rule allows; blocked nothing. A rule is [tcp |udp ]destination[:ports]: a name, *.name for the names under it, an address range, host for this Mac, or preset:packages, preset:github or preset:models. Without ports a name allows TCP 80 and 443, and a range every port. A running Linux or macOS machine on NAT or a shared network takes blocked and open at once; an allowlist turns its network off now and applies when OSMates restarts it, with `osmates vm restart`. Inside a run that started limited, every change applies at once. A stopped machine takes the change at its next start. A clone made with --preset agent-sandbox is never open.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Cut what a machine reaches past its disks, and say what it still reaches.",
+            "arguments": [
+              {
+                "abstract": "The machine's name, host name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Keep the machine's allowed destinations rather than blocking its network.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "keep-allowlist"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "keep-allowlist"
+                },
+                "shouldDisplay": true,
+                "valueName": "keep-allowlist"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "isolate",
+            "discussion": "Turns off the machine's shared folders, clipboard, drag and drop, USB devices and port forwards, and blocks its network, or with --keep-allowlist keeps the allowed destinations it has. Each part goes at once, also while the machine runs; one that can't go now is named with why, and one that needs a restart says so. Credentials stay granted, and agents keep their permissions. Turn each part back on yourself with `osmates vm set`, `osmates vm egress` and `osmates vm usb`.\n\nExamples:\n$ osmates vm isolate dev\n$ osmates vm isolate dev --keep-allowlist",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

@@ -3,8 +3,9 @@ import OSMatesPresentation
 import SwiftUI
 import UniformTypeIdentifiers
 
-// The clipboard and shares on every machine (ADR-0043, ADR-0045, ADR-0082). The worker opens a
-// share's folder, so macOS may ask the person about OSMatesWorker. An agent sandbox offers neither (ADR-0082 point 12).
+// The clipboard, drag and drop on a Windows or macOS machine, and shares on every machine (ADR-0043, ADR-0045, ADR-0082,
+// ADR-0243). The worker opens a share's folder, so macOS may ask the person about OSMatesWorker. An agent sandbox offers
+// no clipboard or share (ADR-0082 point 12).
 struct SharingPane: View {
     @Bindable var model: MachineSettingsModel
     @Environment(ManagedPolicyModel.self) private var policy: ManagedPolicyModel?
@@ -37,6 +38,26 @@ struct SharingPane: View {
             } footer: {
                 if clipboardManaged {
                     ManagedFooter(identifier: "settings.clipboard")
+                }
+            }
+            if model.offersDragAndDrop {
+                Section {
+                    Toggle(
+                        isOn: Binding(
+                            get: { model.dragAndDrop && !dragAndDropManaged },
+                            set: { on in Task { await model.setDragAndDrop(on) } })
+                    ) {
+                        Text(MachineSettingsItem.dragAndDrop.title)
+                        Text("Drag files between this Mac and the machine’s window.", bundle: .module)
+                    }
+                    .disabled(dragAndDropManaged || model.applying.contains(.dragAndDrop))
+                    .accessibilityIdentifier("settings.dragAndDrop")
+                    .settingsItem(.dragAndDrop)
+                    SettingProblem(model.error(of: .dragAndDrop))
+                } footer: {
+                    if dragAndDropManaged {
+                        ManagedFooter(identifier: "settings.dragAndDrop")
+                    }
                 }
             }
             Section {
@@ -121,6 +142,10 @@ struct SharingPane: View {
 
     private var sharesManaged: Bool {
         policy?.manages(.allowShares) == true
+    }
+
+    private var dragAndDropManaged: Bool {
+        policy?.manages(.allowDragAndDrop) == true
     }
 }
 

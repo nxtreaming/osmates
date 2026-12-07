@@ -3,7 +3,8 @@ import OSMatesPresentation
 import SwiftUI
 
 // The machine's name, which changes at any time, also while it runs, and its host name, which changes in a sheet while
-// it is shut down, as Sharing settings shows a Mac's Local Hostname (ADR-0235).
+// it is shut down, as Sharing settings shows a Mac's Local Hostname (ADR-0235); then what it reaches past its disks,
+// with Isolate… (ADR-0243).
 struct GeneralPane: View {
     let model: MachineSettingsModel
     @State private var isEditingHostName = false
@@ -40,6 +41,9 @@ struct GeneralPane: View {
                     Text(verbatim: MachineNameWords.hostNameFooter(system: model.configuration?.operatingSystem))
                 }
                 .foregroundStyle(.primary)
+            }
+            if let reach = model.reach {
+                ReachSection(model: model, reach: reach)
             }
         }
         .formStyle(.grouped)

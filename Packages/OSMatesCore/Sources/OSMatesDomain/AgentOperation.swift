@@ -72,7 +72,7 @@ public struct AgentOperation: Hashable, Sendable {
         case delete
         // Grows a stopped machine's disk (ADR-0088).
         case growDisk = "grow_disk"
-        // Narrows a machine's egress policy; widening it is the person's (ADR-0086).
+        // Narrows a machine's egress policy, or asks the person for a rule (ADR-0086, ADR-0242).
         case egress
         // Attaches or detaches a USB device of the Mac's, only in the full profile (ADR-0191).
         case usb
@@ -203,6 +203,15 @@ public struct AgentOperation: Hashable, Sendable {
     // An agent only narrows a policy, with scope network and the lease; osmatesd refuses a wider edit as the person's.
     public static func egress(_ machine: MachineFacts) -> AgentOperation {
         AgentOperation(kind: .egress, target: .machine(machine.id), scopes: [.network], needsControl: true)
+    }
+
+    // A rule the agent asks for: the person answers each request, and only that answer adds it (ADR-0242).
+    public static func egress(_ machine: MachineFacts, requesting request: EgressRequest) -> AgentOperation {
+        AgentOperation(
+            kind: .egress, target: .machine(machine.id), scopes: [.network], needsControl: true,
+            question: .egress(
+                EgressQuestion(
+                    machine: machine.id, machineName: machine.name, rule: request.rule, reason: request.reason)))
     }
 
     // A new name for the person and other sessions to read, without the lease: the guest sees none of it (ADR-0235).

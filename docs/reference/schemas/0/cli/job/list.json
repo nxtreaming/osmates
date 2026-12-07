@@ -2406,6 +2406,9 @@
         "displayCount": {
           "type": "integer"
         },
+        "dragAndDrop": {
+          "type": "boolean"
+        },
         "egress": {
           "$ref": "#/$defs/EgressPolicy"
         },

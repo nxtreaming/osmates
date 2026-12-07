@@ -16,7 +16,7 @@ extension DaemonRequest {
 
     private var kind: Kind {
         switch self {
-        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .attachUSB,
+        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .isolate, .attachUSB,
             .detachUSB, .perform,
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
             .makeTemplate, .removeTemplate, .startMachine, .restartMachine, .deleteMachine, .createSnapshot,
@@ -109,7 +109,7 @@ extension DaemonRequest {
             AuditMachine(id: id)
         case .rejoin(let assignment, _, _): AuditMachine(id: assignment.spec.id, name: assignment.spec.name)
         case .suspendMachine(let name), .info(let name, _), .changeSetting(_, let name), .remountShares(let name),
-            .usbDevices(let name), .attachUSB(_, let name), .detachUSB(_, let name),
+            .isolate(let name, _), .usbDevices(let name), .attachUSB(_, let name), .detachUSB(_, let name),
             .resizeDisplay(let name, _, _, _, _),
             .signIn(let name, _), .setPassword(_, let name),
             .sshEndpoint(let name, _, _), .openGuestStream(let name, _), .changeForwards(let name, _, _),
@@ -179,6 +179,7 @@ extension DaemonRequest {
                 _, new in new
             }
         case .openGuestStream(_, let port): ["port": AuditValue(port)]
+        case .isolate(_, let network): ["network": AuditValue(network.rawValue)]
         case .changeForwards(_, let add, let remove): AuditDetail.forwards(adding: add, removing: remove)
         case .attachUSB(let device, _), .detachUSB(let device, _):
             ["device": AuditValue(device.hexID)].merging(device.serial.map { ["serial": AuditValue($0)] } ?? [:]) {

@@ -41,3 +41,25 @@ public struct DraggedFile: Hashable, Sendable {
         self.source = source
     }
 }
+
+// Which guests take files dragged across their window, and so have the per-machine switch (ADR-0043, ADR-0243).
+public enum DragAndDrop {
+    public static func takesFiles(_ system: GuestOperatingSystem) -> Bool {
+        system == .windows || system == .macOS
+    }
+}
+
+public enum DragAndDropError: Error, Hashable, Sendable, CustomStringConvertible {
+    case notOnThisGuest(GuestOperatingSystem?)
+    case off(machine: String)
+
+    public var description: String {
+        switch self {
+        case .notOnThisGuest:
+            "Only Windows and macOS guests take files dragged across their window."
+        case .off(let machine):
+            "Drag and drop is off for \(machine). Turn it on in its Sharing settings or with "
+                + "`osmates vm set \(machine) --drag-and-drop`."
+        }
+    }
+}

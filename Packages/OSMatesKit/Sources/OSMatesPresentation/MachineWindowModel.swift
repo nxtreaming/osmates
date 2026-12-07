@@ -147,6 +147,14 @@ public final class MachineWindowModel {
         _ = try await service.restartMachine(named: spec.id.description)
     }
 
+    // A part left on comes back as the window's failure (ADR-0243).
+    public func isolate(_ network: IsolationNetwork) async throws {
+        let report = try await service.isolate(spec.id.description, network: network)
+        if !report.failed.isEmpty {
+            throw IsolationLeftOn(report: report)
+        }
+    }
+
     // The run's recent decisions, oldest first, for Network Activity.
     public func egressActivity() async -> [EgressRecord] {
         await runner.egressActivity()

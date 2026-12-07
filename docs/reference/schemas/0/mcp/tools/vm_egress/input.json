@@ -11,12 +11,20 @@
       ],
       "type": "string"
     },
+    "reason": {
+      "description": "Why the task needs it, for the person.",
+      "type": "string"
+    },
     "remove": {
       "description": "Rules to take out, such as \"example.com\" or \"tcp host:8080\".",
       "items": {
         "type": "string"
       },
       "type": "array"
+    },
+    "request": {
+      "description": "A rule to ask the person for, as \"pypi.org\".",
+      "type": "string"
     },
     "vm": {
       "description": "Machine name, host name or identifier.",

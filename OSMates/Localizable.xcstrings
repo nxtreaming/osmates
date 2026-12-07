@@ -266,6 +266,9 @@
     "Shutting Down" : {
 
     },
+    "Some of %@ was not isolated" : {
+
+    },
     "Start ${machine}" : {
 
     },

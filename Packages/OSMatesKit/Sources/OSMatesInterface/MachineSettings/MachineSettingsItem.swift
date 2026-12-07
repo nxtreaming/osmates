@@ -6,14 +6,14 @@ import SwiftUI
 // What a machine's Settings window searches: a setting, or a section of them, in its pane's order. Each shows only for
 // the machines whose pane draws it, as `isShown(by:screen:)` says (ADR-0219).
 public enum MachineSettingsItem: String, SettingsIndexEntry {
-    case name, hostName
+    case name, hostName, reach
     case processors, memory, engine, processorName, firmware, rosetta, secureBoot, nestedVirtualization
     case disk
     case displaySize, retina, displayCount, highDynamicRange, acceleratedGraphics
     case mute, microphone
     case keepMacAwake, startAtLogin, watchdog
     case connection, networkAccess, packageRegistries, gitHub, modelAPIs, allowedDestinations, identity, portForwards
-    case clipboard, sharedFolders
+    case clipboard, dragAndDrop, sharedFolders
     case camera, macCamera, securityKey
     case usbDevices
     case snapshotsBeforeReverting, snapshotSchedule, snapshotsIncludeMemory, snapshotsKeep
@@ -31,7 +31,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
 
     public var pane: MachineSettingsPane {
         switch self {
-        case .name, .hostName: .general
+        case .name, .hostName, .reach: .general
         case .processors, .memory, .engine, .processorName, .firmware, .rosetta, .secureBoot, .nestedVirtualization:
             .hardware
         case .disk: .storage
@@ -41,7 +41,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
         case .connection, .networkAccess, .packageRegistries, .gitHub, .modelAPIs, .allowedDestinations, .identity,
             .portForwards:
             .network
-        case .clipboard, .sharedFolders: .sharing
+        case .clipboard, .dragAndDrop, .sharedFolders: .sharing
         case .camera, .macCamera, .securityKey: .devices
         case .usbDevices: .usb
         case .snapshotsBeforeReverting, .snapshotSchedule, .snapshotsIncludeMemory, .snapshotsKeep: .snapshots
@@ -51,7 +51,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
 
     public var kind: SettingsEntryKind {
         switch self {
-        case .engine, .firmware, .disk, .identity, .portForwards, .sharedFolders, .usbDevices, .permissions,
+        case .reach, .engine, .firmware, .disk, .identity, .portForwards, .sharedFolders, .usbDevices, .permissions,
             .credentials:
             .section
         default: .row
@@ -63,6 +63,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
         switch self {
         case .name: LocalizedStringResource("Name", bundle: Self.bundle)
         case .hostName: LocalizedStringResource("Host Name", bundle: Self.bundle)
+        case .reach: LocalizedStringResource("What It Reaches", bundle: Self.bundle)
         case .processors: LocalizedStringResource("CPUs", bundle: Self.bundle)
         case .memory: LocalizedStringResource("Memory", bundle: Self.bundle)
         case .engine: LocalizedStringResource("Engine", bundle: Self.bundle)
@@ -91,6 +92,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
         case .identity: LocalizedStringResource("Identity", bundle: Self.bundle)
         case .portForwards: LocalizedStringResource("Port Forwards", bundle: Self.bundle)
         case .clipboard: LocalizedStringResource("Clipboard", bundle: Self.bundle)
+        case .dragAndDrop: LocalizedStringResource("Drag and Drop", bundle: Self.bundle)
         case .sharedFolders: LocalizedStringResource("Shared Folders", bundle: Self.bundle)
         case .camera: LocalizedStringResource("Camera", bundle: Self.bundle)
         case .macCamera: LocalizedStringResource("Mac Camera", bundle: Self.bundle)
@@ -130,6 +132,14 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
             [
                 LocalizedStringResource("processors", bundle: Self.bundle),
                 LocalizedStringResource("cores", bundle: Self.bundle),
+            ]
+        case .reach:
+            [
+                LocalizedStringResource("isolate", bundle: Self.bundle),
+                LocalizedStringResource("boundary", bundle: Self.bundle),
+                LocalizedStringResource("access", bundle: Self.bundle),
+                LocalizedStringResource("sandbox", bundle: Self.bundle),
+                LocalizedStringResource("security", bundle: Self.bundle),
             ]
         case .memory: [LocalizedStringResource("RAM", bundle: Self.bundle)]
         case .engine:
@@ -292,6 +302,12 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
                 LocalizedStringResource("Machine to Mac", bundle: Self.bundle),
                 LocalizedStringResource("Both Ways", bundle: Self.bundle),
             ]
+        case .dragAndDrop:
+            [
+                LocalizedStringResource("drop", bundle: Self.bundle),
+                LocalizedStringResource("files", bundle: Self.bundle),
+                LocalizedStringResource("Finder", bundle: Self.bundle),
+            ]
         case .sharedFolders:
             [
                 LocalizedStringResource("shares", bundle: Self.bundle),
@@ -405,6 +421,8 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
         case .mute, .microphone: model.hasSound
         case .packageRegistries, .gitHub, .modelAPIs, .allowedDestinations: model.egress.policy.mode == .allowlist
         case .clipboard: model.offersClipboard && model.configuration != nil
+        case .dragAndDrop: model.offersDragAndDrop
+        case .reach: model.reach != nil
         case .camera, .macCamera: model.hasCamera
         case .securityKey: model.hasSecurityKey
         case .guestRequests: model.offersGuestRequests && model.agents != nil

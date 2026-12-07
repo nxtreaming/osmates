@@ -19,6 +19,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     // Either or both; nil keeps the one there is.
     case rename(name: String?, hostName: String?)
     case clipboard(ClipboardSharing)
+    // Files dragged across a Windows or macOS guest's window (ADR-0243).
+    case dragAndDrop(Bool)
     // Adds a share, or replaces the one of its name (ADR-0043).
     case share(SharedFolder)
     case unshare(name: String)
@@ -75,8 +77,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         switch self {
         case .rename(_, let hostName):
             hostName == nil ? .anyTime : .whileStopped
-        case .clipboard, .share, .unshare, .shareReadOnly, .shortcuts, .forward, .unforward, .mute, .microphone,
-            .camera, .cameraDevice, .keepsMacAwake, .egress, .disc:
+        case .clipboard, .dragAndDrop, .share, .unshare, .shareReadOnly, .shortcuts, .forward, .unforward, .mute,
+            .microphone, .camera, .cameraDevice, .keepsMacAwake, .egress, .disc:
             .live
         case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics, .displayCount,
             .highDynamicRange, .secureBoot, .securityKey, .nestedVirtualization:
@@ -112,6 +114,11 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             if let hostName { try HostName.validate(hostName) }
         case .clipboard(let sharing):
             try sharing.validate(for: spec.guestSystem)
+        // Off is never refused, as on a Mac the bundle moved to.
+        case .dragAndDrop(let on):
+            guard !on || spec.guestSystem.map(DragAndDrop.takesFiles) != false else {
+                throw DragAndDropError.notOnThisGuest(spec.guestSystem)
+            }
         case .share:
             guard spec.guestSystem?.hasGuestAgent != false else { throw NoGuestAgentError("Shared folders") }
             try SharedFolder.validate(applied(to: spec.shares ?? []))
@@ -182,6 +189,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             // Turning it off needs no check, as on a Mac the bundle moved to.
             if on, limits?.nestedVirtualization == false { throw NestedVirtualizationError.notOnThisMac }
         case .egress(let edit):
+            if case .request(let request) = edit {
+                try request.validate()
+            }
             try edit.applied(to: spec.egress ?? .open).validate()
         case .disc(let change):
             let drives = spec.discDrives ?? []
@@ -203,6 +213,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             if let name { configuration.name = name }
             if let hostName { configuration.hostName = hostName }
         case .clipboard(let sharing): configuration.clipboard = sharing
+        case .dragAndDrop(let on): configuration.dragAndDrop = on ? nil : false
         case .share, .unshare, .shareReadOnly: configuration.shares = applied(to: configuration.shares)
         case .shortcuts(let profile): configuration.shortcuts = profile
         case .cpuCount(let count): configuration.cpuCount = count
@@ -267,6 +278,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         // The title of its windows; Virtualization.framework's label keeps the name the run started with.
         case .rename(let name?, _): spec.name = name
         case .clipboard(let sharing): spec.clipboard = sharing
+        case .dragAndDrop(let on): spec.dragAndDrop = on ? nil : false
         case .share, .unshare, .shareReadOnly: spec.shares = applied(to: spec.shares ?? [])
         case .shortcuts(let profile): spec.shortcuts = profile
         case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
@@ -379,6 +391,7 @@ extension MachineSettingChange: CustomStringConvertible {
             [name.map { "name \"\($0)\"" }, hostName.map { "host name \($0)" }].compactMap(\.self).joined(
                 separator: ", ")
         case .clipboard(let sharing): "clipboard \(sharing.rawValue)"
+        case .dragAndDrop(let on): "drag and drop \(on ? "on" : "off")"
         case .share(let share):
             "share \(share.name) at \(share.folder.path(percentEncoded: false))" + (share.readOnly ? ", read-only" : "")
                 + (share.events ? "" : ", without events")
@@ -482,6 +495,7 @@ public protocol ConfigurableMachine: ConfiguredMachine {
     var name: String { get set }
     var hostName: String { get set }
     var clipboard: ClipboardSharing { get set }
+    var dragAndDrop: Bool? { get set }
     var shares: [SharedFolder] { get set }
     var shortcuts: ShortcutProfile? { get set }
     var cpuCount: Int { get set }

@@ -505,6 +505,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var guestDrawsNoHighDynamicRange: Bool?
     // What the machine has on its engine and lacks against the other; a spec file's from its spec (ADR-0187).
     public var engine: EngineFacts?
+    // What a library machine reaches past its own disks, in one place (ADR-0243).
+    public var reach: MachineReach?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,

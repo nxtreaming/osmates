@@ -115,6 +115,10 @@ extension AgentGate: VirtualMachineService {
     public func info(of machine: String, includingSpace: Bool) async throws -> MachineInfo {
         let facts = try await lookUp(machine)
         try await authorize(.observe(facts), facts)
+        return try await agentsInfo(of: machine, facts: facts, includingSpace: includingSpace)
+    }
+
+    private func agentsInfo(of machine: String, facts: MachineFacts, includingSpace: Bool) async throws -> MachineInfo {
         var info = try await supervisor.info(of: machine, includingSpace: includingSpace)
         info.access = try await access.machineAccess(for: session, on: [facts]).first
         // An agent learns no name of the Mac's sound devices, through any tool or resource (ADR-0099 point 13).
@@ -124,13 +128,18 @@ extension AgentGate: VirtualMachineService {
         info.configuration?.camera?.device = nil
         // Nor where a bundle is on the Mac: it works through OSMates, not the bundle's files (ADR-0159).
         info.bundle = nil
+        // Nor other clients' grants, which only the person reads (ADR-0077 point 11, ADR-0243).
+        info.reach?.agents = nil
         return info
     }
 
     // The settings an agent changes are the network access, only to narrow it, with scope network and the lease
     // (ADR-0086 decision 13), and a machine's name with scope lifecycle; its host name is the person's (ADR-0235).
+    // A rule it asks for is the person's to add, through a question each time (ADR-0242).
     public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
         switch change {
+        case .egress(.request(let request)):
+            return try await requestEgress(request, of: machine)
         case .egress:
             let facts = try await lookUp(machine)
             try await authorize(.egress(facts), facts)
@@ -148,6 +157,29 @@ extension AgentGate: VirtualMachineService {
 
     public func restartMachine(named name: String) async throws -> VirtualMachineStatus {
         throw Self.personOnly("Restarting a machine; an agent stops it, then starts it")
+    }
+
+    // The person's Allow lets this one call through, which adds the rule as their change (ADR-0242).
+    private func requestEgress(_ request: EgressRequest, of machine: String) async throws -> MachineInfo {
+        let facts = try await lookUp(machine)
+        do {
+            try request.validate()
+        } catch {
+            throw ServiceError.invalidInput(error.description)
+        }
+        let policy = try await supervisor.egressPolicy(of: facts.id.description)
+        switch policy.mode {
+        case .open,
+            .allowlist where policy.rules.contains(request.rule):
+            try await authorize(.egress(facts), facts)
+            return try await agentsInfo(of: facts.id.description, facts: facts, includingSpace: false)
+        case .blocked:
+            throw ServiceError.notPermitted(
+                PermissionDenial(operation: "Opening a blocked machine's network", reason: .personOnly))
+        case .allowlist:
+            try await authorize(.egress(facts, requesting: request), facts)
+            return try await supervisor.change(.egress(.allow([request.rule])), of: facts.id.description)
+        }
     }
 
     public func usbDevices(of machine: String) async throws -> USBDeviceListing {
@@ -171,6 +203,10 @@ extension AgentGate: VirtualMachineService {
 
     public func remountShares(of machine: String) async throws -> ShareMount {
         throw Self.personOnly("Mounting a machine's shares again")
+    }
+
+    public func isolate(_ machine: String, network: IsolationNetwork) async throws -> IsolationReport {
+        throw Self.personOnly("Isolating a machine")
     }
 
     public func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot {

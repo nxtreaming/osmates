@@ -37,6 +37,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var guestSystem: GuestOperatingSystem?
     // A spec file may leave it out, which is off (ADR-0045).
     public var clipboard: ClipboardSharing?
+    // A spec file may leave it out, which is on (ADR-0243).
+    public var dragAndDrop: Bool?
     // A spec file may leave it out, which is none (ADR-0043).
     public var shares: [SharedFolder]?
     // A spec file may leave it out, which is Mac Style for a Windows or Linux guest (ADR-0054).

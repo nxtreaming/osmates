@@ -1,5 +1,39 @@
 {
   "$defs": {
+    "EgressReason": {
+      "enum": [
+        "open",
+        "rule",
+        "no_rule",
+        "unresolved",
+        "name_mismatch",
+        "address_mismatch",
+        "no_server_name",
+        "not_inspectable",
+        "rebinding",
+        "blocked_mode",
+        "policy_changed",
+        "local_name",
+        "spoofed",
+        "limit",
+        "link",
+        "detached",
+        "loopback",
+        "host",
+        "credential",
+        "grant_ended",
+        "refused_request",
+        "upstream"
+      ],
+      "type": "string"
+    },
+    "EgressTransport": {
+      "enum": [
+        "tcp",
+        "udp"
+      ],
+      "type": "string"
+    },
     "Verification": {
       "properties": {
         "evidence": {
@@ -48,6 +82,43 @@
     },
     {
       "properties": {
+        "egressRefused": {
+          "items": {
+            "properties": {
+              "count": {
+                "type": "integer"
+              },
+              "destination": {
+                "properties": {
+                  "guestData": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "guestData"
+                ],
+                "type": "object"
+              },
+              "port": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "$ref": "#/$defs/EgressReason"
+              },
+              "transport": {
+                "$ref": "#/$defs/EgressTransport"
+              }
+            },
+            "required": [
+              "count",
+              "destination",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "exitCode": {
           "type": "integer"
         },

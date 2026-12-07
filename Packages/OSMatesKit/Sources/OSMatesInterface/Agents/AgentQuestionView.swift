@@ -207,6 +207,23 @@ public struct AgentQuestionView: View {
                         .symbolRenderingMode(.multicolor)
                 }
             }
+        // The reason is the model's own words, shown escaped and named as what the agent says (ADR-0242).
+        case .egress(let egress):
+            Section {
+                ReadableRow(Text("Destination", bundle: .module)) {
+                    Text(verbatim: egress.rule.description)
+                        .monospaced()
+                        .textSelection(.enabled)
+                }
+                ReadableRow(Text("The Agent Says", bundle: .module)) {
+                    Text(verbatim: egress.shownReason)
+                        .textSelection(.enabled)
+                }
+            } footer: {
+                Text(
+                    "Allow adds the destination to the machine’s allowed destinations, which you can remove in its Network settings. The agent can’t add one itself.",
+                    bundle: .module)
+            }
         }
     }
 

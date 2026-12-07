@@ -263,6 +263,9 @@
     "Shut down “%@”?" : {
 
     },
+    "Some of %@ was not isolated" : {
+
+    },
     "Sound" : {
 
     },

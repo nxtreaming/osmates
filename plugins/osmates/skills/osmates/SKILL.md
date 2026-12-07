@@ -17,6 +17,9 @@ are in this conversation, use them instead: two sessions would compete for a mac
   minutes after the last one, when this program exits, or with `osmates agent call control_release '{"vm": "dev"}'`.
   When the person takes control, stop: wait for `controlResumed` in `osmates agent call vm_events '{"vm": "dev"}'`,
   then take a screenshot.
+- A machine's network access may refuse a destination. That is the person's choice, not a network fault: ask for it
+  with `osmates agent call vm_egress '{"vm": "dev", "request": "pypi.org", "reason": "..."}'`, which waits for their
+  answer as any question does, and never look for a way around it.
 - Use no other `osmates` command: the rest are the person's.
 - Run each command bare, not inside another program or with a variable before it, so the session stays this program's.
 

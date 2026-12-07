@@ -103,10 +103,10 @@ extension VirtualMachineToolbox {
             description: """
                 Describes a machine: its state, system, resources, origin, display and frame, its guest agent with \
                 the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility \
-                features, who is signed in at its screen and any prompt there, its clipboard, the Mac's folders it \
-                shares with the guest's drive for each, the Mac's ports it forwards, its snapshots, the space its \
-                disk takes on the Mac, a grown disk its guest has yet to fill, and a disk image in so many pieces \
-                that snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's \
+                features, who is signed in at its screen and any prompt there, what it reaches past its disks with \
+                the guest's drive for each share, its snapshots, the space its disk takes on the Mac, a grown disk \
+                its guest has yet to fill, and a disk image in so many pieces that snapshots and clones hold it \
+                longer. Sound gives the mute, the microphone's state and macOS's \
                 answer, for Windows while it runs each stream's frames, peak and latency, without naming the Mac's \
                 devices, and for the others, running or suspended, thisRun, which holds until it stops; camera gives \
                 its state, which only the person turns on; while it runs unpaused, activity gives the guest's CPU \
@@ -135,17 +135,17 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_egress", title: "Narrow a virtual machine's network access",
             description: """
-                Narrows what a machine may reach: mode allowlist lets out only what its rules allow, blocked nothing, \
-                and remove takes rules out. Only the person opens a machine or adds rules. With neither it says the \
-                machine's access: its mode, rules, whether its frames cross the OSMates filter, and what the filter \
-                allowed and refused. On a running Linux or macOS machine on NAT or a shared network, \
-                blocked takes the network off at once, and allowlist too until OSMates restarts the machine: vm_stop, then vm_start. \
-                ssh and forwards still reach it through its agent.
+                Narrows what a machine may reach: mode allowlist lets out only its rules, blocked nothing; remove \
+                takes rules out. Only the person widens it: request asks them for one rule. Alone it says the mode, \
+                rules, path, and what the filter allowed and refused. On NAT or a shared network a running Linux or \
+                macOS machine loses its network when blocked, and with allowlist until vm_stop, then vm_start.
                 """,
             inputSchema: object(
                 [
                     "vm": vm, "mode": string("Narrower than the machine's now.", ["allowlist", "blocked"]),
                     "remove": strings("Rules to take out, such as \"example.com\" or \"tcp host:8080\"."),
+                    "request": string("A rule to ask the person for, as \"pypi.org\"."),
+                    "reason": string("Why the task needs it, for the person."),
                 ], required: ["vm"]),
             annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(

@@ -2649,7 +2649,7 @@ extension VirtualMachineRunner: MachineControl {
             try await applySound(change, to: current.spec)
         case .camera, .cameraDevice:
             try await applyCamera(change, to: current.spec)
-        case .keepsMacAwake:
+        case .keepsMacAwake, .dragAndDrop:
             break
         case .egress(let edit):
             _ = try await applyEgress(edit)

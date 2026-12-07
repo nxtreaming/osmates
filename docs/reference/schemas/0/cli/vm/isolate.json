@@ -1,0 +1,255 @@
+{
+  "$defs": {
+    "AgentScope": {
+      "enum": [
+        "observe",
+        "input",
+        "exec_user",
+        "exec_admin",
+        "guest_files",
+        "host_transfer",
+        "snapshots",
+        "lifecycle",
+        "network",
+        "usb"
+      ],
+      "type": "string"
+    },
+    "ClipboardSharing": {
+      "enum": [
+        "off",
+        "to-guest",
+        "to-mac",
+        "both"
+      ],
+      "type": "string"
+    },
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "ForwardTarget": {
+      "type": "string"
+    },
+    "ForwardTransport": {
+      "enum": [
+        "tcp",
+        "udp"
+      ],
+      "type": "string"
+    },
+    "IsolationPart": {
+      "enum": [
+        "shares",
+        "clipboard",
+        "dragAndDrop",
+        "usbDevices",
+        "forwards",
+        "network"
+      ],
+      "type": "string"
+    },
+    "IsolationReport.Failure": {
+      "properties": {
+        "part": {
+          "$ref": "#/$defs/IsolationPart"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "part",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "MachineReach": {
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/MachineReach.Agent"
+          },
+          "type": "array"
+        },
+        "clipboard": {
+          "$ref": "#/$defs/ClipboardSharing"
+        },
+        "credentials": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dragAndDrop": {
+          "type": "boolean"
+        },
+        "forwards": {
+          "items": {
+            "$ref": "#/$defs/PortForward"
+          },
+          "type": "array"
+        },
+        "network": {
+          "$ref": "#/$defs/MachineReach.Network"
+        },
+        "shares": {
+          "items": {
+            "$ref": "#/$defs/MachineReach.Share"
+          },
+          "type": "array"
+        },
+        "usbDevices": {
+          "items": {
+            "$ref": "#/$defs/USBDeviceKey"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "credentials",
+        "forwards",
+        "network",
+        "shares",
+        "usbDevices"
+      ],
+      "type": "object"
+    },
+    "MachineReach.Agent": {
+      "properties": {
+        "client": {
+          "type": "string"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/AgentScope"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "client",
+        "scopes"
+      ],
+      "type": "object"
+    },
+    "MachineReach.Network": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "rules": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mode",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "MachineReach.Share": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "readOnly"
+      ],
+      "type": "object"
+    },
+    "PortForward": {
+      "properties": {
+        "guest": {
+          "$ref": "#/$defs/ForwardTarget"
+        },
+        "guestPort": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hostPort": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transport": {
+          "$ref": "#/$defs/ForwardTransport"
+        }
+      },
+      "required": [
+        "guest",
+        "guestPort",
+        "hostPort",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "USBDeviceKey": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "productID": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "vendorID": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "productID",
+        "vendorID"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/isolate.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "cut": {
+      "items": {
+        "$ref": "#/$defs/IsolationPart"
+      },
+      "type": "array"
+    },
+    "failed": {
+      "items": {
+        "$ref": "#/$defs/IsolationReport.Failure"
+      },
+      "type": "array"
+    },
+    "machine": {
+      "type": "string"
+    },
+    "reach": {
+      "$ref": "#/$defs/MachineReach"
+    },
+    "restartNeeded": {
+      "items": {
+        "$ref": "#/$defs/IsolationPart"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "cut",
+    "failed",
+    "machine",
+    "reach",
+    "restartNeeded"
+  ],
+  "type": "object"
+}

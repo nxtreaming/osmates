@@ -488,6 +488,27 @@ public actor AgentAccess {
         await library.machine(id: id).map { MachineFacts($0) }
     }
 
+    // Grants that give scopes now and what making the machine gave its creator (ADR-0243).
+    public func agents(reaching machine: MachineFacts) async -> [MachineReach.Agent] {
+        let at = now()
+        var held: [String: Set<AgentScope>] = [:]
+        for grant in ((try? book().grants) ?? []) + sessionGrants where grant.target == .machine(machine.id) {
+            held[grant.clientKey, default: []].formUnion(grant.scopes(at: at))
+        }
+        if let creator = machine.creator,
+            let implied = try? await implied(client: creator, session: nil, on: machine, depth: 0)
+        {
+            held[creator, default: []].formUnion(implied.scopes)
+        }
+        let known = (try? knownClients()) ?? []
+        return held.filter { !$0.value.isEmpty }
+            .map { key, scopes in
+                let name = known.first { $0.client.key == key }?.client.displayName ?? key
+                return MachineReach.Agent(client: name, scopes: Array(scopes))
+            }
+            .sorted { $0.client.localizedStandardCompare($1.client) == .orderedAscending }
+    }
+
     // What the session's client may do with each of the machines.
     public func machineAccess(for session: AgentSession, on machines: [MachineFacts]) async throws -> [MachineAccess] {
         var access: [MachineAccess] = []
@@ -666,7 +687,7 @@ public actor AgentAccess {
                     [.hostTransfer], folders: [FolderAllowance(path: folder, readOnly: copy.direction == .toGuest)],
                     to: client, on: .machine(copy.machine), for: duration ?? .session, session: question.session,
                     at: at))
-        case .hostFile, .deleteMachine, .forward:
+        case .hostFile, .deleteMachine, .forward, .egress:
             oneTime.insert(OneTime(session: question.session, subject: question.subject))
         case .useAgain(let machine, _):
             try confirm(client.key, on: machine)
@@ -899,7 +920,7 @@ public actor AgentAccess {
             return allows(copy, at: resolved, held)
         case .useAgain:
             return true
-        case .hostFile, .deleteMachine, .forward:
+        case .hostFile, .deleteMachine, .forward, .egress:
             return false
         }
     }

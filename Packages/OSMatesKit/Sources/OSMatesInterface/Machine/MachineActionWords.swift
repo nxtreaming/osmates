@@ -26,6 +26,7 @@ extension MachineAction {
         case .showSnapshots: String(localized: "Show Snapshots", bundle: .module)
         case .updateMacOS: String(localized: "Update macOS…", bundle: .module)
         case .openSettings: String(localized: "Machine Settings…", bundle: .module)
+        case .isolate: String(localized: "Isolate…", bundle: .module)
         case .insertDisc: String(localized: "Insert Disc…", bundle: .module)
         case .ejectDisc: String(localized: "Eject", bundle: .module)
         case .compactDisk: String(localized: "Compact Disk…", bundle: .module)
@@ -75,6 +76,9 @@ extension MachineAction {
             String(
                 localized: "Save the machine, then install the macOS update Software Update offers it", bundle: .module)
         case .openSettings: String(localized: "Change the machine’s settings", bundle: .module)
+        case .isolate:
+            String(
+                localized: "Turn off what the machine shares with this Mac and block its network", bundle: .module)
         case .insertDisc: String(localized: "Put a disc image in the machine’s drive", bundle: .module)
         case .ejectDisc: String(localized: "Take the disc out of the machine’s drive", bundle: .module)
         case .compactDisk:

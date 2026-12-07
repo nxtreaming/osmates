@@ -234,6 +234,10 @@ extension VirtualMachineSupervisor {
             }
         } catch let error as ClipboardError {
             throw ServiceError.clipboardNotOnThisGuest(error.description)
+        } catch let error as DragAndDropError {
+            throw ServiceError.settingOutOfRange(error.description)
+        } catch let error as EgressRequestError {
+            throw ServiceError.invalidInput(error.description)
         } catch let error as SharedFolderError {
             throw ServiceError.invalidShare(error.description)
         } catch let error as ShortcutProfileError {

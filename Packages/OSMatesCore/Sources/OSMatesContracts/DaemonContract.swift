@@ -84,6 +84,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case info(machine: String, includingSpace: Bool)
     case changeSetting(MachineSettingChange, machine: String)
     case remountShares(machine: String)
+    // The person's switch that cuts what a machine reaches (ADR-0243).
+    case isolate(machine: String, network: IsolationNetwork)
     // A machine's USB devices, and the device an attach or a detach names (ADR-0191).
     case usbDevices(machine: String)
     case attachUSB(USBDeviceSelector, machine: String)
@@ -386,7 +388,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
             [.person]
         case .openAgentSession:
             [.person]
-        case .start, .pause, .resume, .remountShares, .setPassword, .restartMachine:
+        case .start, .pause, .resume, .remountShares, .setPassword, .restartMachine, .isolate:
             [.app, .person, .worker]
         // A paired Mac's window's; osmatesd serves a passkey none of them (ADR-0151 point 1, ADR-0174).
         case .personControl, .undoAgentSession:
@@ -452,6 +454,7 @@ public enum DaemonReply: Codable, Sendable {
     // Where the diff of a stopping machine's workspace goes, when its stop takes one (ADR-0082).
     case stopped(workspaceDiff: String?)
     case shareMount(ShareMount)
+    case isolation(IsolationReport)
     case usbDevices(USBDeviceListing)
     case usbDeviceChange(USBDeviceChange)
     case screenshot(Screenshot)

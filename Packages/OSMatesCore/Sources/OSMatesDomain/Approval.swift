@@ -101,10 +101,13 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
     case useAgain(machine: VirtualMachineID, name: String)
     // Each request of an agent that adds forwards of the Mac's ports (ADR-0084).
     case forward(ForwardQuestion)
+    // Each destination an agent asks a machine's network access to let out (ADR-0242).
+    case egress(EgressQuestion)
 
     enum GrantCodingKeys: String, CodingKey { case _0 = "question" }
     enum CopyCodingKeys: String, CodingKey { case _0 = "question" }
     enum ForwardCodingKeys: String, CodingKey { case _0 = "question" }
+    enum EgressCodingKeys: String, CodingKey { case _0 = "question" }
 
     public var target: PermissionTarget {
         switch self {
@@ -113,13 +116,14 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
         case .hostFile: .newMachines
         case .deleteMachine(let machine, _, _), .useAgain(let machine, _): .machine(machine)
         case .forward(let question): .machine(question.machine)
+        case .egress(let question): .machine(question.machine)
         }
     }
 
     // Answered for one operation only, whatever the person chooses: what the session snapshot cannot undo.
     public var isOneOperation: Bool {
         switch self {
-        case .hostFile, .deleteMachine, .forward: true
+        case .hostFile, .deleteMachine, .forward, .egress: true
         case .grant, .copy, .useAgain: false
         }
     }
@@ -147,6 +151,8 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
             return "use \(name) again after its session ended"
         case .forward(let question):
             return "forward \(question.summary)"
+        case .egress(let question):
+            return "let \(question.machineName) reach \(question.rule)"
         }
     }
 
@@ -158,6 +164,7 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
         case .hostFile: nil
         case .deleteMachine(_, let name, _), .useAgain(_, let name): name
         case .forward(let question): question.machineName
+        case .egress(let question): question.machineName
         }
     }
 
@@ -178,7 +185,7 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
             return AllowAhead(
                 client: client.key, target: .machine(question.machine), scopes: [.hostTransfer],
                 folders: [FolderAllowance(path: folder, readOnly: question.direction == .toGuest)])
-        case .hostFile, .deleteMachine, .useAgain, .forward:
+        case .hostFile, .deleteMachine, .useAgain, .forward, .egress:
             return nil
         }
     }
@@ -270,7 +277,7 @@ public struct ApprovalRequest: Codable, Hashable, Sendable, Identifiable {
         switch subject {
         case .grant: .allow(duration: duration ?? .session, scopes: scopes, shown: sequence)
         case .copy: .allow(duration: folder == nil ? nil : duration ?? .session, folder: folder)
-        case .hostFile, .deleteMachine, .useAgain, .forward: .allow(duration: nil)
+        case .hostFile, .deleteMachine, .useAgain, .forward, .egress: .allow(duration: nil)
         }
     }
 
@@ -330,7 +337,7 @@ public enum ApprovalOutcome: Codable, Hashable, Sendable {
 
 extension ApprovalSubject: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
-        case grant, copy, hostFile, deleteMachine, useAgain, forward
+        case grant, copy, hostFile, deleteMachine, useAgain, forward, egress
     }
 
     public var encodedCase: EncodedCase {
@@ -341,6 +348,26 @@ extension ApprovalSubject: EncodedCases {
         case .deleteMachine: .deleteMachine
         case .useAgain: .useAgain
         case .forward: .forward
+        case .egress: .egress
         }
+    }
+}
+
+// The reason is the model's words, which the question shows escaped (ADR-0242).
+public struct EgressQuestion: Codable, Hashable, Sendable {
+    public var machine: VirtualMachineID
+    public var machineName: String
+    public var rule: EgressRule
+    public var reason: String
+
+    public init(machine: VirtualMachineID, machineName: String, rule: EgressRule, reason: String) {
+        self.machine = machine
+        self.machineName = machineName
+        self.rule = rule
+        self.reason = reason
+    }
+
+    public var shownReason: String {
+        GuestText.inlineEscaped(reason.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
