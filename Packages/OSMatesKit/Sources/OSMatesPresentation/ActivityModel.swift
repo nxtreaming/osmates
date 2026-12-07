@@ -553,13 +553,17 @@ public final class ActivityModel {
         public var retry: Duration
         // The tail changes the table at most once this often: what comes meanwhile shows with the next change.
         public var coalesce: Duration
+        // The clock the interval counts on, which tests move.
+        public var clock: any Clock<Duration>
 
         public init(
-            tail: Duration = .seconds(25), retry: Duration = .seconds(2), coalesce: Duration = .milliseconds(250)
+            tail: Duration = .seconds(25), retry: Duration = .seconds(2), coalesce: Duration = .milliseconds(250),
+            clock: any Clock<Duration> = ContinuousClock()
         ) {
             self.tail = tail
             self.retry = retry
             self.coalesce = coalesce
+            self.clock = clock
         }
     }
 
@@ -648,7 +652,9 @@ public final class ActivityModel {
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var recordingList: [RecordingSummary]?
-    @ObservationIgnored private var tailShown: ContinuousClock.Instant?
+    // When the tail last changed the table, as time on `timing.clock` since the model was made.
+    @ObservationIgnored private var tailShown: Duration?
+    @ObservationIgnored private let elapsed: @Sendable () -> Duration
     @ObservationIgnored private var shownRevision = 0
     // The listing last asked for, and the task that makes it.
     @ObservationIgnored private var asked = 0
@@ -666,6 +672,7 @@ public final class ActivityModel {
         machineService = machines
         recordingService = recordings
         self.timing = timing
+        elapsed = Self.elapsed(on: timing.clock)
         self.paging = paging
         self.now = now
         loader = ActivityLoader(audit: audit, paging: paging, words: words)
@@ -780,16 +787,21 @@ public final class ActivityModel {
         }
     }
 
+    private static func elapsed<C: Clock<Duration>>(on clock: C) -> @Sendable () -> Duration {
+        let start = clock.now
+        return { start.duration(to: clock.now) }
+    }
+
     // The tail's rows join those held at once, and those of pages that come within `coalesce` of the tail's last change
     // join them; the table shows them together, unless a page or a filter shows them first.
     private func coalesced(_ batch: ActivityLoader.Batch) async throws -> (changed: Bool, isTailFull: Bool)? {
         var changed = await absorb([batch])
         var isTailFull = batch.isTailFull
         if let tailShown {
-            let wait = timing.coalesce - (ContinuousClock.now - tailShown)
+            let wait = timing.coalesce - (elapsed() - tailShown)
             if wait > .zero {
                 let current = generation
-                try await Task.sleep(for: wait)
+                try await timing.clock.sleep(for: wait)
                 while !Task.isCancelled, let next = try await loader.tail(wait: .zero) {
                     changed = await absorb([next]) || changed
                     isTailFull = isTailFull || next.isTailFull
@@ -798,7 +810,7 @@ public final class ActivityModel {
                 guard current == generation else { return nil }
             }
         }
-        tailShown = .now
+        tailShown = elapsed()
         return (changed, isTailFull)
     }
 

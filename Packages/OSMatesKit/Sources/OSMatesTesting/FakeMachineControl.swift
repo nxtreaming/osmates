@@ -414,6 +414,7 @@ public final class FakeMachineControl: MachineControl {
             state.performed.append(contentsOf: actions)
             state.frame.number += 1
         }
+        performedHook.withLock { $0 }(actions)
         let resize = resizeAfter.withLock { pending -> (width: Int, height: Int)? in
             guard let waiting = pending else { return nil }
             guard waiting.inputs <= 1 else {
@@ -1147,6 +1148,14 @@ public final class FakeMachineControl: MachineControl {
         if try recordPause("pause") {
             guest.answering = .silent
         }
+    }
+
+    private let performedHook = Mutex<@Sendable ([InputAction]) -> Void>({ _ in })
+
+    // What the guest does once actions went in, as a login screen that a password and Return sign in.
+    public var onPerform: @Sendable ([InputAction]) -> Void {
+        get { performedHook.withLock { $0 } }
+        set { performedHook.withLock { $0 = newValue } }
     }
 
     // What the worker does once a resume lifted the pause, before it answers, as reporting the machine running.

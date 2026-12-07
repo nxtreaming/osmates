@@ -11,7 +11,7 @@ public actor VirtualMachineSupervisor {
         var control: (any MachineControl)?
         // Its owner exited before its worker checked in.
         var isOrphaned = false
-        var stoppedAt: ContinuousClock.Instant?
+        var stoppedAt: SuspendingClock.Instant?
         // A forced stop asked its worker to power the machine off (ADR-0060).
         var poweringOff = false
         // The worker osmatesd launched, which a worker that exits before it checks in is known by.
@@ -166,8 +166,6 @@ public actor VirtualMachineSupervisor {
         public var quickAnswer: Duration
         // Reading a worker's log scans the Mac's whole unified log, which took 16 to 35 s on a 2.5 GB one.
         public var logAnswer: Duration
-        // Scales the bounds of input and guest requests, which the domain gives, for tests.
-        public var answerScale: Double
         // A sign-in while macOS draws nothing of the window: the waits before Control and between it and the password.
         public var signInUndrawnBefore: Duration
         public var signInUndrawnAfter: Duration
@@ -185,15 +183,11 @@ public actor VirtualMachineSupervisor {
         public var agentHintDelay: Duration
         // How often a Windows creation reads its first logon's record once the agent answers (ADR-0072).
         public var firstLogonRead: Duration
-        // The time leases expire at, and the clock the lease watch sleeps on between sweeps, which tests replace.
+        // The clock osmatesd's waits on its workers, their answers and its sweeps count on: the suspending clock, which
+        // stands still while the Mac sleeps (ADR-0109), or one a test moves.
+        public var clock: any Clock<Duration>
+        // The time leases expire at, which tests replace; leases stay on the Mac's time (ADR-0109).
         var leaseTime: @Sendable () -> Date = { .now }
-        var leaseWatchClock: any Clock<Duration> = ContinuousClock()
-        // The clock the start line's check sleeps on, which tests replace.
-        var queueWatchClock: any Clock<Duration> = ContinuousClock()
-        // The clock a request's wait for a machine that is starting counts on, which tests move.
-        var startClock: any Clock<Duration> = SuspendingClock()
-        // The clock a worker's answer and a forced stop's power-off count their bounds on, which tests move.
-        var answerClock: any Clock<Duration> = SuspendingClock()
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -214,12 +208,12 @@ public actor VirtualMachineSupervisor {
             sshAddressWait: Duration = .seconds(30), sshAccess: SSHAccess.Timing = SSHAccess.Timing(),
             recordRetention: Duration = .seconds(60 * 60),
             screenshotAnswer: Duration = .seconds(30), quickAnswer: Duration = .seconds(10),
-            logAnswer: Duration = .seconds(5 * 60), answerScale: Double = 1,
+            logAnswer: Duration = .seconds(5 * 60),
             signInUndrawnBefore: Duration = .seconds(1), signInUndrawnAfter: Duration = .seconds(3),
             signInFocus: Duration = .seconds(60), signInFocusRound: Duration = .seconds(3),
             endingWorkerWait: Duration = .seconds(5), workspaceAgentWait: Duration = .seconds(10),
             workspaceDiffAtStop: Duration = .seconds(30 * 60), agentHintDelay: Duration = .seconds(180),
-            firstLogonRead: Duration = .seconds(5)
+            firstLogonRead: Duration = .seconds(5), clock: any Clock<Duration> = SuspendingClock()
         ) {
             self.agentHintDelay = agentHintDelay
             self.firstLogonRead = firstLogonRead
@@ -230,7 +224,6 @@ public actor VirtualMachineSupervisor {
             self.screenshotAnswer = screenshotAnswer
             self.quickAnswer = quickAnswer
             self.logAnswer = logAnswer
-            self.answerScale = answerScale
             self.signInUndrawnBefore = signInUndrawnBefore
             self.signInUndrawnAfter = signInUndrawnAfter
             self.signInFocus = signInFocus
@@ -259,6 +252,7 @@ public actor VirtualMachineSupervisor {
             self.forceQuitTimeout = forceQuitTimeout
             self.stopTimeout = stopTimeout
             self.turnOffWait = turnOffWait
+            self.clock = clock
         }
     }
 
@@ -298,6 +292,7 @@ public actor VirtualMachineSupervisor {
     // Which writable shares hold a repository, which `info` names (ADR-0168).
     var shareWatch: ShareWatch?
     let timing: Timing
+    private let clockNow: @Sendable () -> SuspendingClock.Instant
     var records: [VirtualMachineID: Record] = [:]
     var events: [VirtualMachineEvent] = []
     private var lastSequence: UInt64 = 0
@@ -355,7 +350,7 @@ public actor VirtualMachineSupervisor {
     // By machine, the bounds of the input calls forwarded to its worker and not answered yet, and those past their
     // deadline, while which later input is answered at once (ADR-0071).
     private var inputAhead: [VirtualMachineID: [UUID: Duration]] = [:]
-    private var stuckInput: [VirtualMachineID: [UUID: ContinuousClock.Instant]] = [:]
+    private var stuckInput: [VirtualMachineID: [UUID: SuspendingClock.Instant]] = [:]
     // Agents' leases, which outlive a stop in memory and a restart through the workers (ADR-0077 point 9).
     var leases = LeaseBook()
     var leaseWatch: Task<Void, Never>?
@@ -481,6 +476,7 @@ public actor VirtualMachineSupervisor {
         self.processes = processes
         self.access = access
         self.timing = timing
+        clockNow = suspendingInstants(on: timing.clock)
         identity = (processIdentifier, version, startedAt)
     }
 
@@ -654,12 +650,12 @@ public actor VirtualMachineSupervisor {
         // A network lives while a machine uses it (ADR-0148).
         var endedLease: NetworkLease?
         if record.status.state.isFinal, !before.state.isFinal {
-            record.stoppedAt = .now
+            record.stoppedAt = now
             keptForThePerson.remove(id)
             endedLease = record.sharedNetwork
             record.sharedNetwork = nil
         }
-        record.noteHold(at: .now)
+        record.noteHold(at: now)
         records[id] = record
         let after = record.status
         if after.state != before.state || after.detail != before.detail {
@@ -733,7 +729,7 @@ public actor VirtualMachineSupervisor {
     func startedMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) async throws
         -> any MachineControl
     {
-        try await waitWhileStarting(id, on: timing.startClock)
+        try await waitWhileStarting(id, on: timing.clock)
         do {
             return try runningMachine(id, allowingPaused: allowingPaused)
         } catch ServiceError.unknownMachine(let unknown) {
@@ -821,7 +817,7 @@ public actor VirtualMachineSupervisor {
     // started from a spec file are forgotten (ADR-0005).
     private func forgetEnded(besides library: [MachineConfiguration]) {
         let kept = Set(library.map(\.id))
-        let now = ContinuousClock.now
+        let now = now
         for (id, record) in records where !kept.contains(id) && record.installation == nil && !isWorkedOn(id) {
             guard record.status.state.isFinal, let ended = record.stoppedAt, now - ended >= timing.recordRetention
             else { continue }
@@ -941,17 +937,21 @@ public actor VirtualMachineSupervisor {
     // the stop (ADR-0053).
     private func waitForWorker(of id: VirtualMachineID) async {
         guard let record = records[id], let worker = record.status.workerProcessIdentifier else { return }
-        await waitForExit(of: worker, until: (record.stoppedAt ?? .now) + timing.workerExit)
+        await waitForExit(of: worker, until: (record.stoppedAt ?? now) + timing.workerExit)
     }
 
-    // True once the worker has exited. Not from a cancelled task, whose sleeps would end at once.
+    // True once the worker has exited, at its exit or `deadline` on the supervisor's clock. Not from a cancelled task,
+    // whose waits would end at once.
     @discardableResult
-    func waitForExit(of worker: Int32, until deadline: ContinuousClock.Instant) async -> Bool {
-        while launcher.isRunning(worker), ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
+    func waitForExit(of worker: Int32, until deadline: SuspendingClock.Instant) async -> Bool {
+        let launcher = launcher
+        guard launcher.isRunning(worker) else { return true }
+        _ = try? await withDeadline(max(.zero, deadline - now), on: timing.clock) { await launcher.exited(worker) }
         return !launcher.isRunning(worker)
     }
+
+    // Now on `timing.clock`, which osmatesd's waits on its workers count.
+    nonisolated var now: SuspendingClock.Instant { clockNow() }
 }
 
 extension VirtualMachineSupervisor: VirtualMachineService {
@@ -1025,7 +1025,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try refuseWhileBusy(spec.id, name: spec.name, except: firmwareUpdate)
         // A machine never runs in two workers: one still starting in the framework ends with its worker (ADR-0078).
         if let ending = records[spec.id]?.endingWorker, launcher.isRunning(ending) {
-            guard await waitForExit(of: ending, until: .now + timing.endingWorkerWait) else {
+            guard await waitForExit(of: ending, until: now + timing.endingWorkerWait) else {
                 throw ServiceError.previousWorkerRunning(spec.name, worker: ending)
             }
             // A compaction, a revert or a delete may have begun meanwhile.
@@ -1339,7 +1339,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // ADR-0063). Nil once it has, else what it did instead.
     nonisolated func powerOff(_ control: any MachineControl) async -> String? {
         do {
-            try await withDeadline(timing.powerOffTimeout, on: timing.answerClock) { try await control.powerOff() }
+            try await withDeadline(timing.powerOffTimeout, on: timing.clock) { try await control.powerOff() }
             return nil
         } catch is DeadlineExceeded {
             return "did not turn its machine off within \(timing.powerOffTimeout.spoken)."
@@ -1353,7 +1353,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     @discardableResult
     func forceQuit(_ worker: Int32) async -> Bool {
         guard await launcher.forceTerminate(worker) else { return false }
-        if await !waitForExit(of: worker, until: .now + timing.forceQuitTimeout) {
+        if await !waitForExit(of: worker, until: now + timing.forceQuitTimeout) {
             await launcher.kill(worker)
         }
         return true
@@ -2030,7 +2030,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     ) async throws -> Result {
         do {
             return try await withDeadline(
-                bound, on: timing.answerClock, standingStill: { [weak self] in await self?.heldTime(of: id) ?? .zero },
+                bound, on: timing.clock, standingStill: { [weak self] in await self?.heldTime(of: id) ?? .zero },
                 operation: operation)
         } catch is DeadlineExceeded {
             throw notAnswering(id, call: call, after: bound, isInput: isInput)
@@ -2052,14 +2052,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func heldTime(of id: VirtualMachineID) -> Duration {
-        records[id]?.heldTime(at: .now) ?? .zero
+        records[id]?.heldTime(at: now) ?? .zero
     }
 
     // A snapshot of a running machine holds its guest while the machine's state stays running.
     func holdForSnapshot(_ id: VirtualMachineID, _ isHeld: Bool) {
         guard var record = records[id] else { return }
         record.isSnapshotting = isHeld
-        record.noteHold(at: .now)
+        record.noteHold(at: now)
         records[id] = record
     }
 
@@ -2072,14 +2072,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let since = stuckInput[id]?.values.min() {
             let record = records[id]
             throw ServiceError.inputNotSent(
-                machine: record?.status.name ?? id.description, earlierUnansweredFor: .now - since,
+                machine: record?.status.name ?? id.description, earlierUnansweredFor: now - since,
                 worker: record?.status.workerProcessIdentifier ?? record?.launched)
         }
         let ahead = inputAhead[id]?.values.reduce(Duration.zero, +) ?? .zero
         // The worker's own short turns, the person's input in the window and placing the pointer.
-        let bound = own + ahead + .seconds(10) * timing.answerScale
+        let bound = own + ahead + .seconds(10)
         let token = UUID()
-        let sent = ContinuousClock.now
+        let sent = now
         inputAhead[id, default: [:]][token] = own
         do {
             return try await answered(by: id, call: call, within: bound, isInput: true) {
@@ -2194,7 +2194,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let mapped = records[id]?.spec.guestSystem != nil
             try await answeredInput(
                 by: id, call: "the input",
-                own: InputAction.answerBound(actions, typesOnGuestLayout: mapped) * timing.answerScale
+                own: InputAction.answerBound(actions, typesOnGuestLayout: mapped)
             ) {
                 try await control.perform(actions, by: caller, origin: origin, frame: frame)
             }
@@ -2367,7 +2367,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     private func guest(_ request: GuestRequest, in id: VirtualMachineID, with control: any MachineControl)
         async throws -> GuestReply
     {
-        var bound = request.answerBound * timing.answerScale
+        var bound = request.answerBound
         // An element action runs after the input queued ahead of it, and after the agent's pointer went to the element.
         if case .elementAction = request {
             bound += (inputAhead[id]?.values.reduce(Duration.zero, +) ?? .zero) + InputAction.approachLimit

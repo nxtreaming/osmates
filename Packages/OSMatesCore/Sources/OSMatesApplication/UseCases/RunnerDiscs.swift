@@ -91,7 +91,7 @@ extension VirtualMachineRunner {
             let required = change.index(among: drives) != nil
             throw ServiceError.noDiscDrive(machine: machineName, drive: change.drive, required: required)
         }
-        let opening = ContinuousClock.now
+        let opening = guestNow
         var opened: OpenedDisc?
         if let disc = change.disc {
             do {
@@ -100,9 +100,9 @@ extension VirtualMachineRunner {
                 throw ServiceError.discUnavailable(disc: DiscFile.name(of: disc), reason: error)
             }
         }
-        let budget = timing.discOpen - (ContinuousClock.now - opening)
+        let budget = timing.discOpen - (guestNow - opening)
         try await withLifecycleTurn {
-            let deadline = ContinuousClock.now + budget
+            let deadline = guestNow + budget
             try await refuseDiscChangeNow()
             discs.isChanging = true
             publishDiscs()
@@ -113,7 +113,7 @@ extension VirtualMachineRunner {
             var prepared: (any PreparedDisc)?
             if let opened {
                 prepared = try await withRunningMachine {
-                    try await $0.prepareDisc(opened, for: index, within: Self.left(deadline))
+                    try await $0.prepareDisc(opened, for: index, within: self.left(deadline))
                 }
             }
             do {
@@ -132,12 +132,12 @@ extension VirtualMachineRunner {
 
     // The guest sees the disc while the insert is under way, and may eject it before the insert returns.
     private func insert(
-        _ prepared: any PreparedDisc, into index: Int, drive: Int, deadline: ContinuousClock.Instant
+        _ prepared: any PreparedDisc, into index: Int, drive: Int, deadline: SuspendingClock.Instant
     ) async throws {
         let disc = prepared.opened
         discs.inserting[index] = (disc, false)
         defer { discs.inserting[index] = nil }
-        _ = try await withRunningMachine { try await $0.insertDisc(prepared, into: index, within: Self.left(deadline)) }
+        _ = try await withRunningMachine { try await $0.insertDisc(prepared, into: index, within: self.left(deadline)) }
         // Settled before the records' awaits: a later guest eject finds the disc loaded, and a run that ended keeps no
         // descriptor but the path for its next start.
         let ejected = discs.inserting[index]?.guestEjected == true
@@ -152,8 +152,8 @@ extension VirtualMachineRunner {
         await record(.discEjected(drive: index + 1, name: disc.name, by: .guest))
     }
 
-    private static func left(_ deadline: ContinuousClock.Instant) -> Duration {
-        max(.zero, deadline - .now)
+    private nonisolated func left(_ deadline: SuspendingClock.Instant) -> Duration {
+        max(.zero, deadline - guestNow)
     }
 
     private func refuseDiscChangeNow() async throws {
@@ -212,8 +212,8 @@ extension VirtualMachineRunner {
         let limit = timing.discGuestWait
         return await withCheckedContinuation { continuation in
             discs.ejects[index]?.continuation = continuation
-            discs.ejects[index]?.timer = Task { [weak self] in
-                try? await Task.sleep(for: limit)
+            discs.ejects[index]?.timer = Task { [weak self, clock = timing.clock] in
+                try? await clock.sleep(for: limit)
                 guard !Task.isCancelled else { return }
                 await self?.endGuestEjectWait(index, operation, ejected: false)
             }

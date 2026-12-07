@@ -230,6 +230,7 @@ public final class FakeMachine: RunningMachine {
         var stopRequests = 0
         var stops = 0
         var diskWrites: UInt64? = 0
+        var diskWritesLooks = 0
         var activity: MachineActivity?
         var ignoresStopRequests = false
         var failsStopRequests = false
@@ -713,7 +714,17 @@ public final class FakeMachine: RunningMachine {
     }
 
     public var diskWrites: UInt64? {
-        get async { state.withLock { $0.diskWrites } }
+        get async {
+            state.withLock { state in
+                state.diskWritesLooks += 1
+                return state.diskWrites
+            }
+        }
+    }
+
+    // How often the runner looked at the guest's writes, so a test knows a look came after its change.
+    public var diskWritesLooks: Int {
+        state.withLock { $0.diskWritesLooks }
     }
 
     public func setDiskWrites(_ bytes: UInt64?) {
@@ -880,6 +891,10 @@ public final class FakeMachine: RunningMachine {
 
     public func refuseGuestAgentConnections(_ count: Int) {
         state.withLock { $0.refusedGuestAgentConnections = count }
+    }
+
+    public var refusalsLeft: Int {
+        state.withLock { $0.refusedGuestAgentConnections }
     }
 
     public var mostGuestAgentConnectionsAtOnce: Int {

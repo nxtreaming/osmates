@@ -12,7 +12,7 @@ import Testing
     @Test func keepsTheMacAwakeOnlyWhileTheGuestRuns() async throws {
         var spec = Fixtures.spec()
         spec.keepsMacAwake = true
-        let world = HostSleepWorld(spec: spec)
+        let world = RunnerWorld(spec: spec)
         let assertion = world.idleSleep
         let (machine, run) = try await world.run()
 
@@ -43,7 +43,7 @@ import Testing
     }
 
     @Test func letsTheMacSleepWithoutTheSetting() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run()
         try await world.runner.pause()
         try await world.runner.resume()
@@ -57,7 +57,7 @@ import Testing
     @Test func namesTheMachineInTheReason() async throws {
         var spec = Fixtures.spec(name: String(repeating: "m", count: 80))
         spec.keepsMacAwake = true
-        let world = HostSleepWorld(spec: spec)
+        let world = RunnerWorld(spec: spec)
         let (machine, run) = try await world.run()
 
         #expect(

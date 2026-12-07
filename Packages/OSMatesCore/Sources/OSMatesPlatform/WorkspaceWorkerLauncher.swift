@@ -50,6 +50,23 @@ public struct WorkspaceWorkerLauncher: WorkerLauncher {
         worker > 0 && (Darwin.kill(worker, 0) == 0 || errno == EPERM)
     }
 
+    // The kernel's exit event; a worker that exited before the source watched it sends none, so it is looked at once
+    // the source runs.
+    public func exited(_ worker: Int32) async {
+        guard isRunning(worker) else { return }
+        let source = DispatchSource.makeProcessSource(identifier: worker, eventMask: .exit, queue: Self.exits)
+        let (exit, exited) = AsyncStream.makeStream(of: Void.self)
+        source.setEventHandler { exited.finish() }
+        source.activate()
+        if !isRunning(worker) {
+            exited.finish()
+        }
+        for await _ in exit {}
+        source.cancel()
+    }
+
+    private static let exits = DispatchQueue(label: "com.osmates.daemon.worker-exits")
+
     @MainActor
     private func application(_ worker: Int32) -> NSRunningApplication? {
         guard worker > 0, let workerIdentifier, let application = NSRunningApplication(processIdentifier: worker),

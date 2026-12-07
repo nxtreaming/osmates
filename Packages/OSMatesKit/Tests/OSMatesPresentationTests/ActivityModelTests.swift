@@ -902,13 +902,14 @@ import Testing
         #expect(model.listing.after == before.generation && model.rows.count == before.rows.count)
     }
 
-    // A burst of calls changes the table once, `coalesce` after the change before it.
+    // A burst of calls changes the table once, `coalesce` after the change before it, on a clock only the test moves.
     @Test func theTailChangesTheTableOncePerInterval() async throws {
         try await calls(2)
-        let clock = clock
+        let (clock, interval) = (clock, ManualClock())
         let model = ActivityModel(
             audit: spy, machines: supervisor, recordings: RecordingReader(store: recordingStore),
-            timing: ActivityModel.Timing(tail: .milliseconds(200), retry: .milliseconds(20), coalesce: .seconds(3)),
+            timing: ActivityModel.Timing(
+                tail: .milliseconds(200), retry: .milliseconds(20), coalesce: .seconds(3), clock: interval),
             now: { clock.now })
         model.filter.range = .all
         await model.load()
@@ -917,13 +918,14 @@ import Testing
         let tail = Task { await model.tail() }
         try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         try await call("input_actions", "first", op: "perform")
-        try await waitUntil { model.rows.first?.tool?.call == "first" && model.rows.first?.outcome == .ok }
+        try await waitUntil { model.shows("first", passing: interval, every: .seconds(3)) }
         let before = changes.count
         for index in 1...5 {
             try await call("input_actions", "burst-\(index)", op: "perform")
-            try await Task.sleep(for: .milliseconds(100))
         }
+        try await waitUntil { interval.sleepers == 1 }
         #expect(model.rows.first?.tool?.call == "first", "the burst waits for the interval")
+        interval.advance(by: .seconds(3))
         try await waitUntil { model.rows.first?.tool?.call == "burst-5" }
         tail.cancel()
         #expect(changes.count - before == 1, "\(changes.count - before) changes")
@@ -933,10 +935,11 @@ import Testing
     // A page that loads while the tail waits out the interval stays when the tail's rows show.
     @Test func aPageLoadedWhileTheTailWaitsStays() async throws {
         try await calls(30)
-        let clock = clock
+        let (clock, interval) = (clock, ManualClock())
         let model = ActivityModel(
             audit: spy, machines: supervisor, recordings: RecordingReader(store: recordingStore),
-            timing: ActivityModel.Timing(tail: .milliseconds(200), retry: .milliseconds(20), coalesce: .seconds(2)),
+            timing: ActivityModel.Timing(
+                tail: .milliseconds(200), retry: .milliseconds(20), coalesce: .seconds(2), clock: interval),
             paging: ActivityModel.Paging(pageSize: 10, nearEnd: 2, wanted: 4), now: { clock.now })
         model.filter.range = .all
         await model.load()
@@ -944,11 +947,12 @@ import Testing
         let tail = Task { await model.tail() }
         try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         try await call("input_actions", "first", op: "perform")
-        try await waitUntil { model.rows.first?.tool?.call == "first" && model.rows.first?.outcome == .ok }
+        try await waitUntil { model.shows("first", passing: interval, every: .seconds(2)) }
         try await call("input_actions", "second", op: "perform")
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitUntil { interval.sleepers == 1 }
         await model.loadMore()
         #expect(model.records == 20 && model.rows.first?.tool?.call == "second")
+        interval.advance(by: .seconds(2))
         // The tail asked for what came while it waited, showed its rows, and waits again.
         try await waitUntil {
             spy.queries.withLock { queries in
@@ -1114,5 +1118,15 @@ import Testing
             }
             try await Task.sleep(for: .milliseconds(10))
         }
+    }
+}
+
+extension ActivityModel {
+    // The call answered at the table's top; a tail that waits out its interval meanwhile has the clock moved past it.
+    func shows(_ call: String, passing interval: ManualClock, every coalesce: Duration) -> Bool {
+        if interval.sleepers > 0 {
+            interval.advance(by: coalesce)
+        }
+        return rows.first?.tool?.call == call && rows.first?.outcome == .ok
     }
 }

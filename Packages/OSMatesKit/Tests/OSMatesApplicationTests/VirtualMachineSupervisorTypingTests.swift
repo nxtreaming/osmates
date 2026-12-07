@@ -51,9 +51,11 @@ extension VirtualMachineSupervisorTests {
 
         control.refuseTyping(nil)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-        Task {
-            try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
+        let guest = control.guest
+        control.onPerform = { actions in
+            if actions.contains(.press(Keystroke(.return))) {
+                guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
+            }
         }
         #expect(try await supervisor.signIn("win", assumingLocked: false).status == .verified)
         #expect(Array(control.performed.suffix(2)) == [.type("mật khẩu"), .press(Keystroke(.return))])
@@ -104,9 +106,11 @@ extension VirtualMachineSupervisorTests {
 
         #expect(!control.performed.dropFirst(before).contains(.type("s3cret-pass")))
         control.refuseTyping(nil)
-        Task {
-            try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "ana", isLocked: false)
+        let guest = control.guest
+        control.onPerform = { actions in
+            if actions.contains(.press(Keystroke(.return))) {
+                guest.session = GuestSessionState(isGraphical: true, user: "ana", isLocked: false)
+            }
         }
         #expect(try await supervisor.signIn("mac", assumingLocked: false).status == .verified)
     }
@@ -115,13 +119,12 @@ extension VirtualMachineSupervisorTests {
     // between the two bounds answers a macOS or Linux machine's request, whose worker asks for the layout (ADR-0165),
     // and not one of no system's. The bounds count on a clock only the test moves, to between the two.
     @Test func aTypingRequestWaitsForTheLayout() async throws {
-        let scale = 0.02
         let actions: [InputAction] = [.type("hi")]
-        let plain = InputAction.answerBound(actions) * scale
-        let mapped = InputAction.answerBound(actions, typesOnGuestLayout: true) * scale
+        let plain = InputAction.answerBound(actions)
+        let mapped = InputAction.answerBound(actions, typesOnGuestLayout: true)
         #expect(mapped - plain > .milliseconds(800))
         let clock = ManualClock()
-        let supervisor = answeringSupervisor(answerScale: scale, answerClock: clock)
+        let supervisor = answeringSupervisor(clock: clock)
         for (worker, system) in [(Int32(7), GuestOperatingSystem?.some(.macOS)), (8, .linux), (9, nil)] {
             var spec = Fixtures.spec(name: system?.rawValue.lowercased() ?? "plain")
             spec.display = DisplaySpec(width: 1024, height: 768)

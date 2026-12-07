@@ -1134,6 +1134,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { networkCheckGate.isHeld = newValue }
     }
 
+    public var heldNetworkChecks: Int {
+        networkCheckGate.waiting
+    }
+
     public func checkNetwork(_ targets: [String], lookup: Bool, timeout: Duration) async throws -> NetworkCheck {
         try checkConnected()
         let (delay, clock) = state.withLock {

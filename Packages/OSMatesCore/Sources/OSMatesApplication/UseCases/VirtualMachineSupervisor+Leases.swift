@@ -327,7 +327,7 @@ extension VirtualMachineSupervisor {
 
     private func startLeaseWatch() {
         guard leaseWatch == nil else { return }
-        let clock = timing.leaseWatchClock
+        let clock = timing.clock
         leaseWatch = Task { [weak self] in
             while let self, await self.checkLeases() {
                 try? await clock.sleep(for: Self.leaseCheck)

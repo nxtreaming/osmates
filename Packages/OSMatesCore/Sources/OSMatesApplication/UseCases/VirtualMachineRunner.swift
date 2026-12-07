@@ -12,11 +12,10 @@ public actor VirtualMachineRunner {
         public var heartbeatTimeout: Duration
         public var heartbeatReplyDeadline: Duration
         // How long a request about a program waits for an agent that does not answer, or a guest the host holds,
-        // before it says what the guest does, and how long the worker remembers a program nobody asks about, on
-        // `programClock`, which tests move (ADR-0071); element reads are kept on it too (ADR-0142).
+        // before it says what the guest does, and how long the worker remembers a program nobody asks about (ADR-0071);
+        // element reads are kept as long (ADR-0142).
         public var answerWait: Duration
         public var startedProcessKept: Duration
-        public var programClock: @Sendable () -> SuspendingClock.Instant
         // An agent silent this long is lost; a guest whose agent is lost and whose screen is still this long is
         // unresponsive.
         public var agentLostAfter: Duration
@@ -108,24 +107,17 @@ public actor VirtualMachineRunner {
         // waits while the screen shows update work (ADR-0172).
         public var windowsBootPoll: Duration
         public var windowsLongestBoot: Duration
-        // The clock the host's holds and the guest's time are read on, which tests move.
-        var guestClock: @Sendable () -> SuspendingClock.Instant = { .now }
-        // The clock WinFsp's tries count the guest's time on, which tests move.
-        var installerClock: @Sendable () -> SuspendingClock.Instant = { .now }
+        // The clock every wait, deadline and age of the run counts on: the suspending clock, which stands still while
+        // the Mac sleeps (ADR-0109), or one a test moves.
+        public var clock: any Clock<Duration>
         // The Mac's time a read-back of the guest's clock brackets, which tests fix.
         var hostTime: @Sendable () -> Date = { .now }
-        // The clock the network check's wait for the guest's answer counts on, which tests move.
-        var probeClock: any Clock<Duration> = SuspendingClock()
-        // The clock the wait before the agent's next try runs on, which tests move.
-        var agentRetryClock: any Clock<Duration> = SuspendingClock()
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
             heartbeatTimeout: Duration = .seconds(5), heartbeatReplyDeadline: Duration = .seconds(5 * 60),
             answerWait: Duration = GuestProcessLimits.maximumWait,
-            startedProcessKept: Duration = GuestProcessLimits.keptUnasked,
-            programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
-            agentLostAfter: Duration = .seconds(10),
+            startedProcessKept: Duration = GuestProcessLimits.keptUnasked, agentLostAfter: Duration = .seconds(10),
             unresponsiveAfter: Duration = .seconds(30), agentUpdateWait: Duration = .seconds(180),
             pasteWait: Duration = .seconds(10), displayGuestStep: Duration = .seconds(10),
             displayShownWithin: Duration = .seconds(5), shutDownRequestShown: Duration = .seconds(120),
@@ -155,7 +147,8 @@ public actor VirtualMachineRunner {
             guestDNSRefusedRetry: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval,
             discOpen: Duration = DiscDrive.openLimit, discGuestWait: Duration = DiscDrive.guestWait,
             trustWait: Duration = .seconds(30), windowsBootPoll: Duration = .seconds(5),
-            windowsLongestBoot: Duration = FirmwareUpdate.longestBootWait
+            windowsLongestBoot: Duration = FirmwareUpdate.longestBootWait,
+            clock: any Clock<Duration> = SuspendingClock()
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -163,7 +156,6 @@ public actor VirtualMachineRunner {
             self.heartbeatReplyDeadline = heartbeatReplyDeadline
             self.answerWait = answerWait
             self.startedProcessKept = startedProcessKept
-            self.programClock = programClock
             self.agentLostAfter = agentLostAfter
             self.unresponsiveAfter = unresponsiveAfter
             self.agentUpdateWait = agentUpdateWait
@@ -218,6 +210,7 @@ public actor VirtualMachineRunner {
             self.discGuestWait = discGuestWait
             self.windowsBootPoll = windowsBootPoll
             self.windowsLongestBoot = windowsLongestBoot
+            self.clock = clock
         }
     }
 
@@ -239,6 +232,8 @@ public actor VirtualMachineRunner {
     private let bundleLock: (any BundleLock)?
     private let retryDelays: [Duration]
     let timing: Timing
+    // Instants on `timing.clock`, as the suspending clock's that the guest's holds and answers are kept in.
+    let clockNow: @Sendable () -> SuspendingClock.Instant
     private let readWorkerLog: @Sendable () async throws -> String
     let log: @Sendable (String) -> Void
     // The window's side of osmatesd's showWindow, which returns once the window has the person's attention.
@@ -456,6 +451,7 @@ public actor VirtualMachineRunner {
     private var heartbeats: Task<Void, Never>?
     private var heartbeatConnection = 0
     private var heartbeatSentAt: SuspendingClock.Instant?
+    private var lastHeard: (heard: SuspendingClock.Instant, onClock: SuspendingClock.Instant)?
     // Connections to the agent handed out, the last one's time, and the last restart of the guest the engine saw.
     var connections = 0
     var connectedAt: Date?
@@ -561,6 +557,7 @@ public actor VirtualMachineRunner {
         self.bundleLock = bundleLock
         self.retryDelays = retryDelays
         self.timing = timing
+        clockNow = suspendingInstants(on: timing.clock)
         self.guestAgents = guestAgents
         readWorkerLog = workerLog
         self.log = log
@@ -706,7 +703,7 @@ public actor VirtualMachineRunner {
             }
             startMemoryWatch()
             await startForwards(assignment.spec.forwards ?? [])
-            let started = ContinuousClock.now
+            let started = guestNow
             restarts.machineStarted(at: .now)
             quiet.started(at: guestNow)
             notedSilentStart = false
@@ -762,7 +759,7 @@ public actor VirtualMachineRunner {
                 case .networkLost(let reason) where isEgressDetached:
                     log("The detached network's attachment ended: \(reason)")
                 case .networkLost(let reason):
-                    let isAtStart = ContinuousClock.now - started < timing.startNetworkWindow
+                    let isAtStart = guestNow - started < timing.startNetworkWindow
                     let reason = await lostNetworkReason(reason, since: started)
                     let lost = "Network connection lost: \(reason)"
                     if let pauseReason {
@@ -870,8 +867,8 @@ public actor VirtualMachineRunner {
 
     // A NAT network's attachment the framework disconnects as the machine starts leaves it running without one, and
     // the host explains why (ADR-0104).
-    private func lostNetworkReason(_ reason: String, since started: ContinuousClock.Instant) async -> String {
-        guard ContinuousClock.now - started < timing.startNetworkWindow, let spec = assignment?.spec,
+    private func lostNetworkReason(_ reason: String, since started: SuspendingClock.Instant) async -> String {
+        guard guestNow - started < timing.startNetworkWindow, let spec = assignment?.spec,
             spec.boot.engine == .virtualization, case .nat? = spec.network
         else { return reason }
         let problem = await hostNetwork.explain(HostNetworkProblem(step: .startMachine, cause: .disconnected(reason)))
@@ -1003,14 +1000,14 @@ public actor VirtualMachineRunner {
                 let delay = delay(afterFailedAttempts: failedAttempts)
                 failedAttempts += 1
                 guard installation != nil else {
-                    try? await Task.sleep(for: delay)
+                    try? await sleep(for: delay)
                     continue
                 }
-                let since = unanswered ?? SuspendingClock.now
+                let since = unanswered ?? guestNow
                 unanswered = since
                 let deadline = since + timing.installRejoinLimit
-                try? await Task.sleep(until: min(SuspendingClock.now + delay, deadline), clock: .suspending)
-                if SuspendingClock.now >= deadline {
+                try? await sleep(until: min(guestNow + delay, deadline))
+                if guestNow >= deadline {
                     let limit = timing.installRejoinLimit.spoken
                     return await endInstallation("No osmatesd took the installation back within \(limit).")
                 }
@@ -1113,7 +1110,7 @@ public actor VirtualMachineRunner {
     private func stopMachine(timeout: Duration) async {
         if await suspendEnded() { return }
         guard let machine else { return }
-        let started = SuspendingClock.now
+        let started = guestNow
         let since = Date.now
         monitor?.cancel()
         let shownWork = shutdownWait.map { WindowsScreen.UpdateWork(percent: $0.percent) }
@@ -1123,7 +1120,7 @@ public actor VirtualMachineRunner {
         unansweredNotice = nil
         shutdownWait = nil
         let snapshotEnded = await waitForSnapshot()
-        var deadline = SuspendingClock.now + (snapshotEnded ? timeout : .zero)
+        var deadline = guestNow + (snapshotEnded ? timeout : .zero)
         var isHeldPastTheGrace = false
         if pauseReason == .person || isPausing {
             isHeldPastTheGrace = await !liftPersonsPause(before: deadline)
@@ -1132,7 +1129,7 @@ public actor VirtualMachineRunner {
         var hasLiftedRoom = false
         if case .volumeLow = pauseReason, !isHeldPastTheGrace {
             hasLiftedRoom = true
-            await liftRoomHold(within: deadline - SuspendingClock.now)
+            await liftRoomHold(within: deadline - guestNow)
         }
         var grace = Grace(
             timeout: timeout, ends: deadline, snapshotEnded: snapshotEnded, isHeldPastTheGrace: isHeldPastTheGrace)
@@ -1147,19 +1144,19 @@ public actor VirtualMachineRunner {
             var sleepHeldSince: SuspendingClock.Instant?
             while !hasLetGo, !isForcingStop {
                 if pauseReason == .hostAsleep {
-                    sleepHeldSince = sleepHeldSince ?? .now
+                    sleepHeldSince = sleepHeldSince ?? guestNow
                     try? await Task.sleep(for: .milliseconds(100))
                     continue
                 }
                 if let since = sleepHeldSince {
-                    deadline = deadline + (SuspendingClock.now - since)
+                    deadline = deadline + (guestNow - since)
                     sleepHeldSince = nil
                 }
-                guard SuspendingClock.now < deadline else { break }
+                guard guestNow < deadline else { break }
                 if let pauseReason {
                     guard case .volumeLow = pauseReason, !hasLiftedRoom else { break }
                     hasLiftedRoom = true
-                    await liftRoomHold(within: deadline - SuspendingClock.now)
+                    await liftRoomHold(within: deadline - guestNow)
                     if self.pauseReason != nil { break }
                 } else if !asked, await machine.canRequestStop {
                     // A pause that ends the wait for the agent's yes leaves the guest to be asked again.
@@ -1168,7 +1165,7 @@ public actor VirtualMachineRunner {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
             }
-            grace.hasRunOut = asked && SuspendingClock.now >= deadline
+            grace.hasRunOut = asked && guestNow >= deadline
             reason = hasLetGo || isForcingStop ? nil : cutReason(asked: asked, grace)
         }
         if let reason, !hasLetGo, !isForcingStop {
@@ -1177,10 +1174,7 @@ public actor VirtualMachineRunner {
             log(reason)
             try? await machine.stop()
         }
-        let ended = ContinuousClock.now + Self.runLoopWait
-        while !runEnded, ContinuousClock.now < ended {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
+        await waitForRunEnd()
         if !hasLetGo {
             await report(forcedState, detail: forcedOff)
         }
@@ -1217,10 +1211,10 @@ public actor VirtualMachineRunner {
 
     // False when a snapshot still holds the machine after `snapshotWait`.
     private func waitForSnapshot() async -> Bool {
-        let deadline = ContinuousClock.now + timing.snapshotWait
+        let deadline = guestNow + timing.snapshotWait
         while isTakingSnapshot {
-            guard ContinuousClock.now < deadline else { return false }
-            try? await Task.sleep(for: .milliseconds(50))
+            guard guestNow < deadline else { return false }
+            await waitForAgentChange(within: deadline - guestNow)
         }
         return true
     }
@@ -1242,7 +1236,7 @@ public actor VirtualMachineRunner {
         let (turns, turn) = AsyncStream.makeStream(of: Bool.self)
         Task {
             let isInTime = await withLifecycleTurn {
-                guard SuspendingClock.now < deadline else { return false }
+                guard guestNow < deadline else { return false }
                 if !hasLetGo, pauseReason == .person {
                     try? await liftPersonsPause(endingSleepHold: false)
                 }
@@ -1251,7 +1245,7 @@ public actor VirtualMachineRunner {
             turn.yield(isInTime)
         }
         let grace = Task {
-            try await Task.sleep(until: deadline, clock: .suspending)
+            try await sleep(until: deadline)
             turn.yield(false)
         }
         defer { grace.cancel() }
@@ -1315,7 +1309,7 @@ public actor VirtualMachineRunner {
         return await withTaskGroup(of: PowerOffAnswer.self) { group in
             group.addTask {
                 do {
-                    try await Self.withTimeout(timeout) {
+                    try await self.withTimeout(timeout) {
                         await self.keepClock(with: agent, timeout: nil)
                         try Task.checkCancellation()
                         try await agent.powerOff()
@@ -1533,8 +1527,8 @@ public actor VirtualMachineRunner {
         shutdownWait = nil
         guard state == .running, let machine, await machine.isRunning, !isShuttingDown else { return }
         let shown = timing.shutDownRequestShown
-        unansweredNotice = Task { [weak self] in
-            try? await Task.sleep(for: shown)
+        unansweredNotice = Task { [weak self, clock = timing.clock] in
+            try? await clock.sleep(for: shown)
             guard !Task.isCancelled else { return }
             await self?.endUnansweredNotice()
         }
@@ -1605,10 +1599,7 @@ public actor VirtualMachineRunner {
             log(Self.terminated)
             try? await machine.stop()
         }
-        let ended = ContinuousClock.now + Self.runLoopWait
-        while !runEnded, ContinuousClock.now < ended {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
+        await waitForRunEnd()
     }
 
     // A size a display's window asks for: nil when a later request replaced it or nothing changes. While the guest is
@@ -1750,7 +1741,7 @@ public actor VirtualMachineRunner {
         guard isWindowsOnEngine else { return }
         let read = { @Sendable in try await agent.sessionState() }
         let answer =
-            if let timeout { try? await Self.withTimeout(timeout, read) } else { try? await read() }
+            if let timeout { try? await withTimeout(timeout, read) } else { try? await read() }
         guard let session = answer else { return }
         await keepClock(in: session)
     }
@@ -1880,7 +1871,7 @@ public actor VirtualMachineRunner {
     // Unknown when the agent does not answer in time, which counts as nobody.
     private func userAtScreen() async -> Bool {
         guard let agent = readyAgent(),
-            let session = try? await Self.withTimeout(timing.heartbeatTimeout, { try await agent.sessionState() })
+            let session = try? await withTimeout(timing.heartbeatTimeout, { try await agent.sessionState() })
         else { return false }
         return session.user != nil && !session.showsLoginScreen
     }
@@ -1949,7 +1940,24 @@ public actor VirtualMachineRunner {
         quiet.span(from: start, to: guestNow)
     }
 
-    var guestNow: SuspendingClock.Instant { timing.guestClock() }
+    // Now on `timing.clock`, which every wait and age of the run counts.
+    nonisolated var guestNow: SuspendingClock.Instant { clockNow() }
+
+    nonisolated func sleep(for duration: Duration) async throws {
+        try await timing.clock.sleep(for: duration)
+    }
+
+    nonisolated func sleep(until deadline: SuspendingClock.Instant) async throws {
+        try await timing.clock.sleep(for: deadline - guestNow)
+    }
+
+    // Returns once the run loop reported the machine's final state, or after `runLoopWait`.
+    func waitForRunEnd() async {
+        let ended = guestNow + Self.runLoopWait
+        while !runEnded, guestNow < ended {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
 
     // Waits for an agent of the app's build, `wait` of the guest's time. A guest request also waits for an update in
     // progress. The person's pause, the Mac's sleep and a snapshot stand the wait still; the host's other holds end it
@@ -2048,7 +2056,7 @@ public actor VirtualMachineRunner {
                 }
             }
             if let limit, guestTime(since: limit.since) + Self.guestAgentRetryInterval >= limit.wait { return nil }
-            try? await timing.agentRetryClock.sleep(for: Self.guestAgentRetryInterval)
+            try? await sleep(for: Self.guestAgentRetryInterval)
         }
         return nil
     }
@@ -2193,7 +2201,7 @@ public actor VirtualMachineRunner {
                 return true
             } catch ServiceError.guestAgentBusy {
                 // The agent has yet to close a connection the worker gave up on, which owns the update until then.
-                try? await Task.sleep(for: Self.guestAgentRetryInterval)
+                try? await sleep(for: Self.guestAgentRetryInterval)
                 continue
             } catch {}
             updater.close()
@@ -2254,7 +2262,7 @@ public actor VirtualMachineRunner {
         agentChanged()
     }
 
-    private func agentChanged() {
+    func agentChanged() {
         let waiters = agentWaiters.values
         agentWaiters = [:]
         for waiter in waiters {
@@ -2262,25 +2270,29 @@ public actor VirtualMachineRunner {
         }
     }
 
-    // Returns when the agent's state changes, after `wait` of the suspending clock, or when the task is cancelled.
+    // Returns when the agent's state or the guest's hold changes, after `wait` of the runner's clock from the call, or
+    // when the task is cancelled.
     func waitForAgentChange(within wait: Duration) async {
         let waiter = UUID()
-        let timer = Task { [weak self] in
-            try? await Task.sleep(for: wait, clock: .suspending)
-            await self?.resumeAgentWaiter(waiter)
-        }
+        let deadline = guestNow + wait
+        var timer: Task<Void, Never>?
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 if Task.isCancelled {
                     continuation.resume()
                 } else {
                     agentWaiters[waiter] = continuation
+                    // Started once the waiter is there, so that a wait already over still finds it.
+                    timer = Task { [weak self] in
+                        try? await self?.sleep(until: deadline)
+                        await self?.resumeAgentWaiter(waiter)
+                    }
                 }
             }
         } onCancel: {
             Task { await self.resumeAgentWaiter(waiter) }
         }
-        timer.cancel()
+        timer?.cancel()
     }
 
     private func resumeAgentWaiter(_ waiter: UUID) {
@@ -2305,7 +2317,7 @@ public actor VirtualMachineRunner {
     private func monitorGuest() async {
         while !Task.isCancelled, let machine, await machine.isRunning {
             await watchGuest(machine)
-            try? await Task.sleep(for: timing.heartbeatInterval)
+            try? await sleep(for: timing.heartbeatInterval)
         }
         heartbeats?.cancel()
     }
@@ -2385,9 +2397,9 @@ public actor VirtualMachineRunner {
                 hearAgent()
                 // A beat that ran out its deadline unanswered stays the one silence counts from.
                 if heartbeatSentAt.map(quiet.answered(since:)) ?? true {
-                    heartbeatSentAt = .now
+                    heartbeatSentAt = guestNow
                 }
-                let sentAt = SuspendingClock.now
+                let sentAt = guestNow
                 let reply = await Result { try await agent.sessionState(within: timing.heartbeatReplyDeadline) }
                 hearAgent()
                 let answered =
@@ -2401,7 +2413,7 @@ public actor VirtualMachineRunner {
                     await noteClipboard(nil)
                 }
             }
-            try? await Task.sleep(for: timing.heartbeatInterval)
+            try? await sleep(for: timing.heartbeatInterval)
         }
     }
 
@@ -2433,12 +2445,22 @@ public actor VirtualMachineRunner {
         agentChanged()
     }
 
+    // An answer the agent's channel took on the suspending clock, as long ago on `timing.clock` when first seen, so
+    // that the time a test moves past it counts as silence.
+    private func onClock(_ heard: SuspendingClock.Instant) -> SuspendingClock.Instant {
+        guard !(timing.clock is SuspendingClock) else { return heard }
+        if let lastHeard, lastHeard.heard == heard { return lastHeard.onClock }
+        let onClock = guestNow - heard.duration(to: .now)
+        lastHeard = (heard, onClock)
+        return onClock
+    }
+
     // What the current connection last heard of the agent.
     func hearAgent() {
         switch agent {
         case .ready(let agent, _), .installingDrivers(let agent, _, _):
             if let heard = agent.lastHeard {
-                quiet.heard(at: heard)
+                quiet.heard(at: onClock(heard))
             }
         default:
             break
@@ -2446,7 +2468,7 @@ public actor VirtualMachineRunner {
     }
 
     var isAgentAnswering: Bool {
-        quiet.isAnswering(heartbeatSentAt: heartbeatSentAt, window: timing.heartbeatTimeout, at: .now)
+        quiet.isAnswering(heartbeatSentAt: heartbeatSentAt, window: timing.heartbeatTimeout, at: guestNow)
     }
 
     func silence() -> GuestSilence {
@@ -2458,7 +2480,7 @@ public actor VirtualMachineRunner {
     // for `unresponsiveAfter`, which a display macOS does not draw cannot tell (ADR-0071).
     private func noticeSilence(of machine: any RunningMachine) async {
         guard observation.connected else { return }
-        let now = SuspendingClock.now
+        let now = guestNow
         let shown = try? await machine.displayState()
         let frame = shown?.frame
         guard let silentSince = observation.silentSince else {
@@ -2514,6 +2536,13 @@ public actor VirtualMachineRunner {
         _ timeout: Duration, _ body: @escaping @Sendable () async throws -> Result
     ) async throws -> Result {
         try await withTimeout(timeout, on: SuspendingClock(), body)
+    }
+
+    // `body`'s answer within `timeout` of the runner's clock.
+    nonisolated func withTimeout<Result: Sendable>(
+        _ timeout: Duration, _ body: @escaping @Sendable () async throws -> Result
+    ) async throws -> Result {
+        try await Self.withTimeout(timeout, on: timing.clock, body)
     }
 
     static func withTimeout<Result: Sendable>(
@@ -2712,7 +2741,7 @@ extension VirtualMachineRunner: MachineControl {
         -> AccessibilityRead
     {
         let started = ContinuousClock.now
-        let pending = try elementReads.begin(read, now: timing.programClock())
+        let pending = try elementReads.begin(read, now: guestNow)
         var request = pending.request
         let kind: String =
             switch read {
@@ -2732,7 +2761,7 @@ extension VirtualMachineRunner: MachineControl {
                     + "\(tree.walked) walked, truncated \(tree.truncation?.rawValue ?? "no"), in \(tree.elapsed) in the "
                     + "guest and \(took) in all.")
             if shown.map({ tree.displayWidth == $0.width && tree.displayHeight == $0.height }) ?? true {
-                let finished = try elementReads.finish(pending, tree: tree, now: timing.programClock())
+                let finished = try elementReads.finish(pending, tree: tree, now: guestNow)
                 var boxes: [String: ElementBox] = [:]
                 for element in tree.elements {
                     boxes[element.ref] = element.box
@@ -2752,7 +2781,7 @@ extension VirtualMachineRunner: MachineControl {
 
     func act(_ action: ElementAction, with agent: any GuestAgent) async throws -> ElementActionResult {
         let started = ContinuousClock.now
-        elementReads.touch(now: timing.programClock())
+        elementReads.touch(now: guestNow)
         let result = try await agent.act(action, epoch: accessibilityEpoch)
         log(
             "Accessibility \(action.kind.rawValue) on \(action.ref): \(result.pattern.rawValue), "
@@ -2776,17 +2805,17 @@ extension VirtualMachineRunner: MachineControl {
             let guestDisplay = await resizing?.guestDisplay
             let readiness = currentReadiness
             do {
-                var status = try await Self.withTimeout(timeout) {
+                var status = try await withTimeout(timeout) {
                     GuestAgentStatus(
                         identity: identity, guest: try await agent.info(), session: try await agent.sessionState(),
                         display: guestDisplay, readiness: readiness)
                 }
                 // Read when asked, within its own wait; an agent without the method has none (ADR-0125, ADR-0165).
                 if assignment?.spec.guestSystem == .linux {
-                    status.locale = try? await Self.withTimeout(InputAction.layoutWait) { try await agent.locale() }
+                    status.locale = try? await withTimeout(InputAction.layoutWait) { try await agent.locale() }
                 }
                 if assignment?.spec.guestSystem == .macOS {
-                    status.locale = try? await Self.withTimeout(InputAction.layoutWait) { try await agent.locale() }
+                    status.locale = try? await withTimeout(InputAction.layoutWait) { try await agent.locale() }
                     if let locale = status.locale, let layout = locale.layout, let hostLocale {
                         if MacKeyMap.typesAsUS(layout) {
                             status.layoutOnThisMac = true

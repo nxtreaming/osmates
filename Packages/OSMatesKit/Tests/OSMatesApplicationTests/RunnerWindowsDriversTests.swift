@@ -46,7 +46,7 @@ import Testing
         _ spec: VirtualMachineSpec? = nil, codes: [String: Int32] = [:], output: String = "",
         retryFor: Duration = .milliseconds(150), driverDisplayWait: Duration = .milliseconds(200),
         driverPassLimit: Duration = .seconds(15 * 60), carriesFiles: Bool = true,
-        guestTime: Locked<SuspendingClock.Instant>? = nil,
+        installerRetryEvery: Duration = .milliseconds(20), clock: any Clock<Duration> = SuspendingClock(),
         prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (
         runner: VirtualMachineRunner, machine: FakeMachine, coordinator: FakeWorkerCoordinator,
@@ -60,14 +60,12 @@ import Testing
             prepare(guest)
         }
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
-        var timing = VirtualMachineRunner.Timing(
+        let timing = VirtualMachineRunner.Timing(
             guestAgentWait: .seconds(5), heartbeatInterval: .milliseconds(20), heartbeatTimeout: .milliseconds(200),
             agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20), pasteWait: .milliseconds(100),
             driverPassLimit: driverPassLimit, driverDisplayWait: driverDisplayWait,
-            installerRetryEvery: .milliseconds(20), installerRetryFor: retryFor, gpuDrawsAfterLogin: .seconds(30))
-        if let guestTime {
-            timing.installerClock = { guestTime.value }
-        }
+            installerRetryEvery: installerRetryEvery, installerRetryFor: retryFor, gpuDrawsAfterLogin: .seconds(30),
+            clock: clock)
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
             retryDelays: [.milliseconds(1)], timing: timing,
@@ -184,15 +182,17 @@ import Testing
     }
 
     // 1618: another installation runs; tried again, then the pass ends with the service started again and the files
-    // gone. Each try takes 50 ms of guest time on the test's clock, so three fit the 150 ms with 20 ms between.
+    // gone. Each try takes 50 ms of the runner's clock, which moves only then, so three fit the 120 ms.
     @Test func triesWinFspAgainWhileAnotherInstallationRuns() async throws {
-        let guestTime = Locked(SuspendingClock.now)
+        let clock = ManualClock()
         let codes: [String: Int32] = ["msiexec.exe": 1618]
         let exits = Self.exits(codes)
-        let (_, machine, coordinator, run) = try await running(codes: codes, guestTime: guestTime) {
+        let (_, machine, coordinator, run) = try await running(
+            codes: codes, retryFor: .milliseconds(120), installerRetryEvery: .zero, clock: clock
+        ) {
             $0.responder = { command in
                 if command.arguments.joined(separator: " ").contains("msiexec.exe") {
-                    guestTime.withLock { $0 += .milliseconds(50) }
+                    clock.advance(by: .milliseconds(50))
                 }
                 return await exits(command)
             }
@@ -381,9 +381,18 @@ import Testing
         try await stop(machine, run)
     }
 
+    // The GPU shows once its driver went in, before the pass looks for it.
     @Test func saysNothingOfTheDisplayWhenTheGPUShows() async throws {
-        let (_, machine, coordinator, run) = try await running(codes: ["viogpudo.inf": 0]) { _ in }
-        machine.displaySource = .gpu
+        let (engine, codes) = (engine, ["viogpudo.inf": Int32(0)])
+        let exits = Self.exits(codes)
+        let (_, machine, coordinator, run) = try await running(codes: codes) {
+            $0.responder = { command in
+                if command.arguments.joined(separator: " ").contains("viogpudo.inf") {
+                    engine.machines.last?.displaySource = .gpu
+                }
+                return await exits(command)
+            }
+        }
         try await ended(coordinator)
 
         let report = try #require(Self.installed(coordinator.events))

@@ -16,16 +16,16 @@ import Testing
     func makeRunner(
         _ coordinator: FakeWorkerCoordinator, addressWithin: Duration = .seconds(5),
         readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero,
-        heartbeatTimeout: Duration = .milliseconds(500), macTime: Date? = nil,
-        probeTimeout: Duration? = .milliseconds(100), probeClock: (any Clock<Duration>)? = nil
+        heartbeatTimeout: Duration = .milliseconds(500), heartbeatInterval: Duration = .milliseconds(20),
+        macTime: Date? = nil, probeTimeout: Duration? = .milliseconds(100),
+        clock: any Clock<Duration> = SuspendingClock()
     ) -> VirtualMachineRunner {
         var timing = VirtualMachineRunner.Timing(
-            guestAgentWait: .seconds(10), heartbeatInterval: .milliseconds(20), heartbeatTimeout: heartbeatTimeout,
+            guestAgentWait: .seconds(10), heartbeatInterval: heartbeatInterval, heartbeatTimeout: heartbeatTimeout,
             addressWithin: addressWithin, addressPoll: .milliseconds(10), addressRecheck: .milliseconds(20),
-            readinessRecheck: readinessRecheck, startNetworkWindow: startNetworkWindow
+            readinessRecheck: readinessRecheck, startNetworkWindow: startNetworkWindow, clock: clock
         )
         if let probeTimeout { timing.probeTimeout = probeTimeout }
-        if let probeClock { timing.probeClock = probeClock }
         if let macTime {
             timing.hostTime = { macTime }
         }
@@ -45,16 +45,17 @@ import Testing
     func running(
         _ spec: VirtualMachineSpec? = nil, addressWithin: Duration = .seconds(5),
         readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero,
-        heartbeatTimeout: Duration = .milliseconds(500), macTime: Date? = nil,
-        probeTimeout: Duration? = .milliseconds(100), probeClock: (any Clock<Duration>)? = nil,
+        heartbeatTimeout: Duration = .milliseconds(500), heartbeatInterval: Duration = .milliseconds(20),
+        macTime: Date? = nil, probeTimeout: Duration? = .milliseconds(100),
+        clock: any Clock<Duration> = SuspendingClock(),
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(
             coordinator, addressWithin: addressWithin, readinessRecheck: readinessRecheck,
-            startNetworkWindow: startNetworkWindow, heartbeatTimeout: heartbeatTimeout, macTime: macTime,
-            probeTimeout: probeTimeout, probeClock: probeClock)
+            startNetworkWindow: startNetworkWindow, heartbeatTimeout: heartbeatTimeout,
+            heartbeatInterval: heartbeatInterval, macTime: macTime, probeTimeout: probeTimeout, clock: clock)
         engine.prepareGuest = start
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
@@ -104,27 +105,33 @@ import Testing
     }
 
     // The guest's lookup and the runner's wait for its answer count on one clock only the test moves: the verdict
-    // comes once the lookup ends within the guest's budget, before the runner's wait would end.
+    // comes once the lookup ends within the guest's budget, before the runner's wait would end. Heartbeats an hour
+    // apart leave the guest monitor's and the heartbeat's waits standing.
     @Test(arguments: [false, true])
     func readinessUsesTheProductionDNSBudget(unavailable: Bool) async throws {
         let clock = ManualClock()
         let lookup: Duration = unavailable ? .seconds(60) : .milliseconds(5250)
-        let (_, machine, run, coordinator) = try await running(probeTimeout: nil, probeClock: clock) { guest in
+        let (_, machine, run, coordinator) = try await running(
+            heartbeatInterval: .seconds(3600), probeTimeout: nil, clock: clock
+        ) { guest in
             guest.networkLookupDelay = lookup
             guest.clock = clock
+            guest.holdsNetworkChecks = true
         }
         defer {
             machine.finish(with: .stopped)
             run.cancel()
         }
-        try await eventually { !machine.guest.networkCheckTimeouts.isEmpty }
+        let loops = 2
+        try await eventually { machine.guest.heldNetworkChecks == 1 && clock.sleepers == loops + 1 }
         let timeout = try #require(machine.guest.networkCheckTimeouts.first)
         #expect(timeout == .seconds(6), "the runner must send the full production budget to the guest")
-        try await eventually { clock.sleepers == 2 }
+        machine.guest.holdsNetworkChecks = false
+        try await eventually { clock.sleepers == loops + 2 }
         clock.advance(by: min(lookup, timeout))
-        #expect(clock.sleepers == 1, "the runner's wait outlasts the guest's budget")
+        #expect(clock.sleepers == loops + 1, "the runner's wait outlasts the guest's budget")
         try await eventually { !networks(coordinator).isEmpty }
-        #expect(clock.sleepers == 0, "the runner's wait ended with the guest's answer")
+        #expect(clock.now.offset == min(lookup, timeout), "the runner's wait ended with the guest's answer")
         let elapsed = try #require(machine.guest.networkCheckDurations.first)
         if unavailable {
             guard case .noDNS? = networks(coordinator).first else {

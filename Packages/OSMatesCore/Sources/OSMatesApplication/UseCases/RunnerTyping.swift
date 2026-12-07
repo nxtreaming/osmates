@@ -75,12 +75,12 @@ extension VirtualMachineRunner {
     ) async -> Answer? {
         if caller == .osmatesd {
             let wait = InputAction.signInLayoutWait
-            return try? await Self.withTimeout(wait) {
+            return try? await withTimeout(wait) {
                 try await self.withGuestAgent(waiting: wait) { try await ask($0) }
             }
         }
         guard let agent = readyAgent() else { return nil }
-        return try? await Self.withTimeout(InputAction.layoutWait) { try await ask(agent) }
+        return try? await withTimeout(InputAction.layoutWait) { try await ask(agent) }
     }
 
     // The account's layout when one is signed in, the lock screen included. Without one, nothing reads the login
@@ -268,7 +268,7 @@ extension VirtualMachineRunner {
     // The keys a macOS set-up presses on a Resume, as its guest's layout gives them; nil when that layout cannot be
     // read or the Mac lacks it (ADR-0125).
     func setUpShortcuts(_ keystrokes: [Keystroke], through agent: any GuestAgent) async -> [Keystroke]? {
-        guard let state = try? await Self.withTimeout(InputAction.layoutWait, { try await agent.locale() }),
+        guard let state = try? await withTimeout(InputAction.layoutWait, { try await agent.locale() }),
             let layout = state.layout
         else { return nil }
         guard !MacKeyMap.typesAsUS(layout) else { return keystrokes }

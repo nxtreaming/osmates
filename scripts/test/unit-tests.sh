@@ -16,9 +16,8 @@ swift build --package-path $PACKAGE --build-tests
 failed=0
 $deadline 3000 $package_test --skip OSMatesIntegrationTests --skip FuzzTests --skip OSMatesApplicationTests \
 	$events "$results/unit.jsonl" || failed=$?
-# Stopgap until wave 3 of the test cleanup puts the runner's waits on injected clocks: started all at once, the target's
-# 3,300 tests queue behind each other's turns and 20 ms heartbeats, and a 3-core runner takes their 10 and 30 s waits
-# past their limits.
+# Started all at once, the target's 3,300 tests queue behind each other, and the suites still on the Mac's clock (remote
+# sessions, the update transition, job queue creations, guest requests) run out of their bounds (testing.md).
 SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=24 $deadline 1200 $package_test --filter OSMatesApplicationTests \
 	$events "$results/application.jsonl" || failed=$?
 [ "$failed" -eq 0 ] || exit "$failed"

@@ -24,12 +24,17 @@ import Testing
                 box: ElementBox(x: 10, y: 50, width: 780, height: 540), actions: [.setValue, .focus]),
         ], walked: 3)
 
-    func running(programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now }) async throws
+    func running(clock: ManualClock? = nil) async throws
         -> (VirtualMachineRunner, FakeWorkerCoordinator, Task<Void, Never>, FakeMachine)
     {
         let (runner, coordinator, run) = try await display.running(
-            prepare: { guest in guest.accessibilityTree = Self.tree }, programClock: programClock)
-        try await display.settled(coordinator)
+            prepare: { guest in guest.accessibilityTree = Self.tree }, clock: clock ?? SuspendingClock())
+        if let clock {
+            let machine = try display.machine
+            try await drive(clock) { await display.isSettled(coordinator, machine) }
+        } else {
+            try await display.settled(coordinator)
+        }
         return (runner, coordinator, run, try display.machine)
     }
 
@@ -273,18 +278,18 @@ import Testing
     }
 
     @Test func anActKeepsTheReadsAsTheGuestsRefs() async throws {
-        let clock = ProgramClock()
-        let (runner, _, run, _) = try await running(programClock: { clock.time.withLock { $0 } })
+        let clock = ManualClock()
+        let (runner, _, run, _) = try await running(clock: clock)
         let first = try await read(runner, .tree(.init(), mode: .full))
-        clock.time.withLock { $0 += .seconds(540) }
+        clock.advance(by: .seconds(540))
         _ = try await act(runner, "kqzxw2")
-        clock.time.withLock { $0 += .seconds(120) }
+        clock.advance(by: .seconds(120))
 
         let again = try await read(runner, .changes(since: first.id, timeout: .seconds(5)))
 
         #expect(again.changes?.unchanged == 2)
         // 10 minutes with no element request.
-        clock.time.withLock { $0 += .seconds(600) }
+        clock.advance(by: .seconds(600))
         await #expect(throws: ServiceError.noSuchElementRead(again.id)) {
             try await read(runner, .changes(since: again.id, timeout: .seconds(5)))
         }

@@ -27,12 +27,12 @@ extension VirtualMachineRunner {
         await withInputTurn {
             try? await send([.move(to: nudge), .move(to: back)])
         }
-        try? await Task.sleep(for: timing.displayWake)
+        try? await sleep(for: timing.displayWake)
     }
 
     // MARK: - The stop
 
-    // The suspending clock, so the Mac's sleep counts toward neither the grace, the stall nor the cap.
+    // The runner's clock, so the Mac's sleep counts toward neither the grace, the stall nor the cap.
     struct WindowsStop {
         let started: SuspendingClock.Instant
         // Nil once the stop waits for Windows.
@@ -89,7 +89,7 @@ extension VirtualMachineRunner {
     ) async -> String? {
         var stop = WindowsStop(started: started, graceEnds: grace.ends, update: shown)
         while !hasLetGo, !isForcingStop {
-            let now = SuspendingClock.now
+            let now = guestNow
             stop.noteHold(pauseReason, at: now)
             if restartedInStop {
                 restartedInStop = false
@@ -205,7 +205,7 @@ extension VirtualMachineRunner {
         log(Self.pressingAgain)
         await report(.stopping, detail: Self.pressingAgain)
         try? await pressPowerButton(machine)
-        stop.graceEnds = SuspendingClock.now + grace.timeout
+        stop.graceEnds = guestNow + grace.timeout
         return true
     }
 
@@ -230,7 +230,7 @@ extension VirtualMachineRunner {
     }
 
     private func startWaiting(_ stop: inout WindowsStop, _ machine: any RunningMachine, since: Date) async {
-        let now = SuspendingClock.now
+        let now = guestNow
         stop.graceEnds = nil
         stop.lastProgress = stop.unheld(at: now)
         stop.writes = await machine.diskWrites
@@ -287,7 +287,7 @@ extension VirtualMachineRunner {
         let previous = screenReads
         let machine = machine
         let reader = screenReader
-        let wait = timing.screenReadWait
+        let (wait, clock) = (timing.screenReadWait, timing.clock)
         let read = Task<[ScreenText]?, Never> {
             await previous?.value
             guard let reader else { return nil }
@@ -299,7 +299,7 @@ extension VirtualMachineRunner {
             } else {
                 return nil
             }
-            return try? await withDeadline(wait) { try await reader.recognizeText(in: image) }
+            return try? await withDeadline(wait, on: clock) { try await reader.recognizeText(in: image) }
         }
         screenReads = Task { _ = await read.value }
         return read
@@ -323,19 +323,19 @@ extension VirtualMachineRunner {
     // The window's Shut Down: its notice lasts `shutDownRequestShown`, and for Windows on the engine as long as the
     // screen shows Windows' update work, which the notice then names.
     func followShutDownRequest() async {
-        let ends = ContinuousClock.now + timing.shutDownRequestShown
+        let ends = guestNow + timing.shutDownRequestShown
         if isWindowsOnEngine, screenReader != nil {
             while !Task.isCancelled {
-                let left = ends - .now
-                try? await Task.sleep(for: left > .zero ? min(timing.shutdownWatch, left) : timing.shutdownWatch)
+                let left = ends - guestNow
+                try? await sleep(for: left > .zero ? min(timing.shutdownWatch, left) : timing.shutdownWatch)
                 guard !Task.isCancelled else { return }
                 let found = await readScreen().value.flatMap { WindowsScreen.updateWork(in: $0) }
                 guard !Task.isCancelled else { return }
                 await showUpdateWork(found)
-                if found == nil, ContinuousClock.now >= ends { break }
+                if found == nil, guestNow >= ends { break }
             }
         } else {
-            try? await Task.sleep(until: ends)
+            try? await sleep(until: ends)
         }
         guard !Task.isCancelled else { return }
         await endShutDownRequest()
@@ -365,13 +365,13 @@ extension VirtualMachineRunner {
         }
         let read: Task<[ScreenText]?, Never>? = lastScreen.map { readScreen($0) }
         let previous = restartCount
-        let wait = timing.restartReadWait
-        let deadline = ContinuousClock.now + wait
-        restartCount = Task { [weak self] in
+        let (wait, clock) = (timing.restartReadWait, timing.clock)
+        let deadline = guestNow + wait
+        restartCount = Task { [weak self, clockNow] in
             await previous?.value
             let lines: [ScreenText]?? =
                 if let read {
-                    try? await withDeadline(max(.zero, deadline - .now)) { await read.value }
+                    try? await withDeadline(max(.zero, deadline - clockNow()), on: clock) { await read.value }
                 } else {
                     .some(nil)
                 }
@@ -440,6 +440,6 @@ extension VirtualMachineRunner {
         guard forcedState == .failed else { return }
         await restartCount?.value
         guard installation == nil, let late = lateStopCodes else { return }
-        _ = try? await withDeadline(timing.screenReadWait) { await late.value }
+        _ = try? await withDeadline(timing.screenReadWait, on: timing.clock) { await late.value }
     }
 }

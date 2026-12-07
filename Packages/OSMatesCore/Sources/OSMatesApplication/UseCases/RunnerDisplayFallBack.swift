@@ -29,7 +29,7 @@ extension VirtualMachineRunner {
         switch source {
         case .firmware:
             bootDisplay.reportedFallBack = true
-            bootDisplay.fallBackSince = .now
+            bootDisplay.fallBackSince = guestNow
         case .gpu:
             bootDisplay.fallBackSince = nil
             guard bootDisplay.recordedFallBack else { return }
@@ -70,8 +70,8 @@ extension VirtualMachineRunner {
         bootDisplay.loginChecked = true
         let boot = guestRestarts
         let wait = timing.gpuDrawsAfterLogin
-        Task { [weak self] in
-            try? await Task.sleep(for: wait)
+        Task { [weak self, clock = timing.clock] in
+            try? await clock.sleep(for: wait)
             await self?.judgeGPUDrew(inBoot: boot)
         }
     }

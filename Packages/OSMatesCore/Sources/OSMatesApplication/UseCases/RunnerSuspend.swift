@@ -132,13 +132,6 @@ extension VirtualMachineRunner {
         return true
     }
 
-    func waitForRunEnd() async {
-        let ended = ContinuousClock.now + Self.runLoopWait
-        while !runEnded, ContinuousClock.now < ended {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-    }
-
     // The flush is bounded, and a guest without a connected agent goes without it: its disks are then as after a power
     // cut should the memory be lost. The guest's clock stands still from the hold.
     private func saveAndTurnOff() async throws -> Suspension {

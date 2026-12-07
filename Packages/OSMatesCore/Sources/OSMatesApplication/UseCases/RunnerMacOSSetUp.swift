@@ -9,8 +9,10 @@ extension VirtualMachineRunner {
 
     func startSetUp(on machine: any RunningMachine) {
         guard setUp == nil, let provisioning = assignment?.spec.provisioning else { return }
+        var setUpTiming = timing.macOSSetUp
+        setUpTiming.clock = timing.clock
         let setUp = MacOSSetUp(
-            timing: timing.macOSSetUp,
+            timing: setUpTiming,
             readScreen: { [weak self] in await self?.readMacScreen() },
             perform: { [weak self] actions in
                 guard let self else { throw CancellationError() }
@@ -84,7 +86,9 @@ extension VirtualMachineRunner {
         let wait = timing.screenReadWait
         do {
             let shot = try await machine.screenshot(maxPixelSize: nil)
-            let lines = try await withDeadline(wait) { try await screenReader.recognizeText(in: shot.png) }
+            let lines = try await withDeadline(wait, on: timing.clock) {
+                try await screenReader.recognizeText(in: shot.png)
+            }
             return MacOSSetUp.Screen(lines: lines, height: shot.height)
         } catch {
             log("The set-up could not read the screen: \(error)")

@@ -104,3 +104,11 @@ private final class DeadlineGate<T: Sendable>: Sendable {
         }
     }
 }
+
+// Now on `clock`, as an instant of the suspending clock, for code that keeps suspending instants and counts on a clock
+// a test moves.
+func suspendingInstants<C: Clock<Duration>>(on clock: C) -> @Sendable () -> SuspendingClock.Instant {
+    if let clock = clock as? SuspendingClock { return { clock.now } }
+    let (origin, start) = (SuspendingClock.now, clock.now)
+    return { origin.advanced(by: start.duration(to: clock.now)) }
+}

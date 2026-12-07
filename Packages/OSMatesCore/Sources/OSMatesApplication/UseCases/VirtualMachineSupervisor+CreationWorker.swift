@@ -36,7 +36,7 @@ extension VirtualMachineSupervisor {
         if !record.status.state.isFinal, let failure = await powerOff(control) {
             return await forceQuit(worker, of: id, name: name, because: "\(forced) \(failure)")
         }
-        let stopped = records[id]?.stoppedAt ?? .now
+        let stopped = records[id]?.stoppedAt ?? now
         guard await !waitForExit(of: worker, until: stopped + timing.workerExit) else { return }
         let limit = timing.workerExit.spoken
         await forceQuit(

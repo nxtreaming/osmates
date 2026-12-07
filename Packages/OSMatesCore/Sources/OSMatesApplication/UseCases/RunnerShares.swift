@@ -96,7 +96,7 @@ extension VirtualMachineRunner {
                 } catch {
                     await self.noteMountFailure(error)
                 }
-                try? await Task.sleep(for: Self.shareMountRetry)
+                try? await self.sleep(for: Self.shareMountRetry)
             }
         }
     }

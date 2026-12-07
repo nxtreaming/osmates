@@ -35,12 +35,11 @@ import Testing
         sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil,
         suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180),
         signInVerification: Duration = .seconds(1), signInFocus: Duration = .milliseconds(500),
-        firstLogonRead: Duration = .milliseconds(50), startClock: any Clock<Duration> = SuspendingClock(),
-        answerClock: any Clock<Duration> = SuspendingClock(),
+        firstLogonRead: Duration = .milliseconds(50), clock: any Clock<Duration> = SuspendingClock(),
         xcodeBootWait: Duration = .seconds(10), library: MachineLibrary? = nil, editions: Editions = .everything,
         networkRecords: FakeNetworkRecordStore? = nil, hostNetwork: FakeHostNetwork = FakeHostNetwork()
     ) -> VirtualMachineSupervisor {
-        var timing = VirtualMachineSupervisor.Timing(
+        let timing = VirtualMachineSupervisor.Timing(
             setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
             signInVerification: signInVerification,
             rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
@@ -54,9 +53,8 @@ import Testing
             sshAddressWait: sshAddressWait,
             sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
             recordRetention: recordRetention, signInFocus: signInFocus,
-            signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay, firstLogonRead: firstLogonRead)
-        timing.startClock = startClock
-        timing.answerClock = answerClock
+            signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay, firstLogonRead: firstLogonRead,
+            clock: clock)
         return VirtualMachineSupervisor(
             networks: networks, launcher: launcher ?? self.launcher, library: library ?? self.library,
             hostNetwork: hostNetwork, processes: processes,
@@ -498,7 +496,7 @@ import Testing
     // The request waits out the start's 30 seconds on a clock only the test moves.
     @Test func aStartingMachineCannotBeControlledYet() async throws {
         let clock = ManualClock()
-        let supervisor = makeSupervisor(startClock: clock)
+        let supervisor = makeSupervisor(clock: clock)
         var spec = Fixtures.spec()
         spec.display = DisplaySpec(width: 1024, height: 768)
         _ = try await supervisor.start(spec)
@@ -1135,14 +1133,11 @@ extension VirtualMachineSupervisorTests {
         try await run(clone, in: supervisor, worker: 8)
 
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { launcher.exitWaits == 1 }
         #expect(await store.configurations[clone.id] != nil, "the worker still runs")
 
         launcher.exit(8)
-        for _ in 0..<100 where await store.configurations[clone.id] != nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await store.configurations[clone.id] == nil)
+        try await eventually { await store.configurations[clone.id] == nil }
     }
 
     @Test func deletesAThrowawayCloneWhoseWorkerDoesNotEnd() async throws {
@@ -1167,7 +1162,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
 
         let deletion = Task { try await supervisor.deleteMachine(named: "dev") }
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { launcher.exitWaits == 1 }
         #expect(await store.configurations[machine.id] != nil, "the worker still runs")
 
         launcher.exit(8)
@@ -1175,18 +1170,20 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.configurations[machine.id] == nil)
     }
 
-    // A worker that keeps its window after the stop let go of the machine then; a delete later does not wait for it.
+    // A worker that keeps its window after the stop let go of the machine then; a delete later does not wait for it. The
+    // supervisor's clock moves only as the test moves it.
     @Test func deletesAMachineWhoseWorkerKeepsItsWindowWithoutWaitingPastTheStop() async throws {
-        let supervisor = makeSupervisor(workerExit: .milliseconds(500))
+        let clock = ManualClock()
+        let supervisor = makeSupervisor(workerExit: .milliseconds(500), clock: clock)
         let machine = try await libraryMachine(supervisor)
         try await run(machine, in: supervisor, worker: 8)
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
-        try await Task.sleep(for: .milliseconds(600))
+        clock.advance(by: .milliseconds(600))
 
-        let started = ContinuousClock.now
+        let started = clock.now
         try await supervisor.deleteMachine(named: "dev")
 
-        #expect(ContinuousClock.now - started < .milliseconds(300))
+        #expect(started.duration(to: clock.now) < .milliseconds(300))
         #expect(await store.configurations[machine.id] == nil)
         #expect(launcher.isRunning(8))
     }
@@ -1199,7 +1196,7 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor, worker: 8)
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         let deletion = Task { try await supervisor.deleteMachine(named: "dev") }
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { launcher.exitWaits == 1 }
         let refusal = ServiceError.machineBeingDeleted("dev")
 
         await #expect(throws: refusal) { try await supervisor.startMachine(named: "dev") }
@@ -1231,7 +1228,7 @@ extension VirtualMachineSupervisorTests {
         let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
         try await run(clone, in: supervisor, worker: 8)
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { launcher.exitWaits == 1 }
 
         await #expect(throws: ServiceError.machineBeingDeleted("scratch")) {
             try await supervisor.startMachine(named: "scratch")
@@ -1249,7 +1246,7 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor, worker: 8)
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         let deletion = Task { try await supervisor.deleteMachine(named: "dev") }
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { launcher.exitWaits == 1 }
 
         _ = try await supervisor.rejoin(
             MachineAssignment(spec: library.spec(for: machine)), state: .running, worker: 9, control: control)

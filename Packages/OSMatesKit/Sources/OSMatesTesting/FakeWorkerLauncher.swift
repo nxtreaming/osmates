@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import Synchronization
@@ -15,7 +16,13 @@ public final class FakeWorkerLauncher: WorkerLauncher {
         var exited: Set<Int32> = []
         var failure: (any Error)?
         var nextWorker: Int32 = FakeWorkerLauncher.firstWorker
-        var exitsAt: [Int32: ContinuousClock.Instant] = [:]
+        var exitWaits: [Int32: [UUID: CheckedContinuation<Void, Never>]] = [:]
+
+        // The waits of a worker that has exited now.
+        mutating func ended(_ worker: Int32) -> [CheckedContinuation<Void, Never>] {
+            exited.insert(worker)
+            return exitWaits.removeValue(forKey: worker).map { Array($0.values) } ?? []
+        }
     }
 
     // The process identifier the first launch hands out.
@@ -63,15 +70,23 @@ public final class FakeWorkerLauncher: WorkerLauncher {
 
     // A worker that exits on its own, as after a crash.
     public func exit(_ worker: Int32) {
-        _ = state.withLock { $0.exited.insert(worker) }
+        for wait in state.withLock({ $0.ended(worker) }) {
+            wait.resume()
+        }
     }
 
     // A worker that exits on its own after `delay`, as one that ends with a machine it could not stop (ADR-0078).
     public func exit(_ worker: Int32, after delay: Duration) {
-        state.withLock { state in
-            state.exited.remove(worker)
-            state.exitsAt[worker] = .now + delay
+        _ = state.withLock { $0.exited.remove(worker) }
+        Task {
+            try? await Task.sleep(for: delay)
+            exit(worker)
         }
+    }
+
+    // How many waits for a worker's exit there are now.
+    public var exitWaits: Int {
+        state.withLock { $0.exitWaits.values.map(\.count).reduce(0, +) }
     }
 
     // A worker whose SIGTERM handler never returns, which only `kill` ends; others end at `forceTerminate`.
@@ -97,30 +112,44 @@ public final class FakeWorkerLauncher: WorkerLauncher {
 
     @discardableResult
     public func forceTerminate(_ worker: Int32) async -> Bool {
-        state.withLock { state in
-            guard worker > 0, !state.exited.contains(worker) else { return false }
+        let (acted, waits) = state.withLock { state -> (Bool, [CheckedContinuation<Void, Never>]) in
+            guard worker > 0, !state.exited.contains(worker) else { return (false, []) }
             state.forceTerminated.append(worker)
-            if !state.outlastingForceQuit.contains(worker) {
-                state.exited.insert(worker)
-            }
-            return true
+            return (true, state.outlastingForceQuit.contains(worker) ? [] : state.ended(worker))
         }
+        for wait in waits {
+            wait.resume()
+        }
+        return acted
     }
 
     public func kill(_ worker: Int32) async {
-        state.withLock { state in
+        let waits = state.withLock { state in
             state.killed.append(worker)
-            state.exited.insert(worker)
+            return state.ended(worker)
+        }
+        for wait in waits {
+            wait.resume()
         }
     }
 
     public func isRunning(_ worker: Int32) -> Bool {
-        state.withLock { state in
-            if let exitsAt = state.exitsAt[worker], ContinuousClock.now >= exitsAt {
-                state.exited.insert(worker)
-                state.exitsAt[worker] = nil
+        state.withLock { state in worker > 0 && !state.exited.contains(worker) }
+    }
+
+    public func exited(_ worker: Int32) async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let waits = state.withLock { state in
+                    guard worker > 0, !state.exited.contains(worker), !Task.isCancelled else { return false }
+                    state.exitWaits[worker, default: [:]][id] = continuation
+                    return true
+                }
+                if !waits { continuation.resume() }
             }
-            return worker > 0 && !state.exited.contains(worker)
+        } onCancel: {
+            state.withLock { $0.exitWaits[worker]?.removeValue(forKey: id) }?.resume()
         }
     }
 }

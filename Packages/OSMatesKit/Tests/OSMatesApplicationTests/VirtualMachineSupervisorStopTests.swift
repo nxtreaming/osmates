@@ -30,7 +30,7 @@ extension VirtualMachineSupervisorTests {
     // no longer.
     @Test func aWorkerThatDoesNotAnswerIsForceQuit() async throws {
         let clock = ManualClock()
-        let supervisor = makeSupervisor(powerOffTimeout: .milliseconds(100), answerClock: clock)
+        let supervisor = makeSupervisor(powerOffTimeout: .milliseconds(100), clock: clock)
         let spec = try await checkedIn(supervisor)
         control.powerOffHangs = true
 

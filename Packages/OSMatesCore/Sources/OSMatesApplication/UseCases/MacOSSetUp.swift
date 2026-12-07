@@ -23,6 +23,8 @@ public struct MacOSSetUp: Sendable {
         public var stopWait: Duration
         // The bytes of each of the installer's streams a failure keeps, from their end.
         public var outputKept: Int
+        // The clock every wait counts on; the machine's runner gives its own (ADR-0109).
+        public var clock: any Clock<Duration>
 
         public init(
             budget: Duration = .seconds(15 * 60), screenPoll: Duration = .seconds(2),
@@ -30,7 +32,8 @@ public struct MacOSSetUp: Sendable {
             promptWait: Duration = .seconds(60), agentProbe: Duration = .seconds(5),
             setUpAgentWait: Duration = .seconds(60), setUpAgentRetry: Duration = .seconds(1),
             installerLimit: Duration = .seconds(5 * 60), agentWait: Duration = .seconds(60),
-            settle: Duration = .seconds(20), stopWait: Duration = .seconds(2 * 60), outputKept: Int = 4096
+            settle: Duration = .seconds(20), stopWait: Duration = .seconds(2 * 60), outputKept: Int = 4096,
+            clock: any Clock<Duration> = SuspendingClock()
         ) {
             self.budget = budget
             self.screenPoll = screenPoll
@@ -45,6 +48,7 @@ public struct MacOSSetUp: Sendable {
             self.settle = settle
             self.stopWait = stopWait
             self.outputKept = outputKept
+            self.clock = clock
         }
     }
 
@@ -159,10 +163,11 @@ public struct MacOSSetUpFailure: Error, Equatable, CustomStringConvertible {
 }
 
 extension MacOSSetUp {
-    // Every instant is on the suspending clock less the host's holds, so that a hold takes nothing from a wait.
+    // Every instant is on the timing's clock less the host's holds, so that a hold takes nothing from a wait.
     private struct Run {
         let setUp: MacOSSetUp
         let user: String
+        let clockNow: @Sendable () -> SuspendingClock.Instant
         let ends: SuspendingClock.Instant
         var step = CreationStep.startingMacOS
         var screen: Screen?
@@ -170,7 +175,8 @@ extension MacOSSetUp {
         init(setUp: MacOSSetUp, user: String) async {
             self.setUp = setUp
             self.user = user
-            ends = await Self.now(of: setUp) + setUp.timing.budget
+            clockNow = suspendingInstants(on: setUp.timing.clock)
+            ends = clockNow() - (await setUp.heldTime()) + setUp.timing.budget
         }
 
         var timing: Timing { setUp.timing }
@@ -242,7 +248,7 @@ extension MacOSSetUp {
                     screen = await setUp.readScreen()
                     throw failure("macOS did not shut down within \(timing.stopWait.spoken) of \(request)")
                 }
-                try await Task.sleep(for: .milliseconds(250))
+                try await timing.clock.sleep(for: .milliseconds(250))
             }
         }
 
@@ -307,7 +313,7 @@ extension MacOSSetUp {
                 let started = try await agent.startProcess(request, id: GuestProcessID.makeProcess(), again: false)
                 let channel = AgentProcessChannel(agent: agent, process: started.process)
                 let limit = min(await left(), timing.appWait + .seconds(5))
-                let state = try await withDeadline(limit, standingStill: setUp.heldTime) {
+                let state = try await withDeadline(limit, on: timing.clock, standingStill: setUp.heldTime) {
                     try await channel.waitForExit()
                 }
                 await channel.releaseWhenAnswered()
@@ -361,7 +367,7 @@ extension MacOSSetUp {
                 try await waitOutHold()
                 let left = ends - (await now())
                 guard left > .zero else { return }
-                try await Task.sleep(for: min(left, timing.screenPoll))
+                try await timing.clock.sleep(for: min(left, timing.screenPoll))
             }
         }
 
@@ -407,7 +413,7 @@ extension MacOSSetUp {
                     problem = String(describing: error)
                 }
                 guard await now() + timing.setUpAgentRetry < ends else { break }
-                try await Task.sleep(for: timing.setUpAgentRetry)
+                try await timing.clock.sleep(for: timing.setUpAgentRetry)
             }
             _ = await read()
             throw failure(
@@ -429,7 +435,7 @@ extension MacOSSetUp {
                 let started = try await agent.startProcess(request, id: GuestProcessID.makeProcess(), again: false)
                 let channel = AgentProcessChannel(agent: agent, process: started.process)
                 let limit = min(await left(), timing.installerLimit + .seconds(30))
-                outcome = try await withDeadline(limit, standingStill: setUp.heldTime) {
+                outcome = try await withDeadline(limit, on: timing.clock, standingStill: setUp.heldTime) {
                     async let output = Self.tail(of: .standardOutput, channel, keeping: kept)
                     async let errors = Self.tail(of: .standardError, channel, keeping: kept)
                     var pending: Data? = Data((password + "\n").utf8)
@@ -527,7 +533,7 @@ extension MacOSSetUp {
             guard await setUp.isHeld() else { return }
             setUp.log("The machine is held; the set-up waits until it runs again.")
             while await setUp.isHeld() {
-                try await Task.sleep(for: timing.screenPoll)
+                try await timing.clock.sleep(for: timing.screenPoll)
             }
             setUp.log("The machine runs again; the set-up goes on.")
         }
@@ -573,7 +579,7 @@ extension MacOSSetUp {
                 try await waitOutHold()
                 if let screen = await read(), isShown(screen) { return true }
                 guard await now() + timing.screenPoll < ends else { return false }
-                try await Task.sleep(for: timing.screenPoll)
+                try await timing.clock.sleep(for: timing.screenPoll)
             }
         }
 
@@ -598,12 +604,8 @@ extension MacOSSetUp {
             await setUp.reportStep(step)
         }
 
-        private static func now(of setUp: MacOSSetUp) async -> SuspendingClock.Instant {
-            SuspendingClock.now - (await setUp.heldTime())
-        }
-
         private func now() async -> SuspendingClock.Instant {
-            await Self.now(of: setUp)
+            clockNow() - (await setUp.heldTime())
         }
 
         private func left() async -> Duration {

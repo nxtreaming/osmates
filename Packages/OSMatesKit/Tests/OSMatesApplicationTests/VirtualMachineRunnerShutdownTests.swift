@@ -35,9 +35,11 @@ extension VirtualMachineRunnerTests {
     }
 
     func machineWithAnAgent(
-        heartbeatTimeout: Duration = .milliseconds(200), _ outcome: FakeGuestAgent.PowerOffOutcome = .powersOff
+        heartbeatTimeout: Duration = .milliseconds(200), _ outcome: FakeGuestAgent.PowerOffOutcome = .powersOff,
+        clock: any Clock<Duration> = SuspendingClock()
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
-        let (runner, machine, run, coordinator) = try await runningMachine(heartbeatTimeout: heartbeatTimeout)
+        let (runner, machine, run, coordinator) = try await runningMachine(
+            heartbeatTimeout: heartbeatTimeout, clock: clock)
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.powerOffOutcome = outcome
         return (runner, machine, run, coordinator)
@@ -217,7 +219,7 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, coordinator) = try await startingMachine()
 
         let shutDown = Task { await runner.shutDown(timeout: .seconds(2)) }
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { await runner.isShuttingDown }
         machine.releaseStart()
         await shutDown.value
         await run.value
@@ -256,7 +258,7 @@ extension VirtualMachineRunnerTests {
         machine.guest.isReachable = false
 
         let shutDown = Task { await runner.shutDown(timeout: .seconds(2)) }
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { await runner.isShuttingDown }
         #expect(machine.stopRequests == 0)
         machine.releaseStart()
         await shutDown.value
@@ -277,7 +279,7 @@ extension VirtualMachineRunnerTests {
         try await eventually { machine.snapshots.count == 1 }
 
         let shutDown = Task { await runner.shutDown(timeout: .seconds(2)) }
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { await runner.agentWaiters.count == 1 }
         #expect(machine.stopRequests == 0)
         machine.releaseSnapshots()
         #expect(try await snapshot.value)
@@ -347,7 +349,7 @@ extension VirtualMachineRunnerTests {
         try await eventually { machine.pauses == ["pause"] }
 
         let shutDown = Task { await runner.shutDown(timeout: .seconds(2)) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await eventually { await runner.lifecycleTurns.waiting == 1 }
         machine.releasePauses()
         try await pause.value
         await shutDown.value
@@ -374,9 +376,11 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last == Self.turnedOff(after: "500 milliseconds"))
     }
 
-    // A snapshot that holds the lifecycle turn past the grace is what held the machine, which stays paused.
+    // A snapshot that holds the lifecycle turn past the grace is what held the machine, which stays paused. The
+    // runner's clock moves only as the test moves it: by the snapshot's wait, after which nothing waits.
     @Test(.timeLimit(.minutes(1))) func turnsOffAPausedMachineWhoseSnapshotOutlastsTheGrace() async throws {
-        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        let clock = ManualClock()
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent(clock: clock)
         try await runner.pause()
         machine.holdSnapshots()
         let snapshot = Task {
@@ -384,10 +388,13 @@ extension VirtualMachineRunnerTests {
         }
         try await eventually { machine.snapshots.count == 1 }
 
-        let started = ContinuousClock.now
-        await runner.shutDown(timeout: .seconds(1))
+        let started = clock.now
+        let shutDown = Task { await runner.shutDown(timeout: .seconds(1)) }
+        try await eventually { await runner.agentWaiters.count == 1 }
+        clock.advance(by: .seconds(1))
+        try await value(of: shutDown)
 
-        #expect(ContinuousClock.now - started < .seconds(3))
+        #expect(started.duration(to: clock.now) < .seconds(3))
         #expect(
             coordinator.reports.suffix(2) == [
                 Self.pausedByPerson,
@@ -399,7 +406,7 @@ extension VirtualMachineRunnerTests {
         machine.releaseSnapshots()
         _ = try? await snapshot.value
         await run.value
-        try await Task.sleep(for: .milliseconds(100))
+        try await eventually { await !runner.lifecycleTurns.isHeld }
         #expect(machine.pauses == ["pause"], "the turn, late, lifts nothing")
         #expect(machine.guest.powerOffs == 0 && machine.stopRequests == 0)
     }
@@ -425,8 +432,9 @@ extension VirtualMachineRunnerTests {
 
     // Force Stop stays enabled while the machine stops.
     @Test(.timeLimit(.minutes(1))) func forceStopEndsTheShutdown() async throws {
-        let (runner, machine, run, coordinator) = try await machineWithAnAgent(.ignored)
-        let started = ContinuousClock.now
+        let clock = ManualClock()
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent(.ignored, clock: clock)
+        let started = clock.now
         let shutDown = Task { await runner.shutDown(timeout: .seconds(30)) }
         try await eventually { machine.guest.powerOffs == 1 }
 
@@ -434,7 +442,7 @@ extension VirtualMachineRunnerTests {
         await shutDown.value
         await run.value
 
-        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(started.duration(to: clock.now) < .seconds(5))
         #expect(machine.stopRequests == 0)
         #expect(coordinator.reports.last == .init(state: .stopped))
         Self.expectNothingAfterTheFinalReport(coordinator)
@@ -493,7 +501,8 @@ extension VirtualMachineRunnerTests {
     // A stop during a snapshot waits for it and then gives the guest its whole grace: the engine's guest cannot answer
     // the agent or the power button while the hold copies its disk (ADR-0053).
     @Test(.timeLimit(.minutes(1))) func givesTheGuestTheWholeGraceAfterASnapshot() async throws {
-        let (runner, machine, run, coordinator) = try await runningMachine(snapshotWait: .seconds(10))
+        let clock = ManualClock()
+        let (runner, machine, run, coordinator) = try await runningMachine(snapshotWait: .seconds(10), clock: clock)
         try await eventually { await runner.agentStatus().guest != nil }
         machine.holdSnapshots()
         let snapshot = Task {
@@ -502,7 +511,8 @@ extension VirtualMachineRunnerTests {
         try await eventually { machine.snapshots.count == 1 }
 
         let shutDown = Task { await runner.shutDown(timeout: .seconds(1)) }
-        try await Task.sleep(for: .milliseconds(1500))
+        try await eventually { await runner.agentWaiters.count == 1 }
+        clock.advance(by: .milliseconds(1500))
         #expect(machine.guest.powerOffs == 0 && machine.stopRequests == 0, "nobody to ask while the hold lasts")
         machine.releaseSnapshots()
         _ = try await snapshot.value
@@ -515,7 +525,9 @@ extension VirtualMachineRunnerTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func turnsOffAMachineWhoseSnapshotHoldsPastTwoMinutes() async throws {
-        let (runner, machine, run, coordinator) = try await runningMachine(snapshotWait: .milliseconds(300))
+        let clock = ManualClock()
+        let (runner, machine, run, coordinator) = try await runningMachine(
+            snapshotWait: VirtualMachineRunner.snapshotWait, clock: clock)
         try await eventually { await runner.agentStatus().guest != nil }
         machine.holdSnapshots()
         let snapshot = Task {
@@ -523,17 +535,22 @@ extension VirtualMachineRunnerTests {
         }
         try await eventually { machine.snapshots.count == 1 }
 
-        let started = ContinuousClock.now
-        await runner.shutDown(timeout: .seconds(30))
+        let started = clock.now
+        let shutDown = Task { await runner.shutDown(timeout: .seconds(30)) }
+        try await eventually { await runner.agentWaiters.count == 1 }
+        clock.advance(by: VirtualMachineRunner.snapshotWait)
+        try await value(of: shutDown)
 
-        #expect(ContinuousClock.now - started < .seconds(5), "the grace does not start while the snapshot holds")
+        #expect(
+            started.duration(to: clock.now) < VirtualMachineRunner.snapshotWait + .seconds(5),
+            "the grace does not start while the snapshot holds")
         #expect(machine.guest.powerOffs == 0 && machine.stopRequests == 0)
         #expect(
             coordinator.reports.last
                 == .init(
                     state: .stopped,
-                    detail: "The machine was still starting, restoring or taking a snapshot after 300 milliseconds, "
-                        + "so it was turned off as by a power cut."))
+                    detail: "The machine was still starting, restoring or taking a snapshot after 2 minutes, so it "
+                        + "was turned off as by a power cut."))
         machine.releaseSnapshots()
         _ = try? await snapshot.value
         await run.value

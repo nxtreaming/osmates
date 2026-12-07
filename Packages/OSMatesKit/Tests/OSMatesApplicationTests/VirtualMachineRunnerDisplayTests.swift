@@ -36,7 +36,7 @@ import Testing
         _ spec: VirtualMachineSpec = spec(), guestStep: Duration = .seconds(2),
         shownWithin: Duration = .milliseconds(300), heartbeat: Duration = .milliseconds(20),
         gpuDrawsAfterLogin: Duration = .seconds(10), prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in },
-        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now }
+        clock: any Clock<Duration> = SuspendingClock()
     ) async throws -> (runner: VirtualMachineRunner, coordinator: FakeWorkerCoordinator, run: Task<Void, Never>) {
         let system = spec.guestSystem ?? .linux
         engine.prepareGuest = { guest in
@@ -50,9 +50,8 @@ import Testing
             retryDelays: [.milliseconds(1)],
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: .seconds(5), heartbeatInterval: heartbeat, heartbeatTimeout: .milliseconds(200),
-                programClock: programClock, agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20),
-                displayGuestStep: guestStep,
-                displayShownWithin: shownWithin, gpuDrawsAfterLogin: gpuDrawsAfterLogin),
+                agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20), displayGuestStep: guestStep,
+                displayShownWithin: shownWithin, gpuDrawsAfterLogin: gpuDrawsAfterLogin, clock: clock),
             guestAgents: .success(FakeGuestAgent.packages), log: { line in log.lines.withLock { $0.append(line) } })
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
@@ -87,6 +86,11 @@ import Testing
         try await agentConnected(coordinator)
         try await eventually { try !machine.guest.displays.isEmpty }
         try await Task.sleep(for: .milliseconds(50))
+    }
+
+    func isSettled(_ coordinator: FakeWorkerCoordinator, _ machine: FakeMachine) async -> Bool {
+        coordinator.events.contains { if case .agentConnected = $0 { true } else { false } }
+            && !machine.guest.displays.isEmpty
     }
 
     @Test func resizesThroughTheEngineAndTheAgent() async throws {
