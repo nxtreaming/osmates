@@ -117,12 +117,14 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
    `https://osmates.com/docs/windows-guest-agent`, or keep a link without a scheme, stops; a unit test finds such a
    link in `docs/releases` before the tag does.
 6. **The branch `site`.** The release job's `site` job runs once the release and its appcast are published, and moves
-   `site` to the tag's commit through the REST refs API with `GITHUB_TOKEN` and `contents: write`, forced, since `site`
-   may hold docs fixes cherry-picked since the last release, which the tag's commit has from `main`. It passes when
-   `site` is there already. When GitHub refuses, as it does when the move crosses a change to `.github/workflows`, the
-   job fails and prints the `git push --force origin <tag>^{commit}:refs/heads/site` that does it by hand. A docs fix
-   between releases merges into `main` and is cherry-picked onto `site`. Nothing else writes `site`. The branch is not
-   called `docs`, which git would confuse with the folder.
+   `site` to the tag's commit through the REST refs API with `GITHUB_TOKEN` and `contents: write`. It passes when
+   `site` is there already. The branch's ruleset refuses its deletion, and any move that is not a fast-forward, to
+   everyone but the repository's admins, so the job's move is a fast-forward. GitHub refuses it when the move crosses a
+   change to `.github/workflows`, and the ruleset refuses it when `site` holds a docs fix cherry-picked since the last
+   release, which the tag's commit has from `main` as another commit. The job then fails and prints the
+   `git push --force origin <tag>^{commit}:refs/heads/site` an admin runs by hand. A docs fix between releases merges
+   into `main` and is cherry-picked onto `site`. Nothing else writes `site`. The branch is not called `docs`, which git
+   would confuse with the folder.
 7. **What the site takes.** The osmates.com repository pins a commit of `site` and its release tag, and reads
    `docs/guide`, `docs/reference` and `docs/releases` at that commit. It publishes docs only from `site` with a tag the
    public appcast has, and only while this repository is public. It serves the guides at `/docs/<page>`, the
@@ -153,7 +155,8 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
 - osmates.com has no docs until the first release after this repository is public, so OSMates Help leads nowhere
   before then. Invitations for the first release go out after the site's deploy.
 - Every release needs its notes file, and every fix of a known issue edits `known-issues.md`.
-- A release whose range changes `.github/workflows` moves `site` by hand, with the push the job prints.
+- A release whose range changes `.github/workflows`, or that follows a docs fix cherry-picked onto `site`, moves `site`
+  by hand, with the push the job prints.
 - A release that stops before it publishes has its tag deleted before its version is tagged again.
 - CI runs the unsigned build's `osmates`, which runs on Apple silicon with the linker's ad hoc signature.
 - The history rewrite before the repository goes public changes every commit, so the site's pin moves after it.

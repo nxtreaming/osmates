@@ -313,7 +313,7 @@ preflight() {
     EDITION="${DRY_RUN:+official}" gate check_association
     EDITION="${DRY_RUN:+official}" gate check_pricing
     gate check_tree
-    soak_after_publishing || gate soak_passed
+    unsoaked_beta || gate soak_passed
     [[ -n "$DRY_RUN" ]] || check_credentials
     known_issues
     gate appcast fetch "$OUT/feed" "$VERSION" "$TAG"
@@ -502,11 +502,9 @@ soak_passed() {
         )}"
 }
 
-# A beta with no committed record ships first; a record it has still goes through soak_passed (ADR-0118 point 17).
-soak_after_publishing() {
-    [[ "$CHANNEL" == beta && -z "$(git -C "$ROOT" ls-files -- "docs/soak/$VERSION/*.json")" ]] || return 1
-    echo "docs/soak/$VERSION has no record: a beta's soak runs on the released code after publishing" \
-        "(ADR-0118 point 17)."
+# A beta is not soaked, but a record committed for its version must still vouch for it (ADR-0118 point 17).
+unsoaked_beta() {
+    [[ "$CHANNEL" == beta && -z "$(git -C "$ROOT" ls-files -- "docs/soak/$VERSION/*.json")" ]]
 }
 
 export_options() {
@@ -1175,7 +1173,7 @@ make_tag() {
     check_aggregate_sources
     check_association
     check_pricing
-    soak_after_publishing || soak_passed
+    unsoaked_beta || soak_passed
     OUT="$(mktemp -d)"
     appcast fetch "$OUT/feed" "$VERSION" "$TAG"
     known_issues

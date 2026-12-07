@@ -134,7 +134,8 @@ appcast() {
     echo "$FEED and $PAGES_FEED serve the appcast with OSMates $VERSION."
 }
 
-# GitHub refuses GITHUB_TOKEN a move across a change to .github/workflows; then the push is someone's by hand.
+# GitHub refuses GITHUB_TOKEN a move across a change to .github/workflows, and the ruleset site refuses everyone but
+# admins a move that is not a fast-forward; then the push is an admin's by hand.
 site() {
     local commit current
     commit="$(gh api "repos/$REPOSITORY/commits/$TAG" --jq .sha)" || die "gh cannot read $TAG's commit"

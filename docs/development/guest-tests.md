@@ -761,8 +761,8 @@ Most of its server scenarios also call tools of its own test server, so it does 
 
 ## Release soak
 
-Every release gets the release soak of its code: a release of the default channel before its tag, a beta right after
-it is published ([ADR-0118](../adr/0118-windows-overnight-soak-before-release.md) point 17,
+A release of the default channel, from 1.0.0, gets the release soak of its code before its tag; a beta gets none
+([ADR-0118](../adr/0118-windows-overnight-soak-before-release.md) point 17,
 [Release soak](releasing.md#release-soak)). `scripts/release/release-soak.sh` checks the Mac, then runs
 `make windows-base` and `make soak`: this tree's Release build on a throwaway clone `it-soak-<run>` of the Windows base
 with 6 GiB and no window, 50 restarts of Windows, 10 cold boots, Windows Setup's in-place upgrade from the base's ISO,
@@ -782,8 +782,8 @@ The report, the record, diagnostics and any minidumps or Setup logs are in `.bui
 changes in its code to `docs/soak/<version>/<chip>-macos-<major>.json`. A release of the default channel needs a
 committed passing record of a commit whose code is its own, made on the major of the macOS SDK it builds with;
 `scripts/release` is not part of that code, and notes, known issues, records and the release scripts may change after
-the soak. A beta needs none to ship, but a record committed for its version must be one. There is no soak on macOS 26
-([ADR-0221](../adr/0221-current-and-previous-macos.md)).
+the soak. A beta needs no record, but a record committed for its version must vouch for it. There is no soak on macOS
+26 ([ADR-0221](../adr/0221-current-and-previous-macos.md)).
 
 On another Apple silicon Mac, `scripts/release/release-soak.sh --app <OSMates.app>` soaks a published release from the
 repository at its tag, which needs about 110 GB free with the base's install; its record says `installed` and
