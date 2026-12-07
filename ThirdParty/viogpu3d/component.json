@@ -9,6 +9,7 @@
   },
   "files": {
     "LICENSE": "b61cfec2b96d85a306788cf78a568e65c54045cfc9bb98019d6b584b1e34e352",
+    "LICENSE-virtio": "5b1e464508bf9cef1016bc67b3619b785b87e73fed56e6110bca846a42427724",
     "LICENSE-viogpusc": "dd666c2bd560a9bc154b73b09703fee87d9c487bba3e498673603c3027e3a64a",
     "LICENSE-umd": "411d7c66f7c589537a86093097e24fcd986779827484c3c503bead641518dd7a",
     "LICENSE-venus-hw": "c11c18228427cf8856b4abef2ee6d383fc0d40318dd3795002a50ea02f51aedf",
@@ -19,10 +20,11 @@
   },
   "purl": "pkg:github/utmapp/viogpu-wddm",
   "license": "BSD-2-Clause AND BSD-3-Clause AND MIT AND Apache-2.0 AND BSL-1.0",
-  "licenseComments": "The Microsoft-signed Windows 3D driver package for virtio GPUs on Arm64, the release's zip unchanged, which OSMates installs in Windows guests. viogpu3d.sys, from viogpu-wddm at d25bb08c4a: BSD-2-Clause in LICENSE, its files' BSD-3-Clause headers under the same holders, and common/venus_hw.h under MIT, LICENSE-venus-hw being its notice. vgpusrv.exe and viogpuap.exe: BSD-3-Clause, LICENSE-viogpusc. The Direct3D user-mode driver: MIT, LICENSE-umd, and a generated protocol header under Apache-2.0, licenses/Apache-2.0. The Vulkan driver and the user-mode driver's utilities are Mesa's at 68b837cda8: MIT, licenses/MIT; Berkeley SoftFloat under BSD-3-Clause, LICENSE-softfloat; xxHash under BSD-2-Clause, LICENSE-xxhash; the C11 threads emulation under BSL-1.0, which asks for no notice in object code; BLAKE3 under Apache-2.0. The C runtime is Microsoft's, linked statically under Visual Studio's terms, with no notice.",
-  "copyright": "Copyright 2014-2025 Red Hat, Inc. and/or its affiliates; Copyright IBM Corp. 2007; Copyright (c) 2007 Qumranet; Copyright 2020 Chromium; Copyright 2026 Turing Software LLC; and the other holders Mesa's sources name; SoftFloat Copyright 2011-2018 The Regents of the University of California; xxHash Copyright (C) 2012-2023 Yann Collet",
+  "licenseComments": "The Microsoft-signed Windows 3D driver package for virtio GPUs on Arm64, the release's zip unchanged, which OSMates installs in Windows guests. viogpu3d.sys, from viogpu-wddm at d25bb08c4a: BSD-2-Clause in LICENSE; the virtio library it links, BSD-3-Clause in VirtIO/LICENSE, LICENSE-virtio; the BSD-3-Clause headers of its own files, under Red Hat and Turing Software, LLC, with the conditions of LICENSE-virtio; and common/venus_hw.h under MIT, LICENSE-venus-hw being its notice. vgpusrv.exe and viogpuap.exe: BSD-3-Clause, LICENSE-viogpusc. The Direct3D user-mode driver: MIT, LICENSE-umd, and a generated protocol header under Apache-2.0, licenses/Apache-2.0. The Vulkan driver and the user-mode driver's utilities are Mesa's at 68b837cda8: MIT, licenses/MIT; Berkeley SoftFloat under BSD-3-Clause, LICENSE-softfloat; xxHash under BSD-2-Clause, LICENSE-xxhash; the C11 threads emulation under BSL-1.0, which asks for no notice in object code; BLAKE3 under Apache-2.0. The C runtime is Microsoft's, linked statically under Visual Studio's terms, with no notice.",
+  "copyright": "Copyright 2009-2025 Red Hat, Inc. and/or its affiliates; Copyright 2016 Google, Inc.; Copyright 2007 IBM Corporation; Copyright (c) 2007 Qumranet; Copyright 2020 Chromium; Copyright 2026 Turing Software LLC; and the other holders Mesa's sources name; SoftFloat Copyright 2011-2018 The Regents of the University of California; xxHash Copyright (C) 2012-2023 Yann Collet",
   "notices": [
     "LICENSE",
+    "LICENSE-virtio",
     "LICENSE-viogpusc",
     "LICENSE-umd",
     "LICENSE-venus-hw",
