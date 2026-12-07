@@ -53,7 +53,7 @@ extension IntegrationTests {
                     try checkSSH(to: machine, as: "osmates", from: image, in: environment)
                 } else if boot == 2 {
                     #expect(try environment.osmatesSSHDirectly(name, "id -un") == "osmates")
-                    try await checkKernelConsole(of: name, in: bundle, environment)
+                    try await Self.checkKernelConsole(of: name, in: bundle, environment)
                 }
                 // A Linux guest without a desktop has no accessibility tree (ADR-0146).
                 if boot == 1 {
@@ -92,7 +92,7 @@ extension IntegrationTests {
                 try checkSSHToAClone(of: name, in: environment)
             }
             // Last: the guest's crash leaves its disk as a power cut does.
-            try await checkKernelPanic(of: name, in: spec, environment)
+            try await Self.checkKernelPanic(of: name, in: spec, environment)
 
             try environment.run(environment.cli, "vm", "delete", name)
             #expect(!FileManager.default.fileExists(atPath: bundle.url.path))
@@ -109,7 +109,7 @@ extension IntegrationTests {
 
         // ADR-0073: from the second boot the kernel's console is hvc0 as well as tty0, which stays /dev/console as the
         // only VT console on the line, and its messages reach serial.log.
-        func checkKernelConsole(of name: String, in bundle: MachineBundle, _ environment: IntegrationEnvironment)
+        static func checkKernelConsole(of name: String, in bundle: MachineBundle, _ environment: IntegrationEnvironment)
             async throws
         {
             let consoles = try environment.guestOutput(name, "cat", "/proc/consoles").split(separator: "\n")
@@ -173,7 +173,9 @@ extension IntegrationTests {
 
         // ADR-0073: a guest kernel that panics and stays down fails its machine with the panic, within 10 seconds of
         // the command that crashes it.
-        func checkKernelPanic(of name: String, in spec: VirtualMachineSpec, _ environment: IntegrationEnvironment)
+        static func checkKernelPanic(
+            of name: String, in spec: VirtualMachineSpec, _ environment: IntegrationEnvironment
+        )
             async throws
         {
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")

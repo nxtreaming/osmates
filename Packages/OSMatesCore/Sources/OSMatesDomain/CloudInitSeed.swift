@@ -430,7 +430,7 @@ public struct CloudInitSeed: Hashable, Sendable {
     // MARK: - Kernel console (ADR-0073)
 
     // cloud-init runs per-instance scripts once, at the first boot: the kernel's messages reach serial.log from the
-    // second. Both ways take the image's console= arguments out, as Ubuntu's console=tty1 would take the VT from tty0,
+    // second. Every way takes the image's console= arguments out, as Ubuntu's console=tty1 would take the VT from tty0,
     // which stays /dev/console. GRUB reads the disk without replaying its journal, so the new menu is frozen into
     // place: a snapshot's disk taken minutes later, or a power cut, otherwise leaves GRUB at its prompt (ADR-0079).
     static let consoleScriptPath = "/var/lib/cloud/scripts/per-instance/osmates-console"
@@ -438,30 +438,72 @@ public struct CloudInitSeed: Hashable, Sendable {
     static let consoleScript = consoleScript(for: .virtio)
 
     static func consoleScript(for console: LinuxConsole) -> String {
-        """
-        #!/bin/sh
-        set -eu
-        if command -v grubby > /dev/null; then
-            grubby --update-kernel=ALL --args="\(console.kernelArguments)"
-        elif command -v update-grub > /dev/null; then
-            mkdir -p /etc/default/grub.d
-            settings=/etc/default/grub.d/90-osmates-console.cfg
-            cat > "$settings.new" << 'EOF'
-        \(consoleGrubSettings(for: console))EOF
-            # A clone is a new instance of a disk whose menu has the settings already.
-            if cmp -s "$settings.new" "$settings" && [ /boot/grub/grub.cfg -nt "$settings" ]; then
-                rm -f "$settings.new"
+        let options = console.sizes.map { "--add-option \($0)" }.joined(separator: " ")
+        let sized = console.sizes.map { String($0.prefix { $0 != "=" }) }
+        let keys = ["console", "BOOT_IMAGE", "initrd", "systemd.machine_id"] + sized
+        let replaced = keys.map { $0.replacingOccurrences(of: ".", with: "\\.") }.joined(separator: "|")
+        return """
+            #!/bin/sh
+            set -eu
+            set --
+            defaults=/etc/default/grub
+            settings=$defaults.d/90-osmates-console.cfg
+            if command -v grubby > /dev/null; then
+                grubby --update-kernel=ALL --args="\(console.kernelArguments)"
+            elif command -v update-grub > /dev/null; then
+                menu=/boot/grub/grub.cfg
+                set -- update-grub
+            elif command -v pbl > /dev/null; then
+                # pbl keeps one value for each key, so both consoles go in as one option.
+                pbl --del-option console --add-option "\(console.consoles.joined(separator: " "))" \(options) --config
+            elif command -v kernel-install > /dev/null && bootctl is-installed > /dev/null 2>&1; then
+                for cmdline in /etc/kernel/cmdline /usr/lib/kernel/cmdline /proc/cmdline; do
+                    if [ -f "$cmdline" ]; then
+                        break
+                    fi
+                done
+                arguments=$(sed -E -e 's/(^| )(\(replaced))=[^ ]*//g' -e 's/^ +//' -e 's/ +$//' "$cmdline")
+                arguments="${arguments:+$arguments }\(console.kernelArguments)"
+                # A clone is a new instance of a disk whose boot entries have the arguments already.
+                if [ "$(cat /etc/kernel/cmdline 2> /dev/null)" = "$arguments" ]; then
+                    exit 0
+                fi
+                mkdir -p /etc/kernel
+                printf '%s\\n' "$arguments" > /etc/kernel/cmdline
+                kernel-install add-all
+            elif mkconfig=$(command -v grub-mkconfig || command -v grub2-mkconfig); then
+                tool=${mkconfig##*/}
+                menu=/boot/${tool%-mkconfig}/grub.cfg
+                if [ ! -f "$menu" ]; then
+                    exit 0
+                fi
+                # Only Debian's grub-mkconfig reads grub.d.
+                line="[ ! -f $settings ] || . $settings"
+                if ! grep -qxF "$line" "$defaults" 2> /dev/null; then
+                    printf '\\n%s\\n' "$line" >> "$defaults"
+                fi
+                set -- "$mkconfig" -o "$menu"
+            else
                 exit 0
             fi
-            mv "$settings.new" "$settings"
-            update-grub
-        fi
-        boot=$(findmnt -n -o TARGET -T /boot)
-        if fsfreeze --freeze "$boot"; then
-            fsfreeze --unfreeze "$boot"
-        fi
+            if [ $# -gt 0 ]; then
+                mkdir -p "$defaults.d"
+                cat > "$settings.new" << 'EOF'
+            \(consoleGrubSettings(for: console))EOF
+                # A clone is a new instance of a disk whose menu has the settings already.
+                if cmp -s "$settings.new" "$settings" && [ "$menu" -nt "$settings" ] && [ "$menu" -nt "$defaults" ]; then
+                    rm -f "$settings.new"
+                    exit 0
+                fi
+                mv "$settings.new" "$settings"
+                "$@"
+            fi
+            boot=$(findmnt -n -o TARGET -T /boot)
+            if fsfreeze --freeze "$boot"; then
+                fsfreeze --unfreeze "$boot"
+            fi
 
-        """
+            """
     }
 
     static let consoleGrubSettings = consoleGrubSettings(for: .virtio)
@@ -507,11 +549,17 @@ public enum LinuxConsole: String, Codable, Hashable, Sendable, CaseIterable {
     // With a size given, systemd does not ask a console for one, which nothing would answer (ADR-0073). On the engine
     // the kernel writes the PL011, and hvc0 has a getty of its own (ADR-0223).
     public var kernelArguments: String {
-        let sized = self == .pl011 ? [self, .virtio] : [self]
-        return
-            (["console=\(rawValue)", "console=tty0"]
-            + sized.map { "systemd.tty.rows.\($0.rawValue)=24 systemd.tty.columns.\($0.rawValue)=80" })
-            .joined(separator: " ")
+        (consoles + sizes).joined(separator: " ")
+    }
+
+    // The last console= is /dev/console, so tty0 keeps the boot messages and emergency shells.
+    var consoles: [String] {
+        ["console=\(rawValue)", "console=tty0"]
+    }
+
+    var sizes: [String] {
+        (self == .pl011 ? [self, .virtio] : [self])
+            .flatMap { ["systemd.tty.rows.\($0.rawValue)=24", "systemd.tty.columns.\($0.rawValue)=80"] }
     }
 }
 

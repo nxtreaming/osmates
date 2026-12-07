@@ -137,12 +137,35 @@ with `automatic` disks); its product rows have not run yet.
    their own. What still waits for the disk on a vCPU thread is memory: a store to a page of the firmware's variable
    store, or to guest RAM, that macOS paged out comes back from the disk first.
 7. **Kernel console on `hvc0`.** A Linux machine's cloud-init seed adds a per-instance script that puts
-   `console=hvc0 console=tty0` on the kernel's command line in place of the image's `console=` arguments: through
-   `grubby` where it is, otherwise through `/etc/default/grub.d/90-osmates-console.cfg`, which `grub-mkconfig` sources
-   after the image's settings and which takes `console=` out of `GRUB_CMDLINE_LINUX` and `GRUB_CMDLINE_LINUX_DEFAULT`
-   before it appends them, and `update-grub`. It takes effect from the second boot. `tty0`, the last console and the
-   only VT one, is `/dev/console`, so the window keeps the boot messages and emergency shells. The VT console takes
-   the index of the first `tty` entry on the line, so Ubuntu's `console=tty1`, left in place, would make it `tty1`.
+   `console=hvc0 console=tty0` on the kernel's command line in place of the image's `console=` arguments, with the
+   first of these tools the image has:
+   - `grubby`, as Fedora has it, for every installed kernel.
+   - `update-grub`, as Debian and Ubuntu have it, after `/etc/default/grub.d/90-osmates-console.cfg`, which
+     `grub-mkconfig` sources after the image's settings and which takes `console=` out of `GRUB_CMDLINE_LINUX` and
+     `GRUB_CMDLINE_LINUX_DEFAULT` before it appends them.
+   - openSUSE's `pbl` (perl-Bootloader), which knows the image's boot loader, GRUB, GRUB with Boot Loader
+     Specification entries or systemd-boot, from `/etc/sysconfig/bootloader`: `--del-option console`, then both
+     consoles as one `--add-option`, as `pbl` keeps one value for each key, an `--add-option` for each size, and
+     `--config`, which makes the menu or entries. Leap 16.0's and Tumbleweed's cloud images name `grub2-efi`.
+   - systemd-boot's `kernel-install add-all`, where `bootctl is-installed` says so, after `/etc/kernel/cmdline`: the
+     line from that file, `/usr/lib/kernel/cmdline` or `/proc/cmdline`, the order `kernel-install` reads them in,
+     without `console=` and the boot loader's `BOOT_IMAGE=`, `initrd=` and `systemd.machine_id=`, with the arguments
+     last.
+   - `grub-mkconfig` or `grub2-mkconfig` alone, whose upstream reads only `/etc/default/grub`: the same settings file,
+     a line at the end of `/etc/default/grub` that sources it, and the tool with `-o` and the menu the image boots,
+     `/boot/grub/grub.cfg` or `/boot/grub2/grub.cfg` after the tool's name. An image without that menu is left as it
+     is, so a menu no loader reads is never written.
+
+   A clone is a new instance of a disk that has the arguments already, so the GRUB ways make no menu while the settings
+   file is unchanged and the menu is newer than it and `/etc/default/grub`, and the systemd-boot way makes no entries
+   while `/etc/kernel/cmdline` holds the line; `pbl` makes its menu again. An image with none of these tools is left as
+   it is, with nothing frozen. Alpine's is one: its Limine has no tool for its command line, as `limine-efi-updater`
+   only copies the loader and the image's `limine.conf` is written once when it is built, so an Alpine machine keeps
+   the image's console. The arguments take effect from the second boot. The image's other arguments stay: openSUSE's
+   `quiet` keeps every kernel message less severe than an error, the banner among them, off every console, and a
+   panic still reaches the log. `tty0`, the last console and the only VT one, is `/dev/console`, so the window keeps
+   the boot messages and emergency shells. The VT console takes the index of the first `tty` entry on the line, so
+   Ubuntu's `console=tty1`, left in place, would make it `tty1`.
 8. **Guest kernel faults.** Both engines hand the console's lines to `GuestKernelFault`, in the domain. It splits
    lines at CR and LF, removes escape sequences and looks for Linux's own strings only right after the line's first
    printk timestamp, or at its start when it has none, with the format the kernel prints after them, so that text a
@@ -213,8 +236,8 @@ with `automatic` disks); its product rows have not run yet.
   output written faster than the disk takes it is dropped from the file, not from the guest, and the file says so.
 - A slow disc read leaves its USB transfer pending, as a slow drive does; Windows' storage stack waits for it.
 - Linux machines on Virtualization.framework log kernel messages to `serial.log` from their second boot, and their
-  kernel waits for the host to take each console write, as on any hypervisor with a virtio console. An image without
-  `grubby` or `update-grub` keeps no kernel log, and its panics stay silent.
+  kernel waits for the host to take each console write, as on any hypervisor with a virtio console. An image with none
+  of point 7's tools, Alpine's among them, keeps no kernel log, and its panics stay silent.
 - A guest kernel that panics and stays down ends its machine as `failed` within a second or two, with the message.
 - The memory-pressure check runs on request only, overnight, while nobody uses the Mac.
 
@@ -289,7 +312,6 @@ with `automatic` disks); its product rows have not run yet.
   reports and waits for the answers (systemd.exec(5), `TTYRows=`); nothing answers there, and with the size on the
   command line (kernel-command-line(7)) systemd does not ask. `/dev/console` keeps no size, so tty0's stays its own.
   Whether this ends the installations that stopped right after that query is not proven yet.
-- Point 7 is amended on 2026-11-22: the script writes the settings beside the file and runs `update-grub`, and the
-  freeze after it, only when they differ from the file's or the menu is older than the file. A clone's new instance
-  finds both in place, so it rebuilds no menu: about 0.35 seconds of a run's clone of the template for agents
-  ([ADR-0162](0162-template-for-agents.md)).
+- Point 7 is amended on 2026-11-22: a clone's new instance that finds the settings and a newer menu in place rebuilds
+  no menu and skips the freeze, about 0.35 seconds of a run's clone of the template for agents
+  ([ADR-0162](0162-template-for-agents.md)). Point 7 has the rule for each tool.
