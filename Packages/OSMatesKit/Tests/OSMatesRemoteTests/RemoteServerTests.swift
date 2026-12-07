@@ -155,6 +155,7 @@ import Testing
         let (called, _) = try await post(url, call, token: daemon.secret.text, fields: ["Mcp-Session-Id": session])
         #expect(called?["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("dev") == true)
         #expect(daemon.opened.map(\.hello.era) == [.legacy] && daemon.opened.first?.hello.reportedName == "sdk")
+        #expect(daemon.opened.first?.hello.address.hasPrefix("127.0.0.1:") == true, "the trail's address")
     }
 
     // ADR-0150 point 5: the same bytes `osmates mcp` writes.
