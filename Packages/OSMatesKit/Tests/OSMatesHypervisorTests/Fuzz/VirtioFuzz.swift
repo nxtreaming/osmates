@@ -62,10 +62,11 @@ enum VirtioFuzz {
                 default: offset = UInt64(input.integer(UInt32.self)) % VirtioPCIFunction.structuresSize
                 }
                 let width = PlatformDeviceFuzz.width(&input)
+                let (bar, start) = (driver.structuresBAR, driver.structures)
                 if input.flag() {
-                    device.writeBAR(0, input.integer(UInt64.self), at: offset, width: width)
+                    device.writeBAR(bar, input.integer(UInt64.self), at: start + offset, width: width)
                 } else {
-                    _ = device.readBAR(0, at: offset, width: width)
+                    _ = device.readBAR(bar, at: start + offset, width: width)
                 }
             case .configuration:
                 let offset = Int(input.integer(UInt16.self) & 0xFFF)
