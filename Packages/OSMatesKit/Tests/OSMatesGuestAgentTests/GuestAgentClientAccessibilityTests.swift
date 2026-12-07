@@ -1,6 +1,8 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -443,27 +445,43 @@ import Testing
 
     // The host waits for the request's time and 15 seconds more.
     @Test func waitsForTheRequestsTimePlusAMargin() async throws {
+        let answer = DispatchSemaphore(value: 0)
         let agent = try ScriptedAgent { id, _, _, _ in
-            .late(ScriptedAgent.result(id, Self.tree([Self.element("kqzxw1", depth: 0)])), after: .milliseconds(1500))
+            .held(ScriptedAgent.result(id, Self.tree([Self.element("kqzxw1", depth: 0)])), until: answer)
         }
-        let client = try await agent.connect(replyTimeout: .milliseconds(500))
+        let clock = ManualClock()
+        let client = try await agent.connect(replyTimeout: .milliseconds(500), clock: clock)
 
-        let tree = try await client.accessibilityTree(
-            AccessibilityTreeRequest(timeout: .milliseconds(500)), epoch: 1, display: Self.shown)
+        let reading = Task {
+            try await client.accessibilityTree(
+                AccessibilityTreeRequest(timeout: .milliseconds(500)), epoch: 1, display: Self.shown)
+        }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(15_499))
+        #expect(clock.sleepers == 1, "still waiting past the request's time")
+        answer.signal()
+        let tree = try await value(of: reading)
 
         #expect(tree.elements.count == 1)
         #expect(GuestAgentClient.accessibilityMargin == .seconds(15))
     }
 
     @Test func givesUpOnAnAgentThatDoesNotAnswerAfterTheMargin() async throws {
-        let client = try await ScriptedAgent { _, _, _, _ in .silence }.connect(replyTimeout: .milliseconds(500))
+        let clock = ManualClock()
+        let client = try await ScriptedAgent { _, _, _, _ in .silence }.connect(
+            replyTimeout: .milliseconds(500), clock: clock)
 
-        let started = ContinuousClock.now
-        await #expect {
+        let acting = Task {
             try await client.act(ElementAction(ref: "kqzxw7", kind: .invoke, timeout: .milliseconds(500)), epoch: 1)
+        }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(500) + GuestAgentClient.accessibilityMargin - .milliseconds(1))
+        #expect(clock.sleepers == 1, "not before the request's time and the margin")
+        clock.advance(by: .milliseconds(1))
+        await #expect {
+            try await acting.value
         } throws: { error in
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
         }
-        #expect(ContinuousClock.now - started >= .milliseconds(500) + GuestAgentClient.accessibilityMargin)
     }
 }

@@ -3,6 +3,8 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -55,16 +57,22 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
 
     // A reply to a request given up on still says the agent answers (ADR-0071).
     @Test func stampsALateReplyAsHeard() async throws {
+        let answer = DispatchSemaphore(value: 0)
         let agent = try ScriptedAgent { id, _, _, _ in
-            .late(ScriptedAgent.result(id, ["kind": "file", "size": 1]), after: .milliseconds(300))
+            .held(ScriptedAgent.result(id, ["kind": "file", "size": 1]), until: answer)
         }
-        let client = try await agent.connect(replyTimeout: .milliseconds(100))
+        let clock = ManualClock()
+        let client = try await agent.connect(replyTimeout: .milliseconds(100), clock: clock)
         let greeted = try #require(client.lastHeard)
 
         let sent = SuspendingClock.now
-        await #expect(throws: ServiceError.self) { try await client.status(ofFile: "/x") }
+        let status = Task { try await client.status(ofFile: "/x") }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(100))
+        await #expect(throws: ServiceError.self) { try await status.value }
         #expect(client.lastHeard == greeted)
-        try await Task.sleep(for: .milliseconds(400))
+        answer.signal()
+        try await eventually { client.lastHeard != greeted }
 
         let heard = try #require(client.lastHeard)
         #expect(heard > sent)
@@ -163,19 +171,23 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
         #expect(received.all.reduce(Data(), +) == payload)
     }
 
-    // The next chunk goes only once the agent has taken the one before.
+    // The next chunk goes only once the agent has taken the one before; the agent reads in order, so a request after
+    // the failed send comes after any chunk the send wrote.
     @Test func waitsForEachChunk() async throws {
         let writes = Log<Int>()
-        let agent = try ScriptedAgent { _, _, params, _ in
+        let agent = try ScriptedAgent { id, method, params, _ in
+            guard method == "update/write" else { return .send([ScriptedAgent.result(id, [String: Any]())]) }
             writes.append(params["offset"] as? Int ?? -1)
             return .silence
         }
-        let connection = try await agent.connection(replyTimeout: .milliseconds(200))
+        let clock = ManualClock()
+        let connection = try await agent.connection(replyTimeout: .milliseconds(200), clock: clock)
 
-        await #expect(throws: ServiceError.self) {
-            try await connection.updater.send(try package(Data(count: 600_000)))
-        }
-        try await Task.sleep(for: .milliseconds(100))
+        let sending = Task { try await connection.updater.send(try package(Data(count: 600_000))) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(200))
+        await #expect(throws: ServiceError.self) { try await sending.value }
+        try await #require(connection.agent).releaseProcess("00000000000000aa")
         #expect(writes.all == [0])
     }
 

@@ -555,15 +555,17 @@ import Testing
 
     @Test func givesUpOnAnAgentThatDoesNotAnswer() async throws {
         let agent = try ScriptedAgent { _, _, _, _ in .silence }
-        let client = try await agent.connect(replyTimeout: .milliseconds(200))
+        let clock = ManualClock()
+        let client = try await agent.connect(replyTimeout: .milliseconds(200), clock: clock)
 
-        let started = ContinuousClock.now
+        let read = Task { try await client.read("/x", offset: 0, length: 1) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(200))
         await #expect {
-            try await client.read("/x", offset: 0, length: 1)
+            try await read.value
         } throws: { error in
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
         }
-        #expect(ContinuousClock.now - started < .seconds(5))
     }
 
     @Test func failsWaitingRequestsWhenTheGuestHangsUp() async throws {
@@ -600,40 +602,51 @@ import Testing
 
     // A machine that waits for disk space holds its guest, whose clock stands still meanwhile (ADR-0046).
     @Test func waitsThroughAHoldOfTheGuest() async throws {
+        let answer = DispatchSemaphore(value: 0)
         let agent = try ScriptedAgent { id, method, _, _ in
             method == "file/stat"
-                ? .late(ScriptedAgent.result(id, ["kind": "file", "size": 1]), after: .milliseconds(500))
-                : .silence
+                ? .held(ScriptedAgent.result(id, ["kind": "file", "size": 1]), until: answer) : .silence
         }
-        let clock = FrozenClock()
-        let client = try await agent.connect(replyTimeout: .milliseconds(200), frozenTime: clock.frozenTime)
+        let clock = ManualClock()
+        let guest = FrozenClock(clock)
+        let client = try await agent.connect(
+            replyTimeout: .milliseconds(200), frozenTime: guest.frozenTime, clock: clock)
 
-        clock.freeze()
+        guest.freeze()
         let status = Task { try await client.status(ofFile: "/x") }
-        try await Task.sleep(for: .seconds(1))
-        clock.thaw()
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(500))
+        try await eventually { clock.sleepers == 1 }
+        answer.signal()
+        let size = try await value(of: status).size
+        guest.thaw()
 
-        #expect(try await status.value.size == 1)
+        #expect(size == 1)
         #expect(client.isConnected)
     }
 
     @Test func runsTheDeadlineOnTheGuestsClock() async throws {
         let agent = try ScriptedAgent { _, _, _, _ in .silence }
-        let clock = FrozenClock()
-        let client = try await agent.connect(replyTimeout: .milliseconds(200), frozenTime: clock.frozenTime)
+        let clock = ManualClock()
+        let guest = FrozenClock(clock)
+        let client = try await agent.connect(
+            replyTimeout: .milliseconds(200), frozenTime: guest.frozenTime, clock: clock)
 
-        let started = ContinuousClock.now
-        clock.freeze()
+        guest.freeze()
         let status = Task { try await client.status(ofFile: "/x") }
-        try await Task.sleep(for: .milliseconds(400))
-        clock.thaw()
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(400))
+        try await eventually { clock.sleepers == 1 }
+        guest.thaw()
+        clock.advance(by: .milliseconds(199))
+        #expect(clock.sleepers == 1, "200 ms of the guest's time have not passed")
+        clock.advance(by: .milliseconds(1))
 
         await #expect {
             try await status.value
         } throws: { error in
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
         }
-        #expect(ContinuousClock.now - started >= .milliseconds(600))
     }
 
     // The Mac's sleep stands the suspending clock still, and with it the deadline (ADR-0109).
@@ -647,7 +660,7 @@ import Testing
             defer { ended.withLock { $0 = true } }
             return try await client.status(ofFile: "/x")
         }
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { clock.sleepers == 1 }
         #expect(!ended.value, "the clock stood still")
         clock.advance(by: .milliseconds(150))
 
@@ -661,23 +674,30 @@ import Testing
     // A hold that starts as the deadline nearly runs out keeps it nearly out; meanwhile the deadline is not looked at
     // over and over.
     @Test func looksAtTheDeadlineRarelyDuringAHold() async throws {
+        let answer = DispatchSemaphore(value: 0)
         let agent = try ScriptedAgent { id, method, _, _ in
             method == "file/stat"
-                ? .late(ScriptedAgent.result(id, ["kind": "file", "size": 1]), after: .seconds(2)) : .silence
+                ? .held(ScriptedAgent.result(id, ["kind": "file", "size": 1]), until: answer) : .silence
         }
-        let clock = HoldNearTheDeadline(limit: .milliseconds(300))
-        let client = try await agent.connect(replyTimeout: .milliseconds(300), frozenTime: clock.frozenTime)
-        clock.arm()
+        let clock = ManualClock()
+        let guest = HoldNearTheDeadline(limit: .milliseconds(300), clock: clock)
+        let client = try await agent.connect(
+            replyTimeout: .milliseconds(300), frozenTime: guest.frozenTime, clock: clock)
+        guest.arm()
 
         let status = Task { try await client.status(ofFile: "/x") }
-        for _ in 0..<200 where clock.looks < 2 {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(300))
+        try await eventually { guest.looks >= 2 && clock.sleepers == 1 }
+        let before = guest.looks
+        for _ in 0..<100 {
+            clock.advance(by: .milliseconds(10))
+            try await eventually { clock.sleepers == 1 }
         }
-        let before = clock.looks
-        try await Task.sleep(for: .seconds(1))
-        let during = clock.looks - before
+        let during = guest.looks - before
+        answer.signal()
 
-        #expect(try await status.value.size == 1)
+        #expect(try await value(of: status).size == 1)
         #expect(during <= 5, "\(during) looks in a second")
     }
 
