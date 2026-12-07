@@ -303,6 +303,7 @@ final class FrameworkSharedMemory: GPUSharedMemory, @unchecked Sendable {
     private let region: VZVirtioSharedMemoryRegion
     private let queue: DispatchQueue
     let size: UInt64
+    let page = UInt64(GPUProtocol.blobAlignment)
 
     init(_ region: VZVirtioSharedMemoryRegion, queue: DispatchQueue) {
         self.region = region

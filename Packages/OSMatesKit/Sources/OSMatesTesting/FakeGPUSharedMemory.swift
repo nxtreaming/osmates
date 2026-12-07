@@ -24,11 +24,13 @@ public final class FakeGPUSharedMemory: GPUSharedMemory, @unchecked Sendable {
     }
 
     public let size: UInt64
+    public let page: UInt64
     private let state = Mutex(State())
     private let waiting = Mutex<[(operation: Operation, address: UInt, done: @Sendable ((any Error)?) -> Void)]>([])
 
-    public init(size: UInt64) {
+    public init(size: UInt64, page: UInt64 = 16384) {
         self.size = size
+        self.page = page
     }
 
     public var current: State { state.withLock { $0 } }
@@ -92,8 +94,8 @@ public final class FakeGPUSharedMemory: GPUSharedMemory, @unchecked Sendable {
         state.withLock { state in
             switch operation {
             case .map(let offset, let length):
-                if offset % 16384 != 0 || length % 16384 != 0 || address % 16384 != 0 || offset + length > size {
-                    state.violations.append("a map off the Mac's pages or past the region: \(offset) + \(length)")
+                if offset % page != 0 || length % page != 0 || address % 16384 != 0 || offset + length > size {
+                    state.violations.append("a map off the region's pages or past the region: \(offset) + \(length)")
                 }
                 if state.mapped.contains(where: { $0.key < offset + length && offset < $0.key + $0.value.length }) {
                     state.violations.append("a map over a mapping at \(offset)")

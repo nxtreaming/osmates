@@ -79,6 +79,8 @@ public struct GPUBlobMapping {
 // The device's host-visible region (VIRTIO_GPU_SHM_ID_HOST_VISIBLE): host memory mapped at offsets the guest picks.
 public protocol GPUSharedMemory: AnyObject, Sendable {
     var size: UInt64 { get }
+    // What a map's offset and length are whole multiples of: the Mac's page, or a smaller page of the guest's addresses.
+    var page: UInt64 { get }
     // `done` gets nil once the guest sees `length` bytes of `bytes` at `offset`, or why not; on any thread.
     func map(
         _ bytes: UnsafeMutableRawPointer, at offset: UInt64, length: UInt64,

@@ -8,7 +8,7 @@ import os
 // stays at the offset the guest picked, and reaches the guest's addresses through Hypervisor.framework only while the
 // BAR decodes whole inside the high PCI window, where nothing else is mapped: a BAR the guest moves takes the mappings
 // with it, and one that stops decoding or leaves the window shows none. Offsets, lengths and host memory are whole
-// pages of the Mac, mappings overlap none and stay inside the region.
+// pages of the VM's stage 2, the Mac's 16 KiB or 4 KiB, mappings overlap none and stay inside the region.
 // A hole the guest faults on gets a zeroed scratch page, as a real GPU's BAR is memory wherever nothing is mapped.
 // So does BAR 2's last place while it does not decode, where a PCI bus would drop the access.
 final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
@@ -38,7 +38,7 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
     }
 
     enum Refusal: Error, Equatable, CustomStringConvertible {
-        case unaligned
+        case unaligned(page: UInt64)
         case outside
         case overlaps(offset: UInt64)
         case notMapped(offset: UInt64)
@@ -46,7 +46,7 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
 
         var description: String {
             switch self {
-            case .unaligned: "off the Mac's 16 KiB pages"
+            case .unaligned(let page): "off the region's \(page >> 10) KiB pages"
             case .outside: "past the region's end"
             case .overlaps(let offset): "over the mapping at \(offset)"
             case .notMapped(let offset): "nothing of that length is mapped at \(offset)"
@@ -120,22 +120,29 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
         }
     }
 
-    static let page = UInt64(GPUProtocol.blobAlignment)
+    // The Mac's page, which the scratch page is one of.
+    static let hostPage = UInt64(GPUProtocol.blobAlignment)
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
     let size: UInt64
     let window: Range<UInt64>
+    // The VM's stage 2 page: the Mac's, or 4 KiB, which a guest driver without BLOB_ALIGNMENT places blobs on.
+    let page: UInt64
     private let space: AddressSpace
     private let state = Mutex(State())
     private let scratch: UnsafeMutableRawPointer
 
-    init(size: UInt64 = GPULimits.hostVisibleSize, window: Range<UInt64>, space: AddressSpace = .hypervisor) {
-        precondition(size % Self.page == 0 && window.count >= size)
+    init(
+        size: UInt64 = GPULimits.hostVisibleSize, window: Range<UInt64>, page: UInt64 = hostPage,
+        space: AddressSpace = .hypervisor
+    ) {
+        precondition(page.nonzeroBitCount == 1 && page <= Self.hostPage && size % page == 0 && window.count >= size)
         self.size = size
         self.window = window
+        self.page = page
         self.space = space
-        scratch = UnsafeMutableRawPointer.allocate(byteCount: Int(Self.page), alignment: Int(Self.page))
-        scratch.initializeMemory(as: UInt8.self, repeating: 0, count: Int(Self.page))
+        scratch = UnsafeMutableRawPointer.allocate(byteCount: Int(Self.hostPage), alignment: Int(Self.hostPage))
+        scratch.initializeMemory(as: UInt8.self, repeating: 0, count: Int(Self.hostPage))
     }
 
     // Hypervisor.framework's VM goes before the machine lets its GPU go.
@@ -176,9 +183,9 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
             if let refusal = refusal(offset: offset, mapping: mapping, in: state) { return refusal }
             if let base = state.base, let bytes = mapping.bytes {
                 do {
-                    for page in state.scratch.filter({ $0 >= offset && $0 - offset < length }).sorted() {
-                        state.scratch.remove(page)
-                        try space.unmap(base + page, Self.page)
+                    for covered in state.scratch.filter({ $0 >= offset && $0 - offset < length }).sorted() {
+                        state.scratch.remove(covered)
+                        try space.unmap(base + covered, page)
                     }
                     try space.map(bytes, base + offset, length)
                 } catch {
@@ -211,10 +218,10 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
         done(refusal)
     }
 
-    // Where BAR 2 decodes, nil while it does not; off the Mac's pages or not whole inside the window, it shows nothing.
+    // Where BAR 2 decodes, nil while it does not; off the region's pages or not whole inside the window, it shows nothing.
     func place(at address: UInt64?) {
         let base = address.flatMap { address -> UInt64? in
-            guard address % Self.page == 0, address >= window.lowerBound, address <= window.upperBound,
+            guard address % page == 0, address >= window.lowerBound, address <= window.upperBound,
                 size <= window.upperBound - address
             else { return nil }
             return address
@@ -261,14 +268,14 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
         return state.withLock { state -> Fault? in
             guard let placement = state.placement, let base = state.scratchBase, address >= base, address - base < size
             else { return nil }
-            let offset = (address - base) / Self.page * Self.page
+            let offset = (address - base) / page * page
             if state.scratch.contains(offset) { return .mapped }
             // A blob that did not reach the BAR's place gets a scratch page as a hole does.
             if placement.decodes, state.mappings.contains(where: { $0.value.shown && Self.covers($0, offset) }) {
                 return .mapped
             }
             do {
-                try space.map(scratch, base + offset, Self.page)
+                try space.map(scratch, base + offset, page)
             } catch {
                 state.refusal = (offset, String(describing: error))
                 // Debug only: the guest may repeat the access.
@@ -323,13 +330,13 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
                     + "\(Self.milliseconds(now - previous.left)) before for \(ProcessorIdentity.hex(placement.address)), "
                     + "where it \(there); a fault there gets no page"
             }
-            let offset = (address - placement.address) / Self.page * Self.page
+            let offset = (address - placement.address) / page * page
             let place =
                 placement.decodes
                 ? "BAR 2 decodes at \(ProcessorIdentity.hex(placement.address)), placed \(Self.milliseconds(now - placement.since)) before"
                 : "BAR 2 stopped decoding at \(ProcessorIdentity.hex(placement.address)) \(Self.milliseconds(now - placement.since)) before"
             let mapping = state.mappings.first { Self.covers($0, offset) }?.value
-            let page =
+            let held =
                 if state.scratch.contains(offset) {
                     "has a scratch page"
                 } else if let mapping {
@@ -345,7 +352,7 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
                 } else {
                     "a translation fault there gets a page"
                 }
-            return "\(place); the page at offset \(ProcessorIdentity.hex(offset)) \(page); \(why)"
+            return "\(place); the page at offset \(ProcessorIdentity.hex(offset)) \(held); \(why)"
         }
     }
 
@@ -362,8 +369,8 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
         for offset in state.scratch.sorted() {
             let follows = base != nil && !state.mappings.contains { Self.covers($0, offset) }
             do {
-                try space.unmap(old + offset, Self.page)
-                if follows, let base { try space.map(scratch, base + offset, Self.page) }
+                try space.unmap(old + offset, page)
+                if follows, let base { try space.map(scratch, base + offset, page) }
             } catch {
                 Self.logger.error(
                     "The GPU's scratch page at \(offset) is dropped after an error: \(String(describing: error), privacy: .public)"
@@ -392,9 +399,9 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
     // Why the mapping cannot go at `offset`; nil when it can.
     private func refusal(offset: UInt64, mapping: Mapping, in state: State) -> Refusal? {
         let length = mapping.length
-        guard offset % Self.page == 0, length % Self.page == 0, UInt64(mapping.host) % Self.page == 0,
+        guard offset % page == 0, length % page == 0, UInt64(mapping.host) % page == 0,
             mapping.host != 0
-        else { return .unaligned }
+        else { return .unaligned(page: page) }
         guard length > 0, offset <= size, length <= size - offset else { return .outside }
         if let other = state.mappings.first(where: { $0.key < offset + length && offset < $0.key + $0.value.length }) {
             return .overlaps(offset: other.key)

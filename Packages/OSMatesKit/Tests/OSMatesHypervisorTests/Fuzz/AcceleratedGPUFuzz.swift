@@ -7,8 +7,9 @@ import OSMatesTesting
 
 // The accelerated GPU on the engine as a driver reaches it (ADR-0193): virgl requests with blobs, contexts and fences on
 // the control and cursor queues through the transport, BAR 2 placed, moved and turned off, new display sizes and the
-// display event; besides what a driver does to any virtio device. The host-visible region's pages stay whole, inside the
-// high window and over nothing else, and none is left in the guest's addresses once the device stops.
+// display event; besides what a driver does to any virtio device. Each input drives a Linux guest's device on the Mac's
+// 16 KiB pages and a Windows guest's on 4 KiB ones. The host-visible region's pages stay whole, inside the high window
+// and over nothing else, and none is left in the guest's addresses once the device stops.
 enum AcceleratedGPUFuzz {
     enum Operation: Int, CaseIterable {
         case request, bar, decoding, preferred, clear, signal, finish
@@ -33,13 +34,20 @@ enum AcceleratedGPUFuzz {
         name: "virtio-gpu-3d", maximumSize: 4096,
         words: [0x0208, 0x010C, 16384, window.lowerBound, window.upperBound, VirtioFuzz.backing], seeds: seeds
     ) { bytes in
+        for system in [GuestOperatingSystem.linux, .windows] {
+            run(bytes, system: system)
+        }
+    }
+
+    static func run(_ bytes: UnsafeRawBufferPointer, system: GuestOperatingSystem) {
         var input = FuzzInput(bytes)
+        let page = system == .windows ? IPAGranule.fourKiB.bytes : IPAGranule.sixteenKiB.bytes
         let renderer = FakeGPURenderer()
         renderer.update { $0.capsets[4] = (0, 160) }
-        let space = RecordedAddressSpace()
+        let space = RecordedAddressSpace(page: page)
         let driving = VirtioFuzz.Driving(maximums: [256, 256], offered: UInt64(GPUFeatures.offered.rawValue))
         let display = DisplaySpec(width: 1280, height: 800)
-        guard let initial = AcceleratedVirtioGPU.displays(display, count: 2, system: .linux) else {
+        guard let initial = AcceleratedVirtioGPU.displays(display, count: 2, system: system) else {
             fatalError("virtio-gpu-3d: no EDID for the machine's display")
         }
         let gpu = VirglGPU(displays: initial, limits: limits, hostVisible: true)
@@ -48,10 +56,10 @@ enum AcceleratedGPUFuzz {
         } catch {
             fatalError("virtio-gpu-3d: the fake renderer did not start")
         }
-        let region = HostVisibleRegion(window: window, space: space.space)
+        let region = HostVisibleRegion(window: window, page: page, space: space.space)
         let sender = driving.driver.interruptSender
         let device = AcceleratedVirtioGPU(
-            memory: driving.driver.memory, ram: driving.driver, gpu: gpu, display: display, system: .linux,
+            memory: driving.driver.memory, ram: driving.driver, gpu: gpu, display: display, system: system,
             hostVisible: region, interruptLine: sender.line, sendMessage: sender.message)
         driving.driver.attach(device)
         while !input.isExhausted {

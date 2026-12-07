@@ -219,7 +219,7 @@ final class VirglDevice {
     var features = GPUFeatures.unnegotiated
     // The host-visible region; MAP_BLOB has nothing to map into without one.
     var sharedMemory: (any GPUSharedMemory)? {
-        didSet { mapped = sharedMemory.map { GPUMappedRanges(size: $0.size) } }
+        didSet { mapped = sharedMemory.map { GPUMappedRanges(size: $0.size, alignment: $0.page) } }
     }
     private(set) var mapped: GPUMappedRanges?
     // Runs a job on the renderer's thread after those before it, never inside the call that asked: the host's answers
@@ -852,8 +852,9 @@ final class VirglDevice {
         guard let memory = GPUBlob.Memory(rawValue: blob.memory), blob.size > 0,
             blob.flags & ~GPUBlob.knownFlags == 0
         else { return GPUResponse.invalidParameter }
-        // A driver that took BLOB_ALIGNMENT promised it.
-        if features.contains(.blobAlignment), blob.size % UInt64(GPUProtocol.blobAlignment) != 0 {
+        // A driver that took BLOB_ALIGNMENT promised the region's page, which the device's configuration tells.
+        let alignment = sharedMemory?.page ?? UInt64(GPUProtocol.blobAlignment)
+        if features.contains(.blobAlignment), blob.size % alignment != 0 {
             return GPUResponse.invalidParameter
         }
         if memory.isHost {

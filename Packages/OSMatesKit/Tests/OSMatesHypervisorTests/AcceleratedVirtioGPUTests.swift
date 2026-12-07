@@ -56,13 +56,17 @@ final class AcceleratedGPUHarness {
 
     let driver = VirtioDriver()
     let renderer = FakeGPURenderer()
-    let space = RecordedAddressSpace()
+    let space: RecordedAddressSpace
     let window = MemoryMap.highPCIMemory(memorySize: 1 << 30)
     let device: AcceleratedVirtioGPU
     // What the device returned and nobody took yet, by queue and head.
     private var returned: [Int: [UInt16: Int]] = [:]
 
-    init(displays: Int = 1, hostVisible: Bool = true, system: GuestOperatingSystem = .linux) throws {
+    // `page` is the VM's stage 2 page, 4 KiB for a Windows guest's.
+    init(
+        displays: Int = 1, hostVisible: Bool = true, system: GuestOperatingSystem = .linux, page: UInt64 = 16384
+    ) throws {
+        space = RecordedAddressSpace(page: page)
         renderer.update { $0.capsets[4] = (0, 160) }
         guard let initial = AcceleratedVirtioGPU.displays(Self.display, count: displays, system: system) else {
             throw NoEDID()
@@ -73,7 +77,7 @@ final class AcceleratedGPUHarness {
         let sender = driver.interruptSender
         device = AcceleratedVirtioGPU(
             memory: driver.memory, ram: driver, gpu: gpu, display: Self.display, system: system,
-            hostVisible: hostVisible ? HostVisibleRegion(window: window, space: space.space) : nil,
+            hostVisible: hostVisible ? HostVisibleRegion(window: window, page: page, space: space.space) : nil,
             interruptLine: sender.line, sendMessage: sender.message)
         driver.attach(device)
     }
@@ -154,6 +158,16 @@ typealias V = VirglRequests
                 | VirtioPCIFunction.eventIndex)
         // events_read, events_clear, one scanout, VIRGL, VIRGL2 and VENUS, blobs on the Mac's 16 KiB pages.
         #expect((0..<5).map { harness.driver.configuration(UInt64($0 * 4), width: 4) } == [0, 0, 1, 3, 16384])
+    }
+
+    // A Windows guest's VM has 4 KiB pages, which blob_alignment tells; without the region it tells the Mac's.
+    @Test func tellsTheRegionsPageAsTheBlobAlignment() throws {
+        let windows = try AcceleratedGPUHarness(system: .windows, page: 4096)
+        defer { windows.device.stop() }
+        #expect(windows.driver.configuration(16, width: 4) == 4096)
+        let without = try AcceleratedGPUHarness(hostVisible: false, system: .windows)
+        defer { without.device.stop() }
+        #expect(without.driver.configuration(16, width: 4) == 16384)
     }
 
     // The accelerated GPU is the 2D GPU's model, VIRTIO's 1af4:1050 with OSMates' subsystem, at a revision of its own,

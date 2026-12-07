@@ -164,7 +164,7 @@ import Testing
         region.map(memory + Int(Self.page), at: 0, length: 2 * Self.page, done: answers.done)
         #expect(
             answers.taken() == [
-                "off the Mac's 16 KiB pages", "off the Mac's 16 KiB pages", "off the Mac's 16 KiB pages",
+                "off the region's 16 KiB pages", "off the region's 16 KiB pages", "off the region's 16 KiB pages",
                 "past the region's end", "past the region's end", "past the region's end", nil,
                 "over the mapping at 16384", "over the mapping at 16384",
             ])
@@ -176,6 +176,39 @@ import Testing
                 "nothing of that length is mapped at 32768", "nothing of that length is mapped at 16384", nil,
             ])
         #expect(region.mapped.isEmpty && space.current.mapped.isEmpty && space.current.violations.isEmpty)
+    }
+
+    // A Windows guest's VM has 4 KiB pages: blobs, holes and scratch pages keep to them, and the Mac's memory behind a
+    // blob may start 4 KiB into one of its own pages, as Hypervisor.framework takes at that granule.
+    @Test func keepsToTheVMsPagesWhenTheyAre4KiB() {
+        let space = RecordedAddressSpace(page: 4096)
+        let region = HostVisibleRegion(size: 64 * Self.page, window: Self.window, page: 4096, space: space.space)
+        let base = Self.window.lowerBound
+        region.place(at: base)
+        let memory = Self.pages(2)
+        defer { memory.deallocate() }
+        let answers = Answers()
+        region.map(memory, at: 4096, length: 4096, done: answers.done)
+        region.map(memory + 4096, at: 8192, length: 12288, done: answers.done)
+        region.map(memory + 2048, at: 32768, length: 4096, done: answers.done)
+        region.map(memory, at: 34816, length: 4096, done: answers.done)
+        region.map(memory, at: 40960, length: 2048, done: answers.done)
+        region.map(memory, at: 16384, length: 4096, done: answers.done)
+        #expect(
+            answers.taken() == [
+                nil, nil, "off the region's 4 KiB pages", "off the region's 4 KiB pages",
+                "off the region's 4 KiB pages", "over the mapping at 8192",
+            ])
+        #expect(
+            space.takeCalls() == [
+                .map(address: base + 4096, length: 4096), .map(address: base + 8192, length: 12288),
+            ])
+        #expect(region.fault(at: base + 0x10) == .scratch(isFirst: true))
+        #expect(region.fault(at: base + 20480 + 8) == .scratch(isFirst: false), "the page after the second blob")
+        #expect(region.fault(at: base + 4096 + 8) == .mapped && region.fault(at: base + 16384) == .mapped)
+        #expect(space.takeCalls() == [.map(address: base, length: 4096), .map(address: base + 20480, length: 4096)])
+        #expect(region.scratchPages == [0, 20480] && region.mapped == [4096: 4096, 8192: 12288])
+        #expect(space.current.violations.isEmpty)
     }
 
     // Hypervisor.framework's refusal of a map reaches the device, and the region keeps nothing of it.
@@ -411,7 +444,7 @@ import Testing
         #expect(
             answers.taken() == [
                 "nothing of that length is mapped at 131072", "over the mapping at 32768",
-                "off the Mac's 16 KiB pages",
+                "off the region's 16 KiB pages",
             ])
         #expect(region.scratchPages == [8 * Self.page])
         space.update { $0.refusesMaps = true }

@@ -73,6 +73,33 @@ import Testing
         }
     }
 
+    // A machine of the Mac's pages asks nothing of the granule; one of 4 KiB asks once, and a refusal stops it before
+    // any VM exists.
+    @Test(.enabled(if: takesTheAddressSize)) func asksForAGranuleOnlyBelowTheMacsPage() throws {
+        let calls = EL2Calls()
+        let standard = try VirtualMachineConfiguration(addressBits: 36, nestedVirtualization: false).make(
+            support: nil,
+            setGranule: { _, _ in
+                calls.count += 1
+                return hv_return_t(HV_SUCCESS)
+            })
+        var granule = HV_IPA_GRANULE_4KB
+        #expect(hv_vm_config_get_ipa_granule(standard, &granule) == HV_SUCCESS && granule == HV_IPA_GRANULE_16KB)
+        #expect(calls.count == 0)
+
+        let small = try VirtualMachineConfiguration(addressBits: 36, nestedVirtualization: false, granule: .fourKiB)
+            .make(support: nil)
+        #expect(hv_vm_config_get_ipa_granule(small, &granule) == HV_SUCCESS && granule == HV_IPA_GRANULE_4KB)
+        var bits: UInt32 = 0
+        #expect(hv_vm_config_get_ipa_size(small, &bits) == HV_SUCCESS && bits == 36)
+
+        let unsupported = hv_return_t(truncatingIfNeeded: HV_UNSUPPORTED)
+        #expect(throws: HypervisorError.call("hv_vm_config_set_ipa_granule", unsupported)) {
+            try VirtualMachineConfiguration(addressBits: 36, nestedVirtualization: false, granule: .fourKiB).make(
+                support: nil, setGranule: { _, _ in unsupported })
+        }
+    }
+
     // Hypervisor.framework's own setter, on a Mac that gives EL2, which the configuration then holds.
     @Test func theFrameworksSetterTakesEL2WhereTheMacGivesIt() throws {
         var supported = false

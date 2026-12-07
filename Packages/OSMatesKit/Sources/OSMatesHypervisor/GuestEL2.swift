@@ -125,21 +125,27 @@ struct GuestEL2: Equatable, Sendable {
     }
 }
 
-// What the VM is created with: the guest's address size and, for a machine with nested virtualization, EL2, which a Mac
-// without it refuses before any VM exists (ADR-0205).
+// What the VM is created with: the guest's address size, its stage 2 page and, for a machine with nested
+// virtualization, EL2, which a Mac without it refuses before any VM exists (ADR-0205). The framework's default page is
+// the Mac's, which a machine keeps without asking.
 struct VirtualMachineConfiguration: Equatable {
     var addressBits: UInt32
     var nestedVirtualization: Bool
+    var granule: IPAGranule = .sixteenKiB
 
     func make(
         support: (any NestedVirtualizationSupport)?,
-        enableEL2: (hv_vm_config_t) -> hv_return_t = { hv_vm_config_set_el2_enabled($0, true) }
+        enableEL2: (hv_vm_config_t) -> hv_return_t = { hv_vm_config_set_el2_enabled($0, true) },
+        setGranule: (hv_vm_config_t, hv_ipa_granule_t) -> hv_return_t = { hv_vm_config_set_ipa_granule($0, $1) }
     ) throws -> hv_vm_config_t {
         if nestedVirtualization, support?.isSupported != true {
             throw HypervisorError.nestedVirtualizationUnsupported
         }
         let configuration = hv_vm_config_create()
         try check(hv_vm_config_set_ipa_size(configuration, addressBits), "hv_vm_config_set_ipa_size")
+        if granule != .sixteenKiB {
+            try check(setGranule(configuration, granule.framework), "hv_vm_config_set_ipa_granule")
+        }
         if nestedVirtualization {
             try check(enableEL2(configuration), "hv_vm_config_set_el2_enabled")
         }

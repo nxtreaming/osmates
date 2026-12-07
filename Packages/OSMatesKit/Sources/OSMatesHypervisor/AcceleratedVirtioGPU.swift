@@ -164,11 +164,12 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
 
     // MARK: - Configuration (5.7.4)
 
-    // events_read, events_clear, num_scanouts, num_capsets and blob_alignment.
+    // events_read, events_clear, num_scanouts, num_capsets and blob_alignment, the region's page.
     override func readDeviceSpecific(at offset: UInt64, width: Int) -> UInt64 {
-        Self.read(
+        let alignment = hostVisible.map { UInt32($0.page) } ?? GPUProtocol.blobAlignment
+        return Self.read(
             AML.bytes(events) + AML.bytes(UInt32(0)) + AML.bytes(UInt32(scanoutCount))
-                + AML.bytes(UInt32(gpu.capsets.count)) + AML.bytes(GPUProtocol.blobAlignment),
+                + AML.bytes(UInt32(gpu.capsets.count)) + AML.bytes(alignment),
             at: offset, width: width)
     }
 

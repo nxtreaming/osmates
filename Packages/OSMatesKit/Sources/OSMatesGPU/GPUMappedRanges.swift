@@ -1,9 +1,10 @@
 import Foundation
 
-// Which offsets of the host-visible region hold which blob's memory: whole pages of the Mac, inside, none overlapping.
+// Which offsets of the host-visible region hold which blob's memory: whole pages of the region, inside, none overlapping.
 struct GPUMappedRanges: Equatable, Sendable {
     enum Refusal: Error, Equatable, CustomStringConvertible {
-        // An offset or a size off the Mac's pages, as a guest before Linux 7.2 places blobs on its own 4 KiB ones.
+        // An offset or a size off the region's pages, as a guest before Linux 7.2 places blobs on its own 4 KiB ones
+        // where the region's are the Mac's 16 KiB.
         case unaligned
         case outside
         case overlaps(UInt32)
@@ -11,7 +12,7 @@ struct GPUMappedRanges: Equatable, Sendable {
 
         var description: String {
             switch self {
-            case .unaligned: "off the Mac's 16 KiB pages"
+            case .unaligned: "off the region's pages"
             case .outside: "past the region's end"
             case .overlaps(let resource): "over resource \(resource)'s memory"
             case .empty: "empty"
