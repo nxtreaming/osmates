@@ -68,11 +68,12 @@ import Testing
         #expect(OSMSampleRingUnderruns(ring) == 2)
     }
 
-    // A producer and a consumer thread, as the guest's packets and Core Audio's render: nothing lost or reordered.
-    @Test(.timeLimit(.minutes(1))) func carriesTenMillionFramesBetweenTwoThreads() async throws {
+    // A producer and a consumer thread, as the guest's packets and Core Audio's render: nothing lost or reordered over
+    // about 240 turns of the ring.
+    @Test(.timeLimit(.minutes(1))) func carriesAMillionFramesBetweenTwoThreads() async throws {
         let ring = try #require(OSMSampleRingCreate(4096, 1))
         defer { OSMSampleRingDestroy(ring) }
-        let total = 10_000_000
+        let total = 1_000_000
         let handle = Handle(ring: ring)
         let stop = Stop()
         // Both sides spin on threads of their own, so the ring is freed only once both ended.

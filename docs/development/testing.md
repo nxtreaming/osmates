@@ -7,7 +7,7 @@ Choose the unit, UI or fuzz checks for a change. Run `make check` before opening
 | Command | What it runs |
 |---|---|
 | `make check` | Run lint and unit tests before a push or pull request. |
-| `make test` | Unit tests, isolated Activity table timing, fuzz corpus, Rust tests and script checks. |
+| `make test` | Unit tests, isolated timing tests, fuzz corpus, Rust tests and script checks. |
 | `make build-tests` | Compile unit and UI test plans without running them. |
 | `make uitest` | Run the app's UI tests with Automation Mode enabled. |
 | `make fuzz` | Run each fuzz target for `FUZZ_SECONDS` (60), with libFuzzer and AddressSanitizer. |
@@ -34,10 +34,14 @@ For other targets, see [Building](building.md#make-targets) or run `make help`.
    at once, its 3,300 tests wait behind each other's turns and the runner's 20 ms heartbeats, and on a 3-core runner
    their 10 and 30 second waits run out. The limit goes once the runner's waits count injected clocks. Both runs go
    before either fails `make test`.
-3. `ActivityTableTimingTests` alone, so no other suite's main thread work counts in its figures. Besides the table's
-   steps, it opens Activity over 1,500 deleted clones, pages to the 100,000-record cap with a filter that keeps
-   nothing, and answers `auditMachines` over more than 100 files. Each test writes its figures beside
-   `.build/activity-timing.txt`.
+3. The timing tests alone, so that no other suite's work counts in their figures (`OSMATES_TIMING` and
+   `OSMATES_ACTIVITY_TIMING` turn them on):
+   - `ActivityTableTimingTests`. Besides the table's steps, it opens Activity over 1,500 deleted clones, pages to the
+     100,000-record cap with a filter that keeps nothing, and answers `auditMachines` over more than 100 files. Each
+     test writes its figures beside `.build/activity-timing.txt`.
+   - `HostFilesFromGuestTests.marksFiveThousandFiles`, which copies 5,000 files from a guest's archive and prints how
+     long marking them took, the figure ADR-0129 records. It adds 5,000 rows to your quarantine database. The unit run
+     marks a tree of 50 files instead.
 4. The fuzz targets' committed corpus and seeded mutations ([Swift targets](#swift-targets)).
 
 It then runs `cargo test --locked` for the guest agent, the tests of `osmates-agent/macos/capture` and of
