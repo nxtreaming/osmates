@@ -65,7 +65,7 @@ extension VirtualMachineRunner {
     private func installGraphicsDriver(
         _ package: WindowsGraphicsDriver, replacing: [String], with agent: any GuestAgent, in passed: inout DriverPass
     ) async {
-        let started = ContinuousClock.now
+        let started = guestNow
         do {
             guard let files = windowsDriverFiles else {
                 throw DriverPass.End.notInstalled("this worker has none of the app's Windows driver files")
@@ -82,7 +82,7 @@ extension VirtualMachineRunner {
             }
             log(
                 "The Windows 3D driver \(package.name) is installed on the accelerated GPU in "
-                    + "\(ContinuousClock.now - started)\(restarts ? "; Windows finishes at its next restart" : "").")
+                    + "\(guestTime(since: started))\(restarts ? "; Windows finishes at its next restart" : "").")
             await resetTimeoutDetection(with: agent, in: &passed)
             for inf in await packages(replacing, of: package, with: agent, in: &passed) {
                 let removed = try await runTool(
@@ -175,7 +175,7 @@ extension VirtualMachineRunner {
                 var tries = 1
                 // Windows refuses the delete as in use while it still restarts the 2D GPU on viogpudo.
                 while removed.exitCode == Self.infInUseByDevices, tries < Self.removalTries {
-                    try? await Task.sleep(for: timing.driverRemovalRetryEvery)
+                    try? await sleep(for: timing.driverRemovalRetryEvery)
                     removed = try await runTool(request, with: agent, in: &passed)
                     tries += 1
                 }
