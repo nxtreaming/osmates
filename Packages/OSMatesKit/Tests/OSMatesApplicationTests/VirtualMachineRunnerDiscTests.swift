@@ -451,18 +451,33 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    // The first eject's wait would have ended at 1 s; the second's guest answers at 1.25 s, within its own wait.
+    // The first eject's wait would have ended at 1 s; the second's guest answers at 1.2 s, within its own wait. The
+    // runner and the guest count one clock, which the test moves 10 ms at a time while an eject waits.
     @Test(.timeLimit(.minutes(1))) func anEarlierEjectsWaitDoesNotEndALaterOne() async throws {
+        let clock = ManualClock()
         let (runner, machine, run, _) = try await discMachine(
             drives: [DiscDrive(disc: Self.firstDisc)], guest: .ejectsOnRequest,
-            timing: VirtualMachineRunner.Timing(heartbeatInterval: .milliseconds(20), discGuestWait: .seconds(1)))
-        try await runner.apply(.disc(.eject(drive: 1, force: false)))
+            timing: VirtualMachineRunner.Timing(
+                heartbeatInterval: .milliseconds(20), discGuestWait: .seconds(1), clock: clock))
+        machine.clock = clock
+        func eject() async throws {
+            let ended = Locked(false)
+            let ejecting = Task {
+                defer { ended.withLock { $0 = true } }
+                try await runner.apply(.disc(.eject(drive: 1, force: false)))
+            }
+            try await drive(clock, by: .milliseconds(10)) { ended.value }
+            try await ejecting.value
+        }
+        let started = clock.now
+        try await eject()
         try await runner.apply(.disc(.insert(Self.firstDisc, drive: 1, force: false)))
-        try await Task.sleep(for: .milliseconds(500))
+        clock.advance(by: .milliseconds(500) - started.duration(to: clock.now))
         machine.guestEjectDelay = .milliseconds(700)
 
-        try await runner.apply(.disc(.eject(drive: 1, force: false)))
+        try await eject()
 
+        #expect(started.duration(to: clock.now) > .seconds(1), "the first eject's wait would have ended meanwhile")
         #expect(machine.discChanges.suffix(2) == ["ask 1", "guest ejects 1"])
         machine.finish(with: .stopped)
         await run.value

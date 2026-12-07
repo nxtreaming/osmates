@@ -16,18 +16,23 @@ import Testing
         }
     }
 
-    // The guest polls from its own thread, as vCPUs do, the keyboard before the tablet each time it looks.
+    // The guest polls from its own thread, as vCPUs do, the keyboard before the tablet each time it looks, until it
+    // has the five reports or the test ends. The test gives it 10 seconds once the input went in.
     @Test(.timeLimit(.minutes(1))) func aShiftClickReachesTheGuestInOrder() async throws {
         let input = input
         let taken = Mutex<[String]>([])
-        let deadline = ContinuousClock.now + .seconds(10)
+        let took = FakeSignal()
+        let ended = Mutex(false)
+        defer { ended.withLock { $0 = true } }
         Thread {
-            while taken.withLock({ $0.count }) < 5, ContinuousClock.now < deadline {
+            while taken.withLock({ $0.count }) < 5, !ended.withLock({ $0 }) {
                 if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
                     taken.withLock { $0.append(report[0] == 0 ? "shift up" : "shift down") }
+                    took.changed()
                 }
                 if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 8) {
                     taken.withLock { $0.append(report[1] == 0 ? "pointer" : "button down") }
+                    took.changed()
                 }
                 usleep(1000)
             }
@@ -36,8 +41,13 @@ import Testing
         try await input.perform(
             [.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [.shift])], width: 800,
             height: 600)
-        while taken.withLock({ $0.count }) < 5, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(1))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while true {
+            let version = took.version
+            let left = deadline - .now
+            guard taken.withLock({ $0.count }) < 5, left > .zero else { break }
+            await took.wait(after: version, upTo: left)
+            try Task.checkCancellation()
         }
 
         #expect(taken.withLock { $0 } == ["shift down", "pointer", "button down", "pointer", "shift up"])
