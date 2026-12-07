@@ -50,10 +50,12 @@ import Virtualization
         #expect(record.names == ["down 10 0", "up 10", "down 50 0", "up 50", "down 93 0", "up 93"])
     }
 
-    // ADR-0066: the keyboard's pace, Shift held across a run, the first change at once, on the real clock.
+    // ADR-0066: the keyboard's pace, Shift held across a run, the first change at once.
     @Test func keepsTheKeyboardPace() async throws {
+        let clock = ManualClock()
+        let (typist, _) = paced(by: clock)
         let started = record.now()
-        try await synthesizer().perform([.type("aBC")])
+        try await InputRecord.driving(clock) { try await typist.perform([.type("aBC")]) }
 
         let (a, b, c) = (MacKeyCodes.code(of: .a)!, MacKeyCodes.code(of: .b)!, MacKeyCodes.code(of: .c)!)
         let shift = MacKeyCodes.code(of: .shift)!
@@ -82,6 +84,7 @@ import Virtualization
         #expect(record.keepsTheKeyboardPace, "\(record.entries.map(\.1))")
     }
 
+    // On the real clock, whose waits only lengthen the gaps it checks.
     @Test func anAgentWaitsForThePersonsLastKey() async throws {
         let person = PersonInput(view: view, state: state, passesEvents: false) { _ in }
         let before = record.now()
