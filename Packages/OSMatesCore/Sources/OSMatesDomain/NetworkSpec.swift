@@ -28,9 +28,7 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
     // The Mac's interface a shared network's NAT sends through, such as a VPN's `utun`; the routing table's default
     // interface when `nil` (ADR-0078).
     public var externalInterface: String?
-    // vmnet's 1500 when `nil`. Only a worker sets it, from the Mac's internet route for a direct run's network of its
-    // own (`RunNetworkSpecs`), so it is never encoded: a spec file, a lease and a listing name none (ADR-0078 point 12,
-    // amended).
+    // vmnet's 1500 when `nil`. Only `RunNetworkSpecs` in a worker sets it, so it is never encoded (ADR-0078 point 12).
     public var mtu: Int?
 
     public static let mtus = 1280...1500

@@ -2,14 +2,12 @@ import OSMatesDomain
 import OSMatesVmnet
 import Testing
 
-// A run's networks of its own follow the uplink, and a link that takes the network's MTU takes the Mac's internet route's
-// below 1500 and keeps the first one's (ADR-0078 point 12, amended).
+// A run's own networks follow the uplink, and a direct run's link keeps its first network's MTU (ADR-0078 point 12).
 @Suite struct RunNetworkSpecsTests {
     static let nat = NetworkSpec(name: "nat")
     static let vpn = NetworkUplink.tunnel(interface: "utun4")
 
-    // A Mac on PPPoE, whose default route has MTU 1492: vmnet's NAT returns no fragmentation-needed, so the guest's
-    // link has to start at the route's MTU.
+    // vmnet's NAT returns no fragmentation-needed, so the guest's link has to start at the route's MTU.
     @Test func aDirectRunOnALowMTUDefaultRouteTakesIt() {
         let runs = RunNetworkSpecs()
 

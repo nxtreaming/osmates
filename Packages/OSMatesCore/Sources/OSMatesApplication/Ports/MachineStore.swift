@@ -377,8 +377,7 @@ public protocol HostNetwork: Sendable {
     func interface(routing subnet: IPv4Subnet) -> String?
     // What socketfilterfw printed of the firewall's state, as printed, or nothing when it did not answer in time.
     func firewallState() async -> [String]
-    // The MTU of the route toward the destination, or of its interface when the route sets none; nil when neither can
-    // be read. A routing-table lookup; nothing is sent.
+    // The route's MTU, else its interface's; a routing-table lookup, nothing is sent.
     func mtu(toward destination: IPv4Address) -> Int?
     // Once each time the Mac's network paths change, as a VPN comes up or goes (ADR-0078 point 12, amended).
     func pathChanges() -> AsyncStream<Void>
@@ -397,8 +396,7 @@ extension HostNetwork {
         NetworkUplink(route: internetRoute())
     }
 
-    // The MTU of the Mac's internet route, which a direct run's network of its own carries below 1500 (ADR-0078 point
-    // 12, amended).
+    // A direct run's network of its own carries it below 1500 (ADR-0078 point 12, amended).
     public func internetMTU() -> Int? {
         mtu(toward: Self.internetProbe)
     }

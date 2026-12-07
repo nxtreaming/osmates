@@ -218,8 +218,6 @@ import Testing
         #expect(!hostOnly.followsUplink && !named.followsUplink && NetworkSpec(name: "nat").followsUplink)
     }
 
-    // A PPPoE uplink's 1492 and a VPN's 1420 are carried; Ethernet's 1500, loopback's 16384 and an unread one leave
-    // vmnet's 1500.
     @Test func aRouteBelow1500GivesTheLinkItsMTU() {
         #expect(NetworkSpec.linkMTU(route: 1492) == 1492)
         #expect(NetworkSpec.linkMTU(route: 1420) == 1420)

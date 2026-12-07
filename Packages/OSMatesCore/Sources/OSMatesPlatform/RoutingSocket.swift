@@ -165,7 +165,6 @@ enum RoutingSocket {
         return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    // The route's MTU, or its interface's when the route sets none; nil without a route.
     static func mtu(toward destination: IPAddress) -> Int? {
         guard let route = get(destination) else { return nil }
         if route.mtu > 0 { return route.mtu }
