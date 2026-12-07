@@ -262,8 +262,11 @@ on Wayland, in about 35 minutes ([ADR-0234](../adr/0234-ubuntu-desktop-from-the-
 `Packages/OSMatesIntegration/Tests/OSMatesIntegrationTests/Fixtures`, in about 45 minutes. The catalog's desktops, Xfce,
 GNOME and Omarchy, run on the OSMates engine; `OSMATES_LINUX_DESKTOP_ENGINE=virtualization` runs their rows on Apple
 Virtualization, so both engines stay covered ([ADR-0223](../adr/0223-linux-desktops-on-the-engine.md)). Each creation
-downloads its packages from Debian's, Ubuntu's or Fedora's mirror, and Ubuntu's Firefox from the Snap Store. Its MCP
-rows read the screen with text recognition and click and type in the guest only, never on the Mac
+downloads its packages from Debian's, Ubuntu's or Fedora's mirror, and Ubuntu's Firefox from the Snap Store. Each row
+checks that the guest has one output per display, and the Wayland rows and Omarchy that the agent's layout has the
+machine's scale from the first sign-in ([ADR-0057](../adr/0057-device-ids.md),
+[ADR-0226](../adr/0226-displays-extend-one-desktop.md)). Its MCP rows read the screen with text recognition and click
+and type in the guest only, never on the Mac
 ([ADR-0136](../adr/0136-debian-desktop-creation-with-xfce.md)). Its tree rows read and act on the desktops' controls
 over AT-SPI, about 10 minutes more on Xfce and 5 on each Wayland desktop
 ([ADR-0146](../adr/0146-linux-accessibility-through-user-session-helper.md)). `OSMATES_LINUX_DESKTOP_ROWS=gnome` or
