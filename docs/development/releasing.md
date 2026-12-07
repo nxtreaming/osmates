@@ -1,7 +1,7 @@
 # Release OSMates
 
-A release is a signed tag of `main`. GitHub Actions builds, signs and notarizes the app from the tag, publishes its
-files as a GitHub release and its update in the appcast, and announces it
+A release is a signed tag of `main`. GitHub Actions builds, signs and notarizes the app from the tag, attests every
+file it publishes, publishes them as a GitHub release and its update in the appcast, and announces it
 ([ADR-0230](../adr/0230-releases-built-and-hosted-on-github.md)).
 
 ## Version and notes
@@ -72,9 +72,14 @@ A release of the default channel is soaked before its tag, and a beta is not soa
   7. `release.sh dsyms <tag>`: encrypts the dSYMs with age to the public key in `release.yml`, whose private half stays
      on the release Mac in `~/.osmates-secrets/dsym.agekey`;
   8. keeps what `publish` needs as an artifact for a day, and removes the keychain, the key and the profiles.
-- **publish**, with `contents: write` and no secret: creates the GitHub release as a draft, uploads the assets, checks
-  each asset's digest against its SHA-256, publishes the release and checks that each file's download address answers
-  with its size, with no credential.
+- **attest**, on `ubuntu-latest` with `id-token: write`, `attestations: write` and no secret, before any file is
+  public: with `actions/attest`, the build's provenance of every asset and `appcast.xml`, then the SBOM's attestation
+  for the disk image and its deltas ([Check a release's files](#check-a-releases-files)). It's a job of its own because
+  any step of a job with `id-token: write` can ask for the token that signs, and `build` runs third-party build
+  scripts.
+- **publish**, after `attest`, with `contents: write` and no secret: creates the GitHub release as a draft, uploads the
+  assets, checks each asset's digest against its SHA-256, publishes the release and checks that each file's download
+  address answers with its size, with no credential.
   Only then it commits `appcast.xml` to the branch `appcast`, if the branch still has the feed the build read, asks
   GitHub Pages to build it, and waits until `https://downloads.osmates.com/appcast.xml` serves it. No feed names a file
   before its release is public.
@@ -94,20 +99,20 @@ To see what a tag would do without making one, run Release by hand on `main`:
 gh workflow run release.yml -R osmates/osmates -f tag=v0.3.0-beta.1
 ```
 
-It runs in no environment, so no secret exists in it, and it uploads nothing. It builds without the private package,
-signed ad hoc rather than with the Developer ID and not notarized, writes the SBOM and the notes, and writes an appcast
-signed with a throwaway key from the one on the branch `appcast`. A check that would refuse the release, such as the
-soak record, the version or the notes, is listed in the job's summary, and the job fails at its end after everything
-else has run.
+It runs in no environment, so no secret exists in it, and it attests and uploads nothing. It builds without the
+private package, signed ad hoc rather than with the Developer ID and not notarized, writes the SBOM and the notes, and
+writes an appcast signed with a throwaway key from the one on the branch `appcast`. A check that would refuse the
+release, such as the soak record, the version or the notes, is listed in the job's summary, and the job fails at its
+end after everything else has run.
 
 ### When a run fails
 
-- Before `publish`, nothing is public. Fix it on `main`, delete the tag with `git push origin :refs/tags/<tag>`, and run
-  `make tag` again on the new commit. A release of the default channel needs a new soak for a change to code outside
-  `scripts/release`; a beta needs none.
-- When `publish`, `site` or `announce` failed, use Re-run failed jobs. Each part passes when it is done already: a
-  published release with the same digests, a feed that serves the new bytes, `site` at the commit. The artifact lasts a
-  day; after that, delete the tag and push it again.
+- Before `publish`, no file is public. Fix it on `main`, delete the tag with `git push origin :refs/tags/<tag>`, and
+  run `make tag` again on the new commit. A release of the default channel needs a new soak for a change to code
+  outside `scripts/release`; a beta needs none. If `attest` passed, its attestations of the unpublished files stay.
+- When `attest`, `publish`, `site` or `announce` failed, use Re-run failed jobs. `attest` only adds attestations, and
+  each later part passes when it is done already: a published release with the same digests, a feed that serves the
+  new bytes, `site` at the commit. The artifact lasts a day; after that, delete the tag and push it again.
 - A published release never changes: GitHub releases are immutable here. A release whose files differ from a new
   build's stops, and the next release needs a new `MARKETING_VERSION`.
 
@@ -120,9 +125,7 @@ else has run.
 | Appcast | `appcast.xml` on the branch `appcast`, which GitHub Pages serves at `https://osmates.github.io/osmates/appcast.xml` |
 | Every build's `SUFeedURL` | `https://downloads.osmates.com/appcast.xml`, a 302 to the Pages address |
 
-A beta's release is a prerelease, and from 1.0.0 the newest release of the default channel is the latest. GitHub
-attests each release when it is published; check a downloaded file with
-`gh release verify-asset <tag> <file> -R osmates/osmates`.
+A beta's release is a prerelease, and from 1.0.0 the newest release of the default channel is the latest.
 
 downloads.osmates.com has no server. Redirect rules of the Cloudflare zone `osmates.com` answer for it, in this order:
 
@@ -139,6 +142,30 @@ answer a 301 to the same names on downloads.osmates.com from osmates.com. No rel
 downloads.osmates.com: every appcast item names its files in its own release. Sparkle follows the redirects and checks
 the feed's signature and each archive's over their bytes, not their address
 ([ADR-0216](../adr/0216-one-public-appcast-for-both-channels.md)).
+
+### Check a release's files
+
+Each file a release publishes has attestations that `gh` finds by the file's SHA-256. `gh attestation verify` needs
+`gh auth login`, with any account.
+
+| Attestation | Made by | Covers | Check |
+| --- | --- | --- | --- |
+| Build provenance | `attest` | every asset and `appcast.xml` | `gh attestation verify <file> -R osmates/osmates` |
+| SBOM | `attest` | the disk image and its deltas | the same, with `--predicate-type https://spdx.dev/Document/v2.3` |
+| Release | GitHub, when the release is published | every asset | `gh release verify-asset <tag> <file> -R osmates/osmates` |
+
+The provenance names the run of `release.yml` and the tag's commit that built the file. Add
+`--signer-workflow osmates/osmates/.github/workflows/release.yml` to accept `release.yml`'s attestations alone, and
+`--source-ref refs/tags/<tag>` to accept one tag's. `appcast.xml` checks against the feed Pages serves until the next
+release writes another. Releases up to 0.3.1 have no provenance or SBOM attestation.
+
+After a release, check its disk image once, as downloaded from the release:
+
+```sh
+gh release download <tag> -R osmates/osmates -p 'OSMates-*.dmg'
+gh attestation verify OSMates-<version>.dmg -R osmates/osmates \
+  --signer-workflow osmates/osmates/.github/workflows/release.yml --source-ref refs/tags/<tag>
+```
 
 ## Channels
 

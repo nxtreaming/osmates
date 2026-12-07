@@ -1,7 +1,8 @@
 name: Release
 
-# A pushed v* tag builds, signs and notarizes the release, publishes it as a GitHub release, then its appcast, and
-# announces it (ADR-0230). Run by hand on main with a tag, it is a dry run: no secret, nothing signed or published.
+# A pushed v* tag builds, signs and notarizes the release, attests its files, publishes it as a GitHub release, then its
+# appcast, and announces it (ADR-0230). Run by hand on main with a tag, it is a dry run: no secret, nothing signed,
+# attested or published.
 on:
   push:
     tags: ["v*"]
@@ -172,10 +173,42 @@ jobs:
           rm -rf "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary" \
             "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 
+  # Before any file is public, and not in build: any step of a job with id-token: write can ask for the token that
+  # signs, and build runs third-party build scripts.
+  attest:
+    name: Attest
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Read the version
+        id: release
+        run: echo "version=$(jq -r .version "$RUNNER_TEMP/release/release.json")" >> "$GITHUB_OUTPUT"
+      - name: Attest the build's provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release/assets/*
+            ${{ runner.temp }}/release/appcast.xml
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release/assets/OSMates-${{ steps.release.outputs.version }}.dmg
+            ${{ runner.temp }}/release/assets/OSMates${{ steps.release.outputs.version }}-*.delta
+          sbom-path: ${{ runner.temp }}/release/assets/OSMates-${{ steps.release.outputs.version }}.spdx.json
+
   # No secret: the release, then the appcast, whose files are then published.
   publish:
     name: Publish
-    needs: build
+    needs: attest
     runs-on: macos-26
     permissions:
       contents: write
