@@ -1,22 +1,34 @@
 import AppKit
 import IOKit.hidsystem
 import OSMatesDomain
+import OSMatesExpectations
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesVirtualization
 
-// What the view and AppKit got, in order, and when.
+// What the view and AppKit got, in order, and when on the clock the input counts.
 @MainActor
 final class InputRecord {
-    var entries: [(String, ContinuousClock.Instant)] = []
+    var entries: [(String, Duration)] = []
     // The keyboard type of each key-down and key-up.
     var keyboardTypes: [Int64] = []
     var scrolls: [NSEvent] = []
+    private(set) var now: () -> Duration = { .zero }
+
+    init() {
+        time(on: ContinuousClock())
+    }
 
     var names: [String] { entries.map(\.0) }
 
+    func time<C: Clock<Duration>>(on clock: C) {
+        let start = clock.now
+        now = { start.duration(to: clock.now) }
+    }
+
     func add(_ name: String) {
-        entries.append((name, .now))
+        entries.append((name, now()))
     }
 
     func gap(before index: Int) -> Duration {
@@ -37,12 +49,33 @@ final class InputRecord {
         }
         try #require(entries.count == count, "\(names)")
     }
+
+    // Moves the clock a millisecond at a time while the input waits on it, until `done`.
+    static func drive(_ clock: ManualClock, until done: () -> Bool) async throws {
+        while !done() {
+            try await eventually(every: .milliseconds(1)) { done() || clock.sleepers > 0 }
+            if !done() {
+                clock.advance(by: .milliseconds(1))
+            }
+        }
+    }
+
+    // `body` to its end, the clock moved as `drive` moves it.
+    static func driving(_ clock: ManualClock, _ body: @escaping @MainActor () async throws -> Void) async throws {
+        let ended = Locked(false)
+        let task = Task { @MainActor in
+            defer { ended.withLock { $0 = true } }
+            try await body()
+        }
+        try await drive(clock) { ended.value }
+        try await task.value
+    }
 }
 
 final class RecordingView: NSView {
     let record: InputRecord
-    // How long the view takes over each key event, as a busy main thread does.
-    var keyEventTime = Duration.zero
+    // How long the view takes over each key event, as a busy main thread does, on the clock the input counts.
+    var keyEventTime: (clock: ManualClock, time: Duration)?
 
     init(_ record: InputRecord) {
         self.record = record
@@ -70,8 +103,8 @@ final class RecordingView: NSView {
 
     private func add(_ name: String) {
         record.add(name)
-        if keyEventTime > .zero {
-            usleep(useconds_t(keyEventTime / .microseconds(1)))
+        if let keyEventTime {
+            keyEventTime.clock.advance(by: keyEventTime.time)
         }
     }
 

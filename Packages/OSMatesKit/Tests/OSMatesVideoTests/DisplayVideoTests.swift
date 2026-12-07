@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import OSMatesDomain
 import OSMatesExpectations
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -45,23 +46,37 @@ final class DisplayVideoTests {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func video(_ display: Display, maxBytes: UInt64 = 1 << 30, framesPerSecond: Int = 50) throws -> DisplayVideo {
+    func video(
+        _ display: Display, maxBytes: UInt64 = 1 << 30, framesPerSecond: Int = 50,
+        clock: some Clock<Duration> = ContinuousClock()
+    ) throws -> DisplayVideo {
         try DisplayVideo(
             file: folder.appending(path: "video-1.mp4"), width: 320, height: 200,
             limits: VideoLimits(maxBytes: maxBytes, framesPerSecond: framesPerSecond),
-            frames: { display.frame(after: $0) })
+            frames: { display.frame(after: $0) }, clock: clock)
+    }
+
+    // Each look waits its interval on the clock, which the test moves once it waits.
+    static func look(_ clock: ManualClock, after interval: Duration) async throws {
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: interval)
     }
 
     @Test func looksOnlyWhileNotHeld() async throws {
         let display = Display()
-        let video = try video(display)
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(display.looks == 0, "it starts held")
+        let clock = ManualClock()
+        let video = try video(display, clock: clock)
+        clock.advance(by: .milliseconds(150))
+        #expect(display.looks == 0 && clock.sleepers == 0, "it starts held")
         await video.hold(false)
-        try await eventually(timeout: .seconds(10)) { display.looks > 2 }
+        for _ in 0..<3 {
+            try await Self.look(clock, after: .milliseconds(20))
+        }
+        try await eventually { display.looks > 2 }
         await video.hold(true)
         let looks = display.looks
-        try await Task.sleep(for: .milliseconds(200))
+        try await eventually { clock.sleepers == 0 }
+        clock.advance(by: .milliseconds(200))
         #expect(display.looks <= looks + 1, "held, it looks at nothing")
         let summary = await video.finish(.closed)
         #expect(summary.frames > 0 && summary.frames + summary.dropped <= display.looks, "\(summary)")
@@ -80,9 +95,16 @@ final class DisplayVideoTests {
 
     @Test func looksAtMostFiveTimesASecond() async throws {
         let display = Display()
-        let video = try video(display, framesPerSecond: 5)
+        let clock = ManualClock()
+        let video = try video(display, framesPerSecond: 5, clock: clock)
         await video.hold(false)
-        try await Task.sleep(for: .seconds(1))
+        for _ in 0..<5 {
+            try await eventually { clock.sleepers == 1 }
+            clock.advance(by: .milliseconds(199))
+            #expect(clock.sleepers == 1, "not before a fifth of a second")
+            clock.advance(by: .milliseconds(1))
+        }
+        try await eventually { clock.sleepers == 1 }
         await video.hold(true)
         let summary = await video.finish(.closed)
         #expect((3...6).contains(display.looks), "\(display.looks) looks in a second")
@@ -109,6 +131,7 @@ final class DisplayVideoTests {
         let display = Display()
         let video = try video(display, maxBytes: 1000)
         await video.hold(false)
+        try await eventually(timeout: .seconds(10)) { display.looks > 0 }
         try await Task.sleep(for: .milliseconds(200))
         let looks = display.looks
         try await Task.sleep(for: .milliseconds(200))
@@ -118,9 +141,10 @@ final class DisplayVideoTests {
     }
 
     @Test func finishesOnce() async throws {
-        let video = try video(Display())
+        let display = Display()
+        let video = try video(display)
         await video.hold(false)
-        try await Task.sleep(for: .milliseconds(100))
+        try await eventually(timeout: .seconds(10)) { display.looks > 1 }
         async let first = video.finish(.closed)
         async let second = video.finish(.machineStopped)
         let (one, two) = await (first, second)

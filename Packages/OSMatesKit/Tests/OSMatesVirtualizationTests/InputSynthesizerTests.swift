@@ -2,6 +2,8 @@ import AppKit
 import IOKit.hidsystem
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
+import OSMatesTesting
 import Testing
 import Virtualization
 
@@ -27,11 +29,19 @@ import Virtualization
     }
 
     func synthesizer(
-        _ keyboard: FrameworkKeyboard = .usb, _ pointer: FrameworkPointer = .usb, deadline: InputDeadline? = nil
+        _ keyboard: FrameworkKeyboard = .usb, _ pointer: FrameworkPointer = .usb, deadline: InputDeadline? = nil,
+        state: InputState? = nil
     ) -> InputSynthesizer {
         InputSynthesizer(
-            view: view, display: DisplaySpec(width: 100, height: 100), state: state, keyboard: keyboard,
+            view: view, display: DisplaySpec(width: 100, height: 100), state: state ?? self.state, keyboard: keyboard,
             pointer: pointer, deadline: deadline)
+    }
+
+    // Input whose turns, handovers and record count a clock the test moves.
+    func paced(by clock: ManualClock, _ keyboard: FrameworkKeyboard = .usb) -> (InputSynthesizer, InputState) {
+        record.time(on: clock)
+        let state = InputState(clock: clock)
+        return (synthesizer(keyboard, state: state), state)
     }
 
     @Test func theNewKeysUseTheANSIConvention() async throws {
@@ -40,9 +50,9 @@ import Virtualization
         #expect(record.names == ["down 10 0", "up 10", "down 50 0", "up 50", "down 93 0", "up 93"])
     }
 
-    // ADR-0066: the keyboard's pace, Shift held across a run, the first change at once.
+    // ADR-0066: the keyboard's pace, Shift held across a run, the first change at once, on the real clock.
     @Test func keepsTheKeyboardPace() async throws {
-        let started = ContinuousClock.now
+        let started = record.now()
         try await synthesizer().perform([.type("aBC")])
 
         let (a, b, c) = (MacKeyCodes.code(of: .a)!, MacKeyCodes.code(of: .b)!, MacKeyCodes.code(of: .c)!)
@@ -59,12 +69,14 @@ import Virtualization
 
     // A view that takes 4 ms over each key event: the changes keep their turns, so its time does not add up.
     @Test func theViewsTimeDoesNotAddUp() async throws {
-        view.keyEventTime = .milliseconds(4)
+        let clock = ManualClock()
+        let (typist, _) = paced(by: clock)
+        view.keyEventTime = (clock, .milliseconds(4))
 
-        try await synthesizer().perform([.type("abcdefghijklmno")])
+        try await InputRecord.driving(clock) { try await typist.perform([.type("abcdefghijklmno")]) }
 
         try #require(record.entries.count == 30)
-        // Counted from each change, every gap would be at least 14 ms; a stall of the main thread lengthens one.
+        // Counted from each change, every gap would be 14 ms.
         let gaps = (1..<30).map(record.gap(before:)).sorted()
         #expect(gaps[14] < .milliseconds(12), "\(gaps)")
         #expect(record.keepsTheKeyboardPace, "\(record.entries.map(\.1))")
@@ -72,7 +84,7 @@ import Virtualization
 
     @Test func anAgentWaitsForThePersonsLastKey() async throws {
         let person = PersonInput(view: view, state: state, passesEvents: false) { _ in }
-        let before = ContinuousClock.now
+        let before = record.now()
         _ = person.deliver([.key(.down(.a), nil)], then: nil)
         try await record.until(1)
 
@@ -84,15 +96,16 @@ import Virtualization
     }
 
     // The person's keys and an agent's text in the same turn of the main actor take turns a key interval apart, and
-    // each change a run-loop turn of its own; a stall of the main thread can bring two waiting turns 1 ms apart.
+    // each change a run-loop turn of its own.
     @Test func aPersonAndAnAgentStartingInOneTurnStayAPaceApart() async throws {
+        let clock = ManualClock()
+        let (typist, state) = paced(by: clock)
         let person = PersonInput(view: view, state: state, passesEvents: false) { _ in }
-        let typist = synthesizer()
         _ = person.deliver([.key(.down(.c), nil), .key(.up(.c), nil)], then: nil)
         let agent = Task { try await typist.perform([.type("ab")]) }
 
+        try await InputRecord.drive(clock) { record.entries.count == 6 }
         try await agent.value
-        try await record.until(6)
         let instants = record.entries.map(\.1)
         #expect(zip(instants, instants.dropFirst()).allSatisfy { $1 - $0 >= InputState.leastGap }, "\(instants)")
         #expect(instants[5] - instants[0] >= InputAction.keyInterval * 4, "\(instants)")
@@ -100,14 +113,15 @@ import Virtualization
 
     // A cancelled task stops at the next change and keeps what it holds down, for its canceller to let up.
     @Test func typingStopsAtTheNextKeyChangeWhenCancelled() async throws {
-        let typist = synthesizer()
+        let clock = ManualClock()
+        let (typist, state) = paced(by: clock)
         let typing = Task { try await typist.perform([.type("ABCDEFGHIJ")]) }
-        try await Task.sleep(for: .milliseconds(25))
+        try await InputRecord.drive(clock) { record.entries.count == 3 }
+        try await eventually { clock.sleepers == 1 }
 
         typing.cancel()
         let result = await typing.result
         let sent = record.entries.count
-        try await Task.sleep(for: .milliseconds(30))
 
         guard case .failure(let error) = result, error is CancellationError else {
             Issue.record("typing ended with \(result)")
@@ -163,11 +177,13 @@ import Virtualization
     // A cancelled run stops at the next change and leaves its Option down for the canceller, whose release lets it up
     // and leaves the person's Control (ADR-0085).
     @Test func aCancelledKeystrokesRunLeavesItsModifierForTheCanceller() async throws {
+        let clock = ManualClock()
+        let (typist, state) = paced(by: clock, .mac)
         state.personModifiers = [.control]
-        let typist = synthesizer(.mac)
         let run = KeystrokeRun(modifiers: [.option], keys: [.a, .b, .c, .d, .e, .f, .g, .h, .i, .j])
         let typing = Task { try await typist.perform([.keystrokes([run])]) }
-        try await Task.sleep(for: .milliseconds(25))
+        try await InputRecord.drive(clock) { record.entries.count == 3 }
+        try await eventually { clock.sleepers == 1 }
 
         typing.cancel()
         let result = await typing.result
@@ -179,7 +195,7 @@ import Virtualization
         #expect(sent > 0 && sent < run.keyChanges, "\(record.names)")
         #expect(state.combinedFlags.contains(.option), "Option stays down for the canceller to let up")
 
-        await typist.releaseHeld()
+        try await InputRecord.driving(clock) { await typist.releaseHeld() }
         let control = InputSynthesizer.flags(.control).rawValue
         #expect(record.names.last == "flags \(MacKeyCodes.code(of: .option)!) \(control)", "\(record.names)")
         #expect(!state.combinedFlags.contains(.option) && state.combinedFlags.contains(.control))
@@ -187,13 +203,14 @@ import Virtualization
 
     // ADR-0074 point 13: a stop during the wait for the keyboard sends nothing.
     @Test func aKeyStoppedInTheHandoverIsNeverSent() async throws {
-        let agent = synthesizer()
+        let clock = ManualClock()
+        let (agent, state) = paced(by: clock)
         try await agent.perform([.click(at: DisplayPoint(x: 5, y: 5), button: .left, count: 1, modifiers: [])])
         let clicked = record.entries.count
         #expect(state.device == .pointer)
 
         let stopped = Task { try await agent.perform([.keyDown(.control)]) }
-        try await Task.sleep(for: .milliseconds(10))
+        try await eventually { clock.sleepers == 1 }
         stopped.cancel()
         let result = await stopped.result
 
@@ -204,8 +221,8 @@ import Virtualization
         #expect(record.entries.count == clicked, "\(record.names)")
         #expect(state.device == .pointer)
 
-        let started = ContinuousClock.now
-        try await agent.perform([.keyDown(.control)])
+        let started = record.now()
+        try await InputRecord.driving(clock) { try await agent.perform([.keyDown(.control)]) }
         let sent = try #require(record.entries.last)
         #expect(sent.0.hasPrefix("flags \(MacKeyCodes.code(of: .control)!)"), "\(record.names)")
         #expect(sent.1 - started >= InputSynthesizer.handoverInterval)

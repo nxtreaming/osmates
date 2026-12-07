@@ -31,11 +31,17 @@ final class NetworkLink<Attachment: AnyObject> {
     private var hasEnded = false
     private(set) var generation = 0
     private var pending: Task<Void, Never>?
+    // The wait of a cycle or a join, on a clock tests move.
+    private let pause: @Sendable (Duration) async throws -> Void
 
-    init(binding: Binding, retained: AnyObject?, assign: @escaping @MainActor (Attachment?) -> Void) {
+    init<C: Clock<Duration>>(
+        binding: Binding, retained: AnyObject?, clock: C = ContinuousClock(),
+        assign: @escaping @MainActor (Attachment?) -> Void
+    ) {
         self.binding = binding
         self.retained = retained
         self.assign = assign
+        pause = { try await clock.sleep(for: $0) }
         (retained as? NetworkAttachmentKeeper)?.attached()
     }
 
@@ -75,8 +81,8 @@ final class NetworkLink<Attachment: AnyObject> {
         generation += 1
         let started = generation
         takeOff()
-        pending = Task { [weak self] in
-            try? await Task.sleep(for: interval)
+        pending = Task { [weak self, pause] in
+            try? await pause(interval)
             guard let self, !Task.isCancelled, let attachment = await self.binding.make() else { return }
             self.assign(after: started, attachment)
         }
@@ -92,7 +98,7 @@ final class NetworkLink<Attachment: AnyObject> {
         pending?.cancel()
         pending = nil
         takeOff()
-        try? await Task.sleep(for: interval)
+        try? await pause(interval)
         assign(after: started, attachment)
     }
 
