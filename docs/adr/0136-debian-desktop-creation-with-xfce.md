@@ -96,14 +96,15 @@ What the platform gives:
    systemd manager's `Environment`, read as the account over D-Bus as JSON within 2 seconds of a lookup that takes at
    most 5, `loginctl` included; for an X11 session `DISPLAY` from logind and `XAUTHORITY` from the home when missing,
    for Wayland, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR` and `HYPRLAND_INSTANCE_SIGNATURE` come from the session's
-   environment, with no guessed socket or runtime path. Updated 2026-11-08: environments of processes owned by the
-   account and naming the active `XDG_SESSION_ID` supply direct desktop sessions; the user's manager supplies
-   variables imported by uwsm. A Wayland environment with `HYPRLAND_INSTANCE_SIGNATURE` identifies Hyprland.
-   The standard runtime path is used only to contact the user manager when discovering Wayland. The request's variables
-   come last. The program runs as the account, in its home, in a process group of its own, and lives as every Linux program
-   does: it ends with the agent's unit, and with a signal, a timeout or a release. It is not in logind's session, so
-   polkit counts it inactive. A program that hands its window to a running instance exits at once. `architecture` stays
-   `-32007`; a system without logind answers `-32007`.
+   environment, with no guessed socket or runtime path: the user's manager has the variables a desktop or uwsm imported,
+   and the environment of a process owned by the account and naming the active `XDG_SESSION_ID` goes over them, without
+   `WAYLAND_SOCKET`, a descriptor the compositor handed that process alone, which libwayland and Qt would take over
+   `WAYLAND_DISPLAY`. A Wayland environment with `HYPRLAND_INSTANCE_SIGNATURE` identifies Hyprland. The standard runtime
+   path is used only to reach the user's manager. The request's variables come last. The program runs as the account, in
+   its home, in a process group of its own, and lives as every Linux program does: it ends with the agent's unit, and
+   with a signal, a timeout or a release. It is not in logind's session, so polkit counts it inactive. A program that
+   hands its window to a running instance exits at once. `architecture` stays `-32007`; a system without logind answers
+   `-32007`.
 10. **Session state.** The Linux agent reports a graphical guest also while `display-manager.service` is enabled, by the
     exit status of `systemctl is-enabled --quiet`, since the name is an alias, and a login screen until the autologin
     session is active and again after a Log Out. `osmates run --desktop` from a Linux source waits for that session

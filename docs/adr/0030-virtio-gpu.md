@@ -37,12 +37,13 @@ Manager draws through the ramfb's GOP.
    `0x1040` plus the device type, revision 1, with the common, notification, ISR and device configuration
    structures in BAR 0 behind vendor capabilities, MSI-X with a vector for the configuration and one a queue, and
    the pin when the driver enables no MSI-X. `Virtqueue` is the split virtqueue (2.7), 256 descriptors at most.
-2. **Device.** `VirtioGPU` has device type 16 and PCI class display, other (`0x038000`); the features
-   `VIRTIO_F_VERSION_1` and `VIRTIO_GPU_F_EDID`; a control queue and a cursor queue; one scanout of the size in the
-   machine's spec. It serves the 2D commands: `GET_DISPLAY_INFO`, `GET_EDID`, `RESOURCE_CREATE_2D`,
-   `RESOURCE_UNREF`, `SET_SCANOUT`, `RESOURCE_FLUSH`, `TRANSFER_TO_HOST_2D`, `RESOURCE_ATTACH_BACKING`,
-   `RESOURCE_DETACH_BACKING`, `UPDATE_CURSOR` and `MOVE_CURSOR`. Resources are copies in the host, 256 MiB together
-   at most. It is the last PCI device, so the slots of the others stay.
+2. **Device.** `VirtioGPU` has device type 16 and, for Windows, PCI class display, other (`0x038000`), so that viogpudo
+   leaves the firmware's framebuffer to the basic display driver; a Linux guest's is VGA
+   ([ADR-0057](0057-device-ids.md)). It has the features `VIRTIO_F_VERSION_1` and `VIRTIO_GPU_F_EDID`; a control queue
+   and a cursor queue; one scanout of the size in the machine's spec. It serves the 2D commands: `GET_DISPLAY_INFO`,
+   `GET_EDID`, `RESOURCE_CREATE_2D`, `RESOURCE_UNREF`, `SET_SCANOUT`, `RESOURCE_FLUSH`, `TRANSFER_TO_HOST_2D`,
+   `RESOURCE_ATTACH_BACKING`, `RESOURCE_DETACH_BACKING`, `UPDATE_CURSOR` and `MOVE_CURSOR`. Resources are copies in the
+   host, 256 MiB together at most. It is the last PCI device, so the slots of the others stay.
 3. **EDID.** `EDID` writes an E-EDID 1.4 base block: the preferred mode is the spec's size at 60 Hz with the
    timing of CVT reduced blanking, beside the established modes the ramfb has and the common standard ones up to
    1920x1200.
