@@ -62,9 +62,10 @@ final class AcceleratedGPUHarness {
     // What the device returned and nobody took yet, by queue and head.
     private var returned: [Int: [UInt16: Int]] = [:]
 
-    // `page` is the VM's stage 2 page, 4 KiB for a Windows guest's, which has BAR 0's framebuffer when `framebuffer`.
+    // `page` is the VM's stage 2 page, 4 KiB as the engine gives every VM whose GPU has the region; a Windows guest has
+    // BAR 0's framebuffer when `framebuffer`.
     init(
-        displays: Int = 1, hostVisible: Bool = true, system: GuestOperatingSystem = .linux, page: UInt64 = 16384,
+        displays: Int = 1, hostVisible: Bool = true, system: GuestOperatingSystem = .linux, page: UInt64 = 4096,
         framebuffer: Bool = false
     ) throws {
         space = RecordedAddressSpace(page: page)
@@ -171,14 +172,14 @@ typealias V = VirglRequests
             harness.driver.offeredFeatures
                 == 0b11_1011 | VirtioPCIFunction.version1 | VirtioPCIFunction.indirectDescriptors
                 | VirtioPCIFunction.eventIndex)
-        // events_read, events_clear, one scanout, VIRGL, VIRGL2 and VENUS, blobs on the Mac's 16 KiB pages.
-        #expect((0..<5).map { harness.driver.configuration(UInt64($0 * 4), width: 4) } == [0, 0, 1, 3, 16384])
+        // events_read, events_clear, one scanout, VIRGL, VIRGL2 and VENUS, blobs on the VM's 4 KiB pages.
+        #expect((0..<5).map { harness.driver.configuration(UInt64($0 * 4), width: 4) } == [0, 0, 1, 3, 4096])
     }
 
     // The signed Windows 3D driver hands BAR 0's start to Windows' basic display as the framebuffer when it stops, so a
     // Windows guest's BAR 0 is memory before the structures at its end, where the capabilities point.
     @Test func givesAWindowsGuestBAR0sStartAsFramebufferMemory() throws {
-        let harness = try AcceleratedGPUHarness(system: .windows, page: 4096, framebuffer: true)
+        let harness = try AcceleratedGPUHarness(system: .windows, framebuffer: true)
         defer { harness.device.stop() }
         let device = harness.device
         let size = AcceleratedVirtioGPU.framebufferSize
@@ -214,14 +215,16 @@ typealias V = VirglRequests
         #expect(harness.messageTable == 0x4000)
     }
 
-    // A Windows guest's VM has 4 KiB pages, which blob_alignment tells; without the region it tells the Mac's.
+    // A VM whose GPU has the region has 4 KiB pages, which blob_alignment tells; without the region it tells the Mac's.
     @Test func tellsTheRegionsPageAsTheBlobAlignment() throws {
-        let windows = try AcceleratedGPUHarness(system: .windows, page: 4096)
-        defer { windows.device.stop() }
-        #expect(windows.driver.configuration(16, width: 4) == 4096)
-        let without = try AcceleratedGPUHarness(hostVisible: false, system: .windows)
-        defer { without.device.stop() }
-        #expect(without.driver.configuration(16, width: 4) == 16384)
+        for system in [GuestOperatingSystem.linux, .windows] {
+            let with = try AcceleratedGPUHarness(system: system)
+            defer { with.device.stop() }
+            #expect(with.driver.configuration(16, width: 4) == 4096, "\(system)")
+            let without = try AcceleratedGPUHarness(hostVisible: false, system: system)
+            defer { without.device.stop() }
+            #expect(without.driver.configuration(16, width: 4) == 16384, "\(system)")
+        }
     }
 
     // The accelerated GPU is the 2D GPU's model, VIRTIO's 1af4:1050 with OSMates' subsystem, at a revision of its own,
@@ -245,7 +248,8 @@ typealias V = VirglRequests
         #expect(DeviceIdentifiers.acceleratedGPURevision == 2)
     }
 
-    // The features the driver took decide what the guest may ask; Venus needs blobs, context init and alignment.
+    // The features the driver took decide what the guest may ask. Venus needs blobs and context init; on the VM's 4 KiB
+    // pages a driver without blob alignment, as Debian 13's Linux 6.12, gets it too.
     @Test func takesTheFeaturesTheDriverNegotiated() throws {
         let harness = try AcceleratedGPUHarness()
         defer { harness.device.stop() }
@@ -257,9 +261,14 @@ typealias V = VirglRequests
         #expect(V.type(of: capset) == 0x1102 && capset.le(UInt32.self, at: 24) == 4, "VENUS is the third")
         #expect(harness.type(V.contextCreate(1, capset: 4)) == 0x1100)
         #expect(harness.renderer.current.contextCapsets[1] == 4)
-        let blobsOnly = UInt64(GPUFeatures([.virgl, .edid, .resourceBlob, .contextInit]).rawValue)
-        harness.start(features: blobsOnly | VirtioPCIFunction.version1)
-        #expect(harness.type(V.contextCreate(2, capset: 4)) == 0x1205, "a driver without blob alignment")
+        let unaligned = UInt64(GPUFeatures([.virgl, .edid, .resourceBlob, .contextInit]).rawValue)
+        harness.start(features: unaligned | VirtioPCIFunction.version1)
+        #expect(harness.type(V.contextCreate(2, capset: 4)) == 0x1100, "a driver without blob alignment")
+        #expect(harness.renderer.current.contextCapsets == [2: 4])
+        let blobless = UInt64(GPUFeatures([.virgl, .edid, .contextInit]).rawValue)
+        harness.start(features: blobless | VirtioPCIFunction.version1)
+        #expect(harness.type(V.contextCreate(3, capset: 4)) == 0x1205, "a driver without blobs")
+        #expect(harness.renderer.current.contextCapsets.isEmpty)
     }
 
     // Each queue's requests reach the renderer with their backing in guest RAM; replies fit the room given.

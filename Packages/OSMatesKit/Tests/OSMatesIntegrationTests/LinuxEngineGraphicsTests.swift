@@ -3,9 +3,10 @@ import ImageIO
 import OSMatesDomain
 import Testing
 
-// 3D acceleration on the engine with Debian 13's stock drivers (ADR-0193): OpenGL ES through virgl on ANGLE, kmscube
-// and glmark2 on the GPU's scanout, a screenshot at the display's size, no suspend and no memory snapshot; and a
-// renderer that does not start leaves the run on the 2D GPU.
+// 3D acceleration on the engine with Debian 13's stock drivers (ADR-0193): OpenGL ES through virgl on ANGLE, Vulkan
+// through Venus on the VM's 4 KiB pages without blob alignment, kmscube and glmark2 on the GPU's scanout, a screenshot
+// at the display's size, no suspend and no memory snapshot; and a renderer that does not start leaves the run on the
+// 2D GPU.
 extension IntegrationTests.LinuxOnTheEngine {
     static let failingRenderers = (domain: "com.osmates.OSMates.Worker", key: "TestFailingGPURenderers")
 
@@ -33,14 +34,17 @@ extension IntegrationTests.LinuxOnTheEngine {
         let features = try environment.guestOutput(name, "sh", "-c", "dmesg | grep -F '[drm] features'")
         #expect(features.contains("+virgl") && features.contains("+resource_blob"), "\(features)")
         #expect(features.contains("+host_visible") && features.contains("+context_init"), "\(features)")
+        #expect(!features.contains("+blob_alignment"), "Linux 6.12 has no blob alignment: \(features)")
         _ = try environment.guestOutput(
             name, "sh", "-c",
             "apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q mesa-utils "
-                + "mesa-utils-bin kmscube glmark2-es2-drm libdrm-tests >/dev/null")
+                + "mesa-utils-bin mesa-vulkan-drivers vulkan-tools kmscube glmark2-es2-drm libdrm-tests >/dev/null")
         // eglinfo exits with the number of platforms it could not open, and a console has no Wayland or X11 display;
         // the surfaceless platform renders on the virtio GPU's render node.
         let egl = try environment.guestOutput(name, "eglinfo", "-B", "-p", "surfaceless")
         #expect(egl.contains("virgl (ANGLE"), "\(egl)")
+        let vulkan = try environment.guestOutput(name, "sh", "-c", "vulkaninfo --summary 2>&1")
+        #expect(vulkan.contains("Venus") && vulkan.contains("Apple"), "\(vulkan)")
 
         // kmscube draws 300 frames on the virtio GPU's scanout and ends; it stops early on readable input.
         let card = try environment.guestOutput(name, "sh", "-c", Self.virtioCard)
@@ -107,9 +111,9 @@ extension IntegrationTests.LinuxOnTheEngine {
     }
 }
 
-// Venus on the engine needs Linux 7.2 and Mesa 26.2.4, which no cloud image of the catalog has yet; an Omarchy disk
-// prepared on Virtualization.framework, with `nvme` in its initramfs, Mesa's Venus driver and the programs below
-// installed (kmscube built from its source, which Omarchy does not package), has both (ADR-0166, ADR-0193).
+// Venus for a driver with blob alignment, Linux 7.2 and Mesa 26.2.4, on a Hyprland desktop: an Omarchy disk prepared
+// on Virtualization.framework, with `nvme` in its initramfs, Mesa's Venus driver and the programs below installed
+// (kmscube built from its source, which Omarchy does not package), has both (ADR-0166, ADR-0193).
 // OSMATES_ENGINE_DESKTOP_DISK names that disk, OSMATES_ENGINE_DESKTOP_USER its desktop's user.
 extension IntegrationTests.LinuxOnTheEngine {
     static var desktopDisk: URL? {

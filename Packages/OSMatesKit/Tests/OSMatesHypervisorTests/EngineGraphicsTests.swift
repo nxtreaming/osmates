@@ -71,21 +71,25 @@ import Testing
         #expect(graphics.highWindow == nil && graphics.gpu.capsets == [1, 2])
     }
 
-    // A Windows guest's 3D driver may place the GPU's memory on its own 4 KiB pages, so its VM maps the guest's
-    // addresses in pages of that size where the GPU has the region; Linux keeps the Mac's 16 KiB.
-    @Test func givesAWindowsGuestWithTheRegion4KiBPages() throws {
-        let windows = try #require(Self.graphics(Self.spec(system: .windows)))
-        windows.gpu.stop()
-        #expect(windows.granule == .fourKiB && windows.granule.bytes == 4096 && windows.gpu.limits == .windows)
+    // A 3D driver without BLOB_ALIGNMENT, Windows' or Linux's before 7.2, may place the GPU's memory on its own 4 KiB
+    // pages, so every VM whose GPU has the region maps the guest's addresses in pages of that size; one without the
+    // region keeps the Mac's 16 KiB.
+    @Test func givesEveryGuestWithTheRegion4KiBPages() throws {
         let linux = try #require(Self.graphics())
         linux.gpu.stop()
-        #expect(linux.granule == .sixteenKiB && linux.granule.bytes == 16384 && linux.gpu.limits == .standard)
+        #expect(linux.granule == .fourKiB && linux.granule.bytes == 4096 && linux.gpu.limits == .standard)
+        let windows = try #require(Self.graphics(Self.spec(system: .windows)))
+        windows.gpu.stop()
+        #expect(windows.granule == .fourKiB && windows.gpu.limits == .windows)
         let small = HypervisorLimits(
             maximumCPUCount: 64, redistributorRegionSize: 256 * (128 << 10), defaultAddressBits: 33,
             maximumAddressBits: 33)
-        let regionless = try #require(Self.graphics(Self.spec(system: .windows), limits: small))
-        regionless.gpu.stop()
-        #expect(regionless.highWindow == nil && regionless.granule == .sixteenKiB)
+        for system in [GuestOperatingSystem.linux, .windows] {
+            let regionless = try #require(Self.graphics(Self.spec(system: system), limits: small))
+            regionless.gpu.stop()
+            #expect(regionless.highWindow == nil && regionless.granule == .sixteenKiB, "\(system)")
+            #expect(regionless.granule.bytes == 16384, "\(system)")
+        }
     }
 
     // The Windows 3D driver aligns its surfaces' rows to 16 bytes, so a Mac whose Metal aligns a linear texture of
