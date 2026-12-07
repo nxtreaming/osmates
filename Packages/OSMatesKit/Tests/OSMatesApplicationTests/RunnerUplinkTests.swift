@@ -51,7 +51,8 @@ import Testing
 
         machine.finish(with: .stopped)
         await run.value
-        #expect(host.pathWatchers == 0)
+        // The run cancels its uplink watch without waiting for it to let the path monitor go.
+        try await eventually { host.pathWatchers == 0 }
     }
 
     @Test func aPathChangeThatKeepsTheUplinkJoinsNothing() async throws {
