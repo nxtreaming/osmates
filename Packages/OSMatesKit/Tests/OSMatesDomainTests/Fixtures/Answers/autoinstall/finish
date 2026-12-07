@@ -1,0 +1,17 @@
+say() {
+    tries=1
+    until { printf '\nOSMATES-DESKTOP %s\n' "$1" > /dev/hvc0; } 2> /dev/null; do
+        [ "$tries" -lt 10 ] || return 1
+        tries=$((tries + 1))
+        sleep 1
+    done
+}
+cloud-init status --wait > /dev/null 2>&1
+code=$?
+if [ "$code" != 0 ] && [ "$code" != 2 ]; then
+    say "failed cloud-init: exit $code"
+    exit "$code"
+fi
+say "progress 100"
+say installed
+systemctl --no-block poweroff

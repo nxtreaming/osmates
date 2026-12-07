@@ -8,28 +8,17 @@ import Testing
 @Suite struct SecurityKeySettingTests {
     typealias Machines = MachineSettingChangeTests
 
-    @Test func turnsOnWhileStoppedOnTheEngineAlone() throws {
+    // MachineSettingChangeTests.turnsOnAndOff turns it on and off.
+    @Test func isTheEnginesAloneAndAFileOfTheBundle() throws {
         var machine = Machines.machine(.windows)
-        var spec = Machines.spec(of: machine)
-        let before = spec
         let on = MachineSettingChange.securityKey(true)
-        #expect(spec.securityKey == nil, "off until the person turns it on")
-
-        try on.validate(for: spec)
         on.apply(to: &machine)
-        on.apply(to: &spec)
-
-        #expect(on.timing == .whileStopped)
-        #expect(machine.securityKey == true && spec == before, "a running machine's spec never takes it")
         let bundle = MachineBundle(url: URL(filePath: "/tmp/x.osmate"))
         #expect(machine.spec(in: bundle).securityKey == bundle.securityKey)
         #expect(machine.spec(in: bundle).engineFacts.has.contains(.securityKey))
-        #expect(on.description == "security key on")
         #expect(AuditDetail.settingChange(on) == ["securityKey": true])
         #expect(on.editionUse == nil, "every edition has it")
-        let off = MachineSettingChange.securityKey(false)
-        off.apply(to: &machine)
-        #expect(machine.securityKey == nil, "off is absent")
+        MachineSettingChange.securityKey(false).apply(to: &machine)
         #expect(machine.spec(in: bundle).securityKey == nil)
 
         var linux = Machines.machine(.linux)

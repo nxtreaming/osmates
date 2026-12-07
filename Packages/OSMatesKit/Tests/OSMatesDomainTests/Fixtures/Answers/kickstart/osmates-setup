@@ -1,0 +1,33 @@
+#!/bin/sh
+set -u
+console=/dev/hvc0
+here=$(dirname "$0")
+target=${ANA_INSTALL_PATH:-/mnt/sysimage}
+staged=/var/lib/osmates/install
+agent=osmates-agent
+installer=osmates-install
+user='me'
+sudoers=/etc/sudoers.d/90-osmates
+
+say() {
+    printf '\nOSMATES-DESKTOP %s\n' "$*" > "$console"
+}
+
+fail() {
+    : > /run/osmates-setup-failed
+    say "failed $1: exit $2"
+    exit "$2"
+}
+
+[ -d "$target/etc" ] || fail target 1
+say "progress 80"
+mkdir -p "$target$staged" || fail copy $?
+cp "$here/$agent" "$here/$installer" "$target$staged/" || fail copy $?
+chroot "$target" sh "$staged/$installer" > "$console" 2>&1 || fail agent $?
+rm -rf "$target$staged"
+[ -x "$target/usr/local/bin/osmates-agent" ] || fail agent 1
+{ printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$user" > "$target$sudoers" && chmod 0440 "$target$sudoers"; } \
+    || fail sudo $?
+chroot "$target" restorecon -F /usr/local/bin/osmates-agent /etc/systemd/system/osmates-agent.service \
+    /etc/systemd/system/osmates-rosetta.service "$sudoers" > "$console" 2>&1 || fail selinux $?
+say "progress 90"

@@ -141,9 +141,18 @@ The tests of the shared modules in `Packages/OSMatesCore` are in `Packages/OSMat
 
 `ScanoutHDRLookTests` shows an HDR test pattern in EDR for you to look at, with `make virgl`'s libraries, and runs only
 with `OSMATES_HDR_LOOK` set to the seconds to show it ([ADR-0206](../adr/0206-retina-and-hdr-displays-for-windows.md)).
-`OSMATES_WRITE_REPORT_FIXTURES=1` rewrites `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Reports`, the reports
-osmates.com's tests read byte for byte, from the encoders; without it each test checks its encoder against its file
-([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
+
+Two sets of fixtures in `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures` hold generated files whole, and each
+test checks its generator against its file byte for byte:
+
+- `Reports`, the reports osmates.com's tests read, which `OSMATES_WRITE_REPORT_FIXTURES=1` rewrites from the encoders
+  ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
+- `Answers`, every seed, answer file and set-up script a Linux or FreeBSD guest is given (cloud-init, Subiquity,
+  Kickstart, Agama, Omarchy, nuageinit and the desktops' set-ups), which `OSMATES_WRITE_ANSWER_FIXTURES=1` rewrites from
+  the generators. A change to a generator shows in review as its files' diff: read every changed line before you commit
+  a rewritten file. The tests beside them keep what a whole file cannot say, such as what a script must never hold, how
+  a value is quoted, and the scripts run against fake commands. `AnswerFileFixtureTests.isValidShell` reads every
+  script with `/bin/sh -n` and `/bin/dash -n`, the `/bin/sh` of Debian and Ubuntu guests.
 
 In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
 unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a

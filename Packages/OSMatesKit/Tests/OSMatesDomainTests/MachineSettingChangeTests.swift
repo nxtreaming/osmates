@@ -269,121 +269,116 @@ import Testing
         #expect(machine.recording == .video && video.description == "recording video")
     }
 
-    // Any time, on either engine, and live: the running machine's worker takes it (ADR-0109).
-    @Test(arguments: [GuestOperatingSystem.windows, .linux, .macOS])
-    func keepsMacAwakeIsLiveOnBothEngines(system: GuestOperatingSystem) throws {
-        var machine = Self.machine(system)
-        var spec = Self.spec(of: machine)
-        let on = MachineSettingChange.keepsMacAwake(true)
+    // Each setting on and off: when it applies, whether the running machine takes it, and off as its absence.
+    struct OnOff: Sendable, CustomTestStringConvertible {
+        var words: String
+        var machine: MachineConfiguration
+        var timing: MachineSettingChange.Timing
+        var limits: ResourceLimits?
+        var change: @Sendable (Bool) -> MachineSettingChange
+        var value: @Sendable (MachineConfiguration) -> Bool?
+        // What a spec that has it holds; nil for a setting that only osmatesd reads.
+        var inSpec: (@Sendable (VirtualMachineSpec) -> Bool)?
 
-        try on.validate(for: spec)
-        on.apply(to: &machine)
-        on.apply(to: &spec)
-
-        #expect(on.timing == .live)
-        #expect(machine.keepsMacAwake == true && spec.keepsMacAwake == true)
-        #expect(Self.spec(of: machine).keepsMacAwake == true)
-        #expect(on.description == "keep the Mac awake on")
-        MachineSettingChange.keepsMacAwake(false).apply(to: &machine)
-        #expect(machine.keepsMacAwake == nil, "off is absent")
+        var testDescription: String { "\(words), \(machine.operatingSystem)" }
     }
 
-    // Only recorded, at any time: a running machine goes on as it is, and no worker takes it (ADR-0123 point 1).
-    @Test(arguments: [GuestOperatingSystem.windows, .linux, .macOS])
-    func startsAtLoginIsRecordedOnly(system: GuestOperatingSystem) throws {
-        var machine = Self.machine(system)
+    static let onOff: [OnOff] = {
+        let systems: [GuestOperatingSystem] = [.windows, .linux, .macOS]
+        var display = machine(.linux)
+        display.display = DisplaySpec(width: 1280, height: 800)
+        let nested = ResourceLimits(
+            cpuCounts: 1...10, memorySizes: (1 << 30)...(16 << 30), hostProcessors: 12, hostMemory: 24 << 30,
+            nestedVirtualization: true)
+        // Any time, on either engine, and live: the running machine's worker takes it (ADR-0109).
+        return systems.map { system in
+            OnOff(
+                words: "keep the Mac awake", machine: machine(system), timing: .live,
+                change: { .keepsMacAwake($0) }, value: \.keepsMacAwake, inSpec: { $0.keepsMacAwake == true })
+        }
+            // Only recorded, at any time: a running machine goes on as it is, and no worker takes it (ADR-0123 point 1).
+            + systems.map { system in
+                OnOff(
+                    words: "start at login", machine: machine(system), timing: .anyTime,
+                    change: { .startsAtLogin($0) }, value: \.startsAtLogin)
+            }
+            // Only recorded, at any time: osmatesd reads it, and no worker takes it (ADR-0158).
+            + systems.map { system in
+                OnOff(
+                    words: "watchdog", machine: machine(system), timing: .anyTime, change: { .watchdog($0) },
+                    value: \.watchdog)
+            } + [
+                // It adds a device, so only a stopped machine takes it (ADR-0134 decision 1).
+                OnOff(
+                    words: "Rosetta", machine: machine(.linux), timing: .whileStopped, change: { .rosetta($0) },
+                    value: \.rosetta, inSpec: { $0.rosetta == true }),
+                // A Linux machine with a display, from its next start (ADR-0157).
+                OnOff(
+                    words: "3D acceleration", machine: display, timing: .whileStopped,
+                    change: { .acceleratedGraphics($0) }, value: \.acceleratedGraphics,
+                    inSpec: { $0.hasAcceleratedGraphics }),
+                // ADR-0205: off by default, offered where this Mac's engine gives it.
+                OnOff(
+                    words: "nested virtualization", machine: machine(.windows), timing: .whileStopped, limits: nested,
+                    change: { .nestedVirtualization($0) }, value: \.nestedVirtualization,
+                    inSpec: { $0.nestedVirtualization == true }),
+                // A machine on the engine has a security key only once the person turns it on (ADR-0199).
+                OnOff(
+                    words: "security key", machine: machine(.windows), timing: .whileStopped,
+                    change: { .securityKey($0) }, value: \.securityKey, inSpec: { $0.securityKey != nil }),
+            ]
+    }()
+
+    @Test(arguments: onOff) func turnsOnAndOff(_ setting: OnOff) throws {
+        var machine = setting.machine
         var spec = Self.spec(of: machine)
         let before = spec
-        let on = MachineSettingChange.startsAtLogin(true)
+        let on = setting.change(true)
+        #expect(setting.inSpec?(spec) != true, "off until the person turns it on")
 
-        try on.validate(for: spec)
+        try on.validate(for: spec, limits: setting.limits)
         on.apply(to: &machine)
         on.apply(to: &spec)
 
-        #expect(on.timing == .anyTime)
-        #expect(machine.startsAtLogin == true && spec == before)
-        #expect(on.description == "start at login on")
-        let off = MachineSettingChange.startsAtLogin(false)
+        #expect(on.timing == setting.timing)
+        #expect(setting.value(machine) == true)
+        if setting.timing == .live {
+            #expect(setting.inSpec?(spec) == true, "the running machine's worker takes it")
+        } else {
+            #expect(spec == before, "a running machine's spec never takes it")
+        }
+        if let inSpec = setting.inSpec {
+            #expect(inSpec(Self.spec(of: machine)), "the next start has it")
+        }
+        #expect(on.description == "\(setting.words) on")
+        let off = setting.change(false)
         off.apply(to: &machine)
-        #expect(machine.startsAtLogin == nil, "off is absent")
-        #expect(off.description == "start at login off")
+        #expect(setting.value(machine) == nil, "off is absent")
+        #expect(off.description == "\(setting.words) off")
     }
 
-    // Only recorded, at any time: osmatesd reads it, and no worker takes it (ADR-0158).
-    @Test(arguments: [GuestOperatingSystem.windows, .linux, .macOS])
-    func watchdogIsRecordedOnly(system: GuestOperatingSystem) throws {
-        var machine = Self.machine(system)
-        var spec = Self.spec(of: machine)
-        let before = spec
-        let on = MachineSettingChange.watchdog(true)
-
-        try on.validate(for: spec)
-        on.apply(to: &machine)
-        on.apply(to: &spec)
-
-        #expect(on.timing == .anyTime)
-        #expect(machine.watchdog == true && spec == before)
-        #expect(on.description == "watchdog on")
-        #expect(AuditDetail.settingChange(on) == ["watchdog": true])
-        let off = MachineSettingChange.watchdog(false)
-        off.apply(to: &machine)
-        #expect(machine.watchdog == nil, "off is absent")
-        #expect(off.description == "watchdog off")
+    @Test func theWatchdogIsAuditedByItsKey() {
+        #expect(AuditDetail.settingChange(.watchdog(true)) == ["watchdog": true])
     }
 
-    // It adds a device, so only a stopped machine takes it, and only a Linux guest of Virtualization.framework
-    // (ADR-0134 decision 1).
-    @Test func rosettaChangesWhileStopped() throws {
-        var machine = Self.machine(.linux)
-        var spec = Self.spec(of: machine)
-        let before = spec
-        let on = MachineSettingChange.rosetta(true)
-
-        try on.validate(for: spec)
-        on.apply(to: &machine)
-        on.apply(to: &spec)
-
-        #expect(on.timing == .whileStopped)
-        #expect(machine.rosetta == true && spec == before, "a running machine's spec never takes it")
-        #expect(Self.spec(of: machine).rosetta == true, "the next start has it")
-        #expect(on.description == "Rosetta on")
-        let off = MachineSettingChange.rosetta(false)
-        off.apply(to: &machine)
-        #expect(machine.rosetta == nil, "off is absent")
-        #expect(off.description == "Rosetta off")
-
-        for system in [GuestOperatingSystem.macOS, .windows] {
-            var other = Self.machine(system)
-            other.display = DisplaySpec(width: 1920, height: 1080)
-            #expect(throws: RosettaError.notOnThisMachine) { try on.validate(for: Self.spec(of: other)) }
-            #expect(throws: RosettaError.notOnThisMachine) { try off.validate(for: Self.spec(of: other)) }
+    // Only a Linux guest of Virtualization.framework (ADR-0134 decision 1).
+    @Test func rosettaIsRefusedOnOtherMachines() {
+        for change in [MachineSettingChange.rosetta(true), .rosetta(false)] {
+            for system in [GuestOperatingSystem.macOS, .windows] {
+                var other = Self.machine(system)
+                other.display = DisplaySpec(width: 1920, height: 1080)
+                #expect(throws: RosettaError.notOnThisMachine) { try change.validate(for: Self.spec(of: other)) }
+            }
         }
         var firmware = Self.spec(of: Self.machine(.windows))
         firmware.guestSystem = .linux
-        #expect(throws: RosettaError.notOnThisMachine) { try on.validate(for: firmware) }
+        #expect(throws: RosettaError.notOnThisMachine) {
+            try MachineSettingChange.rosetta(true).validate(for: firmware)
+        }
     }
 
-    // A Linux machine with a display, from its next start (ADR-0157).
-    @Test func accelerationChangesWhileStoppedOnLinuxWithADisplay() throws {
-        var machine = Self.machine(.linux)
-        machine.display = DisplaySpec(width: 1280, height: 800)
-        var spec = Self.spec(of: machine)
-        let before = spec
+    @Test func accelerationNeedsADisplayAndAnotherSystemThanMacOS() throws {
         let on = MachineSettingChange.acceleratedGraphics(true)
-
-        try on.validate(for: spec)
-        on.apply(to: &machine)
-        on.apply(to: &spec)
-
-        #expect(on.timing == .whileStopped)
-        #expect(machine.acceleratedGraphics == true && spec == before, "a running machine's spec never takes it")
-        #expect(Self.spec(of: machine).hasAcceleratedGraphics, "the next start has it")
-        #expect(on.description == "3D acceleration on")
-        let off = MachineSettingChange.acceleratedGraphics(false)
-        off.apply(to: &machine)
-        #expect(machine.acceleratedGraphics == nil, "off is absent")
-        #expect(off.description == "3D acceleration off")
-
         #expect(throws: AcceleratedGraphicsError.notOnThisMachine) {
             try on.validate(for: Self.spec(of: Self.machine(.linux)))
         }
@@ -394,7 +389,7 @@ import Testing
         var windows = Self.machine(.windows)
         windows.display = DisplaySpec(width: 1920, height: 1080)
         try on.validate(for: Self.spec(of: windows))
-        off.apply(to: &windows)
+        MachineSettingChange.acceleratedGraphics(false).apply(to: &windows)
         #expect(windows.acceleratedGraphics == false)
         // On the engine too (ADR-0193).
         var engine = Self.machine(.linux)

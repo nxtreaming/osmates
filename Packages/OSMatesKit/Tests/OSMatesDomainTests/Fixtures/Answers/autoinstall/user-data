@@ -1,0 +1,44 @@
+#cloud-config
+autoinstall:
+  version: 1
+  locale: "de_DE.UTF-8"
+  keyboard:
+    layout: "us,de"
+    variant: ",nodeadkeys"
+    toggle: "alt_shift_toggle"
+  timezone: "Europe/Berlin"
+  network:
+    version: 2
+    ethernets:
+      primary:
+        match:
+          driver: "virtio_net"
+        dhcp4: true
+        dhcp-identifier: "mac"
+        nameservers:
+          addresses: ["192.168.50.1"]
+  storage:
+    layout:
+      name: "direct"
+      match:
+        path: "/dev/vda"
+    swap:
+      size: 0
+  ssh:
+    install-server: true
+    allow-pw: false
+  user-data:
+    hostname: "srv"
+    users:
+      - name: "me"
+        shell: "/bin/bash"
+        sudo: "ALL=(ALL) NOPASSWD:ALL"
+        lock_passwd: true
+        uid: 501
+        ssh_authorized_keys: ["ssh-ed25519 AAAA me@mac"]
+    write_files:
+      - path: "/var/lib/cloud/scripts/per-instance/osmates-console"
+        permissions: "0755"
+        content: "#!/bin/sh\nset -eu\nset --\ndefaults=/etc/default/grub\nsettings=$defaults.d/90-osmates-console.cfg\nif command -v grubby > /dev/null; then\n    grubby --update-kernel=ALL --args=\"console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80\"\nelif command -v update-grub > /dev/null; then\n    menu=/boot/grub/grub.cfg\n    set -- update-grub\nelif command -v pbl > /dev/null; then\n    # pbl keeps one value for each key, so both consoles go in as one option.\n    pbl --del-option console --add-option \"console=hvc0 console=tty0\" --add-option systemd.tty.rows.hvc0=24 --add-option systemd.tty.columns.hvc0=80 --config\nelif command -v kernel-install > /dev/null && bootctl is-installed > /dev/null 2>&1; then\n    for cmdline in /etc/kernel/cmdline /usr/lib/kernel/cmdline /proc/cmdline; do\n        if [ -f \"$cmdline\" ]; then\n            break\n        fi\n    done\n    arguments=$(sed -E -e 's/(^| )(console|BOOT_IMAGE|initrd|systemd\\.machine_id|systemd\\.tty\\.rows\\.hvc0|systemd\\.tty\\.columns\\.hvc0)=[^ ]*//g' -e 's/^ +//' -e 's/ +$//' \"$cmdline\")\n    arguments=\"${arguments:+$arguments }console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80\"\n    # A clone is a new instance of a disk whose boot entries have the arguments already.\n    if [ \"$(cat /etc/kernel/cmdline 2> /dev/null)\" = \"$arguments\" ]; then\n        exit 0\n    fi\n    mkdir -p /etc/kernel\n    printf '%s\\n' \"$arguments\" > /etc/kernel/cmdline\n    kernel-install add-all\nelif mkconfig=$(command -v grub-mkconfig || command -v grub2-mkconfig); then\n    tool=${mkconfig##*/}\n    menu=/boot/${tool%-mkconfig}/grub.cfg\n    if [ ! -f \"$menu\" ]; then\n        exit 0\n    fi\n    # Only Debian's grub-mkconfig reads grub.d.\n    line=\"[ ! -f $settings ] || . $settings\"\n    if ! grep -qxF \"$line\" \"$defaults\" 2> /dev/null; then\n        printf '\\n%s\\n' \"$line\" >> \"$defaults\"\n    fi\n    set -- \"$mkconfig\" -o \"$menu\"\nelse\n    exit 0\nfi\nif [ $# -gt 0 ]; then\n    mkdir -p \"$defaults.d\"\n    cat > \"$settings.new\" << 'EOF'\nGRUB_CMDLINE_LINUX=\"$(printf %s \"${GRUB_CMDLINE_LINUX-}\" | sed -E 's/(^| )console=[^ ]*//g')\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"$(printf %s \"${GRUB_CMDLINE_LINUX_DEFAULT-}\" | sed -E 's/(^| )console=[^ ]*//g')\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"$GRUB_CMDLINE_LINUX_DEFAULT console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80\"\nEOF\n    # A clone is a new instance of a disk whose menu has the settings already.\n    if cmp -s \"$settings.new\" \"$settings\" && [ \"$menu\" -nt \"$settings\" ] && [ \"$menu\" -nt \"$defaults\" ]; then\n        rm -f \"$settings.new\"\n        exit 0\n    fi\n    mv \"$settings.new\" \"$settings\"\n    \"$@\"\nfi\nboot=$(findmnt -n -o TARGET -T /boot)\nif fsfreeze --freeze \"$boot\"; then\n    fsfreeze --unfreeze \"$boot\"\nfi\n"
+  late-commands: ["d=$(findfs LABEL=cidata 2>/dev/null || findfs LABEL=CIDATA) && mkdir -p /run/osmates && mount -o ro \"$d\" /run/osmates && sh /run/osmates/osmates-setup"]
+  error-commands: ["[ -e /run/osmates-setup-failed ] || printf '\\n%s\\n' 'OSMATES-DESKTOP failed the installer stopped with an error' > /dev/hvc0"]

@@ -1,0 +1,62 @@
+#!/bin/sh
+set -eu
+set --
+defaults=/etc/default/grub
+settings=$defaults.d/90-osmates-console.cfg
+if command -v grubby > /dev/null; then
+    grubby --update-kernel=ALL --args="console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80"
+elif command -v update-grub > /dev/null; then
+    menu=/boot/grub/grub.cfg
+    set -- update-grub
+elif command -v pbl > /dev/null; then
+    # pbl keeps one value for each key, so both consoles go in as one option.
+    pbl --del-option console --add-option "console=hvc0 console=tty0" --add-option systemd.tty.rows.hvc0=24 --add-option systemd.tty.columns.hvc0=80 --config
+elif command -v kernel-install > /dev/null && bootctl is-installed > /dev/null 2>&1; then
+    for cmdline in /etc/kernel/cmdline /usr/lib/kernel/cmdline /proc/cmdline; do
+        if [ -f "$cmdline" ]; then
+            break
+        fi
+    done
+    arguments=$(sed -E -e 's/(^| )(console|BOOT_IMAGE|initrd|systemd\.machine_id|systemd\.tty\.rows\.hvc0|systemd\.tty\.columns\.hvc0)=[^ ]*//g' -e 's/^ +//' -e 's/ +$//' "$cmdline")
+    arguments="${arguments:+$arguments }console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80"
+    # A clone is a new instance of a disk whose boot entries have the arguments already.
+    if [ "$(cat /etc/kernel/cmdline 2> /dev/null)" = "$arguments" ]; then
+        exit 0
+    fi
+    mkdir -p /etc/kernel
+    printf '%s\n' "$arguments" > /etc/kernel/cmdline
+    kernel-install add-all
+elif mkconfig=$(command -v grub-mkconfig || command -v grub2-mkconfig); then
+    tool=${mkconfig##*/}
+    menu=/boot/${tool%-mkconfig}/grub.cfg
+    if [ ! -f "$menu" ]; then
+        exit 0
+    fi
+    # Only Debian's grub-mkconfig reads grub.d.
+    line="[ ! -f $settings ] || . $settings"
+    if ! grep -qxF "$line" "$defaults" 2> /dev/null; then
+        printf '\n%s\n' "$line" >> "$defaults"
+    fi
+    set -- "$mkconfig" -o "$menu"
+else
+    exit 0
+fi
+if [ $# -gt 0 ]; then
+    mkdir -p "$defaults.d"
+    cat > "$settings.new" << 'EOF'
+GRUB_CMDLINE_LINUX="$(printf %s "${GRUB_CMDLINE_LINUX-}" | sed -E 's/(^| )console=[^ ]*//g')"
+GRUB_CMDLINE_LINUX_DEFAULT="$(printf %s "${GRUB_CMDLINE_LINUX_DEFAULT-}" | sed -E 's/(^| )console=[^ ]*//g')"
+GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80"
+EOF
+    # A clone is a new instance of a disk whose menu has the settings already.
+    if cmp -s "$settings.new" "$settings" && [ "$menu" -nt "$settings" ] && [ "$menu" -nt "$defaults" ]; then
+        rm -f "$settings.new"
+        exit 0
+    fi
+    mv "$settings.new" "$settings"
+    "$@"
+fi
+boot=$(findmnt -n -o TARGET -T /boot)
+if fsfreeze --freeze "$boot"; then
+    fsfreeze --unfreeze "$boot"
+fi

@@ -124,26 +124,11 @@ import Testing
         let positions = steps.map { script.range(of: $0)?.lowerBound }
         #expect(positions.allSatisfy { $0 != nil }, "\(positions)")
         #expect(positions.compactMap(\.self) == positions.compactMap(\.self).sorted(), "in order")
-        #expect(script.contains("user='me'\nuid='501'\nkeys='ssh-ed25519 AAAA me@mac\n'\n"))
         #expect(!script.contains("installed"), "the installer's system never says it")
         var bare = Self.seed
         bare.uid = nil
         bare.authorizedKeys = ["  ", ""]
         #expect(AgamaAnswers(seed: bare).setUpScript.contains("uid=''\nkeys=''\n"))
-    }
-
-    @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-agama-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        for (name, text) in [
-            ("osmates-setup", answers.setUpScript), ("post", AgamaAnswers.setUpCommand),
-            ("pre", AgamaAnswers.profileWatchStart), ("watch", AgamaAnswers.profileWatch),
-        ] {
-            let script = folder.appending(path: name)
-            try Data(text.utf8).write(to: script)
-            #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0, "\(name)")
-        }
     }
 
     // The watch script, run with fakes of systemctl and journalctl, with what its journal holds.
