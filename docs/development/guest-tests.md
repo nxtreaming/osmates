@@ -509,8 +509,9 @@ Microsoft-signed Windows 3D driver package, which loads with Secure Boot on and 
 machine has no suspend and no snapshot with memory, so the Windows suite makes its base with `--no-3d` and runs
 `osmates vm set <clone> --no-3d` on each clone it makes, and its steps keep the 2D GPU and viogpudo. Run the 3D round
 on a fresh clone of the base with 3D left on. Its VM maps its memory in 4 KiB pages, and the guest's first touch of
-its memory costs about a quarter of a second more a GiB (ADR-0193 point 7). BAR 0 is memory up to the device's
-registers in its last 32 KiB, where the package's driver hands Windows' basic display a framebuffer when it stops.
+its memory costs about a quarter of a second more a GiB (ADR-0193 point 7). BAR 0 is 64 MiB of memory, where the
+package's driver hands Windows' basic display a framebuffer when it stops, and the device's registers are in BAR 4,
+32 KiB of their own.
 
 At each boot, before the agent serves, the worker checks the GPU's drivers through the agent (`device/drivers`). On
 the accelerated GPU it installs the package on that GPU's device alone (`device/install`) when it is missing, from
@@ -535,16 +536,18 @@ second, and Direct3D 12 and Direct3D 9 report no device. Without `TdrDebugMode`,
 seconds ends in a reset that the desktop recovers from and the program sees as a removed device, and a longer stall
 in bug check 0x116 and a restart of Windows.
 
-OSMates' own viogpu3d, for a Windows 3D driver under development, is test-signed, so it loads only with Secure Boot
-off and test signing on. A Debug build turns Secure Boot off on a shut-down clone:
+A Windows 3D driver under development, such as OSMates' own viogpu3d, is test-signed, so it loads only with Secure
+Boot off and test signing on. A Debug build turns Secure Boot off on a shut-down clone:
 `osmates vm set <clone> --no-secure-boot`, and `--secure-boot` turns it on again. It writes EDK2's `SecureBootEnable`
 into the clone's `nvram.bin` and keeps every key. A Release build refuses both for Windows, the app never offers
 them, and a base, which is no clone, refuses them too (ADR-0193 point 11). Before the stop, suspend BitLocker in the
-guest with `manage-bde -protectors -disable C: -RebootCount 0`, as Secure Boot's state is in PCR 7. After the next
-start, `bcdedit /set testsigning on` and a restart let the driver load. It binds the accelerated GPU alone, and
-viogpudo keeps the 2D GPU. Install it with `pnputil /add-driver <inf> /install` once the agent serves: each boot's
-step finds another driver on the accelerated GPU and installs the signed package over it, so yours runs until Windows
-restarts.
+guest with `manage-bde -protectors -disable C: -RebootCount 0`, as Secure Boot's state is in PCR 7. From the next
+start the boot's 3D driver step leaves the clone's GPU drivers alone: it installs no package, removes none and keeps
+`TdrDebugMode`, and the worker's log says "leaves the GPU's driver as it is". A first start with Secure Boot on has
+installed the signed package already, so remove it with `pnputil /delete-driver <oemN.inf> /uninstall` before you
+install yours. `bcdedit /set testsigning on` and a restart let the driver load; install it with
+`pnputil /add-driver <inf> /install` once the agent serves, and it stays across restarts. `--secure-boot` gives the
+clone the signed package again at its next start.
 
 ### Agent interruptions
 

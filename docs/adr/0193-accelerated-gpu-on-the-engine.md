@@ -183,6 +183,10 @@ date: 2026-11-12
     refused, as its memory holds the firmware's state. Any other Windows machine refuses it as before, and a Release
     build compiles none of it: the switch lies inside `#if DEBUG`, Release configurations define no `DEBUG`, and a
     test reads both. The app never offers it. The person suspends BitLocker in the guest first, as PCR 7 changes.
+    Such a clone runs a test-signed 3D driver its developer installs, so while its Secure Boot is off its runs leave
+    the GPU's drivers to the developer: the spec carries `ownGraphicsDriver`, also inside `#if DEBUG`, and the boot's
+    3D driver step of the Windows amendment installs nothing, removes nothing and leaves `TdrDebugMode` as it is,
+    and says so in the worker's log.
 
 ## Consequences
 
@@ -211,7 +215,8 @@ date: 2026-11-12
 - A driver that scans out a blob costs a copy of its rectangle at each flush on the renderer's thread, up to 64 MiB,
   and the upload of it; a scanout of a vrend resource costs nothing more.
 - A test-signed driver loads in a Debug build's clone, never in a Release build's machine. Every build installs the
-  Microsoft-signed Windows 3D driver package on a Windows machine's accelerated GPU (the amendment of 2026-12-07).
+  Microsoft-signed Windows 3D driver package on a Windows machine's accelerated GPU (the amendment of 2026-12-07),
+  but on a Debug build's clone with Secure Boot off, which keeps its developer's driver.
 - The machine's windows show the scanouts through the presenter both engines share.
 
 ## Alternatives
@@ -238,8 +243,9 @@ date: 2026-11-12
   the renderer holds a virgl GPU's, which nothing saves.
 - **A reset on restore for Linux.** Neither the kernel's driver nor Mesa's come back from it; the guest's desktop
   would stop drawing where a refusal keeps it running.
-- **A host copy for Venus output.** `VIRGL_CCMD_RESOURCE_COPY_REGION` from a Venus blob needs vrend to import its
-  memory, which needs dma-buf, or shared memory import that upstream has as a draft only.
+- **A host copy for Venus output.** `VIRGL_CCMD_RESOURCE_COPY_REGION` from a Venus blob needs the guest to give the
+  blob a format first, which a Linux guest's driver does only for a dma-buf it imports, and costs a copy into vrend's
+  texture beside the scanout's own.
 - **A blob drawn straight from shared memory into the drawable.** A Metal buffer over the mapping saves the copy, but
   the cursor and the scale are drawn by ANGLE, and guest memory blobs lie in pieces; the copy keeps one path.
 - **Secure Boot off through the firmware's setup form.** The engine's window would have to reach EDK2's form before
@@ -282,15 +288,18 @@ date: 2026-11-12
     Windows binds viogpu3d to it and keeps viogpudo on the 2D GPU. Its BARs: Windows assigns them within the root
     bridge's `_CRS`, which names the high window with a QWord memory descriptor as QEMU's virt machine does, and only
     the high window holds BAR 2's 4 GiB, so the region maps under point 7 whether Windows keeps EDK2's placement or
-    makes its own. BAR 0 keeps its 64 MiB, but the virtio structures and the MSI-X table take its last 32 KiB, where
-    the capabilities point, and the rest is memory, as a VGA device's framebuffer BAR. The signed package takes BAR 0
-    for that framebuffer: when it stops, it hands BAR 0's start to Windows' basic display, which writes a 1024 x 768
-    frame there, partly with store pairs, which carry no instruction syndrome. On registers at BAR 0's start that
-    stopped the machine with "does not handle" at BAR 0's address, during a `pnputil /restart-device` and during a
-    stop of the driver while Vulkan programs ran. The memory is anonymous host memory, committed only as the guest
-    touches it, mapped where BAR 0 decodes inside the high window and moved with it under point 7's rules, with point
-    7's scratch page at BAR 0's last place while it does not decode; BAR 0 outside the window is registers alone, and
-    the GPU's stop line counts the scratch pages BAR 0 took. A Linux guest keeps the structures at BAR 0's start.
+    makes its own. BAR 0 is 64 MiB of memory, as a VGA device's framebuffer BAR, and the virtio structures and the
+    MSI-X table have BAR 4, a 64-bit BAR of 32 KiB of their own, where the capabilities point; BAR 2 stays the
+    region. The signed package takes BAR 0 for that framebuffer: when it stops, it hands BAR 0's start to Windows'
+    basic display, which writes a 1024 x 768 frame there, partly with store pairs, which carry no instruction
+    syndrome. On registers at BAR 0's start that stopped the machine with "does not handle" at BAR 0's address, during
+    a `pnputil /restart-device` and during a stop of the driver while Vulkan programs ran. Another Windows 3D kernel
+    driver maps only BARs of 32 KiB or less, as QEMU's device keeps its structures in a small BAR, and finds them
+    through the capabilities there. The memory is anonymous host memory, committed only as the guest touches it,
+    mapped where BAR 0 decodes inside the high window and moved with it under point 7's rules, with point 7's scratch
+    page at BAR 0's last place while it does not decode; BAR 0 outside the window reads zero and drops writes, and the
+    GPU's stop line counts the scratch pages BAR 0 took. A Linux guest keeps the structures at BAR 0's start and has
+    no BAR 4.
   - Only with Direct3D: a Windows guest gets the accelerated GPU only when it offers capability set 7, which needs the
     region of point 5 and a render server whose bundle carries DXMT. Without it the signed package's desktop has no
     Direct3D device: DWM crashes every few seconds and Windows stops the GPU about two minutes after the boot. So a run
@@ -385,11 +394,23 @@ date: 2026-11-12
     and runs the 2D GPU on viogpudo. An agent of another build is updated before the hand-out
     ([ADR-0040](0040-guest-agent-updates-itself.md)) or refused, and a machine without the agent never gets the step:
     either way it starts with the accelerated GPU on viogpudo, as above, and nothing breaks.
-  - A Windows 3D driver of OSMates' own, test-signed in a Debug build's clone, matches the accelerated GPU's revision
-    alone and outranks the signed package there in Windows' ranking. The boot step does not rank: it finds another
-    version on the accelerated GPU and installs the signed package over it with `INSTALLFLAG_FORCE`, so such a driver
-    drives the GPU from its own `pnputil /add-driver /install` until Windows restarts. A start with 3D off leaves it
-    in the store, as it is no package OSMates shipped, and its 2D GPU is the device instance that kept viogpudo.
+  - A test-signed Windows 3D driver, OSMates' own or another under test, runs in a Debug build's clone whose Secure
+    Boot point 11's switch turned off, and that clone's boot step leaves the GPU's drivers alone: the signed package
+    neither goes over the developer's driver nor out of the store, and `TdrDebugMode` stays as that driver wrote it.
+    With Secure Boot on again the next boot installs the signed package over any other version on the accelerated GPU
+    with `INSTALLFLAG_FORCE`, as on every machine. A driver that matches the accelerated GPU's revision alone leaves
+    the 2D GPU's instance on viogpudo, and a start with 3D off leaves it in the store, as it is no package OSMates
+    shipped.
+  - Venus memory in vrend: another Windows 3D kernel driver presents by copying between Venus' blobs and vrend's
+    resources in a VIRGL context of its own, with `RESOURCE_COPY_REGION`, after `PIPE_RESOURCE_SET_TYPE` gives a blob
+    a format, a size and one plane's stride and offset. Venus' memory here is shared memory, not dma-buf, which vrend
+    took alone, so the context failed there. OSMates' fork of virglrenderer gives such a blob a texture of that format
+    whose one linear plane lies inside the blob: a modifier other than linear or none, more than one plane, a
+    compressed or depth format, a stride shorter than a row or a plane past the blob's end is refused. Before a copy
+    or a blit reads the texture, the box it reads comes from the blob's memory, and after one writes it the box goes
+    back, each through a buffer of vrend's own, so the guest's writes meanwhile change nothing vrend already read. The
+    blob keeps its own map and scanout, which never go through the texture. Each copy moves the rectangle through
+    the Mac's processor too, where a host with dma-buf shares the memory with the texture.
 - Point 2's renderer is amended again on 2026-11-14: the fork draws polygon modes too, so KosmicKrisp has
   `fillModeNonSolid` and meets every device requirement of DXVK for Direct3D 11 and 9. Lines are Metal's lines fill
   mode; points are drawn by a geometry shader, the application's or a passthrough one, as the vertices of each triangle
