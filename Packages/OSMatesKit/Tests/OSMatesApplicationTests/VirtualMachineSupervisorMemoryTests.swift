@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -32,7 +33,8 @@ extension VirtualMachineSupervisorTests {
 
     // A worker that fails the question, or does not answer it, leaves the memory out and nothing else.
     @Test func showsTheRestWhenTheWorkerDoesNotTellItsMemory() async throws {
-        let supervisor = answeringSupervisor()
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(clock: clock)
         let machine = try await libraryMachine(supervisor)
         try await run(machine, in: supervisor)
         control.memoryResult = Self.workerMemory
@@ -42,14 +44,13 @@ extension VirtualMachineSupervisorTests {
 
         control.memoryFailure = nil
         control.hang("memory")
-        let answers = Task {
-            defer { control.answer("memory") }
-            try await Task.sleep(for: .seconds(10))
-        }
-        defer { answers.cancel() }
-        let started = ContinuousClock.now
-        let info = try await supervisor.info(of: machine.name)
-        #expect(ContinuousClock.now - started < .seconds(5))
+        defer { control.answer("memory") }
+        let started = clock.now
+        let asking = Task { try await supervisor.info(of: machine.name) }
+        try await eventually { control.held("memory") == 1 && clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(100))
+        let info = try await asking.value
+        #expect(started.duration(to: clock.now) < .seconds(5))
         #expect(info.memory == nil)
         #expect(info.status.state == .running && info.shares != nil && info.agent != nil)
     }

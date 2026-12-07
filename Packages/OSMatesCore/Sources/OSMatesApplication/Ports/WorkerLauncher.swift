@@ -11,4 +11,6 @@ public protocol WorkerLauncher: Sendable {
     @discardableResult func forceTerminate(_ worker: Int32) async -> Bool
     func kill(_ worker: Int32) async
     func isRunning(_ worker: Int32) -> Bool
+    // Returns once the worker has exited, at once when it has already; a cancel ends the wait.
+    func exited(_ worker: Int32) async
 }

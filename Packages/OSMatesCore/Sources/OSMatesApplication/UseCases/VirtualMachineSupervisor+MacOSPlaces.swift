@@ -212,7 +212,7 @@ extension VirtualMachineSupervisor {
     // A worker that ended without a report, or an ending worker that exited, frees a place nothing else notices.
     private func watchQueue() {
         guard queueWatch == nil else { return }
-        let clock = timing.queueWatchClock
+        let clock = timing.clock
         queueWatch = Task { [weak self] in
             while !Task.isCancelled {
                 try? await clock.sleep(for: Self.queueCheck)
@@ -272,7 +272,7 @@ extension VirtualMachineSupervisor {
         let status = VirtualMachineStatus(
             id: machine.id, name: machine.name, state: state, detail: detail, display: machine.display,
             failure: failure)
-        records[machine.id] = Record(spec: library.spec(for: machine), status: status, stoppedAt: .now)
+        records[machine.id] = Record(spec: library.spec(for: machine), status: status, stoppedAt: now)
         append(.state(state, detail: detail), for: machine.id, name: machine.name)
     }
 
@@ -287,7 +287,7 @@ extension VirtualMachineSupervisor {
         refusedWhile = Set(own.keys)
         records[id]?.status.state = .stopped
         records[id]?.status.detail = nil
-        records[id]?.stoppedAt = .now
+        records[id]?.stoppedAt = now
         // The refused run lets go of its network as a stop does; the start at its turn leases it again (ADR-0148).
         if let lease = records[id]?.sharedNetwork {
             records[id]?.sharedNetwork = nil

@@ -105,7 +105,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         } else {
             // The run's window choice, which a revert's start and an update's mark keep.
             records[spec.id] = Record(
-                spec: spec, status: status, control: control, stoppedAt: state.isFinal ? .now : nil,
+                spec: spec, status: status, control: control, stoppedAt: state.isFinal ? now : nil,
                 lock: assignment.lock, opensWindow: assignment.opensWindow, egressRevision: nil)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }

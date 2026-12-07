@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -7,19 +8,16 @@ import Testing
 
 // osmatesd answers when a worker does not, and a display macOS does not draw (ADR-0071).
 extension VirtualMachineSupervisorTests {
-    // The domain's bounds a hundred times shorter, by default.
+    // The domain's bounds, on a clock only the test moves.
     func answeringSupervisor(
-        answerScale: Double = 0.01, thumbnailReuse: Duration = .seconds(2),
-        answerClock: any Clock<Duration> = SuspendingClock()
+        thumbnailReuse: Duration = .seconds(2), clock: ManualClock = ManualClock()
     ) -> VirtualMachineSupervisor {
-        var timing = VirtualMachineSupervisor.Timing(
+        let timing = VirtualMachineSupervisor.Timing(
             signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
             rejoinGrace: .milliseconds(50), thumbnailReuse: thumbnailReuse, screenshotAnswer: .milliseconds(300),
-            quickAnswer: .milliseconds(100), logAnswer: .seconds(1), answerScale: answerScale,
-            signInUndrawnBefore: .milliseconds(100),
+            quickAnswer: .milliseconds(100), logAnswer: .seconds(1), signInUndrawnBefore: .milliseconds(100),
             signInUndrawnAfter: .milliseconds(300), signInFocus: .milliseconds(500),
-            signInFocusRound: .milliseconds(20))
-        timing.answerClock = answerClock
+            signInFocusRound: .milliseconds(20), clock: clock)
         return VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes, processIdentifier: 100, version: "1.0", timing: timing)
@@ -41,8 +39,10 @@ extension VirtualMachineSupervisorTests {
         return spec
     }
 
+    // Each call's bound passes only as the test moves the clock past it.
     @Test func answersWhenAWorkerDoesNot() async throws {
-        let supervisor = answeringSupervisor()
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(clock: clock)
         let machine = try await displayMachine(supervisor)
         control.hang("screenshot")
         control.hang("perform")
@@ -53,76 +53,84 @@ extension VirtualMachineSupervisorTests {
             control.answer("guest")
         }
 
-        var started = ContinuousClock.now
-        await #expect { try await supervisor.screenshot(of: machine.id) } throws: {
-            isNotAnswering($0, call: "the screenshot")
-        }
-        #expect(ContinuousClock.now - started < .seconds(5))
+        var started = clock.now
+        let screenshot = Task { try await supervisor.screenshot(of: machine.id) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(300))
+        await #expect { try await screenshot.value } throws: { isNotAnswering($0, call: "the screenshot") }
+        #expect(started.duration(to: clock.now) < .seconds(5))
 
-        started = ContinuousClock.now
+        started = clock.now
         let click = InputAction.click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 1, modifiers: [])
-        await #expect { try await supervisor.perform([click], on: machine.id) } throws: {
-            isNotAnswering($0, call: "the input", isInput: true)
-        }
-        #expect(ContinuousClock.now - started >= InputAction.answerBound([click]) * 0.01)
-        // The worker still owes the first input, so the next is not sent, before its own 0.41 s bound.
-        started = ContinuousClock.now
+        let clicking = Task { try await supervisor.perform([click], on: machine.id) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: InputAction.answerBound([click]) + .seconds(10))
+        await #expect { try await clicking.value } throws: { isNotAnswering($0, call: "the input", isInput: true) }
+        #expect(started.duration(to: clock.now) >= InputAction.answerBound([click]))
+        // The worker still owes the first input, so the next is not sent, before its own bound.
+        started = clock.now
         await #expect { try await supervisor.perform([click], on: machine.id) } throws: { error in
             guard case .inputNotSent(let name, let unanswered, let worker) = error as? ServiceError else {
                 return false
             }
             let text = (error as? ServiceError)?.description ?? ""
-            return name == "dev" && worker == 7 && unanswered >= InputAction.answerBound([click]) * 0.01
+            return name == "dev" && worker == 7 && unanswered >= InputAction.answerBound([click])
                 && text.hasPrefix("The worker of dev has not answered an earlier input for ")
                 && text.hasSuffix(
                     ", so this input was not sent; its log: log show --last 10m --predicate 'processIdentifier == 7'.")
         }
-        #expect(ContinuousClock.now - started < .milliseconds(300))
+        #expect(started.duration(to: clock.now) < .milliseconds(300))
         #expect(control.performed.isEmpty)
 
-        started = ContinuousClock.now
-        await #expect { try await supervisor.guest(.info, in: machine.id) } throws: {
-            isNotAnswering($0, call: "the guest request")
-        }
-        #expect(ContinuousClock.now - started >= GuestRequest.info.answerBound * 0.01)
+        started = clock.now
+        let request = Task { try await supervisor.guest(.info, in: machine.id) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: GuestRequest.info.answerBound)
+        await #expect { try await request.value } throws: { isNotAnswering($0, call: "the guest request") }
+        #expect(started.duration(to: clock.now) >= GuestRequest.info.answerBound)
     }
 
     // Reading a worker's log scans the Mac's unified log, which takes longer than a quick answer.
     @Test func waitsForAWorkersLogPastAQuickAnswer() async throws {
-        let supervisor = answeringSupervisor()
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(clock: clock)
         _ = try await displayMachine(supervisor)
         control.hang("workerLog")
-        let answers = Task {
-            defer { control.answer("workerLog") }
-            try await Task.sleep(for: .milliseconds(300))
-        }
-        defer { answers.cancel() }
+        let answered = Task { try await supervisor.log(.worker, of: "dev", limit: 100) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(300))
+        control.answer("workerLog")
 
-        #expect(try await supervisor.log(.worker, of: "dev", limit: 100) == "worker log")
+        #expect(try await answered.value == "worker log")
 
         control.hang("workerLog")
         defer { control.answer("workerLog") }
-        let started = ContinuousClock.now
-        await #expect { try await supervisor.log(.worker, of: "dev", limit: 100) } throws: {
-            isNotAnswering($0, call: "its log")
-        }
-        #expect(ContinuousClock.now - started >= .seconds(1))
+        let started = clock.now
+        let unanswered = Task { try await supervisor.log(.worker, of: "dev", limit: 100) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .seconds(1))
+        await #expect { try await unanswered.value } throws: { isNotAnswering($0, call: "its log") }
+        #expect(started.duration(to: clock.now) >= .seconds(1))
     }
 
-    // A click sent while a long text types waits for it in the worker, and its bound counts the text's: at a twentieth,
-    // 2.05 s for the click alone and 3.4 s for the text.
+    // A click sent while a long text types waits for it in the worker, and its bound counts the text's: the clock
+    // passes the click's own bound and stays within the text's.
     @Test func inputDeadlineCountsTheInputAhead() async throws {
-        let supervisor = answeringSupervisor(answerScale: 0.05)
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(clock: clock)
         let machine = try await displayMachine(supervisor)
         let text = String(repeating: "abcdefghij", count: 100)
+        let click = InputAction.click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 1, modifiers: [])
+        let clickAlone = InputAction.answerBound([click]) + .seconds(10)
+        let typed = InputAction.answerBound([.type(text)]) + .seconds(10)
+        #expect(typed > clickAlone + .seconds(1))
         control.hang("perform")
         let typing = Task { try await supervisor.perform([.type(text)], on: machine.id) }
-        try await Task.sleep(for: .milliseconds(50))
-        let clicking = Task {
-            try await supervisor.perform(
-                [.click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 1, modifiers: [])], on: machine.id)
-        }
-        try await Task.sleep(for: .milliseconds(2400))
+        try await eventually { clock.sleepers == 1 }
+        let clicking = Task { try await supervisor.perform([click], on: machine.id) }
+        try await eventually { clock.sleepers == 2 }
+        clock.advance(by: clickAlone + .seconds(1))
+        #expect(clock.sleepers == 2, "neither bound has passed")
         control.answer("perform")
 
         try await typing.value
@@ -133,7 +141,8 @@ extension VirtualMachineSupervisorTests {
     // A session's end goes as input (ADR-0074 point 3): it waits past its own 0.5 s for the text typing ahead of it,
     // and is not sent while an earlier input is past its bound.
     @Test func aCallersEndGoesAsInput() async throws {
-        let supervisor = answeringSupervisor(answerScale: 0.05)
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(clock: clock)
         let machine = try await displayMachine(supervisor)
         let agent = InputCaller.client(UUID())
         try await supervisor.perform([.keyDown(.shift)], on: machine.id, by: agent, frame: nil)
@@ -141,13 +150,15 @@ extension VirtualMachineSupervisorTests {
         control.hang("callerEnded")
         let text = String(repeating: "abcdefghij", count: 100)
         let typing = Task { try await supervisor.perform([.type(text)], on: machine.id) }
-        try await Task.sleep(for: .milliseconds(50))
+        try await eventually { clock.sleepers == 1 }
         let ending = Task {
             await supervisor.sessionEnded(agent)
-            return ContinuousClock.now
+            return clock.now
         }
-        try await Task.sleep(for: .seconds(1))
-        let answered = ContinuousClock.now
+        try await eventually { clock.sleepers == 2 }
+        clock.advance(by: .seconds(20))
+        #expect(clock.sleepers == 2, "the end waits past its own bound for the text ahead")
+        let answered = clock.now
         control.answer("perform")
         control.answer("callerEnded")
 
@@ -157,9 +168,10 @@ extension VirtualMachineSupervisorTests {
 
         control.hang("perform")
         defer { control.answer("perform") }
-        await #expect {
-            try await supervisor.perform([.keyDown(.shift)], on: machine.id, by: agent, frame: nil)
-        } throws: {
+        let pressing = Task { try await supervisor.perform([.keyDown(.shift)], on: machine.id, by: agent, frame: nil) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: InputAction.answerBound([.keyDown(.shift)]) + .seconds(10))
+        await #expect { try await pressing.value } throws: {
             isNotAnswering($0, call: "the input", isInput: true)
         }
         await supervisor.sessionEnded(agent)
@@ -167,21 +179,26 @@ extension VirtualMachineSupervisorTests {
     }
 
     @Test func aWorkerThatDoesNotShowItsWindowAnswersAtTheQuickBound() async throws {
-        let supervisor = answeringSupervisor()
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(clock: clock)
         let machine = try await displayMachine(supervisor)
         control.hang("showWindow")
         defer { control.answer("showWindow") }
 
-        let started = ContinuousClock.now
-        await #expect { try await supervisor.showWindow(of: machine.id) } throws: {
+        let started = clock.now
+        let showing = Task { try await supervisor.showWindow(of: machine.id) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(100))
+        await #expect { try await showing.value } throws: {
             isNotAnswering($0, call: "the request to show its window")
         }
-        let took = ContinuousClock.now - started
+        let took = started.duration(to: clock.now)
         #expect(took >= .milliseconds(100) && took < .seconds(5), "\(took)")
     }
 
     @Test func deadlinesStandStillWhilePaused() async throws {
-        let supervisor = answeringSupervisor()
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(clock: clock)
         let machine = try await libraryMachine(supervisor)
         try await run(machine, in: supervisor)
         control.guest.endless = ["cat"]
@@ -191,24 +208,25 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.paused, detail: PauseReason.person.description, for: machine.id)
         control.hang("guest")
         defer { control.answer("guest") }
+        let bound = GuestRequest.waitForProcess(process: process, wait: .zero).answerBound
 
-        let started = ContinuousClock.now
+        let started = clock.now
         let read = Task {
             try await supervisor.guest(.waitForProcess(process: process, wait: .zero), in: machine.id)
         }
-        try await Task.sleep(for: .milliseconds(600))
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(600))
         try await supervisor.report(.running, detail: nil, for: machine.id)
+        clock.advance(by: bound)
 
         await #expect { try await read.value } throws: { isNotAnswering($0, call: "the guest request") }
-        #expect(
-            ContinuousClock.now - started >= .milliseconds(600) + GuestRequest.waitForProcess(
-                process: process, wait: .zero
-            ).answerBound * 0.01)
+        #expect(started.duration(to: clock.now) >= .milliseconds(600) + bound)
     }
 
     // A snapshot of a running machine holds the guest while the machine stays running.
     @Test func deadlinesStandStillWhileASnapshotHolds() async throws {
-        let supervisor = answeringSupervisor()
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(clock: clock)
         let machine = try await libraryMachine(supervisor)
         try await run(machine, in: supervisor)
         control.guest.endless = ["cat"]
@@ -224,21 +242,21 @@ extension VirtualMachineSupervisorTests {
         let snapshot = Task {
             try await supervisor.createSnapshot(of: machine.name, named: "held", includingMemory: false)
         }
-        try await Task.sleep(for: .milliseconds(50))
+        try await eventually { control.held("snapshot") == 1 }
+        let bound = GuestRequest.waitForProcess(process: process, wait: .zero).answerBound
 
-        let started = ContinuousClock.now
+        let started = clock.now
         let read = Task {
             try await supervisor.guest(.waitForProcess(process: process, wait: .zero), in: machine.id)
         }
-        try await Task.sleep(for: .milliseconds(600))
+        try await eventually { control.held("guest") == 1 && clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(600))
         control.answer("snapshot")
         _ = try await snapshot.value
+        clock.advance(by: bound)
 
         await #expect { try await read.value } throws: { isNotAnswering($0, call: "the guest request") }
-        #expect(
-            ContinuousClock.now - started >= .milliseconds(600) + GuestRequest.waitForProcess(
-                process: process, wait: .zero
-            ).answerBound * 0.01)
+        #expect(started.duration(to: clock.now) >= .milliseconds(600) + bound)
     }
 
     @Test func assignsAWorkerItsWindowAsAsked() async throws {
@@ -341,16 +359,20 @@ extension VirtualMachineSupervisorTests {
 
     // A worker that does not answer a thumbnail gets the screenshot's bound, and the kept one is served.
     @Test func thumbnailsServeTheKeptOneWhenTheWorkerDoesNotAnswer() async throws {
-        let supervisor = answeringSupervisor(thumbnailReuse: .milliseconds(10))
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(thumbnailReuse: .milliseconds(10), clock: clock)
         let machine = try await displayMachine(supervisor)
         let kept = try #require(try await supervisor.thumbnail(of: machine.id))
         control.hang("screenshot")
         defer { control.answer("screenshot") }
         try await Task.sleep(for: .milliseconds(20))
 
-        let started = ContinuousClock.now
-        #expect(try await supervisor.thumbnail(of: machine.id) == kept)
-        let took = ContinuousClock.now - started
+        let started = clock.now
+        let thumbnail = Task { try await supervisor.thumbnail(of: machine.id) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(300))
+        #expect(try await thumbnail.value == kept)
+        let took = started.duration(to: clock.now)
         #expect(took >= .milliseconds(300) && took < .seconds(5), "\(took)")
     }
     // Readiness waits past its timeout for a guest that writes to its disks before its agent first answers, and ends

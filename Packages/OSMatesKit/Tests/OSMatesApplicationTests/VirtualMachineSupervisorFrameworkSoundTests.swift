@@ -10,7 +10,7 @@ import Testing
 // start, and gives saved memory the streams it was saved with, as the framework restores no other. The memory's network
 // path goes with them (ADR-0086 decision 3).
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineSupervisorFrameworkSoundTests {
-    // Leases expire at the test's time; the lease watch's clock never moves, so it sweeps only as it starts.
+    // Leases expire at the test's time; the supervisor's clock never moves, so the lease watch sweeps only as it starts.
     let leaseTime = Locked(Date.now)
     let leaseWatch = ManualClock()
     let world: UpdateWorld
@@ -18,7 +18,7 @@ import Testing
     init() {
         var timing = UpdateWorld.timing
         timing.leaseTime = { [leaseTime] in leaseTime.value }
-        timing.leaseWatchClock = leaseWatch
+        timing.clock = leaseWatch
         world = UpdateWorld(timing: timing)
     }
 
