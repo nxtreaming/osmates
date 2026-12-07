@@ -96,7 +96,6 @@ import Virtualization
         let ran = try await ImageChild.run(
             URL(filePath: "/usr/bin/true"), arguments: [], stdin: Data(count: 4 << 20), name: "true")
         #expect(ran.ending == "ended with status 0")
-        try await Task.sleep(for: .milliseconds(200))
     }
 
     @Test func aChildThatCannotStartIsNamed() async throws {

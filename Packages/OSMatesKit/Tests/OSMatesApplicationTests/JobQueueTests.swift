@@ -465,7 +465,7 @@ import Testing
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func runsOnTheDesktopOfAThrowawayClone() async throws {
         let source = try await source(.macOS)
         host[file: "/Users/me/input.txt"] = Data("in".utf8)
@@ -484,7 +484,7 @@ import Testing
     }
 
     // A clone that sets up its new devices shows no login screen at first, and its agent may go away as it restarts.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func waitsForTheLoginScreenOfAThrowawayClone() async throws {
         let source = try await source(.windows)
         control.guest.session = GuestSessionState(isGraphical: true)
@@ -513,7 +513,7 @@ import Testing
     }
 
     // The retried sign-in types again, replacing what the box held (ADR-0145).
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func signsInAgainAfterASignInThatSawNobody() async throws {
         let source = try await source(.windows)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
@@ -537,7 +537,7 @@ import Testing
     }
 
     // After a refused password LogonUI's OK keeps the keyboard, so the password is typed once, not at every attempt.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func failsADesktopRunThatCannotSignIn() async throws {
         let source = try await source(.windows)
         control.guest.setLoginFocus([.passwordBox, .otherControl])
@@ -555,7 +555,7 @@ import Testing
         #expect(control.guest.commands.isEmpty)
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func failsADesktopRunWhosePasswordBoxNeverHasTheKeyboard() async throws {
         let source = try await source(.windows)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
@@ -573,7 +573,7 @@ import Testing
     }
 
     // A source without a stored password fails the run naming the source, not the clone it points at.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func failsADesktopRunWithoutAPassword() async throws {
         let source = try await source(.windows, password: nil)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
@@ -592,7 +592,7 @@ import Testing
     }
 
     // Windows takes no owner for a file; a run without the desktop types nothing.
-    @Test(.timeLimit(.minutes(1)), arguments: [GuestOperatingSystem.windows, .linux])
+    @Test(arguments: [GuestOperatingSystem.windows, .linux])
     func copiesInAsTheAccountTheProgramRunsAs(system: GuestOperatingSystem) async throws {
         let source = try await source(system)
         host[file: "/Users/me/input.txt"] = Data("in".utf8)

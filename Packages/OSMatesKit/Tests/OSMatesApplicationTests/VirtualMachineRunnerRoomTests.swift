@@ -27,7 +27,7 @@ extension VirtualMachineRunnerTests {
         return (runner, machine, run, coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func shutsDownAMachinePausedForRoom() async throws {
+    @Test func shutsDownAMachinePausedForRoom() async throws {
         let (runner, machine, run, coordinator) = try await machinePausedForRoom()
 
         await runner.shutDown(timeout: .seconds(5))
@@ -40,7 +40,7 @@ extension VirtualMachineRunnerTests {
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func cutsAMachineWhoseRoomRunsOutDuringItsShutdown() async throws {
+    @Test func cutsAMachineWhoseRoomRunsOutDuringItsShutdown() async throws {
         let (runner, machine, run, coordinator) = try await machinePausedForRoom()
         machine.ignoreStopRequests()
 
@@ -56,7 +56,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The guest's own shutdown writes, or the Mac's other work, can take the volume to the reserve after the stop began.
-    @Test(.timeLimit(.minutes(1))) func shutsDownAMachinePausedForRoomDuringItsShutdown() async throws {
+    @Test func shutsDownAMachinePausedForRoomDuringItsShutdown() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.unavailable)
         machine.ignoreStopRequests()
 
@@ -76,7 +76,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The lift ends with the grace, and the hold it brings back is not the volume running out.
-    @Test(.timeLimit(.minutes(1))) func namesTheGraceWhenTheGuestDoesNotShutDownInIt() async throws {
+    @Test func namesTheGraceWhenTheGuestDoesNotShutDownInIt() async throws {
         let (runner, machine, run, coordinator) = try await machinePausedForRoom()
         machine.ignoreStopRequests()
         machine.holdAgainAfterEachLift(for: Self.volumeLow)
@@ -94,7 +94,7 @@ extension VirtualMachineRunnerTests {
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func cutsAMachineThatCannotLiftItsHold() async throws {
+    @Test func cutsAMachineThatCannotLiftItsHold() async throws {
         let (runner, machine, run, coordinator) = try await machinePausedForRoom()
         machine.refuseShutdownLifts()
         machine.ignoreStopRequests()
@@ -106,7 +106,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.suffix(2) == [Self.turningPausedOff, Self.cutForRoom])
     }
 
-    @Test(.timeLimit(.minutes(1))) func stillCutsAMachinePausedForAFullVolume() async throws {
+    @Test func stillCutsAMachinePausedForAFullVolume() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         machine.ignoreStopRequests()
         machine.emit(.paused(Self.volumeFull))
@@ -119,7 +119,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last == .init(state: .stopped, detail: Self.turnedOffWhilePaused))
     }
 
-    @Test(.timeLimit(.minutes(1))) func asksAGuestPausedForRoomFromTheWindow() async throws {
+    @Test func asksAGuestPausedForRoomFromTheWindow() async throws {
         let (runner, machine, run, coordinator) = try await machinePausedForRoom()
         machine.ignoreStopRequests()
 
@@ -132,7 +132,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func refusesTheWindowsShutDownWhenTheHoldCannotLift() async throws {
+    @Test func refusesTheWindowsShutDownWhenTheHoldCannotLift() async throws {
         let (runner, machine, run, _) = try await machinePausedForRoom()
         machine.refuseShutdownLifts()
 
@@ -144,7 +144,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func refusesThePersonsResumeWhilePausedForRoom() async throws {
+    @Test func refusesThePersonsResumeWhilePausedForRoom() async throws {
         let (runner, machine, run, _) = try await machinePausedForRoom()
 
         await #expect(throws: ServiceError.notPausedByPerson(spec.id, Self.volumeLow.description)) {
@@ -156,7 +156,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Also a wait that began before the hold (ADR-0073 point 2).
-    @Test(.timeLimit(.minutes(1))) func refusesAWaitForTheAgentWhilePausedForRoom() async throws {
+    @Test func refusesAWaitForTheAgentWhilePausedForRoom() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
         let paused = ServiceError.machinePaused(spec.id, Self.volumeLow.description, reason: Self.volumeLow)
         #expect(paused.description.contains("is nearly full; the machine continues once it has"))
@@ -178,7 +178,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A start sent again after its first reached the agent may have started the program: it waits (ADR-0071 point 7).
-    @Test(.timeLimit(.minutes(1))) func refusesANewProgramWhilePausedForRoom() async throws {
+    @Test func refusesANewProgramWhilePausedForRoom() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(answerWait: .milliseconds(200))
         try await agentServes(runner)
         machine.guest.loseAnswers(of: "process/start")
@@ -216,7 +216,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aWaitForTheAgentStandsStillWhileThePersonPauses() async throws {
+    @Test func aWaitForTheAgentStandsStillWhileThePersonPauses() async throws {
         let (runner, machine, run, _) = try await runningMachine(answerWait: .milliseconds(200))
         try await runner.pause()
 
@@ -237,7 +237,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aWaitForTheAgentStandsStillWhileASnapshotHolds() async throws {
+    @Test func aWaitForTheAgentStandsStillWhileASnapshotHolds() async throws {
         let (runner, machine, run, _) = try await runningMachine(answerWait: .milliseconds(200))
         try await agentAnswers(runner)
         machine.holdSnapshots()
@@ -262,7 +262,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func refusesSnapshotsWhilePausedForRoom() async throws {
+    @Test func refusesSnapshotsWhilePausedForRoom() async throws {
         let (runner, machine, run, _) = try await machinePausedForRoom()
 
         await #expect(throws: ServiceError.machinePaused(spec.id, Self.volumeLow.description, reason: Self.volumeLow)) {

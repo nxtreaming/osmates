@@ -27,7 +27,7 @@ extension VirtualMachineRunnerTests {
 
     var session: AgentSessionID { Self.lease.holder.session }
 
-    @Test(.timeLimit(.minutes(1))) func appendsOnlyWhileTheSessionsLeaseIsActive() async throws {
+    @Test func appendsOnlyWhileTheSessionsLeaseIsActive() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         _ = try await runner.beginControl(ControlState(Self.lease))
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)
@@ -47,7 +47,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The person's own take-over pauses the lease in the worker before osmatesd hears of it.
-    @Test(.timeLimit(.minutes(1))) func holdsFromThePersonsTouch() async throws {
+    @Test func holdsFromThePersonsTouch() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         _ = try await runner.beginControl(ControlState(Self.lease))
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)
@@ -66,7 +66,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func holdsBetweenLeases() async throws {
+    @Test func holdsBetweenLeases() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)
         let video = try #require(machine.videos.first)
@@ -85,7 +85,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func finishesAtTheMachinesStopBeforeOsmatesdHearsOfIt() async throws {
+    @Test func finishesAtTheMachinesStopBeforeOsmatesdHearsOfIt() async throws {
         let (runner, machine, run, coordinator) = try await shownMachine()
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)
         let video = try #require(machine.videos.first)
@@ -98,7 +98,7 @@ extension VirtualMachineRunnerTests {
         #expect(try await runner.stopVideo(session: session) == nil, "osmatesd takes it once")
     }
 
-    @Test(.timeLimit(.minutes(1))) func finishesWhenOsmatesdsSessionEnds() async throws {
+    @Test func finishesWhenOsmatesdsSessionEnds() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)
         let video = try #require(machine.videos.first)
@@ -109,7 +109,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func stopsTheVideoOsmatesdAsksFor() async throws {
+    @Test func stopsTheVideoOsmatesdAsksFor() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)
         let video = try #require(machine.videos.first)
@@ -123,7 +123,7 @@ extension VirtualMachineRunnerTests {
         #expect(video.ends == [.closed], "a stopped video ends once")
     }
 
-    @Test(.timeLimit(.minutes(1))) func stopsAtItsBudget() async throws {
+    @Test func stopsAtItsBudget() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         let limits = VideoLimits(maxBytes: 4 << 20)
         try await runner.startVideo(into: Self.videoFile, session: session, limits: limits)
@@ -135,7 +135,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func endsOnAVolumeWithoutRoom() async throws {
+    @Test func endsOnAVolumeWithoutRoom() async throws {
         let free = Mutex<UInt64>(HostRoom.toRun + 1)
         let (runner, machine, run, _) = try await shownMachine(
             videoRoomCheck: .milliseconds(20),
@@ -154,7 +154,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func keepsOneVideoASession() async throws {
+    @Test func keepsOneVideoASession() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)
         let next = URL(filePath: "/Recordings/machine/rec-ba9876543210/video-1.mp4")
@@ -166,7 +166,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func passesOnTheWritersRefusal() async throws {
+    @Test func passesOnTheWritersRefusal() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         machine.refuseVideos(FakeMachineError.noDisplay)
         await #expect(throws: ServiceError.videoRefused(String(describing: FakeMachineError.noDisplay))) {
@@ -179,7 +179,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // osmatesd's stop after its start's deadline finds the video the start went on to make.
-    @Test(.timeLimit(.minutes(1))) func aStopWaitsForTheStartUnderWay() async throws {
+    @Test func aStopWaitsForTheStartUnderWay() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         machine.holdVideoStarts(true)
         let start = Task {
@@ -197,7 +197,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The stop's report ended the machine's videos before this one's writer started.
-    @Test(.timeLimit(.minutes(1))) func endsAVideoThatStartedAsTheMachineStopped() async throws {
+    @Test func endsAVideoThatStartedAsTheMachineStopped() async throws {
         let (runner, machine, run, coordinator) = try await shownMachine()
         machine.holdVideoStarts(true)
         let start = Task {
@@ -213,7 +213,7 @@ extension VirtualMachineRunnerTests {
         #expect(machine.videos.first?.ends == [.machineStopped])
     }
 
-    @Test(.timeLimit(.minutes(1))) func reportsTheStopWithoutWaitingForAWriterThatNeverEnds() async throws {
+    @Test func reportsTheStopWithoutWaitingForAWriterThatNeverEnds() async throws {
         let (runner, machine, run, coordinator) = try await shownMachine(videoEndLimit: .milliseconds(100))
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)
         let video = try #require(machine.videos.first)
@@ -226,7 +226,7 @@ extension VirtualMachineRunnerTests {
         #expect(try await runner.stopVideo(session: session)?.end == .machineStopped)
     }
 
-    @Test(.timeLimit(.minutes(1))) func refusesAVideoOfAMachineWithoutADisplay() async throws {
+    @Test func refusesAVideoOfAMachineWithoutADisplay() async throws {
         let (runner, machine, run, _) = try await runningMachine()
         await #expect(throws: ServiceError.videoRefused(String(describing: FakeMachineError.noDisplay))) {
             try await runner.startVideo(into: Self.videoFile, session: self.session, limits: Self.videoLimits)

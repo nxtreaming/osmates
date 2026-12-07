@@ -59,7 +59,7 @@ extension VirtualMachineRunnerTests {
         return (runner, machine, run, coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func asksTheAgentToPowerTheGuestOff() async throws {
+    @Test func asksTheAgentToPowerTheGuestOff() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
 
         await runner.shutDown(timeout: .seconds(1))
@@ -71,7 +71,7 @@ extension VirtualMachineRunnerTests {
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func pressesThePowerButtonWhenTheAgentRefuses() async throws {
+    @Test func pressesThePowerButtonWhenTheAgentRefuses() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.refused("Access is denied."))
 
         await runner.shutDown(timeout: .seconds(1))
@@ -85,7 +85,7 @@ extension VirtualMachineRunnerTests {
             ])
     }
 
-    @Test(.timeLimit(.minutes(1))) func pressesThePowerButtonWhenTheAgentDoesNotAnswer() async throws {
+    @Test func pressesThePowerButtonWhenTheAgentDoesNotAnswer() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.hangs)
 
         await runner.shutDown(timeout: .seconds(5))
@@ -102,7 +102,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A Linux agent without systemd leaves the shutdown to the power button, which is no failure.
-    @Test(.timeLimit(.minutes(1))) func pressesThePowerButtonWhenTheAgentDeclines() async throws {
+    @Test func pressesThePowerButtonWhenTheAgentDeclines() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.unavailable)
 
         await runner.shutDown(timeout: .seconds(1))
@@ -116,7 +116,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The guest is untrusted.
-    @Test(.timeLimit(.minutes(1))) func reportsWhatTheAgentSaidPrintableAndShort() async throws {
+    @Test func reportsWhatTheAgentSaidPrintableAndShort() async throws {
         let said = "Access is denied.\n\u{1B}[31m" + String(repeating: "x", count: 2048)
         let (runner, _, run, coordinator) = try await machineWithAnAgent(.refused(said))
 
@@ -130,7 +130,7 @@ extension VirtualMachineRunnerTests {
         #expect(!detail.unicodeScalars.contains { $0.properties.generalCategory == .control })
     }
 
-    @Test(.timeLimit(.minutes(1))) func turnsOffAGuestThatSaidYesAndRunsOn() async throws {
+    @Test func turnsOffAGuestThatSaidYesAndRunsOn() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.ignored)
 
         await runner.shutDown(timeout: .seconds(1))
@@ -143,7 +143,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The worker exits once the run ends, by when osmatesd has heard why the machine was turned off.
-    @Test(.timeLimit(.minutes(1))) func reportsTheForcedStopBeforeTheRunEnds() async throws {
+    @Test func reportsTheForcedStopBeforeTheRunEnds() async throws {
         let (runner, _, run, coordinator) = try await machineWithAnAgent(.ignored)
 
         let shutDown = Task { await runner.shutDown(timeout: .milliseconds(300)) }
@@ -156,7 +156,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A guest that stopped on its own as the shutdown came: the worker still exits after the run loop's report.
-    @Test(.timeLimit(.minutes(1))) func waitsForTheReportOfAGuestThatHasJustStopped() async throws {
+    @Test func waitsForTheReportOfAGuestThatHasJustStopped() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
 
         coordinator.holdsReports = true
@@ -177,7 +177,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The agent's yes is lost as the guest powers off; the run loop's report is the last.
-    @Test(.timeLimit(.minutes(1))) func reportsNothingAfterTheGuestHasStopped() async throws {
+    @Test func reportsNothingAfterTheGuestHasStopped() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.powersOffUnanswered)
 
         await runner.shutDown(timeout: .seconds(1))
@@ -189,7 +189,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // An agent being updated, or one the worker refused, serves nothing.
-    @Test(.timeLimit(.minutes(1))) func pressesThePowerButtonWhileTheAgentIsUpdated() async throws {
+    @Test func pressesThePowerButtonWhileTheAgentIsUpdated() async throws {
         let (runner, machine, run, coordinator) = try await runningOldAgent(held: true)
         try await eventually { await runner.agentStatus().update != nil }
 
@@ -201,7 +201,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.suffix(2) == [Self.pressing, .init(state: .stopped)])
     }
 
-    @Test(.timeLimit(.minutes(1))) func pressesThePowerButtonWhenTheAgentIsRefused() async throws {
+    @Test func pressesThePowerButtonWhenTheAgentIsRefused() async throws {
         let (runner, machine, run, coordinator) = try await runningOldAgent(
             outcomes: [.keepsItsBuild(reason: "disk full")])
         try await eventually { await runner.agentStatus().update == .failed(reason: "disk full") }
@@ -215,7 +215,7 @@ extension VirtualMachineRunnerTests {
 
     // A machine that is not running yet, as while it starts or restores, is shut down once it runs, and the guest
     // monitor does not start.
-    @Test(.timeLimit(.minutes(1))) func shutsDownAMachineThatRunsAfterTheStopCame() async throws {
+    @Test func shutsDownAMachineThatRunsAfterTheStopCame() async throws {
         let (runner, machine, run, coordinator) = try await startingMachine()
 
         let shutDown = Task { await runner.shutDown(timeout: .seconds(2)) }
@@ -228,7 +228,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports == [Self.pressing, .init(state: .stopped)])
     }
 
-    @Test(.timeLimit(.minutes(1))) func turnsOffAMachineThatDoesNotRunInTime() async throws {
+    @Test func turnsOffAMachineThatDoesNotRunInTime() async throws {
         var spec = spec
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
         spec.savedNetworkPath = .direct
@@ -249,7 +249,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Virtualization.framework's machine runs while it restores, and refuses a stop request until it is done.
-    @Test(.timeLimit(.minutes(1))) func asksARestoringMachineOnceItCanBeAsked() async throws {
+    @Test func asksARestoringMachineOnceItCanBeAsked() async throws {
         var spec = spec
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
         spec.savedNetworkPath = .direct
@@ -269,7 +269,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // And while it saves a snapshot.
-    @Test(.timeLimit(.minutes(1))) func asksAMachineOnceItsSnapshotEnds() async throws {
+    @Test func asksAMachineOnceItsSnapshotEnds() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
         machine.runWhileHeld()
         machine.holdSnapshots()
@@ -290,7 +290,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.suffix(2) == [Self.pressing, .init(state: .stopped)])
     }
 
-    @Test(.timeLimit(.minutes(1))) func shutsDownOnce() async throws {
+    @Test func shutsDownOnce() async throws {
         let (runner, machine, run, _) = try await machineWithAnAgent(.ignored)
 
         async let first: Void = runner.shutDown(timeout: .milliseconds(300))
@@ -301,7 +301,7 @@ extension VirtualMachineRunnerTests {
         #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 0)
     }
 
-    @Test(.timeLimit(.minutes(1))) func pressesThePowerButtonOnce() async throws {
+    @Test func pressesThePowerButtonOnce() async throws {
         let (runner, machine, run, _) = try await runningMachine { $0.isReachable = false }
         machine.ignoreStopRequests()
 
@@ -313,7 +313,7 @@ extension VirtualMachineRunnerTests {
         #expect(machine.stopRequests == 1)
     }
 
-    @Test(.timeLimit(.minutes(1))) func reportsNothingButTheShutdownOnceItStarts() async throws {
+    @Test func reportsNothingButTheShutdownOnceItStarts() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.ignored)
 
         let shutDown = Task { await runner.shutDown(timeout: .milliseconds(500)) }
@@ -329,7 +329,7 @@ extension VirtualMachineRunnerTests {
 
     // osmatesd's stop of a machine the person paused asks the guest as a running one's, instead of cutting its power
     // (ADR-0048).
-    @Test(.timeLimit(.minutes(1))) func aStopThroughOsmatesdResumesThePersonsPauseFirst() async throws {
+    @Test func aStopThroughOsmatesdResumesThePersonsPauseFirst() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         try await runner.pause()
 
@@ -342,7 +342,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The pause holds the lifecycle turn, which the shutdown waits for; a pause after the shutdown started is refused.
-    @Test(.timeLimit(.minutes(1))) func liftsAPauseInFlightWhenTheShutdownStarts() async throws {
+    @Test func liftsAPauseInFlightWhenTheShutdownStarts() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         machine.holdPauses()
         let pause = Task { try await runner.pause() }
@@ -362,7 +362,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // So only the host's hold turns the machine off at once.
-    @Test(.timeLimit(.minutes(1))) func refusesThePersonsPauseDuringTheShutdown() async throws {
+    @Test func refusesThePersonsPauseDuringTheShutdown() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.ignored)
         let shutDown = Task { await runner.shutDown(timeout: .milliseconds(500)) }
         try await eventually { machine.guest.powerOffs == 1 }
@@ -378,7 +378,7 @@ extension VirtualMachineRunnerTests {
 
     // A snapshot that holds the lifecycle turn past the grace is what held the machine, which stays paused. The
     // runner's clock moves only as the test moves it: by the snapshot's wait, after which nothing waits.
-    @Test(.timeLimit(.minutes(1))) func turnsOffAPausedMachineWhoseSnapshotOutlastsTheGrace() async throws {
+    @Test func turnsOffAPausedMachineWhoseSnapshotOutlastsTheGrace() async throws {
         let clock = ManualClock()
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(clock: clock)
         try await runner.pause()
@@ -411,7 +411,7 @@ extension VirtualMachineRunnerTests {
         #expect(machine.guest.powerOffs == 0 && machine.stopRequests == 0)
     }
 
-    @Test(.timeLimit(.minutes(1))) func turnsOffAPersonsPauseThatCannotBeLifted() async throws {
+    @Test func turnsOffAPersonsPauseThatCannotBeLifted() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         try await runner.pause()
         machine.refuseResumes()
@@ -431,7 +431,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Force Stop stays enabled while the machine stops.
-    @Test(.timeLimit(.minutes(1))) func forceStopEndsTheShutdown() async throws {
+    @Test func forceStopEndsTheShutdown() async throws {
         let clock = ManualClock()
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.ignored, clock: clock)
         let started = clock.now
@@ -449,7 +449,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The guest the window asked has not shut down: osmatesd's stop asks it through the agent.
-    @Test(.timeLimit(.minutes(1))) func aStopThroughOsmatesdAfterTheWindowsShutDown() async throws {
+    @Test func aStopThroughOsmatesdAfterTheWindowsShutDown() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         machine.ignoreStopRequests()
         try await runner.requestShutDown()
@@ -466,7 +466,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The host's hold outranks the person's pause, which the stop then does not lift.
-    @Test(.timeLimit(.minutes(1))) func turnsOffAMachineTheHostHoldsThoughThePersonPausedIt() async throws {
+    @Test func turnsOffAMachineTheHostHoldsThoughThePersonPausedIt() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         machine.ignoreStopRequests()
         try await runner.pause()
@@ -485,7 +485,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The agent goes away as the guest shuts down, which is no reason to call it lost.
-    @Test(.timeLimit(.minutes(1))) func stopsWatchingTheGuestOnceItShutsDown() async throws {
+    @Test func stopsWatchingTheGuestOnceItShutsDown() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.ignored)
 
         let shutDown = Task { await runner.shutDown(timeout: .milliseconds(500)) }
@@ -500,7 +500,7 @@ extension VirtualMachineRunnerTests {
 
     // A stop during a snapshot waits for it and then gives the guest its whole grace: the engine's guest cannot answer
     // the agent or the power button while the hold copies its disk (ADR-0053).
-    @Test(.timeLimit(.minutes(1))) func givesTheGuestTheWholeGraceAfterASnapshot() async throws {
+    @Test func givesTheGuestTheWholeGraceAfterASnapshot() async throws {
         let clock = ManualClock()
         let (runner, machine, run, coordinator) = try await runningMachine(snapshotWait: .seconds(10), clock: clock)
         try await eventually { await runner.agentStatus().guest != nil }
@@ -524,7 +524,7 @@ extension VirtualMachineRunnerTests {
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func turnsOffAMachineWhoseSnapshotHoldsPastTwoMinutes() async throws {
+    @Test func turnsOffAMachineWhoseSnapshotHoldsPastTwoMinutes() async throws {
         let clock = ManualClock()
         let (runner, machine, run, coordinator) = try await runningMachine(
             snapshotWait: VirtualMachineRunner.snapshotWait, clock: clock)

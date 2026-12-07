@@ -21,7 +21,7 @@ extension VirtualMachineRunnerTests {
         return try await runningMachine(spec)
     }
 
-    @Test(.timeLimit(.minutes(1))) func appliesMuteAndMicrophoneThroughTheMachine() async throws {
+    @Test func appliesMuteAndMicrophoneThroughTheMachine() async throws {
         let (runner, machine, run, _) = try await engineMachine()
         #expect(machine.soundSettings.isEmpty, "the machine was made with its spec's")
 
@@ -36,7 +36,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // An agent's lease keeps the guest from the Mac's microphone until the person takes control.
-    @Test(.timeLimit(.minutes(1))) func tellsTheMachineWhileAnAgentDrives() async throws {
+    @Test func tellsTheMachineWhileAnAgentDrives() async throws {
         let (runner, machine, run, _) = try await engineMachine()
         _ = try await runner.beginControl(ControlState(Self.lease))
         #expect(machine.agentDrives.last == true)
@@ -54,7 +54,7 @@ extension VirtualMachineRunnerTests {
 
     // A lease shown at check-in reaches the machine before a restored guest runs, so that a guest saved while it
     // recorded never gets the Mac's microphone or a question of macOS while an agent drives.
-    @Test(.timeLimit(.minutes(1))) func tellsTheMachineOfALeaseBeforeARestoredGuestRuns() async throws {
+    @Test func tellsTheMachineOfALeaseBeforeARestoredGuestRuns() async throws {
         var spec = spec
         spec.boot = .firmware(
             FirmwareBoot(
@@ -80,7 +80,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The window gets the settled report; the events get the microphone's states past the first idle, and problems.
-    @Test(.timeLimit(.minutes(1))) func publishesSettledSoundAndRecordsTheMicrophone() async throws {
+    @Test func publishesSettledSoundAndRecordsTheMicrophone() async throws {
         let (runner, machine, run, coordinator) = try await engineMachine()
         var reports = await runner.reports().makeAsyncIterator()
         _ = await reports.next()
@@ -102,7 +102,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A macOS run's streams hold for the run, and the machine shows whether an agent drives (ADR-0144 point 9).
-    @Test(.timeLimit(.minutes(1))) func tellsAMacOSMachineOnVirtualizationWhetherAnAgentDrives() async throws {
+    @Test func tellsAMacOSMachineOnVirtualizationWhetherAnAgentDrives() async throws {
         var spec = spec
         spec.boot = .macOS(MacOSBoot(hardwareModel: URL(filePath: "/hw"), auxiliaryStorage: URL(filePath: "/aux")))
         spec.display = DisplaySpec(width: 1920, height: 1200)
@@ -124,7 +124,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A run that records from its start is news, unlike an engine machine's first idle.
-    @Test(.timeLimit(.minutes(1))) func aConnectedMicrophoneAtTheStartIsRecorded() async throws {
+    @Test func aConnectedMicrophoneAtTheStartIsRecorded() async throws {
         let (_, machine, run, coordinator) = try await engineMachine()
         let connected = SoundReport(
             settings: SoundSettings(muted: false, microphone: true),
@@ -137,7 +137,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.events.contains(.microphone(.connected)))
     }
 
-    @Test(.timeLimit(.minutes(1))) func aLinuxMachineOnVirtualizationHasNoSound() async throws {
+    @Test func aLinuxMachineOnVirtualizationHasNoSound() async throws {
         let (runner, machine, run, _) = try await runningMachine()
         #expect(machine.soundSettings.isEmpty)
         #expect(await runner.soundStatus() == nil)

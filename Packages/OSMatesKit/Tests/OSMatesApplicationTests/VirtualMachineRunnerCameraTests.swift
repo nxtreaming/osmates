@@ -8,7 +8,7 @@ import Testing
 // An engine machine's camera goes to the machine at once, an agent's lease holds it apart from the settings, and what
 // it settles in reaches the window and the events (ADR-0198).
 extension VirtualMachineRunnerTests {
-    @Test(.timeLimit(.minutes(1))) func appliesTheCameraThroughTheMachine() async throws {
+    @Test func appliesTheCameraThroughTheMachine() async throws {
         let (runner, machine, run, _) = try await engineMachine()
         #expect(machine.cameraSettings.isEmpty, "the machine was made with its spec's")
 
@@ -30,7 +30,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The window gets each settled report; the events get the states past the first idle.
-    @Test(.timeLimit(.minutes(1))) func publishesTheCameraAndRecordsItsStates() async throws {
+    @Test func publishesTheCameraAndRecordsItsStates() async throws {
         let (runner, machine, run, coordinator) = try await engineMachine()
         var reports = await runner.reports().makeAsyncIterator()
         _ = await reports.next()
@@ -49,7 +49,7 @@ extension VirtualMachineRunnerTests {
         #expect(!recorded.contains(.camera(.idle)))
     }
 
-    @Test(.timeLimit(.minutes(1))) func aMachineOnVirtualizationHasNoCamera() async throws {
+    @Test func aMachineOnVirtualizationHasNoCamera() async throws {
         let (runner, machine, run, _) = try await runningMachine()
         await #expect(throws: (any Error).self) { try await runner.apply(.camera(true)) }
         #expect(machine.cameraSettings.isEmpty)

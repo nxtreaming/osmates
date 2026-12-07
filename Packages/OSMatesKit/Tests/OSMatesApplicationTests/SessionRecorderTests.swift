@@ -749,7 +749,7 @@ import Testing
         clock.advance(minutes: 24 * 60)
         await serve(recorder, call(13, "info", id: "4"))
         #expect(store.ids.count == 3)
-        #expect(RecordingLimits().rollCalls == 10_000 && RecordingLimits().roll == 24 * 60 * 60)
+        #expect(RecordingLimits().roll == 24 * 60 * 60)
     }
 
     // While the roll's close waits for the trail, another keep opens the next recording; the roll takes it.

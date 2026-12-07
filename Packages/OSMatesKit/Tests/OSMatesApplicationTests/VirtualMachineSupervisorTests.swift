@@ -1003,7 +1003,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(assignment.spec.provisioning == nil)
         #expect(assignment.installation == nil)
-        #expect(secrets.keys == [machine.id.description], "the password stays for signing in")
+        #expect(try secrets.secret(for: machine.id.description) == "secret", "the password stays for signing in")
     }
 }
 

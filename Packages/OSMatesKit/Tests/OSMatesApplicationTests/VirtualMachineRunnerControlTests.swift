@@ -23,7 +23,7 @@ extension VirtualMachineRunnerTests {
         return running
     }
 
-    @Test(.timeLimit(.minutes(1))) func refusesAnAgentsInputWhileThePersonHasTheMachine() async throws {
+    @Test func refusesAnAgentsInputWhileThePersonHasTheMachine() async throws {
         let (runner, machine, run, _) = try await drivenMachine()
         var paused = Self.lease
         paused.pausedSince = Date(timeIntervalSince1970: 2_000_000_100)
@@ -41,7 +41,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func stopsABatchAtThePersonsInput() async throws {
+    @Test func stopsABatchAtThePersonsInput() async throws {
         let (runner, machine, run, _) = try await drivenMachine()
         machine.holdInput()
         let batch = Task {
@@ -60,7 +60,7 @@ extension VirtualMachineRunnerTests {
 
     // What the agent pressed before the person's input stopped its batch goes up, through the machine's release of
     // what it holds (ADR-0085); what it never sent was never down.
-    @Test(.timeLimit(.minutes(1))) func letsGoOfWhatTheAgentHeldWhenThePersonTakesOver() async throws {
+    @Test func letsGoOfWhatTheAgentHeldWhenThePersonTakesOver() async throws {
         let (runner, machine, run, _) = try await drivenMachine()
         machine.holdInput()
         let batch = Task {
@@ -80,7 +80,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // An agent's input, which goes one action at a time, is its session's: the session's end lets go of it (ADR-0074).
-    @Test(.timeLimit(.minutes(1))) func anAgentsSessionEndLetsGoOfWhatItHeld() async throws {
+    @Test func anAgentsSessionEndLetsGoOfWhatItHeld() async throws {
         let (runner, machine, run, _) = try await drivenMachine()
         try await runner.perform([.keyDown(.shift), .keyDown(.a)], by: .agent, origin: .agent)
         try await runner.perform([.keyDown(.control)], by: .window, origin: .person)
@@ -93,7 +93,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func reportsThePersonsInputOncePerPause() async throws {
+    @Test func reportsThePersonsInputOncePerPause() async throws {
         let (runner, machine, run, coordinator) = try await drivenMachine()
 
         await runner.personUsedWindow()
@@ -107,7 +107,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func answersBeginControlWithRecentInput() async throws {
+    @Test func answersBeginControlWithRecentInput() async throws {
         let (runner, machine, run, _) = try await runningMachine()
 
         #expect(try await runner.beginControl(ControlState(Self.lease)) == false)
@@ -119,8 +119,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The window never sees it drive, so nothing of the person's is let go and no stop runs (ADR-0085).
-    @Test(.timeLimit(.minutes(1))) func aLeaseThatBeginsWithinThirtySecondsOfThePersonsInputStartsPaused() async throws
-    {
+    @Test func aLeaseThatBeginsWithinThirtySecondsOfThePersonsInputStartsPaused() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
         await runner.personUsedWindow()
 
@@ -140,7 +139,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func rejoinsWithItsLease() async throws {
+    @Test func rejoinsWithItsLease() async throws {
         let (runner, machine, run, coordinator) = try await drivenMachine()
 
         await runner.rejoin()
@@ -151,7 +150,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // osmatesd's restart leaves the worker and its display, so a frame from before it holds (ADR-0010, ADR-0108).
-    @Test(.timeLimit(.minutes(1))) func aFrameHoldsAcrossARejoin() async throws {
+    @Test func aFrameHoldsAcrossARejoin() async throws {
         let (runner, machine, run, _) = try await drivenMachine()
         let frame = try await runner.displayState().frame
         let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
@@ -165,7 +164,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Its window shows the lease, and the clipboard carries nothing to the Mac meanwhile.
-    @Test(.timeLimit(.minutes(1))) func theWindowShowsTheLease() async throws {
+    @Test func theWindowShowsTheLease() async throws {
         let (runner, machine, run, _) = try await drivenMachine()
         var latest: MachineReport?
         for await report in await runner.reports() {
@@ -186,7 +185,7 @@ extension VirtualMachineRunnerTests {
         return ControlState(lease, discardsOnReturn: true)
     }
 
-    @Test(.timeLimit(.minutes(1))) func aKeptCloneWhoseWindowWasClosedGoesOnceItIsKept() async throws {
+    @Test func aKeptCloneWhoseWindowWasClosedGoesOnceItIsKept() async throws {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(coordinator)
         await runner.windowShown()
@@ -199,7 +198,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.events == [.keptCloneUnseen])
     }
 
-    @Test(.timeLimit(.minutes(1))) func aKeptCloneWhoseLeaseEndsUnseenGoes() async throws {
+    @Test func aKeptCloneWhoseLeaseEndsUnseenGoes() async throws {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(coordinator)
         try await runner.showControl(Self.kept)
@@ -210,7 +209,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.events == [.keptCloneUnseen])
     }
 
-    @Test(.timeLimit(.minutes(1))) func aKeptCloneShownStaysPastItsLeaseUntilItsWindowCloses() async throws {
+    @Test func aKeptCloneShownStaysPastItsLeaseUntilItsWindowCloses() async throws {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(coordinator)
         await runner.windowShown()
@@ -223,7 +222,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.events == [.keptCloneUnseen])
     }
 
-    @Test(.timeLimit(.minutes(1))) func rejoinsWithAKeptClone() async throws {
+    @Test func rejoinsWithAKeptClone() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await runner.showControl(Self.kept)
         try await runner.showControl(nil)

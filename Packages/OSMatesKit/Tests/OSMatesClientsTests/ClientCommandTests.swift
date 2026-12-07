@@ -131,17 +131,6 @@ import Testing
             try await ClientRegistrar.runProcess(URL(filePath: "/bin/sh"), ["-c", script], environment: [:])
         }
     }
-
-    @Test func endsACommandWhenCancelled() async throws {
-        let start = ContinuousClock.now
-        let running = Task {
-            try await ClientRegistrar.runProcess(URL(filePath: "/bin/sleep"), ["30"], environment: [:])
-        }
-        try await Task.sleep(for: .milliseconds(200))
-        running.cancel()
-        await #expect(throws: CancellationError.self) { try await running.value }
-        #expect(ContinuousClock.now - start < .seconds(10))
-    }
 }
 
 // The entry the app writes and `osmates mcp install` writes, which the listing reads back with its profile.

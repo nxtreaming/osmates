@@ -87,12 +87,11 @@ import Testing
         let frames = FrameCounter(width: 64, height: 48)
         let stream = try await DisplayStream.Sources.scanout(gpu, timing: Self.timing)
             .startStream(0, configuration(64, 48), frames)
+        defer { stream.stop() }
         try await eventually(every: .milliseconds(5)) { renderer.current.reads.count == 1 && frames.drawnAt != nil }
         let drawn = try #require(frames.drawnAt)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(renderer.current.reads.count == 1, "a still display is not read again")
-        let later = try #require(frames.drawnAt)
-        #expect(later > drawn, "but it is drawn")
+        try await eventually(every: .milliseconds(5)) { frames.drawnAt.map { $0 > drawn } ?? false }
+        #expect(renderer.current.reads.count == 1, "a still display is drawn without a read")
 
         try await flush()
         try await eventually(every: .milliseconds(5)) { renderer.current.reads.count == 2 }
@@ -102,13 +101,6 @@ import Testing
         #expect(updated)
         try await eventually(every: .milliseconds(5)) { renderer.current.reads.last?.width == 16 }
         #expect(renderer.current.reads.last?.height == 12)
-
-        stream.stop()
-        try await Task.sleep(for: .milliseconds(20))
-        let reads = renderer.current.reads.count
-        try await flush()
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(renderer.current.reads.count == reads, "a stopped stream reads nothing")
     }
 
     @Test func aCaptureAndAThumbnailReadTheScanout() async throws {

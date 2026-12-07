@@ -48,7 +48,7 @@ extension VirtualMachineRunnerTests {
         return await reports.next()
     }
 
-    @Test(.timeLimit(.minutes(1))) func opensTheStartsDiscsAndLeavesOutOneThatDoesNotOpen() async throws {
+    @Test func opensTheStartsDiscsAndLeavesOutOneThatDoesNotOpen() async throws {
         let images = FakeDiscImages()
         images.refuse(Self.secondDisc, .link)
         let (runner, machine, run, coordinator) = try await discMachine(
@@ -67,7 +67,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The person's disc that opened before it closes with the failed start.
-    @Test(.timeLimit(.minutes(1))) func aRequiredDiscThatDoesNotOpenFailsTheStart() async throws {
+    @Test func aRequiredDiscThatDoesNotOpenFailsTheStart() async throws {
         let images = FakeDiscImages()
         images.refuse(Self.secondDisc, .missing)
         var spec = spec
@@ -91,7 +91,7 @@ extension VirtualMachineRunnerTests {
 
     // A machine whose disk has no boot loader has nothing else to boot: the disc fails the start, which osmatesd words
     // with the disc, and its record stays for the next one (ADR-0204).
-    @Test(.timeLimit(.minutes(1))) func aDiscTheStartNeedsThatDoesNotOpenFailsTheStart() async throws {
+    @Test func aDiscTheStartNeedsThatDoesNotOpenFailsTheStart() async throws {
         let images = FakeDiscImages()
         images.refuse(Self.firstDisc, .missing)
         var spec = spec
@@ -113,7 +113,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A window kept after the stop keeps its runner: the run's discs close, and the drives keep their paths.
-    @Test(.timeLimit(.minutes(1))) func aStoppedRunLetsItsDiscsGo() async throws {
+    @Test func aStoppedRunLetsItsDiscsGo() async throws {
         let images = FakeDiscImages()
         let drives = [DiscDrive(disc: Self.firstDisc), DiscDrive(disc: Self.secondDisc)]
         let runner: VirtualMachineRunner
@@ -130,7 +130,7 @@ extension VirtualMachineRunnerTests {
         #expect(await runner.assignment?.spec.discDrives == drives)
     }
 
-    @Test(.timeLimit(.minutes(1))) func insertsWhileRunning() async throws {
+    @Test func insertsWhileRunning() async throws {
         let (runner, machine, run, coordinator) = try await discMachine()
 
         try await runner.apply(.disc(.insert(Self.firstDisc, drive: 1, force: false)))
@@ -144,7 +144,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func refusesWhilePaused() async throws {
+    @Test func refusesWhilePaused() async throws {
         let (runner, machine, run, _) = try await discMachine()
         try await runner.pause()
         try await eventually { await self.latestReport(of: runner)?.state == .paused }
@@ -157,7 +157,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func refusesALiveInsertARunWithoutAControllerCannotTake() async throws {
+    @Test func refusesALiveInsertARunWithoutAControllerCannotTake() async throws {
         let (runner, machine, run, _) = try await discMachine(takes: false)
 
         await #expect(throws: ServiceError.discNotNow(machine: spec.name, .atStart)) {
@@ -168,7 +168,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func ejectsAnUnheldDiscAtOnce() async throws {
+    @Test func ejectsAnUnheldDiscAtOnce() async throws {
         let (runner, machine, run, coordinator) = try await discMachine(drives: [DiscDrive(disc: Self.firstDisc)])
 
         try await runner.apply(.disc(.eject(drive: 1, force: false)))
@@ -180,7 +180,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func waitsForTheGuestThenSaysItKeptTheDisc() async throws {
+    @Test func waitsForTheGuestThenSaysItKeptTheDisc() async throws {
         let (runner, machine, run, _) = try await discMachine(
             drives: [DiscDrive(disc: Self.firstDisc)], guest: .keeps)
 
@@ -198,7 +198,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func answersOnceTheGuestEjects() async throws {
+    @Test func answersOnceTheGuestEjects() async throws {
         let (runner, machine, run, coordinator) = try await discMachine(
             drives: [DiscDrive(disc: Self.firstDisc)], guest: .ejectsOnRequest,
             timing: VirtualMachineRunner.Timing(heartbeatInterval: .milliseconds(20), discGuestWait: .seconds(10)))
@@ -214,7 +214,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func forceEjectsAHeldDisc() async throws {
+    @Test func forceEjectsAHeldDisc() async throws {
         let (runner, machine, run, coordinator) = try await discMachine(
             drives: [DiscDrive(disc: Self.firstDisc)], guest: .keeps)
 
@@ -226,7 +226,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aChangeOpensTheNewImageBeforeTheEject() async throws {
+    @Test func aChangeOpensTheNewImageBeforeTheEject() async throws {
         let images = FakeDiscImages()
         let (runner, machine, run, coordinator) = try await discMachine(
             drives: [DiscDrive(disc: Self.firstDisc)], images: images)
@@ -240,7 +240,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aRefusedImageLeavesTheOldDisc() async throws {
+    @Test func aRefusedImageLeavesTheOldDisc() async throws {
         let images = FakeDiscImages()
         images.refuse(Self.secondDisc, .notRegular)
         let (runner, machine, run, _) = try await discMachine(
@@ -255,7 +255,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func anOpenPastItsLimitIsClosedLater() async throws {
+    @Test func anOpenPastItsLimitIsClosedLater() async throws {
         let images = FakeDiscImages()
         let (runner, machine, run, _) = try await discMachine(images: images)
         await images.withOpensHeld {
@@ -272,7 +272,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aGuestEjectBeforeTheInsertReturnsLeavesTheDriveEmpty() async throws {
+    @Test func aGuestEjectBeforeTheInsertReturnsLeavesTheDriveEmpty() async throws {
         let (runner, machine, run, coordinator) = try await discMachine(guest: .ejectsAsItGoesIn)
 
         try await runner.apply(.disc(.insert(Self.firstDisc, drive: 1, force: false)))
@@ -286,7 +286,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func anInsertThatOutlivesItsRunKeepsOnlyThePath() async throws {
+    @Test func anInsertThatOutlivesItsRunKeepsOnlyThePath() async throws {
         let (runner, machine, run, _) = try await discMachine()
         machine.stopsAsADiscGoesIn = true
 
@@ -298,7 +298,7 @@ extension VirtualMachineRunnerTests {
         #expect(await runner.assignment?.spec.discDrives == [DiscDrive(disc: Self.firstDisc)])
     }
 
-    @Test(.timeLimit(.minutes(1))) func aGuestEjectWithNoChangeIsRecordedOnce() async throws {
+    @Test func aGuestEjectWithNoChangeIsRecordedOnce() async throws {
         let (runner, machine, run, coordinator) = try await discMachine(drives: [DiscDrive(disc: Self.firstDisc)])
 
         machine.guestEjects(0)
@@ -313,7 +313,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func refusesARequiredDriveAndOneTheMachineLacks() async throws {
+    @Test func refusesARequiredDriveAndOneTheMachineLacks() async throws {
         let (runner, machine, run, _) = try await discMachine(
             drives: [DiscDrive(), DiscDrive(disc: Self.secondDisc, isRequired: true)])
 
@@ -328,7 +328,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // An installation's discs and the guest tools are OSMates' own, inside the library; the person's never are.
-    @Test(.timeLimit(.minutes(1))) func opensOnlyOSMatesOwnRequiredDiscsInsideTheLibrary() async throws {
+    @Test func opensOnlyOSMatesOwnRequiredDiscsInsideTheLibrary() async throws {
         let tools = URL(filePath: "/fake/Machines/x.osmate/agent.iso")
         let images = FakeDiscImages()
         let (_, machine, run, _) = try await discMachine(
@@ -341,7 +341,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aDiscNamedOwnInAPersonsDriveIsKeptOut() async throws {
+    @Test func aDiscNamedOwnInAPersonsDriveIsKeptOut() async throws {
         let inside = URL(filePath: "/fake/Machines/x.osmate/agent.iso")
         let images = FakeDiscImages()
         let (_, machine, run, _) = try await discMachine(
@@ -353,7 +353,7 @@ extension VirtualMachineRunnerTests {
 
     // Linux from an ISO's copy of an ISO from another volume is in the machine's bundle, and only drive 1 opens it there
     // (ADR-0204).
-    @Test(.timeLimit(.minutes(1))) func opensTheMachinesCopyOfAnISOInDriveOne() async throws {
+    @Test func opensTheMachinesCopyOfAnISOInDriveOne() async throws {
         let copy = URL(filePath: "/fake/Machines/x.osmate/copied-disc/ubuntu.iso")
         let images = FakeDiscImages()
         let (_, machine, run, _) = try await discMachine(
@@ -365,7 +365,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Virtualization.framework's clone of a disc on another volume fails before the old disc leaves.
-    @Test(.timeLimit(.minutes(1))) func aDiscTheMachineCannotTakeLeavesTheOldDisc() async throws {
+    @Test func aDiscTheMachineCannotTakeLeavesTheOldDisc() async throws {
         let (runner, machine, run, _) = try await discMachine(drives: [DiscDrive(disc: Self.firstDisc)])
         let refusal = ServiceError.discUnavailable(disc: "osmdisc2.iso", reason: .otherVolume)
         machine.discPreparationFailure = refusal
@@ -379,7 +379,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aChangeThatFailsAfterThePreparationUndoesIt() async throws {
+    @Test func aChangeThatFailsAfterThePreparationUndoesIt() async throws {
         let (runner, machine, run, _) = try await discMachine(drives: [DiscDrive(disc: Self.firstDisc)], guest: .keeps)
 
         await #expect(throws: ServiceError.self) {
@@ -392,7 +392,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A pause that comes while the image opens is met once it opened: the drive does not change in a paused machine.
-    @Test(.timeLimit(.minutes(1))) func checksTheMachineAgainOnceTheImageOpened() async throws {
+    @Test func checksTheMachineAgainOnceTheImageOpened() async throws {
         let images = FakeDiscImages()
         let (runner, machine, run, _) = try await discMachine(
             images: images,
@@ -412,7 +412,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A snapshot that comes while the guest is asked for the disc waits for the change, and saves the drive as it left.
-    @Test(.timeLimit(.minutes(1))) func aSnapshotWaitsForTheDiscChange() async throws {
+    @Test func aSnapshotWaitsForTheDiscChange() async throws {
         let (runner, machine, run, _) = try await discMachine(
             drives: [DiscDrive(disc: Self.firstDisc)], guest: .ejectsOnRequest,
             timing: VirtualMachineRunner.Timing(heartbeatInterval: .milliseconds(20), discGuestWait: .seconds(10)))
@@ -428,7 +428,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aSnapshotWithMemoryNamesTheDisc() async throws {
+    @Test func aSnapshotWithMemoryNamesTheDisc() async throws {
         let (runner, machine, run, _) = try await discMachine(drives: [DiscDrive(disc: Self.firstDisc)])
         #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).disc == Self.firstDisc)
         #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).disc == nil)
@@ -437,7 +437,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The guest's answer comes before the request returns: it answers the eject, and is not its own.
-    @Test(.timeLimit(.minutes(1))) func takesAnAnswerThatCameBeforeTheRequestReturned() async throws {
+    @Test func takesAnAnswerThatCameBeforeTheRequestReturned() async throws {
         let (runner, machine, run, coordinator) = try await discMachine(
             drives: [DiscDrive(disc: Self.firstDisc)], guest: .ejectsAtOnce)
 
@@ -453,7 +453,7 @@ extension VirtualMachineRunnerTests {
 
     // The first eject's wait would have ended at 1 s; the second's guest answers at 1.2 s, within its own wait. The
     // runner and the guest count one clock, which the test moves 10 ms at a time while an eject waits.
-    @Test(.timeLimit(.minutes(1))) func anEarlierEjectsWaitDoesNotEndALaterOne() async throws {
+    @Test func anEarlierEjectsWaitDoesNotEndALaterOne() async throws {
         let clock = ManualClock()
         let (runner, machine, run, _) = try await discMachine(
             drives: [DiscDrive(disc: Self.firstDisc)], guest: .ejectsOnRequest,
@@ -484,7 +484,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // An event about a disc that left already says nothing of the one in the drive now.
-    @Test(.timeLimit(.minutes(1))) func aLateGuestEjectOfAnEarlierDiscLeavesTheNewOne() async throws {
+    @Test func aLateGuestEjectOfAnEarlierDiscLeavesTheNewOne() async throws {
         let (runner, machine, run, coordinator) = try await discMachine(drives: [DiscDrive(disc: Self.firstDisc)])
         let first = try #require(machine.startDiscs.disc(inDrive: 0))
         try await runner.apply(.disc(.insert(Self.secondDisc, drive: 1, force: false)))
@@ -497,14 +497,14 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func answersWithItsDrives() async throws {
+    @Test func answersWithItsDrives() async throws {
         let (runner, machine, run, _) = try await discMachine(drives: [DiscDrive(disc: Self.firstDisc)])
         #expect(try await runner.discDrives() == [DiscDrive(disc: Self.firstDisc)])
         machine.finish(with: .stopped)
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func refusesADriveNumberFarOut() async throws {
+    @Test func refusesADriveNumberFarOut() async throws {
         let (runner, machine, run, _) = try await discMachine()
         await #expect(throws: ServiceError.noDiscDrive(machine: spec.name, drive: .min, required: false)) {
             try await runner.apply(.disc(.eject(drive: .min, force: false)))

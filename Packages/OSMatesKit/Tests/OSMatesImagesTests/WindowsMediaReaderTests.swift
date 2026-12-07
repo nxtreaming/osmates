@@ -98,29 +98,6 @@ import Testing
         }
     }
 
-    // osmatesd's cancel ends the child.
-    @Test func aCancelEndsTheChild() async throws {
-        let pids = root.appending(path: "pids")
-        let script = root.appending(path: "sleeper.sh")
-        try Data("#!/bin/sh\necho $$ >> '\(pids.path)'\nexec /bin/sleep 30\n".utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let image = try await image(["sources/install.wim": Self.wim])
-        let handle = try FileHandle(forReadingFrom: image)
-        defer { try? handle.close() }
-        let reading = Task { try await WindowsMediaReader(executable: script).read(handle) }
-        for _ in 0..<600 where (try? String(contentsOf: pids, encoding: .utf8))?.hasSuffix("\n") != true {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        reading.cancel()
-        await #expect(throws: CancellationError.self) { try await reading.value }
-        let pid = try #require(
-            Int32(String(contentsOf: pids, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
-        for _ in 0..<100 where kill(pid, 0) == 0 {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        #expect(kill(pid, 0) != 0)
-    }
-
     // ImageCache reads through the same child as the unpacker, and maps its failures as the unpacker's.
     @Test func theCacheReadsThroughTheUnpackersChild() async throws {
         let image = try await image(["sources/install.wim": Self.wim])

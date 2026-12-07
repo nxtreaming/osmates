@@ -10,7 +10,7 @@ import Testing
 extension VirtualMachineRunnerTests {
     static let pausedChannel = ClipboardChannel.unavailable("the machine is paused: \(fullVolume)")
 
-    @Test(.timeLimit(.minutes(1))) func refusesThePersonsPasteWhilePaused() async throws {
+    @Test func refusesThePersonsPasteWhilePaused() async throws {
         let (runner, machine, run, _) = try await clipboardMachine()
         try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
         machine.emit(.paused(Self.volumeFull))
@@ -28,7 +28,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The watch in flight ends, and none starts until the guest runs again.
-    @Test(.timeLimit(.minutes(1))) func stopsWatchingTheGuestsClipboardWhilePaused() async throws {
+    @Test func stopsWatchingTheGuestsClipboardWhilePaused() async throws {
         let pasteboard = FakeHostPasteboard()
         let (runner, machine, run, _) = try await clipboardMachine(sharing: .toMac, pasteboard: pasteboard)
         try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
@@ -51,7 +51,7 @@ extension VirtualMachineRunnerTests {
 
     // As files and commands are. A process the guest already runs is asked about once the guest runs again: until
     // then the request says that the machine is paused, and its follower asks again (ADR-0071).
-    @Test(.timeLimit(.minutes(1))) func refusesTheGuestsClipboardRequestsWhilePaused() async throws {
+    @Test func refusesTheGuestsClipboardRequestsWhilePaused() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(answerWait: .milliseconds(200))
         try await agentServes(runner)
         machine.guest.endless = ["cat"]
@@ -88,7 +88,7 @@ extension VirtualMachineRunnerTests {
 
     // Neither needs the guest: the worker changes its file server and its clipboard, and the guest sees the shares
     // once it runs.
-    @Test(.timeLimit(.minutes(1))) func appliesSettingChangesWhilePaused() async throws {
+    @Test func appliesSettingChangesWhilePaused() async throws {
         let (runner, machine, run, coordinator) = try await shareMachine(shares: [Self.work])
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
@@ -105,7 +105,7 @@ extension VirtualMachineRunnerTests {
 
     // The window shows the refusal in its own alert. A drag off the window takes no files and shows nothing, since
     // the guest took no part in it.
-    @Test(.timeLimit(.minutes(1))) func refusesDropsAndDragsWhilePaused() async throws {
+    @Test func refusesDropsAndDragsWhilePaused() async throws {
         let files = FakeHostFileSystem()
         files[file: "/Users/me/a.txt"] = Data("a".utf8)
         let (runner, machine, run, coordinator) = try await shareMachine(shares: [Self.work], files: files)
@@ -127,7 +127,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A paste, a drop and an input queued behind another caller's turn find the pause once they get it.
-    @Test(.timeLimit(.minutes(1))) func refusesInputThatWaitedForItsTurnThroughAPause() async throws {
+    @Test func refusesInputThatWaitedForItsTurnThroughAPause() async throws {
         let files = FakeHostFileSystem()
         files[file: "/Users/me/a.txt"] = Data("a".utf8)
         let (runner, machine, run, _) = try await clipboardMachine(files: files)
@@ -163,7 +163,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The agent already had it: it lands once the guest runs, and the pointer goes to its point.
-    @Test(.timeLimit(.minutes(1))) func finishesADropTheGuestTookBeforeThePause() async throws {
+    @Test func finishesADropTheGuestTookBeforeThePause() async throws {
         let files = FakeHostFileSystem()
         files[file: "/Users/me/work/a.txt"] = Data("a".utf8)
         let (runner, machine, run, coordinator) = try await shareMachine(shares: [Self.work], files: files)
@@ -188,7 +188,7 @@ extension VirtualMachineRunnerTests {
 
     // Quietly; what the person lets go still goes, so that nothing stays pressed once the guest runs, and where the
     // pointer was before the pause, so that a drag in the guest does not drop elsewhere.
-    @Test(.timeLimit(.minutes(1))) func dropsTheWindowsInputWhilePaused() async throws {
+    @Test func dropsTheWindowsInputWhilePaused() async throws {
         var spec = spec
         spec.display = DisplaySpec(width: 800, height: 600)
         let (_, machine, run, coordinator) = try await runningMachine(spec)

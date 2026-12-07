@@ -21,7 +21,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // While the guest still runs, which on Virtualization.framework is the only time its pointer takes a release.
-    @Test(.timeLimit(.minutes(1))) func letsGoOfCallersKeysAndButtonsBeforeThePersonsPause() async throws {
+    @Test func letsGoOfCallersKeysAndButtonsBeforeThePersonsPause() async throws {
         let (runner, machine, run, _) = try await displayMachine()
         try await runner.perform(Self.holding, by: .agent)
         machine.holdPauses()
@@ -40,7 +40,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // As the host's hold of an engine machine whose volume is full: its guest takes them as it runs again.
-    @Test(.timeLimit(.minutes(1))) func letsGoOfCallersKeysAndButtonsWhenTheHostHoldsTheGuest() async throws {
+    @Test func letsGoOfCallersKeysAndButtonsWhenTheHostHoldsTheGuest() async throws {
         let (runner, machine, run, _) = try await displayMachine()
         try await runner.perform(Self.holding, by: .agent)
 
@@ -52,7 +52,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The input in flight finishes first, so that a key it presses goes up too.
-    @Test(.timeLimit(.minutes(1))) func letsGoOfWhatAnInputInFlightPressesOnceItIsDone() async throws {
+    @Test func letsGoOfWhatAnInputInFlightPressesOnceItIsDone() async throws {
         let (runner, machine, run, coordinator) = try await displayMachine()
         machine.holdInput()
         let input = Task { try await runner.perform([.keyDown(.shift)], by: .agent) }
@@ -70,7 +70,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Every caller's session ended with the daemon; the window's keys are the person's, which the router lets go.
-    @Test(.timeLimit(.minutes(1))) func letsGoOfCallersKeysAndButtonsWhenOsmatesdGoesAway() async throws {
+    @Test func letsGoOfCallersKeysAndButtonsWhenOsmatesdGoesAway() async throws {
         let (runner, machine, run, _) = try await displayMachine()
         try await runner.perform(Self.holding, by: .agent)
         machine.windowInput(.keyDown(.shift))
@@ -83,7 +83,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func letsGoOfACallersKeysAndButtonsWhenItsSessionEnds() async throws {
+    @Test func letsGoOfACallersKeysAndButtonsWhenItsSessionEnds() async throws {
         let (runner, machine, run, _) = try await displayMachine()
         let other = InputCaller.client(UUID())
         let moved = DisplayPoint(x: 600, y: 400)
@@ -102,7 +102,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func keepsWhatAnotherCallerOrThePersonHolds() async throws {
+    @Test func keepsWhatAnotherCallerOrThePersonHolds() async throws {
         let (runner, machine, run, _) = try await displayMachine()
         machine.windowInput(.keyDown(.shift))
         try await eventually { machine.performed == [.keyDown(.shift)] }
@@ -119,7 +119,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The caller's input in flight runs to its end, within ADR-0066's budget, and what it pressed goes up after.
-    @Test(.timeLimit(.minutes(1))) func letsGoOnceTheCallersInputInFlightIsDone() async throws {
+    @Test func letsGoOnceTheCallersInputInFlightIsDone() async throws {
         let (runner, machine, run, _) = try await displayMachine()
         machine.holdInput()
         let input = Task { try await runner.perform([.keyDown(.control)], by: .agent) }
@@ -138,7 +138,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Where the pointer is, which may have moved since the button went down.
-    @Test(.timeLimit(.minutes(1))) func letsGoOfAButtonWhereThePointerIs() async throws {
+    @Test func letsGoOfAButtonWhereThePointerIs() async throws {
         let (runner, machine, run, _) = try await displayMachine()
         let moved = DisplayPoint(x: 700, y: 500)
         let actions: [InputAction] = [

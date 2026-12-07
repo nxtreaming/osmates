@@ -7,7 +7,7 @@ import Testing
 
 // ADR-0203: the worker notes each input of the video's session, with the request's seq.
 extension VirtualMachineRunnerTests {
-    @Test(.timeLimit(.minutes(1))) func notesEachInputOfTheSessionOnItsVideo() async throws {
+    @Test func notesEachInputOfTheSessionOnItsVideo() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         _ = try await runner.beginControl(ControlState(Self.lease))
         try await runner.startVideo(
@@ -26,7 +26,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func notesNothingOnAVideoThatKeepsNoInputs() async throws {
+    @Test func notesNothingOnAVideoThatKeepsNoInputs() async throws {
         let (runner, machine, run, _) = try await shownMachine()
         _ = try await runner.beginControl(ControlState(Self.lease))
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)

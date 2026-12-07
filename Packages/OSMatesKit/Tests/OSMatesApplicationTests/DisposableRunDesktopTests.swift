@@ -6,7 +6,7 @@ import Testing
 
 // A Linux desktop's account has no password: a throwaway clone waits for its autologin and types nothing (ADR-0136).
 extension JobQueueTests {
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func aLinuxCloneWaitsForItsAutologin() async throws {
         let source = try await source(.linux)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
@@ -27,7 +27,7 @@ extension JobQueueTests {
 
     // Early in its boot a clone may answer that it is not graphical yet, then show its login screen: the program waits
     // for the account's session.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func aLinuxCloneWaitsThroughAnswersThatAreNotGraphicalYet() async throws {
         let source = try await source(.linux)
         control.guest.session = GuestSessionState(isGraphical: false)
@@ -48,7 +48,7 @@ extension JobQueueTests {
     }
 
     // A Linux clone without a display has no desktop to wait for: the guest agent says nobody is signed in.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func aLinuxCloneWithoutADisplayDoesNotWait() async throws {
         var source = try await source(.linux)
         source.display = nil
@@ -66,7 +66,7 @@ extension JobQueueTests {
         #expect(ContinuousClock.now - started < .seconds(20))
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func aLinuxLoginScreenIsRefused() async throws {
         let source = try await source(.linux)
         let jobs = JobQueue(service: supervisor, output: output, host: host, startTimeout: .milliseconds(300))

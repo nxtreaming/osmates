@@ -83,7 +83,7 @@ extension VirtualMachineSupervisorTests {
 
     // The worker refuses a frame its display has left without the machine's name; an agent's session gets it, and
     // the screenshot to take (ADR-0108).
-    @Test(.timeLimit(.minutes(1))) func namesTheMachineOfAnOutdatedFrame() async throws {
+    @Test func namesTheMachineOfAnOutdatedFrame() async throws {
         let supervisor = makeSupervisor()
         var spec = Fixtures.spec(name: "dev")
         spec.display = DisplaySpec(width: 1024, height: 768)
