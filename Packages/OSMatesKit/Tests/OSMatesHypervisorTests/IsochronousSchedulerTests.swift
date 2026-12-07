@@ -1,5 +1,6 @@
 import Dispatch
 import Foundation
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -50,6 +51,22 @@ import Testing
         }
     }
 
+    // The thread's waits: each one's limit, and whether a wake was there before it began. Each ends only at a wake,
+    // so the count of waits says the thread waits, and a timed one ends when the test wakes it.
+    final class Waits: Sendable {
+        let all = Mutex<[(limit: Duration?, woken: Bool)]>([])
+
+        func wait(on signal: DispatchSemaphore, upTo limit: Duration?) {
+            let woken = signal.wait(timeout: .now()) == .success
+            all.withLock { $0.append((limit, woken)) }
+            if !woken {
+                signal.wait()
+            }
+        }
+
+        var count: Int { all.withLock { $0.count } }
+    }
+
     static func uptime() -> Duration {
         .nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)))
     }
@@ -58,6 +75,10 @@ import Testing
         -> IsochronousScheduler
     {
         IsochronousScheduler(guestClock: guestClock) { service.call() }
+    }
+
+    func scheduler(_ service: Service, waits: Waits) -> IsochronousScheduler {
+        IsochronousScheduler(guestClock: Self.uptime, wait: waits.wait(on:upTo:)) { service.call() }
     }
 
     @Test func startsOnTheFirstWakeAtUserInitiatedQoS() {
@@ -74,33 +95,38 @@ import Testing
     }
 
     // Parked after a wake that has nothing to wait for, until the next `wake`.
-    @Test func parksOnNil() {
+    @Test func parksOnNil() throws {
         let service = Service { _ in nil }
-        let scheduler = scheduler(service)
+        let waits = Waits()
+        let scheduler = scheduler(service, waits: waits)
         defer { scheduler.stop() }
         scheduler.wake()
         #expect(service.waitFor(1))
-        Thread.sleep(forTimeInterval: 0.3)
+        try eventuallyOnThisThread(every: .milliseconds(1)) { waits.count == 1 }
+        #expect(waits.all.withLock { $0[0].limit } == nil, "it parks")
         #expect(service.count == 1)
         scheduler.wake()
         #expect(service.waitFor(2))
     }
 
     // While it waits 10 s for its target, a wake for an earlier target comes at once and one for a later target does not.
-    @Test func wakesEarlyOnlyForAnEarlierTarget() {
+    @Test func wakesEarlyOnlyForAnEarlierTarget() throws {
         let service = Service { _ in Self.uptime() + .seconds(10) }
-        let scheduler = scheduler(service)
+        let waits = Waits()
+        let scheduler = scheduler(service, waits: waits)
         defer { scheduler.stop() }
         scheduler.wake()
         #expect(service.waitFor(1))
-        Thread.sleep(forTimeInterval: 0.2)
+        try eventuallyOnThisThread(every: .milliseconds(1)) { waits.count == 1 }
+        #expect(waits.all.withLock { $0[0].limit }.map { $0 > .seconds(9) } == true)
         scheduler.wake(for: Self.uptime() + .seconds(20))
-        Thread.sleep(forTimeInterval: 0.3)
-        #expect(service.count == 1, "a later target waits")
         let asked = ContinuousClock.now
         scheduler.wake(for: Self.uptime() + .milliseconds(1))
         #expect(service.waitFor(2))
         #expect(service.calls.withLock { $0[1].at } - asked < .seconds(5))
+        try eventuallyOnThisThread(every: .milliseconds(1)) { waits.count == 2 }
+        #expect(!waits.all.withLock { $0[1].woken }, "a later target waits")
+        #expect(service.count == 2)
     }
 
     // A guest counter that stands still: the thread looks again every 50 ms instead of waiting for a target it would

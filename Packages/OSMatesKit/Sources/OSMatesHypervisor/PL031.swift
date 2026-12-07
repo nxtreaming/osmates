@@ -10,7 +10,9 @@ final class PL031: MMIODevice {
     let size = MemoryMap.deviceSize
     // What the clock was set to outlives the run, as a PC's battery-backed clock does (ADR-0065).
     private let file: URL?
-    private let saveInterval: DispatchTimeInterval
+    // A save's wait for its interval.
+    private let saveWait: @Sendable () async throws -> Void
+    private let now: @Sendable () -> Date
     private let queue = DispatchQueue(label: "com.osmates.hypervisor.rtc")
     private let state: Mutex<State>
 
@@ -19,16 +21,23 @@ final class PL031: MMIODevice {
         var offset: Int64
         // What the file holds: nil while it is missing or unreadable.
         var written: Int64?
-        var isPending = false
+        // The save that waits out its interval.
+        var pending: Task<Void, Never>?
         // After the machine's stop, a save still waiting writes nothing.
         var isClosed = false
         var saves = 0
     }
 
-    init(base: UInt64, file: URL?, saveInterval: DispatchTimeInterval = .seconds(1)) {
+    // The save interval counts on `clock`, the suspending clock as a dispatch deadline does (ADR-0109); `now` is the
+    // Mac's UTC clock.
+    init<C: Clock<Duration>>(
+        base: UInt64, file: URL?, saveInterval: Duration = .seconds(1), clock: C = SuspendingClock(),
+        now: @escaping @Sendable () -> Date = { .now }
+    ) {
         self.base = base
         self.file = file
-        self.saveInterval = saveInterval
+        saveWait = { try await clock.sleep(until: clock.now.advanced(by: saveInterval), tolerance: nil) }
+        self.now = now
         let kept = file.flatMap(Self.read)
         state = Mutex(State(offset: kept ?? 0, written: kept))
     }
@@ -56,8 +65,12 @@ final class PL031: MMIODevice {
         state.withLock { $0.saves }
     }
 
-    private static var now: Int64 {
-        Int64(Date.now.timeIntervalSince1970)
+    var waitsToSave: Bool {
+        state.withLock { $0.pending != nil }
+    }
+
+    private var seconds: Int64 {
+        Int64(now().timeIntervalSince1970)
     }
 
     func read(at register: UInt64, width: Int) -> UInt64 {
@@ -66,7 +79,7 @@ final class PL031: MMIODevice {
         }
         switch register {
         // The counter is 32 bits and wraps.
-        case 0x000: return UInt64(UInt32(truncatingIfNeeded: Self.now + state.withLock { $0.offset }))
+        case 0x000: return UInt64(UInt32(truncatingIfNeeded: seconds + state.withLock { $0.offset }))
         case 0x00C: return 1  // started
         default: return 0
         }
@@ -75,37 +88,45 @@ final class PL031: MMIODevice {
     func write(_ value: UInt64, at register: UInt64, width: Int) {
         // The load register sets the time.
         guard register == 0x008 else { return }
-        load(Int64(UInt32(truncatingIfNeeded: value)) - Self.now)
+        load(Int64(UInt32(truncatingIfNeeded: value)) - seconds)
     }
 
     // What the guest or the host set the clock to, written at most once an interval.
     func load(_ offset: Int64) {
-        let schedules = state.withLock { state in
-            guard offset != state.offset else { return false }
+        state.withLock { state in
+            guard offset != state.offset else { return }
             state.offset = offset
-            guard file != nil, !state.isPending, !state.isClosed else { return false }
-            state.isPending = true
-            return true
-        }
-        if schedules {
-            queue.asyncAfter(deadline: .now() + saveInterval) { [self] in
-                let offset = state.withLock { state -> Int64? in
-                    guard !state.isClosed else { return nil }
-                    state.isPending = false
-                    return state.offset
+            guard file != nil, state.pending == nil, !state.isClosed else { return }
+            state.pending = Task { [self] in
+                do {
+                    try await saveWait()
+                } catch {
+                    return
                 }
-                if let offset { store(offset) }
+                queue.async { [self] in save() }
             }
         }
     }
 
-    // Before the machine reports stopped: the last offset, also when the file is missing.
+    // On the queue, once the interval passed.
+    private func save() {
+        let offset = state.withLock { state -> Int64? in
+            guard !state.isClosed else { return nil }
+            state.pending = nil
+            return state.offset
+        }
+        if let offset { store(offset) }
+    }
+
+    // Before the machine reports stopped: the last offset, also when the file is missing. A save that waits ends.
     func flush() {
         guard file != nil else { return }
         queue.sync {
             store(
                 state.withLock { state in
                     state.isClosed = true
+                    state.pending?.cancel()
+                    state.pending = nil
                     return state.offset
                 })
         }

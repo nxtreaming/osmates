@@ -8,6 +8,8 @@ final class IsochronousScheduler: Sendable {
     // One wake: the next target by the guest's counter, or nil to park until `wake`.
     private let service: @Sendable () -> Duration?
     private let guestClock: @Sendable () -> Duration
+    // How the thread waits on `signal`: up to a time by the host's uptime, or with nil until a wake.
+    private let wait: @Sendable (_ signal: DispatchSemaphore, _ limit: Duration?) -> Void
     private let signal = DispatchSemaphore(value: 0)
     private let exited = DispatchSemaphore(value: 0)
     private let state = Mutex(State())
@@ -20,9 +22,21 @@ final class IsochronousScheduler: Sendable {
         var isWorking = false
     }
 
-    init(guestClock: @escaping @Sendable () -> Duration, service: @escaping @Sendable () -> Duration?) {
+    init(
+        guestClock: @escaping @Sendable () -> Duration,
+        wait: @escaping @Sendable (_ signal: DispatchSemaphore, _ limit: Duration?) -> Void =
+            IsochronousScheduler.wait(on:upTo:),
+        service: @escaping @Sendable () -> Duration?
+    ) {
         self.guestClock = guestClock
+        self.wait = wait
         self.service = service
+    }
+
+    static func wait(on signal: DispatchSemaphore, upTo limit: Duration?) {
+        guard let limit else { return signal.wait() }
+        let nanoseconds = limit.components.seconds * 1_000_000_000 + limit.components.attoseconds / 1_000_000_000
+        _ = signal.wait(timeout: .now() + .nanoseconds(Int(nanoseconds)))
     }
 
     // Starts the thread the first time an isochronous endpoint has work due at `target`, and wakes it after when it
@@ -73,23 +87,22 @@ final class IsochronousScheduler: Sendable {
             }
             guard let next else {
                 lastGuestTime = nil
-                signal.wait()
+                self.wait(signal, nil)
                 continue
             }
             let now = guestClock()
-            let wait: Duration
+            let left: Duration
             if now >= next {
-                wait = .zero
+                left = .zero
             } else if let lastGuestTime, lastGuestTime == now {
                 // The machine holds the guest, whose counter stands still.
-                wait = XHCIController.heldRecheck
+                left = XHCIController.heldRecheck
             } else {
-                wait = next - now
+                left = next - now
             }
             lastGuestTime = now
-            if wait > .zero {
-                let nanoseconds = wait.components.seconds * 1_000_000_000 + wait.components.attoseconds / 1_000_000_000
-                _ = signal.wait(timeout: .now() + .nanoseconds(Int(nanoseconds)))
+            if left > .zero {
+                self.wait(signal, left)
             }
         }
         exited.signal()
