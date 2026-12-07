@@ -7083,7 +7083,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Makes a new machine from another, as it is now or as one of its snapshots was, without copying its disk. A running source keeps running, held while its disk is copied. The clone has a new name and MAC address, a new identity unless keep_identifier, keeps its source's shared folders of the Mac, which it can change, does not share the clipboard, has none of its source's forwards of this Mac's ports, and is muted on the Mac. A template's clone is a machine like any other, and the template stays as it is.",
+      "description": "Makes a new machine from another, as it is now or as one of its snapshots was, without copying its disk. A running source keeps running, held while its disk is copied. The clone has a new name and MAC address, a new identity unless keep_identifier, keeps its source's shared folders of the Mac, which it can change, does not share the clipboard, has none of its source's forwards of this Mac's ports, and is muted on the Mac. A template's clone is a machine like any other.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -7101,6 +7101,10 @@
           },
           "ephemeral": {
             "description": "Delete the clone once it stops; default false.",
+            "type": "boolean"
+          },
+          "force": {
+            "description": "Go ahead even if it may stall Windows; default false.",
             "type": "boolean"
           },
           "keep_identifier": {
