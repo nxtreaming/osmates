@@ -76,10 +76,10 @@ import Testing
     @Test func givesAWindowsGuestWithTheRegion4KiBPages() throws {
         let windows = try #require(Self.graphics(Self.spec(system: .windows)))
         windows.gpu.stop()
-        #expect(windows.granule == .fourKiB && windows.granule.bytes == 4096)
+        #expect(windows.granule == .fourKiB && windows.granule.bytes == 4096 && windows.gpu.limits == .windows)
         let linux = try #require(Self.graphics())
         linux.gpu.stop()
-        #expect(linux.granule == .sixteenKiB && linux.granule.bytes == 16384)
+        #expect(linux.granule == .sixteenKiB && linux.granule.bytes == 16384 && linux.gpu.limits == .standard)
         let small = HypervisorLimits(
             maximumCPUCount: 64, redistributorRegionSize: 256 * (128 << 10), defaultAddressBits: 33,
             maximumAddressBits: 33)

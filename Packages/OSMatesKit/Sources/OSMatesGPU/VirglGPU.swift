@@ -10,7 +10,7 @@ public final class VirglGPU: @unchecked Sendable {
     private var device: VirglDevice?
     private let isRunning = Mutex(false)
     private let displays: [GPUDisplay]
-    private let limits: GPULimits
+    public let limits: GPULimits
     private let hostVisible: Bool
     // The machine's EDID says HDR, so its windows show a floating-point scanout in EDR (ADR-0206).
     public let highDynamicRange: Bool

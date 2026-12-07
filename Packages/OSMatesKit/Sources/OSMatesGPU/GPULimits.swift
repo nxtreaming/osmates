@@ -35,6 +35,14 @@ public struct GPULimits: Equatable, Sendable {
         resources: 1 << 15, resourceBytes: 2 << 30, contexts: 64, backingEntries: 1 << 20,
         requestBytes: 32 + 16 * GPUProtocol.largestBacking, mappedBytes: Int(hostVisibleSize / 2), venusContexts: 32)
 
+    // A Windows 3D driver makes a VIRGL context beside each process's Venus context, and one for each GDI device's
+    // copies to the screen, so its contexts are twice the Venus ones and as many again.
+    public static let windows: GPULimits = {
+        var limits = standard
+        limits.contexts = 4 * limits.venusContexts
+        return limits
+    }()
+
     // The host-visible region's size in the guest's address space; only what is mapped takes the Mac's memory.
     public static let hostVisibleSize: UInt64 = 4 << 30
 
@@ -63,11 +71,24 @@ public struct GPUCounters: Equatable, Sendable {
     public var fencesCompleted = 0
     public var pendingFences = 0
     public var resources = 0
-    public var resourceBytes = 0
-    public var contexts = 0
-    public var venusContexts = 0
+    public var resourceBytes = 0 {
+        didSet { peakResourceBytes = max(peakResourceBytes, resourceBytes) }
+    }
+    public var contexts = 0 {
+        didSet { peakContexts = max(peakContexts, contexts) }
+    }
+    public var venusContexts = 0 {
+        didSet { peakVenusContexts = max(peakVenusContexts, venusContexts) }
+    }
     public var backingEntries = 0
-    public var mappedBytes = 0
+    public var mappedBytes = 0 {
+        didSet { peakMappedBytes = max(peakMappedBytes, mappedBytes) }
+    }
+    // The most at once since the device was made, across its resets.
+    public private(set) var peakContexts = 0
+    public private(set) var peakVenusContexts = 0
+    public private(set) var peakMappedBytes = 0
+    public private(set) var peakResourceBytes = 0
     public var flushes = 0
     public var resets = 0
 

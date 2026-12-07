@@ -63,7 +63,8 @@ extension HypervisorMachine {
             )
         }
         let gpu = VirglGPU(
-            displays: initial, hostVisible: highWindow != nil, highDynamicRange: spec.highDynamicRange == true)
+            displays: initial, limits: spec.guestSystem == .windows ? .windows : .standard,
+            hostVisible: highWindow != nil, highDynamicRange: spec.highDynamicRange == true)
         do {
             try gpu.start(renderer: makeRenderer)
         } catch {

@@ -444,12 +444,16 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     // The renderer lets go without waiting for the host, as the guest runs no more; the GPU's handlers, which hold the
     // displays that hold the GPU, go with it.
     override func stop() {
+        let counters = gpu.counters
         super.stop()
         gpu.stop()
         gpu.onDisplayChange(nil)
         gpu.onDisplayRead(nil)
         work.sync {}
         deviceLock.withLock { ram = nil }
+        Self.logger.notice(
+            "The accelerated GPU's guest held at most \(counters.peakContexts) contexts, \(counters.peakVenusContexts) of them Venus, \(counters.peakResourceBytes >> 20) MiB of resources and \(counters.peakMappedBytes >> 20) MiB in the host-visible region at once; \(counters.refused) of \(counters.requests) requests were refused"
+        )
         if let hostVisible, hostVisible.scratchFaults > 0 {
             Self.logger.notice(
                 "The accelerated GPU stopped after \(hostVisible.scratchFaults) guest faults on its host-visible memory where no blob was mapped, \(hostVisible.staleFaults) of them while BAR 2 did not decode, each given a scratch page (ADR-0193)"

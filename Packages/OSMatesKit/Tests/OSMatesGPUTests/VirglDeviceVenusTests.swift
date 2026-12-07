@@ -105,6 +105,42 @@ import Testing
         #expect(renderer.current.violations.isEmpty)
     }
 
+    // A Windows 3D driver makes a VIRGL context beside each process's Venus context, and one for each GDI device: its
+    // limits hold 32 processes with both and as many contexts again. Only the contexts differ from Linux's.
+    @Test func windowsLimitsHoldAVirglContextBesideEachVenusOne() {
+        var others = GPULimits.windows
+        others.contexts = GPULimits.standard.contexts
+        #expect(GPULimits.windows.contexts == 128 && others == .standard)
+        let device = makeDevice(limits: .windows)
+        for process in UInt32(0)..<32 {
+            #expect(type(device, R.contextCreate(2 * process + 1, contextInit: 4)) == 0x1100)
+            #expect(type(device, R.contextCreate(2 * process + 2, contextInit: 2)) == 0x1100)
+        }
+        #expect(type(device, R.contextCreate(65, contextInit: 4)) == 0x1201, "past the Venus contexts")
+        for id in UInt32(65)...128 {
+            #expect(type(device, R.contextCreate(id, contextInit: 2)) == 0x1100)
+        }
+        #expect(type(device, R.contextCreate(129, contextInit: 2)) == 0x1201, "past the contexts")
+        #expect(device.counters.peakContexts == 128 && device.counters.peakVenusContexts == 32)
+    }
+
+    // The most at once of each, which destroys and resets do not lower.
+    @Test func keepsThePeaksAcrossDestroysAndResets() {
+        let device = makeDevice()
+        send(device, R.contextCreate(1, contextInit: 4))
+        send(device, R.contextCreate(2, contextInit: 2))
+        send(device, R.createBlob(3, size: 32768))
+        #expect(send(device, R.mapBlob(3, at: 0)) == nil)
+        region.answer()
+        #expect(type(device, R.request(R.header(0x0201, context: 2))) == 0x1100)
+        device.reset()
+        region.answer()
+        let counters = device.counters
+        #expect(counters.contexts == 0 && counters.mappedBytes == 0 && counters.resourceBytes == 0)
+        #expect(counters.peakContexts == 2 && counters.peakVenusContexts == 1)
+        #expect(counters.peakResourceBytes == 32768 && counters.peakMappedBytes == 32768)
+    }
+
     // Linux takes cached, uncached and write-combined memory; the render server's word is not enough for more.
     @Test func refusesACacheModeLinuxDoesNotKnow() {
         let device = makeDevice()
