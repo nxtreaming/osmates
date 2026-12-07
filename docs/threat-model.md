@@ -579,6 +579,10 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   records who set it. A host name, which ssh and the person's scripts reach machines by, is the person's alone; a
   command that grants an agent access ahead names the machine by its identifier, never by a name the agent chose
   ([ADR-0235](adr/0235-machine-names-and-host-names.md)).
+- Network requests: an agent asks for one egress rule with a reason, at most 500 characters of the model's words,
+  which the Agent Question window shows escaped under "The Agent Says". Only the person's Allow adds the rule, for
+  that request; an agent can't open a blocked machine, isolate one or read other clients' grants in `vm_info`
+  ([ADR-0242](adr/0242-agents-ask-for-refused-destinations.md), [ADR-0243](adr/0243-machine-reach-and-isolation.md)).
 - Left: a line is read whole before it is parsed, without a bound, at the cost of the client's own session. A
   client's rules for its shell match `osmates agent`'s words, not the tool it reaches, so they bound nothing; agents
   sharing one client process share its session; a shell outside macOS that `/etc/shells` does not list becomes the

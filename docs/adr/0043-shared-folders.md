@@ -174,8 +174,9 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
    device's tag, once the service has mounted it; the host refuses one that is not a drive root. `disk/flush` writes
    the fixed volumes with extents on a disk (`IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`), which the shares' drive has
    none of, so a snapshot leaves the service alone. This amends ADR-0032, point 5.
-10. **Drag and drop, Mac to guest.** The display of a Windows machine on the engine takes file URLs dragged from the
-    Mac, at the pixel of the display under the drop. The runner keeps the machine's input turn, gives a file in a
+10. **Drag and drop, Mac to guest.** While the machine's drag and drop is on, its setting since
+    [ADR-0243](0243-machine-reach-and-isolation.md), the display of a Windows machine on the engine takes file URLs
+    dragged from the Mac, at the pixel of the display under the drop. The runner keeps the machine's input turn, gives a file in a
     share the guest can open there as its path on the share's drive, copies the others into a new folder of the
     user's staging folder as ADR-0045 does (its limits), and has the agent drop them: `drop/files` `{paths, x, y}`
     answers `{effect}`, `none`, `copy`, `move` or `link`. A helper for that one request, in the user's session, makes
@@ -196,8 +197,8 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
     the input turn as any caller's input, so the pointer a resize puts back is where the person left it (ADR-0044).
     After a drop the tablet goes to the drop's pixel, where the agent left Windows' pointer. The Mac's pointer hides
     over the frame, where the guest draws its own. Keys, modifiers among them, need keyboard support.
-12. **Drag and drop, guest to Mac.** When a drag of the left button leaves the view, the runner keeps the input turn
-    and asks the agent once: `drag/files` `{x, y}` answers `{files}`, each `{path, folder, count, bytes}` measured as
+12. **Drag and drop, guest to Mac.** While the machine's drag and drop is on, when a drag of the left button leaves
+    the view, the runner keeps the input turn and asks the agent once: `drag/files` `{x, y}` answers `{files}`, each `{path, folder, count, bytes}` measured as
     the clipboard's files are, none when nothing drags files. A helper for that one request opens a window over every
     display, topmost and never activated, of alpha 1, since one of alpha 0 lets the pointer through, registers it as
     an OLE drop target, and moves the pointer a pixel and back so that OLE brings it the drag. It reads `CF_HDROP` in
