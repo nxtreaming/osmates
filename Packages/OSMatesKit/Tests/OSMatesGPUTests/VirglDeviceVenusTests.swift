@@ -105,23 +105,24 @@ import Testing
         #expect(renderer.current.violations.isEmpty)
     }
 
-    // A Windows 3D driver makes a VIRGL context beside each process's Venus context, and one for each GDI device: its
-    // limits hold 32 processes with both and as many contexts again. Only the contexts differ from Linux's.
-    @Test func windowsLimitsHoldAVirglContextBesideEachVenusOne() {
+    // A Windows 3D driver makes a VIRGL context beside each process's Venus or Direct3D context, and one for each GDI
+    // device: its limits hold 64 processes with both and as many contexts again. Only the contexts differ from Linux's.
+    @Test func windowsLimitsHoldAVirglContextBesideEachServerOne() {
         var others = GPULimits.windows
         others.contexts = GPULimits.standard.contexts
-        #expect(GPULimits.windows.contexts == 128 && others == .standard)
+        others.serverContexts = GPULimits.standard.serverContexts
+        #expect(GPULimits.windows.contexts == 256 && GPULimits.windows.serverContexts == 64 && others == .standard)
         let device = makeDevice(limits: .windows)
-        for process in UInt32(0)..<32 {
+        for process in UInt32(0)..<64 {
             #expect(type(device, R.contextCreate(2 * process + 1, contextInit: 4)) == 0x1100)
             #expect(type(device, R.contextCreate(2 * process + 2, contextInit: 2)) == 0x1100)
         }
-        #expect(type(device, R.contextCreate(65, contextInit: 4)) == 0x1201, "past the render server's contexts")
-        for id in UInt32(65)...128 {
+        #expect(type(device, R.contextCreate(129, contextInit: 4)) == 0x1201, "past the render server's contexts")
+        for id in UInt32(129)...256 {
             #expect(type(device, R.contextCreate(id, contextInit: 2)) == 0x1100)
         }
-        #expect(type(device, R.contextCreate(129, contextInit: 2)) == 0x1201, "past the contexts")
-        #expect(device.counters.peakContexts == 128 && device.counters.peakServerContexts == 32)
+        #expect(type(device, R.contextCreate(257, contextInit: 2)) == 0x1201, "past the contexts")
+        #expect(device.counters.peakContexts == 256 && device.counters.peakServerContexts == 64)
     }
 
     // The most at once of each, which destroys and resets do not lower.

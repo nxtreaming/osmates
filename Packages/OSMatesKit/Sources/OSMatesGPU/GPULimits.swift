@@ -35,10 +35,12 @@ public struct GPULimits: Equatable, Sendable {
         resources: 1 << 15, resourceBytes: 2 << 30, contexts: 64, backingEntries: 1 << 20,
         requestBytes: 32 + 16 * GPUProtocol.largestBacking, mappedBytes: Int(hostVisibleSize / 2), serverContexts: 32)
 
-    // A Windows 3D driver makes a VIRGL context beside each process's Venus or Direct3D context, and one for each GDI
-    // device's copies to the screen, so its contexts are twice the render server's and as many again.
+    // Every Windows process that draws has a Direct3D context, the shell's alone about 20 and a browser's several more,
+    // so the render server runs twice Linux's. A Windows 3D driver makes a VIRGL context beside each, and one for each
+    // GDI device's copies to the screen, so its contexts are twice the render server's and as many again.
     public static let windows: GPULimits = {
         var limits = standard
+        limits.serverContexts = 2 * standard.serverContexts
         limits.contexts = 4 * limits.serverContexts
         return limits
     }()
