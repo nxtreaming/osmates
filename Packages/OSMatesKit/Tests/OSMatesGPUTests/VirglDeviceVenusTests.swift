@@ -4,7 +4,7 @@ import Testing
 
 @testable import OSMatesGPU
 
-// Venus: offered with the region, for a driver that keeps to the Mac's pages, bounded, and the server's word checked.
+// Venus: offered with the region, for a driver that keeps to the region's pages, bounded, and the server's word checked.
 @Suite struct VirglDeviceVenusTests {
     typealias R = GPURequests
 
@@ -51,7 +51,8 @@ import Testing
         #expect(renderer.current.contexts.isEmpty)
     }
 
-    // Linux before 7.2 places blobs on its own 4 KiB pages, which no map into the region takes.
+    // Linux before 7.2 places blobs on its own 4 KiB pages, which no map into a region of the Mac's 16 KiB pages takes,
+    // as Virtualization.framework's has.
     @Test func makesAVenusContextForADriverThatKeepsToTheMacsPages() {
         let device = makeDevice()
         device.features = [.virgl, .edid, .resourceBlob, .contextInit]
@@ -63,8 +64,9 @@ import Testing
         #expect(device.counters.contexts == 2 && device.counters.serverContexts == 1)
     }
 
-    // A Windows 3D driver that takes no BLOB_ALIGNMENT places Venus memory on its own 4 KiB pages, which a region of
-    // 4 KiB pages maps where the driver put it; without the region there is still no Venus.
+    // A driver that takes no BLOB_ALIGNMENT, Linux's before 7.2 or a Windows 3D driver, places Venus memory on its own
+    // 4 KiB pages, which the engine's region of 4 KiB pages maps where the driver put it; without the region there is
+    // still no Venus.
     @Test func makesAVenusContextForAnyBlobDriverOnARegionOf4KiBPages() {
         let small = FakeGPUSharedMemory(size: 1 << 20, page: 4096)
         renderer.region = small

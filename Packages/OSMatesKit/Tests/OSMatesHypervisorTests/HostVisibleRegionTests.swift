@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 import OSMatesGPU
 import Synchronization
 import Testing
@@ -6,7 +7,8 @@ import Testing
 @testable import OSMatesHypervisor
 
 // ADR-0193: the host-visible region behind BAR 2, its capability, where its pages reach the guest as the BAR moves,
-// and the maps and unmaps it refuses.
+// and the maps and unmaps it refuses. Most tests keep the Mac's 16 KiB pages, where a 4 KiB offset is off them; the
+// engine gives the region 4 KiB ones, which the 4 KiB tests take.
 @Suite(.timeLimit(.minutes(1))) struct HostVisibleRegionTests {
     static let page: UInt64 = 16384
     static let window: Range<UInt64> = (8 << 30)..<(16 << 30)
@@ -67,7 +69,7 @@ import Testing
     // A blob mapped before the firmware places the BAR reaches the guest once it does, moves with it, and leaves while
     // decoding is off or the BAR is outside the window.
     @Test func mapsBlobsWhereTheBARDecodesAndFollowsItsMoves() throws {
-        let harness = try AcceleratedGPUHarness()
+        let harness = try AcceleratedGPUHarness(page: Self.page)
         defer { harness.device.stop() }
         harness.start()
         #expect(harness.type(V.contextCreate(1, capset: 4)) == 0x1100)
@@ -104,7 +106,7 @@ import Testing
 
     // A conventional reset leaves the BAR unassigned and the renderer lets go of the blobs it mapped.
     @Test func aResetTakesTheRegionAway() throws {
-        let harness = try AcceleratedGPUHarness()
+        let harness = try AcceleratedGPUHarness(page: Self.page)
         defer { harness.device.stop() }
         harness.start()
         harness.placeRegion(at: harness.window.lowerBound)
@@ -119,10 +121,10 @@ import Testing
         #expect(harness.space.current.violations.isEmpty && harness.renderer.current.violations.isEmpty)
     }
 
-    // Off the Mac's pages, over another blob's memory or past the region's end: ERR_INVALID_PARAMETER, and nothing
+    // Off the region's pages, over another blob's memory or past the region's end: ERR_INVALID_PARAMETER, and nothing
     // reaches the guest.
     @Test func refusesBlobMapsOffPagesOverOthersOrPastTheEnd() throws {
-        let harness = try AcceleratedGPUHarness()
+        let harness = try AcceleratedGPUHarness(page: Self.page)
         defer { harness.device.stop() }
         harness.start()
         harness.placeRegion(at: harness.window.lowerBound)
@@ -130,7 +132,7 @@ import Testing
         #expect(harness.type(V.createBlob(1, size: 4096)) == 0x1205, "a size off the pages")
         #expect(harness.type(V.createBlob(1, size: Self.page)) == 0x1100)
         #expect(harness.type(V.createBlob(2, size: 2 * Self.page)) == 0x1100)
-        #expect(harness.type(V.mapBlob(1, at: 4096)) == 0x1205, "Linux before 7.2 places blobs on 4 KiB pages")
+        #expect(harness.type(V.mapBlob(1, at: 4096)) == 0x1205, "a 4 KiB offset is off 16 KiB pages")
         #expect(harness.type(V.mapBlob(2, at: GPULimits.hostVisibleSize - Self.page)) == 0x1205)
         #expect(harness.type(V.mapBlob(2, at: UInt64.max - Self.page + 1)) == 0x1205)
         #expect(harness.type(V.mapBlob(1, at: Self.page)) == 0x1106)
@@ -145,29 +147,31 @@ import Testing
         #expect(harness.space.current.violations.isEmpty && harness.renderer.current.violations.isEmpty)
     }
 
-    // A Windows 3D driver that takes no BLOB_ALIGNMENT gets Venus on a VM of 4 KiB pages, and its blobs reach the guest
-    // where it placed them, from half the region up as it places its own; on the Mac's pages it gets no Venus context.
-    @Test func givesVenusToADriverWithoutBlobAlignmentOn4KiBPages() throws {
+    // A driver that takes no BLOB_ALIGNMENT, Linux's before 7.2 or a Windows 3D driver, gets Venus on a VM of 4 KiB
+    // pages, and its blobs reach the guest where it placed them: Linux's from the region's start, Windows' from half the
+    // region up as it places its own. A region of the Mac's 16 KiB pages, as Virtualization.framework's, gives none.
+    @Test(arguments: [GuestOperatingSystem.linux, .windows])
+    func givesVenusToADriverWithoutBlobAlignmentOn4KiBPages(_ system: GuestOperatingSystem) throws {
         let features = AcceleratedGPUHarness.features & ~UInt64(GPUFeatures.blobAlignment.rawValue)
-        let windows = try AcceleratedGPUHarness(system: .windows, page: 4096)
-        defer { windows.device.stop() }
-        windows.start(features: features)
-        let base = windows.window.lowerBound
-        windows.placeRegion(at: base)
-        let half = GPULimits.hostVisibleSize / 2
-        #expect(windows.type(V.contextCreate(1, capset: 4)) == 0x1100)
-        #expect(windows.type(V.createBlob(1, size: 4096)) == 0x1100)
-        #expect(windows.type(V.createBlob(2, size: 3 * 4096)) == 0x1100)
-        #expect(windows.type(V.mapBlob(1, at: half + 4096)) == 0x1106)
-        #expect(windows.type(V.mapBlob(2, at: half + 8192)) == 0x1106, "the page after blob 1")
-        #expect(windows.type(V.mapBlob(2, at: half + 2048)) == 0x1200, "blob 2 is mapped")
+        let harness = try AcceleratedGPUHarness(system: system)
+        defer { harness.device.stop() }
+        harness.start(features: features)
+        let base = harness.window.lowerBound
+        harness.placeRegion(at: base)
+        let first = system == .windows ? GPULimits.hostVisibleSize / 2 : 0
+        #expect(harness.type(V.contextCreate(1, capset: 4)) == 0x1100)
+        #expect(harness.type(V.createBlob(1, size: 4096)) == 0x1100)
+        #expect(harness.type(V.createBlob(2, size: 3 * 4096)) == 0x1100)
+        #expect(harness.type(V.mapBlob(1, at: first + 4096)) == 0x1106)
+        #expect(harness.type(V.mapBlob(2, at: first + 8192)) == 0x1106, "the page after blob 1")
+        #expect(harness.type(V.mapBlob(2, at: first + 2048)) == 0x1200, "blob 2 is mapped")
         #expect(
-            windows.space.current.mapped.mapValues { $0.length } == [
-                base + half + 4096: 4096, base + half + 8192: 12288,
+            harness.space.current.mapped.mapValues { $0.length } == [
+                base + first + 4096: 4096, base + first + 8192: 12288,
             ])
-        #expect(windows.space.current.violations.isEmpty && windows.renderer.current.violations.isEmpty)
+        #expect(harness.space.current.violations.isEmpty && harness.renderer.current.violations.isEmpty)
 
-        let mac = try AcceleratedGPUHarness(system: .windows)
+        let mac = try AcceleratedGPUHarness(system: system, page: Self.page)
         defer { mac.device.stop() }
         mac.start(features: features)
         #expect(mac.type(V.contextCreate(1, capset: 4)) == 0x1205, "16 KiB pages need BLOB_ALIGNMENT")
@@ -206,8 +210,8 @@ import Testing
         #expect(region.mapped.isEmpty && space.current.mapped.isEmpty && space.current.violations.isEmpty)
     }
 
-    // A Windows guest's VM has 4 KiB pages: blobs, holes and scratch pages keep to them, and the Mac's memory behind a
-    // blob may start 4 KiB into one of its own pages, as Hypervisor.framework takes at that granule.
+    // A VM of 4 KiB pages: blobs, holes and scratch pages keep to them, and the Mac's memory behind a blob may start
+    // 4 KiB into one of its own pages, as Hypervisor.framework takes at that granule.
     @Test func keepsToTheVMsPagesWhenTheyAre4KiB() {
         let space = RecordedAddressSpace(page: 4096)
         let region = HostVisibleRegion(size: 64 * Self.page, window: Self.window, page: 4096, space: space.space)
@@ -399,7 +403,7 @@ import Testing
 
     // Through the device: decoding off, the driver's reset and a conventional reset.
     @Test func decodingOffAndResetsLeaveNoScratchPages() throws {
-        let harness = try AcceleratedGPUHarness()
+        let harness = try AcceleratedGPUHarness(page: Self.page)
         defer { harness.device.stop() }
         harness.start()
         let base = harness.window.lowerBound
@@ -683,7 +687,7 @@ import Testing
 
     // Through the device, with the driver's reset and a conventional reset.
     @Test func theDevicesResetsWithdrawTheLastPlace() throws {
-        let harness = try AcceleratedGPUHarness()
+        let harness = try AcceleratedGPUHarness(page: Self.page)
         defer { harness.device.stop() }
         harness.start()
         let base = harness.window.lowerBound
@@ -709,7 +713,7 @@ import Testing
 
     // Through the bus: only once that BAR decodes, and before any access reaches it there.
     @Test func anotherFunctionsBAROverTheLastPlaceTakesIt() throws {
-        let harness = try AcceleratedGPUHarness()
+        let harness = try AcceleratedGPUHarness(page: Self.page)
         defer { harness.device.stop() }
         let other = PCIExpressTests.PowerFunction()
         let host = PCIHost(devices: [2: harness.device, 3: other])

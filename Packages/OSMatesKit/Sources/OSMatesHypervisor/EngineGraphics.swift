@@ -9,7 +9,9 @@ import os
 struct EngineGraphics {
     let gpu: VirglGPU
     let highWindow: Range<UInt64>?
-    var granule: IPAGranule = .sixteenKiB
+
+    // A driver without BLOB_ALIGNMENT, Windows' or Linux's before 7.2, places blobs on its own 4 KiB pages.
+    var granule: IPAGranule { highWindow == nil ? .sixteenKiB : .fourKiB }
 }
 
 extension HypervisorMachine {
@@ -75,17 +77,12 @@ extension HypervisorMachine {
         }
         let capsets = gpu.capsets.map { GPUProtocol.Capset.name(of: $0) }.joined(separator: ", ")
         graphicsLogger.notice("The GPU offers the capability sets \(capsets, privacy: .public)")
-        let granule = Self.granule(for: spec.guestSystem, hostVisible: highWindow != nil)
-        if granule != .sixteenKiB {
+        let graphics = EngineGraphics(gpu: gpu, highWindow: highWindow)
+        if graphics.granule != .sixteenKiB {
             graphicsLogger.notice(
-                "\(name, privacy: .public) maps the guest's addresses in \(granule.description, privacy: .public) pages, which its 3D driver may place the GPU's memory on"
+                "\(name, privacy: .public) maps the guest's addresses in \(graphics.granule.description, privacy: .public) pages, which its 3D driver may place the GPU's memory on"
             )
         }
-        return EngineGraphics(gpu: gpu, highWindow: highWindow, granule: granule)
-    }
-
-    // A Windows 3D driver that takes no BLOB_ALIGNMENT places blobs on its own 4 KiB pages; Linux keeps to the Mac's.
-    static func granule(for system: GuestOperatingSystem?, hostVisible: Bool) -> IPAGranule {
-        system == .windows && hostVisible ? .fourKiB : .sixteenKiB
+        return graphics
     }
 }

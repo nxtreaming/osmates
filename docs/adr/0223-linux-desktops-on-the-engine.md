@@ -17,7 +17,8 @@ date: 2026-12-04
 
   | | Apple Virtualization | OSMates engine |
   |---|---|---|
-  | 3D, OpenGL and Vulkan | Yes | Yes |
+  | 3D with OpenGL | Yes | Yes |
+  | Vulkan | From Linux 7.2 and Mesa 26.2.4 ([ADR-0166](0166-vulkan-through-venus-on-kosmickrisp.md)) | With any kernel ([ADR-0193](0193-accelerated-gpu-on-the-engine.md) point 7); Debian 13's Mesa without a window |
   | Keys and pointer with 3D on | Once the agent runs ([ADR-0175](0175-accelerated-linux-input-through-the-agent.md)) | USB keyboard and tablet from the firmware on |
   | Capture Pointer | No | Yes |
   | Displays | 1 | Up to 4 ([ADR-0188](0188-several-displays-on-the-engine.md)) |
@@ -147,3 +148,8 @@ date: 2026-12-04
 
 - Point 1 is amended by [ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md) on 2026-12-06: Ubuntu 26.04 LTS
   Desktop runs on the OSMates engine with 3D and sound too, with Apple Virtualization a choice.
+- The table's Vulkan row is amended on 2026-12-07 by ADR-0193's amendment of that date: on the engine a desktop's VM has
+  4 KiB pages, so Venus runs for a kernel without `BLOB_ALIGNMENT`, Debian 13's Linux 6.12 among them, where Apple
+  Virtualization needs Linux 7.2 and Mesa 26.2.4. Debian 13's Mesa 25.0.7 offers no swapchain on Venus, so a Vulkan
+  window there draws with lavapipe. The pages cost a start of Debian 13 Desktop about 0.4 s, 7.5 s where it took 7.1 s
+  on the same Mac, and a few percent of work on the guest's processors (ADR-0193 point 7).

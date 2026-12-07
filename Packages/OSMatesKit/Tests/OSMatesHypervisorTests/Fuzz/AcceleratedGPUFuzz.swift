@@ -7,9 +7,10 @@ import OSMatesTesting
 
 // The accelerated GPU on the engine as a driver reaches it (ADR-0193): virgl requests with blobs, contexts and fences on
 // the control and cursor queues through the transport, BAR 2 placed, moved and turned off, new display sizes and the
-// display event; besides what a driver does to any virtio device. Each input drives a Linux guest's device on the Mac's
-// 16 KiB pages and a Windows guest's on 4 KiB ones, which offers Direct3D too. The host-visible region's pages stay
-// whole, inside the high window and over nothing else, and none is left in the guest's addresses once the device stops.
+// display event; besides what a driver does to any virtio device. Each input drives a Linux guest's device and a Windows
+// guest's, which offers Direct3D too, both on the 4 KiB pages of a VM whose GPU has the region. The host-visible
+// region's pages stay whole, inside the high window and over nothing else, and none is left in the guest's addresses
+// once the device stops.
 enum AcceleratedGPUFuzz {
     enum Operation: Int, CaseIterable {
         case request, bar, decoding, preferred, clear, signal, finish
@@ -41,7 +42,7 @@ enum AcceleratedGPUFuzz {
 
     static func run(_ bytes: UnsafeRawBufferPointer, system: GuestOperatingSystem) {
         var input = FuzzInput(bytes)
-        let page = system == .windows ? IPAGranule.fourKiB.bytes : IPAGranule.sixteenKiB.bytes
+        let page = IPAGranule.fourKiB.bytes
         let renderer = FakeGPURenderer()
         renderer.update {
             $0.capsets[4] = (0, 160)
@@ -143,7 +144,7 @@ enum AcceleratedGPUFuzz {
             bytes += V.words(field(), input.flag() ? UInt32(count) : field()) + entries(count)
         case 0x010C:
             let count = input.choice(3)
-            let size = input.flag() ? UInt64(input.choice(4) + 1) * 16384 : UInt64(field())
+            let size = input.flag() ? UInt64(input.choice(8) + 1) * 4096 : UInt64(field())
             bytes += V.words(field(), UInt32(input.choice(5)), UInt32(input.choice(9)), UInt32(count))
             bytes += V.bytes(UInt64(input.choice(4))) + V.bytes(size) + entries(count)
         case 0x0200:
@@ -243,8 +244,8 @@ enum AcceleratedGPUFuzz {
         refused.start(sizes: [64, 64])
         request(&refused, V.contextCreate(1, capset: 9))
         request(&refused, V.contextCreate(1, capset: 2))
+        request(&refused, V.createBlob(1, size: 2048))
         request(&refused, V.createBlob(1, size: 4096))
-        request(&refused, V.createBlob(1, size: 16384))
         request(&refused, V.mapBlob(1, at: GPULimits.hostVisibleSize))
         request(&refused, Array(V.header(0x0100, fence: 1).prefix(20)))
         return [
