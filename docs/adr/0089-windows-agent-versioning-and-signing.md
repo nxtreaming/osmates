@@ -98,7 +98,9 @@ alone, uses free options only, and applies to no programme.
    - `Get-AuthenticodeSignature` gives `NotSigned`, or, with `OSMATES_WINDOWS_AGENT_PUBLISHER`, `Valid` with that
      publisher, a timestamp and a chain built for code signing;
    - Defender's custom scan of it finds nothing, and the Code Integrity log has no enforced block (3077) of it;
-   - the step's note is Smart App Control's state.
+   - Smart App Control is not on, as `VerifiedAndReputablePolicyState` reads it, and the step's note is that state,
+     Defender's and the `VerifiedAndReputable` policy Code Integrity loaded (event 3099), which names evaluation when
+     Windows is still deciding.
 
 ## Consequences
 

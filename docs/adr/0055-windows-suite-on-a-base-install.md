@@ -107,8 +107,8 @@ disk-copy checks measure in `disk-clone-boot` and `disk-desktop-run`
      and that `git status` as the account at its desktop is clean, and applies the guest's changes on the Mac
      ([ADR-0082](0082-workspaces-and-shares-on-virtualization.md)).
    - `agent-file`, after `agent`, reads the installed agent's version resource and signature status, scans it with
-     Defender and looks for Code Integrity's blocks of it, and notes Smart App Control's state
-     ([ADR-0089](0089-windows-agent-versioning-and-signing.md)).
+     Defender and looks for Code Integrity's blocks of it, checks that Smart App Control is not on, and notes its state
+     and the Smart App Control policy Code Integrity loaded ([ADR-0089](0089-windows-agent-versioning-and-signing.md)).
    - `ssh`, after `network`, adds OpenSSH Server with Microsoft's line from `osmates ssh`'s error and checks the
      machine's key and the firewall rule ([ADR-0056](0056-ssh.md)). On a machine that has the server from an earlier
      run it stops it and sets it to Manual first, and checks the stopped server's line.

@@ -470,8 +470,8 @@ and checks that the Mac's file keeps its time to the nanosecond
 ([ADR-0082](../adr/0082-workspaces-and-shares-on-virtualization.md)). The `agent-file` step checks the installed
 agent's version resource against the app's version and `GuestAgents.json`, expects it unsigned, or signed by
 `OSMATES_WINDOWS_AGENT_PUBLISHER` when that is set, and has Defender scan it. The agent is unsigned, so Windows test
-machines keep Smart App Control in evaluation or off; OSMates never changes the setting
-([ADR-0089](../adr/0089-windows-agent-versioning-and-signing.md)).
+machines keep Smart App Control in evaluation or off: the step fails when it is on, and notes its state and the policy
+Code Integrity loaded. OSMates never changes the setting ([ADR-0089](../adr/0089-windows-agent-versioning-and-signing.md)).
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
 update with DISM on the machine and stops it over the update, then on a clone and forces the clone's stop in it; on a
 clone of the base allow about 7 minutes for DISM and 1 to 6 for the stop. The step runs from the ISO, and from a base or on a kept

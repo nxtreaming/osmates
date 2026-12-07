@@ -1689,6 +1689,9 @@ extension IntegrationTests {
             'signature|' + $s.Status + '|' + $signer + '|' + [bool]$s.TimeStamperCertificate + '|' + $chain
             $policy = Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy' -ErrorAction SilentlyContinue
             'sac|' + $policy.VerifiedAndReputablePolicyState + '|' + (Get-MpComputerStatus).SmartAppControlState
+            'policies|' + ((Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3099} `
+              -ErrorAction SilentlyContinue | % { if ($_.Message -match 'VerifiedAndReputable\\w*') { $Matches[0] } }) |
+              Sort-Object -Unique) -join ','
             try { Start-MpScan -ScanType CustomScan -ScanPath $file -ErrorAction Stop; 'scan|done' } catch { 'scan|' + $_ }
             'threats|' + @(Get-MpThreatDetection | ? { $_.Resources -match 'osmates-agent' }).Count
             'blocks|' + @(Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3077} `
@@ -1722,10 +1725,14 @@ extension IntegrationTests {
             }
             #expect(fields["scan"] == ["done"] && fields["threats"] == ["0"], "\(output)")
             #expect(fields["blocks"] == ["0"], "\(output)")
+            // On, Smart App Control blocks the unsigned agent; in evaluation Windows turns it on or off by itself later,
+            // which the run reports (ADR-0089).
             let state = fields["sac"] ?? []
+            #expect(state.first != "1", "Smart App Control is on: \(output)")
             let mode = ["0": "off", "1": "on", "2": "in evaluation"][state.first ?? ""] ?? "not set"
             let defender = state.dropFirst().first.flatMap { $0.isEmpty ? nil : $0 } ?? "no state from Defender"
-            run.note("Smart App Control \(mode) (\(defender))")
+            let policies = fields["policies"]?.first.flatMap { $0.isEmpty ? nil : $0 } ?? "none"
+            run.note("Smart App Control \(mode) (\(defender)); Code Integrity loaded \(policies)")
         }
 
         // Windows sees the machine's identifier as its UUID, and the serial number made from it; the BIOS is
