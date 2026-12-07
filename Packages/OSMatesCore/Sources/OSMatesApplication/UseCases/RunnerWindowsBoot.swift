@@ -11,7 +11,7 @@ extension VirtualMachineRunner {
     // While the agent of the app's build is silent, the screen says why: BitLocker's own screen before Windows runs, a
     // stop code, or update work, which keeps the wait going up to the longest a boot gets.
     public func waitForWindowsBoot(timeout: Duration) async throws -> WindowsBootWait {
-        let started = SuspendingClock.now
+        let started = guestNow
         var deadline = started + timeout
         var updateWorkShown = false
         while true {
@@ -24,7 +24,7 @@ extension VirtualMachineRunner {
                     deadline = max(deadline, started + timing.windowsLongestBoot)
                 }
             }
-            if SuspendingClock.now >= deadline { return .noAgent(updateWorkShown: updateWorkShown) }
+            if guestNow >= deadline { return .noAgent(updateWorkShown: updateWorkShown) }
         }
     }
 }

@@ -22,7 +22,7 @@ extension VirtualMachineRunner {
             done.finish()
         }
         do {
-            try await Self.withTimeout(timing.rosettaWait) { for await _ in answered {} }
+            try await withTimeout(timing.rosettaWait) { for await _ in answered {} }
         } catch {
             log(
                 "The guest has not answered rosetta/register within \(timing.rosettaWait.spoken); its agent is handed "

@@ -9,14 +9,14 @@ struct RunnerMemory {
 }
 
 extension VirtualMachineRunner {
-    // At once, then on the suspending clock, which leaves the Mac's sleep out.
+    // At once, then every `memoryInterval` of the runner's clock, which leaves the Mac's sleep out.
     func startMemoryWatch() {
         guard let processMemory, memoryWatch.reads == nil, let spec = assignment?.spec else { return }
         let every = timing.memoryInterval
-        memoryWatch.reads = Task { [weak self] in
+        memoryWatch.reads = Task { [weak self, clock = timing.clock] in
             while !Task.isCancelled {
                 guard await self?.takeMemoryRead(processMemory.footprint(), of: spec) != nil else { return }
-                try? await Task.sleep(for: every, clock: .suspending)
+                try? await clock.sleep(for: every)
             }
         }
     }

@@ -80,7 +80,7 @@ extension VirtualMachineRunner {
         guard let routes = credentialState.routes, let agent = readyAgent() else { return }
         credentialState.installs += 1
         let number = credentialState.installs
-        credentialState.installing = (number, .now)
+        credentialState.installing = (number, guestNow)
         Task { [weak self] in
             await self?.installTrust(routes.authority, with: agent, number: number)
         }
@@ -108,7 +108,7 @@ extension VirtualMachineRunner {
 
     // A program's start waits for the install, at most `trustWait` after it began, so it finds the authority trusted.
     func waitForTrust() async {
-        while let installing = credentialState.installing, SuspendingClock.now - installing.since < timing.trustWait,
+        while let installing = credentialState.installing, guestNow - installing.since < timing.trustWait,
             !Task.isCancelled
         {
             try? await Task.sleep(for: .milliseconds(50))

@@ -26,7 +26,7 @@ extension VirtualMachineRunner {
 
     private func askUSBControllers(_ agent: any GuestAgent) async {
         do {
-            usbControllers = try await Self.withTimeout(timing.heartbeatTimeout) { try await agent.usbControllers() }
+            usbControllers = try await withTimeout(timing.heartbeatTimeout) { try await agent.usbControllers() }
         } catch {
             log("The guest agent did not name its USB controllers: \(error)")
         }

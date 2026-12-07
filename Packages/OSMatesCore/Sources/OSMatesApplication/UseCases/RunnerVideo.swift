@@ -74,7 +74,7 @@ extension VirtualMachineRunner {
             ends.append(ended)
         }
         guard !ends.isEmpty else { return }
-        _ = try? await withDeadline(timing.videoEndLimit) { [ends] in
+        _ = try? await withDeadline(timing.videoEndLimit, on: timing.clock) { [ends] in
             for ended in ends {
                 _ = await ended.value
             }
@@ -89,9 +89,9 @@ extension VirtualMachineRunner {
     private func watchVideoRoom() {
         guard videoRoomWatch == nil, let capacity else { return }
         let interval = timing.videoRoomCheck
-        videoRoomWatch = Task { [weak self] in
+        videoRoomWatch = Task { [weak self, clock = timing.clock] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: interval)
+                try? await clock.sleep(for: interval)
                 guard let self, await self.endVideosWithoutRoom(capacity) else { return }
             }
         }

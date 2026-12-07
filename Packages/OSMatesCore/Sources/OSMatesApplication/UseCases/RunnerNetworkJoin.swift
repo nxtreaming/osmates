@@ -84,7 +84,7 @@ extension VirtualMachineRunner {
         let ticking = Task {
             reader.yield(.zero)
             while !Task.isCancelled {
-                try? await Task.sleep(for: poll)
+                try? await sleep(for: poll)
                 reader.yield(.zero)
             }
         }
@@ -95,7 +95,7 @@ extension VirtualMachineRunner {
         }
         for await wait in reads {
             if wait > .zero {
-                try? await Task.sleep(for: wait)
+                try? await sleep(for: wait)
             }
             guard !Task.isCancelled else { return }
             let uplink = hostNetwork.uplink()
@@ -111,9 +111,9 @@ extension VirtualMachineRunner {
             try? await Task.sleep(for: .milliseconds(100))
         }
         if let last = networkJoins.lastLossJoin {
-            try? await Task.sleep(until: last + timing.lossJoinEvery, clock: .suspending)
+            try? await sleep(until: last + timing.lossJoinEvery)
         }
-        networkJoins.lastLossJoin = .now
+        networkJoins.lastLossJoin = guestNow
     }
 
     // A detached run joins only a restarted osmatesd's new network, and stays detached on it (ADR-0086).

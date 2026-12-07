@@ -169,18 +169,18 @@ extension VirtualMachineRunner {
         let installer = set.installer
         let msi = "\(set.stagedFolder(installer.folder))\\\(installer.installer)"
         let request = WindowsGuestTool.msiexec.request(["/i", msi, "/qn", "/norestart"])
-        let first = timing.installerClock()
+        let first = guestNow
         while true {
             let result = try await runTool(request, with: agent, in: &passed)
             let judged = WindowsDriverResult(msiexec: result.exitCode)
             guard judged.outcome == .notRun else { return Self.result(.winFsp, result, judged) }
-            let tried = quiet.span(from: first, to: timing.installerClock())
+            let tried = guestTime(since: first)
             guard tried + timing.installerRetryEvery <= timing.installerRetryFor else {
                 throw DriverPass.End.notInstalled(
                     "another Windows installation ran for \(timing.installerRetryFor.spoken), and WinFsp's waited")
             }
             log("Windows Installer runs another installation (1618); WinFsp is tried again.")
-            try? await Task.sleep(for: timing.installerRetryEvery)
+            try? await sleep(for: timing.installerRetryEvery)
         }
     }
 

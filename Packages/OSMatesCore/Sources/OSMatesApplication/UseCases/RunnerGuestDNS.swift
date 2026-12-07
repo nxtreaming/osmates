@@ -33,10 +33,10 @@ extension VirtualMachineRunner {
                     told = failure
                     log(failure.description)
                 }
-                try? await Task.sleep(for: timing.guestDNSRefusedRetry)
+                try? await sleep(for: timing.guestDNSRefusedRetry)
                 continue
             } catch {
-                try? await Task.sleep(for: timing.guestDNSRetry)
+                try? await sleep(for: timing.guestDNSRetry)
                 continue
             }
             if told != nil || !opened {
@@ -46,11 +46,11 @@ extension VirtualMachineRunner {
             opened = true
             let ended = await Self.serveGuestDNS(
                 channel, egress: egress, hostNetwork: hostNetwork, settle: timing.uplinkSettle,
-                poll: timing.uplinkPoll)
+                poll: timing.uplinkPoll, clock: timing.clock)
             if let ended {
                 log("The guest agent's DNS connection ended: \(ended)")
             }
-            try? await Task.sleep(for: timing.guestDNSRetry)
+            try? await sleep(for: timing.guestDNSRetry)
         }
     }
 
@@ -58,10 +58,10 @@ extension VirtualMachineRunner {
     // one still on its way when the connection ends is dropped.
     nonisolated static func serveGuestDNS(
         _ channel: any GuestDNSChannel, egress: any EgressControl, hostNetwork: any HostNetwork, settle: Duration,
-        poll: Duration
+        poll: Duration, clock: any Clock<Duration>
     ) async -> String? {
         let domains = Task {
-            await followSearchDomains(on: channel, hostNetwork: hostNetwork, settle: settle, poll: poll)
+            await followSearchDomains(on: channel, hostNetwork: hostNetwork, settle: settle, poll: poll, clock: clock)
         }
         defer {
             domains.cancel()
@@ -83,7 +83,8 @@ extension VirtualMachineRunner {
     // Read at once, a moment after each change of the Mac's paths, as a VPN adds its domains after its interface, and
     // every `poll` besides; sent when they changed.
     nonisolated static func followSearchDomains(
-        on channel: any GuestDNSChannel, hostNetwork: any HostNetwork, settle: Duration, poll: Duration
+        on channel: any GuestDNSChannel, hostNetwork: any HostNetwork, settle: Duration, poll: Duration,
+        clock: any Clock<Duration>
     ) async {
         let (reads, reader) = AsyncStream.makeStream(of: Duration.self, bufferingPolicy: .bufferingNewest(1))
         let changes = hostNetwork.pathChanges()
@@ -93,7 +94,7 @@ extension VirtualMachineRunner {
         let ticking = Task {
             reader.yield(.zero)
             while !Task.isCancelled {
-                try? await Task.sleep(for: poll)
+                try? await clock.sleep(for: poll)
                 reader.yield(.zero)
             }
         }
@@ -105,7 +106,7 @@ extension VirtualMachineRunner {
         var sent: [String]?
         for await wait in reads {
             if wait > .zero {
-                try? await Task.sleep(for: wait)
+                try? await clock.sleep(for: wait)
             }
             guard !Task.isCancelled else { return }
             let domains = hostNetwork.searchDomains()

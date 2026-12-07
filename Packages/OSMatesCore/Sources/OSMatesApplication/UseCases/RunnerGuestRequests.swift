@@ -65,7 +65,7 @@ extension VirtualMachineRunner {
     // then says what the guest does, for its follower to ask again; a reply deadline or a closed connection after the
     // send says the same (ADR-0071).
     private func followUp(_ request: GuestRequest) async throws -> GuestReply {
-        let now = timing.programClock()
+        let now = guestNow
         startedProcesses = startedProcesses.filter { now - $0.value.askedAt < timing.startedProcessKept }
         switch request {
         case .startProcess(let process, let id, let again):
@@ -97,7 +97,7 @@ extension VirtualMachineRunner {
     private func aboutProcess<Result: Sendable>(
         _ process: String, _ body: (any GuestAgent) async throws -> Result
     ) async throws -> Result {
-        startedProcesses[process]?.askedAt = timing.programClock()
+        startedProcesses[process]?.askedAt = guestNow
         do {
             return try await withAnsweringAgent(isAboutAProgram: true, body)
         } catch ServiceError.noSuchGuestProcess {
@@ -110,7 +110,7 @@ extension VirtualMachineRunner {
     // refused by a hold of the host's: the other may have started a program (ADR-0073 point 2).
     private func start(_ request: GuestProcessRequest, id: String, again: Bool) async throws -> GuestProcessStart {
         if let started = startedProcesses[id] {
-            startedProcesses[id]?.askedAt = timing.programClock()
+            startedProcesses[id]?.askedAt = guestNow
             guard started.request == request else {
                 throw ServiceError.invalidGuestRequest("Program \(id) was started with another request.")
             }
@@ -126,7 +126,7 @@ extension VirtualMachineRunner {
             let sentBefore = startedProcesses[id] != nil
             if !sentBefore {
                 startedProcesses[id] = StartedProcess(
-                    request: request, connection: connections, at: .now, askedAt: timing.programClock())
+                    request: request, connection: connections, at: .now, askedAt: guestNow)
             }
             let started: GuestProcessStart
             do {
@@ -248,7 +248,7 @@ extension VirtualMachineRunner {
     ) async throws -> (agent: any GuestAgent, identity: GuestAgentIdentity)? {
         guard let machine else { throw ServiceError.workerNotReady(id) }
         guard hasGuestAgent else { throw refused(GuestOperatingSystem.noGuestAgentReason) }
-        let deadline = SuspendingClock.now + wait
+        let deadline = guestNow + wait
         let steps = finishedConnectSteps
         while true {
             guard await machine.isRunning else {
@@ -273,7 +273,7 @@ extension VirtualMachineRunner {
             case .ready, .updating, .installingDrivers:
                 break
             }
-            let left = deadline - .now
+            let left = deadline - guestNow
             guard left > .zero else { return nil }
             await waitForAgentChange(within: min(left, Self.answerPoll))
             try Task.checkCancellation()

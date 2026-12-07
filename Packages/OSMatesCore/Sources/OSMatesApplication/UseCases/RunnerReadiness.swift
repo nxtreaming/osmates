@@ -18,7 +18,7 @@ struct RunnerReadiness {
     var clock: GuestClock?
     var checkedAt: Date?
     // The agent's first answer of the connection plus `addressWithin`; a pause holds what is left of it.
-    var addressDeadline: ContinuousClock.Instant?
+    var addressDeadline: SuspendingClock.Instant?
     var heldAddressTime: Duration?
     // After a restore or a network move, until a verdict is recorded: the guest's link went down and up, and it may
     // still have the old run's address or wait for DHCP.
@@ -37,7 +37,7 @@ extension VirtualMachineRunner {
 
     func agentAnswered() {
         if readiness.addressDeadline == nil {
-            readiness.addressDeadline = .now + timing.addressWithin
+            readiness.addressDeadline = guestNow + timing.addressWithin
         }
     }
 
@@ -64,7 +64,7 @@ extension VirtualMachineRunner {
         if pauseReason != nil {
             readiness.heldAddressTime = timing.addressWithin
         } else {
-            readiness.addressDeadline = .now + timing.addressWithin
+            readiness.addressDeadline = guestNow + timing.addressWithin
         }
     }
 
@@ -90,14 +90,14 @@ extension VirtualMachineRunner {
         readiness.task?.cancel()
         readiness.task = nil
         if let deadline = readiness.addressDeadline, readiness.heldAddressTime == nil {
-            readiness.heldAddressTime = max(deadline - .now, .zero)
+            readiness.heldAddressTime = max(deadline - guestNow, .zero)
         }
         return wasChecking
     }
 
     func resumeReadinessCheck() {
         if let held = readiness.heldAddressTime {
-            readiness.addressDeadline = .now + held
+            readiness.addressDeadline = guestNow + held
             readiness.heldAddressTime = nil
         }
         startReadinessCheck()
@@ -129,7 +129,7 @@ extension VirtualMachineRunner {
             setError = error
         }
         let sent = timing.hostTime()
-        let info = try? await Self.withTimeout(timing.heartbeatTimeout) { try await agent.info() }
+        let info = try? await withTimeout(timing.heartbeatTimeout) { try await agent.info() }
         let received = timing.hostTime()
         guard info != nil || setError != nil else { return }
         let clock = GuestReadinessCheck.clock(
@@ -165,7 +165,7 @@ extension VirtualMachineRunner {
         while !Task.isCancelled, let agent = readyAgent() {
             guard let network = await checkNetwork(with: agent) else { return }
             if awaitsLink(after: network) {
-                try? await Task.sleep(for: timing.addressPoll)
+                try? await sleep(for: timing.addressPoll)
                 continue
             }
             readiness.linkChanged = false
@@ -173,7 +173,7 @@ extension VirtualMachineRunner {
             if await joinsAfterWake(network, with: agent) { return }
             if network == .connected || hostOnlyNetwork != nil { return }
             if case .restricted = network { return }
-            try? await Task.sleep(for: timing.readinessRecheck)
+            try? await sleep(for: timing.readinessRecheck)
         }
     }
 
@@ -188,7 +188,7 @@ extension VirtualMachineRunner {
             }
             return false
         }
-        try? await Task.sleep(for: timing.wakeRecheck)
+        try? await sleep(for: timing.wakeRecheck)
         guard !Task.isCancelled, let again = await checkNetwork(with: agent) else { return false }
         await setNetwork(again)
         readiness.afterWake = nil
@@ -214,11 +214,11 @@ extension VirtualMachineRunner {
 
     // False after `pathWait`, or when the task was cancelled.
     private func waitForSteadyHostPath() async -> Bool {
-        let started = SuspendingClock.now
+        let started = guestNow
         while !Task.isCancelled {
             if isHostPathSteady { return true }
-            guard SuspendingClock.now - started < timing.pathWait else { return false }
-            try? await Task.sleep(for: min(timing.addressPoll, timing.pathSteady), clock: .suspending)
+            guard guestNow - started < timing.pathWait else { return false }
+            try? await sleep(for: min(timing.addressPoll, timing.pathSteady))
         }
         return false
     }
@@ -232,7 +232,7 @@ extension VirtualMachineRunner {
     }
 
     private func awaitsLink(after network: GuestNetwork) -> Bool {
-        guard readiness.linkChanged, let deadline = readiness.addressDeadline, ContinuousClock.now < deadline else {
+        guard readiness.linkChanged, let deadline = readiness.addressDeadline, guestNow < deadline else {
             return false
         }
         switch network {
@@ -252,11 +252,11 @@ extension VirtualMachineRunner {
         var info: GuestInfo?
         while !Task.isCancelled {
             await waitForAnswers()
-            info = try? await Self.withTimeout(timing.heartbeatTimeout) { try await agent.info() }
+            info = try? await withTimeout(timing.heartbeatTimeout) { try await agent.info() }
             guard agent.isConnected else { return nil }
             if let info, GuestReadinessCheck.hasAddress(info.addresses) { break }
-            let deadline = readiness.addressDeadline ?? .now
-            if ContinuousClock.now >= deadline {
+            let deadline = readiness.addressDeadline ?? guestNow
+            if guestNow >= deadline {
                 if readiness.network != .noAddress {
                     await setNetwork(.noAddress)
                 }
@@ -264,9 +264,9 @@ extension VirtualMachineRunner {
                 if readiness.afterWake == .connected, info != nil {
                     return .noAddress
                 }
-                try? await Task.sleep(for: timing.addressRecheck)
+                try? await sleep(for: timing.addressRecheck)
             } else {
-                try? await Task.sleep(for: min(timing.addressPoll, deadline - .now))
+                try? await sleep(for: min(timing.addressPoll, deadline - guestNow))
             }
         }
         guard !Task.isCancelled, let info else { return nil }
@@ -285,7 +285,7 @@ extension VirtualMachineRunner {
         let probeTimeout = timing.probeTimeout
         let check: NetworkCheck
         do {
-            check = try await Self.withTimeout(timing.heartbeatTimeout + probeTimeout, on: timing.probeClock) {
+            check = try await withTimeout(timing.heartbeatTimeout + probeTimeout) {
                 try await agent.checkNetwork(
                     targets.map { "\($0):\(GuestReadinessCheck.dnsPort)" }, lookup: true, timeout: probeTimeout)
             }

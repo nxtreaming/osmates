@@ -47,6 +47,7 @@ extension VirtualMachineRunner {
             }
             isTakingSnapshot = false
             quiet.hold(pauseReason?.description, at: guestNow)
+            agentChanged()
             await endSnapshotNotice()
             if wasRunning {
                 // A clock step that began before the hold and ends after it leaves the clock to be set again.
@@ -85,9 +86,9 @@ extension VirtualMachineRunner {
     }
 
     private func showSnapshotLater() {
-        let delay = timing.snapshotShownAfter
+        let shown = guestNow + timing.snapshotShownAfter
         snapshotNotice = Task { [weak self] in
-            try? await Task.sleep(for: delay)
+            try? await self?.sleep(until: shown)
             guard !Task.isCancelled else { return }
             await self?.showSnapshot()
         }
@@ -167,6 +168,6 @@ extension VirtualMachineRunner {
     // flush outlasts `limit`.
     func flushGuestDisks(within limit: Duration) async -> Bool {
         guard case .ready(let agent, _) = agent, agent.isConnected else { return false }
-        return (try? await Self.withTimeout(limit) { try await agent.flushDisks() }) != nil
+        return (try? await withTimeout(limit) { try await agent.flushDisks() }) != nil
     }
 }
