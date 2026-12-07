@@ -2344,8 +2344,21 @@ extension IntegrationTests {
         }
 
         // After the disk's measures, which encryption would slow; every start from here unlocks the drive.
+        // A machine of this tree's answer file never had device encryption: C: is fully decrypted and BitLocker-Driver
+        // logged no 24641 until the step turns BitLocker on (ADR-0118). A kept clone may be older.
         func encryptsTheDrive(_ run: WindowsRun) async throws {
-            try await checksBitLocker(run.name, in: run.environment)
+            let (environment, name) = (run.environment, run.name)
+            let before = try encryption(of: name, in: environment)
+            let starts = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "@(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-BitLocker-Driver'; "
+                    + "Id=24641} -ErrorAction SilentlyContinue).Count")
+            run.note("before BitLocker: C: \(before.volume), \(before.encrypted)% encrypted, 24641 logged \(starts) times")
+            if run.mode != .machine {
+                #expect(before.volume == "FullyDecrypted" && before.protectors.isEmpty, "\(before)")
+                #expect(starts == "0", "BitLocker-Driver 24641 before BitLocker was turned on")
+            }
+            try await checksBitLocker(name, in: environment)
             let disk = try run.bundle.rootDisk
             run.note(
                 IntegrationBase.diskUse(

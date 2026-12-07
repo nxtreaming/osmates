@@ -375,8 +375,10 @@ shows as they come; `log stream` needs an administrator account
 ## Windows installations and bases
 
 The Windows suite installs Windows 11 for Arm from
-`OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while BitLocker encrypts the drive and Secure
-Boot's servicing restarts Windows, or runs on a base clone as described below. The Windows ISO needs the servicing of
+`OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while Secure Boot's servicing restarts Windows,
+or runs on a base clone as described below. The answer file keeps device encryption off, so C: stays decrypted until
+the `bitlocker` step turns BitLocker on with the TPM, and that step checks that C: was fully decrypted and that Windows
+logged no BitLocker-Driver 24641 before it ([ADR-0024](../adr/0024-windows-machines.md) point 3). The Windows ISO needs the servicing of
 November 2025 or later; on an older one nothing applies the 2023 Secure Boot certificates and the suite's
 `UEFICA2023Status` check fails ([ADR-0051](../adr/0051-firmware-trust-setup-and-tpm-state.md)).
 

@@ -43,6 +43,9 @@
 <ComputerName>WINBASE</ComputerName>
 <TimeZone>UTC</TimeZone>
 </component>
+<component name="Microsoft-Windows-SecureStartup-FilterDriver" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+<PreventDeviceEncryption>true</PreventDeviceEncryption>
+</component>
 </settings>
 <settings pass="oobeSystem">
 <component name="Microsoft-Windows-International-Core" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">

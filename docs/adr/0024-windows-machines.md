@@ -35,9 +35,11 @@ would use; EDK2 boots the one that asks.
 3. **Answer file.** `WindowsAnswerFile` writes `autounattend.xml` onto a second disc: US English, one disk with
    an EFI system partition, a reserved partition and Windows, the edition Windows 11 Pro with the setup key
    Microsoft publishes for it, a local administrator with the name and password of the request, and no online
-   account. It asks for one automatic logon of that account, whose first logon commands set the boot manager's
-   `highestmode` option, so that Windows starts in the firmware's largest display mode, and its options for
-   booting after a failure ([ADR-0029](0029-hypervisor-snapshots.md)), install the virtio GPU's display driver
+   account. In specialize it sets `PreventDeviceEncryption` of `Microsoft-Windows-SecureStartup-FilterDriver`, the
+   setting Microsoft documents for turning off automatic device encryption, which on a local account encrypts C: with
+   a clear key that protects nothing; the person can still turn BitLocker on. It asks for one automatic logon of that
+   account, whose first logon commands set the boot manager's `highestmode` option, so that Windows starts in the
+   firmware's largest display mode, and its options for booting after a failure ([ADR-0029](0029-hypervisor-snapshots.md)), install the virtio GPU's display driver
    and make its display the only one ([ADR-0030](0030-virtio-gpu.md)), install the guest agent
    ([ADR-0028](0028-windows-guest-agent.md)), and shut Windows down. It has no setting that makes Setup skip a
    check. The password is only on that disc, which is deleted with the media.
