@@ -55,8 +55,10 @@ An MCP tool needs these definitions and checks:
 - For a computer-use tool, add an `osmates agent` command in `OSMatesCLI/AgentScreenCommands.swift` and build its
   arguments in `OSMatesMCP/AgentCommandLine.swift`. Add a row to `AgentCommandLineTests`;
   `AgentCommandReferenceTests` checks it against the reference.
-- Update the skill in `plugins/osmates` if tool usage changes. Keep it within the 4,096-byte limit enforced by
-  `SkillTests` ([ADR-0143](../adr/0143-agent-commands-share-mcp-sessions.md)).
+- Update the skill in `plugins/osmates` if tool usage changes, and its copy in `OSMatesMCP/ToolboxSkills.swift`, which
+  `osmates mcp` serves. `SkillTests` holds the two equal and the skill within 4,096 bytes, its front matter one
+  `key: <JSON value>` a line ([ADR-0143](../adr/0143-agent-commands-share-mcp-sessions.md),
+  [ADR-0241](../adr/0241-mcp-serves-the-agent-skill.md)).
 - For `screen_elements`, keep each read mode within the limits `ElementReadBudgetTests` checks against the recorded
   trees in `OSMatesMCPTests/Fixtures/Elements`
   ([ADR-0142](../adr/0142-bounded-accessibility-reads-and-incremental-updates.md)).

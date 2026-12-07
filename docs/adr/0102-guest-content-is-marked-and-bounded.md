@@ -274,3 +274,6 @@ write anything there, including text that looks like OSMates' own words or the p
 - [ADR-0191](0191-usb-devices-of-the-mac-in-virtualization-machines.md) adds the three USB tools, and
   [ADR-0120](0120-mcp-tool-list-size-budget.md) point 7 shortens nine descriptions and `wait_seconds`, moving their
   how-to text to parameters and the `osmates://guide` resource (2026-11-13).
+
+- [ADR-0241](0241-mcp-serves-the-agent-skill.md) adds `skills/list` to point 9's listings on 2026-12-08:
+  `server/discover` declares the skills extension, and `initialize` declares it to a client that did.
