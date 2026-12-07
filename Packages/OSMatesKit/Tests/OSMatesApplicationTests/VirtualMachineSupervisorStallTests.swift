@@ -46,9 +46,9 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         _ = try await runningOnAStallingDisk(supervisor)
 
-        await #expect(
-            throws: ServiceError.fragmentedDiskWhileRunning(machine: "win", extents: 812_345, step: .clone(name: "copy"))
-        ) {
+        let refusal = ServiceError.fragmentedDiskWhileRunning(
+            machine: "win", extents: 812_345, step: .clone(name: "copy"))
+        await #expect(throws: refusal) {
             try await supervisor.cloneMachine(CloneRequest(source: "win", name: "copy"))
         }
         #expect(try await supervisor.library().machines.allSatisfy { $0.status.name != "copy" })
