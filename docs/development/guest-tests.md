@@ -508,7 +508,11 @@ of its memory costs about a quarter of a second more a GiB (ADR-0193 point 7). A
 package needs neither test signing nor Secure Boot off. It matches both GPUs by the generic `PCI\VEN_1AF4&DEV_1050`
 and outranks viogpudo by its date, so install it only on a clone without the test-signed viogpu3d, which outranks it on
 the accelerated GPU, and remove it with `pnputil /delete-driver <oemN.inf> /uninstall` before the clone starts with
-`--no-3d`: on the 2D GPU it fails to start, and Windows falls back to the firmware's framebuffer.
+`--no-3d`: on the 2D GPU it fails to start, and Windows falls back to the firmware's framebuffer. Its Vulkan runs
+through Venus. Its Direct3D needs the device's capability set 7, which the Debug app offers only where its worker's
+`Contents/Frameworks` holds DXMT's `libdxmt-native.dylib`, and no build makes DXMT yet (ADR-0193, amendment of
+2026-11-14). Without it the desktop's compositor and every Direct3D program get no device: the desktop stays black,
+and Windows stops the GPU about two minutes after it starts.
 
 ### Agent interruptions
 

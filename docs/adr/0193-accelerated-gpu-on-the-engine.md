@@ -53,7 +53,8 @@ date: 2026-11-12
    class 03:80:00, BAR 0 of 64 MiB as the 2D GPU's, a control and a cursor queue of 256, the features `VIRGL`,
    `EDID`, `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT` with the region's page of point 7 in
    `blob_alignment`, 16384 or a Windows guest's 4096, a scanout for each of the machine's displays, and the capability
-   sets the renderer fills, `VENUS` only with the region of point 5.
+   sets the renderer fills: `VENUS` only with the region of point 5, and Direct3D's, capability set 7, only with that
+   region and for a Windows guest (the amendment of 2026-11-14).
    The machine reads the setting from its spec, `hasAcceleratedGraphics`, so the engine capability table decides
    which machines may have it ([ADR-0187](0187-linux-on-the-engine.md)): a Linux machine with a display on the
    engine has it, as on Virtualization.framework, and Machine Settings, `vm set --3d`, `vm create --3d` and `vm info`
@@ -206,8 +207,9 @@ date: 2026-11-12
   points, and DXVK refuses the device until then. A Linux guest sees the new features through Venus.
 - Windows on the accelerated GPU in a Debug build (2026-11-14), for a Windows 3D driver under test: the one of
   OSMates' fork of kvm-guest-drivers-windows ([ADR-0183](0183-third-party-changes-in-forks.md)), which needs a host
-  before it can run, or a Microsoft-signed Windows 3D driver package, which installs with Secure Boot on and takes no
-  `BLOB_ALIGNMENT`. Point 1's table stays as it is: no Windows machine has 3D in a Release build.
+  before it can run, or a Microsoft-signed Windows 3D driver package, which installs with Secure Boot on, takes no
+  `BLOB_ALIGNMENT`, and runs Vulkan through Venus and Direct3D through capability set 7. Point 1's table stays as it
+  is: no Windows machine has 3D in a Release build.
   - In a Debug build, `vm set <clone> --3d` on a shut-down clone of a Windows machine on the engine, or of its
     snapshot, with a display and not a template, gives it the accelerated GPU from its next start; `--no-3d` takes it
     back to the 2D GPU. As point 11's switch: `DeveloperAcceleratedGraphics` lies inside `#if DEBUG`, the setting's
@@ -244,9 +246,22 @@ date: 2026-11-12
     a revert to memory saved before 3D runs the 2D GPU.
   - Memory: with the region, the VM has 4 KiB pages (point 7), whichever driver the guest has.
   - Limits: `GPULimits.windows`, the standard limits with 128 contexts in place of 64. A Windows 3D driver makes a
-    VIRGL context beside each process's Venus context and one for each GDI device's copies to the screen, so 32 Venus
-    processes take 64 contexts before any other. The GPU's stop logs the most contexts, Venus contexts, resource bytes
-    and mapped bytes the guest held at once, and how many requests it refused, on either system.
+    VIRGL context beside each process's Venus or Direct3D context and one for each GDI device's copies to the screen,
+    so the 32 processes the render server runs take 64 contexts before any other. The GPU's stop logs the most
+    contexts, contexts in the render server, resource bytes and mapped bytes the guest held at once, and how many
+    requests it refused, on either system.
+  - Direct3D: a Windows guest's device offers capability set 7 after `VENUS` when the renderer fills it, which it does
+    where the worker's bundle carries DXMT, `Contents/Frameworks/libdxmt-native.dylib`, and the render server
+    started; a Linux guest's device never offers it. The set is the Direct3D renderer of OSMates' virglrenderer fork,
+    which the signed package's user-mode driver talks to: it fills the set with wire format 2, which that driver
+    checks exactly and refuses any other, and with DXMT's capabilities, without Direct3D 12, which DXMT lacks. A
+    context of it needs what a Venus context needs (point 2) and counts with them against the 32 the render server
+    runs; its process decodes the guest's Direct3D calls and replays them on DXMT, a Direct3D 11 implementation on
+    Metal, which it opens by name from the server's rpath. Fences of a context's rings 0 to 31 retire as its commands
+    reach them; those of rings 32 to 63 wait for the Windows event the guest's commands arm on that ring and reach
+    the context's process on a socket of their own, so they never queue behind the commands that arm them. The
+    worker's polling retires both, as it retires Venus' (point 2). No build of OSMates carries DXMT yet, so the device
+    offers the set only where a bundle has it.
   - Drivers: a start with the GPU still installs the app's driver set after its snapshot
     ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 4 and 5). Its viogpudo binds the
     accelerated GPU only where viogpu3d is not installed. The way back to 2D is `--no-3d`, whose 2D GPU is the device

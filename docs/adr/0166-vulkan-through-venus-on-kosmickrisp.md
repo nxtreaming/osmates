@@ -65,8 +65,9 @@ date: 2026-11-10
    host-visible region. A Venus context is made only for a driver that took `RESOURCE_BLOB` and `CONTEXT_INIT`, and
    `BLOB_ALIGNMENT` too where the region's pages are the Mac's 16 KiB, as they are on Virtualization.framework; any
    other gets `ERR_INVALID_PARAMETER` before a process starts. Only the engine's region for a Windows guest has 4 KiB
-   pages ([ADR-0193](0193-accelerated-gpu-on-the-engine.md) point 7). `GPULimits` allows 32 Venus contexts among its
-   64, and among 128 for a Windows guest.
+   pages ([ADR-0193](0193-accelerated-gpu-on-the-engine.md) point 7). `GPULimits` allows 32 contexts in the render
+   server among its 64, and among 128 for a Windows guest, whose Direct3D contexts the render server runs too and
+   counts with the Venus ones (ADR-0193, amendment of 2026-11-14).
 5. **The server's word.** What the server sends is the guest's. The worker maps a Venus blob only from a descriptor the
    server calls shared memory, of at least the blob's length, never through virglrenderer's own map of a dma-buf or an
    opaque descriptor the server names, which would load Vulkan into the worker, and tells the guest only a cache mode
