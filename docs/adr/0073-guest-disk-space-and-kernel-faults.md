@@ -158,13 +158,14 @@ with `automatic` disks); its product rows have not run yet.
 
    A clone is a new instance of a disk that has the arguments already, so the GRUB ways make no menu while the settings
    file is unchanged and the menu is newer than it and `/etc/default/grub`, and the systemd-boot way makes no entries
-   while `/etc/kernel/cmdline` holds the line; `pbl` makes its menu again. Alpine's Limine has no tool for its command
-   line: its `limine-efi-updater` copies the loader, and the image's `limine.conf` is written once when it is built,
-   so an Alpine machine keeps the image's console. The arguments take effect from the second boot. The image's other
-   arguments stay: openSUSE's `quiet` keeps messages below warnings, the kernel's banner among them, off every
-   console, and a panic still reaches the log. `tty0`, the last console and the only VT one, is `/dev/console`, so the
-   window keeps the boot messages and emergency shells. The VT console takes the index of the first `tty` entry on the
-   line, so Ubuntu's `console=tty1`, left in place, would make it `tty1`.
+   while `/etc/kernel/cmdline` holds the line; `pbl` makes its menu again. An image with none of these tools is left as
+   it is, with nothing frozen. Alpine's is one: its Limine has no tool for its command line, as `limine-efi-updater`
+   only copies the loader and the image's `limine.conf` is written once when it is built, so an Alpine machine keeps
+   the image's console. The arguments take effect from the second boot. The image's other arguments stay: openSUSE's
+   `quiet` keeps every kernel message less severe than an error, the banner among them, off every console, and a
+   panic still reaches the log. `tty0`, the last console and the only VT one, is `/dev/console`, so the window keeps
+   the boot messages and emergency shells. The VT console takes the index of the first `tty` entry on the line, so
+   Ubuntu's `console=tty1`, left in place, would make it `tty1`.
 8. **Guest kernel faults.** Both engines hand the console's lines to `GuestKernelFault`, in the domain. It splits
    lines at CR and LF, removes escape sequences and looks for Linux's own strings only right after the line's first
    printk timestamp, or at its start when it has none, with the format the kernel prints after them, so that text a
