@@ -54,26 +54,17 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last == Self.panicked)
     }
 
-    // A stop OSMates asked for after a panic line, as by `vm stop`, ends as that stop.
-    @Test func stopsAMachineAskedToAfterAPanic() async throws {
+    // A stop OSMates asked for after a panic line, as by `vm stop` or the window's Shut Down, ends as that stop.
+    @Test(arguments: [false, true]) func stopsAMachineAskedToAfterAPanic(fromItsWindow: Bool) async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.unavailable)
         machine.emit(.guestKernelFault(Self.panic))
         try await eventually { coordinator.events.contains(.guestKernelFault(Self.panic)) }
 
-        await runner.shutDown(timeout: .seconds(30))
-        await run.value
-
-        #expect(machine.stopRequests == 1 && machine.stops == 0)
-        #expect(coordinator.reports.last == .init(state: .stopped))
-    }
-
-    // The same through the window's Shut Down.
-    @Test func shutsDownAMachineFromItsWindowAfterAPanic() async throws {
-        let (runner, machine, run, coordinator) = try await machineWithAnAgent(.unavailable)
-        machine.emit(.guestKernelFault(Self.panic))
-        try await eventually { coordinator.events.contains(.guestKernelFault(Self.panic)) }
-
-        try await runner.requestShutDown()
+        if fromItsWindow {
+            try await runner.requestShutDown()
+        } else {
+            await runner.shutDown(timeout: .seconds(30))
+        }
         await run.value
 
         #expect(machine.stopRequests == 1 && machine.stops == 0)

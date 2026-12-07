@@ -191,14 +191,19 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test func takesNoDropOnOtherGuests() async throws {
+    @Test(arguments: [false, true]) func takesNoDropOrDragOnOtherGuests(drag: Bool) async throws {
         var linux = spec
         linux.display = DisplaySpec(width: 800, height: 600)
         linux.guestSystem = .linux
         let (runner, machine, run, _) = try await runningMachine(linux)
         await #expect(throws: ServiceError.self) {
-            _ = try await runner.drop(["/Users/me/a"], at: DisplayPoint(x: 1, y: 1)) { _ in }
+            if drag {
+                _ = try await runner.dragOut(at: DisplayPoint(x: 1, y: 1))
+            } else {
+                _ = try await runner.drop(["/Users/me/a"], at: DisplayPoint(x: 1, y: 1)) { _ in }
+            }
         }
+        #expect(machine.guest.takes.isEmpty)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -268,19 +273,6 @@ extension VirtualMachineRunnerTests {
         #expect(files.removed == [partial], "the hidden folder goes")
         #expect(files.fromGuest.map(\.path) == [partial])
         #expect(files.fromGuest.map(\.unpacking) == [.items(["report.pdf"])])
-        machine.finish(with: .stopped)
-        await run.value
-    }
-
-    @Test func takesNoDragOnOtherGuests() async throws {
-        var linux = spec
-        linux.display = DisplaySpec(width: 800, height: 600)
-        linux.guestSystem = .linux
-        let (runner, machine, run, _) = try await runningMachine(linux)
-        await #expect(throws: ServiceError.self) {
-            _ = try await runner.dragOut(at: DisplayPoint(x: 1, y: 1))
-        }
-        #expect(machine.guest.takes.isEmpty)
         machine.finish(with: .stopped)
         await run.value
     }

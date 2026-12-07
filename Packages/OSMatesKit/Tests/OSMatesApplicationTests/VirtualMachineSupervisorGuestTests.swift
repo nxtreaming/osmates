@@ -192,33 +192,19 @@ import Testing
         return status
     }
 
-    @Test func aStopDuringTheRestartCancelsTheStart() async throws {
+    enum Interruption: CaseIterable, Sendable {
+        case stop, start, suspend, delete
+    }
+
+    @Test(arguments: Interruption.allCases)
+    func aRequestDuringTheRestartCancelsItsStart(_ interruption: Interruption) async throws {
         let status = try await restartCancelled { supervisor, id in
-            _ = try? await supervisor.stop(id, force: true, workspace: .take, discardingMemory: false)
-        }
-        #expect(status == nil)
-        #expect(world.launcher.launched.count == 1)
-    }
-
-    @Test func aStartDuringTheRestartCancelsItsStart() async throws {
-        let status = try await restartCancelled { supervisor, _ in
-            _ = try? await supervisor.startMachine(named: "dev")
-        }
-        #expect(status == nil)
-        #expect(world.launcher.launched.count == 1)
-    }
-
-    @Test func aSuspendDuringTheRestartCancelsTheStart() async throws {
-        let status = try await restartCancelled { supervisor, _ in
-            _ = try? await supervisor.suspendMachine(named: "dev")
-        }
-        #expect(status == nil)
-        #expect(world.launcher.launched.count == 1)
-    }
-
-    @Test func aDeleteDuringTheRestartCancelsTheStart() async throws {
-        let status = try await restartCancelled { supervisor, _ in
-            _ = try? await supervisor.deleteMachine(named: "dev")
+            switch interruption {
+            case .stop: _ = try? await supervisor.stop(id, force: true, workspace: .take, discardingMemory: false)
+            case .start: _ = try? await supervisor.startMachine(named: "dev")
+            case .suspend: _ = try? await supervisor.suspendMachine(named: "dev")
+            case .delete: _ = try? await supervisor.deleteMachine(named: "dev")
+            }
         }
         #expect(status == nil)
         #expect(world.launcher.launched.count == 1)

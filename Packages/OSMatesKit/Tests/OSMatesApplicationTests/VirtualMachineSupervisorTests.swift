@@ -1435,7 +1435,18 @@ extension VirtualMachineSupervisorTests {
         #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
     }
 
-    @Test func stopsWaitingOnceSomeoneSignsIn() async throws {
+    // Someone signs in, or the login screen goes.
+    @Test(arguments: [
+        (
+            GuestSessionState(isGraphical: true, user: "me", isLocked: false),
+            Verification(.verified, "me is already signed in.")
+        ),
+        (
+            GuestSessionState(isGraphical: true),
+            Verification(.unverified, "Nothing was typed: the guest shows no login screen yet; try again soon.")
+        ),
+    ])
+    func stopsWaitingOnceTheLoginScreenGoes(to session: GuestSessionState, _ expected: Verification) async throws {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor, worker: 11)
@@ -1444,32 +1455,12 @@ extension VirtualMachineSupervisorTests {
         let before = control.performed.count
         Task {
             try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
+            control.guest.session = session
         }
 
         let verification = try await supervisor.signIn("win", assumingLocked: false)
 
-        #expect(verification == Verification(.verified, "me is already signed in."))
-        #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
-    }
-
-    @Test func stopsWaitingOnceTheLoginScreenGoes() async throws {
-        let supervisor = makeSupervisor()
-        let machine = try await windowsMachine(supervisor)
-        try await run(machine, in: supervisor, worker: 11)
-        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-        control.guest.setLoginFocus([.nothing])
-        let before = control.performed.count
-        Task {
-            try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true)
-        }
-
-        let verification = try await supervisor.signIn("win", assumingLocked: false)
-
-        #expect(
-            verification
-                == Verification(.unverified, "Nothing was typed: the guest shows no login screen yet; try again soon."))
+        #expect(verification == expected)
         #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
     }
 

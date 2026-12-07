@@ -60,29 +60,21 @@ import Testing
                 + "dated from the day you pay.")
     }
 
-    // A release dated between a year and a late renewal runs Free for good: renewing is no step, a later release is.
-    @Test func aReleaseBetweenALateRenewalAndTheYearBeforeSaysRenewingDoesntHelp() {
-        let entitlement = Entitlement.free(
-            .account, lapse: .releaseBetweenUpdates(ended: Self.day, renewed: Self.renewed))
-        #expect(
-            entitlement.standing
-                == "This Mac runs OSMates Free: this release came out between the end of its Pro updates on 2026-12-01 "
-                + "and their renewal on 2026-12-21.")
-        let refusal = ServiceError.editionRequired(.watchdog, entitlement).explanation
-        #expect(
-            refusal.suggestion
-                == "Its settings stay. Renewing doesn't change this release, and a later one dated within the current "
-                + "year of updates turns it on.")
-        #expect(refusal.actions == [.accountSettings, .openPage(.plans)])
-    }
-
-    // A release dated in a year the token left out runs Free whatever is renewed now; a later release is the step.
-    @Test func aReleaseBeforeTheOldestListedYearSaysRenewingDoesntHelp() {
-        let entitlement = Entitlement.free(.account, lapse: .releaseBeforeListedUpdates(from: Self.renewed))
-        #expect(
-            entitlement.standing
-                == "This Mac runs OSMates Free: this release came out before the oldest year of Pro updates its "
-                + "account lists, from 2026-12-21.")
+    // Released outside the token's years it runs Free whatever is renewed now: a later release is the step.
+    @Test(arguments: [
+        (
+            EditionLapse.releaseBetweenUpdates(
+                ended: EditionLapseWordsTests.day, renewed: EditionLapseWordsTests.renewed),
+            "this release came out between the end of its Pro updates on 2026-12-01 and their renewal on 2026-12-21."
+        ),
+        (
+            .releaseBeforeListedUpdates(from: EditionLapseWordsTests.renewed),
+            "this release came out before the oldest year of Pro updates its account lists, from 2026-12-21."
+        ),
+    ])
+    func aReleaseOutsideItsYearsSaysRenewingDoesntHelp(_ lapse: EditionLapse, standing: String) {
+        let entitlement = Entitlement.free(.account, lapse: lapse)
+        #expect(entitlement.standing == "This Mac runs OSMates Free: " + standing)
         let refusal = ServiceError.editionRequired(.watchdog, entitlement).explanation
         #expect(
             refusal.suggestion

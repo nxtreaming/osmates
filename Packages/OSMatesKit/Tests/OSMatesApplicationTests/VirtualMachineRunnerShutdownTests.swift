@@ -71,22 +71,16 @@ extension VirtualMachineRunnerTests {
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
-    @Test func pressesThePowerButtonWhenTheAgentRefuses() async throws {
-        let (runner, machine, run, coordinator) = try await machineWithAnAgent(.refused("Access is denied."))
-
-        await runner.shutDown(timeout: .seconds(1))
-        await run.value
-
-        #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 1)
-        #expect(
-            coordinator.reports.suffix(3) == [
-                Self.asking, .init(state: .stopping, detail: Self.couldNot + "Access is denied."),
-                .init(state: .stopped),
-            ])
-    }
-
-    @Test func pressesThePowerButtonWhenTheAgentDoesNotAnswer() async throws {
-        let (runner, machine, run, coordinator) = try await machineWithAnAgent(.hangs)
+    // A Linux agent without systemd declines, which leaves the shutdown to the power button and is no failure.
+    @Test(arguments: [
+        (FakeGuestAgent.PowerOffOutcome.refused("Access is denied."), Self.couldNot + "Access is denied."),
+        (.hangs, Self.couldNot + "The agent did not answer within 200 milliseconds."),
+        (.unavailable, "Pressing the power button."),
+    ])
+    func pressesThePowerButtonWhenTheAgentDoesNotPowerOff(_ outcome: FakeGuestAgent.PowerOffOutcome, said: String)
+        async throws
+    {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent(outcome)
 
         await runner.shutDown(timeout: .seconds(5))
         await run.value
@@ -94,24 +88,7 @@ extension VirtualMachineRunnerTests {
         #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 1)
         #expect(
             coordinator.reports.suffix(3) == [
-                Self.asking,
-                .init(
-                    state: .stopping, detail: Self.couldNot + "The agent did not answer within 200 milliseconds."),
-                .init(state: .stopped),
-            ])
-    }
-
-    // A Linux agent without systemd leaves the shutdown to the power button, which is no failure.
-    @Test func pressesThePowerButtonWhenTheAgentDeclines() async throws {
-        let (runner, machine, run, coordinator) = try await machineWithAnAgent(.unavailable)
-
-        await runner.shutDown(timeout: .seconds(1))
-        await run.value
-
-        #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 1)
-        #expect(
-            coordinator.reports.suffix(3) == [
-                Self.asking, .init(state: .stopping, detail: "Pressing the power button."), .init(state: .stopped),
+                Self.asking, .init(state: .stopping, detail: said), .init(state: .stopped),
             ])
     }
 

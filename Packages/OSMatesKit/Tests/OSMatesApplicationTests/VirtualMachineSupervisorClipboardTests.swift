@@ -84,31 +84,22 @@ extension VirtualMachineSupervisorTests {
         }
     }
 
-    // Both ways from its creation, as a Windows machine, and changed on its worker first.
-    @Test func linuxSharesTheClipboard() async throws {
+    // Linux shares both ways from creation, a macOS made without the setting does not; the worker hears first.
+    @Test(arguments: [
+        (GuestOperatingSystem.linux, ClipboardSharing.both, ClipboardSharing.toGuest), (.macOS, .off, .both),
+    ])
+    func sharesTheClipboard(_ system: GuestOperatingSystem, from made: ClipboardSharing, to changed: ClipboardSharing)
+        async throws
+    {
         let supervisor = makeSupervisor()
-        let machine = try await libraryMachine(supervisor)
-        #expect(machine.clipboard == .both)
+        let machine = system == .macOS ? try await macOSMachine() : try await libraryMachine(supervisor)
+        #expect(machine.clipboard == made)
         try await run(machine, in: supervisor)
 
-        let info = try await supervisor.change(.clipboard(.toGuest), of: "dev")
+        let info = try await supervisor.change(.clipboard(changed), of: machine.name)
 
-        #expect(control.appliedChanges == [.clipboard(.toGuest)])
-        #expect(try await library.machine(named: "dev").clipboard == .toGuest)
-        #expect(info.clipboard?.sharing == .toGuest)
-    }
-
-    // A configuration made without a setting is off; the person turns it on, on its worker first.
-    @Test func macOSSharesTheClipboard() async throws {
-        let supervisor = makeSupervisor()
-        let machine = try await macOSMachine()
-        #expect(machine.clipboard == .off)
-        try await run(machine, in: supervisor)
-
-        let info = try await supervisor.change(.clipboard(.both), of: "mac")
-
-        #expect(control.appliedChanges == [.clipboard(.both)])
-        #expect(try await library.machine(named: "mac").clipboard == .both)
-        #expect(info.clipboard?.sharing == .both)
+        #expect(control.appliedChanges == [.clipboard(changed)])
+        #expect(try await library.machine(named: machine.name).clipboard == changed)
+        #expect(info.clipboard?.sharing == changed)
     }
 }

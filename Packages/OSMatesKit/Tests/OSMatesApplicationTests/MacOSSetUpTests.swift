@@ -596,26 +596,22 @@ import Testing
         #expect(guest.typed == ["Terminal", MacGuestTools.setUpCommand])
     }
 
-    @Test func typesNothingUntilFinderShowsUtilities() async throws {
+    // Finder never shows Utilities, or another app is in front of it.
+    @Test(arguments: [
+        (nil, "Finder did not open Utilities"), ("Installer", "Typing is for Finder, and the menu bar shows Installer"),
+    ])
+    func typesNothingUntilFinderShowsUtilities(inFront app: String?, reason: String) async throws {
         let guest = Guest()
-        guest.screen.opensUtilities = false
+        if let app {
+            guest.screen.frontOverUtilities = app
+        } else {
+            guest.screen.opensUtilities = false
+        }
 
         let failure = try #require(await failure(guest))
 
         #expect(failure.step == .installingGuestAgent)
-        #expect(failure.reason.hasPrefix("Finder did not open Utilities"), "\(failure.reason)")
-        #expect(guest.typed.isEmpty)
-        #expect(guest.stopRequests == 0)
-    }
-
-    @Test func typesNothingWhileAnotherAppIsInFrontOfUtilities() async throws {
-        let guest = Guest()
-        guest.screen.frontOverUtilities = "Installer"
-
-        let failure = try #require(await failure(guest))
-
-        #expect(failure.step == .installingGuestAgent)
-        #expect(failure.reason.hasPrefix("Typing is for Finder, and the menu bar shows Installer"), "\(failure.reason)")
+        #expect(failure.reason.hasPrefix(reason), "\(failure.reason)")
         #expect(guest.typed.isEmpty)
         #expect(guest.stopRequests == 0)
     }

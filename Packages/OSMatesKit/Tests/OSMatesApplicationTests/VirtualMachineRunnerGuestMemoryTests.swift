@@ -47,21 +47,15 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(arguments: [UInt64(4 << 30), 7_516_192_768, nil])
-    func aMacOSGuestWithHalfOrMoreSaysNothing(usable: UInt64?) async throws {
-        let (runner, machine, run, coordinator) = try await macOSMachine(usable: usable)
-
-        try await eventually { machine.guest.answered.filter { $0 == "session/state" }.count >= 3 }
-        #expect(Self.shortfalls(coordinator).isEmpty)
-        var reports = await runner.reports().makeAsyncIterator()
-        #expect(await reports.next()?.memoryShortfall == nil)
-        machine.finish(with: .stopped)
-        await run.value
-    }
-
     // Only a macOS guest's agent reports it; another's number is not taken.
-    @Test func aLinuxGuestIsNotHeard() async throws {
-        let (runner, machine, run, coordinator) = try await macOSMachine(usable: Self.bugMemory, system: .linux)
+    @Test(arguments: [
+        (UInt64?(4 << 30), GuestOperatingSystem.macOS), (7_516_192_768, .macOS), (nil, .macOS),
+        (VirtualMachineRunnerTests.bugMemory, .linux),
+    ])
+    func aMacOSGuestWithHalfOrMoreOrAnotherGuestSaysNothing(usable: UInt64?, system: GuestOperatingSystem)
+        async throws
+    {
+        let (runner, machine, run, coordinator) = try await macOSMachine(usable: usable, system: system)
 
         try await eventually { machine.guest.answered.filter { $0 == "session/state" }.count >= 3 }
         #expect(Self.shortfalls(coordinator).isEmpty)

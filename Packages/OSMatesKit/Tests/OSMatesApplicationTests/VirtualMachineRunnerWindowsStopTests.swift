@@ -497,7 +497,8 @@ extension VirtualMachineRunnerTests {
         #expect(ContinuousClock.now - started >= every)
     }
 
-    @Test func powerOffEndsAWait() async throws {
+    // A power-off ends the worker with the machine, a force stop leaves it to osmatesd.
+    @Test(arguments: [true, false]) func aPowerOffOrAForceStopEndsAWait(powersOff: Bool) async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine { $0.powerOffOutcome = .ignored }
         try await eventually { await runner.agentStatus().guest != nil }
         let writes = keepWriting(machine)
@@ -505,30 +506,19 @@ extension VirtualMachineRunnerTests {
 
         let stop = Task { await runner.shutDown(timeout: .seconds(1)) }
         try await waitFor(coordinator, Self.isWaiting(.shuttingDown))
-        await runner.powerOff()
+        if powersOff {
+            await runner.powerOff()
+        } else {
+            await runner.forceStop()
+        }
         await stop.value
         await run.value
 
         #expect(machine.stops == 1)
-        #expect(await runner.stopEndsWorker)
-        #expect(coordinator.reports.last == .init(state: .stopped, detail: VirtualMachineRunner.poweredOff))
-    }
-
-    @Test func forceStopEndsAWait() async throws {
-        let (runner, machine, run, coordinator) = try await windowsMachine { $0.powerOffOutcome = .ignored }
-        try await eventually { await runner.agentStatus().guest != nil }
-        let writes = keepWriting(machine)
-        defer { writes.cancel() }
-
-        let stop = Task { await runner.shutDown(timeout: .seconds(1)) }
-        try await waitFor(coordinator, Self.isWaiting(.shuttingDown))
-        await runner.forceStop()
-        await stop.value
-        await run.value
-
-        #expect(machine.stops == 1)
-        #expect(await !runner.stopEndsWorker)
-        #expect(coordinator.reports.last == .init(state: .stopped))
+        #expect(await runner.stopEndsWorker == powersOff)
+        #expect(
+            coordinator.reports.last
+                == .init(state: .stopped, detail: powersOff ? VirtualMachineRunner.poweredOff : nil))
     }
 
     @Test func reportsTheWaitAgainOnRejoin() async throws {
@@ -882,24 +872,23 @@ extension VirtualMachineRunnerTests {
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
-    @Test func forceStopStopsAMachineWhoseEngineEndsTheStopAsAFailure() async throws {
+    // A termination says why.
+    @Test(arguments: [false, true]) func aForceStopOrTerminationStopsAMachineWhoseEngineEndsTheStopAsAFailure(
+        terminates: Bool
+    ) async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         machine.endStops(failing: Self.stoppedUnexpectedly, throwing: true)
 
-        await runner.forceStop()
+        if terminates {
+            await runner.terminate()
+        } else {
+            await runner.forceStop()
+        }
         await run.value
 
-        #expect(coordinator.reports.last == .init(state: .stopped))
-    }
-
-    @Test func terminationOfAMachineWhoseEngineEndsTheStopAsAFailureSaysWhy() async throws {
-        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
-        machine.endStops(failing: Self.stoppedUnexpectedly, throwing: true)
-
-        await runner.terminate()
-        await run.value
-
-        #expect(coordinator.reports.last == .init(state: .stopped, detail: VirtualMachineRunner.terminated))
+        #expect(
+            coordinator.reports.last
+                == .init(state: .stopped, detail: terminates ? VirtualMachineRunner.terminated : nil))
     }
 
     @Test func aShutdownCutThatTheEngineEndsAsAFailureStops() async throws {

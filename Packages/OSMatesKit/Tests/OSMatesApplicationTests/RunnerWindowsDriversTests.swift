@@ -262,9 +262,11 @@ import Testing
         try await stop(machine, run)
     }
 
-    // A first start's restart cuts the pass, which the next hand-out finishes; a second cut ends it.
-    @Test func runsAgainOnceAfterAGuestRestart() async throws {
-        let (_, machine, coordinator, run) = try await running { guest in guest.cut(atStart: 3, restartsGuest: true) }
+    // A restart or a lost connection cuts the pass, which the next hand-out finishes; a second cut ends it.
+    @Test(arguments: [true, false]) func runsAgainOnceAfterACut(restartsGuest: Bool) async throws {
+        let (_, machine, coordinator, run) = try await running { guest in
+            guest.cut(atStart: 3, restartsGuest: restartsGuest)
+        }
         try await ended(coordinator)
 
         #expect(Self.installed(coordinator.events) != nil)
@@ -494,18 +496,6 @@ import Testing
 
         #expect(Self.notInstalled(coordinator.events) == "this worker has none of the app's Windows driver files")
         #expect(!machine.guest.journal.contains { $0.contains(WindowsDriverSet.stagingParent) })
-        try await stop(machine, run)
-    }
-
-    // A connection lost without a guest restart cuts the pass as a restart does: it runs again once.
-    @Test func runsAgainOnceAfterALostConnection() async throws {
-        let (_, machine, coordinator, run) = try await running { guest in guest.cut(atStart: 3, restartsGuest: false) }
-        try await ended(coordinator)
-
-        #expect(Self.installed(coordinator.events) != nil)
-        #expect(
-            coordinator.events.filter { if case .windowsDriversInstalling = $0 { true } else { false } }.count == 1)
-        #expect(started(machine).filter { $0.contains("mkdir") }.count == 2 + set.folders.count)
         try await stop(machine, run)
     }
 
