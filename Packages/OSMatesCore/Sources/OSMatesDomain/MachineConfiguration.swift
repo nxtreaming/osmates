@@ -89,7 +89,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     // Secure Boot from a Linux machine's next cold start: absent leaves its variable store as the firmware makes it,
     // true turns it on with Virtualization.framework's default keys, false off (ADR-0167).
     public var secureBoot: Bool?
-    // 3D acceleration from its next start, for a Linux machine with a display; absent is off (ADR-0157).
+    // 3D acceleration from its next start, for a Linux or Windows machine with a display; absent is the system's
+    // default, off for Linux and on for Windows (ADR-0157, ADR-0193).
     public var acceleratedGraphics: Bool?
     // A Windows machine's displays from its next start, each a window of its own; absent is one (ADR-0188).
     public var displayCount: Int?

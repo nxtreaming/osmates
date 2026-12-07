@@ -385,9 +385,11 @@ date: 2026-11-12
     and runs the 2D GPU on viogpudo. An agent of another build is updated before the hand-out
     ([ADR-0040](0040-guest-agent-updates-itself.md)) or refused, and a machine without the agent never gets the step:
     either way it starts with the accelerated GPU on viogpudo, as above, and nothing breaks.
-  - A Windows 3D driver of OSMates' own, test-signed in a Debug build's clone, keeps its rank: viogpu3d matches the
-    accelerated GPU's revision alone, and outranks the signed package there. The way back to 2D for such a clone is
-    `--no-3d`, whose 2D GPU is the device instance that kept viogpudo, or a start on the basic display, or a revert.
+  - A Windows 3D driver of OSMates' own, test-signed in a Debug build's clone, matches the accelerated GPU's revision
+    alone and outranks the signed package there in Windows' ranking. The boot step does not rank: it finds another
+    version on the accelerated GPU and installs the signed package over it with `INSTALLFLAG_FORCE`, so such a driver
+    drives the GPU from its own `pnputil /add-driver /install` until Windows restarts. A start with 3D off leaves it
+    in the store, as it is no package OSMates shipped, and its 2D GPU is the device instance that kept viogpudo.
 - Point 2's renderer is amended again on 2026-11-14: the fork draws polygon modes too, so KosmicKrisp has
   `fillModeNonSolid` and meets every device requirement of DXVK for Direct3D 11 and 9. Lines are Metal's lines fill
   mode; points are drawn by a geometry shader, the application's or a passthrough one, as the vertices of each triangle

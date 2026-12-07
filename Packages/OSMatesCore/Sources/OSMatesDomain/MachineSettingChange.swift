@@ -7,12 +7,12 @@ import Foundation
 // its next start (ADR-0144), whether a machine keeps the Mac awake on either engine (ADR-0109), whether it starts at
 // login at any time (ADR-0123), a Linux machine's Rosetta while it is stopped, as it adds a device (ADR-0134), its
 // egress policy while it runs too, which the worker applies by its run's path (ADR-0086), the disc in a drive while it
-// runs or is shut down, never suspended (ADR-0152), a Linux machine's 3D acceleration while it is stopped, as it
-// changes its GPU (ADR-0157), whether its watchdog restarts it at any time (ADR-0158), a library machine's
-// credential grants at any time, which only osmatesd makes (ADR-0160), and a Linux machine's Secure Boot while it is
-// stopped, as the worker sets its variable store at a cold start (ADR-0167). An engine machine's camera, and the Mac's
-// camera that feeds it, at any time, which a running machine's worker applies first (ADR-0198), an engine machine's
-// security key while it is stopped, as the worker opens its passkeys at a start (ADR-0199), and nested
+// runs or is shut down, never suspended (ADR-0152), a Linux or Windows machine's 3D acceleration while it is stopped,
+// as it changes its GPU (ADR-0157, ADR-0193), whether its watchdog restarts it at any time (ADR-0158), a library
+// machine's credential grants at any time, which only osmatesd makes (ADR-0160), and a Linux machine's Secure Boot
+// while it is stopped, as the worker sets its variable store at a cold start (ADR-0167). An engine machine's camera,
+// and the Mac's camera that feeds it, at any time, which a running machine's worker applies first (ADR-0198), an engine
+// machine's security key while it is stopped, as the worker opens its passkeys at a start (ADR-0199), and nested
 // virtualization while it is stopped, on a Mac whose engine offers it (ADR-0205). A name at any time, which a running
 // machine's worker takes for its windows' titles, and a host name while it is shut down (ADR-0235).
 public enum MachineSettingChange: Codable, Hashable, Sendable {

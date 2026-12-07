@@ -91,7 +91,7 @@ date: 2026-11-10
   offers no swapchain on it, so its Vulkan programs with a window take lavapipe. On Omarchy the person installs the
   driver, as the user guide says.
 - A machine with 3D acceleration has one more process, and one per Vulkan program in its guest, 32 at most; a Windows
-  guest in a Debug build has one per Vulkan or Direct3D program too, 64 at most.
+  guest has one per Vulkan or Direct3D program too, 64 at most.
 - A fault in KosmicKrisp or in Venus' decoder gives the guest the person's rights in that process, without the worker's
   hypervisor, virtualization and microphone entitlements. The server is not sandboxed: it can read the person's files
   and reach the network.

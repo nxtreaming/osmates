@@ -531,8 +531,10 @@ off and test signing on. A Debug build turns Secure Boot off on a shut-down clon
 into the clone's `nvram.bin` and keeps every key. A Release build refuses both for Windows, the app never offers
 them, and a base, which is no clone, refuses them too (ADR-0193 point 11). Before the stop, suspend BitLocker in the
 guest with `manage-bde -protectors -disable C: -RebootCount 0`, as Secure Boot's state is in PCR 7. After the next
-start, `bcdedit /set testsigning on` and a restart let the driver load. It binds the accelerated GPU alone and
-outranks the signed package there, and viogpudo keeps the 2D GPU.
+start, `bcdedit /set testsigning on` and a restart let the driver load. It binds the accelerated GPU alone, and
+viogpudo keeps the 2D GPU. Install it with `pnputil /add-driver <inf> /install` once the agent serves: each boot's
+step finds another driver on the accelerated GPU and installs the signed package over it, so yours runs until Windows
+restarts.
 
 ### Agent interruptions
 
