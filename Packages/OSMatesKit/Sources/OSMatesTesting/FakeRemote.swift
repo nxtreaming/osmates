@@ -246,6 +246,11 @@ public actor FakeRemoteService: RemoteService {
         status.networkListening = status.settings.network
     }
 
+    // This Network listens, but macOS keeps OSMates off the local network, as osmates-remoted's browse found.
+    public func reportLocalNetworkDenied() {
+        status.localNetworkDenied = status.networkListening
+    }
+
     // The Tailnet listener's state, as osmates-remoted reports it.
     public func report(tailnet: TailnetState) {
         status.tailnet = tailnet
@@ -272,6 +277,7 @@ public actor FakeRemoteService: RemoteService {
         }
         if !settings.network {
             status.networkListening = false
+            status.localNetworkDenied = false
         }
         if !settings.tailnet {
             status.tailnet = .off

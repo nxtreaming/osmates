@@ -57,6 +57,8 @@ public final class RemoteSettingsModel {
     public var isNetworkOn: Bool { status?.settings.network ?? false }
     public var isNetworkListening: Bool { status?.networkListening ?? false }
     public var networkProblem: String? { status?.networkProblem }
+    // This Network listens, but Bonjour doesn't announce this Mac to the person's other Macs.
+    public var isLocalNetworkDenied: Bool { status?.localNetworkDenied ?? false }
     public var fingerprint: DeviceFingerprint? { status?.fingerprint ?? devices.thisMac }
     // Why This Network doesn't listen when the device key needs the person.
     public var keyProblem: DeviceKeyProblem? { status?.deviceKey }

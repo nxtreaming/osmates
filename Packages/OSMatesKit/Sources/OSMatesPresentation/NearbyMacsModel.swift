@@ -6,6 +6,8 @@ import Observation
 @Observable
 public final class NearbyMacsModel {
     public private(set) var names: [String] = []
+    // macOS keeps OSMates off the local network, so no Mac is listed until the person allows it.
+    public private(set) var isLocalNetworkDenied = false
     @ObservationIgnored private let nearby: any NearbyMacs
 
     public init(nearby: any NearbyMacs) {
@@ -14,8 +16,15 @@ public final class NearbyMacsModel {
 
     // Until the caller's task ends, which stops the browsing.
     public func follow() async {
-        for await found in nearby.names() {
-            names = found
+        for await update in nearby.browse() {
+            switch update {
+            case .found(let found):
+                names = found
+                isLocalNetworkDenied = false
+            case .localNetworkDenied:
+                names = []
+                isLocalNetworkDenied = true
+            }
         }
     }
 }

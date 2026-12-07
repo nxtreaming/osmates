@@ -64,6 +64,9 @@ public actor RemoteHelper {
         // May wait on the keychain's dialog for as long as the person takes.
         public var key: @Sendable (DeviceKeyRequest, _ thisMac: DeviceFingerprint?) async -> DeviceKeyOutcome
         public var sessions: any DeviceSessionEndpoint
+        // Browsed while the listener listens: a browse macOS refuses says Bonjour doesn't announce this Mac either,
+        // since the listener's own announcement fails without a word (TN3179).
+        public var nearby: (any NearbyMacs)?
 
         public init(
             service: any RemoteDeviceHelperService,
@@ -72,13 +75,14 @@ public actor RemoteHelper {
             key: @escaping @Sendable (DeviceKeyRequest, _ thisMac: DeviceFingerprint?) async -> DeviceKeyOutcome = {
                 _, _ in .refused(.unreadable)
             },
-            sessions: any DeviceSessionEndpoint
+            sessions: any DeviceSessionEndpoint, nearby: (any NearbyMacs)? = nil
         ) {
             self.service = service
             self.listen = listen
             self.dial = dial
             self.key = key
             self.sessions = sessions
+            self.nearby = nearby
         }
     }
 
@@ -97,6 +101,9 @@ public actor RemoteHelper {
     private var listener: (any RemoteListener)?
     private var ipv6Listener: (any RemoteListener)?
     private var networkListener: (any DeviceListening)?
+    // The browse of the listener that listens now; an update of an earlier one that was already under way says nothing.
+    private var browsing: (task: Task<Void, Never>, number: Int)?
+    private var browses = 0
     private var reported: RemoteNetworkState?
     private var dialing: [RemoteDialID: Task<Void, Never>] = [:]
     // The dials that began to hand osmatesd their socket, which its state then drops; a dial it drops otherwise, it
@@ -260,6 +267,7 @@ public actor RemoteHelper {
                     networkListener = opened
                     Self.logger.notice("osmates-remoted listens on port \(DeviceProtocol.port, privacy: .public)")
                     await report(.listening, to: network)
+                    browse(network)
                 } catch let failure as DeviceKeyFailure {
                     // Asking again won't change it: the person allows the key or makes a new one.
                     Self.logger.error("This Network waits for its key: \(failure.problem.rawValue, privacy: .public)")
@@ -277,6 +285,7 @@ public actor RemoteHelper {
             }
         } else if !state.settings.network, let open = networkListener {
             networkListener = nil
+            stopBrowsing()
             await open.close()
             await network.sessions.closeAll()
             await report(.off, to: network)
@@ -308,8 +317,32 @@ public actor RemoteHelper {
         keying = nil
         guard renewed, let open = networkListener else { return }
         networkListener = nil
+        stopBrowsing()
         reported = nil
         await open.close()
+    }
+
+    private func browse(_ network: Network) {
+        guard let nearby = network.nearby else { return }
+        stopBrowsing()
+        browses += 1
+        let number = browses
+        let task = Task {
+            for await update in nearby.browse() {
+                await self.browsed(update, number: number, network)
+            }
+        }
+        browsing = (task, number)
+    }
+
+    private func browsed(_ update: NearbyMacsUpdate, number: Int, _ network: Network) async {
+        guard browsing?.number == number, networkListener != nil, draining == nil else { return }
+        await report(update == .localNetworkDenied ? .localNetworkDenied : .listening, to: network)
+    }
+
+    private func stopBrowsing() {
+        browsing?.task.cancel()
+        browsing = nil
     }
 
     private func answers(_ id: RemoteDialID) {
@@ -341,6 +374,7 @@ public actor RemoteHelper {
 
     private func closeListeners() async {
         await closeLocal()
+        stopBrowsing()
         await networkListener?.close()
         networkListener = nil
         await tailnet?.close()

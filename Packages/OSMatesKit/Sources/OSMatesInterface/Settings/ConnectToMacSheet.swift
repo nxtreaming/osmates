@@ -59,7 +59,14 @@ public struct ConnectToMacSheet: View {
     }
 
     @ViewBuilder private var choose: some View {
-        if nearby.names.isEmpty {
+        if nearby.isLocalNetworkDenied {
+            Warning(
+                Text(
+                    "OSMates can’t use the local network, so it can’t find Macs nearby. Turn on OSMates in System Settings > Privacy & Security > Local Network.",
+                    bundle: .module)
+            )
+            .accessibilityIdentifier("connect.localNetwork")
+        } else if nearby.names.isEmpty {
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)

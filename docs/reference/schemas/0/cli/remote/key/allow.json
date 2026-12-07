@@ -327,6 +327,9 @@
     "helperRunning": {
       "type": "boolean"
     },
+    "localNetworkDenied": {
+      "type": "boolean"
+    },
     "networkListening": {
       "type": "boolean"
     },
@@ -360,6 +363,7 @@
     "cloudGrants",
     "connections",
     "helperRunning",
+    "localNetworkDenied",
     "networkListening",
     "pairedMacs",
     "passkeys",

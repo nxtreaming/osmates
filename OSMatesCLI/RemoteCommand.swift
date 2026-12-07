@@ -253,6 +253,11 @@ struct RemoteCommand: AsyncParsableCommand {
                     ? "listens on port \(DeviceProtocol.port)" : "starts on port \(DeviceProtocol.port)")
             lines.append(
                 "This Network is on and \(state), with \(count(status.pairedMacs, "Mac")) that may connect here.")
+            if status.localNetworkDenied {
+                lines.append(
+                    "Your other Macs don't list this one: OSMates can't use the local network. Turn on OSMates in "
+                        + "System Settings > Privacy & Security > Local Network.")
+            }
         } else {
             lines.append("This Network is off. Turn it on with `osmates remote set network on`.")
         }

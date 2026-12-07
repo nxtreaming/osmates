@@ -4464,6 +4464,12 @@
     "OSMates can’t tell whether these apps are on this Mac until it can read their settings." : {
 
     },
+    "OSMates can’t use the local network, so it can’t find Macs nearby. Turn on OSMates in System Settings > Privacy & Security > Local Network." : {
+
+    },
+    "OSMates can’t use the local network, so your other Macs don’t list this one in Connect to a Mac. Turn on OSMates in System Settings > Privacy & Security > Local Network." : {
+
+    },
     "OSMates confirms the account again before then while the Mac is online." : {
 
     },

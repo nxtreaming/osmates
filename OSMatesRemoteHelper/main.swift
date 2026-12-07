@@ -130,7 +130,7 @@ let network = RemoteHelper.Network(
         ).dial(dial, answering: answering)
     },
     key: { request, thisMac in await deviceKey(request, expected: thisMac) },
-    sessions: deviceSessions)
+    sessions: deviceSessions, nearby: BonjourNearbyMacs())
 
 // Cloud clients reach MCP through the person's own Funnel, with TLS ending here under the tailnet's certificate; each
 // name has one MCP endpoint, whose sessions a renewed certificate keeps.

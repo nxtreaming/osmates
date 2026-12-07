@@ -488,6 +488,8 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
     // This Network's listener on port 7331, as osmates-remoted last reported it, and why it fails when it does.
     public var networkListening: Bool
     public var networkProblem: String?
+    // It listens, but macOS keeps OSMates off the local network, so Bonjour doesn't announce this Mac (TN3179).
+    public var localNetworkDenied: Bool
     // This Mac's device certificate, which a paired Mac pins.
     public var fingerprint: DeviceFingerprint?
     // Set when the key needs the person, as This Network's listener or a connection out found it: Allow… for
@@ -505,9 +507,10 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
 
     public init(
         settings: RemoteSettings, url: String = LocalListener.url, tokens: Int, connections: Int, helperRunning: Bool,
-        networkListening: Bool = false, networkProblem: String? = nil, fingerprint: DeviceFingerprint? = nil,
-        deviceKey: DeviceKeyProblem? = nil, pairedMacs: Int = 0, reachedMacs: Int = 0, tailnet: TailnetState = .off,
-        passkeys: Int = 0, cloud: CloudState = .off, cloudGrants: Int = 0
+        networkListening: Bool = false, networkProblem: String? = nil, localNetworkDenied: Bool = false,
+        fingerprint: DeviceFingerprint? = nil, deviceKey: DeviceKeyProblem? = nil, pairedMacs: Int = 0,
+        reachedMacs: Int = 0, tailnet: TailnetState = .off, passkeys: Int = 0, cloud: CloudState = .off,
+        cloudGrants: Int = 0
     ) {
         self.settings = settings
         self.url = url
@@ -516,6 +519,7 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
         self.helperRunning = helperRunning
         self.networkListening = networkListening
         self.networkProblem = networkProblem
+        self.localNetworkDenied = localNetworkDenied
         self.fingerprint = fingerprint
         self.deviceKey = deviceKey
         self.pairedMacs = pairedMacs

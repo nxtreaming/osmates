@@ -223,6 +223,14 @@ public struct RemoteSettingsView: View {
                     Text("Status", bundle: .module)
                 }
             }
+            if model.isLocalNetworkDenied {
+                Warning(
+                    Text(
+                        "OSMates can’t use the local network, so your other Macs don’t list this one in Connect to a Mac. Turn on OSMates in System Settings > Privacy & Security > Local Network.",
+                        bundle: .module)
+                )
+                .accessibilityIdentifier("settings.remote.localNetwork")
+            }
             if let fingerprint = model.fingerprint {
                 LabeledContent {
                     Text(verbatim: fingerprint.short)
