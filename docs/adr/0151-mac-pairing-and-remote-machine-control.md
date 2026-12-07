@@ -221,17 +221,19 @@ date: 2026-11-04
     Macs comes from a `NearbyMacs` port the app's composition root gives `BonjourNearbyMacs`.
     `osmates remote set network on|off`, `devices` (`--json`), `pair`, `pair --to`, `unpair`, `key allow` and `key new`
     (`--json`); `remote status` says This Network's state, this Mac's key and, when the key needs the person, why.
-    - Without Local Network access a Bonjour browse waits with `kDNSServiceErr_PolicyDenied`, the check TN3179 gives,
-      while an `NWListener` says nothing of the announcement it couldn't make. Connect to Mac... says then that OSMates
-      can't use the local network and where in System Settings to turn it on. While This Network listens the helper
-      browses `_osmates._tcp` through the same port, the app's permission being its own, and reports a refused browse
-      as `localNetworkDenied`, which `osmates remote status` (`localNetworkDenied` in `--json`) and Settings > Remote
-      say with the same path; the port still takes connections. A browse that is ready again clears it.
     Settings > Remote offers Allow… and New Device Key… then, This Network on or off. Connect to Mac…'s Cancel, or
     another Mac chosen, makes a connection still being made stale: it is closed unread when it comes, and neither it
     nor its failure changes the sheet. The app's Info.plist names `_osmates._tcp` in
     NSBonjourServices and its Local Network text covers the person's Macs; a local-network attribution check reads which
     app macOS names when the helper connects out.
+    - Without Local Network access a Bonjour browse waits with `kDNSServiceErr_PolicyDenied`, the check TN3179 gives,
+      while an `NWListener` says nothing of the announcement it couldn't make. Connect to a Mac… then says that OSMates
+      can't use the local network and where in System Settings to turn it on; results that change while the browse
+      waits leave that in place. While This Network listens, the helper browses `_osmates._tcp` through the same
+      `NearbyMacs` port, under the app's permission since macOS counts the app as the helper's responsible code, and
+      reports a refused browse as `localNetworkDenied`. `osmates remote status` (`localNetworkDenied` in `--json`) and
+      Settings > Remote then say so with the same path, while port 7331 still takes connections. A browse that is
+      ready again clears it.
 
 11. **The trail.** `osmatesd` records a pairing by the reply of the code typed, a Mac kept by the other Mac, an
     unpairing and each paired Mac's connection's start and end, by the Mac's id, name and fingerprint; the end of a
@@ -267,8 +269,8 @@ date: 2026-11-04
 - An agent on a laptop drives the machines of a Mac Studio in the next room or behind the person's VPN, asked about
   and held to what the person allows on the Studio; the Studio's questions can be answered on the laptop.
 - macOS asks once on each Mac whether OSMates may use the local network. A Mac that says no reaches others only by an
-  address it can route to without that permission, lists none on Bonjour and isn't listed; its Connect to Mac... and
-  Settings > Remote say why.
+  address it can route to without that permission, lists none on Bonjour and isn't listed; its Connect to a Mac…
+  and Settings > Remote say why.
 - A guest never reaches the Device listener's TLS: a machine network's peers and interfaces close before it.
 - The key is in the login keychain, not the hardware: a program of the person's account can ask the keychain for it,
   and the keychain asks first. A login keychain set to lock stops This Network until it is unlocked.
