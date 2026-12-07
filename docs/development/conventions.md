@@ -299,6 +299,8 @@ arguments and structured content, and the error codes are one API, versioned by 
     `ViewSettling.settle`, which turns the main run loop until they hold still. Never wait with a bare loop,
     `await task.value`, or a fixed number of sleeps or run loop spins. Sleep with `try await Task.sleep`; `try?`
     swallows the cancel and runs on.
+  - Give code that waits on time the clock it counts, and move a `ManualClock` in its tests: no test sleeps for an
+    answer or checks how long something took by the Mac's clock ([Time in tests](testing.md#time-in-tests)).
   - Run a program of the Mac with `HostTool.run`, which waits through `ChildProcess` and ends the program at its
     limit, never `Process` with `waitUntilExit` or a pipe read.
   - Test new use cases and domain rules with fakes in `Packages/OSMatesKit/Tests`.
