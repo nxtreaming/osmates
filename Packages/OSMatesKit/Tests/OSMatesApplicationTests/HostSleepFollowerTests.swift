@@ -9,7 +9,7 @@ import Testing
 // The worker holds its machine before it answers macOS, answers within its limit whatever is under way, and lets the
 // machine go at the full wake only (ADR-0109).
 @Suite(.timeLimit(.minutes(1))) struct HostSleepFollowerTests {
-    let world = HostSleepWorld()
+    let world = RunnerWorld()
 
     @Test func holdsTheMachineBeforeMacOSIsAnswered() async throws {
         let (machine, run) = try await world.run()

@@ -19,24 +19,21 @@ import Testing
         answerWait: Duration = .seconds(1), startedProcessKept: Duration = GuestProcessLimits.keptUnasked,
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
         capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
-        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
         agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
         approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
         snapshotFlush: Duration = .seconds(2), videoRoomCheck: Duration = .seconds(10),
         videoEndLimit: Duration = .seconds(2), hostLocale: (any HostLocaleSource)? = nil,
-        guestClock: (@Sendable () -> SuspendingClock.Instant)? = nil
+        clock: any Clock<Duration> = SuspendingClock()
     ) -> VirtualMachineRunner {
-        var timing = VirtualMachineRunner.Timing(
+        let timing = VirtualMachineRunner.Timing(
             guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
             heartbeatTimeout: heartbeatTimeout, heartbeatReplyDeadline: heartbeatReplyDeadline,
-            answerWait: answerWait, startedProcessKept: startedProcessKept, programClock: programClock,
-            agentLostAfter: .milliseconds(100),
+            answerWait: answerWait, startedProcessKept: startedProcessKept, agentLostAfter: .milliseconds(100),
             unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
             snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait,
             agentPointerLimit: agentPointerLimit, approachBudget: approachBudget, approachWindow: approachWindow,
             suspendFlush: suspendFlush, snapshotFlush: snapshotFlush, startNetworkWindow: .zero,
-            videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit)
-        if let guestClock { timing.guestClock = guestClock }
+            videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit, clock: clock)
         return VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
             retryDelays: [.milliseconds(1)], timing: timing,
@@ -346,12 +343,11 @@ import Testing
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in },
         capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
-        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
         agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
         approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
         snapshotFlush: Duration = .seconds(2), videoRoomCheck: Duration = .seconds(10),
         videoEndLimit: Duration = .seconds(2), hostLocale: (any HostLocaleSource)? = nil,
-        guestClock: (@Sendable () -> SuspendingClock.Instant)? = nil
+        clock: any Clock<Duration> = SuspendingClock()
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
@@ -360,10 +356,9 @@ import Testing
             heartbeatReplyDeadline: heartbeatReplyDeadline, agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
             snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait, answerWait: answerWait,
             startedProcessKept: startedProcessKept, guestAgents: guestAgents, capacity: capacity,
-            programClock: programClock, agentPointerLimit: agentPointerLimit, approachBudget: approachBudget,
+            agentPointerLimit: agentPointerLimit, approachBudget: approachBudget,
             approachWindow: approachWindow, suspendFlush: suspendFlush, snapshotFlush: snapshotFlush,
-            videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit, hostLocale: hostLocale,
-            guestClock: guestClock)
+            videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit, hostLocale: hostLocale, clock: clock)
         engine.prepareGuest = start
         let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }

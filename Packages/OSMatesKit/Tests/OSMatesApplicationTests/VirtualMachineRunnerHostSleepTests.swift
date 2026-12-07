@@ -13,13 +13,13 @@ import Testing
         state: .paused, detail: PauseReason.hostAsleep.description, pauseReason: .hostAsleep)
     static let volumeFull = PauseReason.volumeFull(path: "/Volumes/Full/disk.img")
 
-    func sleep(_ world: HostSleepWorld) async {
+    func sleep(_ world: RunnerWorld) async {
         #expect(await world.runner.takeHostSleepHold() == .held)
         await world.runner.reportHostSleep()
     }
 
     @Test func reportsThePauseBeforeMacOSIsAnswered() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run()
 
         await sleep(world)
@@ -33,7 +33,7 @@ import Testing
 
     // The machine reports its hold before the hold returns, and the run loop's report is the one waited for.
     @Test func waitsForTheLoopsPauseReport() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run()
         world.coordinator.reportDelay = .milliseconds(300)
 
@@ -51,7 +51,7 @@ import Testing
     }
 
     @Test func setsTheClockAfterEveryWake() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run()
         try await eventually { await world.runner.agentStatus().guest != nil }
         let before = machine.guest.clockSettings.count
@@ -71,7 +71,7 @@ import Testing
     }
 
     @Test func keepsThePersonsPauseThroughTheMacsSleep() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run()
         try await eventually { await world.runner.agentStatus().guest != nil }
         try await world.runner.pause()
@@ -91,7 +91,7 @@ import Testing
     }
 
     @Test func resumeEndsAHoldForTheMacsSleep() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run()
         try await eventually { await world.runner.agentStatus().guest != nil }
         let before = machine.guest.clockSettings.count
@@ -113,7 +113,7 @@ import Testing
 
     // Only a full wake shows the window.
     @Test func shutDownFromTheWindowEndsTheHold() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run()
         await sleep(world)
 
@@ -126,7 +126,7 @@ import Testing
     }
 
     @Test func quitEndsTheHold() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run()
         try await eventually { await world.runner.agentStatus().guest != nil }
         await sleep(world)
@@ -139,24 +139,25 @@ import Testing
         #expect(world.coordinator.reports.last == .init(state: .stopped))
     }
 
-    // A request waits `guestAgentWait` of the guest's time; the hold is not counted. The guest's clock moves only as
+    // A request waits `guestAgentWait` of the guest's time; the hold is not counted. The runner's clock moves only as
     // the test moves it.
     @Test func aRequestOutlastsTheHoldWhileTheAgentIsAway() async throws {
         let wait = Duration.milliseconds(300)
-        let clock = Locked(SuspendingClock.now)
-        let world = HostSleepWorld(guestAgentWait: wait, guestClock: { clock.value })
+        let clock = ManualClock()
+        let world = RunnerWorld(clock: clock) { $0.guestAgentWait = wait }
         let (machine, run) = try await world.run { $0.isReachable = false }
 
         let request = Task { try await world.runner.guest(.info) }
         try await eventually { await !world.runner.agentWaiters.isEmpty }
-        clock.withLock { $0 += wait / 2 }
+        clock.advance(by: wait / 2)
         await sleep(world)
-        clock.withLock { $0 += wait * 10 }
+        clock.advance(by: wait * 10)
         // A new wait after the move: the request looked at the clock again and waits on.
         let waiting = Set(await world.runner.agentWaiters.keys)
         try await eventually { await !Set(world.runner.agentWaiters.keys).isSubset(of: waiting) }
         machine.guest.isReachable = true
         await world.runner.hostAwoke()
+        clock.advance(by: VirtualMachineRunner.guestAgentRetryInterval)
 
         guard case .info = try await request.value else {
             Issue.record("no info")
@@ -169,7 +170,7 @@ import Testing
     // The guest's time stands still for every hold, but a hold for room still ends the wait with its reason
     // (ADR-0073 point 2).
     @Test func aHoldForRoomEndsAWaitForTheAgent() async throws {
-        let world = HostSleepWorld(guestAgentWait: .seconds(20))
+        let world = RunnerWorld { $0.guestAgentWait = .seconds(20) }
         let (machine, run) = try await world.run { $0.isReachable = false }
         let volumeLow = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30)
         let paused = ServiceError.machinePaused(world.spec.id, volumeLow.description, reason: volumeLow)
@@ -186,21 +187,21 @@ import Testing
         await run.value
     }
 
-    // The guest's clock moves only as the test moves it, so the update's window runs out only on a hold that counts.
+    // The runner's clock moves only as the test moves it, so the update's window runs out only on a hold that counts.
     @Test func theUpdateWindowStandsStillWhileHeld() async throws {
         let window = Duration.milliseconds(200)
-        let clock = Locked(SuspendingClock.now)
-        let world = HostSleepWorld(agentUpdateWait: window, guestClock: { clock.value })
+        let clock = ManualClock()
+        let world = RunnerWorld(clock: clock) { $0.agentUpdateWait = window }
         let (machine, run) = try await world.run { guest in
             guest.identity = FakeGuestAgent.identity(FakeGuestAgent.build(0x01))
             guest.updateOutcomes = [.restarts]
             guest.holdUpdates()
         }
         try await eventually { await world.runner.agentStatus().update != nil }
-        clock.withLock { $0 += window / 2 }
+        clock.advance(by: window / 2)
 
         await sleep(world)
-        clock.withLock { $0 += window * 10 }
+        clock.advance(by: window * 10)
         await world.runner.hostAwoke()
         machine.guest.releaseUpdates()
 
@@ -215,7 +216,7 @@ import Testing
 
     // A stop asked while the Mac sleeps asks the guest once it is awake, and cuts no power.
     @Test(arguments: [false, true]) func vmStopWaitsForTheWake(windows: Bool) async throws {
-        let world = HostSleepWorld(windows: windows)
+        let world = RunnerWorld(windows: windows)
         let (machine, run) = try await world.run()
         try await eventually { await world.runner.agentStatus().guest != nil }
         await sleep(world)
@@ -234,7 +235,7 @@ import Testing
     // The grace counts only the time the guest ran, on both stop paths; Windows' agent refuses, so the button is
     // pressed.
     @Test(arguments: [false, true]) func aShutdownsGraceLeavesTheSleepOut(windows: Bool) async throws {
-        let world = HostSleepWorld(windows: windows)
+        let world = RunnerWorld(windows: windows)
         let (machine, run) = try await world.run()
         try await eventually { await world.runner.agentStatus().guest != nil }
         machine.guest.powerOffOutcome = windows ? .refused("Windows is busy.") : .ignored
@@ -260,7 +261,7 @@ import Testing
 
     // A power/off the hold interrupts is asked again once the Mac is awake.
     @Test func windowsIsAskedAgainAfterAHoldDuringItsPowerOff() async throws {
-        let world = HostSleepWorld(heartbeatTimeout: .seconds(10), windows: true)
+        let world = RunnerWorld(windows: true) { $0.heartbeatTimeout = .seconds(10) }
         let (machine, run) = try await world.run()
         try await eventually { await world.runner.agentStatus().guest != nil }
         machine.guest.powerOffOutcome = .hangs
@@ -282,7 +283,7 @@ import Testing
 
     // Connected before the sleep, without internet after it; `meanwhile` changes the Mac while it sleeps.
     func wakeWithoutInternet(
-        _ world: HostSleepWorld, meanwhile: () -> Void = {}
+        _ world: RunnerWorld, meanwhile: () -> Void = {}
     ) async throws -> (FakeMachine, Task<Void, Never>) {
         let (machine, run) = try await world.run()
         try await eventually { world.networks() == [.connected] }
@@ -294,12 +295,12 @@ import Testing
     }
 
     @Test func joinsTheNetworkWhenItDidNotComeBack() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await wakeWithoutInternet(world)
 
-        try await eventually { world.details.contains(HostSleepWorld.joinedAgain) }
+        try await eventually { world.details.contains(RunnerWorld.joinedAgain) }
         #expect(machine.reconnections == [nil])
-        #expect(world.details.contains { $0.hasPrefix(HostSleepWorld.didNotComeBack) })
+        #expect(world.details.contains { $0.hasPrefix(RunnerWorld.didNotComeBack) })
         try await Task.sleep(for: .milliseconds(200))
         #expect(machine.reconnections.count == 1, "once a wake")
 
@@ -319,22 +320,22 @@ import Testing
 
     // The check after the wake judges a guest without an address too.
     @Test func joinsAGuestThatLostItsAddress() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run()
         try await eventually { world.networks() == [.connected] }
         await sleep(world)
         machine.guest.addresses = []
         await world.runner.hostAwoke()
 
-        try await eventually { world.details.contains(HostSleepWorld.joinedAgain) }
+        try await eventually { world.details.contains(RunnerWorld.joinedAgain) }
         #expect(machine.reconnections == [nil])
-        #expect(world.details.contains { $0.hasPrefix(HostSleepWorld.didNotComeBack) })
+        #expect(world.details.contains { $0.hasPrefix(RunnerWorld.didNotComeBack) })
         machine.finish(with: .stopped)
         await run.value
     }
 
     @Test func doesNotJoinAGuestThatWasNotConnected() async throws {
-        let world = HostSleepWorld()
+        let world = RunnerWorld()
         let (machine, run) = try await world.run { $0.probeOutcome = .timedOut }
         try await eventually { world.networks().contains { if case .isolated = $0 { true } else { false } } }
         await sleep(world)
@@ -342,13 +343,13 @@ import Testing
 
         try await Task.sleep(for: .milliseconds(500))
         #expect(machine.reconnections.isEmpty)
-        #expect(!world.details.contains { $0.hasPrefix(HostSleepWorld.didNotComeBack) })
+        #expect(!world.details.contains { $0.hasPrefix(RunnerWorld.didNotComeBack) })
         machine.finish(with: .stopped)
         await run.value
     }
 
     @Test func doesNotJoinAGuestThatCameBack() async throws {
-        let world = HostSleepWorld(wakeRecheck: .milliseconds(300))
+        let world = RunnerWorld { $0.wakeRecheck = .milliseconds(300) }
         let (machine, run) = try await wakeWithoutInternet(world)
 
         try await eventually { world.networks().contains { if case .isolated = $0 { true } else { false } } }
@@ -368,7 +369,7 @@ import Testing
     // The Mac's own path is the guest's way out: without a steady one through a route that is not a tunnel, a join
     // would change nothing.
     @Test(arguments: HostPath.allCases) func doesNotJoinWithoutTheMacsPath(_ path: HostPath) async throws {
-        let world = HostSleepWorld(pathWait: .milliseconds(300))
+        let world = RunnerWorld { $0.pathWait = .milliseconds(300) }
         let (machine, run) = try await wakeWithoutInternet(world) {
             switch path {
             case .noRoute: world.host.internet = nil
@@ -380,13 +381,13 @@ import Testing
         try await Task.sleep(for: .milliseconds(800))
 
         #expect(machine.reconnections.isEmpty)
-        #expect(!world.details.contains { $0.hasPrefix(HostSleepWorld.didNotComeBack) })
+        #expect(!world.details.contains { $0.hasPrefix(RunnerWorld.didNotComeBack) })
         machine.finish(with: .stopped)
         await run.value
     }
 
     @Test func waitsForTheMacsPathToSettle() async throws {
-        let world = HostSleepWorld(pathWait: .seconds(10))
+        let world = RunnerWorld { $0.pathWait = .seconds(10) }
         let (machine, run) = try await wakeWithoutInternet(world) { world.path.steady = nil }
 
         try await Task.sleep(for: .milliseconds(300))
@@ -400,7 +401,7 @@ import Testing
 
     // Virtualization.framework drops an attachment as the Mac's network changes; a held guest joins once it runs.
     @Test func joinsWhenTheFrameworkDropsTheAttachment() async throws {
-        let world = HostSleepWorld(lossJoinEvery: .milliseconds(100))
+        let world = RunnerWorld { $0.lossJoinEvery = .milliseconds(100) }
         let (machine, run) = try await world.run()
         try await eventually { world.networks() == [.connected] }
 
@@ -419,15 +420,15 @@ import Testing
     }
 
     @Test func joinsAfterDroppedAttachmentsAtMostOnceAnInterval() async throws {
-        let world = HostSleepWorld(lossJoinEvery: .seconds(1))
+        let world = RunnerWorld { $0.lossJoinEvery = .seconds(1) }
         let (machine, run) = try await world.run()
         try await eventually { world.networks() == [.connected] }
 
         let dropped = ContinuousClock.now
-        machine.emit(HostSleepWorld.attachmentDropped)
+        machine.emit(RunnerWorld.attachmentDropped)
         try await eventually { machine.reconnections.count == 1 }
         try await Task.sleep(for: .milliseconds(100))
-        machine.emit(HostSleepWorld.attachmentDropped)
+        machine.emit(RunnerWorld.attachmentDropped)
         try await Task.sleep(for: .milliseconds(300))
         #expect(machine.reconnections.count == 1, "the second waits for the interval")
 
@@ -441,7 +442,7 @@ import Testing
     @Test func oneJoinForADaemonRestartAndAWake() async throws {
         let lease = NetworkLease(networkName: "lab")
         let renewed = NetworkLease(networkName: "lab")
-        let world = HostSleepWorld(spec: Fixtures.sharedNetworkSpec())
+        let world = RunnerWorld(spec: Fixtures.sharedNetworkSpec())
         let coordinator = world.coordinator
         let (machine, run) = try await world.run(sharedNetwork: lease)
         try await eventually { world.networks() == [.connected] }
@@ -467,7 +468,7 @@ import Testing
     @Test func aRestartFailsWithTheJoinThatServedIt() async throws {
         let lease = NetworkLease(networkName: "lab")
         let renewed = NetworkLease(networkName: "lab")
-        let world = HostSleepWorld(spec: Fixtures.sharedNetworkSpec(), lossJoinEvery: .milliseconds(10))
+        let world = RunnerWorld(spec: Fixtures.sharedNetworkSpec()) { $0.lossJoinEvery = .milliseconds(10) }
         let coordinator = world.coordinator
         let (machine, run) = try await world.run(sharedNetwork: lease)
         try await eventually { world.networks() == [.connected] }
@@ -477,7 +478,7 @@ import Testing
         await world.runner.hostAwoke()
         try await eventually { machine.reconnections.count == 1 }
 
-        machine.emit(HostSleepWorld.attachmentDropped)
+        machine.emit(RunnerWorld.attachmentDropped)
         try await eventually { await world.runner.networkJoinsAsked == 2 }
         coordinator.replaceSharedNetwork(with: renewed)
         let rejoin = Task { await world.runner.rejoin() }

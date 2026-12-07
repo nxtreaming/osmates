@@ -7,8 +7,8 @@ import Testing
 @testable import OSMatesApplication
 
 // A running machine on the fake engine, with the Mac's sleep, its keep-awake assertion and its own path as a test
-// drives them (ADR-0109).
-struct HostSleepWorld {
+// drives them (ADR-0109). The runner counts every wait on `clock`, which a test that passes a ManualClock moves.
+struct RunnerWorld {
     let engine = FakeEngine()
     let coordinator: FakeWorkerCoordinator
     let idleSleep = FakeIdleSleepPrevention()
@@ -19,11 +19,9 @@ struct HostSleepWorld {
     let spec: VirtualMachineSpec
 
     init(
-        spec: VirtualMachineSpec = Fixtures.spec(), guestAgentWait: Duration = .seconds(10),
-        agentUpdateWait: Duration = .seconds(10), wakeRecheck: Duration = .milliseconds(20),
-        pathSteady: Duration = .milliseconds(20), pathWait: Duration = .milliseconds(500),
-        lossJoinEvery: Duration = .seconds(60), heartbeatTimeout: Duration = .milliseconds(200), windows: Bool = false,
-        guestClock: (@Sendable () -> SuspendingClock.Instant)? = nil
+        spec: VirtualMachineSpec = Fixtures.spec(), windows: Bool = false,
+        clock: any Clock<Duration> = SuspendingClock(),
+        timing adjust: (inout VirtualMachineRunner.Timing) -> Void = { _ in }
     ) {
         var spec = spec
         if windows {
@@ -36,24 +34,28 @@ struct HostSleepWorld {
         }
         self.spec = spec
         coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
-        var timing = VirtualMachineRunner.Timing(
-            guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
-            heartbeatTimeout: heartbeatTimeout, agentLostAfter: .milliseconds(100),
-            unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait,
-            shutDownRequestShown: .milliseconds(400), snapshotWait: .seconds(1),
-            shutdownWatch: .milliseconds(200), windowsShutdownStall: .seconds(30), lateAgentEvery: .seconds(60),
-            screenReadWait: .seconds(1), stopReadPause: .milliseconds(20), displayWake: .zero,
-            addressWithin: .milliseconds(200), addressPoll: .milliseconds(10), addressRecheck: .milliseconds(20),
-            readinessRecheck: .seconds(30), probeTimeout: .milliseconds(100), startNetworkWindow: .zero,
-            wakeRecheck: wakeRecheck, pathSteady: pathSteady, pathWait: pathWait, lossJoinEvery: lossJoinEvery)
-        if let guestClock {
-            timing.guestClock = guestClock
-        }
+        var timing = Self.timing(clock: clock)
+        adjust(&timing)
         runner = VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: host,
             retryDelays: [.milliseconds(1)], timing: timing,
             guestAgents: .success(FakeGuestAgent.packages), screenReader: windows ? FakeTextRecognizer() : nil,
             idleSleep: idleSleep, internetPath: path)
+    }
+
+    // Heartbeats 20 ms apart and short waits, so that a test on the suspending clock ends in moments.
+    static func timing(clock: any Clock<Duration> = SuspendingClock()) -> VirtualMachineRunner.Timing {
+        VirtualMachineRunner.Timing(
+            guestAgentWait: .seconds(10), heartbeatInterval: .milliseconds(20),
+            heartbeatTimeout: .milliseconds(200), agentLostAfter: .milliseconds(100),
+            unresponsiveAfter: .milliseconds(200), agentUpdateWait: .seconds(10),
+            shutDownRequestShown: .milliseconds(400), snapshotWait: .seconds(1),
+            shutdownWatch: .milliseconds(200), windowsShutdownStall: .seconds(30), lateAgentEvery: .seconds(60),
+            screenReadWait: .seconds(1), stopReadPause: .milliseconds(20), displayWake: .zero,
+            addressWithin: .milliseconds(200), addressPoll: .milliseconds(10), addressRecheck: .milliseconds(20),
+            readinessRecheck: .seconds(30), probeTimeout: .milliseconds(100), startNetworkWindow: .zero,
+            wakeRecheck: .milliseconds(20), pathSteady: .milliseconds(20), pathWait: .milliseconds(500),
+            lossJoinEvery: .seconds(60), clock: clock)
     }
 
     func run(
@@ -96,4 +98,18 @@ struct HostSleepWorld {
 
 extension VirtualMachineRunner {
     var networkJoinsAsked: Int { networkJoins.asked }
+}
+
+// Moves `clock` by `step` while something waits on it, until `condition` holds, so that the loops on it go round as
+// they would in time.
+func drive(
+    _ clock: ManualClock, by step: Duration = .milliseconds(20), until condition: @escaping () async throws -> Bool
+) async throws {
+    try await eventually {
+        if try await condition() { return true }
+        if clock.sleepers > 0 {
+            clock.advance(by: step)
+        }
+        return false
+    }
 }

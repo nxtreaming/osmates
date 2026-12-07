@@ -38,22 +38,31 @@ import Testing
             var pkillExitCode: Int32 = 0
             var holdsAt: InputAction?
             var holdsOnceUtilitiesCloses = false
-            var heldSince: SuspendingClock.Instant?
+            var heldSince: Duration?
             var heldBefore = Duration.zero
             var restartsRootAgentAt: InputAction?
             var restartedAgentAnswers = true
             var restartedRootAgent: FakeGuestAgent?
-            var lastInput: ContinuousClock.Instant?
-            var askedAt: ContinuousClock.Instant?
+            var lastInput: Duration?
+            var askedAt: Duration?
             var shownAtStop: [String] = []
+            var hasEnded = false
         }
 
         private let state = Mutex(State())
+        // Time on the clock the set-up's timing counts on, from the guest's start.
+        let now: @Sendable () -> Duration
         let screen: FakeMacScreen
         let setUpAgent: FakeGuestAgent
         let rootAgent: FakeGuestAgent
 
-        init() {
+        init(clock: ManualClock? = nil) {
+            if let clock {
+                now = { clock.now.offset }
+            } else {
+                let start = SuspendingClock.now
+                now = { start.duration(to: .now) }
+            }
             let box = Box()
             screen = FakeMacScreen(user: MacOSSetUpTests.user) { box.guest?.input ?? [] }
             setUpAgent = FakeGuestAgent(identity: FakeGuestAgent.identity(system: .macOS)) { command in
@@ -112,10 +121,11 @@ import Testing
         var stopRequests: Int { state.withLock { $0.stopRequests } }
         var logs: [String] { state.withLock { $0.logs } }
         var isHeld: Bool { state.withLock { $0.heldSince != nil } }
+        var hasEnded: Bool { state.withLock { $0.hasEnded } }
         // The screen's lines as macOS was asked to shut down.
         var shownAtStop: [String] { state.withLock { $0.shownAtStop } }
 
-        var askedAt: ContinuousClock.Instant? { state.withLock { $0.askedAt } }
+        var askedAt: Duration? { state.withLock { $0.askedAt } }
 
         // From the last key to the request to shut down.
         var lastInputToStop: Duration? {
@@ -123,7 +133,8 @@ import Testing
         }
 
         var heldTime: Duration {
-            state.withLock { state in state.heldBefore + (state.heldSince.map { .now - $0 } ?? .zero) }
+            let now = now()
+            return state.withLock { state in state.heldBefore + (state.heldSince.map { now - $0 } ?? .zero) }
         }
 
         // The texts typed, in order.
@@ -202,11 +213,11 @@ import Testing
         // The agent's power/off or the power button.
         fileprivate func stop(_ entry: String) {
             note(entry)
-            let shown = screen.lines().map(\.text)
+            let (shown, now) = (screen.lines().map(\.text), now())
             state.withLock { state in
                 state.asked = true
                 state.stopped = state.stops
-                state.askedAt = state.askedAt ?? .now
+                state.askedAt = state.askedAt ?? now
                 state.shownAtStop = shown
             }
         }
@@ -218,8 +229,9 @@ import Testing
         }
 
         func resume() {
+            let now = now()
             state.withLock { state in
-                state.heldBefore += state.heldSince.map { .now - $0 } ?? .zero
+                state.heldBefore += state.heldSince.map { now - $0 } ?? .zero
                 state.heldSince = nil
             }
         }
@@ -253,6 +265,14 @@ import Testing
             return result
         }
 
+        // The set-up's run as the user, which says when it ended.
+        func running(_ timing: MacOSSetUp.Timing) -> Task<Void, any Error> {
+            Task {
+                defer { state.withLock { $0.hasEnded = true } }
+                try await setUp(timing: timing).run(user: MacOSSetUpTests.user, password: MacOSSetUpTests.password)
+            }
+        }
+
         func setUp(
             timing: MacOSSetUp.Timing = MacOSSetUpTests.timing,
             guestShortcuts: @escaping @Sendable ([Keystroke], any GuestAgent) async -> [Keystroke]? = { keys, _ in keys
@@ -284,28 +304,30 @@ import Testing
                     let closed =
                         input.contains(.press(MacOSSetUp.closeWindow))
                         && !lines.contains { $0.text.hasSuffix("Utilities") }
+                    let now = now()
                     state.withLock { state in
                         if state.holdsOnceUtilitiesCloses, closed {
                             state.holdsOnceUtilitiesCloses = false
-                            state.heldSince = .now
+                            state.heldSince = now
                         }
                     }
                     return MacOSSetUp.Screen(lines: lines, height: FakeMacScreen.height)
                 },
                 perform: { [self] actions in
+                    let now = now()
                     let restarts = try state.withLock { state in
                         if let refusesAt = state.refusesInputAt, actions.contains(refusesAt) {
                             throw ServiceError.controlFailed("The keyboard is gone.")
                         }
                         if let holdsAt = state.holdsAt, actions.contains(holdsAt) {
                             state.holdsAt = nil
-                            state.heldSince = .now
+                            state.heldSince = now
                         }
                         guard state.heldSince == nil else {
                             throw ServiceError.machinePaused(VirtualMachineID(), "The person paused the machine.")
                         }
                         state.input += actions
-                        state.lastInput = .now
+                        state.lastInput = now
                         guard let restartsAt = state.restartsRootAgentAt, actions.contains(restartsAt) else {
                             return false
                         }
@@ -424,24 +446,22 @@ import Testing
         #expect(settled >= timing.settle, "power/off \(settled) after the last cmd+w")
     }
 
-    // A hold while Finder saves leaves the time out: power/off comes the whole settle after the resume.
+    // A hold while Finder saves leaves the time out: power/off comes the whole settle after the resume. The set-up's
+    // clock moves only as the test moves it.
     @Test func aHoldDuringTheSettleDoesNotCount() async throws {
-        let guest = Guest()
+        let clock = ManualClock()
+        let guest = Guest(clock: clock)
         guest.holdsOnceUtilitiesCloses = true
         var timing = Self.timing
         timing.settle = .milliseconds(300)
-        let resumed = Task {
-            for _ in 0..<2000 where !guest.isHeld {
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            try await Task.sleep(for: .seconds(1))
-            let at = ContinuousClock.now
-            guest.resume()
-            return at
-        }
-
-        try await guest.setUp(timing: timing).run(user: Self.user, password: Self.password)
-        let resumedAt = try await resumed.value
+        timing.clock = clock
+        let setUp = guest.running(timing)
+        try await drive(clock, by: timing.screenPoll) { guest.isHeld }
+        clock.advance(by: .seconds(1))
+        let resumedAt = guest.now()
+        guest.resume()
+        try await drive(clock, by: timing.screenPoll) { guest.hasEnded }
+        try await setUp.value
 
         let asked = try #require(guest.askedAt)
         #expect(asked - resumedAt >= timing.settle, "power/off \(asked - resumedAt) after the resume")
@@ -451,15 +471,19 @@ import Testing
     }
 
     @Test func theSettleEndsWithTheBudget() async throws {
-        let guest = Guest()
+        let clock = ManualClock()
+        let guest = Guest(clock: clock)
         var timing = Self.timing
         timing.budget = .seconds(3)
         timing.settle = .seconds(30)
-        let started = ContinuousClock.now
+        timing.clock = clock
+        let started = clock.now
+        let setUp = guest.running(timing)
 
-        try await guest.setUp(timing: timing).run(user: Self.user, password: Self.password)
+        try await drive(clock, by: timing.screenPoll) { guest.hasEnded }
+        try await setUp.value
 
-        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(started.duration(to: clock.now) < .seconds(10))
         #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
     }
 
@@ -938,22 +962,21 @@ import Testing
             }, "\(guest.logs)")
     }
 
-    // A pause refuses the command at Terminal's prompt; the set-up waits past its budget, then types it once.
+    // A pause refuses the command at Terminal's prompt; the set-up waits past its budget, then types it once. The
+    // set-up's clock moves only as the test moves it.
     @Test func waitsOutAPauseWithoutCountingIt() async throws {
-        let guest = Guest()
+        let clock = ManualClock()
+        let guest = Guest(clock: clock)
         guest.holdsAt = .type(MacGuestTools.setUpCommand)
         var timing = Self.timing
         timing.budget = .seconds(2)
-        let resumed = Task {
-            for _ in 0..<2000 where !guest.isHeld {
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            try await Task.sleep(for: .milliseconds(2500))
-            guest.resume()
-        }
-
-        try await guest.setUp(timing: timing).run(user: Self.user, password: Self.password)
-        try await resumed.value
+        timing.clock = clock
+        let setUp = guest.running(timing)
+        try await drive(clock, by: timing.screenPoll) { guest.isHeld }
+        clock.advance(by: .milliseconds(2500))
+        guest.resume()
+        try await drive(clock, by: timing.screenPoll) { guest.hasEnded }
+        try await setUp.value
 
         #expect(guest.heldTime > timing.budget)
         #expect(guest.typed == ["Terminal", MacGuestTools.setUpCommand])

@@ -43,11 +43,6 @@ struct RunnerChannel: GuestProcessChannel {
     }
 }
 
-// The time the runner stamps a program's start and the asks about it with.
-final class ProgramClock: Sendable {
-    let time = Mutex(SuspendingClock.now)
-}
-
 // Programs followed through a slow or silent agent, and the worker's account of programs it lost (ADR-0071).
 extension VirtualMachineRunnerTests {
     // As startFollowing does: the start goes again while the agent does not answer.
@@ -316,16 +311,15 @@ extension VirtualMachineRunnerTests {
 
     // A program nobody asked about for the agent's keep time is forgotten, so its loss names only its id.
     @Test func forgetsAProgramNobodyAsksAbout() async throws {
-        let clock = ProgramClock()
-        let (runner, machine, run, _) = try await runningMachine(
-            startedProcessKept: .seconds(60), programClock: { clock.time.withLock { $0 } })
+        let clock = ManualClock()
+        let (runner, machine, run, _) = try await runningMachine(startedProcessKept: .seconds(60), clock: clock)
         machine.guest.endless = ["sleep"]
         let kept = GuestProcessID.makeProcess()
         let forgotten = GuestProcessID.makeProcess()
         _ = try await runner.guest(.startProcess(GuestProcessRequest(["sleep", "1"]), id: kept, again: false))
         _ = try await runner.guest(.startProcess(GuestProcessRequest(["sleep", "2"]), id: forgotten, again: false))
         for _ in 0..<2 {
-            clock.time.withLock { $0 += .seconds(40) }
+            clock.advance(by: .seconds(40))
             _ = try await runner.guest(.waitForProcess(process: kept, wait: .zero))
         }
         try await machine.guest.releaseProcess(kept)
@@ -341,24 +335,19 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    // Until the agent first answers, the wait says what the guest writes; then the agent.
+    // Until the agent first answers, the wait says what the guest writes; then the agent. The runner's time moves only
+    // as the test moves it.
     @Test func waitsForTheAgentWithProgress() async throws {
-        let clock = Locked(SuspendingClock.now)
-        let (runner, machine, run, _) = try await runningMachine(
-            before: { $0.isReachable = false }, guestClock: { clock.value })
-        clock.withLock { $0 += .seconds(2) }
-        let writes = Task {
-            var count: UInt64 = 0
-            while !Task.isCancelled {
-                count += 1
-                machine.setDiskWrites(count)
-                try await Task.sleep(for: .milliseconds(20))
-            }
-        }
-        defer { writes.cancel() }
+        let clock = ManualClock()
+        let (runner, machine, run, _) = try await runningMachine(before: { $0.isReachable = false }, clock: clock)
+        // The guest monitor's next look, the agent's next try and the next read of the Mac's route wait on the clock.
+        let waits = 3
+        try await eventually { machine.diskWritesLooks > 0 && clock.sleepers == waits }
+        machine.setDiskWrites(1)
+        clock.advance(by: .seconds(2))
         try await eventually { await runner.silence().sinceWrite != nil }
 
-        let silent = try await runner.waitForAgent(upTo: .milliseconds(300))
+        let silent = try await runner.waitForAgent(upTo: .zero)
         #expect(silent.agent == nil)
         #expect(!silent.silence.answeredSinceStart)
         #expect(silent.silence.agentSilentFor == .seconds(2))
@@ -366,8 +355,10 @@ extension VirtualMachineRunnerTests {
         #expect(silent.silence.problem != nil)
 
         machine.guest.isReachable = true
+        try await eventually { clock.sleepers == waits }
+        clock.advance(by: VirtualMachineRunner.guestAgentRetryInterval)
         try await eventually { (try? await runner.waitForAgent(upTo: .zero))?.agent != nil }
-        let answered = try await runner.waitForAgent(upTo: .seconds(1))
+        let answered = try await runner.waitForAgent(upTo: .zero)
         #expect(answered.agent == FakeGuestAgent.identity())
         #expect(answered.silence.answeredSinceStart)
         machine.finish(with: .stopped)

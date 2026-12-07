@@ -16,8 +16,10 @@ extension VirtualMachineRunnerTests {
         return timing
     }
 
-    // The agent answers no more, as before Windows' agent starts.
+    // The agent answers no more, as before Windows' agent starts. Its first connection ended first, so that no try in
+    // flight connects it again.
     func silencesTheAgent(of machine: FakeMachine, runner: VirtualMachineRunner) async throws {
+        try await eventually { await runner.agentStatus().guest != nil }
         machine.refuseGuestAgentConnections(100_000)
         machine.guest.disconnect()
         try await eventually { (try? await runner.waitForAgent(upTo: .milliseconds(50)))?.agent == nil }
