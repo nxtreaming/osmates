@@ -505,11 +505,14 @@ registers in its last 32 KiB, where the package's driver hands Windows' basic di
 At each boot, before the agent serves, the worker checks the GPU's drivers through the agent (`device/drivers`). On
 the accelerated GPU it installs the package on that GPU's device alone (`device/install`) when it is missing, from
 `C:\Program Files\OSMates\Drivers\viogpu3d`, which it deletes after, and deletes `TdrDebugMode`, which the
-package sets to 1. On the 2D GPU it removes the package with `pnputil /delete-driver <oemN.inf> /uninstall`, as
-Windows puts the package on the 2D GPU too, where it fails to start with code 43 and the desktop falls back to the
-firmware's framebuffer. The worker's log names each change: look for "Windows 3D driver" and "TdrDebugMode" in
-`osmates vm logs <clone>`. In the guest, `pnputil /enum-devices /class Display /drivers` shows which INF drives each
-GPU, and `reg query HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers` shows the timeout values.
+package sets to 1. The first start on the 2D GPU after that finds the package on the 2D GPU too: Windows gives it to
+that GPU's instance as it starts, where it fails with code 43 and the desktop shows the firmware's framebuffer for a
+few seconds. The worker then removes the package with `pnputil /delete-driver <oemN.inf> /uninstall`, trying again
+while Windows holds it in use, and viogpudo drives the 2D GPU from then on. It deletes an INF only while
+`C:\Windows\INF\<oemN.inf>` has the SHA-256 of the package's INF, as Windows gives a freed name to the next package.
+The worker's log names each change: look for "Windows 3D driver" and "TdrDebugMode" in
+`osmates vm logs <clone> --source worker`. In the guest, `pnputil /enum-devices /class Display /drivers` shows which
+INF drives each GPU, and `reg query HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers` shows the timeout values.
 
 Vulkan runs through Venus and Direct3D 11 through the device's capability set 7, which every build offers through
 DXMT's `libdxmt-native.dylib`: `make dxmt` builds it and the build embeds it in the worker's `Contents/Frameworks`,

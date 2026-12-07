@@ -345,9 +345,12 @@ date: 2026-11-12
       `C:\Program Files\OSMates\Drivers\viogpu3d`, reads its SHA-256 back, unpacks it with Windows' own `tar.exe`,
       and has the agent install the INF on the present devices of the accelerated GPU's hardware ID,
       `PCI\VEN_1AF4&DEV_1050&SUBSYS_11011AF4&REV_02` (`device/install`, `UpdateDriverForPlugAndPlayDevices` with
-      `INSTALLFLAG_FORCE`), so no other instance takes it and a newer viogpudo cannot keep it out. The device
-      restarts on the package at the firmware's 1024 x 768, and the window's size reaches it once the agent serves.
-      Older versions of the package the device had go out of the driver store, and the staged files go.
+      `INSTALLFLAG_FORCE`), so no other present instance takes it and a newer viogpudo cannot keep it out. The device
+      restarts on the package at the firmware's 1024 x 768, and the window's size reaches it once the agent serves;
+      in guest runs the install took 2 to 6 seconds, and Direct3D worked without a restart of Windows. Windows' basic
+      display, which takes the framebuffer while the device restarts, stays started until Windows restarts, with a
+      monitor but no part of the desktop, and `dxdiag` lists it as a second display device until then. Older
+      versions of the package the device had go out of the driver store, and the staged files go.
     - On the accelerated GPU with the package, nothing is installed.
     - In both cases the worker deletes `GraphicsDrivers\TdrDebugMode`, which the package writes as 1, "ignore any
       timeout", for every adapter. Without it Windows resets a GPU that stops answering, its default: in a guest run
@@ -359,11 +362,17 @@ date: 2026-11-12
       change it. A reinstall by Windows writes the value again, and the next boot deletes it again.
     - On the 2D GPU, every published INF of a package version OSMates shipped that drives either GPU's instance goes,
       with `pnputil /delete-driver <inf> /uninstall`, which also takes the package's two values away. The package
-      matches both GPUs through `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, so a 2D GPU instance Windows
-      meets for the first time, as in a machine made with 3D on that starts with 3D off, takes the package and fails
-      with code 43, and Windows shows the firmware's 1024 x 768 framebuffer. Removing the package took that instance
-      back to viogpudo at once in a guest run, and leaves no package in the store for a 2D GPU instance to take later.
-      An instance that kept viogpudo, as every machine made before has, never sees the package.
+      matches both GPUs through `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, and Windows gives it to the
+      2D GPU's instance as that instance starts: a new one, as in a machine made with 3D on that starts with 3D off,
+      and one that had viogpudo, as Windows marks an absent instance for the better driver. In guest runs the instance
+      started on the package, failed with code 43 and showed the firmware's 1024 x 768 framebuffer for about 4
+      seconds, until the removal put viogpudo back, before the agent served. While Windows still restarts the
+      instance on viogpudo it refuses the delete as in use (`ERROR_INF_IN_USE_BY_DEVICES`), so the worker tries
+      again every second, 10 times at most; the second try went through in each run. With the package out of the
+      store, the next start on the 2D GPU kept viogpudo from the boot's start. An absent instance keeps its driver's
+      INF name after the package left the store, and Windows gives that name to the next package it publishes, so
+      the worker deletes an INF only while `C:\Windows\INF\<inf>`, which Windows publishes unchanged, has the
+      SHA-256 of the INF of a package OSMates shipped.
     - Nothing happens without a virtio GPU, as on the basic display, or in an installation's runs, whose first normal
       start does it.
 
@@ -372,8 +381,8 @@ date: 2026-11-12
     are held and the window's subtitle says Installing Windows Drivers. Nothing restarts Windows; when Windows asks
     for a restart, the log says so. A failure leaves the machine on viogpudo, which draws on the accelerated GPU too,
     with Direct3D on Windows' basic render driver, and the worker's log says why. No snapshot comes before: the change
-    is the accelerated GPU's driver alone, and the way back is turning 3D off, whose next start runs the 2D GPU
-    instance that kept viogpudo and removes the package. An agent of another build is updated before the hand-out
+    is the accelerated GPU's driver alone, and the way back is turning 3D off, whose next start removes the package
+    and runs the 2D GPU on viogpudo. An agent of another build is updated before the hand-out
     ([ADR-0040](0040-guest-agent-updates-itself.md)) or refused, and a machine without the agent never gets the step:
     either way it starts with the accelerated GPU on viogpudo, as above, and nothing breaks.
   - A Windows 3D driver of OSMates' own, test-signed in a Debug build's clone, keeps its rank: viogpu3d matches the
