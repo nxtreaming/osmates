@@ -403,14 +403,14 @@ struct Machine {
     let run: AgentToolRun
     let images = Locked<[String]>([])
 
-    init(holdClock: any Clock<Duration> = ContinuousClock()) async throws {
+    init(clock: any Clock<Duration> = ContinuousClock()) async throws {
         control = FakeMachineControl(screenshot: try VirtualMachineToolboxTests.png(width: 1024, height: 768))
         let harness = Harness(control: control)
         self.harness = harness
         var toolbox = VirtualMachineToolbox(
             service: harness.supervisor, jobs: harness.jobs, recognizer: FakeTextRecognizer(),
             openFile: { _ in throw CancellationError() }, openSource: { _ in throw CancellationError() })
-        toolbox.holdClock = holdClock
+        toolbox.clock = clock
         self.toolbox = toolbox
         let images = images
         run = AgentToolRun(
@@ -452,7 +452,7 @@ extension GatedHarness {
     // A signal cancels the run mid-hold: the key still goes up, and the command says it was interrupted.
     @Test func aCancelledHoldLetsGo() async throws {
         let clock = ManualClock()
-        let machine = try await Machine(holdClock: clock)
+        let machine = try await Machine(clock: clock)
         let control = machine.control
         let run = machine.run
         let task = Task {

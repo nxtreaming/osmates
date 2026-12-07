@@ -4,6 +4,7 @@ import ImageIO
 import OSMatesAPI
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -55,7 +56,8 @@ import Testing
                 }))
     }
 
-    func startMachine() async throws {
+    func startMachine(on harness: Harness? = nil) async throws {
+        let harness = harness ?? self.harness
         var spec = VirtualMachineSpec(
             name: "alpine", cpuCount: 1, memorySize: 512 << 20,
             boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/Image"), commandLine: "")),
@@ -556,11 +558,13 @@ import Testing
             reportPath: folder.appending(path: "a.json").path(percentEncoded: false), report: report)
     }
 
-    // A silent agent's last error reaches a progress notification as an inline mark.
+    // A silent agent's last error reaches a progress notification as an inline mark. The call follows its job on a
+    // clock that stands still until that notification came.
     @Test func progressNotificationsAreMarked() async throws {
-        try await startMachine()
+        let clock = ManualClock()
+        let harness = Harness(control: control, clock: clock)
+        try await startMachine(on: harness)
         control.guest.endless = ["count"]
-        let harness = harness
         let call = Task {
             try await harness.modern(
                 1, "tools/call",
@@ -570,14 +574,17 @@ import Testing
                     "io.modelcontextprotocol/clientCapabilities": [:], "progressToken": "exec-1",
                 ])
         }
-        let deadline = ContinuousClock.now + .seconds(30)
-        while control.guest.startedProcesses.isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually { !control.guest.startedProcesses.isEmpty }
         control.agentSilence = GuestSilence(
             agentSilentFor: .seconds(41), quietFor: .seconds(41), answeredSinceStart: true,
             problem: HostileGuest.hostile)
-        let result = try await call.value
+        try await eventually {
+            await harness.client.notifications("notifications/progress").contains {
+                $0["params"]?["message"]?.stringValue?.contains("The last connection to the agent failed") == true
+            }
+        }
+        clock.advance(by: .seconds(4))
+        let result = try await value(of: call)
         control.agentSilence = nil
 
         let messages = await harness.client.notifications("notifications/progress").compactMap {

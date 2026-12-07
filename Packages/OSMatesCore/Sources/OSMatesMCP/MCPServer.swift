@@ -348,16 +348,22 @@ public actor MCPServer {
     static let pollInterval = 2000
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "mcp")
 
-    // How long the server waits on what may never answer, such as an osmatesd that launchd cannot spawn (ADR-0012).
+    // How long the server waits on what may never answer, such as an osmatesd that launchd cannot spawn (ADR-0012),
+    // on a clock tests move.
     public struct Limits: Sendable {
         // The organization's keys, which the answer to a client's first request waits for.
         public var instructions: Duration
         // The calls still running when the input ended; those running after it are answered with an error.
         public var finish: Duration
+        public var clock: any Clock<Duration>
 
-        public init(instructions: Duration = .seconds(5), finish: Duration = .seconds(60)) {
+        public init(
+            instructions: Duration = .seconds(5), finish: Duration = .seconds(60),
+            clock: any Clock<Duration> = SuspendingClock()
+        ) {
             self.instructions = instructions
             self.finish = finish
+            self.clock = clock
         }
     }
 
@@ -651,14 +657,18 @@ public actor MCPServer {
         for (id, task) in running where listening.contains(id) {
             task.cancel()
         }
-        let clock = SuspendingClock()
-        let deadline = clock.now.advanced(by: limits.finish)
-        while clock.now < deadline, let task = running.values.first {
-            guard (try? await withDeadline(deadline - clock.now, on: clock) { await task.value }) != nil else { break }
-        }
+        await waitForRunning(on: limits.clock)
         await answerRunning(
             because: "The input ended, and this request did not finish within \(limits.finish.spoken).",
             except: listening)
+    }
+
+    private func waitForRunning<C: Clock<Duration>>(on clock: C) async {
+        let deadline = clock.now.advanced(by: limits.finish)
+        while clock.now < deadline, let task = running.values.first {
+            let left = clock.now.duration(to: deadline)
+            guard (try? await withDeadline(left, on: clock) { await task.value }) != nil else { break }
+        }
     }
 
     // All are cancelled before the first error goes, so none of them answers too.
@@ -1083,9 +1093,9 @@ public actor MCPServer {
         guard policy != nil || update != nil else { return instructions }
         if !policyRead {
             policyRead = true
-            let (policy, update, limit) = (policy, update, limits.instructions)
-            async let managed = Self.read(within: limit) { try await policy?.managedPolicy() }
-            async let offer = Self.read(within: limit) { try await update?() }
+            let (policy, update, limit, clock) = (policy, update, limits.instructions, limits.clock)
+            async let managed = Self.read(policy, within: limit, on: clock) { try await $0.managedPolicy() }
+            async let offer = Self.read(update, within: limit, on: clock) { try await $0() }
             var parts = [instructions]
             if let summary = await managed?.summary {
                 parts += [summary, VirtualMachineToolbox.managedSentence]
@@ -1098,10 +1108,12 @@ public actor MCPServer {
         return sessionInstructions ?? instructions
     }
 
-    private static func read<Value: Sendable>(
-        within limit: Duration, _ read: @escaping @Sendable () async throws -> Value?
+    private static func read<Source: Sendable, Value: Sendable>(
+        _ source: Source?, within limit: Duration, on clock: any Clock<Duration>,
+        _ read: @escaping @Sendable (Source) async throws -> Value?
     ) async -> Value? {
-        (try? await withDeadline(limit, operation: read)) ?? nil
+        guard let source else { return nil }
+        return (try? await withDeadline(limit, on: clock) { try await read(source) }) ?? nil
     }
 }
 

@@ -26,7 +26,7 @@ extension VirtualMachineToolboxTests {
     @Test func aCancelledHoldStillLetsItsKeysGo() async throws {
         let clock = ManualClock()
         let control = control
-        let harness = Harness(control: control, holdClock: clock)
+        let harness = Harness(control: control, clock: clock)
         try await startMachine(on: harness)
         let call: JSONValue = [
             "jsonrpc": "2.0", "id": 4242, "method": "tools/call",
@@ -49,7 +49,7 @@ extension VirtualMachineToolboxTests {
     @Test func aHoldCancelledDuringItsKeyDownStillLetsItsKeysGo() async throws {
         let clock = ManualClock()
         let control = control
-        let harness = Harness(control: control, holdClock: clock)
+        let harness = Harness(control: control, clock: clock)
         try await startMachine(on: harness)
         control.hang("perform")
         let call: JSONValue = [
