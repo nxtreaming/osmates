@@ -51,10 +51,10 @@ public final class VmnetNetworkProvider: NetworkProvider {
                 return creating.task
             }
             // A shared network that names no external interface sends through the tunnel of the Mac's internet
-            // route as it is made; its spec stays the one asked, which every lease of the name compares with
-            // (ADR-0078 point 12, amended).
+            // route as it is made, at vmnet's MTU of 1500; its spec stays the one asked, which every lease of the name
+            // compares with (ADR-0078 point 12, amended).
             let (create, uplink) = (create, uplink)
-            let task = Task { try await create(spec.following(uplink(), carriesMTU: false)) }
+            let task = Task { try await create(spec.following(uplink())) }
             state.creating[spec.name] = Creating(spec: spec, task: task)
             state.book.wait(for: spec.name)
             return task

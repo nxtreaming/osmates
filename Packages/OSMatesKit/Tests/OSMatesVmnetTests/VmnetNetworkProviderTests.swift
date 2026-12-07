@@ -122,7 +122,7 @@ import Testing
         let networks = StandInNetworks()
         let made = Mutex<[NetworkSpec]>([])
         let provider = VmnetNetworkProvider(
-            uplink: { .tunnel(interface: "utun7", mtu: 1420) },
+            uplink: { .tunnel(interface: "utun7") },
             create: { spec in
                 made.withLock { $0.append(spec) }
                 return networks.network(spec.name)

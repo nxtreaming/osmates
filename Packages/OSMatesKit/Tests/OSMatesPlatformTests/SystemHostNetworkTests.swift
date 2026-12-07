@@ -16,6 +16,7 @@ import Testing
     @Test func routesLoopbackThroughLo0() throws {
         let route = try #require(SystemHostNetwork().route(toward: IPv4Address(0x7F00_0001)))
         #expect(route == HostRoute(interface: "lo0", isTunnel: false))
+        #expect(SystemHostNetwork().mtu(toward: IPv4Address(0x7F00_0001)) == 16384)
     }
 
     // Every Mac routes 127.0.0.0/8 through lo0; only the default route, or a full tunnel's halves, cover RFC 5737's
@@ -29,10 +30,12 @@ import Testing
         #expect(routes.allSatisfy { !$0.interface.isEmpty && $0.destination.prefixLength <= 32 })
     }
 
-    // Wherever this Mac reaches the internet, if it does; nothing is sent.
+    // Wherever this Mac reaches the internet, if it does, with an MTU an IPv4 path can have; nothing is sent.
     @Test func looksUpTheInternetRoute() {
-        if let route = SystemHostNetwork().route(toward: IPv4Address(0xC633_6401)) {
+        let network = SystemHostNetwork()
+        if let route = network.internetRoute() {
             #expect(!route.interface.isEmpty && route.interface.count <= 15)
+            #expect(network.internetMTU().map { (68...65535).contains($0) } ?? true)
         }
     }
 

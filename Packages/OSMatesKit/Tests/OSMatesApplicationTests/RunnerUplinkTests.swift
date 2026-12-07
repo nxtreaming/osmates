@@ -67,6 +67,23 @@ import Testing
         await run.value
     }
 
+    // A link keeps the MTU it started with, so a new MTU on the same route would only cost the guest its address.
+    @Test func aNewMTUOnTheSameRouteJoinsNothing() async throws {
+        host.moveInternet(to: Self.wifi, mtu: 1500)
+        let (machine, run, _) = try await running(Fixtures.spec(), poll: .milliseconds(20))
+
+        host.moveInternet(to: Self.wifi, mtu: 1492)
+        host.moveInternet(to: Self.vpn, mtu: 1420)
+        try await eventually { machine.reconnections.count == 1 }
+        host.moveInternet(to: Self.vpn, mtu: 1380)
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(machine.reconnections.count == 1)
+        #expect(host.internetMTU() == 1380)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     // The path monitor may say nothing; the read every poll still finds the tunnel.
     @Test func theRouteIsReadAgainWithoutAPathChange() async throws {
         host.moveInternet(to: Self.wifi)

@@ -1755,8 +1755,8 @@ public final class FakeHostNetwork: HostNetwork {
         state.withLock { $0.watchers.count }
     }
 
-    public func mtu(of interface: String) -> Int? {
-        state.withLock { $0.mtus[interface] }
+    public func mtu(toward destination: IPv4Address) -> Int? {
+        state.withLock { state in state.internet.flatMap { state.mtus[$0.interface] } }
     }
 
     public func pathChanges() -> AsyncStream<Void> {

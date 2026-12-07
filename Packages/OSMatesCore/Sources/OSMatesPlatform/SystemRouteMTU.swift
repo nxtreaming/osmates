@@ -84,9 +84,5 @@ public final class SystemRouteMTU: HostRouteMTU {
         return mtu
     }
 
-    static let routeMTU: LookUp = { address in
-        guard let route = RoutingSocket.get(address) else { return nil }
-        if route.mtu > 0 { return route.mtu }
-        return route.interface.flatMap(RoutingSocket.interfaceMTU)
-    }
+    static let routeMTU: LookUp = { RoutingSocket.mtu(toward: $0) }
 }
