@@ -9,24 +9,25 @@ enum FrameworkDeadline {
         var after: Duration
     }
 
-    // `body` runs at once, in the caller's isolation, and answers once; the timer runs on `queue`, the machine's. An
-    // answer after the limit goes to `late`.
+    // `body` runs at once, in the caller's isolation, and answers once; the limit passes on `clock` and ends on
+    // `queue`, the machine's. An answer after the limit goes to `late`.
     nonisolated(nonsending) static func run<Value: Sendable>(
-        within limit: Duration, on queue: DispatchQueue,
+        within limit: Duration, on queue: DispatchQueue, clock: any Clock<Duration> = SuspendingClock(),
         late: @escaping @Sendable (Result<Value, any Error>) -> Void = { _ in },
         _ body: (_ answer: @escaping @Sendable (Result<Value, any Error>) -> Void) -> Void
     ) async throws -> Value {
         try await withCheckedThrowingContinuation { continuation in
             let once = Once()
-            let (seconds, attoseconds) = limit.components
-            let interval = DispatchTimeInterval.nanoseconds(
-                Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
-            queue.asyncAfter(deadline: .now() + interval) {
-                guard once.take() else { return }
-                continuation.resume(throwing: Passed(after: limit))
+            let timer = Task {
+                guard (try? await clock.sleep(for: limit)) != nil else { return }
+                queue.async {
+                    guard once.take() else { return }
+                    continuation.resume(throwing: Passed(after: limit))
+                }
             }
             body { result in
                 if once.take() {
+                    timer.cancel()
                     continuation.resume(with: result)
                 } else {
                     late(result)

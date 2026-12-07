@@ -40,6 +40,14 @@ public final class FakeAgentPointerPresenter: AgentPointerPresenter {
         state.withLock { $0.approached }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     // Each approach takes `delay`, as a glide does.
     public func take(_ delay: Duration) {
         state.withLock { $0.delay = delay }
@@ -72,7 +80,7 @@ public final class FakeAgentPointerPresenter: AgentPointerPresenter {
         }
         order?.append("approach \(cue.point.x),\(cue.point.y)")
         if delay > .zero, cue.animated {
-            try? await Task.sleep(for: delay)
+            try? await clock.sleep(for: delay)
         }
         guard holds || !answers else {
             order?.append("arrived \(cue.point.x),\(cue.point.y)")

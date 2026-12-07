@@ -219,7 +219,7 @@ struct InputSynthesizer {
         }
         let interval = inputPathSignposter.beginInterval("handover", id: inputPathSignposter.makeSignpostID())
         defer { inputPathSignposter.endInterval("handover", interval) }
-        try await Task.sleep(for: Self.handoverInterval)
+        try await state.pause(for: Self.handoverInterval)
         state.device = device
     }
 
@@ -551,7 +551,7 @@ enum FrameworkKeyboard: Hashable, Sendable {
 }
 
 // The keys and buttons agents hold down between actions, the modifiers the person holds, where the pointer is, the
-// device input last went to, and when the keyboard last changed.
+// device input last went to, and when the keyboard last changed, on the clock its turns count.
 @MainActor
 final class InputState {
     enum Device {
@@ -565,10 +565,19 @@ final class InputState {
     var buttons: [MouseButton] = []
     var pointer: DisplayPoint?
     var device: Device?
-    private var lastTurn: ContinuousClock.Instant?
-    private var lastKeyChange: ContinuousClock.Instant?
+    private var lastTurn: Duration?
+    private var lastKeyChange: Duration?
+    // Time since the state was made, which tests hold still or move.
+    private let elapsed: @Sendable () -> Duration
+    private let sleepUntil: @Sendable (Duration) async throws -> Void
     // A 1 ms sleep let the view deliver every keystroke where a yield did not (ADR-0011).
     static let leastGap = Duration.milliseconds(1)
+
+    init<C: Clock<Duration>>(clock: C = ContinuousClock()) {
+        let start = clock.now
+        elapsed = { start.duration(to: clock.now) }
+        sleepUntil = { try await clock.sleep(until: start.advanced(by: $0), tolerance: .microseconds(500)) }
+    }
 
     var combinedFlags: NSEvent.ModifierFlags {
         personModifiers.reduce(flags) { $0.union(InputSynthesizer.flags($1)) }
@@ -576,15 +585,19 @@ final class InputState {
 
     // One change a key interval, never two in a run-loop turn: the view loses part of a burst (ADR-0011, ADR-0066).
     func changeKeyboard(_ change: () throws -> Void) async throws {
-        let now = ContinuousClock.now
+        let now = elapsed()
         let turn = lastTurn.map { max($0 + InputAction.keyInterval, now) } ?? now
         lastTurn = turn
         while true {
             let wakes = lastKeyChange.map { max(turn, $0 + Self.leastGap) } ?? turn
-            guard wakes > .now else { break }
-            try await Task.sleep(until: wakes, tolerance: .microseconds(500), clock: .continuous)
+            guard wakes > elapsed() else { break }
+            try await sleepUntil(wakes)
         }
         try change()
-        lastKeyChange = .now
+        lastKeyChange = elapsed()
+    }
+
+    func pause(for interval: Duration) async throws {
+        try await sleepUntil(elapsed() + interval)
     }
 }

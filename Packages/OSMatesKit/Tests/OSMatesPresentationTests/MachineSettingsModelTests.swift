@@ -302,11 +302,15 @@ import Testing
         let machine = try await windows(display: DisplaySpec(width: 2048, height: 1280))
         try await run(machine)
         let model = try await model(machine)
+        let clock = ManualClock()
+        control.clock = clock
         control.settingDelay = .milliseconds(300)
 
         let adding = Task { await model.addShare(folder: URL(filePath: "/Users/me/Documents")) }
         try await eventually(timeout: .seconds(3)) { model.shares.first?.isApplying == true }
         #expect(model.shares.map(\.share.name) == ["Documents"])
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(300))
         await adding.value
         #expect(model.shares.first?.isApplying == false)
 

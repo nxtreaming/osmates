@@ -111,7 +111,7 @@ import Testing
         let lookup: Duration = unavailable ? .seconds(60) : .milliseconds(5250)
         let (_, machine, run, coordinator) = try await running(probeTimeout: nil, probeClock: clock) { guest in
             guest.networkLookupDelay = lookup
-            guest.networkCheckClock = clock
+            guest.clock = clock
         }
         defer {
             machine.finish(with: .stopped)

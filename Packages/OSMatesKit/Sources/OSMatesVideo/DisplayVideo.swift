@@ -12,6 +12,9 @@ public actor DisplayVideo: VideoRecording {
     private let writer: HEVCVideoWriter
     private let frames: Frames
     private let interval: Duration
+    // Time since the video was made on the clock its looks are paced on, which tests move.
+    private let elapsed: @Sendable () -> Duration
+    private let sleepUntil: @Sendable (Duration) async throws -> Void
     private let began = ContinuousClock.now
     // The Mac's clock as `began` was read, which the inputs' times are given on.
     private let beganAt = Date.now
@@ -25,9 +28,9 @@ public actor DisplayVideo: VideoRecording {
     private var activeUntil: Duration?
     private var finishing: Task<VideoSummary, Never>?
 
-    public init(
+    public init<C: Clock<Duration>>(
         file: URL, width: Int, height: Int, limits: VideoLimits, frames: @escaping Frames,
-        hasHardwareEncoder: () -> Bool = HEVCVideoWriter.hasHardwareEncoder
+        clock: C = ContinuousClock(), hasHardwareEncoder: () -> Bool = HEVCVideoWriter.hasHardwareEncoder
     ) throws {
         writer = try HEVCVideoWriter(
             url: file, width: width, height: height, maxBytes: limits.maxBytes,
@@ -35,6 +38,9 @@ public actor DisplayVideo: VideoRecording {
         self.frames = frames
         interval = .seconds(1) / max(limits.framesPerSecond, 1)
         keepsInputs = limits.keepsInputs
+        let start = clock.now
+        elapsed = { start.duration(to: clock.now) }
+        sleepUntil = { try await clock.sleep(until: start.advanced(by: $0), tolerance: nil) }
     }
 
     // On the clock that times the frames, so that an input's time on the movie is its distance from the first frame.
@@ -92,8 +98,8 @@ public actor DisplayVideo: VideoRecording {
 
     private func look() async {
         while !Task.isCancelled, !held, finishing == nil {
-            let started = ContinuousClock.now
-            activeUntil = started - began
+            let looked = elapsed()
+            activeUntil = ContinuousClock.now - began
             if let next = await frames(lastFrame), !Task.isCancelled, !held, finishing == nil,
                 writer.append(next.image, at: ContinuousClock.now - began)
             {
@@ -104,7 +110,7 @@ public actor DisplayVideo: VideoRecording {
                 _ = await finish(end)
                 return
             }
-            try? await Task.sleep(until: started + interval)
+            try? await sleepUntil(looked + interval)
         }
     }
 }

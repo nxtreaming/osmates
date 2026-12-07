@@ -80,6 +80,14 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         state.withLock { $0.shown[machine] = shown }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     // Each screenshot takes this long.
     public func delayCaptures(_ delay: Duration) {
         state.withLock { $0.captureDelay = delay }
@@ -172,7 +180,7 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
             return state.videoStopDelay
         }
         if delay > .zero {
-            try? await Task.sleep(for: delay)
+            try? await clock.sleep(for: delay)
         }
         return state.withLock { state in
             guard !state.workerGone, state.videoStarts.contains(where: { $0.machine == id && $0.session == session })
@@ -222,7 +230,7 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         defer { state.withLock { $0.endedScreenshots += 1 } }
         try await captureGate.pass()
         if delay > .zero {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         let shown = shown(id)
         return Screenshot(png: shown.png, width: 1280, height: 800, frame: shown.frame)

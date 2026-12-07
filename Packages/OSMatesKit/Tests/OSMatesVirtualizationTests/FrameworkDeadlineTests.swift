@@ -1,4 +1,6 @@
 import Dispatch
+import OSMatesExpectations
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -15,13 +17,19 @@ import Testing
 
     @Test func aBodyThatNeverAnswersPassesTheLimit() async throws {
         let answers = Answers()
-        let started = ContinuousClock.now
-        await #expect(throws: FrameworkDeadline.Passed(after: .milliseconds(50))) {
-            let _: Int = try await FrameworkDeadline.run(within: .milliseconds(50), on: queue) { answer in
-                answers.held.withLock { $0 = answer }
+        let clock = ManualClock()
+        let queue = queue
+        let run = Task {
+            let _: Int = try await FrameworkDeadline.run(within: .milliseconds(50), on: queue, clock: clock) {
+                answer in answers.held.withLock { $0 = answer }
             }
         }
-        #expect(ContinuousClock.now - started < .milliseconds(150))
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(49))
+        #expect(clock.sleepers == 1, "not before the limit")
+
+        clock.advance(by: .milliseconds(1))
+        await #expect(throws: FrameworkDeadline.Passed(after: .milliseconds(50))) { try await run.value }
     }
 
     @Test func aBodyThatAnswersInTimeGivesItsValue() async throws {

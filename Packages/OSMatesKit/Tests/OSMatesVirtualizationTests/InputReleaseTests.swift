@@ -1,6 +1,8 @@
 import AppKit
 import IOKit.hidsystem
 import OSMatesDomain
+import OSMatesExpectations
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesVirtualization
@@ -12,13 +14,15 @@ extension InputSynthesizerTests {
     static let shifted = NSEvent.ModifierFlags.shift.rawValue | UInt(NX_DEVICELSHIFTKEYMASK)
 
     @Test func aCancelledShiftClickLeavesShiftForTheRelease() async throws {
-        let synthesizer = synthesizer()
+        let clock = ManualClock()
+        let (synthesizer, state) = paced(by: clock)
         let click = Task {
             try await synthesizer.perform([
                 .click(at: DisplayPoint(x: 5, y: 5), button: .left, count: 1, modifiers: [.shift])
             ])
         }
-        try await record.until(1)
+        // Shift goes down at once, and the click waits for the handover.
+        try await eventually { record.entries.count == 1 && clock.sleepers == 1 }
 
         click.cancel()
         let result = await click.result
@@ -29,7 +33,7 @@ extension InputSynthesizerTests {
         }
         #expect(record.names == ["flags \(Self.shift) \(Self.shifted)"], "no release from the cancelled click")
         #expect(state.flags.contains(.shift))
-        await synthesizer.releaseHeld()
+        try await InputRecord.driving(clock) { await synthesizer.releaseHeld() }
         #expect(record.names.last == "flags \(Self.shift) 0")
         #expect(!state.flags.contains(.shift))
     }

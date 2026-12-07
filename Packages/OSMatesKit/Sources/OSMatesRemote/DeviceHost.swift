@@ -22,9 +22,9 @@ final class StreamReader: @unchecked Sendable {
     }
 
     // The read left waiting ends with the connection, which the caller then closes.
-    func next(within limit: Duration) async -> Data? {
+    func next(within limit: Duration, on clock: any Clock<Duration> = ContinuousClock()) async -> Data? {
         let reading = Task { await self.next() }
-        let waiting = Task { try? await Task.sleep(for: limit) }
+        let waiting = Task { try? await clock.sleep(for: limit) }
         let raced = await withTaskCancellationHandler {
             await race(reading, waiting)
         } onCancel: {

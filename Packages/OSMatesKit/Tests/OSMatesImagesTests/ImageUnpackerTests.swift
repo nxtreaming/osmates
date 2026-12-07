@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -68,9 +69,10 @@ import Testing
             input, into: folder, options: ImageUnpacker.Options(format: nil, limit: 1 << 30, check: false))
     }
 
-    // An outdated osmatesd runs nothing of its bundle, which an update replaced (ADR-0093 point 5).
+    // An outdated osmatesd runs nothing of its bundle, which an update replaced (ADR-0093 point 5): a child it tried
+    // to start would fail for its missing executable instead.
     @Test func runsNoChildWhatTheDaemonDoesNotAllow() async throws {
-        let (child, pids) = try sleeper()
+        let child = URL(filePath: "/nonexistent/osmatesd")
         let input = try FileHandle(forReadingFrom: try file(Data(count: 512)))
         defer { try? input.close() }
         let unpacker = ImageUnpacker(executable: child, allow: { throw ImageError.unpackerFailed("updating") })
@@ -80,8 +82,6 @@ import Testing
                 input, into: try self.folder(),
                 options: ImageUnpacker.Options(format: nil, limit: 1 << 30, check: false))
         }
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(!FileManager.default.fileExists(atPath: pids.path), "no child ran")
     }
 
     @Test func theParentReadsTheChildsLine() async throws {
@@ -137,11 +137,11 @@ import Testing
 
     @Test func aCancelEndsTheChild() async throws {
         let folder = try folder()
-        let script = try stub(sleeps: true)
+        let (script, pids) = try sleeper()
         let started = ContinuousClock.now
         let input = try file(Data(count: 512))
         let run = Task { try await Self.runParent(script, folder: folder, input: input) }
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { FileManager.default.fileExists(atPath: pids.path) }
         run.cancel()
         await #expect(throws: CancellationError.self) { try await run.value }
         #expect(ContinuousClock.now - started < .seconds(10))

@@ -226,7 +226,7 @@ import Testing
         let connection = try await connect(agent)
         let session = try await connection.newSession(in: "/w", servers: [])
         async let first = connection.prompt(LocalAgentPrompt(text: "One"), in: session)
-        try await Task.sleep(for: .milliseconds(50))
+        try await eventually { agent.process?.methods.contains("session/prompt") == true }
         await #expect(throws: LocalAgentFailure.busy) {
             try await connection.prompt(LocalAgentPrompt(text: "Two"), in: session)
         }
@@ -235,18 +235,23 @@ import Testing
     }
 
     @Test func theAgentTakingAQuestionBackWithdrawsIt() async throws {
+        // The person was asked: the agent takes the question back.
+        let shown = Locked(false)
         let agent = FakeACPAgent { turn in
             async let asked = turn.ask(
                 toolCall: #"{"toolCallId": "c1", "title": "Write", "kind": "edit"}"#,
                 options: #"[{"optionId": "yes", "name": "Allow", "kind": "allow_once"}]"#)
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await eventually { shown.value }
             turn.process.withdraw("question-1")
             return await asked == nil ? "end_turn" : "refusal"
         }
         let connection = try await connect(agent)
         let events = Events(connection)
         let session = try await connection.newSession(in: "/w", servers: [])
-        #expect(try await connection.prompt(LocalAgentPrompt(text: "Go"), in: session) == .endTurn)
+        async let reason = connection.prompt(LocalAgentPrompt(text: "Go"), in: session)
+        try await events.waitFor { events in events.contains { if case .permission = $0 { true } else { false } } }
+        shown.withLock { $0 = true }
+        #expect(try await reason == .endTurn)
         try await events.waitFor { events in
             events.contains { if case .permissionWithdrawn = $0 { true } else { false } }
         }
@@ -284,7 +289,7 @@ import Testing
             turn.process.write(
                 #"{"jsonrpc": "2.0", "id": 9, "method": "fs/read_text_file", "params": {"sessionId": "sess-1", "path": "/etc/hosts"}}"#
             )
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await eventually { turn.process.responses.contains { $0["id"] as? Int == 9 } }
             return "end_turn"
         }
         let connection = try await connect(agent)

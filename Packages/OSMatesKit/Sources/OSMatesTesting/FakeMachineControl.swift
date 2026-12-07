@@ -755,6 +755,14 @@ public final class FakeMachineControl: MachineControl {
         set { settings.withLock { $0.refusal = newValue } }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     // How long the worker takes to apply a change.
     public var settingDelay: Duration {
         get { settings.withLock { $0.delay } }
@@ -771,7 +779,7 @@ public final class FakeMachineControl: MachineControl {
             settings.requested.append(change)
             return settings.delay
         }
-        try await Task.sleep(for: delay)
+        try await clock.sleep(for: delay)
         if case .forward(let forward) = change, tunnels.withLock({ $0.busyPorts.contains(forward.key) }) {
             throw ServiceError.forwardUnavailable(
                 "127.0.0.1:\(forward.hostPort) (\(forward.transport.rawValue)) is in use on the Mac.")
@@ -1231,9 +1239,9 @@ public final class FakeMachineControl: MachineControl {
 
     // As the worker's reply through XPC, the delay does not end when the caller is cancelled.
     public func answerGuest(_ id: GuestHostCallID, _ answer: GuestHostAnswer) async throws -> Bool {
-        let delay = guestAnswerDelay.withLock { $0 }
+        let (delay, clock) = (guestAnswerDelay.withLock { $0 }, clock)
         if delay > .zero {
-            await Task { try? await Task.sleep(for: delay) }.value
+            await Task { try? await clock.sleep(for: delay) }.value
         }
         guestAnswers.withLock { $0.append((id, answer)) }
         guestOrder.withLock { $0.append("answerGuest") }

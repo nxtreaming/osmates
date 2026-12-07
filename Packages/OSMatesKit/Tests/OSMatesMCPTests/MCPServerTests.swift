@@ -67,7 +67,7 @@ struct Harness {
         instructions: String = "Test server.",
         openFile: @escaping @Sendable (String) throws -> HandedFile = Harness.openFile,
         openSource: @escaping @Sendable (String) throws -> HandedSource = { HandedSource(try Harness.openFile($0)) },
-        holdClock: any Clock<Duration> = ContinuousClock(), wrap: (any MCPToolbox) -> any MCPToolbox = { $0 },
+        clock: any Clock<Duration> = ContinuousClock(), wrap: (any MCPToolbox) -> any MCPToolbox = { $0 },
         credentials: CredentialLibrary? = nil, policy: (any ManagedPolicySource)? = nil, host: HostCapacity = .fake,
         update: (@Sendable () async throws -> ReleaseOffer?)? = nil, limits: MCPServer.Limits = MCPServer.Limits()
     ) {
@@ -85,7 +85,7 @@ struct Harness {
         var toolbox = VirtualMachineToolbox(
             service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile, openFile: openFile,
             openSource: openSource)
-        toolbox.holdClock = holdClock
+        toolbox.clock = clock
         server = MCPServer(
             toolbox: wrap(toolbox), name: "osmates", version: "1.0", instructions: instructions, policy: policy,
             update: update, limits: limits, send: { await client.send($0) })

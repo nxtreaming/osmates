@@ -26,6 +26,14 @@ public final class FakeTextRecognizer: TextRecognizer {
 
     private let state: Mutex<State>
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     public init(_ lines: [ScreenText] = []) {
         state = Mutex(State(answers: [.lines(lines)]))
     }
@@ -63,7 +71,7 @@ public final class FakeTextRecognizer: TextRecognizer {
         case .failure:
             throw RecognitionFailed()
         case .delayed(let delay, let lines):
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
             return lines
         case .held(let lines):
             let token = UUID()

@@ -77,8 +77,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
     let openSource: @Sendable (String) throws -> HandedSource
     // A call that met osmatesd of another build: handed to the next build's server, or answered with why (ADR-0093).
     let otherBuild: @Sendable (ServiceIdentity) async -> MCPToolOutcome
-    // The clock a hold_key action sleeps on, which tests replace.
-    var holdClock: any Clock<Duration> = ContinuousClock()
+    // The clock a hold_key action sleeps on and a call's wait for its job counts, which tests replace.
+    var clock: any Clock<Duration> = ContinuousClock()
 
     public init(
         service: any VirtualMachineService, jobs: any JobService, access: (any AgentAccessService)? = nil,
@@ -212,12 +212,19 @@ public struct VirtualMachineToolbox: MCPToolbox {
 
     // Waits for the job up to `wait`, reporting its progress to a client that asked for it.
     func follow(_ id: JobID, for wait: Duration, progress: MCPCallContext.Progress?) async throws -> JobStatus {
-        let deadline = ContinuousClock.now + wait
+        let clock = clock
+        return try await follow(id, for: wait, on: clock, progress: progress)
+    }
+
+    private func follow<C: Clock<Duration>>(
+        _ id: JobID, for wait: Duration, on clock: C, progress: MCPCallContext.Progress?
+    ) async throws -> JobStatus {
+        let deadline = clock.now.advanced(by: wait)
         var status = try await jobs.job(id, waiting: .zero)
         var follower = JobProgressFollower()
         var reports = 0.0
-        while !status.state.isFinal, ContinuousClock.now < deadline {
-            status = try await jobs.job(id, waiting: min(deadline - ContinuousClock.now, .seconds(1)))
+        while !status.state.isFinal, clock.now < deadline {
+            status = try await jobs.job(id, waiting: min(clock.now.duration(to: deadline), .seconds(1)))
             guard let progress else { continue }
             // Each step since the last read, or the progress again, which tells the client the job still runs.
             let news = follower.news(in: status)

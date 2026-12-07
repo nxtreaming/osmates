@@ -2,34 +2,41 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Synchronization
 import Testing
 
 @testable import OSMatesGuestAgent
 
-// The guest's clock, which a test stops and starts as a machine waiting for disk space does.
+// The guest's clock, which a test stops and starts as a machine waiting for disk space does, held on the clock the
+// host's deadlines count.
 final class FrozenClock: Sendable {
     private struct State {
-        var since: ContinuousClock.Instant?
+        var since: Duration?
         var total = Duration.zero
     }
 
+    private let clock: ManualClock
     private let state = Mutex(State())
 
+    init(_ clock: ManualClock) {
+        self.clock = clock
+    }
+
     func freeze() {
-        state.withLock { $0.since = .now }
+        state.withLock { $0.since = clock.now.offset }
     }
 
     func thaw() {
         state.withLock { state in
             guard let since = state.since else { return }
-            state.total += .now - since
+            state.total += clock.now.offset - since
             state.since = nil
         }
     }
 
     var frozenTime: @Sendable () -> Duration {
-        { [self] in state.withLock { $0.total + ($0.since.map { .now - $0 } ?? .zero) } }
+        { [self] in state.withLock { $0.total + ($0.since.map { clock.now.offset - $0 } ?? .zero) } }
     }
 }
 
@@ -38,15 +45,17 @@ final class FrozenClock: Sendable {
 final class HoldNearTheDeadline: Sendable {
     private struct State {
         var isArmed = false
-        var start: ContinuousClock.Instant?
+        var start: Duration?
         var looks = 0
     }
 
     private let limit: Duration
+    private let clock: ManualClock
     private let state = Mutex(State())
 
-    init(limit: Duration) {
+    init(limit: Duration, clock: ManualClock) {
         self.limit = limit
+        self.clock = clock
     }
 
     func arm() {
@@ -62,11 +71,12 @@ final class HoldNearTheDeadline: Sendable {
             state.withLock { state in
                 guard state.isArmed else { return .zero }
                 state.looks += 1
+                let now = clock.now.offset
                 guard let start = state.start else {
-                    state.start = ContinuousClock.now
+                    state.start = now
                     return .zero
                 }
-                return max(.zero, ContinuousClock.now - (start + limit - .milliseconds(20)))
+                return max(.zero, now - (start + limit - .milliseconds(20)))
             }
         }
     }
@@ -78,8 +88,6 @@ final class ScriptedAgent: Sendable {
 
     enum Answer: Sendable {
         case send([Message])
-        // Answers after the host has stopped waiting.
-        case late(Message, after: Duration)
         // Answers once the test signals, or after 10 seconds.
         case held(Message, until: DispatchSemaphore)
         // Bytes as they are, for what no message is.
@@ -140,10 +148,6 @@ final class ScriptedAgent: Sendable {
                     for message in messages {
                         Self.write(Self.frame(message), to: guest)
                     }
-                case .late(let message, let delay):
-                    Thread.sleep(
-                        forTimeInterval: Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18)
-                    Self.write(Self.frame(message), to: guest)
                 case .held(let message, let release):
                     _ = release.wait(timeout: .now() + 10)
                     Self.write(Self.frame(message), to: guest)

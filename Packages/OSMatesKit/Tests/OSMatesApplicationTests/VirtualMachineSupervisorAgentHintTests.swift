@@ -21,13 +21,16 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let machine = try await libraryMachine(supervisor)
         try await run(machine, in: supervisor)
+        let clock = ManualClock()
+        control.clock = clock
         control.settingDelay = .milliseconds(300)
         let web = PortForward(hostPort: 8080, guestPort: 80)
         let change = Task { try await supervisor.change(.forward(web), of: machine.name) }
-        try await eventually(every: .milliseconds(5)) { !control.requestedChanges.isEmpty }
+        try await eventually(every: .milliseconds(5)) { !control.requestedChanges.isEmpty && clock.sleepers == 1 }
         #expect(try await !supervisor.info(of: "dev").agentNeverAnswered)
         #expect(try await library.machine(named: "dev").firstAgentAnswer == nil, "waits for the change's turn")
 
+        clock.advance(by: .milliseconds(300))
         _ = try await change.value
         try await eventually { try await library.machine(named: "dev").firstAgentAnswer != nil }
         #expect(try await library.machine(named: "dev").forwards == [web])

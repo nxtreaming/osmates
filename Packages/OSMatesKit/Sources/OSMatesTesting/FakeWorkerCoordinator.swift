@@ -195,6 +195,14 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         set { reportGate.isHeld = newValue }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     // How long each report waits after it is recorded before it is answered.
     public var reportDelay: Duration {
         get { state.withLock { $0.reportDelay } }
@@ -216,7 +224,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return state.reportDelay
         }
         if delay > .zero {
-            try await Task.sleep(for: delay)
+            try await clock.sleep(for: delay)
         }
         try await reportGate.pass()
         state.withLock { $0.answeredReports.append(recorded) }

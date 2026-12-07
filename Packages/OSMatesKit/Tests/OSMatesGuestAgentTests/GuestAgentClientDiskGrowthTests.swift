@@ -1,6 +1,8 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesGuestAgent
@@ -36,20 +38,27 @@ extension GuestAgentClientTests {
 
     // The guest's tools take minutes: disk/grow has its own deadline, past the channel's reply timeout.
     @Test func waitsForTheGrowthPastTheReplyTimeout() async throws {
+        let answer = DispatchSemaphore(value: 0)
         let agent = try ScriptedAgent { id, method, _, _ in
             guard method == "disk/grow" else { return .silence }
-            return .late(
+            return .held(
                 ScriptedAgent.result(
                     id,
                     [
                         "result": "already-fills", "diskSize": 72 << 30, "volume": "/", "partitionSize": 72 << 30,
                         "volumeSize": 71 << 30, "volumeFree": 60 << 30, "spaceAfter": 0,
                     ]),
-                after: .milliseconds(600))
+                until: answer)
         }
-        let client = try await agent.connect(replyTimeout: .milliseconds(200))
+        let clock = ManualClock()
+        let client = try await agent.connect(replyTimeout: .milliseconds(200), clock: clock)
 
-        let growth = try await client.growDisk(to: 72 << 30)
+        let growing = Task { try await client.growDisk(to: 72 << 30) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(600))
+        #expect(clock.sleepers == 1, "still waiting past the reply timeout")
+        answer.signal()
+        let growth = try await value(of: growing)
 
         #expect(growth.result == .alreadyFills && growth.volumeSize == 71 << 30)
         #expect(client.isConnected)

@@ -1,28 +1,41 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
 
 @testable import OSMatesMCP
 
-// Each test races its own deadline, as a wait that ignores cancellation outlives the suite's time limit.
+// Each test races its own deadline, as a wait that ignores cancellation outlives the suite's time limit. The limits
+// pass on a clock the test moves once the server waits on it.
 @Suite(.timeLimit(.minutes(1))) struct MCPSilentDaemonTests {
-    static let limits = MCPServer.Limits(instructions: .milliseconds(100), finish: .seconds(2))
+    static func limits(_ clock: ManualClock) -> MCPServer.Limits {
+        MCPServer.Limits(instructions: .milliseconds(100), finish: .seconds(2), clock: clock)
+    }
 
     @Test func discoverAnswersWithinTheLimitWithoutTheKeys() async throws {
         let daemon = SilentDaemon()
         defer { daemon.end() }
-        let harness = Harness(instructions: VirtualMachineToolbox.instructions, policy: daemon, limits: Self.limits)
-        let started = ContinuousClock.now
+        let clock = ManualClock()
+        let harness = Harness(
+            instructions: VirtualMachineToolbox.instructions, policy: daemon, limits: Self.limits(clock))
 
-        let discovered = try await harness.modern(1, "server/discover")["result"]?["instructions"]?.stringValue
-        let initialized = try await harness.request(
-            2, "initialize", ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "test"]]
-        )["result"]?["instructions"]?.stringValue
+        let answers = Task {
+            let discovered = try await harness.modern(1, "server/discover")["result"]?["instructions"]?.stringValue
+            let initialized = try await harness.request(
+                2, "initialize", ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "test"]]
+            )["result"]?["instructions"]?.stringValue
+            return (discovered, initialized)
+        }
+        try await eventually { daemon.asked == 1 && clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(99))
+        #expect(clock.sleepers == 1, "the keys have their limit")
+        clock.advance(by: .milliseconds(1))
+        let (discovered, initialized) = try await value(of: answers)
 
-        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(clock.sleepers == 0, "the second request waits for nothing")
         #expect(discovered == VirtualMachineToolbox.instructions)
         #expect(initialized == VirtualMachineToolbox.instructions)
         #expect(daemon.asked == 1, "the keys, read once a session")
@@ -32,18 +45,20 @@ import Testing
         let daemon = SilentDaemon()
         defer { daemon.end() }
         let client = Client()
+        let clock = ManualClock()
         let server = MCPServer(
             toolbox: AskingToolbox(daemon), name: "osmates", version: "1.0", instructions: "Test server.",
-            limits: Self.limits, send: { await client.send($0) })
+            limits: Self.limits(clock), send: { await client.send($0) })
         await server.receive(try JSONEncoder().encode(Self.call(7)))
-        for _ in 0..<200 where daemon.asked == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        let started = ContinuousClock.now
+        try await eventually { daemon.asked == 1 }
 
-        try await withDeadline(.seconds(10)) { await server.finish() }
+        let finish = Task { await server.finish() }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(1999))
+        #expect(clock.sleepers == 1, "the call has its limit")
+        clock.advance(by: .milliseconds(1))
+        try await value(of: finish)
 
-        #expect(ContinuousClock.now - started < .seconds(5))
         let answer = try await client.response(to: 7)
         #expect(answer["error"]?["code"] == -32603)
         #expect(answer["error"]?["message"]?.stringValue?.contains("did not finish within 2 seconds") == true)
@@ -84,17 +99,23 @@ import Testing
         try input.fileHandleForWriting.close()
         let output = try AnswerFile()
         let (reading, writing) = (input.fileHandleForReading, output.handle)
-        let started = ContinuousClock.now
+        let clock = ManualClock()
+        let limits = Self.limits(clock)
 
-        try await withDeadline(.seconds(20)) {
+        let serving = Task {
             try await StdioTransport.serve(input: reading.fileDescriptor, output: writing) { send in
                 MCPServer(
                     toolbox: AskingToolbox(daemon), name: "osmates", version: "1.0", instructions: "Test server.",
-                    policy: daemon, limits: Self.limits, send: send)
+                    policy: daemon, limits: limits, send: send)
             }
         }
+        // The keys' limit and the end's wait for the calls.
+        try await eventually { clock.sleepers == 2 }
+        clock.advance(by: .milliseconds(100))
+        try await eventually { try output.answers()[1] != nil && clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(1900))
+        try await value(of: serving)
 
-        #expect(ContinuousClock.now - started < .seconds(10))
         let answers = try output.answers()
         #expect(answers[1]?["result"]?["instructions"] == "Test server.", "\(answers)")
         #expect(answers[2]?["error"]?["code"] == -32603, "\(answers)")

@@ -437,8 +437,8 @@ public final class FakeMachine: RunningMachine {
     private func powerOff(eventAfter delay: Duration) {
         guard delay > .zero else { return finish(with: .stopped) }
         state.withLock { $0.running = false }
-        Task {
-            try? await Task.sleep(for: delay)
+        Task { [clock] in
+            try? await clock.sleep(for: delay)
             finish(with: .stopped)
         }
     }
@@ -786,6 +786,14 @@ public final class FakeMachine: RunningMachine {
         set { state.withLock { $0.canHoldForSleep = newValue } }
     }
 
+    // The clock its delays pass on, which tests move.
+    public var clock: any Clock<Duration> {
+        get { delayClock.withLock { $0 } }
+        set { delayClock.withLock { $0 = newValue } }
+    }
+
+    private let delayClock = Mutex<any Clock<Duration>>(ContinuousClock())
+
     // How long a hold takes after the machine reported it; the wait ignores cancellation, as the vCPUs' does.
     public var hostSleepHoldDelay: Duration {
         get { state.withLock { $0.hostSleepHoldDelay } }
@@ -817,7 +825,7 @@ public final class FakeMachine: RunningMachine {
             continuation.yield(.paused(.hostAsleep))
         }
         if hold.delay > .zero {
-            await Task.detached { try? await Task.sleep(for: hold.delay) }.value
+            await Task.detached { [clock] in try? await clock.sleep(for: hold.delay) }.value
         }
         await pass(\.sleepHoldHold)
         state.withLock { $0.sleepHoldsUnderWay -= 1 }
@@ -1523,8 +1531,8 @@ extension FakeMachine {
         }
         switch (ejection, guest) {
         case (.askedGuest, .ejectsOnRequest):
-            Task {
-                try? await Task.sleep(for: delay)
+            Task { [clock] in
+                try? await clock.sleep(for: delay)
                 guestEjects(index)
             }
         case (.askedGuest, .ejectsAtOnce):

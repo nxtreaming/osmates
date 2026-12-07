@@ -121,18 +121,23 @@ extension VirtualMachineRunnerTests {
     }
 
     // A client waits 2 s for the layout, outside the input turn; osmatesd's own sign-in waits up to 15.
+    // The guest's answer waits on a clock the test moves.
     @Test(.timeLimit(.minutes(1))) func aSlowAgentGivesAClientNoMapAndSigningInAMap() async throws {
         let (runner, machine, run) = try await windowsMachine(keyboard: "00000409")
+        let clock = ManualClock()
+        machine.guest.clock = clock
         machine.guest.setKeyboardLayout(GuestKeyboardLayoutSamples.french, delay: .seconds(3))
-        let started = ContinuousClock.now
         let typing = Task { try await runner.perform([.type("ab")], by: .agent) }
-        try await Task.sleep(for: .milliseconds(200))
+        try await eventually { clock.sleepers == 1 }
         try await runner.perform([.press(Keystroke(.escape))], by: .window)
         #expect(machine.performed == [.press(Keystroke(.escape))], "the wait holds no turn")
         try await typing.value
-        #expect(ContinuousClock.now - started < .seconds(3))
+        #expect(clock.now.offset == .zero, "typed before the guest's layout could come")
         #expect(machine.performed.last == .type("ab"))
-        try await runner.perform([.type("ab")], by: .osmatesd)
+        let signingIn = Task { try await runner.perform([.type("ab")], by: .osmatesd) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .seconds(3))
+        try await signingIn.value
         #expect(machine.performed.last == .keystrokes([KeystrokeRun(keys: [.q, .b])]))
         machine.finish(with: .stopped)
         await run.value
