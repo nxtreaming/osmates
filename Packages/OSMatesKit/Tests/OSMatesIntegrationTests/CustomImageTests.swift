@@ -3,7 +3,7 @@ import OSMatesDomain
 import Testing
 
 // Linux machines from vendors' arm64 disk images by URL, file and ASIF, with the person's user-data, one guest at a time
-// (ADR-0090). The first run downloads about 6.5 GB into the image cache, which keeps it.
+// (ADR-0090). The first run downloads about 6.8 GB into the image cache, which keeps it.
 extension IntegrationTests {
     @Suite(.serialized) struct CustomImages {
         let environment = IntegrationEnvironment.current
@@ -35,6 +35,8 @@ extension IntegrationTests {
             var source: Source
             var userData: UserData
             var openRC = false
+            // Alpine's Limine has no tool for its command line, so its kernel keeps the image's console (ADR-0073).
+            var logsTheKernel = true
 
             var description: String { name }
         }
@@ -43,6 +45,7 @@ extension IntegrationTests {
         static let fedoraFolder = "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/aarch64/images"
         static let alpineFolder = "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/cloud"
         static let suseFolder = "https://download.opensuse.org/distribution/leap/16.0/appliances"
+        static let tumbleweedFolder = "https://download.opensuse.org/ports/aarch64/tumbleweed/appliances"
 
         static let images: [Image] = [
             Image(
@@ -66,13 +69,19 @@ extension IntegrationTests {
                 source: .url(
                     "\(alpineFolder)/alpine-3.24.3-aarch64-cloudinit-r0.qcow2",
                     checksum: "\(alpineFolder)/alpine-3.24.3-aarch64-cloudinit-r0.qcow2.sha512"),
-                userData: .gzippedMIME, openRC: true),
+                userData: .gzippedMIME, openRC: true, logsTheKernel: false),
             Image(
                 name: "suse",
                 source: .url(
                     "\(suseFolder)/Leap-16.0-Minimal-VM.aarch64-Cloud.qcow2",
                     checksum: "\(suseFolder)/Leap-16.0-Minimal-VM.aarch64-Cloud.qcow2.sha256"),
                 userData: .jinja),
+            Image(
+                name: "tumbleweed",
+                source: .url(
+                    "\(tumbleweedFolder)/openSUSE-Tumbleweed-Minimal-VM.aarch64-Cloud.qcow2",
+                    checksum: "\(tumbleweedFolder)/openSUSE-Tumbleweed-Minimal-VM.aarch64-Cloud.qcow2.sha256"),
+                userData: .cloudConfig),
             Image(name: "asif", source: .asifOfDebian, userData: .cloudConfig),
         ]
 
@@ -238,6 +247,10 @@ extension IntegrationTests {
             #expect(
                 try environment.guestOutput(name, "cat", "/var/tmp/osmates-marker") == "ran",
                 "the person's part ran once")
+            let bundle = MachineBundle(library: Self.library, id: machine.id)
+            if image.logsTheKernel {
+                try await CloudImages.checkKernelConsole(of: name, in: bundle, environment)
+            }
             try cut(name, in: environment)
 
             if image.name == "debian" {
@@ -249,6 +262,9 @@ extension IntegrationTests {
             environment.remove(second)
             print("\(image.name): second creation in \(again)")
             #expect(again < .seconds(5), "\(again)")
+            if image.logsTheKernel {
+                try await CloudImages.checkKernelPanic(of: name, in: machine.spec(in: bundle), environment)
+            }
         }
 
         // The account has a shell that exists, takes the SSH key and is an administrator, through sudo or doas.
