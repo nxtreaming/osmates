@@ -75,18 +75,28 @@ final class HEVCVideoWriterTests {
         return context.makeImage()!
     }
 
-    func writer(_ name: String = "video-1.mp4", maxBytes: UInt64 = 1 << 30) throws -> HEVCVideoWriter {
-        try HEVCVideoWriter(url: folder.appending(path: name), width: 320, height: 200, maxBytes: maxBytes)
+    func writer(
+        _ name: String = "video-1.mp4", maxBytes: UInt64 = 1 << 30, fragment: Duration = .seconds(10)
+    ) throws -> HEVCVideoWriter {
+        try HEVCVideoWriter(
+            url: folder.appending(path: name), width: 320, height: 200, maxBytes: maxBytes, fragment: fragment)
     }
 
     // Frames at 5 a second from `start`, appended as the encoder takes them.
     func append(_ count: Int, to writer: HEVCVideoWriter, from start: Int = 0) async throws {
         for index in start..<(start + count) {
-            while !writer.append(Self.image(shade: index), at: .milliseconds(200 * index)) {
-                guard writer.isWriting else { return }
-                try await Task.sleep(for: .milliseconds(5))
-            }
+            try await append(Self.image(shade: index), at: .milliseconds(200 * index), to: writer)
         }
+    }
+
+    // False once the writer ended by itself.
+    @discardableResult
+    func append(_ image: CGImage, at time: Duration, to writer: HEVCVideoWriter) async throws -> Bool {
+        while !writer.append(image, at: time) {
+            guard writer.isWriting else { return false }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return true
     }
 
     static func samples(of url: URL) async throws -> (codec: FourCharCode?, size: CGSize, frames: Int, duration: Double)
@@ -164,7 +174,7 @@ final class HEVCVideoWriterTests {
         let keys = samples.filter(\.isKey).map(\.time)
         #expect(keys.first == 0, "\(keys)")
         for (key, next) in zip(keys, keys.dropFirst() + [samples.last?.time ?? 0]) {
-            #expect(next - key <= HEVCVideoWriter.fragment, "key frames at \(keys)")
+            #expect(next - key <= writer.fragment / .seconds(1), "key frames at \(keys)")
         }
         let track = try #require(try await AVURLAsset(url: writer.url).loadTracks(withMediaType: .video).first)
         let description = try #require(try await track.load(.formatDescriptions).first)
@@ -178,20 +188,20 @@ final class HEVCVideoWriterTests {
     @Test func scalesALaterSizeIntoTheFirst() async throws {
         let writer = try writer()
         #expect(writer.append(Self.image(width: 640, height: 400, shade: 1), at: .zero))
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(writer.append(Self.image(width: 100, height: 300, shade: 2), at: .milliseconds(200)))
+        #expect(try await append(Self.image(width: 100, height: 300, shade: 2), at: .milliseconds(200), to: writer))
         let summary = await writer.finish(.closed, until: nil)
         let read = try await Self.samples(of: writer.url)
         #expect(read.size == CGSize(width: 320, height: 200) && read.frames == 2 && summary.frames == 2, "\(read)")
     }
 
-    // The writer cuts fragments as the time passes, so the frames come in real time.
+    // The writer cuts fragments as the time passes, so the frames come in real time, here for a 1-second fragment.
     @Test func keepsWhatWasWrittenBeforeAFragmentWhenNotFinished() async throws {
-        var writer: HEVCVideoWriter? = try self.writer()
+        var writer: HEVCVideoWriter? = try self.writer(fragment: .seconds(1))
         let url = try #require(writer?.url)
+        let fragment = try #require(writer?.fragment)
         let started = ContinuousClock.now
         var index = 0
-        while ContinuousClock.now - started < .milliseconds(12_500) {
+        while ContinuousClock.now - started < fragment * 1.25 {
             writer?.append(Self.image(shade: index), at: ContinuousClock.now - started)
             index += 1
             try await Task.sleep(for: .milliseconds(200))
@@ -199,7 +209,7 @@ final class HEVCVideoWriterTests {
         // As a worker that dies: nothing finishes the file.
         writer = nil
         let read = try await Self.samples(of: url)
-        #expect(read.duration >= HEVCVideoWriter.fragment, "\(read)")
+        #expect(read.duration >= fragment / .seconds(1), "\(read)")
     }
 
     @Test func lastsUntilTheEndOfTheLastTimeItTookFrames() async throws {
@@ -226,10 +236,13 @@ final class HEVCVideoWriterTests {
     }
 
     // The file's size counts once a fragment lands; the room kept for what the encoder holds keeps the whole file
-    // within the budget.
+    // within the budget. On 1-second fragments and 1 KiB past the room, so that the first to land ends it.
     @Test func stopsWithinItsBudgetWhileItWrites() async throws {
-        let maxBytes = HEVCVideoWriter.reserve(bitRate: HEVCVideoWriter.bitRate(width: 320, height: 200)) + 8 * 1024
-        let writer = try writer(maxBytes: maxBytes)
+        let fragment = Duration.seconds(1)
+        let maxBytes =
+            HEVCVideoWriter.reserve(bitRate: HEVCVideoWriter.bitRate(width: 320, height: 200), fragment: fragment)
+            + 1024
+        let writer = try writer(maxBytes: maxBytes, fragment: fragment)
         let started = ContinuousClock.now
         var index = 0
         while writer.isWriting, ContinuousClock.now - started < .seconds(40) {

@@ -22,11 +22,10 @@ public enum VideoError: Error, Equatable, Sendable, CustomStringConvertible {
     }
 }
 
-// HEVC (`hvc1`) in an MP4 of 10-second fragments, so that a worker that dies leaves a file that plays up to its last
-// fragment; on the Mac's hardware encoder only, in real time, without reordering, at the size it was made with, later
-// frames scaled to fit (ADR-0101 point 13).
+// HEVC (`hvc1`) in an MP4 of fragments, 10 seconds by default, so that a worker that dies leaves a file that plays up
+// to its last fragment; on the Mac's hardware encoder only, in real time, without reordering, at the size it was made
+// with, later frames scaled to fit (ADR-0101 point 13).
 public final class HEVCVideoWriter: @unchecked Sendable {
-    public static let fragment = 10.0
     // Average bits a second at 1920 x 1080, scaled by pixels.
     static let bitRateAt1080p = 1_000_000.0
 
@@ -44,6 +43,8 @@ public final class HEVCVideoWriter: @unchecked Sendable {
     public let url: URL
     public let width: Int
     public let height: Int
+    // The longest a fragment lasts, and between two key frames.
+    public let fragment: Duration
     private let maxBytes: UInt64
     private let frameDuration: Duration
     // Room kept for the fragments the encoder still holds.
@@ -56,22 +57,23 @@ public final class HEVCVideoWriter: @unchecked Sendable {
     // Sizes become even, as 4:2:0 needs.
     public init(
         url: URL, width: Int, height: Int, maxBytes: UInt64, framesPerSecond: Int = 5,
-        hasHardwareEncoder: () -> Bool = HEVCVideoWriter.hasHardwareEncoder
+        fragment: Duration = .seconds(10), hasHardwareEncoder: () -> Bool = HEVCVideoWriter.hasHardwareEncoder
     ) throws {
         guard hasHardwareEncoder() else { throw VideoError.noHardwareEncoder }
         self.url = url
         self.width = max(2, width & ~1)
         self.height = max(2, height & ~1)
+        self.fragment = fragment
         self.maxBytes = maxBytes
         frameDuration = .seconds(1) / max(framesPerSecond, 1)
         let bitRate = Self.bitRate(width: self.width, height: self.height)
-        reserve = Self.reserve(bitRate: bitRate)
+        reserve = Self.reserve(bitRate: bitRate, fragment: fragment)
         do {
             writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         } catch {
             throw VideoError.refused(String(describing: error))
         }
-        writer.movieFragmentInterval = CMTime(seconds: Self.fragment, preferredTimescale: 600)
+        writer.movieFragmentInterval = CMTime(seconds: fragment / .seconds(1), preferredTimescale: 600)
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: self.width,
@@ -89,7 +91,7 @@ public final class HEVCVideoWriter: @unchecked Sendable {
                 kVTCompressionPropertyKey_RealTime as String: true,
                 AVVideoExpectedSourceFrameRateKey: framesPerSecond,
                 AVVideoAllowFrameReorderingKey: false,
-                AVVideoMaxKeyFrameIntervalDurationKey: Self.fragment,
+                AVVideoMaxKeyFrameIntervalDurationKey: fragment / .seconds(1),
                 AVVideoAverageBitRateKey: bitRate,
             ],
         ]
@@ -117,8 +119,8 @@ public final class HEVCVideoWriter: @unchecked Sendable {
         max(1, Int((bitRateAt1080p * Double(width * height) / (1920 * 1080)).rounded()))
     }
 
-    static func reserve(bitRate: Int) -> UInt64 {
-        UInt64(Double(bitRate) / 8 * fragment * 2)
+    static func reserve(bitRate: Int, fragment: Duration) -> UInt64 {
+        UInt64(Double(bitRate) / 8 * (fragment / .seconds(1)) * 2)
     }
 
     public static func hasHardwareEncoder() -> Bool {
