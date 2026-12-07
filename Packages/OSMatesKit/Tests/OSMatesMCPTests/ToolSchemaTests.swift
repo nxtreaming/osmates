@@ -139,6 +139,14 @@ enum ElementReadRules {
         #expect(stop.inputSchema["required"] == ["vm"])
     }
 
+    // A running Windows machine on a disk that may stall it is snapshotted or cloned only with force (ADR-0053).
+    @Test func vmSnapshotAndVMCloneTakeForce() throws {
+        for name in ["vm_snapshot", "vm_clone"] {
+            let tool = try #require(VirtualMachineToolbox.allTools.first { $0.name == name })
+            #expect(tool.inputSchema["properties"]?["force"]?["type"] == "boolean", "\(name)")
+        }
+    }
+
     // A disk image by URL takes its checksum, and user-data is text of at most what the seed takes (ADR-0090).
     @Test func vmCreateTakesAChecksumAndUserData() throws {
         let create = try #require(VirtualMachineToolbox.allTools.first { $0.name == "vm_create" })

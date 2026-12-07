@@ -15,9 +15,12 @@ import Testing
             switch action {
             case .listImages:
                 #expect(calls.isEmpty && sentence == nil)
+            // The agent's own call again, whose other arguments the refusal does not keep (ADR-0053).
+            case .goAheadWhileRunning(_, .clone):
+                let again = "To \(action.purpose), call vm_clone again with the same arguments and force true."
+                #expect(calls.isEmpty && sentence == again)
             case .setPassword, .renewHostKey, .openPage, .openLoginItems, .changeDiscAnyway, .insertDisc,
-                .accountSettings, .updateFirmwareWithoutAgent, .compactDisk, .goAheadWhileRunning(_, .clone),
-                .goAheadWhileRunning(_, .deleteSnapshot):
+                .accountSettings, .updateFirmwareWithoutAgent, .compactDisk, .goAheadWhileRunning(_, .deleteSnapshot):
                 #expect(calls.isEmpty && sentence?.hasPrefix("Ask the person to ") == true, "\(action)")
             default:
                 #expect(!calls.isEmpty && sentence?.hasPrefix("To \(action.purpose), call ") == true, "\(action)")

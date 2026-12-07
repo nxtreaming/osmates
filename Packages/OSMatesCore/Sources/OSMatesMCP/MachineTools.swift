@@ -241,8 +241,8 @@ extension VirtualMachineToolbox {
                     "Its disk image is in \(host: extents.formatted(.number.locale(Locale(identifier: "en_US")))) "
                         + "pieces on the Mac, so snapshots and clones pause it longer"
                         + (stalls
-                            ? ". While Windows runs, a snapshot, a clone or a snapshot's deletion can stall it, and "
-                                + "OSMates asks before each" : "")
+                            ? ". While Windows runs, a snapshot, a clone or a snapshot's deletion can stall it, so each "
+                                + "is refused unless forced" : "")
                         + ". Run `osmates vm compact \(host: machine.name)` while it is stopped to rewrite it.")
             }
             if let processor = machine.processor {
@@ -1502,7 +1502,8 @@ extension VirtualMachineToolbox {
             source: sourceName, snapshot: arguments["snapshot"]?.stringValue,
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
             boundToSession: arguments["bind_to_session"]?.boolValue ?? false, clipboard: .off, preset: preset,
-            keepsIdentifier: arguments["keep_identifier"]?.boolValue ?? false)
+            keepsIdentifier: arguments["keep_identifier"]?.boolValue ?? false,
+            force: arguments["force"]?.boolValue ?? false)
         request.name = MachineName.normalized(request.name)
         try MachineName.validate(request.name)
         var source: MachineInfo?
