@@ -127,6 +127,52 @@ import Testing
         #expect(kill(pid, 0) != 0, "the program ended")
     }
 
+    // Up to 10 seconds, so that a loaded host passes too.
+    static func isGone(_ pid: Int32) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while kill(pid, 0) == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return kill(pid, 0) != 0
+    }
+
+    // The program leads a process group of its own, so its limit and a cancel end what it started too (ADR-0203).
+    static func runLeading(_ script: String, within limit: Duration) async throws -> ChildProcess.Ended {
+        try await ChildProcess.run(
+            shell, ["-c", script], environment: nil, in: nil, output: .nullDevice, errors: .nullDevice, within: limit)
+    }
+
+    // The shell's `wait` holds it until its limit: a child that ignored SIGCHLD would return at once.
+    @Test func endsTheProgramsGroupAtItsLimit() async throws {
+        let marker = Self.marker()
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let ended = try await Self.runLeading("sleep 30 & echo $! > '\(marker.path)'; wait", within: .milliseconds(500))
+        #expect(ended.timedOut)
+        #expect(ended.signal == SIGTERM)
+        #expect(try await Self.isGone(Self.pid(in: marker)), "the sleep the program started went with its group")
+    }
+
+    @Test func killsAChildThatIgnoresSIGTERMAfterTheProgramEnded() async throws {
+        let marker = Self.marker()
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let ended = try await Self.runLeading(
+            "(trap '' TERM; exec sleep 30) & echo $! > '\(marker.path)'; wait", within: .milliseconds(500))
+        #expect(ended.timedOut && ended.signal == SIGTERM)
+        #expect(try await Self.isGone(Self.pid(in: marker)), "SIGKILL reached the group after its leader ended")
+    }
+
+    @Test func aCancelEndsTheProgramsGroup() async throws {
+        let marker = Self.marker()
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let running = Task {
+            try await Self.runLeading("sleep 30 & echo $! > '\(marker.path)'; wait", within: .seconds(30))
+        }
+        let child = try await Self.pid(in: marker)
+        running.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await running.value }
+        #expect(try await Self.isGone(child))
+    }
+
     @Test func aCancelledTaskStartsNothing() async throws {
         let marker = Self.marker()
         defer { try? FileManager.default.removeItem(at: marker) }
