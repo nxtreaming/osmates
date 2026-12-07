@@ -18,7 +18,9 @@ extension HypervisorMachine {
     // `accelerated` is the run's 3D setting. The 2D GPU stays without it, on the basic display, without a renderer
     // that starts, and for a restore: no run with the accelerated GPU saves its memory, so saved memory is a 2D run's.
     // `linearTextures` is asked for a Windows guest alone: its driver lays out surfaces in rows of 16 bytes, which any
-    // other alignment skews.
+    // other alignment skews. A Windows guest gets the accelerated GPU only with the Direct3D capability set, which
+    // needs the host-visible region: without it the 3D driver's desktop has no Direct3D device and Windows stops the
+    // GPU, so such a run keeps the 2D GPU and its display driver.
     static func acceleratedGraphics(
         for spec: VirtualMachineSpec, accelerated: Bool, displays: Int, connected: Int? = nil, restoring: Bool,
         limits: HypervisorLimits, linearTextures: (any LinearTextureSupport)?,
@@ -57,12 +59,18 @@ extension HypervisorMachine {
         }
         let window = MemoryMap.highPCIMemory(memorySize: spec.memorySize)
         let highWindow = limits.holds(window) ? window : nil
-        if highWindow == nil {
-            graphicsLogger.notice(
-                "The GPU has no host-visible region: its window ends at \(window.upperBound >> 30) GiB, past this Mac's \(limits.maximumAddressBits)-bit guest addresses"
-            )
-        }
         let windows = spec.guestSystem == .windows
+        if highWindow == nil {
+            let reason =
+                "its window ends at \(window.upperBound >> 30) GiB, past this Mac's \(limits.maximumAddressBits)-bit guest addresses"
+            guard !windows else {
+                graphicsLogger.error(
+                    "\(name, privacy: .public) runs on the 2D GPU: the GPU would have no host-visible region, as \(reason, privacy: .public)"
+                )
+                return nil
+            }
+            graphicsLogger.notice("The GPU has no host-visible region: \(reason, privacy: .public)")
+        }
         let gpu = VirglGPU(
             displays: initial, limits: windows ? .windows : .standard, hostVisible: highWindow != nil,
             direct3D: windows, highDynamicRange: spec.highDynamicRange == true)
@@ -74,6 +82,13 @@ extension HypervisorMachine {
             return nil
         }
         let capsets = gpu.capsets.map { GPUProtocol.Capset.name(of: $0) }.joined(separator: ", ")
+        if windows, !gpu.capsets.contains(GPUProtocol.Capset.direct3D) {
+            gpu.stop()
+            graphicsLogger.error(
+                "\(name, privacy: .public) runs on the 2D GPU: the renderer offers no Direct3D, only \(capsets, privacy: .public)"
+            )
+            return nil
+        }
         graphicsLogger.notice("The GPU offers the capability sets \(capsets, privacy: .public)")
         let graphics = EngineGraphics(
             gpu: gpu, highWindow: highWindow, granule: granule(for: spec, hostVisible: highWindow != nil))

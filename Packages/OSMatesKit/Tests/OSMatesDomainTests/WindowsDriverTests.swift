@@ -80,6 +80,17 @@ import Testing
                 == WindowsInstaller.winFsp.files)
     }
 
+    // The Windows 3D driver package is the release's zip, which the build downloads by the manifest's digest; a
+    // changed byte breaks its catalog's signature (ADR-0193).
+    @Test func carriesTheWindows3DDriverReleaseUnchanged() throws {
+        let package = WindowsGraphicsDriver.current
+        let release = try Self.manifestSource("viogpu3d")
+        #expect(release.url.lastPathComponent == package.file.name)
+        #expect(release.sha256 == package.file.sha256)
+        #expect(try Self.manifest("viogpu3d")["version"] as? String == "0.6")
+        #expect(package.name == "viogpu3d 0.6")
+    }
+
     static func manifest(_ component: String) throws -> [String: Any] {
         let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

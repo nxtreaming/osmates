@@ -42,8 +42,8 @@ extension VirtualMachineEngineKind {
         case (.virtualization, .windows), (.virtualization, .freeBSD): []
         case (.hypervisor, .windows):
             [
-                .battery, .fiveMouseButtons, .sound, .memorySnapshots, .secureBoot, .camera, .securityKey,
-                .nestedVirtualization,
+                .battery, .fiveMouseButtons, .sound, .memorySnapshots, .secureBoot, .acceleratedGraphics, .camera,
+                .securityKey, .nestedVirtualization,
             ]
         case (.hypervisor, .linux):
             [

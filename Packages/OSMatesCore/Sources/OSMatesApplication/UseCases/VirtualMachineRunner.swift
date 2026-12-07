@@ -307,6 +307,11 @@ public actor VirtualMachineRunner {
     var driverPassCuts = 0
     var driverPassSettled = false
     var isInstallingDrivers = false
+    // The Windows 3D driver package, the guest restart its last check was in, and what the agent does with it while
+    // it changes the guest's drivers (ADR-0193).
+    let graphicsDriver: WindowsGraphicsDriver
+    var graphicsDriverBoot: Int?
+    var graphicsDriverWork: String?
     var guestRestarts = 0
     var heldDisplaySource: DisplaySource?
     var bootDisplay = BootDisplay()
@@ -526,6 +531,7 @@ public actor VirtualMachineRunner {
         internetPath: (any HostInternetPath)? = nil,
         windowsDriverFiles: (any WindowsDriverFiles)? = nil,
         driverSet: WindowsDriverSet = .current,
+        graphicsDriver: WindowsGraphicsDriver = .current,
         hostLocale: (any HostLocaleSource)? = nil,
         processMemory: (any ProcessMemory)? = nil,
         memoryAllowance: @escaping @Sendable () -> UInt64? = { nil },
@@ -544,6 +550,7 @@ public actor VirtualMachineRunner {
         self.egressLog = egressLog
         self.windowsDriverFiles = windowsDriverFiles
         self.driverSet = driverSet
+        self.graphicsDriver = graphicsDriver
         self.hostLocale = hostLocale
         self.shareEvents = shareEvents
         self.idleSleep = idleSleep
@@ -2148,6 +2155,11 @@ public actor VirtualMachineRunner {
                 return false
             }
         }
+        // After the set, whose viogpudo may have taken the accelerated GPU, and before the agent serves (ADR-0193).
+        if graphicsDriverCheckIsDue {
+            await checkGraphicsDriver(with: agent, identity: identity)
+            guard agent.isConnected else { return false }
+        }
         // Before the agent is ready, so that whoever waits for it finds the event.
         if announcedAgent != identity.build {
             announcedAgent = identity.build
@@ -2257,7 +2269,7 @@ public actor VirtualMachineRunner {
             failedUpdate: reason, connection: connection)
     }
 
-    private func setAgent(_ state: AgentState) {
+    func setAgent(_ state: AgentState) {
         agent = state
         agentChanged()
     }

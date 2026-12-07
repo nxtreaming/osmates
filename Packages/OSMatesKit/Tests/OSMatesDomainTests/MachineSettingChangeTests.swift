@@ -387,11 +387,15 @@ import Testing
         #expect(throws: AcceleratedGraphicsError.notOnThisMachine) {
             try on.validate(for: Self.spec(of: Self.machine(.linux)))
         }
-        for system in [GuestOperatingSystem.macOS, .windows] {
-            var other = Self.machine(system)
-            other.display = DisplaySpec(width: 1920, height: 1080)
-            #expect(throws: AcceleratedGraphicsError.notOnThisMachine) { try on.validate(for: Self.spec(of: other)) }
-        }
+        var macOS = Self.machine(.macOS)
+        macOS.display = DisplaySpec(width: 1920, height: 1080)
+        #expect(throws: AcceleratedGraphicsError.notOnThisMachine) { try on.validate(for: Self.spec(of: macOS)) }
+        // Windows on the engine has it by default, and turning it off writes false (ADR-0193).
+        var windows = Self.machine(.windows)
+        windows.display = DisplaySpec(width: 1920, height: 1080)
+        try on.validate(for: Self.spec(of: windows))
+        off.apply(to: &windows)
+        #expect(windows.acceleratedGraphics == false)
         // On the engine too (ADR-0193).
         var engine = Self.machine(.linux)
         engine.chosenEngine = .hypervisor

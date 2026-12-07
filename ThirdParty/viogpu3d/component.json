@@ -1,0 +1,37 @@
+{
+  "name": "viogpu3d",
+  "supplier": "Organization: Turing Software, LLC",
+  "version": "0.6",
+  "homepage": "https://github.com/utmapp/viogpu-wddm",
+  "source": {
+    "url": "https://github.com/utmapp/viogpu-wddm/releases/download/v0.6/viogpu3d-arm64x-signed.zip",
+    "sha256": "723131a1d0a8b7f01037b7efe3b6ac7b90f034734460885fba0edd7d8c75425f"
+  },
+  "files": {
+    "LICENSE": "b61cfec2b96d85a306788cf78a568e65c54045cfc9bb98019d6b584b1e34e352",
+    "LICENSE-viogpusc": "dd666c2bd560a9bc154b73b09703fee87d9c487bba3e498673603c3027e3a64a",
+    "LICENSE-umd": "411d7c66f7c589537a86093097e24fcd986779827484c3c503bead641518dd7a",
+    "LICENSE-venus-hw": "c11c18228427cf8856b4abef2ee6d383fc0d40318dd3795002a50ea02f51aedf",
+    "LICENSE-softfloat": "e03a47c7ef7edfa4dc765f89a1db3504fd4602ebe80c844422cf94f18db0f5ec",
+    "LICENSE-xxhash": "c1ac3dce03d7380e184f29bec10aae9e7dd3bad080544b8ac6dacfcbba0d0f5b",
+    "licenses/MIT": "323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f",
+    "licenses/Apache-2.0": "7e4d3fba250d15e9e0afa380d4b611828fa2560cc8fdebe95bcf2f01a487de12"
+  },
+  "purl": "pkg:github/utmapp/viogpu-wddm",
+  "license": "BSD-2-Clause AND BSD-3-Clause AND MIT AND Apache-2.0 AND BSL-1.0",
+  "licenseComments": "The Microsoft-signed Windows 3D driver package for virtio GPUs on Arm64, the release's zip unchanged, which OSMates installs in Windows guests. viogpu3d.sys, from viogpu-wddm at d25bb08c4a: BSD-2-Clause in LICENSE, its files' BSD-3-Clause headers under the same holders, and common/venus_hw.h under MIT, LICENSE-venus-hw being its notice. vgpusrv.exe and viogpuap.exe: BSD-3-Clause, LICENSE-viogpusc. The Direct3D user-mode driver: MIT, LICENSE-umd, and a generated protocol header under Apache-2.0, licenses/Apache-2.0. The Vulkan driver and the user-mode driver's utilities are Mesa's at 68b837cda8: MIT, licenses/MIT; Berkeley SoftFloat under BSD-3-Clause, LICENSE-softfloat; xxHash under BSD-2-Clause, LICENSE-xxhash; the C11 threads emulation under BSL-1.0, which asks for no notice in object code; BLAKE3 under Apache-2.0. The C runtime is Microsoft's, linked statically under Visual Studio's terms, with no notice.",
+  "copyright": "Copyright 2014-2025 Red Hat, Inc. and/or its affiliates; Copyright IBM Corp. 2007; Copyright (c) 2007 Qumranet; Copyright 2020 Chromium; Copyright 2026 Turing Software LLC; and the other holders Mesa's sources name; SoftFloat Copyright 2011-2018 The Regents of the University of California; xxHash Copyright (C) 2012-2023 Yann Collet",
+  "notices": [
+    "LICENSE",
+    "LICENSE-viogpusc",
+    "LICENSE-umd",
+    "LICENSE-venus-hw",
+    "licenses/MIT",
+    "LICENSE-softfloat",
+    "LICENSE-xxhash",
+    "licenses/Apache-2.0"
+  ],
+  "usage": [
+    "inOSMates"
+  ]
+}

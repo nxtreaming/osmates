@@ -36,6 +36,13 @@ public final class FakeWindowsDriverFiles: WindowsDriverFiles {
             }, installer: installer, service: current.service)
     }()
 
+    // The Windows 3D driver package with a file of its own, as the app's folder holds it (ADR-0193).
+    public static let graphicsDriver: WindowsGraphicsDriver = {
+        var package = WindowsGraphicsDriver.current
+        package.file.sha256 = sha256(contents(of: package.file.folder, package.file.name))
+        return package
+    }()
+
     public var reads: [String] {
         state.withLock { $0.reads }
     }

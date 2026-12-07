@@ -94,7 +94,9 @@ do {
     logger.error("The guest agents are missing: \(String(describing: error), privacy: .public)")
 }
 let windowsDrivers = resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)
-for driver in WindowsDriver.all.map(\.folder) + [WindowsInstaller.winFsp.folder] {
+for driver in WindowsDriver.all.map(\.folder) + [
+    WindowsInstaller.winFsp.folder, WindowsGraphicsDriver.current.file.folder,
+] {
     let folder = windowsDrivers.appending(path: driver)
     if !FileManager.default.fileExists(atPath: folder.path) {
         logger.error("The Windows driver \(folder.path, privacy: .public) is missing")

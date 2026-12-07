@@ -462,17 +462,16 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         isLinux && boot.engine.has(.rosetta, for: .linux)
     }
 
-    // A Linux display on an engine whose accelerated GPU can draw it.
+    // A Linux or Windows display on an engine whose accelerated GPU can draw it (ADR-0193).
     public var takesAcceleratedGraphics: Bool {
-        display != nil && isLinux && boot.engine.has(.acceleratedGraphics, for: .linux)
+        guard display != nil else { return false }
+        if isLinux { return boot.engine.has(.acceleratedGraphics, for: .linux) }
+        return guestSystem == .windows && boot.engine.has(.acceleratedGraphics, for: .windows)
     }
 
+    // A spec carries the setting only when it is on: a library machine's configuration fills in its system's default.
     public var hasAcceleratedGraphics: Bool {
-        guard acceleratedGraphics == true else { return false }
-        #if DEBUG
-            if DeveloperAcceleratedGraphics.takes(self) { return true }
-        #endif
-        return takesAcceleratedGraphics
+        acceleratedGraphics == true && takesAcceleratedGraphics
     }
 
     // Whether the Mac offers it, each engine checks as it makes the machine (ADR-0205).

@@ -10,7 +10,8 @@ extension VirtualMachineRunner {
     }
 
     var installingDriversText: String {
-        "The guest agent is installing Windows drivers \(assignment?.spec.windowsDriverPass?.name ?? "")"
+        if let graphicsDriverWork { return "The guest agent is \(graphicsDriverWork)" }
+        return "The guest agent is installing Windows drivers \(assignment?.spec.windowsDriverPass?.name ?? "")"
     }
 
     func installDrivers(with agent: any GuestAgent) async {
@@ -259,7 +260,7 @@ extension VirtualMachineRunner {
 
     // One Microsoft tool to its end, with the first KiB of each stream. Putting back what the pass changed is not held
     // to the pass's bound.
-    private func runTool(
+    func runTool(
         _ request: GuestProcessRequest, with agent: any GuestAgent, in passed: inout DriverPass,
         recovering: Bool = false
     ) async throws -> GuestCommandResult {
@@ -284,7 +285,7 @@ extension VirtualMachineRunner {
     }
 
     // The service's waits are Windows PowerShell scripts; the other tools write no CLIXML.
-    private static func output(of result: GuestCommandResult) -> String? {
+    static func output(of result: GuestCommandResult) -> String? {
         let text =
             (String(decoding: result.standardOutput, as: UTF8.self) + " "
             + PowerShellStandardError.text(of: result.standardError)).trimmingCharacters(in: .whitespacesAndNewlines)

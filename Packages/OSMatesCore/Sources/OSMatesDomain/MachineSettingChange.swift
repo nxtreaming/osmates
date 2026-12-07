@@ -159,6 +159,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard spec.takesAcceleratedGraphics else { throw AcceleratedGraphicsError.notOnThisMachine }
             // Turning it off needs no check, as on a Mac the bundle moved to.
             if on, limits?.lacks(.acceleratedGraphics, on: spec) == true { throw AcceleratedGraphicsError.needsMacOS }
+            if on, spec.guestSystem == .windows, let refusal = limits?.windowsAcceleratedGraphicsRefusal {
+                throw refusal
+            }
         case .displayCount(let count):
             // On Apple Virtualization a count takes 3D acceleration on a Mac that has it; on the engine one past what
             // Windows' driver draws stays for a clone that tries another (ADR-0188, ADR-0226).
@@ -215,7 +218,10 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .startsAtLogin(let on): configuration.startsAtLogin = on ? true : nil
         case .watchdog(let on): configuration.watchdog = on ? true : nil
         case .rosetta(let on): configuration.rosetta = on ? true : nil
-        case .acceleratedGraphics(let on): configuration.acceleratedGraphics = on ? true : nil
+        // Only a choice that differs from the system's default is written, so Windows machines without one have 3D.
+        case .acceleratedGraphics(let on):
+            let byDefault = configuration.operatingSystem.acceleratedGraphicsByDefault
+            configuration.acceleratedGraphics = on == byDefault ? nil : on
         case .displayCount(let count): configuration.displayCount = count == 1 ? nil : count
         case .highDynamicRange(let on): configuration.highDynamicRange = on ? true : nil
         case .secureBoot(let on): configuration.secureBoot = on

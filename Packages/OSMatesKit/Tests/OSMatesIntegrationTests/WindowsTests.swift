@@ -1514,6 +1514,8 @@ extension IntegrationTests {
                 let left = environment.workers(of: made.id)
                 #expect(left.isEmpty, "the first start's clone was deleted with its worker \(left) running")
             }
+            // The 2D GPU, as the suite's clones have (ADR-0193).
+            try environment.run(environment.cli, "vm", "set", clone, "--no-3d")
             try environment.run(environment.cli, "vm", "start", clone)
             try #require(
                 try await environment.eventually(timeout: .seconds(600)) {
@@ -1547,7 +1549,7 @@ extension IntegrationTests {
                         [
                             "vm", "create", run.name, "--image", "windows", "--iso", iso.path, "--user",
                             WindowsBaseManifest.account, "--password-stdin", "--edition", "pro", "--region", "en-US",
-                            "--keyboard", WindowsKeyboards.us, "--time-zone", WindowsTimeZones.utc, "--json",
+                            "--keyboard", WindowsKeyboards.us, "--time-zone", WindowsTimeZones.utc, "--no-3d", "--json",
                         ],
                         input: Self.password + "\n", timeout: .seconds(3600)
                     ).utf8))

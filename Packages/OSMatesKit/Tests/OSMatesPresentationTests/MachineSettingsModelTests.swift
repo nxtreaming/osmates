@@ -609,8 +609,8 @@ import Testing
                 == .settingOutOfRange(SecureBootError.notOnThisMachine.description))
     }
 
-    // A Linux machine with a display, changed while stopped (ADR-0157).
-    @Test func setsAccelerationOnlyForLinuxWithADisplay() async throws {
+    // A Linux or Windows machine with a display, changed while stopped (ADR-0157, ADR-0193).
+    @Test func setsAccelerationForAMachineWithADisplay() async throws {
         var machine = try await machine()
         let headless = try await model(machine)
         #expect(!headless.hasAcceleratedGraphics)
@@ -632,8 +632,11 @@ import Testing
         #expect(model.error(of: .acceleratedGraphics) as? ServiceError == .settingNeedsStoppedMachine("dev"))
         #expect(model.acceleratedGraphics && control.appliedChanges.isEmpty, "a running worker takes nothing")
 
+        // Windows shows the switch on until the person turns it off, with Direct3D's footer; the supervisor's tests
+        // turn it off (ADR-0193).
         let windows = try await self.model(try await windows("win"))
-        #expect(!windows.hasAcceleratedGraphics)
+        #expect(windows.hasAcceleratedGraphics && windows.acceleratedGraphics && windows.isWindows)
+        #expect(!model.isWindows)
     }
 
     // The Display pane offers the switch to a Linux machine with a display on the engine too (ADR-0193).

@@ -293,7 +293,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         spec.securityKey = securityKey == true && takesSecurityKey ? bundle.securityKey : nil
         spec.keepsMacAwake = keepsMacAwake
         spec.rosetta = rosetta
-        spec.acceleratedGraphics = acceleratedGraphics
+        spec.acceleratedGraphics = acceleratedGraphics == true || hasAcceleratedGraphics ? true : nil
         spec.displayCount = displayCount
         spec.nestedVirtualization = nestedVirtualization
         // A Linux machine whose 3D acceleration went off keeps the setting for when it is back.
@@ -413,12 +413,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
             throw MachineConfigurationError.engineNotForSystem(chosenEngine, operatingSystem)
         }
         try spec(in: MachineBundle(library: URL(filePath: "/"), id: id)).validate()
-        // The spec names no origin, so a Debug build's 3D switch is held to clones here.
-        #if DEBUG
-            if acceleratedGraphics == true, !hasAcceleratedGraphics {
-                throw VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)
-            }
-        #endif
         guard diskSize >= Self.minimumDiskSize, diskSize % 512 == 0 else {
             throw MachineConfigurationError.invalidDiskSize(diskSize)
         }

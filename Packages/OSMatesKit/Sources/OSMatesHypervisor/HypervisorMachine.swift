@@ -906,6 +906,17 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
     }
 
+    // A Windows guest's accelerated GPU has the Direct3D capability set, which its 3D driver needs (ADR-0193).
+    public var virtioGPU: VirtioGPUKind? {
+        get async {
+            switch gpu {
+            case is AcceleratedVirtioGPU: .accelerated
+            case is VirtioGPU: .standard
+            default: nil
+            }
+        }
+    }
+
     // Saved devices without the GPU would have to come back without it at every restore (ADR-0114). The accelerated
     // GPU's state is the renderer's, which nothing saves (ADR-0193).
     public var memorySaving: MemorySaving {

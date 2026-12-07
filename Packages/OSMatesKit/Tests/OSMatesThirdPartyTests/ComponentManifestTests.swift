@@ -255,14 +255,16 @@ import Testing
         }
     }
 
-    @Test func buildGuestAgentFetchesWinFspByItsManifest() throws {
+    // WinFsp's installer and the Windows 3D driver package (ADR-0193).
+    @Test(arguments: ["winfsp", "viogpu3d"]) func buildGuestAgentFetchesReleasesByTheirManifests(_ id: String) throws {
         let script = try Self.text("scripts/build/build-guest-agent.sh")
-        guard case .fixed(let version) = try Self.manifest("winfsp").version else {
-            Issue.record("winfsp's manifest pins no version")
+        guard case .fixed(let version) = try Self.manifest(id).version else {
+            Issue.record("\(id)'s manifest pins no version")
             return
         }
 
         #expect(script.contains("source.url") && script.contains("source.sha256"))
+        #expect(script.contains("release_file \(id)"))
         #expect(!script.contains(/[0-9a-f]{64}/))
         #expect(!script.contains(version))
     }

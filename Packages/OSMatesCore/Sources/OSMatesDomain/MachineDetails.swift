@@ -106,7 +106,10 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         windowsDriversUndone = configuration.windowsDriversUndone
         rosetta = configuration.rosetta
         secureBoot = configuration.secureBoot
-        acceleratedGraphics = configuration.acceleratedGraphics
+        // A Windows machine says whether it has 3D, which its configuration leaves out while it is on (ADR-0193).
+        acceleratedGraphics =
+            configuration.operatingSystem == .windows && configuration.takesAcceleratedGraphics
+            ? configuration.isAcceleratedGraphicsOn : configuration.acceleratedGraphics
         displayCount = configuration.displayCount
         nestedVirtualization = configuration.nestedVirtualization
         highDynamicRange = configuration.highDynamicRange
@@ -164,8 +167,14 @@ extension ConfiguredMachine {
         operatingSystem == .linux && engine.has(.secureBoot, for: operatingSystem)
     }
 
+    // Linux on either engine and Windows on the OSMates engine, with a display (ADR-0193).
     public var takesAcceleratedGraphics: Bool {
-        operatingSystem == .linux && engine.has(.acceleratedGraphics, for: operatingSystem) && display != nil
+        engine.has(.acceleratedGraphics, for: operatingSystem) && display != nil
+    }
+
+    // The person's choice, or the system's default when the configuration has none.
+    public var isAcceleratedGraphicsOn: Bool {
+        acceleratedGraphics ?? operatingSystem.acceleratedGraphicsByDefault
     }
 
     // Made from a desktop template or installed by hand, which run on the OSMates engine unless the person chose
@@ -178,11 +187,7 @@ extension ConfiguredMachine {
     }
 
     public var hasAcceleratedGraphics: Bool {
-        guard acceleratedGraphics == true else { return false }
-        #if DEBUG
-            if DeveloperAcceleratedGraphics.takes(self) { return true }
-        #endif
-        return takesAcceleratedGraphics
+        isAcceleratedGraphicsOn && takesAcceleratedGraphics
     }
 
     // Whether this Mac offers it is the engine's, in `ResourceLimits` (ADR-0205).

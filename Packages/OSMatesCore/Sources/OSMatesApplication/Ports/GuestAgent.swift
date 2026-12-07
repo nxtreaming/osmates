@@ -132,6 +132,12 @@ public protocol GuestAgent: Sendable {
     // The Windows system volume's BitLocker through WMI: its status, a suspension for a number of restarts when the
     // volume needs one, or the resume that reseals it to this start (ADR-0172).
     func bitLocker(_ request: BitLockerRequest) async throws -> BitLockerAnswer
+    // Windows' device instances, present or not, that have `id` among their hardware and compatible IDs, each with its
+    // driver's published INF and version (ADR-0193).
+    func deviceDrivers(matching id: String) async throws -> [GuestDeviceDriver]
+    // Installs the INF's driver on the present devices that have `id` among their IDs, whether Windows ranks it first
+    // or not; true when Windows finishes at its next restart (ADR-0193).
+    func installDriver(_ inf: String, on id: String) async throws -> Bool
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is
