@@ -121,6 +121,29 @@ import Testing
         }
     }
 
+    // A Mount Manager drive, which Run as administrator needs, written by the same encoded script as the waits; the
+    // set's id takes it, so a machine on the previous set gets it at its next driver pass (ADR-0043).
+    @Test func givesTheSharesAMountManagerDrive() throws {
+        let request = WindowsGuestTool.setSharesMountPoint
+        #expect(Array(request.arguments.prefix(1)) == [WindowsGuestTool.powerShell.path])
+        let argument = try #require(request.arguments.last)
+        let encoded = try #require(Data(base64Encoded: argument))
+        let script = String(
+            decoding: stride(from: 0, to: encoded.count, by: 2).map {
+                UInt16(encoded[$0]) | UInt16(encoded[$0 + 1]) << 8
+            }, as: UTF16.self)
+        #expect(script.contains("'ZYXWVUTSRQPONMLKJIHGFED'"), "\(script)")
+        #expect(
+            script.contains(
+                "New-ItemProperty -Path $k -Name MountPoint -PropertyType String -Value ('\\\\.\\' + $free + ':')"),
+            "\(script)")
+        #expect(script.contains("[Text.Encoding]::UTF8.GetBytes($_.Exception.Message)"))
+        for statement in ShareServiceSettings.mountPointStatements {
+            #expect(!["\"", "^", "!", "%"].contains { statement.contains($0) }, "\(statement)")
+        }
+        #expect(ShareServiceSettings.standard.lines.contains { $0.hasPrefix("mount point $k = 'HKLM:") })
+    }
+
     // Only Administrators, SYSTEM and TrustedInstaller write there (ADR-0114).
     @Test func stagesBesideTheAgent() {
         #expect(set.stagingFolder == "C:\\Program Files\\OSMates\\Drivers\\\(set.id)")

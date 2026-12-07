@@ -102,6 +102,7 @@ import Testing
 
     static let stopsService = "start " + WindowsGuestTool.stopService("VirtioFsSvc").arguments.joined(separator: " ")
     static let startsService = "start " + WindowsGuestTool.startService("VirtioFsSvc").arguments.joined(separator: " ")
+    static let setsTheDrive = "start " + WindowsGuestTool.setSharesMountPoint.arguments.joined(separator: " ")
 
     @Test func stagesAndReadsBackEveryFileBeforeTheFirstTool() async throws {
         let (_, machine, coordinator, run) = try await running()
@@ -151,10 +152,13 @@ import Testing
         let stopped = try #require(starts.firstIndex(of: Self.stopsService))
         let viofs = try #require(index("viofs.inf"))
         let copy = try #require(index("/c copy /y"))
+        let registry = try #require(index("reg.exe add HKLM\\Software\\VirtIO-FS /v FileSystemName"))
+        let drive = try #require(starts.firstIndex(of: Self.setsTheDrive))
         let failure = try #require(index("sc.exe failure VirtioFsSvc"))
         let started = try #require(starts.firstIndex(of: Self.startsService))
         let delete = try #require(index("/c del /f /q"))
         #expect(stopped < viofs && viofs < copy && failure < started && started < delete, "\(starts)")
+        #expect(stopped < drive && registry < drive && drive < started, "\(starts)")
         #expect(starts.contains { $0.contains("sc.exe config VirtioFsSvc") })
         try await stop(machine, run)
     }

@@ -265,6 +265,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
         case .serviceSettings(let service):
             let lines =
                 service.registryArguments.map { (["reg.exe"] + $0).joined(separator: " ") } + [
+                    powerShell(ShareServiceSettings.mountPointStatements),
                     commandLine(["sc.exe"] + service.serviceArguments(creating: true)),
                     commandLine(["sc.exe"] + service.failureArguments),
                 ]

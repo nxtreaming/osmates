@@ -157,6 +157,7 @@ import Testing
                     "reg.exe add HKLM\\Software\\VirtIO-FS /v CaseInsensitive /t REG_DWORD /d 1 /f", "shares-service"),
                 Self.step(
                     "reg.exe add HKLM\\Software\\VirtIO-FS /v FileSystemName /t REG_SZ /d NTFS /f", "shares-service"),
+                Self.step(Self.powerShell(Self.mountPoint), "shares-service"),
                 Self.step(
                     "sc.exe create VirtioFsSvc binPath= \"\\\"C:\\Program Files\\OSMates\\virtiofs.exe\\\"\" start= auto "
                         + "depend= VirtioFsDrv DisplayName= \"VirtIO-FS Service\"", "shares-service"),
@@ -264,6 +265,21 @@ import Testing
         return "powershell.exe -NoProfile -NonInteractive -Command \"\(script)\""
     }
 
+    // The letter MountPoint names while it is free, else the first free one from Z down (ADR-0043).
+    static let mountPoint = [
+        "$k = 'HKLM:\\Software\\VirtIO-FS'",
+        "if (-not (Test-Path $k)) { New-Item -Path $k | Out-Null }",
+        "$v = [string](Get-ItemProperty -Path $k -Name MountPoint -ErrorAction SilentlyContinue).MountPoint",
+        "$used = @([IO.Directory]::GetLogicalDrives() | ForEach-Object { $_.Substring(0, 1).ToUpper() })",
+        "$kept = @(if ($v.Length -eq 6 -and $v.StartsWith('\\\\.\\') -and $v.EndsWith(':')) "
+            + "{ $v.Substring(4, 1).ToUpper() })",
+        "$free = @($kept + [string[]][char[]]'ZYXWVUTSRQPONMLKJIHGFED' | Where-Object { "
+            + "'DEFGHIJKLMNOPQRSTUVWXYZ'.Contains($_) -and $used -notcontains $_ }) | Select-Object -First 1",
+        "if (-not $free) { throw 'every drive letter from D to Z is taken' }",
+        "New-ItemProperty -Path $k -Name MountPoint -PropertyType String -Value ('\\\\.\\' + $free + ':') -Force "
+            + "| Out-Null",
+    ]
+
     static func languageList(_ statements: String...) -> String {
         powerShell(statements)
     }
@@ -353,8 +369,8 @@ import Testing
         #expect(
             named.map(String.init) == [
                 "boot-manager", "boot-manager", "power", "power", "password", "viogpudo", "netkvm", "viofs", "winfsp",
-                "virtiofs", "virtiofs", "shares-service", "shares-service", "shares-service", "shares-service", "agent",
-                "display", "keyboards", "region", "secure-boot",
+                "virtiofs", "virtiofs", "shares-service", "shares-service", "shares-service", "shares-service",
+                "shares-service", "agent", "display", "keyboards", "region", "secure-boot",
             ])
         #expect(named.allSatisfy { WindowsFirstLogonStep(rawValue: String($0)) != nil })
         #expect(commands.dropLast().allSatisfy { $0.hasPrefix("cmd.exe /v:on /c ") })
