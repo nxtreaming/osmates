@@ -411,7 +411,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 hostVisible: graphics.highWindow.map { HostVisibleRegion(window: $0, page: page) },
                 framebuffer: spec.guestSystem == .windows
                     ? graphics.highWindow.map { AcceleratedVirtioGPU.framebuffer(window: $0, page: page) } : nil,
-                powerManaged: virtioPowerManaged, interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
+                powerManaged: virtioPowerManaged,
+                venusDriverReady: { [continuation] in continuation.yield(.gpuDriverReady(blobAlignment: $0)) },
+                interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
             // Only the first display's size is the machine's (ADR-0044, ADR-0188).
             let shown = AcceleratedDisplays(
                 displays: displays, sources: gpu.scanouts,

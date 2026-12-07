@@ -84,6 +84,9 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     private var displays: [Display]
     private var events: UInt32 = 0
     private var changes = 0
+    // A driver that can have Venus contexts started, and whether it took BLOB_ALIGNMENT, which decides the pages its
+    // machine needs (ADR-0193 point 7).
+    private let venusDriverReady: @Sendable (_ blobAlignment: Bool) -> Void
 
     // `gpu` started, with as many displays as the machine, or its ports, and the host-visible region when
     // `hostVisible` is there. The first `connected` scanouts have a monitor. `ram` owns `memory`.
@@ -91,10 +94,12 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         memory: GuestMemory, ram: AnyObject, gpu: VirglGPU, display: DisplaySpec, system: GuestOperatingSystem?,
         connected: Int? = nil, highDynamicRange: Bool = false, hostVisible: HostVisibleRegion?,
         framebuffer: HostVisibleRegion? = nil, powerManaged: Bool = false,
+        venusDriverReady: @escaping @Sendable (_ blobAlignment: Bool) -> Void = { _ in },
         interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         self.gpu = gpu
+        self.venusDriverReady = venusDriverReady
         self.ram = ram
         self.system = system
         self.highDynamicRange = highDynamicRange
@@ -196,10 +201,14 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         }
     }
 
-    // The features the driver took go to the device before any request after DRIVER_OK.
+    // The features the driver took go to the device before any request after DRIVER_OK. A driver that took blobs and
+    // context init on a device that offers Venus is told of, as the firmware's never is.
     override func driverReady() {
         let features = GPUFeatures(rawValue: UInt32(truncatingIfNeeded: negotiatedFeatures)).intersection(.offered)
         gpu.driverReady(features: features)
+        if features.isSuperset(of: .serverContexts), gpu.capsets.contains(GPUProtocol.Capset.venus) {
+            venusDriverReady(features.contains(.blobAlignment))
+        }
         let names: [(GPUFeatures, String)] = [
             (.virgl, "virgl"), (.edid, "EDID"), (.resourceBlob, "blob resources"), (.contextInit, "context init"),
             (.blobAlignment, "blob alignment"),

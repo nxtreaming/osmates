@@ -96,6 +96,7 @@ extension MachineStatus.Overlay {
         case .installingDrivers: String(localized: "Installing Windows Drivers", bundle: .module)
         case .basicDisplay: String(localized: "Basic Display", bundle: .module)
         case .recovery: String(localized: "macOS Recovery", bundle: .module)
+        case .vulkanOffUntilRestart: String(localized: "Vulkan Off Until Restart", bundle: .module)
         case .network(let network): Self.title(of: network)
         case .agent(let name, isPaused: false): String(localized: "\(name) is using it", bundle: .module)
         case .agent(let name, isPaused: true): String(localized: "\(name) is paused", bundle: .module)
@@ -116,6 +117,7 @@ extension MachineStatus.Overlay {
         case .installingDrivers: "gearshape.2"
         case .basicDisplay: "display"
         case .recovery: "lifepreserver"
+        case .vulkanOffUntilRestart: "cube.transparent"
         case .network: "network.slash"
         case .agent: "cursorarrow.rays"
         case .recorded: "record.circle"

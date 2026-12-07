@@ -198,9 +198,6 @@ final class VirglDevice {
     // The formats of a scanout's blob the display copies as they lie: B8G8R8A8, B8G8R8X8, R8G8B8A8, R8G8B8X8, and
     // R10G10B10A2, which a Windows 3D driver scans out for a 10-bit mode.
     static let blobFormats: [UInt32: GPUPixelOrder] = [1: .bgra, 2: .bgra, 67: .rgba, 134: .rgba, 8: .rgb10a2]
-    // What a driver takes before it gets a context in the render server, and BLOB_ALIGNMENT unless the region's pages
-    // are its own.
-    static let serverFeatures: GPUFeatures = [.resourceBlob, .contextInit]
     // The capability sets whose contexts the render server runs, each in a process of its own.
     static let serverCapsets: Set<UInt32> = [GPUProtocol.Capset.venus, GPUProtocol.Capset.direct3D]
 
@@ -831,7 +828,7 @@ final class VirglDevice {
     // Venus and Direct3D map all a context's host-visible memory on the region's pages: those of the Mac only a driver
     // that took BLOB_ALIGNMENT keeps to, and 4 KiB ones any driver does.
     private var takesServerContexts: Bool {
-        guard features.isSuperset(of: Self.serverFeatures), let sharedMemory else { return false }
+        guard features.isSuperset(of: .serverContexts), let sharedMemory else { return false }
         return features.contains(.blobAlignment) || sharedMemory.page <= GPUProtocol.driverPage
     }
 

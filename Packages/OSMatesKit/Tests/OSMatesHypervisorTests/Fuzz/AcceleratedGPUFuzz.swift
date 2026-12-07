@@ -7,10 +7,10 @@ import OSMatesTesting
 
 // The accelerated GPU on the engine as a driver reaches it (ADR-0193): virgl requests with blobs, contexts and fences on
 // the control and cursor queues through the transport, BAR 2 placed, moved and turned off, new display sizes and the
-// display event; besides what a driver does to any virtio device. Each input drives a Linux guest's device and a Windows
-// guest's, which offers Direct3D too, both on the 4 KiB pages of a VM whose GPU has the region. The host-visible
-// region's pages stay whole, inside the high window and over nothing else, and none is left in the guest's addresses
-// once the device stops.
+// display event; besides what a driver does to any virtio device. Each input drives a Linux guest's device on the Mac's
+// 16 KiB pages and on the 4 KiB ones its machine takes for a driver without blob alignment, and a Windows guest's on
+// 4 KiB pages, which offers Direct3D too. The host-visible region's pages stay whole, inside the high window and over
+// nothing else, and none is left in the guest's addresses once the device stops.
 enum AcceleratedGPUFuzz {
     enum Operation: Int, CaseIterable {
         case request, bar, decoding, preferred, clear, signal, finish
@@ -35,14 +35,16 @@ enum AcceleratedGPUFuzz {
         name: "virtio-gpu-3d", maximumSize: 4096,
         words: [0x0208, 0x010C, 16384, window.lowerBound, window.upperBound, VirtioFuzz.backing], seeds: seeds
     ) { bytes in
-        for system in [GuestOperatingSystem.linux, .windows] {
-            run(bytes, system: system)
+        let devices: [(GuestOperatingSystem, IPAGranule)] = [
+            (.linux, .sixteenKiB), (.linux, .fourKiB), (.windows, .fourKiB),
+        ]
+        for (system, page) in devices {
+            run(bytes, system: system, page: page.bytes)
         }
     }
 
-    static func run(_ bytes: UnsafeRawBufferPointer, system: GuestOperatingSystem) {
+    static func run(_ bytes: UnsafeRawBufferPointer, system: GuestOperatingSystem, page: UInt64) {
         var input = FuzzInput(bytes)
-        let page = IPAGranule.fourKiB.bytes
         let renderer = FakeGPURenderer()
         renderer.update {
             $0.capsets[4] = (0, 160)

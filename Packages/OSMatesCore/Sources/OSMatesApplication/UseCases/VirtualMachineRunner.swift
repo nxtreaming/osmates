@@ -315,6 +315,8 @@ public actor VirtualMachineRunner {
     var guestRestarts = 0
     var heldDisplaySource: DisplaySource?
     var bootDisplay = BootDisplay()
+    // The pages a Linux guest's 3D driver last needed in this run, once they were not the run's own (ADR-0193 point 7).
+    var neededFourKiBPages: Bool?
     // What the guest's agent last named of its USB controllers, for a machine whose saved memory needs their driver
     // (ADR-0079).
     var usbControllers: [GuestUSBController]?
@@ -821,6 +823,8 @@ public actor VirtualMachineRunner {
                     await noteUnavailableDisc(drive, name: name, reason: reason)
                 case .usbDeviceLeft(let registryID):
                     await deviceLeft(registryID, device: usb.given.first { $0.registryID == registryID })
+                case .gpuDriverReady(let blobAlignment):
+                    await noteGPUDriver(blobAlignment: blobAlignment)
                 }
             }
             stopUSB()

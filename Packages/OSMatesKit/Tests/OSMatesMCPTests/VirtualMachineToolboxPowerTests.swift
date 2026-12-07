@@ -67,6 +67,34 @@ import Testing
         #expect(VirtualMachineToolbox.describe(acceleratedGraphics: true, of: MachineDetails(machine)) == line)
     }
 
+    // ADR-0193 point 7: a machine whose 3D runs on the engine says the pages its guest's addresses are mapped in; one on
+    // Apple Virtualization keeps the Mac's and says nothing of them.
+    @Test func saysThePagesOfAnEngineMachineWith3D() {
+        var machine = MachineConfiguration(
+            name: "desk", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
+            network: nil, display: DisplaySpec(width: 1280, height: 800), account: GuestAccount(user: "me"),
+            engine: .hypervisor, acceleratedGraphics: true)
+        func info() -> String {
+            let status = VirtualMachineStatus(id: machine.id, name: "desk", state: .stopped)
+            return VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
+        }
+        #expect(
+            info().contains(
+                "Memory pages: 16 KiB, the Mac's. Once a 3D driver without blob alignment starts in it, as Linux's "
+                    + "before 7.2, the machine gets 4 KiB pages from its next start."), "\(info())")
+
+        machine.fourKiBPages = true
+        #expect(
+            info().contains(
+                "Memory pages: 4 KiB. Its 3D driver takes no blob alignment and needs them for Vulkan on the Mac's GPU; "
+                    + "work in the guest takes a few percent longer than with the Mac's 16 KiB."))
+        machine.acceleratedGraphics = nil
+        #expect(!info().contains("Memory pages"), "without 3D the GPU has no region")
+        machine.acceleratedGraphics = true
+        machine.chosenEngine = nil
+        #expect(!info().contains("Memory pages"), "Apple Virtualization")
+    }
+
     // ADR-0221: a Linux machine made with 3D on a Mac on macOS 27 starts on the 2D display on an older Mac, which says
     // why; a Mac on 27 draws it with the GPU.
     @Test(.timeLimit(.minutes(1))) func saysWhyAMacBeforeMacOS27StartsLinuxOnThe2DDisplay() async throws {

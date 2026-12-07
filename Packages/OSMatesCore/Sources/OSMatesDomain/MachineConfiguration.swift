@@ -97,6 +97,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var nestedVirtualization: Bool?
     // HDR from its next start, for a machine whose GPU gives an EDID; absent is off (ADR-0206).
     public var highDynamicRange: Bool?
+    // A Linux guest's 3D driver took no BLOB_ALIGNMENT, so it places the GPU's memory on its own 4 KiB pages, and the
+    // engine maps the guest's addresses in pages of that size from its next start. Absent is the Mac's 16 KiB; a
+    // driver that takes it again clears it (ADR-0193 point 7).
+    public var fourKiBPages: Bool?
     // The latest revert and the latest restart programs in the guest asked for, which the guest agent hears of;
     // absent is none (ADR-0131).
     public var guestNotice: GuestNotice?
@@ -175,6 +179,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         displayCount: Int? = nil,
         nestedVirtualization: Bool? = nil,
         highDynamicRange: Bool? = nil,
+        fourKiBPages: Bool? = nil,
         guestNotice: GuestNotice? = nil,
         imported: ImportRecord? = nil,
         dataDisks: [DataDisk]? = nil,
@@ -236,6 +241,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.displayCount = displayCount
         self.nestedVirtualization = nestedVirtualization
         self.highDynamicRange = highDynamicRange
+        self.fourKiBPages = fourKiBPages
         self.guestNotice = guestNotice
         self.imported = imported
         self.dataDisks = dataDisks
@@ -292,6 +298,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         spec.nestedVirtualization = nestedVirtualization
         // A Linux machine whose 3D acceleration went off keeps the setting for when it is back.
         spec.highDynamicRange = highDynamicRange == true && takesHighDynamicRange ? true : nil
+        spec.fourKiBPages = fourKiBPages
         spec.egress = egress
         spec.usbDevices = usbDevices.flatMap { $0.isEmpty ? nil : $0 }
         spec.isSandbox = preset == .agentSandbox ? true : nil

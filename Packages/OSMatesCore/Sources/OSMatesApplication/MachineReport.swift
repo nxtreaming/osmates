@@ -41,6 +41,9 @@ public struct MachineReport: Hashable, Sendable {
     public var isInstallingDrivers: Bool
     // A run started in macOS Recovery, until its guest agent answers, as after a restart into macOS (ADR-0237).
     public var isInRecovery: Bool
+    // A Linux guest's 3D driver needs 4 KiB pages this run does not have, so its Vulkan programs get the Mac's GPU only
+    // once OSMates starts the machine again (ADR-0193 point 7).
+    public var vulkanOffUntilRestart: Bool
     // The run's network path and what its policy did to it: the window's subtitle and its Network Access menu
     // (ADR-0086).
     public var egress: EgressStatus?
@@ -71,7 +74,7 @@ public struct MachineReport: Hashable, Sendable {
         otherBuild: String? = nil, sound: SoundReport? = nil, displaySource: DisplaySource? = nil,
         isBasicDisplay: Bool = false, isInstallingDrivers: Bool = false, discDrives: [DiscDrive]? = nil,
         takesDiscs: Bool = false, isChangingDisc: Bool = false, viewers: [String] = [],
-        memoryShortfall: MacOSMemoryShortfall? = nil, isInRecovery: Bool = false
+        memoryShortfall: MacOSMemoryShortfall? = nil, isInRecovery: Bool = false, vulkanOffUntilRestart: Bool = false
     ) {
         self.state = state
         self.detail = detail
@@ -98,6 +101,7 @@ public struct MachineReport: Hashable, Sendable {
         self.viewers = viewers
         self.memoryShortfall = memoryShortfall
         self.isInRecovery = isInRecovery
+        self.vulkanOffUntilRestart = vulkanOffUntilRestart
     }
 
     // The window's subtitle says Basic Display while Windows draws on the firmware framebuffer (ADR-0114).

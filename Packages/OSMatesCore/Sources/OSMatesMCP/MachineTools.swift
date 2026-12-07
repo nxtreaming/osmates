@@ -316,6 +316,9 @@ extension VirtualMachineToolbox {
                 lines.append(
                     HostText(
                         host: describe(acceleratedGraphics: true, of: machine, refusal: acceleratedGraphicsRefusal)))
+                if let pages = describePages(of: machine) {
+                    lines.append(HostText(host: pages))
+                }
             }
             if machine.nestedVirtualization == true {
                 lines.append(HostText(host: describe(nestedVirtualization: true)))
@@ -640,6 +643,21 @@ extension VirtualMachineToolbox {
             ? describe(acceleratedGraphics: true)
             : "3D acceleration: on, from a Debug build; this build won't start the machine until a Debug build "
                 + "turns 3D off."
+    }
+
+    // The pages the engine maps the guest's addresses in, for a machine whose 3D runs there: 4 KiB where its 3D driver
+    // takes no blob alignment, as Windows' and Linux's before 7.2, the Mac's 16 KiB otherwise (ADR-0193 point 7).
+    public static func describePages(of machine: MachineDetails) -> String? {
+        guard machine.engine == .hypervisor, machine.hasAcceleratedGraphics else { return nil }
+        if machine.operatingSystem == .windows {
+            return "Memory pages: 4 KiB, which Windows' 3D driver needs for the Mac's GPU."
+        }
+        guard machine.fourKiBPages == true else {
+            return "Memory pages: 16 KiB, the Mac's. Once a 3D driver without blob alignment starts in it, as Linux's "
+                + "before 7.2, the machine gets 4 KiB pages from its next start."
+        }
+        return "Memory pages: 4 KiB. Its 3D driver takes no blob alignment and needs them for Vulkan on the Mac's GPU; "
+            + "work in the guest takes a few percent longer than with the Mac's 16 KiB."
     }
 
     // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0205).

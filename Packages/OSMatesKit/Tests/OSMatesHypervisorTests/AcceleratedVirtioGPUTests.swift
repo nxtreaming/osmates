@@ -59,15 +59,18 @@ final class AcceleratedGPUHarness {
     let space: RecordedAddressSpace
     let window = MemoryMap.highPCIMemory(memorySize: 1 << 30)
     let device: AcceleratedVirtioGPU
+    let venusDrivers = Locked<[Bool]>([])
     // What the device returned and nobody took yet, by queue and head.
     private var returned: [Int: [UInt16: Int]] = [:]
 
-    // `page` is the VM's stage 2 page, 4 KiB as the engine gives every VM whose GPU has the region; a Windows guest has
-    // BAR 0's framebuffer when `framebuffer`.
+    // `page` is the VM's stage 2 page, by default the engine's for a guest whose machine records nothing: 4 KiB for
+    // Windows, the Mac's 16 KiB for Linux. A Windows guest has BAR 0's framebuffer when `framebuffer`. Each driver that
+    // can have Venus contexts says whether it took blob alignment to `venusDrivers`.
     init(
-        displays: Int = 1, hostVisible: Bool = true, system: GuestOperatingSystem = .linux, page: UInt64 = 4096,
+        displays: Int = 1, hostVisible: Bool = true, system: GuestOperatingSystem = .linux, page: UInt64? = nil,
         framebuffer: Bool = false
     ) throws {
+        let page = page ?? (system == .windows ? 4096 : 16384)
         space = RecordedAddressSpace(page: page)
         renderer.update { $0.capsets[4] = (0, 160) }
         guard let initial = AcceleratedVirtioGPU.displays(Self.display, count: displays, system: system) else {
@@ -82,6 +85,7 @@ final class AcceleratedGPUHarness {
             hostVisible: hostVisible ? HostVisibleRegion(window: window, page: page, space: space.space) : nil,
             framebuffer: framebuffer
                 ? AcceleratedVirtioGPU.framebuffer(window: window, page: page, space: space.space) : nil,
+            venusDriverReady: { [venusDrivers] taken in venusDrivers.withLock { $0.append(taken) } },
             interruptLine: sender.line, sendMessage: sender.message)
         driver.attach(device)
     }
@@ -172,8 +176,8 @@ typealias V = VirglRequests
             harness.driver.offeredFeatures
                 == 0b11_1011 | VirtioPCIFunction.version1 | VirtioPCIFunction.indirectDescriptors
                 | VirtioPCIFunction.eventIndex)
-        // events_read, events_clear, one scanout, VIRGL, VIRGL2 and VENUS, blobs on the VM's 4 KiB pages.
-        #expect((0..<5).map { harness.driver.configuration(UInt64($0 * 4), width: 4) } == [0, 0, 1, 3, 4096])
+        // events_read, events_clear, one scanout, VIRGL, VIRGL2 and VENUS, blobs on the VM's pages, the Mac's 16 KiB.
+        #expect((0..<5).map { harness.driver.configuration(UInt64($0 * 4), width: 4) } == [0, 0, 1, 3, 16384])
     }
 
     // The signed Windows 3D driver hands BAR 0's start to Windows' basic display as the framebuffer when it stops, so a
@@ -215,13 +219,17 @@ typealias V = VirglRequests
         #expect(harness.messageTable == 0x4000)
     }
 
-    // A VM whose GPU has the region has 4 KiB pages, which blob_alignment tells; without the region it tells the Mac's.
+    // blob_alignment tells the VM's page where the GPU has the region: 4 KiB for Windows and for a Linux guest whose
+    // driver needs them, the Mac's 16 KiB for any other. Without the region it tells the Mac's.
     @Test func tellsTheRegionsPageAsTheBlobAlignment() throws {
-        for system in [GuestOperatingSystem.linux, .windows] {
-            let with = try AcceleratedGPUHarness(system: system)
+        let cases: [(GuestOperatingSystem, UInt64?, UInt64)] = [
+            (.linux, nil, 16384), (.linux, 4096, 4096), (.windows, nil, 4096),
+        ]
+        for (system, page, told) in cases {
+            let with = try AcceleratedGPUHarness(system: system, page: page)
             defer { with.device.stop() }
-            #expect(with.driver.configuration(16, width: 4) == 4096, "\(system)")
-            let without = try AcceleratedGPUHarness(hostVisible: false, system: system)
+            #expect(with.space.page == told && with.driver.configuration(16, width: 4) == told, "\(system)")
+            let without = try AcceleratedGPUHarness(hostVisible: false, system: system, page: page)
             defer { without.device.stop() }
             #expect(without.driver.configuration(16, width: 4) == 16384, "\(system)")
         }
@@ -248,10 +256,10 @@ typealias V = VirglRequests
         #expect(DeviceIdentifiers.acceleratedGPURevision == 2)
     }
 
-    // The features the driver took decide what the guest may ask. Venus needs blobs and context init; on the VM's 4 KiB
-    // pages a driver without blob alignment, as Debian 13's Linux 6.12, gets it too.
-    @Test func takesTheFeaturesTheDriverNegotiated() throws {
-        let harness = try AcceleratedGPUHarness()
+    // The features the driver took decide what the guest may ask. Venus needs blobs and context init, and on the Mac's
+    // 16 KiB pages blob alignment; on 4 KiB pages a driver without it, as Debian 13's Linux 6.12, gets it too.
+    @Test(arguments: [16384, 4096] as [UInt64]) func takesTheFeaturesTheDriverNegotiated(_ page: UInt64) throws {
+        let harness = try AcceleratedGPUHarness(page: page)
         defer { harness.device.stop() }
         harness.start(features: VirtioPCIFunction.version1)
         #expect(harness.type(V.header(0x0108) + V.words(0, 0)) == 0x1200, "no VIRGL, no capability sets")
@@ -263,12 +271,33 @@ typealias V = VirglRequests
         #expect(harness.renderer.current.contextCapsets[1] == 4)
         let unaligned = UInt64(GPUFeatures([.virgl, .edid, .resourceBlob, .contextInit]).rawValue)
         harness.start(features: unaligned | VirtioPCIFunction.version1)
-        #expect(harness.type(V.contextCreate(2, capset: 4)) == 0x1100, "a driver without blob alignment")
-        #expect(harness.renderer.current.contextCapsets == [2: 4])
+        let small = page == 4096
+        #expect(harness.type(V.contextCreate(2, capset: 4)) == (small ? 0x1100 : 0x1205), "without blob alignment")
+        #expect(harness.renderer.current.contextCapsets == (small ? [2: 4] : [:]))
         let blobless = UInt64(GPUFeatures([.virgl, .edid, .contextInit]).rawValue)
         harness.start(features: blobless | VirtioPCIFunction.version1)
         #expect(harness.type(V.contextCreate(3, capset: 4)) == 0x1205, "a driver without blobs")
         #expect(harness.renderer.current.contextCapsets.isEmpty)
+    }
+
+    // A driver that took blobs and context init where the device offers Venus says whether it took blob alignment, which
+    // decides its machine's pages (ADR-0193 point 7); the firmware's driver, one without blobs and a device without
+    // Venus say nothing.
+    @Test func tellsWhetherAVenusDriverTookBlobAlignment() throws {
+        let harness = try AcceleratedGPUHarness()
+        defer { harness.device.stop() }
+        let blobless = UInt64(GPUFeatures([.virgl, .edid, .contextInit]).rawValue)
+        harness.start(features: VirtioPCIFunction.version1)
+        harness.start(features: blobless | VirtioPCIFunction.version1)
+        #expect(harness.venusDrivers.value.isEmpty)
+        harness.start()
+        let unaligned = UInt64(GPUFeatures([.virgl, .edid, .resourceBlob, .contextInit]).rawValue)
+        harness.start(features: unaligned | VirtioPCIFunction.version1)
+        #expect(harness.venusDrivers.value == [true, false])
+        let without = try AcceleratedGPUHarness(hostVisible: false)
+        defer { without.device.stop() }
+        without.start(features: unaligned | VirtioPCIFunction.version1)
+        #expect(without.venusDrivers.value.isEmpty, "no region, no Venus")
     }
 
     // Each queue's requests reach the renderer with their backing in guest RAM; replies fit the room given.

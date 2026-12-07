@@ -386,6 +386,9 @@ public enum MachineEvent: Sendable, Equatable {
     case discUnavailable(drive: Int, name: String, reason: DiscRefusal)
     // A passthrough device left the guest by itself: it was unplugged, or macOS took it back (ADR-0191).
     case usbDeviceLeft(registryID: UInt64)
+    // A 3D driver that can have Venus contexts started on the engine's accelerated GPU, with BLOB_ALIGNMENT or without
+    // it; without it, the driver places the GPU's memory on its own 4 KiB pages (ADR-0193 point 7).
+    case gpuDriverReady(blobAlignment: Bool)
 }
 
 // What the display device made of a new size.

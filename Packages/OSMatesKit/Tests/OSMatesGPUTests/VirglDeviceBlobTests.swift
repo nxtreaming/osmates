@@ -111,9 +111,9 @@ import Testing
 
     // MARK: - Alignment
 
-    // On a region of the Mac's 16 KiB pages, as Virtualization.framework's, a driver that took BLOB_ALIGNMENT sizes its
-    // blobs to them; one before Linux 7.2 places them on its own 4 KiB pages, which such a region cannot map: those maps
-    // are refused and nothing reaches the region.
+    // On a region of the Mac's 16 KiB pages, as Virtualization.framework's or a Linux VM's on the engine, a driver that
+    // took BLOB_ALIGNMENT sizes its blobs to them; one before Linux 7.2 places them on its own 4 KiB pages, which such a
+    // region cannot map: those maps are refused and nothing reaches the region.
     @Test func refusesWhatIsOffTheMacsPages() {
         let device = makeDevice()
         send(device, R.contextCreate(1, contextInit: 2))
@@ -136,8 +136,8 @@ import Testing
         #expect(device.counters.mappedBytes == 0 && noViolations)
     }
 
-    // The engine's region has 4 KiB pages: blobs size and map on them, with BLOB_ALIGNMENT or without, and the
-    // renderer's memory still starts on a page of the Mac's.
+    // A region of 4 KiB pages, a Windows guest's on the engine or a Linux guest's whose driver needs them: blobs size
+    // and map on them, with BLOB_ALIGNMENT or without, and the renderer's memory still starts on a page of the Mac's.
     @Test func mapsOnTheRegionsPagesWhenTheyAre4KiB() {
         let small = FakeGPUSharedMemory(size: 1 << 20, page: 4096)
         renderer.region = small

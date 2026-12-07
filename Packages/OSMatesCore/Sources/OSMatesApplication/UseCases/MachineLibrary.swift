@@ -1436,6 +1436,25 @@ public actor MachineLibrary {
         try await storing { [current] in try await store.update(current) }
     }
 
+    // What a Linux guest's 3D driver needs from the machine's next start, in a creation's staged machine too, whose
+    // set-up boot is the first to learn it; false where nothing changed, or for a machine from a spec file
+    // (ADR-0193 point 7).
+    public func recordFourKiBPages(_ fourKiB: Bool, of id: VirtualMachineID) async throws -> Bool {
+        let value: Bool? = fourKiB ? true : nil
+        if var current = try await machines().first(where: { $0.id == id }) {
+            guard current.fourKiBPages != value else { return false }
+            current.fourKiBPages = value
+            try await storing { [current] in try await store.update(current) }
+            return true
+        }
+        guard var staged = try? await storing({ try await store.stagedConfiguration(of: id) }),
+            staged.fourKiBPages != value
+        else { return false }
+        staged.fourKiBPages = value
+        try await storing { [staged] in try await store.updateStaged(staged) }
+        return true
+    }
+
     // Only for the growth still pending; returns whether a later start tries again.
     public func recordPartitionGrowth(_ outcome: PartitionGrowthOutcome, of id: VirtualMachineID, expected: UInt64)
         async throws -> Bool
