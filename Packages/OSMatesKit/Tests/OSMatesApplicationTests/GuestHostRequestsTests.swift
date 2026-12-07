@@ -13,13 +13,14 @@ import Testing
 
     var supervisor: VirtualMachineSupervisor { world.supervisor }
 
-    func requests(summary: Duration = .milliseconds(50), followers: Duration = .seconds(10)) async
-        -> GuestHostRequests
-    {
+    func requests(
+        summary: Duration = .milliseconds(50), followers: Duration = .seconds(10),
+        clock: any Clock<Duration> = ContinuousClock()
+    ) async -> GuestHostRequests {
         let requests = GuestHostRequests(
             supervisor: supervisor, library: world.library, gate: world.updateGate, access: world.access, audit: audit,
-            timing: GuestHostRequests.Timing(answerWait: .seconds(3), followersWait: followers, refusalSummary: summary)
-        )
+            timing: GuestHostRequests.Timing(
+                answerWait: .seconds(3), followersWait: followers, refusalSummary: summary, clock: clock))
         await supervisor.answerGuests(with: requests)
         return requests
     }
@@ -95,13 +96,19 @@ import Testing
         #expect(audit.entries.isEmpty)
     }
 
+    // The summary's wait passes on a clock only the test moves.
     @Test func withTheSwitchOffTenRefusalsWriteNoCallAndOneEvent() async throws {
-        _ = await requests()
+        let clock = ManualClock()
+        _ = await requests(clock: clock)
         let machine = try await running()
         for _ in 0..<10 {
             let answer = try #require(try await ask(.snapshot(name: "t1", memory: false), on: machine))
             #expect(answer == .refused(GuestHostWords.switchOff("dev")))
         }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(49))
+        #expect(clock.sleepers == 1, "not before the summary's time")
+        clock.advance(by: .milliseconds(1))
         try await eventually(timeout: .seconds(10)) {
             try await events(of: machine).contains { $0 == .guestRequestsRefused(count: 10) }
         }

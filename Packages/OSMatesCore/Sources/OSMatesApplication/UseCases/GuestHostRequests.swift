@@ -9,16 +9,18 @@ public actor GuestHostRequests {
         public var answerWait: Duration
         // How long a revert or a restart then waits for the programs followed from the Mac to end.
         public var followersWait: Duration
-        // Refusals while the switch is off are recorded at most once in this long.
+        // Refusals while the switch is off are recorded at most once in this long, on `clock`.
         public var refusalSummary: Duration
+        public var clock: any Clock<Duration>
 
         public init(
             answerWait: Duration = .seconds(3), followersWait: Duration = .seconds(10),
-            refusalSummary: Duration = GuestCallTally.every
+            refusalSummary: Duration = GuestCallTally.every, clock: any Clock<Duration> = ContinuousClock()
         ) {
             self.answerWait = answerWait
             self.followersWait = followersWait
             self.refusalSummary = refusalSummary
+            self.clock = clock
         }
     }
 
@@ -105,9 +107,9 @@ public actor GuestHostRequests {
         tally.count(at: .now)
         refusals[id] = tally
         guard summaries[id] == nil else { return }
-        let wait = timing.refusalSummary
+        let (wait, clock) = (timing.refusalSummary, timing.clock)
         summaries[id] = Task {
-            try? await Task.sleep(for: wait)
+            try? await clock.sleep(for: wait)
             await self.summarize(id, name: name)
         }
     }

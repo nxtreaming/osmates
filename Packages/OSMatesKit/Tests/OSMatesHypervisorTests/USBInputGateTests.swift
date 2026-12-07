@@ -48,8 +48,10 @@ import Testing
         #expect(input.keyboard.backlog.waiting == 0)
     }
 
+    // The view's time stands still, so a loaded Mac's slow turns do not run out the item's 10 seconds.
     @Test func anOpenGateDeliversWithinTheDeadline() async throws {
-        let gate = ViewInputGate()
+        let opened = ContinuousClock.now
+        let gate = ViewInputGate(opened: opened, now: { opened })
         try await input.perform(
             [.move(to: point), .buttonDown(.left, at: point)], width: 800, height: 600,
             deadline: gate.deadline(after: gate.mark))

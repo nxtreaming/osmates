@@ -67,6 +67,10 @@ public final class KeyedTurnQueue<Key: Hashable & Sendable>: Sendable {
 
     public init() {}
 
+    public func waiting(_ key: Key) -> Int {
+        turns.withLock { $0[key]?.count ?? 0 }
+    }
+
     private func takeIfFree(_ key: Key) -> Bool {
         turns.withLock { turns in
             guard turns[key] == nil else { return false }
