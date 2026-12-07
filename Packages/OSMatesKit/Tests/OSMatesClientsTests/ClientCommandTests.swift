@@ -108,23 +108,6 @@ import Testing
         #expect(ContinuousClock.now - start < .seconds(10))
     }
 
-    // A program the command started in the background holds its output open.
-    @Test func endsOnceTheCommandEndsWhateverItStarted() async throws {
-        let start = ContinuousClock.now
-        try await ClientRegistrar.runProcess(
-            URL(filePath: "/bin/sh"), ["-c", "echo started; sleep 30 &"], environment: [:], limit: .seconds(20))
-        #expect(ContinuousClock.now - start < .seconds(10))
-    }
-
-    @Test func endsPastItsTimeWhateverTheCommandStarted() async throws {
-        let start = ContinuousClock.now
-        await #expect(throws: ClientError.timedOut("sh -c sleep 30 & sleep 30", limit: .milliseconds(200))) {
-            try await ClientRegistrar.runProcess(
-                URL(filePath: "/bin/sh"), ["-c", "sleep 30 & sleep 30"], environment: [:], limit: .milliseconds(200))
-        }
-        #expect(ContinuousClock.now - start < .seconds(10))
-    }
-
     @Test func saysWhatAFailedCommandPrinted() async throws {
         let script = "echo out; echo no such scope >&2; exit 3"
         await #expect(throws: ClientError.commandFailed("sh -c \(script)", "out\nno such scope")) {

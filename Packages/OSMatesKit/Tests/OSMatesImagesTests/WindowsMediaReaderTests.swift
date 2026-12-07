@@ -26,20 +26,8 @@ import Testing
             .appending(path: "OSMatesUnpackerProbe")
     }
 
-    // An image of a folder with these files, written as hdiutil writes it.
     func image(_ files: [String: Data], format: [String] = ["-udf", "-udf-version", "1.50"]) async throws -> URL {
-        let folder = root.appending(path: "folder-\(UUID().uuidString)", directoryHint: .isDirectory)
-        for (path, data) in files {
-            let file = folder.appending(path: path)
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: file)
-        }
-        let output = root.appending(path: "image-\(UUID().uuidString).iso")
-        let hdiutil = try await HostTool.run(
-            "/usr/bin/hdiutil", ["makehybrid", "-quiet", "-o", output.path] + format + [folder.path])
-        #expect(hdiutil.status == 0)
-        return output
+        try await HybridImage.make(files, format: format)
     }
 
     static let wim = Data(WindowsMediaSamples.wim())

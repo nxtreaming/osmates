@@ -111,6 +111,21 @@ import Testing
         }
     }
 
+    // A program the command started in the background holds its output open.
+    @Test func endsOnceTheProgramEndsWhateverItStarted() async throws {
+        let begun = ContinuousClock.now
+        let ran = try await ChildProcess.run(Self.shell, ["-c", "echo started; sleep 30 &"], within: .seconds(20))
+        #expect(!ran.timedOut && ran.status == 0)
+        #expect(ContinuousClock.now - begun < .seconds(10))
+    }
+
+    @Test func endsPastItsLimitWhateverTheProgramStarted() async throws {
+        let begun = ContinuousClock.now
+        let ran = try await ChildProcess.run(Self.shell, ["-c", "sleep 30 & sleep 30"], within: .milliseconds(200))
+        #expect(ran.timedOut)
+        #expect(ContinuousClock.now - begun < .seconds(10))
+    }
+
     @Test func aCancelEndsTheProgram() async throws {
         let marker = Self.marker()
         defer { try? FileManager.default.removeItem(at: marker) }

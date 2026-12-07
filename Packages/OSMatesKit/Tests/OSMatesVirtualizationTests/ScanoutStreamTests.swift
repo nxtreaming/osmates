@@ -42,12 +42,12 @@ import Testing
 
     // A 64 by 48 resource on the scanout.
     func show() async throws {
-        try await send(A.header(0x0101) + A.words(1, 2, 64, 48))
-        try await send(A.header(0x0103) + A.words(0, 0, 64, 48, 0, 1))
+        try await send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 64, 48))
+        try await send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 64, 48, 0, 1))
     }
 
     func flush() async throws {
-        try await send(A.header(0x0104) + A.words(0, 0, 64, 48, 1, 0))
+        try await send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 64, 48, 1, 0))
     }
 
     func configuration(_ width: Int, _ height: Int) -> SCStreamConfiguration {

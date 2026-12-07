@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import OSMatesExpectations
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -294,8 +295,10 @@ extension VirtioGPUTests {
         start()
         makeScanout()
         memory.write(Data([255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 255, 255, 255, 0]), at: Self.framebuffer)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 1, 0))) == 0x1100)
-        #expect(type(of: send(Self.header(0x0104) + Self.words(0, 0, 4, 2, 1, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 4, 2, 0, 0, 1, 0))) == 0x1100
+        )
+        #expect(type(of: send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 4, 2, 1, 0))) == 0x1100)
         _ = gpu.setPreferredSize(width: 2560, height: 1600)
         gpu.quiesce()
         let saved = gpu.capture()

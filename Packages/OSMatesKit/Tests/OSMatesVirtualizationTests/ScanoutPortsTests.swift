@@ -74,10 +74,10 @@ import Virtualization
 
     // A 64 by 48 resource on scanout 0 and another of 96 by 60 on scanout 1, as a desktop of two outputs sets them up.
     func setUp() async throws {
-        try await send(A.header(0x0101) + A.words(1, 2, 64, 48))
-        try await send(A.header(0x0103) + A.words(0, 0, 64, 48, 0, 1))
-        try await send(A.header(0x0101) + A.words(2, 2, 96, 60))
-        try await send(A.header(0x0103) + A.words(0, 0, 96, 60, 1, 2))
+        try await send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 64, 48))
+        try await send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 64, 48, 0, 1))
+        try await send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(2, 2, 96, 60))
+        try await send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 96, 60, 1, 2))
     }
 
     func window(for port: ScanoutPorts.Port) -> NSWindow {

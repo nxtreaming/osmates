@@ -472,7 +472,7 @@ extension FileMachineStoreTests {
                 id: machine.id,
                 request: MachineRequest(
                     name: "win", image: "windows", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30)))
-        let media = try await Self.windowsMedia(in: root)
+        let media = try await Self.windowsMedia()
         try await store.receive(
             HandedFile(handle: FileHandle(forReadingFrom: media), name: "Win11_Arm64.iso"),
             at: store.stagingBundle(for: machine.id).installationMedia
@@ -570,19 +570,8 @@ extension FileMachineStoreTests {
         imageIndex: 3, imageEditionID: "Professional", edition: "Professional", language: "en-US", region: "en-US",
         keyboards: ["0409:00000409"], timeZone: "UTC")
 
-    static func windowsMedia(in folder: URL, leavingOut missing: String? = nil) async throws -> URL {
-        let contents = folder.appending(path: "media-\(UUID().uuidString)", directoryHint: .isDirectory)
-        for (path, data) in mediaFiles where path != missing {
-            let file = contents.appending(path: path)
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: file)
-        }
-        let iso = folder.appending(path: "\(contents.lastPathComponent).iso")
-        let hdiutil = try await HostTool.run(
-            "/usr/bin/hdiutil", ["makehybrid", "-quiet", "-udf", "-o", iso.path, contents.path])
-        #expect(hdiutil.status == 0)
-        return iso
+    static func windowsMedia(leavingOut missing: String? = nil) async throws -> URL {
+        try await HybridImage.make(mediaFiles.filter { $0.key != missing }, format: ["-udf"])
     }
 
     @Test func refusesMediaWithoutTheLoaderThatAsksForNoKey() async throws {
@@ -597,7 +586,7 @@ extension FileMachineStoreTests {
                 id: machine.id,
                 request: MachineRequest(
                     name: "win", image: "windows", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30)))
-        let media = try await Self.windowsMedia(in: root, leavingOut: WindowsInstallation.setupBootImage)
+        let media = try await Self.windowsMedia(leavingOut: WindowsInstallation.setupBootImage)
         try await store.receive(
             HandedFile(handle: FileHandle(forReadingFrom: media), name: "Win11_Arm64.iso"),
             at: store.stagingBundle(for: machine.id).installationMedia

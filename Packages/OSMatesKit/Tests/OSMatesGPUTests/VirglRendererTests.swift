@@ -419,6 +419,20 @@ struct VirglRendererTests {
         #expect(gpu.counters.lostContexts == 3)
     }
 
+    static let shaderText = """
+        FRAG
+        DCL OUT[0], COLOR
+        IMM[0] FLT32 {    1.0000,     1.0000,     1.0000,     1.0000}
+        MOV OUT[0], IMM[0]
+        END
+        """
+
+    // The text's first words, as the first part of a shader that declares `length` bytes and `tokens` tokens.
+    static func shader(_ handle: UInt32, length: UInt32, tokens: UInt32 = 300) -> [UInt32] {
+        let whole = VirglStream.shader(handle, type: 1, shaderText)
+        return VirglStream.command(1, 4, [handle, 1, length, tokens, 0] + whole[6...])
+    }
+
     // A shader holds its declared text, twice while it arrives, and its tokens while vrend parses them.
     @Test func boundsShaderTextInTheRenderer() throws {
         let folder = try #require(ANGLELibraries.folder)
@@ -431,18 +445,7 @@ struct VirglRendererTests {
         defer { gpu.stop() }
         let ram = TestRAM()
         typealias S = VirglStream
-        let text = """
-            FRAG
-            DCL OUT[0], COLOR
-            IMM[0] FLT32 {    1.0000,     1.0000,     1.0000,     1.0000}
-            MOV OUT[0], IMM[0]
-            END
-            """
-        // The text's first words, as the first part of a shader that declares `length` bytes and `tokens` tokens.
-        func shader(_ handle: UInt32, length: UInt32, tokens: UInt32 = 300) -> [UInt32] {
-            let whole = S.shader(handle, type: 1, text)
-            return S.command(1, 4, [handle, 1, length, tokens, 0] + whole[6...])
-        }
+        let text = Self.shaderText
         func submit(_ context: UInt32, _ stream: [UInt32]) throws -> UInt32 {
             R.type(of: try send(gpu, R.submit(context, stream), ram: ram))
         }
@@ -451,10 +454,10 @@ struct VirglRendererTests {
             #expect(R.type(of: try send(gpu, R.contextCreate(context), ram: ram)) == 0x1100)
         }
         #expect(try submit(1, S.shader(1, type: 1, text)) == 0x1100)
-        #expect(try submit(1, shader(2, length: 2048)) == 0x1205, "2048 bytes in the object and in the buffer")
-        #expect(try submit(2, shader(1, length: 1024)) == 0x1100, "a long shader that fits twice")
+        #expect(try submit(1, Self.shader(2, length: 2048)) == 0x1205, "2048 bytes in the object and in the buffer")
+        #expect(try submit(2, Self.shader(1, length: 1024)) == 0x1100, "a long shader that fits twice")
         let whole = UInt32(text.utf8.count + 1)
-        #expect(try submit(3, shader(1, length: whole, tokens: 1 << 20)) == 0x1205, "4 MiB of tokens")
+        #expect(try submit(3, Self.shader(1, length: whole, tokens: 1 << 20)) == 0x1205, "4 MiB of tokens")
         #expect(gpu.counters.lostContexts == 2)
     }
 
@@ -469,17 +472,7 @@ struct VirglRendererTests {
         defer { gpu.stop() }
         let ram = TestRAM()
         typealias S = VirglStream
-        let text = """
-            FRAG
-            DCL OUT[0], COLOR
-            IMM[0] FLT32 {    1.0000,     1.0000,     1.0000,     1.0000}
-            MOV OUT[0], IMM[0]
-            END
-            """
-        func shader(_ handle: UInt32, length: UInt32, tokens: UInt32 = 300) -> [UInt32] {
-            let whole = S.shader(handle, type: 1, text)
-            return S.command(1, 4, [handle, 1, length, tokens, 0] + whole[6...])
-        }
+        let text = Self.shaderText
         func submit(_ context: UInt32, _ stream: [UInt32]) throws -> UInt32 {
             R.type(of: try send(gpu, R.submit(context, stream), ram: ram))
         }
@@ -488,10 +481,10 @@ struct VirglRendererTests {
             #expect(R.type(of: try send(gpu, R.contextCreate(context), ram: ram)) == 0x1100)
         }
         #expect(try submit(1, S.shader(1, type: 1, text)) == 0x1100)
-        #expect(try submit(2, shader(1, length: 4096)) == 0x1100, "a long shader of the largest text")
-        #expect(try submit(3, shader(1, length: 4097)) == 0x1205, "4100 bytes, in whole words")
+        #expect(try submit(2, Self.shader(1, length: 4096)) == 0x1100, "a long shader of the largest text")
+        #expect(try submit(3, Self.shader(1, length: 4097)) == 0x1205, "4100 bytes, in whole words")
         let whole = UInt32(text.utf8.count + 1)
-        #expect(try submit(4, shader(1, length: whole, tokens: 301)) == 0x1205, "a token more")
+        #expect(try submit(4, Self.shader(1, length: whole, tokens: 301)) == 0x1205, "a token more")
         #expect(try submit(1, S.shader(2, type: 1, text)) == 0x1100, "the first context goes on")
         #expect(gpu.counters.lostContexts == 2)
     }
