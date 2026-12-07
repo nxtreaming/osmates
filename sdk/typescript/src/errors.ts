@@ -98,6 +98,7 @@ export const ERROR_CODES: ReadonlySet<string> = new Set([
     'invalidSpecification',
     'jobCancelled',
     'launchFailed',
+    'loginScreenKeptKeys',
     'macOSMachineLimit',
     'macOSUpdate',
     'machineBeingDeleted',

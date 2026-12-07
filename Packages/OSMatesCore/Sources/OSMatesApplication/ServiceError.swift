@@ -70,6 +70,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case guestScreenLocked(machine: String?, user: String, system: GuestOperatingSystem? = nil)
     // A User Account Control prompt shows on the secure desktop, which no program of the user's can read (ADR-0058).
     case guestPromptShows(machine: String?, user: String)
+    // Text for Windows' login or lock screen waited `seconds` for its password box, which `focus` says did not get
+    // the keyboard; nothing was typed (ADR-0145).
+    case loginScreenKeptKeys(machine: String, focus: LoginFocus, seconds: Int)
     // macOS has not allowed OSMates Agent to use accessibility features, which only a person in the guest does, in the
     // pane its version shows; nil while the version is not known (ADR-0081).
     case guestAccessibilityNotAllowed(MacAccessibilityPane?)
@@ -440,6 +443,20 @@ extension ServiceError: CustomStringConvertible {
         var explanation = words
         explanation.code = caseName
         return explanation
+    }
+
+    private static func loginScreenKeptKeys(_ machine: String, focus: LoginFocus, seconds: Int) -> Explanation {
+        let bound = seconds == 1 ? "1 second" : "\(seconds) seconds"
+        guard focus == .otherControl else {
+            return Explanation(
+                problem: "Nothing was typed: Windows' login screen on \(machine) did not give its password box the "
+                    + "keyboard within \(bound).",
+                suggestion: "Try again.", kind: .temporary)
+        }
+        return Explanation(
+            problem: "Nothing was typed: another control of Windows' login screen on \(machine) kept the keyboard for "
+                + "\(bound), as the message that a password is incorrect does.",
+            suggestion: "Dismiss it at the machine's window or with keys, then type again.", kind: .temporary)
     }
 
     private static func gigabytes(_ bytes: UInt64) -> String {
@@ -890,6 +907,8 @@ extension ServiceError: CustomStringConvertible {
                 problem: "A User Account Control prompt shows at \(host: Self.screen(of: machine)), which no program "
                     + "of the signed-in account, \(guest: user), can read.",
                 suggestion: "Answer it at the machine's window, or with keys.")
+        case .loginScreenKeptKeys(let machine, let focus, let seconds):
+            Self.loginScreenKeptKeys(machine, focus: focus, seconds: seconds)
         case .guestAccessibilityNotAllowed(let pane):
             Explanation(
                 problem: "macOS in this machine has not allowed OSMates Agent to use accessibility features.",

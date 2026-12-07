@@ -73,7 +73,8 @@ extension IntegrationTests.Windows {
 
     // The engine's keyboard after a minute without input: the recorder's text box on the desktop takes every key, the
     // first among them; at the sign-in screen the password reaches the box after a minute of pointer moves without a
-    // key; after a minute without any input the step says what the screen showed, and keys typed at the box arrive.
+    // key; after a minute without any input, when the lock screen is back, plain `vm type` waits for the box itself
+    // and every key of the password arrives (ADR-0145).
     func typesAfterAMinuteWithoutKeys(_ run: WindowsRun) async throws {
         let (environment, name) = (run.environment, run.name)
         let script = environment.workDirectory.appending(path: "\(name)-keys.ps1")
@@ -120,9 +121,7 @@ extension IntegrationTests.Windows {
             "after a minute without input the sign-in screen showed "
                 + "\(showedTheBox ? "the password box" : "its lock screen"), and the password typed then "
                 + (arrived ? "signed in" : "did not"))
-        if showedTheBox {
-            #expect(arrived, "the password typed at the box after a minute without input")
-        }
+        #expect(arrived, "the password typed with vm type after a minute without input")
         if !arrived {
             try await signsInAgain(name, in: environment)
         }

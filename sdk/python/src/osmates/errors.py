@@ -102,6 +102,7 @@ ERROR_CODES: frozenset[str] = frozenset(
         "invalidSpecification",
         "jobCancelled",
         "launchFailed",
+        "loginScreenKeptKeys",
         "macOSMachineLimit",
         "macOSUpdate",
         "machineBeingDeleted",

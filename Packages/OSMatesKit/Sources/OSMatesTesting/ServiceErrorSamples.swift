@@ -134,6 +134,11 @@ public enum ServiceErrorSamples {
                 .guestScreenLocked(machine: machine, user: user, system: .linux),
             ]
         case .guestPromptShows: [.guestPromptShows(machine: machine, user: user)]
+        case .loginScreenKeptKeys:
+            [
+                .loginScreenKeptKeys(machine: machine, focus: .nothing, seconds: 60),
+                .loginScreenKeptKeys(machine: machine, focus: .otherControl, seconds: 60),
+            ]
         case .guestAccessibilityNotAllowed: [.guestAccessibilityNotAllowed(.accessibility)]
         case .staleElement: [.staleElement(ref: "kqzxw41", reason: "the window closed")]
         case .noSuchElementRead: [.noSuchElementRead("3f9a0c21")]

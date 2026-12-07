@@ -2177,10 +2177,34 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if actions.contains(where: \.leavesInputDown) {
                 leftDown[caller, default: []].insert(id)
             }
+            try await liftWindowsLoginScreen(for: actions, of: id, with: control, origin: origin)
         case .window, .view, .osmatesd:
             break
         }
         try await perform(actions, on: id, with: control, by: caller, origin: origin, frame: frame)
+    }
+
+    // Windows' login and lock screens take back their curtain after about 35 seconds without a key, and the keys that
+    // lift it never reach the password box, so text typed there waits for the box as a sign-in does (ADR-0145).
+    private func liftWindowsLoginScreen(
+        for actions: [InputAction], of id: VirtualMachineID, with control: any MachineControl, origin: InputOrigin
+    ) async throws {
+        guard let record = records[id], record.spec.guestSystem == .windows,
+            actions.contains(where: { if case .type = $0 { true } else { false } }),
+            let state = try? await session(of: control, in: id), Self.showsWindowsLogonUI(state)
+        else { return }
+        switch try await untilThePasswordBoxHasTheKeyboard(of: id, with: control, origin: origin) {
+        case .passwordBox, .signedIn, .noLoginScreen:
+            return
+        case .elsewhere(let focus):
+            let seconds = Int(Milliseconds(timing.signInFocus).wholeSeconds)
+            throw ServiceError.loginScreenKeptKeys(machine: record.status.name, focus: focus, seconds: seconds)
+        }
+    }
+
+    // LogonUI shows its login screen with nobody signed in, and its lock screen over a signed-in account.
+    private static func showsWindowsLogonUI(_ state: GuestSessionState) -> Bool {
+        state.showsLoginScreen || (state.user != nil && state.isLocked == true)
     }
 
     // The worker's pause error pauses the lease as its report of the person's touch does, whichever comes first, so
@@ -2455,8 +2479,25 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var unseen = ""
         if machine.operatingSystem == .windows, before != nil {
             // The agent says where Windows' keys go, so no frame is waited for.
-            if let ended = try await untilThePasswordBoxHasTheKeyboard(of: machine, with: control, origin: origin) {
-                return ended
+            let seconds = Milliseconds(timing.signInFocus).wholeSeconds
+            let bound = seconds == 1 ? "1 second" : "\(seconds) seconds"
+            switch try await untilThePasswordBoxHasTheKeyboard(of: id, with: control, origin: origin) {
+            case .passwordBox:
+                break
+            case .signedIn(let user):
+                return Self.alreadySignedIn(user, account: account)
+            case .noLoginScreen:
+                return Verification(.unverified, Self.noLoginScreen)
+            case .elsewhere(.otherControl):
+                return Verification(
+                    .unverified,
+                    "Nothing was typed: another control of Windows' login screen kept the keyboard for \(bound), as "
+                        + "the message that a password is incorrect does; dismiss it, then sign in again.")
+            case .elsewhere:
+                return Verification(
+                    .unverified,
+                    "Nothing was typed: Windows' login screen did not give its password box the keyboard within "
+                        + "\(bound); try again.")
             }
             // The box keeps what a lost key left in it, so the password replaces it.
             try await type(
@@ -2512,11 +2553,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             .failed, "The guest agent still reports no one signed in; the password may be wrong.\(unseen)")
     }
 
+    // Where the rounds of Control and focus reads left Windows' keyboard.
+    enum LoginScreenRounds: Equatable {
+        case passwordBox
+        case signedIn(String?)
+        case noLoginScreen
+        // The bound passed with the last reading elsewhere.
+        case elsewhere(LoginFocus)
+    }
+
     // A Control sent to the black screen is lost, so each round presses it again (ADR-0145).
     private func untilThePasswordBoxHasTheKeyboard(
-        of machine: MachineConfiguration, with control: any MachineControl, origin: InputOrigin
-    ) async throws -> Verification? {
-        let id = machine.id
+        of id: VirtualMachineID, with control: any MachineControl, origin: InputOrigin
+    ) async throws -> LoginScreenRounds {
         let deadline = SuspendingClock.now + timing.signInFocus
         var focus = LoginFocus.nothing
         repeat {
@@ -2525,27 +2574,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
             let left = max(.zero, deadline - SuspendingClock.now)
             focus = try await loginFocus(of: id, with: control, waiting: min(timing.signInFocusRound, left))
-            if focus == .passwordBox { return nil }
+            if focus == .passwordBox { return .passwordBox }
             if let state = try? await session(of: control, in: id) {
-                if state.isSignedIn == true { return Self.alreadySignedIn(state.user, account: machine.account.user) }
-                if Self.showsNoLoginScreen(state) { return Verification(.unverified, Self.noLoginScreen) }
+                if state.isSignedIn == true { return .signedIn(state.user) }
+                if Self.showsNoLoginScreen(state) { return .noLoginScreen }
             }
             // A guest that answers before the wait ends does not set the pace of the presses.
             let next = min(round + timing.signInFocusRound, deadline)
             if SuspendingClock.now < next { try await Task.sleep(until: next, clock: .suspending) }
         } while SuspendingClock.now < deadline
-        let seconds = Milliseconds(timing.signInFocus).wholeSeconds
-        let bound = seconds == 1 ? "1 second" : "\(seconds) seconds"
-        if focus == .otherControl {
-            return Verification(
-                .unverified,
-                "Nothing was typed: another control of Windows' login screen kept the keyboard for \(bound), as the "
-                    + "message that a password is incorrect does; dismiss it, then sign in again.")
-        }
-        return Verification(
-            .unverified,
-            "Nothing was typed: Windows' login screen did not give its password box the keyboard within \(bound); "
-                + "try again.")
+        return .elsewhere(focus)
     }
 
     private func loginFocus(of id: VirtualMachineID, with control: any MachineControl, waiting wait: Duration)
