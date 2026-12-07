@@ -56,7 +56,9 @@ extension VirtualMachineSupervisorTests {
         var started = clock.now
         let screenshot = Task { try await supervisor.screenshot(of: machine.id) }
         try await eventually { clock.sleepers == 1 }
-        clock.advance(by: .milliseconds(300))
+        clock.advance(by: .milliseconds(299))
+        #expect(clock.sleepers == 1, "not before its bound")
+        clock.advance(by: .milliseconds(1))
         await #expect { try await screenshot.value } throws: { isNotAnswering($0, call: "the screenshot") }
         #expect(started.duration(to: clock.now) < .seconds(5))
 
@@ -64,7 +66,9 @@ extension VirtualMachineSupervisorTests {
         let click = InputAction.click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 1, modifiers: [])
         let clicking = Task { try await supervisor.perform([click], on: machine.id) }
         try await eventually { clock.sleepers == 1 }
-        clock.advance(by: InputAction.answerBound([click]) + .seconds(10))
+        clock.advance(by: InputAction.answerBound([click]) + .seconds(10) - .milliseconds(1))
+        #expect(clock.sleepers == 1, "not before its bound")
+        clock.advance(by: .milliseconds(1))
         await #expect { try await clicking.value } throws: { isNotAnswering($0, call: "the input", isInput: true) }
         #expect(started.duration(to: clock.now) >= InputAction.answerBound([click]))
         // The worker still owes the first input, so the next is not sent, before its own bound.
@@ -85,7 +89,9 @@ extension VirtualMachineSupervisorTests {
         started = clock.now
         let request = Task { try await supervisor.guest(.info, in: machine.id) }
         try await eventually { clock.sleepers == 1 }
-        clock.advance(by: GuestRequest.info.answerBound)
+        clock.advance(by: GuestRequest.info.answerBound - .milliseconds(1))
+        #expect(clock.sleepers == 1, "not before its bound")
+        clock.advance(by: .milliseconds(1))
         await #expect { try await request.value } throws: { isNotAnswering($0, call: "the guest request") }
         #expect(started.duration(to: clock.now) >= GuestRequest.info.answerBound)
     }
@@ -108,7 +114,9 @@ extension VirtualMachineSupervisorTests {
         let started = clock.now
         let unanswered = Task { try await supervisor.log(.worker, of: "dev", limit: 100) }
         try await eventually { clock.sleepers == 1 }
-        clock.advance(by: .seconds(1))
+        clock.advance(by: .milliseconds(999))
+        #expect(clock.sleepers == 1, "not before its bound")
+        clock.advance(by: .milliseconds(1))
         await #expect { try await unanswered.value } throws: { isNotAnswering($0, call: "its log") }
         #expect(started.duration(to: clock.now) >= .seconds(1))
     }
@@ -188,7 +196,9 @@ extension VirtualMachineSupervisorTests {
         let started = clock.now
         let showing = Task { try await supervisor.showWindow(of: machine.id) }
         try await eventually { clock.sleepers == 1 }
-        clock.advance(by: .milliseconds(100))
+        clock.advance(by: .milliseconds(99))
+        #expect(clock.sleepers == 1, "not before its bound")
+        clock.advance(by: .milliseconds(1))
         await #expect { try await showing.value } throws: {
             isNotAnswering($0, call: "the request to show its window")
         }
@@ -217,7 +227,10 @@ extension VirtualMachineSupervisorTests {
         try await eventually { clock.sleepers == 1 }
         clock.advance(by: .milliseconds(600))
         try await supervisor.report(.running, detail: nil, for: machine.id)
-        clock.advance(by: bound)
+        // Past the bound counted from the request, the pause added to it: the request waits again for the rest.
+        clock.advance(by: bound - .milliseconds(1))
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(1))
 
         await #expect { try await read.value } throws: { isNotAnswering($0, call: "the guest request") }
         #expect(started.duration(to: clock.now) >= .milliseconds(600) + bound)
@@ -253,7 +266,10 @@ extension VirtualMachineSupervisorTests {
         clock.advance(by: .milliseconds(600))
         control.answer("snapshot")
         _ = try await snapshot.value
-        clock.advance(by: bound)
+        // Past the bound counted from the request, the hold added to it: the request waits again for the rest.
+        clock.advance(by: bound - .milliseconds(1))
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(1))
 
         await #expect { try await read.value } throws: { isNotAnswering($0, call: "the guest request") }
         #expect(started.duration(to: clock.now) >= .milliseconds(600) + bound)
@@ -370,7 +386,9 @@ extension VirtualMachineSupervisorTests {
         let started = clock.now
         let thumbnail = Task { try await supervisor.thumbnail(of: machine.id) }
         try await eventually { clock.sleepers == 1 }
-        clock.advance(by: .milliseconds(300))
+        clock.advance(by: .milliseconds(299))
+        #expect(clock.sleepers == 1, "not before its bound")
+        clock.advance(by: .milliseconds(1))
         #expect(try await thumbnail.value == kept)
         let took = started.duration(to: clock.now)
         #expect(took >= .milliseconds(300) && took < .seconds(5), "\(took)")

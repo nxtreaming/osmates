@@ -85,8 +85,9 @@ import Testing
                 turns.pass("a")
             }
         }
-        await Task.yield()
+        try await eventually { turns.waiting("a") == 3 }
         #expect(order.all.isEmpty, "the key's turn is held")
+        #expect(turns.waiting("b") == 0)
 
         turns.pass("a")
 
