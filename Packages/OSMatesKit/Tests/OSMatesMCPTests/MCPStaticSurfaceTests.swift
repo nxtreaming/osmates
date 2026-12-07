@@ -10,7 +10,7 @@ import Testing
 // tools/list. The sizes and digests printed here are the ADR's evidence, and tools/list keeps to ADR-0120's budget.
 @Suite(.timeLimit(.minutes(1))) struct MCPStaticSurfaceTests {
     static let methods: [(String, [String: JSONValue])] = [
-        ("server/discover", [:]), ("tools/list", [:]), ("resources/templates/list", [:]),
+        ("server/discover", [:]), ("tools/list", [:]), ("resources/templates/list", [:]), ("skills/list", [:]),
     ]
 
     struct NoResult: Error {}

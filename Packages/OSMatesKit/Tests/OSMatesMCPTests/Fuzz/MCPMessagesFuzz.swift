@@ -48,6 +48,7 @@ enum MCPMessagesFuzz {
 
         func changes(of uris: [String]) -> AsyncStream<String> { inner.changes(of: uris) }
         func cacheScope(of result: MCPCacheable) -> MCPCacheScope { inner.cacheScope(of: result) }
+        var skills: [MCPSkill] { inner.skills }
     }
 
     struct NoMacPaths: Error {}
@@ -60,7 +61,8 @@ enum MCPMessagesFuzz {
             #""jsonrpc":"2.0""#, #""id":"#, #""method":"#, #""params":"#, #""arguments":"#, #""name":"#,
             "initialize", "notifications/initialized", "notifications/cancelled", "tools/list", "tools/call",
             "ping", "server/discover", "resources/list", "resources/read", "resources/subscribe",
-            "subscriptions/listen", "tasks/get", "tasks/cancel", "tasks/result", #""requestId":"#,
+            "subscriptions/listen", "tasks/get", "tasks/cancel", "tasks/result", "skills/list", "skills/get",
+            "skill://osmates/SKILL.md", "io.modelcontextprotocol/skills", #""requestId":"#,
             #""wait_seconds":"#, #""timeout_seconds":"#, #""_meta":"#, "io.modelcontextprotocol/protocolVersion",
             "2026-07-28", "2025-11-25", "2025-06-18", "osmates://", "\n",
         ] + tools.sorted()).map { Array($0.utf8) },
@@ -214,6 +216,14 @@ enum MCPMessagesFuzz {
                     #"{"jsonrpc":"2.0","id":3,"method":"resources/templates/list"}"#,
                     #"{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"osmates://dev/events"}}"#,
                 ])),
+            FuzzSeed(
+                "skills",
+                Array(
+                    [
+                        #"{"jsonrpc":"2.0","id":1,"method":"skills/list","params":{\#(meta)}}"#,
+                        #"{"jsonrpc":"2.0","id":2,"method":"skills/get","params":{"uri":"skill://osmates/SKILL.md",\#(meta)}}"#,
+                        #"{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"skill://osmates/SKILL.md",\#(meta)}}"#,
+                    ].joined(separator: "\n").utf8)),
         ]
     }
 }
