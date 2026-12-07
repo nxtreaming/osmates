@@ -34,6 +34,14 @@ date: 2026-12-05
 - `GITHUB_TOKEN` can't move a ref across a change to `.github/workflows`
   ([ADR-0092](0092-publishing-docs-with-each-release.md)). GitHub doesn't accept GitHub Actions as a bypass actor on a
   repository ruleset, so a branch ruleset that refuses updates refuses the release job's token too.
+- GitHub stores artifact attestations of a public repository on every plan. `actions/attest` 4.2.2 signs an in-toto
+  statement about a list of files. For a public repository, Sigstore's public-good instance issues its certificate in
+  exchange for the job's OIDC token: it lasts minutes and names the repository, the file in `.github/workflows` that
+  ran and its ref. Sigstore's log Rekor records the signature, and GitHub stores the attestation with the repository.
+  With no predicate the statement is SLSA build provenance of the run, and with `sbom-path` it carries an SPDX or
+  CycloneDX document. `gh attestation verify <file> -R <repository>` finds a file's attestations by its SHA-256 and
+  checks the certificate's repository. Any step of a job with `id-token: write` can ask for that token. Since 4.0,
+  `actions/attest-build-provenance` and `actions/attest-sbom` wrap `actions/attest`, and the second is deprecated.
 - `Package.resolved` on `main` had lost the three packages only the private package needs, as a build without it
   rewrote the file, so an official build resolved them anew, unpinned.
 - The decisions of 2026-12-05: releases run on GitHub Actions when a `v*` tag is pushed; the signing material lives in
@@ -68,12 +76,13 @@ date: 2026-12-05
    removed at the job's end whatever happened. The repository holds no secret.
 4. **The jobs.** `build`, in `release`: checks the tag, checks out the private package at the commit the tag records,
    builds, signs and notarizes (`release.sh build`), writes the appcast (`release.sh feed`, the only step with Sparkle's
-   key), encrypts the dSYMs (`release.sh dsyms`), and keeps what follows in an artifact for a day. `publish`, with
-   `contents: write` and no secret: the GitHub release (point 6), then the appcast (point 7). `site`: fast-forwards
-   `site` to the tag's commit with `GITHUB_TOKEN` (ADR-0092 point 6); the branch's ruleset "site" refuses its deletion
-   and any move that is not a fast-forward to everyone but the repository's admins. `announce`, in `release`: posts to
-   Discord ([ADR-0154](0154-beta-updates-and-release-announcements.md) point 13). One release runs at a time, and no
-   feed names a file before its release is public.
+   key), encrypts the dSYMs (`release.sh dsyms`), and keeps what follows in an artifact for a day. `attest`, with
+   `id-token: write`, `attestations: write` and no secret: attests that artifact's files (point 15). `publish`, after
+   `attest`, with `contents: write` and no secret: the GitHub release (point 6), then the appcast (point 7). `site`:
+   fast-forwards `site` to the tag's commit with `GITHUB_TOKEN` (ADR-0092 point 6); the branch's ruleset "site" refuses
+   its deletion and any move that is not a fast-forward to everyone but the repository's admins. `announce`, in
+   `release`: posts to Discord ([ADR-0154](0154-beta-updates-and-release-announcements.md) point 13). One release runs
+   at a time, and no feed names a file before its release is public.
 5. **Checks.** `release.sh build` runs every check `release.sh` made on the Mac, among them the soak's gate of ADR-0118
    point 17, whose record's macOS major is the SDK's. Before that, `release.sh check-tag` stops unless the tag is
    annotated, verified by GitHub, of the right form for `MARKETING_VERSION`, on `main`, and names a commit on `main` of
@@ -88,7 +97,8 @@ date: 2026-12-05
    to a key whose private half stays on the release Mac, since `osmatesd`'s carries the private package's debug
    information. Releases are immutable: `publish` uploads to a draft, checks every asset's digest against the build's
    SHA-256, publishes, and checks that each download address answers with the file's size. GitHub attests each
-   published release with its assets' digests.
+   published release with its assets' digests, which `gh release verify-asset <tag> <file> -R osmates/osmates` checks,
+   and each asset has the attestations of point 15 before the release is public.
 7. **The appcast.** `appcast.xml` is the file of the orphan branch `appcast`, which GitHub Pages serves at
    `https://osmates.github.io/osmates/appcast.xml`. `release.sh build` reads it with git and records its blob;
    `publish` writes the new feed with one commit through the contents API, refused when the branch no longer has that
@@ -111,21 +121,31 @@ date: 2026-12-05
    artifact holds the encrypted dSYMs, never plain ones.
 10. **Dry run.** Release run by hand on `main` with a tag builds as that tag would, in no environment and so with no
     secret: without the private package, signed ad hoc rather than with the Developer ID and not notarized, with the
-    SBOM, the notes and an appcast signed by a throwaway key. It uploads nothing, reports each check that would refuse
-    the release, and fails at its end if one did.
-11. **Failures.** A run that fails before `publish` leaves nothing public, at most a draft the next run of the tag
-    deletes; the tag is deleted and pushed again. `publish`, `site` and `announce` pass when their part is done already,
-    so Re-run failed jobs finishes a release. A published release whose bytes differ from a build's stops for good, and
+    SBOM, the notes and an appcast signed by a throwaway key. It attests and uploads nothing, reports each check that
+    would refuse the release, and fails at its end if one did.
+11. **Failures.** A run that fails before `publish` leaves no file public, at most a draft the next run of the tag
+    deletes, and after `attest` the attestations of files no release has; the tag is deleted and pushed again.
+    `publish`, `site` and `announce` pass when their part is done already, and `attest` only adds attestations, so
+    Re-run failed jobs finishes a release. A published release whose bytes differ from a build's stops for good, and
     the next release needs a new version.
 12. **On a Mac.** `make release TAG=<tag>` runs the same two steps with the identities, the notarytool profile and
     Sparkle's key of the Mac's login keychain, and publishes nothing. If GitHub Actions can't run a release,
-    `publish.sh` publishes that build with the person's own `gh`.
+    `publish.sh` publishes that build with the person's own `gh`, and that release has GitHub's attestation alone.
 13. **The beta is public.** osmates.com's download page offers the newest release, or the newest beta while there is
     none, to anyone, and the official build runs Free until its person signs in. The gated page, the email waitlist,
     the invites and the site's Discord sign-in go; Discord stays where releases are announced and testers report
     problems ([ADR-0216](0216-one-public-appcast-for-both-channels.md) point 7).
 14. **No R2.** `scripts/release/r2.sh`, the AWS CLI, the R2 values, `FIRST_RELEASE`, `make publish` and `make announce`
     are gone, and so is the bucket once the redirects answer every old address.
+15. **Attestations.** `attest` runs on `ubuntu-latest` after `build`, with the artifact and nothing else: no checkout,
+    no secret, and only `id-token: write` and `attestations: write`, which `build` never gets, since its third-party
+    build scripts could ask for the token that signs. With `actions/attest` 4.2.2, pinned to its commit, it attests
+    the build's provenance of every asset of point 6 and of `appcast.xml`, as one statement, then the SBOM for the disk
+    image and its deltas, which install the app the SBOM describes. Both carry a certificate from Sigstore's
+    public-good instance, Rekor logs them, and GitHub stores them with osmates/osmates.
+    `gh attestation verify <file> -R osmates/osmates` checks a download's provenance,
+    `--signer-workflow osmates/osmates/.github/workflows/release.yml` limits it to `release.yml`, and
+    `--predicate-type https://spdx.dev/Document/v2.3` checks the SBOM's attestation instead.
 
 ## Consequences
 
@@ -133,7 +153,11 @@ date: 2026-12-05
   channel also takes the soak's 4 to 6 hours on the Mac before it; a beta has no soak
   ([ADR-0118](0118-windows-overnight-soak-before-release.md) point 17).
 - The release no longer needs the release Mac or its login keychain. The Mac keeps the soak and `make tag`.
-- Anyone can read a release's log and how it was built. GitHub's attestation ties each asset to its release.
+- Anyone can read a release's log and how it was built. GitHub's release attestation ties each asset to its release,
+  and the build's provenance ties each asset and the appcast to the run of `release.yml` and the tag's commit that
+  made them. Releases up to 0.3.1 have neither the provenance nor the SBOM's attestation.
+- `gh attestation verify` needs a signed-in `gh`. The appcast's attestation holds for the feed until the next release
+  writes another.
 - Each release carries its own copy of the source archives its SBOM names.
 - Updates depend on Cloudflare's rules for one 302 and on GitHub Pages and GitHub's release downloads. A move to another
   host is a rule's target and a branch to publish from, with no app release.
@@ -162,6 +186,14 @@ date: 2026-12-05
 - Putting back each earlier item's URLs from the fetched feed: 0.1.0's and 0.2.0's items would name downloads.osmates.com
   for good, and the site and the account service would accept two hosts for good.
 - Plain dSYMs as an artifact: anyone signed in can download a public repository's artifacts, and an artifact expires.
-- `actions/attest` for the SBOM: `id-token: write` and `attestations: write` for what the release's attestation and
-  the SBOM's own digest of the disk image already show.
+- The release attestation alone: it says which release holds a file, not what built it, and leaves out the appcast.
+- Attesting in `build`, which has the files first: its third-party build scripts could ask for the token that signs.
+- `actions/attest-build-provenance` and `actions/attest-sbom`: wrappers of `actions/attest` since 4.0, and the second
+  is deprecated.
 - Caching libtpms and the renderer: about 15 minutes saved against a binary another run wrote.
+
+## Amendments
+
+- Point 15 and a bullet of the context are added, and points 4, 6, 10, 11 and 12, the consequences and the
+  alternatives on attestation are rewritten in place, on 2026-12-07: `attest` attests the build's provenance of every
+  file a release publishes, and the SBOM for the disk image and its deltas, before `publish`.

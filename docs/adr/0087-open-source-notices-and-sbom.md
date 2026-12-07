@@ -143,8 +143,10 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
     The release stages both beside the disk image only after `generate_appcast`, which would take a `.tar.gz` in its
     folder for an update, and its notes end with links to both. The release job uploads them as assets of the release
     with the disk image and deltas: each release has its own copy of every source archive its SBOM names, under its
-    tag, and never replaces a file. GitHub attests a release when it is published immutable, with each asset's digest,
-    which `gh release verify-asset <tag> <file> -R osmates/osmates` checks.
+    tag, and never replaces a file. Before it publishes them, the release job attests the SBOM for the disk image and
+    its deltas, and the build's provenance of every asset
+    ([ADR-0230](0230-releases-built-and-hosted-on-github.md) point 15). GitHub attests the release when it is
+    published immutable, with each asset's digest.
 
 ## Consequences
 
@@ -241,6 +243,9 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   2026-12-05: each release's GitHub assets carry its SBOM and its own copy of each source archive, and GitHub's
   attestation of the immutable release covers them. The amendment of 2026-12-01 and ADR-0229's on point 10 no longer
   apply.
+- Point 10's closing paragraph is rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on
+  2026-12-07: the release job attests the SBOM for the disk image and its deltas with `actions/attest` before it
+  publishes them.
 - Point 5 is rewritten in place on 2026-12-07: the worker carries DXMT, under LGPL-2.1-or-later, as a dynamic library
   the render server loads and nothing of OSMates links, in Debug and official Release builds, with its notice and a link
   to its source at the pinned commit of `osmates/dxmt`. LLVM 15's libraries linked into DXMT bring NCSA and Unicode,
