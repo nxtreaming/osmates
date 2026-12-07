@@ -5,7 +5,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::Instant;
 
-use super::{Screen, is_name};
+use super::Screen;
 
 pub(super) fn session_environment(
     root: &Path,
@@ -40,13 +40,7 @@ pub(super) fn session_environment(
         if file.take(1 << 20).read_to_end(&mut bytes).is_err() {
             continue;
         }
-        let environment: BTreeMap<String, String> = bytes
-            .split(|byte| *byte == 0)
-            .filter_map(|entry| {
-                let (name, value) = std::str::from_utf8(entry).ok()?.split_once('=')?;
-                is_name(name).then(|| (name.to_string(), value.to_string()))
-            })
-            .collect();
+        let environment = super::process_environment(&bytes);
         if environment.get("XDG_SESSION_ID") != Some(&screen.session) {
             continue;
         }

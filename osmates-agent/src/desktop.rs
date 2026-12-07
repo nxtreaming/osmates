@@ -169,6 +169,18 @@ pub fn manager_environment(json: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
+// WAYLAND_SOCKET is a descriptor of that process alone, which libwayland and Qt would take over WAYLAND_DISPLAY.
+pub fn process_environment(bytes: &[u8]) -> BTreeMap<String, String> {
+    bytes
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            let (name, value) = std::str::from_utf8(entry).ok()?.split_once('=')?;
+            (is_name(name) && name != "WAYLAND_SOCKET")
+                .then(|| (name.to_string(), value.to_string()))
+        })
+        .collect()
+}
+
 fn is_name(name: &str) -> bool {
     let mut characters = name.chars();
     characters
@@ -574,6 +586,18 @@ mod tests {
         assert_eq!(parsed.len(), 6);
         assert!(manager_environment(r#"{"type":"s","data":"A=1"}"#).is_empty());
         assert!(manager_environment("not json").is_empty());
+    }
+
+    #[test]
+    fn a_process_environment_leaves_out_its_own_wayland_socket() {
+        let parsed = process_environment(
+            b"XDG_SESSION_ID=1\0WAYLAND_DISPLAY=wayland-1\0WAYLAND_SOCKET=81\0DISPLAY=:0\0no-equals\0BAD-NAME=x\0",
+        );
+        assert_eq!(parsed["XDG_SESSION_ID"], "1");
+        assert_eq!(parsed["WAYLAND_DISPLAY"], "wayland-1");
+        assert_eq!(parsed["DISPLAY"], ":0");
+        assert!(!parsed.contains_key("WAYLAND_SOCKET"));
+        assert_eq!(parsed.len(), 3);
     }
 
     #[test]
