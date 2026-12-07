@@ -486,40 +486,41 @@ runs fails the step and ends the run, unless the step table says why the step ne
 with a second of them still running fails the same way
 ([ADR-0055](../adr/0055-windows-suite-on-a-base-install.md) point 11).
 
-### Test-signed drivers on a clone
+### Windows 3D drivers on a clone
 
-A Debug build turns Secure Boot off on a shut-down clone of a Windows machine, so that a test-signed driver loads in
-it: `osmates vm set <clone> --no-secure-boot`, and `--secure-boot` turns it on again. It writes EDK2's
-`SecureBootEnable` into the clone's `nvram.bin` and keeps every key. A Release build refuses both for Windows, the app
-never offers them, and a base, which is no clone, refuses them too
-([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.md) point 11). Before the stop, suspend BitLocker in the guest
-with `manage-bde -protectors -disable C: -RebootCount 0`, as Secure Boot's state is in PCR 7. After the next start,
-`bcdedit /set testsigning on` and a restart let the driver load.
-
-A Debug build also gives such a clone the accelerated GPU, for a Windows 3D driver under test:
-`osmates vm set <clone> --3d` on the shut-down clone, and `--no-3d` takes it back to the 2D GPU. The clone needs a
-display. As with 3D on Linux, it then has no suspend and no snapshot with memory. A Release build refuses both, and
-refuses to start a clone a Debug build left with 3D on, so turn it off in a Debug build first
+A Debug build gives a shut-down clone of a Windows machine the accelerated GPU, for a Windows 3D driver under test:
+`osmates vm set <clone> --3d`, and `--no-3d` takes it back to the 2D GPU. The clone needs a display. As with 3D on
+Linux, it then has no suspend and no snapshot with memory. A Release build refuses both, and refuses to start a clone
+a Debug build left with 3D on, so turn it off in a Debug build first
 ([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.md), amendment of 2026-11-14). The accelerated GPU is PCI
-revision 2 and the 2D GPU revision 1, so viogpudo keeps the 2D GPU while OSMates' test-signed viogpu3d is installed
-for the other ([ADR-0057](../adr/0057-device-ids.md), amendment of 2026-11-14). With 3D on, the clone's VM maps its
-memory in 4 KiB pages, which a driver that places the GPU's memory on its own pages needs, and the guest's first touch
-of its memory costs about a quarter of a second more a GiB (ADR-0193 point 7).
+revision 2 and the 2D GPU revision 1 ([ADR-0057](../adr/0057-device-ids.md), amendment of 2026-11-14). With 3D on,
+the clone's VM maps its memory in 4 KiB pages, which a driver that places the GPU's memory on its own pages needs, and
+the guest's first touch of its memory costs about a quarter of a second more a GiB (ADR-0193 point 7). BAR 0 is then
+memory up to the device's registers in its last 32 KiB, where a driver may hand Windows' basic display a framebuffer.
 
-A Microsoft-signed Windows 3D driver package needs neither test signing nor Secure Boot off. It matches both GPUs by
-the generic `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, so install it with `pnputil /add-driver
-<inf> /install` only on a clone without the test-signed viogpu3d, which outranks it on the accelerated GPU, and remove
-it with `pnputil /delete-driver <oemN.inf> /uninstall` before the clone starts with `--no-3d`: on the 2D GPU it fails
-to start, and Windows falls back to the firmware's framebuffer. Its Vulkan runs through Venus. Its Direct3D needs the
-device's capability set 7, which the Debug app offers only where its worker's `Contents/Frameworks` holds DXMT's
-`libdxmt-native.dylib`, signed with the same team and hardened runtime as the libraries beside it, as the render
-server refuses any other; no build makes DXMT yet (ADR-0193, amendment of 2026-11-14). Without it the desktop's
-compositor and every Direct3D program get no device: the desktop stays black, and Windows stops the GPU about two
-minutes after it starts. With it the desktop composes on the GPU, Direct3D 11 programs for ARM64, x64 and x86 get
-feature level 11_1 and present at the display's 60 frames a second, and Direct3D 12 and Direct3D 9 report no device.
-The package sets `TdrDebugMode` to 1 for every adapter, so a GPU that stops answering holds its programs until it
-answers again instead of Windows resetting it. Without the value, a stall of 4 seconds ends in a reset that the
-desktop recovers from and the program sees as a removed device, and a longer one in bug check 0x116.
+OSMates' own viogpu3d is test-signed, so it loads only with Secure Boot off and test signing on. A Debug build turns
+Secure Boot off on a shut-down clone: `osmates vm set <clone> --no-secure-boot`, and `--secure-boot` turns it on
+again. It writes EDK2's `SecureBootEnable` into the clone's `nvram.bin` and keeps every key. A Release build refuses
+both for Windows, the app never offers them, and a base, which is no clone, refuses them too (ADR-0193 point 11).
+Before the stop, suspend BitLocker in the guest with `manage-bde -protectors -disable C: -RebootCount 0`, as Secure
+Boot's state is in PCR 7. After the next start, `bcdedit /set testsigning on` and a restart let the driver load.
+viogpu3d binds the accelerated GPU alone, and viogpudo keeps the 2D GPU.
+
+A Microsoft-signed Windows 3D driver package installs with Secure Boot on and without test signing. It matches both
+GPUs by the generic `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, and viogpu3d outranks it on the
+accelerated GPU, so install it only on a clone without viogpu3d, with `pnputil /add-driver <inf> /install`. Remove it
+with `pnputil /delete-driver <oemN.inf> /uninstall` before the clone starts with `--no-3d`: Windows puts it on the 2D
+GPU too, where it fails to start with code 43, and the desktop falls back to the firmware's framebuffer. Its Vulkan
+runs through Venus. Its Direct3D needs the device's capability set 7, which the Debug app offers only where its
+worker's `Contents/Frameworks` holds DXMT's `libdxmt-native.dylib`, signed with the same team and hardened runtime as
+the libraries beside it, as the render server refuses any other; no build makes DXMT yet (ADR-0193, amendment of
+2026-11-14). Without it the desktop's compositor and every Direct3D program get no device: the desktop stays black,
+and Windows stops the GPU about two minutes after it starts. With it the desktop composes on the GPU, Direct3D 11
+programs for ARM64, x64 and x86 get feature level 11_1 and present at the display's 60 frames a second, and Direct3D
+12 and Direct3D 9 report no device. The package sets `TdrDebugMode` to 1 for every adapter, so a GPU that stops
+answering holds its programs until it answers again instead of Windows resetting it. Without the value, a stall of 4
+seconds ends in a reset that the desktop recovers from and the program sees as a removed device, and a longer one in
+bug check 0x116.
 
 ### Agent interruptions
 

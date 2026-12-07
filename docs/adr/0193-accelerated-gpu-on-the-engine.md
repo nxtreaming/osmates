@@ -205,11 +205,12 @@ date: 2026-11-12
   `fillModeNonSolid` covers points and lines alike. Metal draws a triangle's edges as lines, which the fork's
   `polygon-mode` branch does, but has no fill mode for points, so the feature stays off until the driver emulates
   points, and DXVK refuses the device until then. A Linux guest sees the new features through Venus.
-- Windows on the accelerated GPU in a Debug build (2026-11-14), for a Windows 3D driver under test: the one of
-  OSMates' fork of kvm-guest-drivers-windows ([ADR-0183](0183-third-party-changes-in-forks.md)), which needs a host
-  before it can run, or a Microsoft-signed Windows 3D driver package, which installs with Secure Boot on, takes no
-  `BLOB_ALIGNMENT`, and runs Vulkan through Venus and Direct3D through capability set 7. Point 1's table stays as it
-  is: no Windows machine has 3D in a Release build.
+- Windows on the accelerated GPU in a Debug build (2026-11-14, and on 2026-12-07 its memory, BAR 0, limits and
+  Direct3D), for a Windows 3D driver under test: the one of OSMates' fork of kvm-guest-drivers-windows
+  ([ADR-0183](0183-third-party-changes-in-forks.md)), which needs a host before it can run, or a Microsoft-signed
+  Windows 3D driver package, which installs with Secure Boot on, takes no `BLOB_ALIGNMENT`, and runs Vulkan through
+  Venus and Direct3D through capability set 7. Point 1's table stays as it is: no Windows machine has 3D in a Release
+  build.
   - In a Debug build, `vm set <clone> --3d` on a shut-down clone of a Windows machine on the engine, or of its
     snapshot, with a display and not a template, gives it the accelerated GPU from its next start; `--no-3d` takes it
     back to the 2D GPU. As point 11's switch: `DeveloperAcceleratedGraphics` lies inside `#if DEBUG`, the setting's
@@ -266,10 +267,15 @@ date: 2026-11-12
     wait for the Windows event the guest's commands arm on that ring and reach the context's process on a socket of
     their own, so they never queue behind the commands that arm them. The worker's polling retires both, as it retires
     Venus' (point 2). No build of OSMates carries DXMT yet, so the device offers the set only where a bundle has it.
+    Debug and Release builds link the same renderer and render server, so a Release build carries the Direct3D
+    renderer's code and its notices, directx-native's among them, but offers the set to no machine.
   - Drivers: a start with the GPU still installs the app's driver set after its snapshot
     ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 4 and 5). Its viogpudo binds the
-    accelerated GPU only where viogpu3d is not installed. The way back to 2D is `--no-3d`, whose 2D GPU is the device
-    instance that kept viogpudo, or a start on the basic display, or a revert.
+    accelerated GPU only where no Windows 3D driver is installed. viogpu3d matches the accelerated GPU's revision
+    alone. The signed package matches both GPUs by `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, so it
+    takes the 2D GPU too, where it fails to start and Windows shows the firmware's framebuffer; viogpu3d outranks it on
+    the accelerated GPU. The way back to 2D is `--no-3d`, whose 2D GPU is the device instance that kept viogpudo, once
+    the signed package is removed, or a start on the basic display, or a revert.
 - Point 2's renderer is amended again on 2026-11-14: the fork draws polygon modes too, so KosmicKrisp has
   `fillModeNonSolid` and meets every device requirement of DXVK for Direct3D 11 and 9. Lines are Metal's lines fill
   mode; points are drawn by a geometry shader, the application's or a passthrough one, as the vertices of each triangle
