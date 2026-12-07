@@ -2362,7 +2362,8 @@ extension IntegrationTests {
                 name, "powershell.exe", "-NoProfile", "-Command",
                 "@(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-BitLocker-Driver'; "
                     + "Id=24641} -ErrorAction SilentlyContinue).Count")
-            run.note("before BitLocker: C: \(before.volume), \(before.encrypted)% encrypted, 24641 logged \(starts) times")
+            run.note(
+                "before BitLocker: C: \(before.volume), \(before.encrypted)% encrypted, 24641 logged \(starts) times")
             if run.mode != .machine {
                 #expect(before.volume == "FullyDecrypted" && before.protectors.isEmpty, "\(before)")
                 #expect(starts == "0", "BitLocker-Driver 24641 before BitLocker was turned on")
