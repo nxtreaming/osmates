@@ -35,11 +35,12 @@ extension VirtualMachineSupervisorTests {
     }
 
     // The worker reports the stop, or the forced stop of a run's clone, lets go of the bundle and exits, as one does.
+    // As a worker does: it reports the machine stopped, then exits, which the supervisor hears at once.
     func stopsAndExits(_ clone: MachineConfiguration, in supervisor: VirtualMachineSupervisor) async throws {
         try await eventually { control.stopCount + control.powerOffCount > 0 }
         bundleLock.setHolder(Int32?.none, at: library.machineLock(of: clone.id))
-        launcher.exit(8)
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
+        launcher.exit(8)
     }
 
     @Test(arguments: [true, false]) func stopsAnOwnedMachineWhoseOwnerEndedWhileOsmatesdWasAway(resumeFirst: Bool)
