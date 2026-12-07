@@ -682,13 +682,19 @@ extension HTTPRelayTests {
         defer { listener.cancel() }
         for _ in 0..<200 where port.value == nil { try await Task.sleep(for: .milliseconds(10)) }
         let listening = try #require(port.value)
-        var targets = ["127.0.0.1"]
+        var targets = [(interface: "lo0", address: "127.0.0.1")]
         if let own = Self.ownAddress() { targets.append(own) } else { print("No non-loopback IPv4 address to try") }
         for target in targets {
             let connection = NWConnection(
-                host: NWEndpoint.Host(target), port: NWEndpoint.Port(rawValue: listening)!, using: parameters)
+                host: NWEndpoint.Host(target.address), port: NWEndpoint.Port(rawValue: listening)!, using: parameters)
             let state = Locked<String>("")
+            let path = Locked<String>("no path")
             connection.stateUpdateHandler = { update in
+                if let current = connection.currentPath {
+                    let interfaces = current.availableInterfaces.map { "\($0.name) (\($0.type))" }
+                    let local = current.localEndpoint.map { "\($0)" } ?? "nowhere"
+                    path.set("\(interfaces.joined(separator: ", ")) from \(local)")
+                }
                 switch update {
                 case .ready: state.set("ready")
                 case .failed, .waiting: state.set("refused")
@@ -698,12 +704,13 @@ extension HTTPRelayTests {
             connection.start(queue: .global())
             for _ in 0..<300 where state.value.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
             connection.cancel()
-            #expect(state.value == "refused", "\(target): \(state.value)")
+            #expect(
+                state.value == "refused", "\(target.address) of \(target.interface): \(state.value) over \(path.value)")
         }
     }
 
-    // An IPv4 address of a broadcast interface that is up, from getifaddrs.
-    static func ownAddress() -> String? {
+    // An IPv4 address of a broadcast interface that is up, and the interface's name, from getifaddrs.
+    static func ownAddress() -> (interface: String, address: String)? {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return nil }
         defer { freeifaddrs(list) }
@@ -713,7 +720,7 @@ extension HTTPRelayTests {
                 let address = entry.pointee.ifa_addr, address.pointee.sa_family == sa_family_t(AF_INET)
             else { continue }
             let value = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
-            return IPv4Address(UInt32(bigEndian: value)).description
+            return (String(cString: entry.pointee.ifa_name), IPv4Address(UInt32(bigEndian: value)).description)
         }
         return nil
     }
