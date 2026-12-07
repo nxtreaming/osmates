@@ -195,7 +195,7 @@ pub fn is_hyprland(screen: &Screen, environment: &BTreeMap<String, String>) -> b
             .is_some_and(|value| !value.is_empty())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 pub fn require_wayland(environment: &BTreeMap<String, String>) -> Result<(), RpcError> {
     for name in ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"] {
         if !environment.get(name).is_some_and(|value| !value.is_empty()) {

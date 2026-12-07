@@ -22,6 +22,7 @@ use crate::protocol::RpcError;
 use crate::users::Account;
 
 pub const READS: &str = "the agent reads display layouts on X11, GNOME, Plasma and Hyprland";
+const STARTING: &str = "the desktop is still starting";
 #[cfg(target_os = "linux")]
 const STEP: Duration = Duration::from_secs(6);
 #[cfg(target_os = "linux")]
@@ -38,6 +39,19 @@ pub enum Desktop {
 }
 
 impl Desktop {
+    // Right after a sign-in the compositor's socket is not in the session yet: still starting, not another desktop.
+    fn of_session(
+        screen: &Screen,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<Desktop, RpcError> {
+        if screen.session_type == SessionType::Wayland
+            && crate::desktop::require_wayland(environment).is_err()
+        {
+            return Err(RpcError::new(RpcError::NOT_SIGNED_IN, STARTING));
+        }
+        Desktop::of(screen, environment)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Desktop::X11 => "x11",
@@ -144,10 +158,7 @@ fn context(deadline: Instant) -> Result<Context, RpcError> {
         crate::desktop::display_manager_enabled(deadline),
     )?;
     let (account, environment) = crate::desktop::session(&screen, &BTreeMap::new(), deadline)?;
-    let desktop = Desktop::of(&screen, &environment)?;
-    if screen.session_type == SessionType::Wayland {
-        crate::desktop::require_wayland(&environment)?;
-    }
+    let desktop = Desktop::of_session(&screen, &environment)?;
     Ok(Context {
         desktop,
         screen,
@@ -630,6 +641,41 @@ mod tests {
             names,
             ["x11", "gnome", "plasma", "hyprland"],
             "the layout's desktop"
+        );
+    }
+
+    #[test]
+    fn a_wayland_session_without_its_socket_is_still_starting() {
+        let wayland = screen(SessionType::Wayland);
+        let gnome = [
+            ("XDG_CURRENT_DESKTOP", "ubuntu:GNOME"),
+            ("XDG_RUNTIME_DIR", "/run/user/501"),
+        ];
+        let starting = Desktop::of_session(&wayland, &environment(&gnome)).unwrap_err();
+        assert_eq!(
+            (starting.code, starting.message.as_str()),
+            (RpcError::NOT_SIGNED_IN, STARTING)
+        );
+        assert_eq!(starting.data, None, "nobody else is at the screen");
+        let started = [gnome.as_slice(), &[("WAYLAND_DISPLAY", "wayland-0")]].concat();
+        assert_eq!(
+            Desktop::of_session(&wayland, &environment(&started)).unwrap(),
+            Desktop::Gnome
+        );
+        let other = [
+            ("XDG_CURRENT_DESKTOP", "sway"),
+            ("XDG_RUNTIME_DIR", "/run/user/501"),
+            ("WAYLAND_DISPLAY", "wayland-1"),
+        ];
+        assert_eq!(
+            Desktop::of_session(&wayland, &environment(&other))
+                .unwrap_err()
+                .code,
+            RpcError::UNAVAILABLE
+        );
+        assert_eq!(
+            Desktop::of_session(&screen(SessionType::X11), &environment(&[])).unwrap(),
+            Desktop::X11
         );
     }
 
