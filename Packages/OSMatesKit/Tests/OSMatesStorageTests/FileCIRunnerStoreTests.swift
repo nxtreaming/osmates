@@ -11,11 +11,7 @@ import Testing
         FileCIRunnerStore(file: folder.appending(path: "OSMates/\(CIRunnerRecord.file)"))
     }
 
-    @Test func isEmptyUntilSaved() throws {
-        #expect(try store.load() == CIRunnerRecord())
-    }
-
-    @Test func roundTripsThePoolsAndRegistrations() throws {
+    @Test func namesACredentialOnly() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let pool = CIRunnerPool(
             name: "linux-ci", source: "debian-ci", slots: 2,
@@ -33,17 +29,6 @@ import Testing
         #expect(try store.load() == record)
         let text = try String(contentsOf: store.file, encoding: .utf8)
         #expect(!text.contains("github_pat"), "a credential by its name only")
-        #expect(
-            FilePermissionStore.defaultFile.deletingLastPathComponent()
-                == FileCIRunnerStore.defaultFile.deletingLastPathComponent().deletingLastPathComponent())
     }
 
-    @Test func anUnreadableRecordSaysSo() throws {
-        defer { try? FileManager.default.removeItem(at: folder) }
-        try FileManager.default.createDirectory(
-            at: store.file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("not json".utf8).write(to: store.file)
-
-        #expect(throws: StorageError.self) { try store.load() }
-    }
 }

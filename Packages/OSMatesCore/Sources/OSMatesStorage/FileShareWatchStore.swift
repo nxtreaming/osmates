@@ -31,35 +31,11 @@ public struct FileShareWatchStore: ShareWatchStore {
     }
 
     public func load(_ id: VirtualMachineID) throws -> ShareBaseline? {
-        let file = file(of: id)
-        let data: Data
-        do {
-            data = try Data(contentsOf: file)
-        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
-            return nil
-        } catch {
-            throw StorageError.readFailed(file.path, error.localizedDescription)
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do {
-            return try decoder.decode(ShareBaseline.self, from: data)
-        } catch {
-            throw StorageError.readFailed(file.path, String(describing: error))
-        }
+        try record(of: id).read(ShareBaseline.self)
     }
 
     public func save(_ baseline: ShareBaseline, of id: VirtualMachineID) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        do {
-            try FileManager.default.createDirectory(
-                at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        } catch {
-            throw StorageError.writeFailed(folder.path, error.localizedDescription)
-        }
-        try DurableFile.replace(file(of: id), with: try encoder.encode(baseline))
+        try record(of: id).write(baseline)
     }
 
     public func remove(_ id: VirtualMachineID) throws {
@@ -74,5 +50,9 @@ public struct FileShareWatchStore: ShareWatchStore {
 
     private func file(of id: VirtualMachineID) -> URL {
         folder.appending(path: "\(id.rawValue.uuidString).json")
+    }
+
+    private func record(of id: VirtualMachineID) -> JSONRecordFile {
+        JSONRecordFile(file: file(of: id), formatting: [.sortedKeys], isoDates: true, folderPermissions: 0o700)
     }
 }

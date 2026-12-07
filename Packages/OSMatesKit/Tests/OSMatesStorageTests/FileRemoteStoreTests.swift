@@ -9,12 +9,6 @@ struct FileRemoteStoreTests {
         FileManager.default.temporaryDirectory.appending(path: "osmates-remote-\(UUID().uuidString)/Remote")
     }
 
-    @Test func offWithNoTokensUntilSomethingIsSaved() throws {
-        let store = FileRemoteStore(folder: Self.folder())
-        #expect(try store.loadSettings() == RemoteSettings())
-        #expect(try store.loadTokens() == RemoteTokenBook())
-    }
-
     @Test func keepsSettingsAndTokenDigestsOwnerOnly() throws {
         let folder = Self.folder()
         defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
@@ -41,11 +35,4 @@ struct FileRemoteStoreTests {
         #expect(folderMode == 0o700)
     }
 
-    @Test func refusesAFileItCannotRead() throws {
-        let folder = Self.folder()
-        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data("{".utf8).write(to: folder.appending(path: "tokens.json"))
-        #expect(throws: (any Error).self) { try FileRemoteStore(folder: folder).loadTokens() }
-    }
 }

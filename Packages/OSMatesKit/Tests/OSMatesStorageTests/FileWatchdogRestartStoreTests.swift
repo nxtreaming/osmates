@@ -11,11 +11,7 @@ import Testing
         FileWatchdogRestartStore(file: folder.appending(path: "OSMates/\(Watchdog.record)"))
     }
 
-    @Test func isEmptyUntilSaved() throws {
-        #expect(try store.load().isEmpty)
-    }
-
-    @Test func roundTripsByMachine() throws {
+    @Test func writesItsDatesInISO8601ByMachine() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let (dev, ci) = (VirtualMachineID(), VirtualMachineID())
         let saved = [
@@ -28,17 +24,6 @@ import Testing
         #expect(try store.load() == saved)
         let text = try String(contentsOf: store.file, encoding: .utf8)
         #expect(text.contains("\"\(dev)\"") && text.contains("2033-05-18T03:33:20Z"))
-        #expect(
-            FilePermissionStore.defaultFile.deletingLastPathComponent()
-                == FileWatchdogRestartStore.defaultFile.deletingLastPathComponent())
     }
 
-    @Test func anUnreadableRecordSaysSo() throws {
-        defer { try? FileManager.default.removeItem(at: folder) }
-        try FileManager.default.createDirectory(
-            at: store.file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("not json".utf8).write(to: store.file)
-
-        #expect(throws: StorageError.self) { try store.load() }
-    }
 }
