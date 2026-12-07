@@ -226,7 +226,15 @@ date: 2026-11-12
     Windows binds viogpu3d to it and keeps viogpudo on the 2D GPU. Its BARs: Windows assigns them within the root
     bridge's `_CRS`, which names the high window with a QWord memory descriptor as QEMU's virt machine does, and only
     the high window holds BAR 2's 4 GiB, so the region maps under point 7 whether Windows keeps EDK2's placement or
-    makes its own.
+    makes its own. BAR 0 keeps its 64 MiB, but the virtio structures and the MSI-X table take its last 32 KiB, where
+    the capabilities point, and the rest is memory, as a VGA device's framebuffer BAR. The signed Windows 3D package
+    takes BAR 0 for that framebuffer: when it stops, it hands BAR 0's start to Windows' basic display, which writes a
+    1024 x 768 frame there, partly with store pairs, which carry no instruction syndrome. On registers at BAR 0's start
+    that stopped the machine with "does not handle" at BAR 0's address, during a `pnputil /restart-device` and during
+    a stop of the driver while Vulkan programs ran. The memory is anonymous host memory, committed only as the guest
+    touches it, mapped where BAR 0 decodes inside the high window and moved with it under point 7's rules, with point
+    7's scratch page at BAR 0's last place while it does not decode; BAR 0 outside the window is registers alone, and
+    the GPU's stop line counts the scratch pages BAR 0 took. A Linux guest keeps the structures at BAR 0's start.
   - Displays: the EDID gives the Windows physical size of ADR-0206 point 2, and the sizes Windows' rule takes, up to
     8184 a side and 16,777,216 pixels. The engine checked what a guest's scanout shows, and read an accelerated
     scanout, against the engine's rule for Linux, 4088 x 4095. Both now take `DisplaySpec.engineLargest`, every
