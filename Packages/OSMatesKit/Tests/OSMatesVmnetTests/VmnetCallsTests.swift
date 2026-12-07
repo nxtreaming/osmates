@@ -1,18 +1,34 @@
 import Foundation
 import OSMatesDomain
 import OSMatesExpectations
+import OSMatesTesting
 import Synchronization
 import Testing
 import vmnet
 
 @testable import OSMatesVmnet
 
-// Closures stand in for vmnet's calls, with short limits and intervals (ADR-0078).
+// Closures stand in for vmnet's calls, with short limits and intervals (ADR-0078), on a clock the test moves.
 @Suite(.timeLimit(.minutes(1))) struct VmnetCallsTests {
     typealias Answer = @Sendable (Result<Int, VmnetError>) -> Void
 
     static let timing = VmnetCalls.Timing(
         probeAfter: .milliseconds(100), retryDelay: .milliseconds(10), unansweredLimit: 4)
+    let clock = ManualClock()
+
+    func calls() -> VmnetCalls {
+        VmnetCalls(timing: Self.timing, clock: clock)
+    }
+
+    // A call whose body does not answer, once its limit passed on the clock.
+    func pastItsLimit<Value: Sendable>(
+        _ limit: Duration, _ call: @escaping @Sendable () async throws -> Value
+    ) async throws -> Result<Value, any Error> {
+        let calling = Task { try await call() }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: limit)
+        return await calling.result
+    }
 
     // A body that answers only when released, as a call vmnet never answers.
     final class Blocked: Sendable {
@@ -49,14 +65,17 @@ import vmnet
     }
 
     @Test func aBodyPastItsLimitThrowsNoAnswer() async throws {
-        let calls = VmnetCalls(timing: Self.timing)
+        let calls = calls()
         let blocked = Blocked()
         defer { blocked.release() }
-        let started = ContinuousClock.now
+        let calling = Task { try await calls.call(.createNetwork, within: .milliseconds(50), blocked.body(1)) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(49))
+        #expect(clock.sleepers == 1, "not before its limit")
+        clock.advance(by: .milliseconds(1))
         await #expect(throws: VmnetError.noAnswer(.createNetwork, after: .milliseconds(50))) {
-            try await calls.call(.createNetwork, within: .milliseconds(50), blocked.body(1))
+            try await calling.value
         }
-        #expect(ContinuousClock.now - started < .milliseconds(200))
     }
 
     @Test func aHealthyCallDoesNotWaitForAnother() async throws {
@@ -72,10 +91,12 @@ import vmnet
     }
 
     @Test func aCallAfterOneThatPassedItsLimitFailsAtOnce() async throws {
-        let calls = VmnetCalls(timing: Self.timing)
+        let calls = calls()
         let blocked = Blocked()
         defer { blocked.release() }
-        _ = try? await calls.call(.createNetwork, within: .milliseconds(20), blocked.body(1))
+        _ = try await pastItsLimit(.milliseconds(20)) {
+            try await calls.call(.createNetwork, within: .milliseconds(20), blocked.body(1))
+        }
         let ran = Count()
         do throws(VmnetError) {
             _ = try await calls.call(.startInterface, within: .seconds(1)) { (answer: @escaping Answer) in
@@ -93,12 +114,14 @@ import vmnet
     }
 
     @Test func aLateAnswerGoesToItsHandlerOnceAndEndsTheWait() async throws {
-        let calls = VmnetCalls(timing: Self.timing)
+        let calls = calls()
         let blocked = Blocked()
         let late = Mutex<[Int]>([])
-        _ = try? await calls.call(
-            .createNetwork, within: .milliseconds(20), late: { value in late.withLock { $0.append(value) } },
-            blocked.body(5))
+        _ = try await pastItsLimit(.milliseconds(20)) {
+            try await calls.call(
+                .createNetwork, within: .milliseconds(20), late: { value in late.withLock { $0.append(value) } },
+                blocked.body(5))
+        }
         blocked.release()
         #expect(late.withLock { $0 } == [5])
         let value = try await calls.call(.createNetwork, within: .seconds(1)) { (answer: @escaping Answer) in
@@ -108,14 +131,22 @@ import vmnet
     }
 
     @Test func oneCallAtATimeTriesAgainAfterTheProbeInterval() async throws {
-        let calls = VmnetCalls(timing: Self.timing)
+        let calls = calls()
         let blocked = Blocked()
         defer { blocked.release() }
-        _ = try? await calls.call(.createNetwork, within: .milliseconds(20), blocked.body(1))
-        try await Task.sleep(for: .milliseconds(120))
+        _ = try await pastItsLimit(.milliseconds(20)) {
+            try await calls.call(.createNetwork, within: .milliseconds(20), blocked.body(1))
+        }
+        clock.advance(by: .milliseconds(79))
+        await #expect(throws: VmnetError.self, "not before a call may try again") {
+            try await calls.call(.createNetwork, within: .seconds(1)) { (answer: @escaping Answer) in
+                answer(.success(3))
+            }
+        }
+        clock.advance(by: .milliseconds(1))
         let probe = Blocked()
         async let probing = calls.call(.createNetwork, within: .milliseconds(300), probe.body(2))
-        try await Task.sleep(for: .milliseconds(30))
+        try await eventually { clock.sleepers == 1 }
         await #expect(throws: VmnetError.self) {
             try await calls.call(.createNetwork, within: .seconds(1)) { (answer: @escaping Answer) in
                 answer(.success(3))
@@ -130,12 +161,14 @@ import vmnet
     }
 
     @Test func theFifthUnansweredCallIsRefusedWithoutAProbe() async throws {
-        let calls = VmnetCalls(timing: Self.timing)
+        let calls = calls()
         let blocked = Blocked()
         defer { blocked.release() }
         for _ in 0..<4 {
-            _ = try? await calls.call(.createNetwork, within: .milliseconds(10), blocked.body(1))
-            try await Task.sleep(for: .milliseconds(110))
+            _ = try await pastItsLimit(.milliseconds(10)) {
+                try await calls.call(.createNetwork, within: .milliseconds(10), blocked.body(1))
+            }
+            clock.advance(by: .milliseconds(100))
         }
         let ran = Count()
         await #expect(throws: VmnetError.self) {
@@ -170,16 +203,17 @@ import vmnet
     }
 
     @Test func aCallPastItsLimitIsNotTriedAgain() async throws {
-        let calls = VmnetCalls(timing: Self.timing)
+        let calls = calls()
         let blocked = Blocked()
         defer { blocked.release() }
         let attempts = Count()
-        await #expect(throws: VmnetError.noAnswer(.createNetwork, after: .milliseconds(20))) {
+        let result = try await pastItsLimit(.milliseconds(20)) {
             try await calls.call(.createNetwork, within: .milliseconds(20)) { (answer: @escaping Answer) in
                 attempts.add()
                 blocked.body(1)(answer)
             }
         }
+        #expect(throws: VmnetError.noAnswer(.createNetwork, after: .milliseconds(20))) { try result.get() }
         #expect(attempts.value == 1)
     }
 
@@ -187,19 +221,15 @@ import vmnet
 
     // vmnet's stop goes on without its caller, and the interface's network lives until it ends.
     @Test func aStopReturnsAtOnceAndKeepsTheNetworkUntilItEnds() async throws {
-        let calls = VmnetCalls(timing: Self.timing)
+        let calls = calls()
         var network: Network? = Network()
         weak let kept = network
-        let started = ContinuousClock.now
         calls.stop(keeping: network, within: .milliseconds(300)) { _ in }
-        #expect(ContinuousClock.now - started < .milliseconds(100))
         network = nil
+        try await eventually { clock.sleepers == 1 }
         #expect(kept != nil)
-        let deadline = ContinuousClock.now + .seconds(5)
-        while kept != nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(kept == nil)
+        clock.advance(by: .milliseconds(300))
+        try await eventually(timeout: .seconds(5)) { kept == nil }
     }
 
     // The bodies block threads of the calls' own queue, not Swift's: more of them than Swift's pool has threads.

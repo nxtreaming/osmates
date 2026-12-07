@@ -188,7 +188,7 @@ let package = Package(
         .testTarget(
             name: "OSMatesScanoutTests",
             dependencies: ["OSMatesScanout", "OSMatesExpectations", "OSMatesGPU", "OSMatesVirgl", "OSMatesTesting"]),
-        .testTarget(name: "OSMatesVmnetTests", dependencies: [core, "OSMatesExpectations"]),
+        .testTarget(name: "OSMatesVmnetTests", dependencies: [core, "OSMatesExpectations", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesEgressTests", dependencies: [core, "OSMatesEgress", "OSMatesExpectations", "OSMatesTesting"]),
         .testTarget(

@@ -22,10 +22,15 @@ public struct DeviceDialing: Sendable {
         public var message: Duration
         // The host's pairing window, within which the person types the code there, and the confirmation here.
         public var confirmation: Duration
+        public var clock: any Clock<Duration>
 
-        public init(message: Duration = .seconds(10), confirmation: Duration = .seconds(PairingWindow.length)) {
+        public init(
+            message: Duration = .seconds(10), confirmation: Duration = .seconds(PairingWindow.length),
+            clock: any Clock<Duration> = ContinuousClock()
+        ) {
             self.message = message
             self.confirmation = confirmation
+            self.clock = clock
         }
     }
 
@@ -112,7 +117,7 @@ public struct DeviceDialing: Sendable {
 
     // The host's first message on a route; nil once the wait passed, the connection ended or the dial was cancelled.
     private func opening<Message>(_ reader: StreamReader, _ parse: (Data) throws -> Message) async -> Message? {
-        await reader.next(within: timing.message).flatMap { try? parse($0) }
+        await reader.next(within: timing.message, on: timing.clock).flatMap { try? parse($0) }
     }
 
     static func silent(_ host: String) -> DeviceRefusal {
@@ -184,7 +189,7 @@ public struct DeviceDialing: Sendable {
         }
         // The host's next frame within the limit; nil also once the person gave up or the dial was cancelled.
         func fromHost(within limit: Duration) async -> Data? {
-            let reading = Task { await reader.next(within: limit) }
+            let reading = Task { [clock = timing.clock] in await reader.next(within: limit, on: clock) }
             let raced = await withTaskCancellationHandler {
                 await race(reading, confirming)
             } onCancel: {
@@ -224,7 +229,9 @@ public struct DeviceDialing: Sendable {
             return await failed(.failed("The pairing ended before the code was typed on \(host)."))
         }
         await local.send(DeviceFrames.encode(PairingProgress.hostPaired(host: host, as: named)))
-        let deciding = Task { [confirmation = timing.confirmation] in try? await Task.sleep(for: confirmation) }
+        let deciding = Task { [confirmation = timing.confirmation, clock = timing.clock] in
+            try? await clock.sleep(for: confirmation)
+        }
         let decided = await withTaskCancellationHandler {
             await race(confirming, deciding)
         } onCancel: {

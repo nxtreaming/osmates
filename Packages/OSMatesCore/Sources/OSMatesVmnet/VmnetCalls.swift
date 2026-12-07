@@ -37,7 +37,7 @@ public final class VmnetCalls: Sendable {
 
     private struct State {
         // The call that passed its limit, from when it was made, while no answer since says the service is back.
-        var blocking: (operation: VmnetError.Operation, since: ContinuousClock.Instant)?
+        var blocking: (operation: VmnetError.Operation, since: Duration)?
         var isProbing = false
         var unanswered = 0
     }
@@ -46,9 +46,15 @@ public final class VmnetCalls: Sendable {
         label: "com.osmates.vmnet.calls", qos: .userInitiated, attributes: .concurrent)
     private let state = Mutex(State())
     private let timing: Timing
+    // Time since these calls were made on the clock their limits and waits count, which tests move.
+    private let elapsed: @Sendable () -> Duration
+    private let sleep: @Sendable (Duration) async throws -> Void
 
-    init(timing: Timing = Timing()) {
+    init<C: Clock<Duration>>(timing: Timing = Timing(), clock: C = SuspendingClock()) {
         self.timing = timing
+        let start = clock.now
+        elapsed = { start.duration(to: clock.now) }
+        sleep = { try await clock.sleep(for: $0) }
     }
 
     public func network(_ spec: NetworkSpec, within limit: Duration = createLimit) async throws(VmnetError)
@@ -110,7 +116,7 @@ public final class VmnetCalls: Sendable {
         do {
             return try await attempt(operation, within: limit, late: late, body)
         } catch .refused(_, let status) where status == vmnet_return_t.VMNET_FAILURE.rawValue {
-            try? await Task.sleep(for: timing.retryDelay)
+            try? await sleep(timing.retryDelay)
             return try await attempt(operation, within: limit, late: late, body)
         }
     }
@@ -120,21 +126,25 @@ public final class VmnetCalls: Sendable {
         _ body: @escaping @Sendable (_ answer: @escaping @Sendable (Result<Value, VmnetError>) -> Void) -> Void
     ) async throws(VmnetError) -> Value {
         let isProbe = try admit(operation)
-        let started = ContinuousClock.now
+        let (started, elapsed, sleep, queue) = (elapsed(), elapsed, sleep, queue)
         let result = await withCheckedContinuation {
             (continuation: CheckedContinuation<Result<Value, VmnetError>, Never>) in
             let once = Once()
-            queue.asyncAfter(deadline: .now() + Self.interval(limit)) {
-                guard once.take() else { return }
-                self.passedLimit(operation, since: started, isProbe: isProbe)
-                continuation.resume(returning: .failure(.noAnswer(operation, after: limit)))
+            let limitPassing = Task {
+                guard (try? await sleep(limit)) != nil else { return }
+                queue.async {
+                    guard once.take() else { return }
+                    self.passedLimit(operation, since: started, isProbe: isProbe)
+                    continuation.resume(returning: .failure(.noAnswer(operation, after: limit)))
+                }
             }
             queue.async {
                 body { result in
                     if once.take() {
+                        limitPassing.cancel()
                         self.answered(isProbe: isProbe)
                         Self.logger.notice(
-                            "vmnet answered: \(operation.rawValue, privacy: .public) in \((ContinuousClock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
+                            "vmnet answered: \(operation.rawValue, privacy: .public) in \((elapsed() - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
                         )
                         continuation.resume(returning: result)
                     } else {
@@ -151,10 +161,10 @@ public final class VmnetCalls: Sendable {
 
     // True when the call goes as the one probe of a service that did not answer.
     private func admit(_ operation: VmnetError.Operation) throws(VmnetError) -> Bool {
-        let timing = timing
+        let (timing, now) = (timing, elapsed())
         let admission: Result<Bool, VmnetError> = state.withLock { state in
             guard let blocking = state.blocking else { return .success(false) }
-            let waited = ContinuousClock.now - blocking.since
+            let waited = now - blocking.since
             guard state.unanswered < timing.unansweredLimit, !state.isProbing, waited >= timing.probeAfter else {
                 return .failure(.pending(operation, waited: waited))
             }
@@ -164,7 +174,7 @@ public final class VmnetCalls: Sendable {
         return try admission.get()
     }
 
-    private func passedLimit(_ operation: VmnetError.Operation, since: ContinuousClock.Instant, isProbe: Bool) {
+    private func passedLimit(_ operation: VmnetError.Operation, since: Duration, isProbe: Bool) {
         state.withLock { state in
             state.unanswered += 1
             if isProbe {
@@ -191,11 +201,6 @@ public final class VmnetCalls: Sendable {
             state.unanswered -= 1
             state.blocking = nil
         }
-    }
-
-    private static func interval(_ duration: Duration) -> DispatchTimeInterval {
-        let (seconds, attoseconds) = duration.components
-        return .nanoseconds(Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
     }
 }
 

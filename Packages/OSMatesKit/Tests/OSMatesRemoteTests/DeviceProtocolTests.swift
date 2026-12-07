@@ -215,13 +215,20 @@ import Testing
     // MARK: - Silent hosts
 
     @Test func aSilentHostEndsEachDialInTime() async throws {
-        let quick = DeviceDialing.Timing(message: .milliseconds(100), confirmation: .milliseconds(200))
+        let clock = ManualClock()
+        let quick = DeviceDialing.Timing(message: .milliseconds(100), confirmation: .milliseconds(200), clock: clock)
         let hello = DeviceMCPHello(client: AgentClient(key: "cdhash:ab", kind: .adHoc, name: "agent"), profile: .full)
         for route in [RemoteDialRoute.events, .mcp(hello)] {
             let (dialing, hostEnd) = silentHost(quick)
-            let started = ContinuousClock.now
-            await dialing.dial(RemoteDial(address: "studio.local", pin: nil, mac: nil, name: "Studio", route: route))
-            #expect(ContinuousClock.now - started < .seconds(5))
+            let dialed = Task {
+                await dialing.dial(
+                    RemoteDial(address: "studio.local", pin: nil, mac: nil, name: "Studio", route: route))
+            }
+            try await eventually { clock.sleepers == 1 }
+            clock.advance(by: .milliseconds(99))
+            #expect(clock.sleepers == 1, "not before the message's limit")
+            clock.advance(by: .milliseconds(1))
+            try await value(of: dialed)
             guard case .failed(let refusal) = client.dialed.last?.outcome else {
                 Issue.record("a silent host connected")
                 return
@@ -234,6 +241,8 @@ import Testing
         let dialed = Task { await dialing.dial(RemoteDial(address: "studio.local", pin: nil, mac: nil, route: .pair)) }
         let (app, outcome) = try await handed(3)
         #expect(outcome == .connected(session: nil))
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(100))
         guard case .failed(let message) = try await Self.next(app, DeviceFrames.progress) else {
             Issue.record("a silent host paired")
             return
@@ -278,17 +287,17 @@ import Testing
         #expect(host.askEnded == [DeviceFingerprint(spki: clientSPKI)] && client.remembered.isEmpty)
     }
 
-    // A cancel ends a dial that waits for a silent host's first message, long before the wait would.
+    // A cancel ends a dial that waits for a silent host's first message, on a clock that never reaches the wait's end.
     @Test func aCancelEndsTheWaitForTheHostsFirstMessage() async throws {
-        let (dialing, _) = silentHost(DeviceDialing.Timing())
-        let started = ContinuousClock.now
+        let clock = ManualClock()
+        let (dialing, _) = silentHost(DeviceDialing.Timing(clock: clock))
         let dialed = Task {
             await dialing.dial(RemoteDial(address: "studio.local", pin: nil, mac: nil, name: "Studio", route: .events))
         }
-        try await Task.sleep(for: .milliseconds(50))
+        try await eventually { clock.sleepers == 1 }
         dialed.cancel()
-        await dialed.value
-        #expect(ContinuousClock.now - started < .seconds(5), "the wait is 10 seconds")
+        try await value(of: dialed)
+        #expect(clock.now.offset == .zero, "the wait is 10 seconds")
     }
 
     // MARK: - /v1/events
