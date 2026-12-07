@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -158,12 +159,9 @@ import Testing
         onItsOwnQueue: Bool, keyInterval: Duration = .zero, memorySize: Int = 1 << 20, fourth: (any USBDevice)? = nil,
         isochronousThread: Bool = false, expressEndpoint: Bool = false, switched: [Int: any USBDevice] = [:]
     ) {
-        // The keyboard's budget: on the host's uptime with the controller's own queue, which ends the typing of a test
-        // that stopped taking reports; else on a clock that stands still, since USBInputTests runs it out and a loaded
-        // Mac's slow turns would end typing early.
-        input =
-            onItsOwnQueue
-            ? USBInput(keyInterval: keyInterval) : USBInput(keyInterval: keyInterval, budgetClock: ManualClock())
+        // The keyboard's budget on a clock that stands still: USBInputTests runs it out, and a loaded Mac's slow turns
+        // would end typing early. A test that takes reports bounds its typing and cancels it at its end.
+        input = USBInput(keyInterval: keyInterval, budgetClock: ManualClock())
         let pointer = UnsafeMutableRawPointer.allocate(byteCount: memorySize, alignment: 4096)
         pointer.initializeMemory(as: UInt8.self, repeating: 0, count: memorySize)
         memory = GuestMemory(base: Self.base, size: UInt64(memorySize), pointer: pointer)
@@ -1411,6 +1409,7 @@ import Testing
         let count = try USKeyboardLayout.runs(typing: text).reduce(0) { $0 + $1.keyChanges }
         let input = fixture.input
         let typing = Task { try await input.perform([.type(text)], width: 800, height: 600) }
+        defer { typing.cancel() }
         var reports: [Data] = []
         var taken: [ContinuousClock.Instant] = []
         let deadline = ContinuousClock.now + .seconds(10)
@@ -1426,7 +1425,7 @@ import Testing
             }
             try await Task.sleep(for: .microseconds(200))
         }
-        try await typing.value
+        try await value(of: typing, within: .seconds(10))
 
         #expect(try Self.typed(reports, of: text) == text)
         #expect(reports.count == count)

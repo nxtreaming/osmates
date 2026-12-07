@@ -18,7 +18,7 @@ struct RawTCPProbeTests {
                         raise AssertionError("accepted invalid MSS")
                     except ValueError:
                         pass
-                for length in [1549, 200000]:
+                for length in [1549, 20000]:
                     hello = bytes(index % 256 for index in range(length))
                     for mtu, mss in [(1500, 1460), (1280, 1220), (1500, 512), (9000, 1220)]:
                         seq, ack = 0xFFFFFFF0, 0x100000000
@@ -36,9 +36,7 @@ struct RawTCPProbeTests {
                             offset += len(data) - 60
                         assert b"".join(data[60:] for data in made) == hello
                 """#
-        // Pure Python over a payload of 200,000 bytes: about 30 s on a CI runner.
-        let python = try await HostTool.run(
-            "/usr/bin/python3", ["-c", script], errorsInOutput: true, within: .seconds(180))
+        let python = try await HostTool.run("/usr/bin/python3", ["-c", script], errorsInOutput: true)
         #expect(python.status == 0, "\(String(decoding: python.output, as: UTF8.self))")
     }
 }

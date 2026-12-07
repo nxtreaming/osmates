@@ -17,7 +17,7 @@ extension USBInputTests {
     @Test(.timeLimit(.minutes(1))) func holdsAltGrAsLeftControlThenRightOption() async throws {
         let input = Self.patient(keyInterval: .milliseconds(1))
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input)
+        let guest = Guest(input)
         defer { guest.finish() }
         let run = KeystrokeRun(modifiers: [.control, .rightOption], keys: [.digit0])
 
@@ -34,7 +34,7 @@ extension USBInputTests {
     @Test(.timeLimit(.minutes(1))) func leavesAShiftItDidNotPress() async throws {
         let input = Self.patient(keyInterval: .milliseconds(1))
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input)
+        let guest = Guest(input)
         defer { guest.finish() }
         try await input.perform([.keyDown(.shift)], width: 800, height: 600)
 

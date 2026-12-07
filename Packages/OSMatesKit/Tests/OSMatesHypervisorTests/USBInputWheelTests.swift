@@ -149,7 +149,8 @@ extension USBInputTests {
         #expect(try await scrolled(deltaY: 0.25).map(\.0) == [-1])
     }
 
-    // A guest that takes the tablet's reports as they come: a 1000-notch scroll is the move and 1000 reports.
+    // A guest that takes the tablet's reports as they come, from a thread of its own as a vCPU, looking again a
+    // millisecond after it found none: a 1000-notch scroll is the move and 1000 reports.
     @Test(.timeLimit(.minutes(1))) func aThousandNotchesFitTheQueue() async throws {
         let input = USBInput()
         Self.configureAll(input)
@@ -161,7 +162,7 @@ extension USBInputTests {
                 if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 8) {
                     taken.withLock { $0.append(report) }
                 } else {
-                    usleep(200)
+                    usleep(1000)
                 }
             }
         }.start()

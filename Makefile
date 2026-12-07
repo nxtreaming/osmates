@@ -186,9 +186,10 @@ virgl: $(VIRGL) ## Build virglrenderer, libepoxy, ANGLE, the Vulkan loader and K
 $(VIRGL): scripts/build/build-virgl.sh $(VIRGL_INPUTS)
 	scripts/build/build-virgl.sh $@
 
-## The unit tests, then on the same build the Activity table's timing alone, which no other suite's main thread work
-## may count in (ADR-0107 point 7), and the fuzz targets' corpus and fixed mutations, whose children then have the
-## processors to themselves; a child that traps prints where; cargo test replays the agent's fuzz corpus (ADR-0103).
+## The unit tests, then on the same build the timing tests alone, the Activity table's and the marks on 5,000 copied
+## files, which no other suite's work may count in (ADR-0107 point 7, ADR-0129), and the fuzz targets' corpus and fixed
+## mutations, whose children then have the processors to themselves; a child that traps prints where; cargo test
+## replays the agent's fuzz corpus (ADR-0103).
 test: $(LIBTPMS) $(VIRGL) ## Run unit, timing, fuzz corpus and script tests.
 	PACKAGE="$(PACKAGE)" AGENT="$(AGENT)" CURDIR="$(CURDIR)" scripts/test/unit-tests.sh
 

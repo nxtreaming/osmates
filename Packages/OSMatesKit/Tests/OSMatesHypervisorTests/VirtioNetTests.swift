@@ -711,7 +711,7 @@ import Testing
     }
 
     // The buffers of a frame reach the driver together: the used index never counts part of them (5.1.6.4.1). A thread
-    // reads it as a driver polling the ring does.
+    // reads it as a driver polling the ring does, and gives up its core between reads that saw no change.
     @Test func returnsTheBuffersOfAFrameTogether() {
         start(Self.linux)
         post(240, buffersOf: 4096)
@@ -731,6 +731,8 @@ import Testing
                 if index != last {
                     seen.withLock { $0.append(index) }
                     last = index
+                } else {
+                    sched_yield()
                 }
                 reads += 1
                 if reads % 4096 == 0, Date.now > deadline { break }

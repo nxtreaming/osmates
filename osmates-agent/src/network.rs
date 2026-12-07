@@ -710,24 +710,25 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 
+    // The host's slowest fallback answer comes 5.25 s into the 6 s readiness budget; here the same share of a shorter
+    // one.
     #[test]
     fn a_delayed_fallback_answer_is_received_within_readiness_budget() {
+        let budget = Duration::from_secs(2);
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(6)))
-            .unwrap();
+        socket.set_read_timeout(Some(budget)).unwrap();
         let address = socket.local_addr().unwrap();
         let responder = std::thread::spawn(move || {
             let mut bytes = [0u8; 512];
             let (length, from) = socket.recv_from(&mut bytes).unwrap();
-            std::thread::sleep(Duration::from_millis(5250));
+            std::thread::sleep(budget * 7 / 8);
             bytes[2] |= 0x80;
             socket.send_to(&bytes[..length], from).unwrap();
         });
         let started = Instant::now();
-        let lookup = look_up(address, Duration::from_secs(6));
+        let lookup = look_up(address, budget);
         assert_eq!(lookup.outcome, LookupOutcome::Answered);
-        assert!(started.elapsed() < Duration::from_secs(6));
+        assert!(started.elapsed() < budget);
         responder.join().unwrap();
     }
 

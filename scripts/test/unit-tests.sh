@@ -22,8 +22,8 @@ $deadline 3000 $package_test --skip OSMatesIntegrationTests --skip FuzzTests --s
 SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=24 $deadline 1200 $package_test --filter OSMatesApplicationTests \
 	$events "$results/application.jsonl" || failed=$?
 [ "$failed" -eq 0 ] || exit "$failed"
-OSMATES_ACTIVITY_TIMING=$CURDIR/$PACKAGE/.build/activity-timing.txt \
-	$deadline 600 $package_test --filter ActivityTableTimingTests $events "$results/timing.jsonl"
+OSMATES_TIMING=1 OSMATES_ACTIVITY_TIMING=$CURDIR/$PACKAGE/.build/activity-timing.txt \
+	$deadline 600 $package_test --filter 'ActivityTableTimingTests|marksFiveThousandFiles' $events "$results/timing.jsonl"
 # The backtracer only here: in the other runs it upsets exit tests and the output of macOS tools (testing.md).
 SWIFT_BACKTRACE=enable=yes $deadline 1200 $package_test --filter FuzzTests $events "$results/fuzz.jsonl"
 (cd $AGENT && cargo test --locked)
