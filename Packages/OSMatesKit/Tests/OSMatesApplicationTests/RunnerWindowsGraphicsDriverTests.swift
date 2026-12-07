@@ -43,9 +43,9 @@ import Testing
 
     func running(
         _ gpu: VirtioGPUKind?, devices: [GuestDeviceDriver], codes: [String: Int32] = [:],
-        package: WindowsGraphicsDriver? = nil, prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
+        package: WindowsGraphicsDriver? = nil, spec: VirtualMachineSpec = RunnerWindowsGraphicsDriverTests.spec(),
+        prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (machine: FakeMachine, coordinator: FakeWorkerCoordinator, run: Task<Void, Never>) {
-        let spec = Self.spec()
         engine.virtioGPU = gpu
         engine.prepareGuest = { guest in
             guest.identity = FakeGuestAgent.identity(system: .windows)
@@ -140,6 +140,33 @@ import Testing
         #expect(!machine.guest.journal.contains { $0.hasPrefix("write ") })
         try await stop(machine, run)
     }
+
+    #if DEBUG
+        // ADR-0193 point 11: a Debug build's clone with Secure Boot off runs its developer's test-signed driver, so no
+        // boot installs the package over it, removes anything or resets TdrDebugMode, on either GPU.
+        @Test func aCloneWithItsOwnGraphicsDriverIsLeftAlone() async throws {
+            var spec = Self.spec()
+            spec.ownGraphicsDriver = true
+            let own = GuestDeviceDriver(instance: Self.accelerated, present: true, inf: "oem5.inf", version: "1.0.0.1")
+            let shipped = GuestDeviceDriver(
+                instance: Self.standard, present: true, inf: "oem4.inf", version: Self.version)
+            let cases: [(VirtioGPUKind, [GuestDeviceDriver])] = [(.accelerated, [own]), (.standard, [shipped])]
+            for (gpu, devices) in cases {
+                logged.withLock { $0 = [] }
+                let (machine, coordinator, run) = try await running(
+                    gpu, devices: devices, spec: spec, prepare: Self.publishes("oem4.inf"))
+                try await connected(coordinator)
+                #expect(machine.guest.deviceDriverReads == 0, "\(gpu)")
+                #expect(machine.guest.driverInstalls.isEmpty, "\(gpu)")
+                #expect(!machine.guest.journal.contains { $0.hasPrefix("write ") }, "\(gpu)")
+                let tools = ["pnputil.exe", "reg.exe", "tar.exe"]
+                #expect(!Self.started(machine).contains { line in tools.contains { line.contains($0) } }, "\(gpu)")
+                #expect(machine.guest.devices == devices, "\(gpu)")
+                #expect(logged.value.contains { $0.contains("leaves the GPU's driver as it is") }, "\(gpu)")
+                try await stop(machine, run)
+            }
+        }
+    #endif
 
     // A reconnection within one boot checks nothing again.
     @Test func oneCheckABoot() async throws {

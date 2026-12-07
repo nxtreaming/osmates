@@ -46,5 +46,25 @@
             linux.operatingSystem = .linux
             #expect(!DeveloperSecureBoot.isSwitch(.secureBoot(false), for: linux), "Linux keeps its own setting")
         }
+
+        // A clone the switch took Secure Boot off runs a test-signed 3D driver its developer installs, so its runs keep
+        // the guest's own driver; `--secure-boot` gives the next start the app's package again.
+        @Test func aCloneWithSecureBootOffKeepsItsOwnGraphicsDriver() {
+            let bundle = MachineBundle(library: URL(filePath: "/library"), id: VirtualMachineID())
+            var clone = Self.windows(origin: Self.base)
+            #expect(clone.spec(in: bundle).ownGraphicsDriver == nil)
+            MachineSettingChange.secureBoot(false).apply(to: &clone)
+            #expect(DeveloperSecureBoot.keepsOwnGraphicsDriver(clone))
+            #expect(clone.spec(in: bundle).ownGraphicsDriver == true)
+            MachineSettingChange.secureBoot(true).apply(to: &clone)
+            #expect(!DeveloperSecureBoot.keepsOwnGraphicsDriver(clone))
+            #expect(clone.spec(in: bundle).ownGraphicsDriver == nil)
+
+            var linux = Self.windows(origin: Self.base)
+            linux.operatingSystem = .linux
+            linux.secureBoot = false
+            #expect(!DeveloperSecureBoot.keepsOwnGraphicsDriver(linux), "a Linux machine's own Secure Boot setting")
+            #expect(linux.spec(in: bundle).ownGraphicsDriver == nil)
+        }
     }
 #endif

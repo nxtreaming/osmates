@@ -107,6 +107,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // as a 3D driver without BLOB_ALIGNMENT needs; a spec file may leave it out, which is the Mac's 16 KiB. A Windows
     // guest's GPU has them either way (ADR-0193 point 7).
     public var fourKiBPages: Bool?
+    #if DEBUG
+        // A Debug build's Windows clone with Secure Boot off runs its developer's own 3D driver, which no boot's driver
+        // step touches (ADR-0193 point 11).
+        public var ownGraphicsDriver: Bool?
+    #endif
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
