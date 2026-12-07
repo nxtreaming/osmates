@@ -423,8 +423,9 @@ public enum AuditDetail {
         case .startMachine(_, let readiness, let options):
             start(options).merging(["readiness": AuditValue(readiness.rawValue)]) { _, new in new }
         case .suspend: [:]
-        case .snapshot(_, let name, let memory):
-            name.map { ["name": AuditValue($0), "memory": AuditValue(memory)] } ?? ["memory": AuditValue(memory)]
+        case .snapshot(_, let name, let memory, let force):
+            (name.map { ["name": AuditValue($0), "memory": AuditValue(memory)] } ?? ["memory": AuditValue(memory)])
+                .merging(force ? ["force": AuditValue(true)] : [:]) { _, new in new }
         case .revert(_, let snapshot): ["snapshot": AuditValue(snapshot)]
         case .execute(_, let process, let input): exec(process, input: input)
         case .run(let request): run(request)

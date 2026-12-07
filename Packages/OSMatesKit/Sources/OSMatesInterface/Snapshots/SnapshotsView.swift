@@ -105,9 +105,12 @@ public struct SnapshotsView: View {
             model.failure.map { SnapshotWords.failureTitle($0.action, machine: model.name) } ?? "",
             isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
             presenting: model.failure
-        ) { _ in
+        ) { failure in
             Button(String(localized: "OK", bundle: .module), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
+            ForEach(model.actions(of: failure), id: \.self) { action in
+                Button(action.title()) { Task { await model.perform(action) } }
+            }
         } message: { failure in
             Text(verbatim: Explanation(failure.error).description)
         }

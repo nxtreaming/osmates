@@ -17,6 +17,19 @@ import Testing
                 .isFragmented)
     }
 
+    // A fresh Windows install is fragmented by the first measure and far from the second: 108,932 extents at 12.6 GiB.
+    @Test func mayStallWindowsFrom300000ExtentsOfAFragmentedDisk() {
+        func disk(_ extents: Int, allocated: UInt64 = 48 << 30) -> DiskUsage {
+            DiskUsage(size: 64 << 30, allocated: allocated, layout: DiskLayout(extents: extents, compactedSize: 0))
+        }
+        #expect(disk(300_000).mayStallWindows && disk(812_345).mayStallWindows)
+        #expect(disk(108_932, allocated: 12_859 << 20).isFragmented)
+        #expect(!disk(108_932, allocated: 12_859 << 20).mayStallWindows)
+        #expect(!disk(299_999).mayStallWindows)
+        #expect(!disk(300_000, allocated: 80 << 30).mayStallWindows, "not fragmented: under 4 a MiB")
+        #expect(!DiskUsage(size: 64 << 30, allocated: 48 << 30).mayStallWindows, "not counted")
+    }
+
     @Test func compactionMayStayFragmentedWithLessThan20GiBLeftAfterTheCopy() {
         func disk(available: UInt64?) -> DiskUsage {
             DiskUsage(size: 64 << 30, allocated: 48 << 30, layout: Self.layout, volumeAvailable: available)

@@ -1782,6 +1782,9 @@
     "Clone" : {
 
     },
+    "Clone Anyway" : {
+
+    },
     "Cloned From" : {
 
     },
@@ -2159,6 +2162,9 @@
 
     },
     "Delete" : {
+
+    },
+    "Delete Anyway" : {
 
     },
     "Delete Machine…" : {
@@ -6029,6 +6035,9 @@
     "Shut Down" : {
 
     },
+    "Shut Down and Compact" : {
+
+    },
     "Shut down" : {
 
     },
@@ -6374,6 +6383,9 @@
     "Take Snapshot" : {
 
     },
+    "Take Snapshot Anyway" : {
+
+    },
     "Take Snapshot Without Memory" : {
 
     },
@@ -6643,6 +6655,9 @@
 
     },
     "The disk of “%@” is being compacted. Try again once it’s done." : {
+
+    },
+    "The disk of “%@” was not compacted" : {
 
     },
     "The disks of “%@” return to %@. Changes since then are lost, yours included." : {

@@ -61,6 +61,7 @@ ERROR_CODES: frozenset[str] = frozenset(
         "firmwareUpdate",
         "fixedAddressRefused",
         "forwardUnavailable",
+        "fragmentedDiskWhileRunning",
         "frameOutdated",
         "gitUnavailable",
         "guestAccessibilityNotAllowed",

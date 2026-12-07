@@ -451,13 +451,13 @@ extension AgentGate: VirtualMachineService {
         try await supervisor.deleteMachine(named: name)
     }
 
-    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
-        -> SnapshotRecord
+    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool, force: Bool)
+        async throws -> SnapshotRecord
     {
         let facts = try await lookUp(machine)
         try await authorize(.snapshot(facts), facts)
         return try await supervisor.createSnapshot(
-            of: machine, named: name, includingMemory: includingMemory, by: session.client.name)
+            of: machine, named: name, includingMemory: includingMemory, force: force, by: session.client.name)
     }
 
     // An agent's snapshots are its own kind; a coding session's is the person's command's (ADR-0163).
@@ -482,14 +482,14 @@ extension AgentGate: VirtualMachineService {
 
     // A session's snapshot is the person's way back (ADR-0077 point 11). A name several snapshots share finds none here
     // and is refused by the supervisor.
-    public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
+    public func deleteSnapshot(_ snapshot: String, of machine: String, force: Bool) async throws {
         let facts = try await lookUp(machine)
         let found = try? await supervisor.snapshotRecords(of: machine).find(snapshot)
         if found?.session != nil {
             throw Self.personOnly("Deleting the snapshot an agent's session began with")
         }
         try await authorize(.snapshot(facts), facts)
-        try await supervisor.deleteSnapshot(found?.id.uuidString ?? snapshot, of: machine)
+        try await supervisor.deleteSnapshot(found?.id.uuidString ?? snapshot, of: machine, force: force)
     }
 
     public func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws

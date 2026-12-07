@@ -218,6 +218,8 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var keepsIdentifier: Bool
     // Every agent's client may do on the clone what it may do on the source; the person's only (ADR-0203).
     public var sharesSourceAccess: Bool
+    // Clones a running Windows machine whose disk may stall it all the same (ADR-0053).
+    public var force: Bool
 
     public init(
         source: String?, snapshot: String? = nil, name: String, hostName: String? = nil, isEphemeral: Bool = false,
@@ -226,7 +228,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
         egress: EgressPolicy? = nil, keepsDisc: Bool? = nil, keepsIdentifier: Bool = false,
-        sharesSourceAccess: Bool = false
+        sharesSourceAccess: Bool = false, force: Bool = false
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -245,6 +247,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.keepsDisc = keepsDisc
         self.keepsIdentifier = keepsIdentifier
         self.sharesSourceAccess = sharesSourceAccess
+        self.force = force
     }
 
     // The request as its preset leaves it.

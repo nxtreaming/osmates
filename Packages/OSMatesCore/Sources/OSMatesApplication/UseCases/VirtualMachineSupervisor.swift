@@ -3382,6 +3382,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
+    // By the layout counted after the machine last stopped, as `vm info` gives it (ADR-0053).
+    func refuseWhileItMayStall(_ machine: MachineConfiguration, _ step: FragmentedDiskStep, force: Bool) async throws {
+        guard !force, machine.operatingSystem == .windows, isActive(machine.id), let layout = layouts[machine.id],
+            var usage = await library.diskUsage(of: machine)
+        else { return }
+        usage.layout = layout
+        guard usage.mayStallWindows else { return }
+        throw ServiceError.fragmentedDiskWhileRunning(machine: machine.name, extents: layout.extents, step: step)
+    }
+
     // The disk was reverted, compacted or deleted: what was counted of it, and a count under way, are of the old one.
     func forgetLayout(of id: VirtualMachineID) {
         layouts[id] = nil

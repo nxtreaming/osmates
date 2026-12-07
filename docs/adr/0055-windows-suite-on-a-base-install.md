@@ -117,8 +117,11 @@ disk-copy checks measure in `disk-clone-boot` and `disk-desktop-run`
      `DisableDeleteNotify` back to 0 also when it fails ([ADR-0075](0075-disks-give-freed-blocks-back.md)).
    - The eight disk-copy steps, `disk-fragment` to `disk-compact`, run between `trim` and `bitlocker`
      ([ADR-0053](0053-disk-image-cloning-and-compaction.md)). `disk-fragment` fragments the disk on the host
-     with the machine stopped. The others need a disk in more than 400,000 extents, which the runner fragments the
-     same way first when it is not. Each starts its own load and waits for a quiet host. `disk-snapshot` deletes the
+     with the machine stopped, then stops it once more after its start so that `osmatesd` counts the pieces. The
+     others need a disk in more than 400,000 extents, which the runner fragments the same way first when it is not.
+     `disk-snapshot`, `disk-clone` and `disk-snapshot-delete` first check that their step without `--force` is
+     refused while `osmatesd`'s count says the disk may stall Windows, then force it. Each starts its own load and
+     waits for a quiet host. `disk-snapshot` deletes the
      disk steps' earlier snapshots first and leaves its own, `disk-clone` leaves its copy, and `disk-clone-boot`,
      `disk-clone-delete` and `disk-snapshot-delete` take a copy or a snapshot first when there is none. The run
      deletes the copy at its end. The table gives each step's bounds on the guest's writes: a second from a mark to

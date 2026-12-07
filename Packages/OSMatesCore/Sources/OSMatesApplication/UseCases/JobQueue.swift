@@ -196,10 +196,11 @@ public actor JobQueue {
         case .suspend(let machine):
             await progress(JobProgress(message: "Saving \(host: machine)'s memory to suspend it"))
             return .suspended(try await service.suspendMachine(named: machine))
-        case .snapshot(let machine, let name, let includingMemory):
+        case .snapshot(let machine, let name, let includingMemory, let force):
             await progress(JobProgress(message: "Snapshotting \(host: machine)"))
             return .snapshot(
-                try await service.createSnapshot(of: machine, named: name, includingMemory: includingMemory))
+                try await service.createSnapshot(
+                    of: machine, named: name, includingMemory: includingMemory, force: force))
         case .revert(let machine, let snapshot):
             await progress(JobProgress(message: "Reverting \(host: machine) to \(host: snapshot)"))
             return .reverted(try await service.revert(machine, to: snapshot))

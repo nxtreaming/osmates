@@ -12,11 +12,12 @@ import Testing
         for action in RecoveryActionSamples.all + RecoveryActionSamples.variants {
             let (calls, needs) = MCPRecovery.calls(for: action)
             let sentence = MCPRecovery.sentence(for: action)
-            switch action.kind {
+            switch action {
             case .listImages:
                 #expect(calls.isEmpty && sentence == nil)
             case .setPassword, .renewHostKey, .openPage, .openLoginItems, .changeDiscAnyway, .insertDisc,
-                .accountSettings, .updateFirmwareWithoutAgent:
+                .accountSettings, .updateFirmwareWithoutAgent, .compactDisk, .goAheadWhileRunning(_, .clone),
+                .goAheadWhileRunning(_, .deleteSnapshot):
                 #expect(calls.isEmpty && sentence?.hasPrefix("Ask the person to ") == true, "\(action)")
             default:
                 #expect(!calls.isEmpty && sentence?.hasPrefix("To \(action.purpose), call ") == true, "\(action)")

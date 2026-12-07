@@ -28,17 +28,22 @@ public final class SnapshotsModel {
         public var eventWait: Duration
         public var jobWait: Duration
         public var retry: Duration
+        // Windows' shutdown before Shut Down and Compact, which waits out its servicing (ADR-0060).
+        public var shutdownWait: Duration
 
-        public init(eventWait: Duration = .seconds(30), jobWait: Duration = .seconds(30), retry: Duration = .seconds(2))
-        {
+        public init(
+            eventWait: Duration = .seconds(30), jobWait: Duration = .seconds(30), retry: Duration = .seconds(2),
+            shutdownWait: Duration = .seconds(600)
+        ) {
             self.eventWait = eventWait
             self.jobWait = jobWait
             self.retry = retry
+            self.shutdownWait = shutdownWait
         }
     }
 
     public enum Action: Hashable, Sendable {
-        case preview, take, revert, delete, rename, keep
+        case preview, take, revert, delete, rename, keep, compact
     }
 
     public struct Failure: Identifiable, Sendable {
@@ -380,12 +385,12 @@ public final class SnapshotsModel {
     }
 
     // A placeholder row shows until the job ends.
-    public func takeSnapshot(named name: String?, includingMemory: Bool) async {
+    public func takeSnapshot(named name: String?, includingMemory: Bool, force: Bool = false) async {
         pending = PendingSnapshot(name: name, includesMemory: includingMemory)
         defer { pending = nil }
         do {
             let job = try await jobs.startJob(
-                .snapshot(machine: machine.description, name: name, includingMemory: includingMemory))
+                .snapshot(machine: machine.description, name: name, includingMemory: includingMemory, force: force))
             pending?.job = job.id
             try await finish(job)
             try await reload()
@@ -448,11 +453,53 @@ public final class SnapshotsModel {
     // MARK: - Delete, Rename, Keep
 
     public func delete(_ snapshot: SnapshotRecord) async {
+        await delete(snapshot.id.uuidString, force: false)
+    }
+
+    private func delete(_ snapshot: String, force: Bool) async {
         do {
-            try await service.deleteSnapshot(snapshot.id.uuidString, of: machine.description)
+            try await service.deleteSnapshot(snapshot, of: machine.description, force: force)
             try await reload()
         } catch {
             failure = Failure(action: .delete, error: error)
+        }
+    }
+
+    // MARK: - A disk that may stall Windows (ADR-0053)
+
+    // What the window does of a failure's actions: the step again, forced, and Shut Down and Compact.
+    public static let failureActions: Set<RecoveryAction.Kind> = [.compactDisk, .goAheadWhileRunning]
+
+    public func actions(of failure: Failure) -> [RecoveryAction] {
+        Explanation(failure.error).actions.filter { Self.failureActions.contains($0.kind) }
+    }
+
+    public func perform(_ action: RecoveryAction) async {
+        switch action {
+        case .goAheadWhileRunning(_, .snapshot(let name, let memory)):
+            await takeSnapshot(named: name, includingMemory: memory, force: true)
+        case .goAheadWhileRunning(_, .deleteSnapshot(let snapshot)):
+            await delete(snapshot, force: true)
+        case .compactDisk:
+            await shutDownAndCompact()
+        default:
+            break
+        }
+    }
+
+    // Windows shuts down as Shut Down has it; the compaction is then a job the library follows.
+    private func shutDownAndCompact() async {
+        do {
+            try await service.stop(machine)
+            let deadline = ContinuousClock.now + timing.shutdownWait
+            while try await service.info(of: machine.description).status.state != .stopped {
+                guard ContinuousClock.now < deadline else { throw ServiceError.compactingRunningMachine(name) }
+                try await Task.sleep(for: timing.retry)
+            }
+            _ = try await jobs.startJob(.compactDisk(machine: machine.description))
+            try await reload()
+        } catch {
+            failure = Failure(action: .compact, error: error)
         }
     }
 

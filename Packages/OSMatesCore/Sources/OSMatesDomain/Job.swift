@@ -41,7 +41,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case startMachine(name: String, readiness: MachineReadiness, options: StartOptions = StartOptions())
     // Saves the running machine's memory and devices to its bundle and turns it off (ADR-0064).
     case suspend(machine: String)
-    case snapshot(machine: String, name: String?, includingMemory: Bool)
+    case snapshot(machine: String, name: String?, includingMemory: Bool, force: Bool = false)
     case revert(machine: String, snapshot: String)
     // The whole output stays readable while the job is kept.
     case execute(machine: String, process: GuestProcessRequest, input: Data?)
@@ -113,7 +113,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .startMachine(let name, let readiness, let options):
             "Start \(name)\(options.leftOut) and wait until \(readiness.rawValue)"
         case .suspend(let machine): "Suspend \(machine)"
-        case .snapshot(let machine, let name, let memory):
+        case .snapshot(let machine, let name, let memory, _):
             "Snapshot \(machine)\(name.map { " as \($0)" } ?? "")\(memory ? " with memory" : "")"
         case .revert(let machine, let snapshot): "Revert \(machine) to \(snapshot)"
         case .execute(let machine, let process, _):
@@ -158,7 +158,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .createMachine(let request): request.name
         case .resumeCreation(let name), .deleteMachine(let name): name
         case .cloneMachine(let request): request.name
-        case .startMachine(let name, _, _), .suspend(let name), .snapshot(let name, _, _), .revert(let name, _),
+        case .startMachine(let name, _, _), .suspend(let name), .snapshot(let name, _, _, _), .revert(let name, _),
             .execute(let name, _, _):
             name
         case .run(let request): request.source ?? AgentTemplate.image

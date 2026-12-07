@@ -18,7 +18,8 @@ extension ServiceError: EncodedCases {
         case clipboardChanged, clipboardLeftOut, clipboardWithheld, clipboardNotOnThisGuest, shortcutsNotOnThisGuest
         case soundNotOnThisMachine, videoRefused, invalidShare, shareUnavailable, insufficientSpace, creationExists
         case installationFileNeeded, mediaUnreadable, imageChecksumRequired, unsupportedImage, imageChanged
-        case guestAgentNeverAnswered, diskBeingCompacted, machineBeingReverted, machineBeingDeleted
+        case guestAgentNeverAnswered, diskBeingCompacted, fragmentedDiskWhileRunning, machineBeingReverted
+        case machineBeingDeleted
         case compactingRunningMachine, diskNotGrowable, diskGrowsWhileStopped, diskBeingGrown, diskLayoutNotGrowable
         case diskGrowthNeedsClones, installationEnded, sshUnavailable, sshHostKeyChanged, sshHostKeysUnreadable
         case settingOutOfRange, settingNeedsStoppedMachine, ambiguousSnapshot, snapshotNameInUse, guestAgentSilent
@@ -120,6 +121,7 @@ extension ServiceError: EncodedCases {
         case .unsupportedImage: .unsupportedImage
         case .imageChanged: .imageChanged
         case .guestAgentNeverAnswered: .guestAgentNeverAnswered
+        case .fragmentedDiskWhileRunning: .fragmentedDiskWhileRunning
         case .diskBeingCompacted: .diskBeingCompacted
         case .machineBeingReverted: .machineBeingReverted
         case .machineBeingDeleted: .machineBeingDeleted

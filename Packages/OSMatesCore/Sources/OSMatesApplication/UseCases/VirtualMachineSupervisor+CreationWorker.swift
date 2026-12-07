@@ -99,6 +99,9 @@ extension VirtualMachineSupervisor {
         }
         try refuseWhileBusy(source.id, name: source.name)
         try await refuseHeldElsewhere(source)
+        if !ownedByRun, request.snapshot == nil {
+            try await refuseWhileItMayStall(source, .clone(name: request.name), force: request.force)
+        }
         var owner: MachineOwner?
         if ownedByRun {
             owner =

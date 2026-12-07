@@ -7,7 +7,8 @@ import Testing
 // writes leave no reset, no write of a second on the guest's clock for what a hold or a delete up to its return causes,
 // and none of 10 seconds while a copy's guest boots or the trash removes what a delete left, and compaction puts the
 // disk back in few pieces (ADR-0053). Each is a step, from disk-fragment to disk-compact, whose bounds the step table
-// gives (ADR-0055).
+// gives (ADR-0055). osmatesd refuses the snapshot, the clone and the snapshot's deletion without --force, as the disk
+// may stall Windows; the steps then force them.
 extension IntegrationTests.Windows {
     // The disk steps' snapshots; disk-snapshot leaves one for disk-snapshot-delete.
     static let diskSnapshot = "disk-"
@@ -21,21 +22,48 @@ extension IntegrationTests.Windows {
         try #require(WindowsSuitePlan.steps.first { $0.id == step }?.writes, "\(step) has no bounds in the table")
     }
 
-    // The suite's fragmenting, whatever the disk's extents.
+    // The suite's fragmenting, whatever the disk's extents, and a stop that has osmatesd count them, as it does after
+    // each stop.
     func fragmentsTheDisk(_ run: WindowsRun) async throws {
         let extents = try await run.fragmentsTheDisk()
         #expect(extents > WindowsSuitePlan.fragmentedExtents, "\(extents) extents")
-        run.note("\(extents) extents")
+        try await run.stops()
+        var counted: Int?
+        _ = try await run.environment.eventually(timeout: .seconds(120)) {
+            counted = try diskUsage(of: run)?.layout?.extents
+            return (counted ?? 0) >= DiskUsage.stallingExtents
+        }
+        try await run.answers()
+        run.note("\(extents) extents, \(counted.map(String.init) ?? "none") counted by osmatesd")
+    }
+
+    func diskUsage(of run: WindowsRun) throws -> DiskUsage? {
+        let info = try run.environment.run(run.environment.cli, "vm", "info", run.name, "--json")
+        return try run.decoder.decode(MachineInfo.self, from: Data(info.utf8)).disk
+    }
+
+    // Without --force osmatesd refuses the step while its count says the disk may stall Windows; nothing is made.
+    func refusesWithoutForce(_ run: WindowsRun, _ arguments: [String]) throws {
+        let environment = run.environment
+        guard let usage = try diskUsage(of: run), usage.mayStallWindows else {
+            let extents = (try? diskUsage(of: run))?.layout.map { String($0.extents) } ?? "no"
+            return run.note("not refused without --force: osmatesd counted \(extents) extents")
+        }
+        let refused = environment.failure(arguments)
+        #expect(
+            refused?.contains("while Windows runs can stall it") == true,
+            "\(arguments.joined(separator: " ")) without --force: \(refused ?? "went ahead")")
     }
 
     func takesASnapshot(_ run: WindowsRun) async throws {
         let (environment, name) = (run.environment, run.name)
         try await deletesSnapshots(try diskSnapshots(of: run), of: run)
         let snapshot = "\(Self.diskSnapshot)\(run.id)"
+        try refusesWithoutForce(run, ["snapshot", "create", name, "--name", snapshot])
         try await checksADiskStep(
             run,
             DiskStep(name: "a snapshot", bounds: try Self.bounds(of: "disk-snapshot"), copies: true) {
-                try environment.run(environment.cli, "snapshot", "create", name, "--name", snapshot)
+                try environment.run(environment.cli, "snapshot", "create", name, "--name", snapshot, "--force")
             })
     }
 
@@ -46,10 +74,11 @@ extension IntegrationTests.Windows {
             environment.delete(copy)
             try await environment.emptiesTheTrash(after: "deleting \(copy)")
         }
+        try refusesWithoutForce(run, ["vm", "clone", name, copy])
         try await checksADiskStep(
             run,
             DiskStep(name: "a running clone's copy", bounds: try Self.bounds(of: "disk-clone"), copies: true) {
-                try environment.run(environment.cli, "vm", "clone", name, copy)
+                try environment.run(environment.cli, "vm", "clone", name, copy, "--force")
             })
     }
 
@@ -91,16 +120,17 @@ extension IntegrationTests.Windows {
         var snapshots = try diskSnapshots(of: run)
         if snapshots.isEmpty {
             let taken = "\(Self.diskSnapshot)\(run.id)"
-            try environment.run(environment.cli, "snapshot", "create", name, "--name", taken)
+            try environment.run(environment.cli, "snapshot", "create", name, "--name", taken, "--force")
             run.note("it took \(taken) first")
             snapshots = [taken]
         }
         let snapshot = snapshots.removeLast()
         try await deletesSnapshots(snapshots, of: run)
+        try refusesWithoutForce(run, ["snapshot", "delete", name, snapshot])
         try await checksADiskStep(
             run,
             DiskStep(name: "the snapshot's deletion", bounds: try Self.bounds(of: "disk-snapshot-delete")) {
-                try environment.run(environment.cli, "snapshot", "delete", name, snapshot)
+                try environment.run(environment.cli, "snapshot", "delete", name, snapshot, "--force")
             })
     }
 
@@ -157,7 +187,7 @@ extension IntegrationTests.Windows {
         let (environment, name) = (run.environment, run.name)
         let copy = Self.copy(of: name)
         guard let listed = try environment.virtualMachines().first(where: { $0.name == copy }) else {
-            try environment.run(environment.cli, "vm", "clone", name, copy)
+            try environment.run(environment.cli, "vm", "clone", name, copy, "--force")
             run.note("it cloned \(name) first")
             return copy
         }
@@ -178,7 +208,7 @@ extension IntegrationTests.Windows {
     func deletesSnapshots(_ snapshots: [String], of run: WindowsRun) async throws {
         guard !snapshots.isEmpty else { return }
         for snapshot in snapshots {
-            try run.environment.run(run.environment.cli, "snapshot", "delete", run.name, snapshot)
+            try run.environment.run(run.environment.cli, "snapshot", "delete", run.name, snapshot, "--force")
         }
         try await run.environment.emptiesTheTrash(after: "deleting \(snapshots.joined(separator: ", "))")
     }

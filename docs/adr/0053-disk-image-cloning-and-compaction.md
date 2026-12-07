@@ -167,6 +167,18 @@ cannot take a new top layer, and an ASIF host file fragmented like RAW.
     end, and the suite places a write it reports after the mark, the step's return, the load's next pass and the trash,
     and keeps the log.
 
+11. **A disk that may stall Windows.** A Windows disk of 300,000 extents or more that point 6 calls fragmented may
+    stall a running guest past Windows' 40 seconds: a delete of a split copy of one in 295,835 extents took 12 to 55
+    seconds above. A fresh install is far from it, 108,932 extents at 12.6 GiB, though point 6 calls it fragmented.
+    While such a machine runs, by the count after its last stop, `osmatesd` refuses a snapshot, a clone of it as it is
+    now and a deletion of its snapshot from a client or an agent session with `fragmentedDiskWhileRunning`, whose
+    actions are a shut-down and a compaction, which the person runs, and the same step forced: `--force` for
+    `snapshot create`, `vm clone` and `snapshot delete`, and `force` for `vm_snapshot`. An agent clones such a machine
+    once it is shut down, as `tools/list` has no room for another argument (ADR-0120). The Snapshots
+    window's alert offers Shut Down and Compact, which shuts Windows down and starts the compaction, and Take Snapshot
+    Anyway or Delete Anyway; the machine window's offers Take Snapshot Anyway. A clone of a snapshot, a throwaway run
+    and OSMates' own snapshots go ahead. `vm info` and `vm_info` say that OSMates asks first.
+
 ## Consequences
 
 - A running machine no longer pays for a clone of its disk. The hold lasts as long as the split, which grows with the
@@ -194,6 +206,9 @@ cannot take a new top layer, and an ASIF host file fragmented like RAW.
   seconds.
 - A clone of a stopped machine is instant again, and the first start of it, of its source, or of a reverted machine,
   takes the split before the guest runs. Jobs give the agent 180 seconds, which covers it.
+- A person who snapshots, clones or deletes a snapshot of a running Windows machine on a disk in 300,000 pieces or more
+  answers a question first, or passes `--force`; an agent passes `force` to `vm_snapshot` and shuts the machine down
+  to clone it. Below that the step goes ahead as before.
 - Snapshot, clone, revert and delete calls no longer wait for APFS's frees. A delete still makes APFS work for tens
   of seconds on a fragmented image, and on a loaded host other machines' flushes can slow while it runs; ADR-0052
   rides that out. The trash belongs to no machine, and its space returns as it empties: a creation or a compaction

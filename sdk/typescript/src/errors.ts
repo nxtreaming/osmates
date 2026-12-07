@@ -57,6 +57,7 @@ export const ERROR_CODES: ReadonlySet<string> = new Set([
     'firmwareUpdate',
     'fixedAddressRefused',
     'forwardUnavailable',
+    'fragmentedDiskWhileRunning',
     'frameOutdated',
     'gitUnavailable',
     'guestAccessibilityNotAllowed',

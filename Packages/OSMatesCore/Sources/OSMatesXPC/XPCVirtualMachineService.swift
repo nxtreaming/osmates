@@ -286,11 +286,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         try await perform(.setMachineBackups(included: included), "setMachineBackups")
     }
 
-    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
-        -> SnapshotRecord
+    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool, force: Bool)
+        async throws -> SnapshotRecord
     {
         try await send(
-            .createSnapshot(machine: machine, name: name, includingMemory: includingMemory), "createSnapshot"
+            .createSnapshot(machine: machine, name: name, includingMemory: includingMemory, force: force),
+            "createSnapshot"
         ) { if case .snapshot(let snapshot) = $0 { snapshot } else { nil } }
     }
 
@@ -314,8 +315,8 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
-    public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
-        try await perform(.deleteSnapshot(machine: machine, snapshot: snapshot), "deleteSnapshot")
+    public func deleteSnapshot(_ snapshot: String, of machine: String, force: Bool) async throws {
+        try await perform(.deleteSnapshot(machine: machine, snapshot: snapshot, force: force), "deleteSnapshot")
     }
 
     public func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws

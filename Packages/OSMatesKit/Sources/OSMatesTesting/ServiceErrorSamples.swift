@@ -442,6 +442,13 @@ public enum ServiceErrorSamples {
                 .usbNotNow(machine: machine, .unavailable("Internal AccessoryAccess error.")),
                 .usbNotNow(machine: machine, .needsMacOS(MacOSVersion(27))),
             ]
+        case .fragmentedDiskWhileRunning:
+            [
+                .fragmentedDiskWhileRunning(
+                    machine: "win", extents: 812_345, step: .snapshot(name: "before", memory: true)),
+                .fragmentedDiskWhileRunning(machine: "win", extents: 812_345, step: .clone(name: "win copy")),
+                .fragmentedDiskWhileRunning(machine: "win", extents: 812_345, step: .deleteSnapshot("before")),
+            ]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
         case .machineBeingDeleted: [.machineBeingDeleted(machine)]
@@ -650,6 +657,8 @@ public enum RecoveryActionSamples {
         case .accountSettings: .accountSettings
         case .updateFirmwareWithoutAgent: .updateFirmwareWithoutAgent(machine: "win")
         case .revert: .revert(machine: "win", snapshot: ServiceErrorSamples.firmwareSnapshot)
+        case .compactDisk: .compactDisk(machine: "win")
+        case .goAheadWhileRunning: .goAheadWhileRunning(machine: "win", .snapshot(name: "before", memory: true))
         }
     }
 
@@ -662,5 +671,8 @@ public enum RecoveryActionSamples {
         .startFromDisk(machine: "mac3", inRecovery: true),
         .changeDiscAnyway(machine: "debian", .insert(URL(filePath: "/Users/me/osmdisc2.iso"), drive: 2, force: true)),
         .openPage(.plans),
+        .goAheadWhileRunning(machine: "win", .snapshot(name: nil, memory: false)),
+        .goAheadWhileRunning(machine: "win", .clone(name: "win copy")),
+        .goAheadWhileRunning(machine: "win", .deleteSnapshot("before")),
     ]
 }

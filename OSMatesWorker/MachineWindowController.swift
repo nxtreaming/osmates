@@ -1461,6 +1461,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return run(failure: String(localized: "The disc of \(model.name) did not change")) {
                 try await $0.changeDisc(change)
             }
+        case .goAheadWhileRunning(_, .snapshot(let name, let memory)):
+            return run(failure: String(localized: "The snapshot of \(model.name) was not taken")) {
+                _ = try await $0.takeSnapshot(named: name, includingMemory: memory, force: true)
+            }
         case .insertDisc:
             return chooseDisc()
         case .openPage(let page):
