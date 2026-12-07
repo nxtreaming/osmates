@@ -408,9 +408,10 @@ What the platforms give:
   SYN again (RFC 6298 2), leaves the SYN as it came. The guest run of 2026-11-09 found a Mac whose uplink had MTU 1492
   (PPPoE): a Debian 13 guest at MTU 1500 offered MSS 1460, the first segment of its 1551-byte ClientHello with
   X25519MLKEM768 was a 1500-byte packet with DF that never left the Mac, and 1.1.1.1 reset at once. The guest's link
-  cannot be made smaller, since a file handle's MTU is at least 1500. A direct run's frames pass no filter, and its
-  capture, limited to the server's address, showed no ICMP error from the gateway; its guest's link takes the route's
-  MTU from the network the run makes instead ([ADR-0078](0078-network-start-and-readiness.md) point 12, amended).
+  cannot be made smaller, since a file handle's MTU is at least 1500. A direct run's frames pass no filter, and a
+  capture of every ICMP packet in its guest showed no fragmentation-needed from the gateway; its guest's link takes the
+  route's MTU from the network the run makes instead ([ADR-0078](0078-network-start-and-readiness.md) point 12,
+  amended).
 
 - 2026-11-09, [ADR-0160](0160-proxy-credentials.md): points 7 and 11. While a machine has credential routes, the divert
   seam takes a SYN to an address the worker's DNS answered for a granted host, on that host's port, before the hold of

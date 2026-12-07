@@ -210,10 +210,11 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     to 1280 at least, through `vmnet_network_configuration_set_mtu`, so the guest's link takes it at its start. The MTU
     is the route's from an RTM_GET, or its interface's when the route sets none, as ADR-0086's clamp reads it. Later
     networks of the run keep the first one's MTU, since a link takes its MTU only as it starts, and a new MTU on the
-    same route is no new uplink. An engine's device and a filtered run's file handle stay at 1500, and the filter
-    clamps TCP to the route's MTU (ADR-0086, 2026-11-09). osmatesd's shared networks stay at 1500 too: machines of
-    both engines share them, and an engine's device sends 1500-byte frames. `NetworkSpec.mtu` is the worker's alone
-    and never encoded: a spec file, a lease and a listing carry no MTU.
+    same route is no new uplink. A restored guest's link keeps the MTU it was saved with, which differs from its
+    network's when the route's MTU changed in between. An engine's device and a filtered run's file handle stay at
+    1500, and the filter clamps TCP to the route's MTU (ADR-0086, 2026-11-09). osmatesd's shared networks stay at
+    1500 too: machines of both engines share them, and an engine's device sends 1500-byte frames. `NetworkSpec.mtu`
+    is the worker's alone and never encoded: a spec file, a lease and a listing carry no MTU.
   - DNS: the guest asks the network's DNS proxy, which answers through the Mac's resolver and so takes the VPN's
     name servers and split DNS.
   - osmatesd makes its shared networks with the uplink's tunnel too, while their spec names no interface; the spec it
@@ -225,8 +226,9 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     reaches 1.1.1.1 over TLS, Debian with curl's default X25519MLKEM768 hello, which a Debian guest at 1500 on the
     same Mac fails (curl exits 35). A restart starts at 1492 again. Not measured yet, for the WireGuard bed of
     `scripts/test/network-matrix.sh` and the guest checks: that vmnet translates into `utun` with the interface named,
-    and that a macOS guest passes `IntegrationTests.MacOS` on the worker's network. If vmnet does not translate into
-    `utun`, filtered runs take the divert way and open runs keep the known issue.
+    that a macOS guest passes `IntegrationTests.MacOS` on the worker's network, and a restore onto a route whose MTU
+    differs from the one the guest's link was saved with. If vmnet does not translate into `utun`, filtered runs take
+    the divert way and open runs keep the known issue.
 
 - 2026-11-11: IPv6 on NAT. A network of the worker's own keeps vmnet's defaults: NAT66 on, router advertisements of
   the network's ULA prefix, M 0, O 1 and A 1 as [ADR-0153](0153-guest-isolation-from-host-loopback.md) measured, so
