@@ -105,8 +105,9 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
   age of a run on their `Timing.clock`, the suspending clock unless a test gives another (ADR-0109), and the runner
   hands its clock to a macOS set-up. Guest agent replies, MCP limits, Virtualization.framework's start limit, vmnet
   calls, a pairing dial, keyboard turns and handovers, a network link's cycle, a recording's looks, the notices' hang
-  and memory waits and Activity's tail interval wait the same way. Leases and the agent pointer's pace stay on the Mac's
-  time, and so do the runner's re-checks of its own state every 50 to 100 ms, whose deadlines count on its clock.
+  and memory waits, the summary of a guest's refused requests and Activity's tail interval wait the same way. Leases
+  and the agent pointer's pace stay on the Mac's time, and so do the runner's re-checks of its own state every 50 to
+  100 ms, whose deadlines count on its clock.
 - A test hands such code a `ManualClock` from `OSMatesTesting`, waits with `eventually` until `sleepers` says the code
   waits on it, and moves it with `advance(by:)`. A limit is checked on that clock: moved to just short of it, the
   waiter still sleeps; moved the rest of the way, it answers. "Nothing happens meanwhile" moves the clock past the time
@@ -120,14 +121,15 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
   go by moving that clock. `FakeWorkerLauncher` tells a worker's exit as the event the supervisor's waits for a worker
   take, and counts those waits.
 - A test that waits for something to happen, not for time to pass, waits for the event: a scripted guest agent holds
-  its reply until the test signals it, a download's cancel waits until the partial file has its bytes, and a stop that
-  waits for a snapshot is seen waiting by the runner's `agentWaiters`.
+  its reply until the test signals it, a download's cancel waits until the partial file has its bytes, a stop that
+  waits for a snapshot is seen waiting by the runner's `agentWaiters`, and a machine's second setting change by the
+  supervisor's `turns`.
 - Each module keeps a test or two on the real clock, with bounds that only tell one outcome from another, so that the
   default clock's wiring still runs.
 
-Remote sessions, the update transition, job queue creations and guest requests still wait on the Mac's clock, and with
-every `OSMatesApplicationTests` test started at once their bounds run out, which is why that target runs 24 tests at a
-time. `DisplayStream` and `VolumeMonitor` still wait on the Mac's clock too.
+Remote sessions, the update transition, job queue creations and a guest's revert and restart requests still wait on
+the Mac's clock, and with every `OSMatesApplicationTests` test started at once their bounds run out, which is why that
+target runs 24 tests at a time. `DisplayStream` and `VolumeMonitor` still wait on the Mac's clock too.
 
 ### Other unit test settings
 
