@@ -12,13 +12,14 @@ extension ServiceError: EncodedCases {
         case invalidMachineName, ambiguousMachine
         case storageFailed, noSuchSnapshot, snapshotFailed, memoryNotSaved, invalidGuestRequest, guestAgentUnavailable
         case guestRequestFailed, guestAgentBusy, noSuchGuestProcess, guestInputClosed, guestOutputDiscarded
-        case guestFeatureUnavailable, guestNotSignedIn, guestScreenLocked, guestPromptShows
+        case guestFeatureUnavailable, guestNotSignedIn, guestScreenLocked, guestPromptShows, loginScreenKeptKeys
         case guestAccessibilityNotAllowed, staleElement, noSuchElementRead, noSuchJob, jobCancelled, noSuchRecording
         case noPassword
         case clipboardChanged, clipboardLeftOut, clipboardWithheld, clipboardNotOnThisGuest, shortcutsNotOnThisGuest
         case soundNotOnThisMachine, videoRefused, invalidShare, shareUnavailable, insufficientSpace, creationExists
         case installationFileNeeded, mediaUnreadable, imageChecksumRequired, unsupportedImage, imageChanged
-        case guestAgentNeverAnswered, diskBeingCompacted, machineBeingReverted, machineBeingDeleted
+        case guestAgentNeverAnswered, diskBeingCompacted, fragmentedDiskWhileRunning, machineBeingReverted
+        case machineBeingDeleted
         case compactingRunningMachine, diskNotGrowable, diskGrowsWhileStopped, diskBeingGrown, diskLayoutNotGrowable
         case diskGrowthNeedsClones, installationEnded, sshUnavailable, sshHostKeyChanged, sshHostKeysUnreadable
         case settingOutOfRange, settingNeedsStoppedMachine, ambiguousSnapshot, snapshotNameInUse, guestAgentSilent
@@ -95,6 +96,7 @@ extension ServiceError: EncodedCases {
         case .guestNotSignedIn: .guestNotSignedIn
         case .guestScreenLocked: .guestScreenLocked
         case .guestPromptShows: .guestPromptShows
+        case .loginScreenKeptKeys: .loginScreenKeptKeys
         case .guestAccessibilityNotAllowed: .guestAccessibilityNotAllowed
         case .staleElement: .staleElement
         case .noSuchElementRead: .noSuchElementRead
@@ -119,6 +121,7 @@ extension ServiceError: EncodedCases {
         case .unsupportedImage: .unsupportedImage
         case .imageChanged: .imageChanged
         case .guestAgentNeverAnswered: .guestAgentNeverAnswered
+        case .fragmentedDiskWhileRunning: .fragmentedDiskWhileRunning
         case .diskBeingCompacted: .diskBeingCompacted
         case .machineBeingReverted: .machineBeingReverted
         case .machineBeingDeleted: .machineBeingDeleted

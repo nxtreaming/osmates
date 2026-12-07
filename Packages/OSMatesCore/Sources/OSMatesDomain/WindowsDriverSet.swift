@@ -75,13 +75,14 @@ public enum WindowsDriverStep: Hashable, Sendable {
     case installer(WindowsInstaller)
     // virtiofs.exe beside the agent.
     case serviceProgram
-    // Its two registry values, its service and the service's failure actions.
+    // Its registry values and mount point, its service and the service's failure actions.
     case serviceSettings(ShareServiceSettings)
 }
 
 // The shares' service as upstream sets it up: started with Windows, it waits for the device itself; a trigger's argument
-// stops it. Names that differ only in case are one, and the file system calls itself NTFS, which elevation needs. It is
-// restarted as the agent's service is: virtiofs.exe ends when a program flushes its volume (ADR-0043).
+// stops it. Names that differ only in case are one, the file system calls itself NTFS, and its drive is the Mount
+// Manager's, which Run as administrator needs. It is restarted as the agent's service is: virtiofs.exe ends when a
+// program flushes its volume (ADR-0043).
 public struct ShareServiceSettings: Hashable, Sendable {
     public struct RegistryValue: Hashable, Sendable {
         public var name: String
@@ -117,6 +118,7 @@ public struct ShareServiceSettings: Hashable, Sendable {
     // What the set's id takes of the settings.
     var lines: [String] {
         registryValues.map { "registry \(registryKey) \($0.name) \($0.type) \($0.data)" } + [
+            "mount point \(Self.mountPointStatements.joined(separator: "; "))",
             "service \(name) \(Self.binaryPath) auto \(dependency) \(displayName)",
             "failure \(name) \(failureReset) \(failureActions)",
         ]
@@ -126,6 +128,21 @@ public struct ShareServiceSettings: Hashable, Sendable {
     public var registryArguments: [[String]] {
         registryValues.map { ["add", registryKey, "/v", $0.name, "/t", $0.type, "/d", $0.data, "/f"] }
     }
+
+    // The first logon's cmd.exe holds it in double quotes and drops carets under /v:on, so neither is in it.
+    public static let mountPointStatements = [
+        "$k = 'HKLM:\\Software\\VirtIO-FS'",
+        "if (-not (Test-Path $k)) { New-Item -Path $k | Out-Null }",
+        "$v = [string](Get-ItemProperty -Path $k -Name MountPoint -ErrorAction SilentlyContinue).MountPoint",
+        "$used = @([IO.Directory]::GetLogicalDrives() | ForEach-Object { $_.Substring(0, 1).ToUpper() })",
+        "$kept = @(if ($v.Length -eq 6 -and $v.StartsWith('\\\\.\\') -and $v.EndsWith(':')) "
+            + "{ $v.Substring(4, 1).ToUpper() })",
+        "$free = @($kept + [string[]][char[]]'ZYXWVUTSRQPONMLKJIHGFED' | Where-Object { "
+            + "'DEFGHIJKLMNOPQRSTUVWXYZ'.Contains($_) -and $used -notcontains $_ }) | Select-Object -First 1",
+        "if (-not $free) { throw 'every drive letter from D to Z is taken' }",
+        "New-ItemProperty -Path $k -Name MountPoint -PropertyType String -Value ('\\\\.\\' + $free + ':') -Force "
+            + "| Out-Null",
+    ]
 
     // sc.exe's create or config arguments, which take the same settings.
     public func serviceArguments(creating: Bool) -> [String] {
@@ -169,6 +186,10 @@ public enum WindowsGuestTool: String, CaseIterable, Sendable {
                 + "if ($s.Status -ne 'Stopped') { $s.Stop(); $s.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30)) }"
         )
     }
+
+    // Run while the service is stopped, so the shares' own letter counts as free.
+    public static let setSharesMountPoint = serviceScript(
+        ShareServiceSettings.mountPointStatements.joined(separator: "; "))
 
     public static func startService(_ name: String) -> GuestProcessRequest {
         serviceScript(

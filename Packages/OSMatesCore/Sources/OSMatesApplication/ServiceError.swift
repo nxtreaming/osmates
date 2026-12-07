@@ -70,6 +70,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case guestScreenLocked(machine: String?, user: String, system: GuestOperatingSystem? = nil)
     // A User Account Control prompt shows on the secure desktop, which no program of the user's can read (ADR-0058).
     case guestPromptShows(machine: String?, user: String)
+    // Text for Windows' login or lock screen waited `seconds` for its password box, which `focus` says did not get
+    // the keyboard; nothing was typed (ADR-0145).
+    case loginScreenKeptKeys(machine: String, focus: LoginFocus, seconds: Int)
     // macOS has not allowed OSMates Agent to use accessibility features, which only a person in the guest does, in the
     // pane its version shows; nil while the version is not known (ADR-0081).
     case guestAccessibilityNotAllowed(MacAccessibilityPane?)
@@ -119,6 +122,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // A machine whose disk a job compacts, that is being reverted, or whose delete waits for its worker, takes no
     // start, clone, snapshot, revert, compaction or delete until that ends (ADR-0053).
     case diskBeingCompacted(String, job: JobID)
+    // A running Windows machine whose disk, in `extents` pieces, may stall it through the step (ADR-0053).
+    case fragmentedDiskWhileRunning(machine: String, extents: Int, step: FragmentedDiskStep)
     case machineBeingReverted(String)
     case machineBeingDeleted(String)
     case compactingRunningMachine(String)
@@ -440,6 +445,37 @@ extension ServiceError: CustomStringConvertible {
         var explanation = words
         explanation.code = caseName
         return explanation
+    }
+
+    private static func loginScreenKeptKeys(_ machine: String, focus: LoginFocus, seconds: Int) -> Explanation {
+        let bound = seconds == 1 ? "1 second" : "\(seconds) seconds"
+        guard focus == .otherControl else {
+            return Explanation(
+                problem: "Nothing was typed: Windows' login screen on \(machine) did not give its password box the "
+                    + "keyboard within \(bound).",
+                suggestion: "Try again.", kind: .temporary)
+        }
+        return Explanation(
+            problem: "Nothing was typed: another control of Windows' login screen on \(machine) kept the keyboard for "
+                + "\(bound), as the message that a password is incorrect does.",
+            suggestion: "Dismiss it at the machine's window or with keys, then type again.", kind: .temporary)
+    }
+
+    private static func fragmentedDiskWhileRunning(_ machine: String, extents: Int, step: FragmentedDiskStep)
+        -> Explanation
+    {
+        let doing =
+            switch step {
+            case .snapshot: "A snapshot of \(machine)"
+            case .clone: "A clone of \(machine)"
+            case .deleteSnapshot: "Deleting a snapshot of \(machine)"
+            }
+        let pieces = extents.formatted(.number.locale(Locale(identifier: "en_US")))
+        return Explanation(
+            problem: "\(doing) while Windows runs can stall it: its disk image is in \(pieces) pieces on the Mac. "
+                + "After about 40 seconds Windows reports read errors, and it can stop with a blue screen.",
+            suggestion: "Shut it down and compact its disk first, or go ahead anyway.",
+            actions: [.compactDisk(machine: machine), .goAheadWhileRunning(machine: machine, step)], kind: .temporary)
     }
 
     private static func gigabytes(_ bytes: UInt64) -> String {
@@ -890,6 +926,8 @@ extension ServiceError: CustomStringConvertible {
                 problem: "A User Account Control prompt shows at \(host: Self.screen(of: machine)), which no program "
                     + "of the signed-in account, \(guest: user), can read.",
                 suggestion: "Answer it at the machine's window, or with keys.")
+        case .loginScreenKeptKeys(let machine, let focus, let seconds):
+            Self.loginScreenKeptKeys(machine, focus: focus, seconds: seconds)
         case .guestAccessibilityNotAllowed(let pane):
             Explanation(
                 problem: "macOS in this machine has not allowed OSMates Agent to use accessibility features.",
@@ -996,6 +1034,8 @@ extension ServiceError: CustomStringConvertible {
             Self.nameTaken(network, machines: machines)
         case .fixedAddressRefused(let refusal):
             refusal.explanation
+        case .fragmentedDiskWhileRunning(let machine, let extents, let step):
+            Self.fragmentedDiskWhileRunning(machine, extents: extents, step: step)
         case .discHeldByGuest(let machine, let disc, let system, let change):
             Explanation(
                 problem: "\(machine)'s guest holds \(disc) in drive \(change.drive) and did not let it go within "

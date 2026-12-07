@@ -234,12 +234,14 @@ its tag.
 
 - Point 7 is amended on 2026-11-29. The first night's run failed only on three errors of the System log at its
   restarts and cold boots. Each is Windows' own, and `ReleaseSoakPlan.knownErrors` lists them.
-  - BitLocker-Driver 24641, twice at every start, with ErrorCode 0x2000000 and then 0. OOBE started device encryption
-    of the base's C: with its clear key, so C: has no protector and protection is off. An idle clone of the base logs
+  - BitLocker-Driver 24641, twice at every start, with ErrorCode 0x2000000 and then 0, on a base made before its
+    answer file kept device encryption off ([ADR-0024](0024-windows-machines.md) point 3). There OOBE started device
+    encryption of C: with its clear key, so C: has no protector and protection is off. An idle clone of such a base logs
     the pair at its first start, at each restart from Windows and at each cold boot, while the encryption runs and once
-    it ends. With a TPM protector the pair reads 0x2000880 (PCRs 7 and 11) and 0, Windows logs 24711, "A V2 TPM
-    protector was used to start Windows", and C: unlocks by itself; a recovery password beside it changes nothing.
-    Only the clear key's two codes are known.
+    it ends. A base made since has C: fully decrypted and logs none, and the entry stays for the older ones. With a TPM
+    protector the pair reads 0x2000880 (PCRs 7 and 11) and 0, Windows logs 24711, "A V2 TPM protector was used to start
+    Windows", and C: unlocks by itself; a recovery password beside it changes nothing. Only the clear key's two codes
+    are known.
   - TPM-WMI 1040 at every start. TPM-WMI 1041 of the same start names one failed check, `EkCertIsAvailable`: the TPM
     has no endorsement key certificate ([ADR-0051](0051-firmware-trust-setup-and-tpm-state.md) point 9).
     `PcrsMatchTcgLog`, `TcgLogFound` and the TPM's own checks pass at the first start, after restarts and after cold

@@ -238,10 +238,14 @@ extension VirtualMachineToolbox {
             if let job = info.compaction {
                 lines.append("Its disk image is being compacted (job \(job)); wait for it or cancel it.")
             } else if let disk = info.disk, disk.isFragmented, let extents = disk.layout?.extents {
+                let stalls = machine.operatingSystem == .windows && disk.mayStallWindows
                 lines.append(
                     "Its disk image is in \(host: extents.formatted(.number.locale(Locale(identifier: "en_US")))) "
-                        + "pieces on the Mac, so snapshots and clones pause it longer. Run `osmates vm compact "
-                        + "\(host: machine.name)` while it is stopped to rewrite it.")
+                        + "pieces on the Mac, so snapshots and clones pause it longer"
+                        + (stalls
+                            ? ". While Windows runs, a snapshot, a clone or a snapshot's deletion can stall it, and "
+                                + "OSMates asks before each" : "")
+                        + ". Run `osmates vm compact \(host: machine.name)` while it is stopped to rewrite it.")
             }
             if let processor = machine.processor {
                 lines.append(HostText(host: describe(processor)))
@@ -1646,10 +1650,13 @@ extension VirtualMachineToolbox {
         if let snapshotName {
             try SnapshotRecord.validate(name: snapshotName)
         }
-        let request = JobRequest.snapshot(machine: name, name: snapshotName, includingMemory: includingMemory)
+        let force = arguments["force"]?.boolValue ?? false
+        let request = JobRequest.snapshot(
+            machine: name, name: snapshotName, includingMemory: includingMemory, force: force)
         guard includingMemory else {
             _ = try Self.waitSeconds(arguments)
-            let snapshot = try await service.createSnapshot(of: name, named: snapshotName, includingMemory: false)
+            let snapshot = try await service.createSnapshot(
+                of: name, named: snapshotName, includingMemory: false, force: force)
             return .result(Self.render(.snapshot(snapshot), of: name))
         }
         return try await runJob(request, arguments, context)

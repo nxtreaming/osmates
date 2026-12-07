@@ -525,6 +525,7 @@ extension VirtualMachineToolbox {
                 [
                     "vm": vm, "name": string("Defaults to the time."),
                     "include_memory": boolean("Save memory too, so that reverting resumes the machine; default false."),
+                    "force": boolean("Go ahead even if it may stall Windows; default false."),
                     "wait_seconds": waitSeconds,
                 ], required: ["vm"]),
             annotations: annotations(readOnly: false), supportsTasks: true),

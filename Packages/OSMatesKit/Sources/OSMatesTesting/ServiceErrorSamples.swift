@@ -134,6 +134,11 @@ public enum ServiceErrorSamples {
                 .guestScreenLocked(machine: machine, user: user, system: .linux),
             ]
         case .guestPromptShows: [.guestPromptShows(machine: machine, user: user)]
+        case .loginScreenKeptKeys:
+            [
+                .loginScreenKeptKeys(machine: machine, focus: .nothing, seconds: 60),
+                .loginScreenKeptKeys(machine: machine, focus: .otherControl, seconds: 60),
+            ]
         case .guestAccessibilityNotAllowed: [.guestAccessibilityNotAllowed(.accessibility)]
         case .staleElement: [.staleElement(ref: "kqzxw41", reason: "the window closed")]
         case .noSuchElementRead: [.noSuchElementRead("3f9a0c21")]
@@ -437,6 +442,13 @@ public enum ServiceErrorSamples {
                 .usbNotNow(machine: machine, .unavailable("Internal AccessoryAccess error.")),
                 .usbNotNow(machine: machine, .needsMacOS(MacOSVersion(27))),
             ]
+        case .fragmentedDiskWhileRunning:
+            [
+                .fragmentedDiskWhileRunning(
+                    machine: "win", extents: 812_345, step: .snapshot(name: "before", memory: true)),
+                .fragmentedDiskWhileRunning(machine: "win", extents: 812_345, step: .clone(name: "win copy")),
+                .fragmentedDiskWhileRunning(machine: "win", extents: 812_345, step: .deleteSnapshot("before")),
+            ]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
         case .machineBeingDeleted: [.machineBeingDeleted(machine)]
@@ -645,6 +657,8 @@ public enum RecoveryActionSamples {
         case .accountSettings: .accountSettings
         case .updateFirmwareWithoutAgent: .updateFirmwareWithoutAgent(machine: "win")
         case .revert: .revert(machine: "win", snapshot: ServiceErrorSamples.firmwareSnapshot)
+        case .compactDisk: .compactDisk(machine: "win")
+        case .goAheadWhileRunning: .goAheadWhileRunning(machine: "win", .snapshot(name: "before", memory: true))
         }
     }
 
@@ -657,5 +671,8 @@ public enum RecoveryActionSamples {
         .startFromDisk(machine: "mac3", inRecovery: true),
         .changeDiscAnyway(machine: "debian", .insert(URL(filePath: "/Users/me/osmdisc2.iso"), drive: 2, force: true)),
         .openPage(.plans),
+        .goAheadWhileRunning(machine: "win", .snapshot(name: nil, memory: false)),
+        .goAheadWhileRunning(machine: "win", .clone(name: "win copy")),
+        .goAheadWhileRunning(machine: "win", .deleteSnapshot("before")),
     ]
 }

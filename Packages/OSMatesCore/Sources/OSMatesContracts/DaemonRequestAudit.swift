@@ -114,8 +114,8 @@ extension DaemonRequest {
             .signIn(let name, _), .setPassword(_, let name),
             .sshEndpoint(let name, _, _), .openGuestStream(let name, _), .changeForwards(let name, _, _),
             .startMachine(let name, _), .restartMachine(let name), .deleteMachine(let name),
-            .createSnapshot(let name, _, _), .snapshotCodeSession(let name, _),
-            .listSnapshots(let name, _), .revertSnapshot(let name, _), .deleteSnapshot(let name, _),
+            .createSnapshot(let name, _, _, _), .snapshotCodeSession(let name, _),
+            .listSnapshots(let name, _), .revertSnapshot(let name, _), .deleteSnapshot(let name, _, _),
             .editSnapshot(let name, _, _), .snapshotScreen(let name, _), .resourceLimits(let name),
             .log(_, let name, _), .acquireControl(let name, _, _), .releaseControl(let name),
             .personControl(_, let name), .undoAgentSession(let name, _), .makeTemplate(let name),
@@ -186,10 +186,13 @@ extension DaemonRequest {
             }
         case .cloneMachine(let request): AuditDetail.clone(request)
         case .startMachine(_, let options): AuditDetail.start(options)
-        case .createSnapshot(_, let name, let memory):
+        case .createSnapshot(_, let name, let memory, let force):
             ["memory": AuditValue(memory)].merging(name.map { ["name": AuditValue($0)] } ?? [:]) { _, new in new }
+                .merging(force ? ["force": AuditValue(true)] : [:]) { _, new in new }
         case .snapshotCodeSession(_, let agent): ["agent": AuditValue(agent.rawValue)]
-        case .revertSnapshot(_, let snapshot), .deleteSnapshot(_, let snapshot), .snapshotScreen(_, let snapshot):
+        case .deleteSnapshot(_, let snapshot, let force):
+            ["snapshot": AuditValue(snapshot)].merging(force ? ["force": AuditValue(true)] : [:]) { _, new in new }
+        case .revertSnapshot(_, let snapshot), .snapshotScreen(_, let snapshot):
             ["snapshot": AuditValue(snapshot)]
         case .editSnapshot(_, let snapshot, let edit):
             ["snapshot": AuditValue(snapshot)].merging(

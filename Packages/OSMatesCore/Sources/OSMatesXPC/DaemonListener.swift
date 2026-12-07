@@ -809,9 +809,9 @@ struct Router: Sendable {
             case .setMachineBackups(let included):
                 try await service.setMachineBackups(included: included)
                 return (.done, nil)
-            case .createSnapshot(let machine, let name, let includingMemory):
+            case .createSnapshot(let machine, let name, let includingMemory, let force):
                 let snapshot = try await service.createSnapshot(
-                    of: machine, named: name, includingMemory: includingMemory)
+                    of: machine, named: name, includingMemory: includingMemory, force: force)
                 return (.snapshot(snapshot), nil)
             case .snapshotCodeSession(let machine, let agent):
                 return (.snapshot(try await service.snapshotCodeSession(of: machine, agent: agent)), nil)
@@ -821,8 +821,8 @@ struct Router: Sendable {
                 return (.snapshots(snapshots), nil)
             case .revertSnapshot(let machine, let snapshot):
                 return (.reverted(try await service.revert(machine, to: snapshot)), nil)
-            case .deleteSnapshot(let machine, let snapshot):
-                try await service.deleteSnapshot(snapshot, of: machine)
+            case .deleteSnapshot(let machine, let snapshot, let force):
+                try await service.deleteSnapshot(snapshot, of: machine, force: force)
                 return (.done, nil)
             case .editSnapshot(let machine, let snapshot, let edit):
                 return (.snapshot(try await service.editSnapshot(snapshot, of: machine, edit)), nil)

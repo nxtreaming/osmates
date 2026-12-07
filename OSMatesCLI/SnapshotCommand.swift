@@ -36,10 +36,14 @@ struct SnapshotCommand: AsyncParsableCommand {
                 """)
         var memory = false
 
+        @Flag(help: Snapshots.forceHelp)
+        var force = false
+
         @OptionGroup var output: OutputOptions<SnapshotRecord>
 
         func run() async throws {
-            let snapshot = try await makeService().createSnapshot(of: machine, named: name, includingMemory: memory)
+            let snapshot = try await makeService().createSnapshot(
+                of: machine, named: name, includingMemory: memory, force: force)
             if output.json {
                 try output.printJSON(snapshot)
                 return
@@ -125,8 +129,11 @@ struct SnapshotCommand: AsyncParsableCommand {
         @Argument(help: "The snapshot's name or identifier.")
         var snapshot: String
 
+        @Flag(help: Snapshots.forceHelp)
+        var force = false
+
         func run() async throws {
-            try await makeService().deleteSnapshot(snapshot, of: machine)
+            try await makeService().deleteSnapshot(snapshot, of: machine, force: force)
             print("Deleted snapshot \"\(snapshot)\" of \(machine).")
         }
     }
@@ -227,4 +234,14 @@ struct ScheduleArgument: ExpressibleByArgument {
     }
 
     static var allValueStrings: [String] { SnapshotSchedule.allCases.map(\.rawValue) }
+}
+
+enum Snapshots {
+    static let forceHelp = ArgumentHelp(
+        "Go ahead while Windows runs on a disk image in many pieces.",
+        discussion: """
+            Without it, a running Windows machine whose disk image `osmates vm info` says may stall it is refused: the \
+            hold can last past Windows' 40 seconds, after which it reports read errors. Shutting it down and running \
+            `osmates vm compact` first avoids that.
+            """)
 }

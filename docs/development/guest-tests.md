@@ -375,8 +375,10 @@ shows as they come; `log stream` needs an administrator account
 ## Windows installations and bases
 
 The Windows suite installs Windows 11 for Arm from
-`OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while BitLocker encrypts the drive and Secure
-Boot's servicing restarts Windows, or runs on a base clone as described below. The Windows ISO needs the servicing of
+`OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while Secure Boot's servicing restarts Windows,
+or runs on a base clone as described below. The answer file keeps device encryption off, so C: stays decrypted until
+the `bitlocker` step turns BitLocker on with the TPM, and that step checks that C: was fully decrypted and that Windows
+logged no BitLocker-Driver 24641 before it ([ADR-0024](../adr/0024-windows-machines.md) point 3). The Windows ISO needs the servicing of
 November 2025 or later; on an older one nothing applies the 2023 Secure Boot certificates and the suite's
 `UEFICA2023Status` check fails ([ADR-0051](../adr/0051-firmware-trust-setup-and-tpm-state.md)).
 
@@ -468,8 +470,8 @@ and checks that the Mac's file keeps its time to the nanosecond
 ([ADR-0082](../adr/0082-workspaces-and-shares-on-virtualization.md)). The `agent-file` step checks the installed
 agent's version resource against the app's version and `GuestAgents.json`, expects it unsigned, or signed by
 `OSMATES_WINDOWS_AGENT_PUBLISHER` when that is set, and has Defender scan it. The agent is unsigned, so Windows test
-machines keep Smart App Control in evaluation or off; OSMates never changes the setting
-([ADR-0089](../adr/0089-windows-agent-versioning-and-signing.md)).
+machines keep Smart App Control in evaluation or off: the step fails when it is on, and notes its state and the policy
+Code Integrity loaded. OSMates never changes the setting ([ADR-0089](../adr/0089-windows-agent-versioning-and-signing.md)).
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
 update with DISM on the machine and stops it over the update, then on a clone and forces the clone's stop in it; on a
 clone of the base allow about 7 minutes for DISM and 1 to 6 for the stop. The step runs from the ISO, and from a base or on a kept

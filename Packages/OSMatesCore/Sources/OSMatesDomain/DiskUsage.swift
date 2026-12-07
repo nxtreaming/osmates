@@ -26,6 +26,14 @@ public struct DiskUsage: Codable, Hashable, Sendable {
             && UInt64(extents) > UInt64(Self.fragmentedExtentsPerMiB) * (allocated >> 20)
     }
 
+    // A delete of a split copy of a Windows disk in 295,835 extents took 12 to 55 seconds, past Windows' 40 (ADR-0053).
+    public static let stallingExtents = 300_000
+
+    // A running Windows guest can stall through a snapshot, a clone or a snapshot's deletion of such a disk.
+    public var mayStallWindows: Bool {
+        isFragmented && (layout?.extents ?? 0) >= Self.stallingExtents
+    }
+
     // A new file written in order on the development Mac took 0.3 to 0.9 extents a MiB while more than 40 GiB stayed
     // free, and 3.8 to 7.7 as free space fell from 21 to 14 GiB.
     public static let roomForFewPieces: UInt64 = 20 << 30

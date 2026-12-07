@@ -33,6 +33,10 @@ extension RecoveryAction {
         case .accountSettings: String(localized: "Account Settings…", bundle: .module)
         case .updateFirmwareWithoutAgent: String(localized: "Update Without Asking Windows…", bundle: .module)
         case .revert: String(localized: "Revert…", bundle: .module)
+        case .compactDisk: String(localized: "Shut Down and Compact", bundle: .module)
+        case .goAheadWhileRunning(_, .snapshot): String(localized: "Take Snapshot Anyway", bundle: .module)
+        case .goAheadWhileRunning(_, .clone): String(localized: "Clone Anyway", bundle: .module)
+        case .goAheadWhileRunning(_, .deleteSnapshot): String(localized: "Delete Anyway", bundle: .module)
         }
     }
 }

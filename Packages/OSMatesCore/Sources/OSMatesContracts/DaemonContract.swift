@@ -127,12 +127,12 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case deleteMachine(named: String)
     // The person's backup setting, for every machine bundle (ADR-0124).
     case setMachineBackups(included: Bool)
-    case createSnapshot(machine: String, name: String?, includingMemory: Bool)
+    case createSnapshot(machine: String, name: String?, includingMemory: Bool, force: Bool = false)
     // The person's command line, as `osmates code` opens a session (ADR-0163).
     case snapshotCodeSession(machine: String, agent: CodingAgent)
     case listSnapshots(machine: String, includingReclaimableBytes: Bool)
     case revertSnapshot(machine: String, snapshot: String)
-    case deleteSnapshot(machine: String, snapshot: String)
+    case deleteSnapshot(machine: String, snapshot: String, force: Bool = false)
     case editSnapshot(machine: String, snapshot: String, SnapshotEdit)
     case snapshotScreen(machine: String, snapshot: String)
     case resourceLimits(machine: String)

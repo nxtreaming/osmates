@@ -299,7 +299,7 @@ public struct AgentOperation: Hashable, Sendable {
         // A suspend turns the machine off as a stop does, keeping its memory (ADR-0064).
         case .suspend(let name):
             return [.stop(try machine(name))]
-        case .snapshot(let name, _, _):
+        case .snapshot(let name, _, _, _):
             return [.snapshot(try machine(name))]
         case .revert(let name, _):
             return [.revert(try machine(name))]

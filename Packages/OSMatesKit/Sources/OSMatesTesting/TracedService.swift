@@ -261,10 +261,11 @@ public final class TracedService: VirtualMachineService {
     public func setMachineBackups(included: Bool) async throws {
         try await current("setMachineBackups").setMachineBackups(included: included)
     }
-    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
-        -> SnapshotRecord
+    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool, force: Bool)
+        async throws -> SnapshotRecord
     {
-        try await current("createSnapshot").createSnapshot(of: machine, named: name, includingMemory: includingMemory)
+        try await current("createSnapshot").createSnapshot(
+            of: machine, named: name, includingMemory: includingMemory, force: force)
     }
     public func snapshotCodeSession(of machine: String, agent: CodingAgent) async throws -> SnapshotRecord {
         try await current("snapshotCodeSession").snapshotCodeSession(of: machine, agent: agent)
@@ -275,8 +276,8 @@ public final class TracedService: VirtualMachineService {
     public func revert(_ machine: String, to snapshot: String) async throws -> RevertResult {
         try await current("revert").revert(machine, to: snapshot)
     }
-    public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
-        try await current("deleteSnapshot").deleteSnapshot(snapshot, of: machine)
+    public func deleteSnapshot(_ snapshot: String, of machine: String, force: Bool) async throws {
+        try await current("deleteSnapshot").deleteSnapshot(snapshot, of: machine, force: force)
     }
     public func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws
         -> SnapshotRecord

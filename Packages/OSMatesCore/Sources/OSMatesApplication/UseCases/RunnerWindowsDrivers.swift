@@ -205,7 +205,8 @@ extension VirtualMachineRunner {
                 item: .virtiofs, outcome: copied.exitCode == 0 ? .replaced : .failed, exitCode: copied.exitCode))
     }
 
-    // The registry values, the service as the first logon creates it, made anew only when it is missing, and its start.
+    // The registry values and drive, the service as the first logon creates it, made anew only when it is missing, and
+    // its start.
     private func setUpService(_ service: ShareServiceSettings, with agent: any GuestAgent, in passed: inout DriverPass)
         async throws -> WindowsDriverResult
     {
@@ -218,6 +219,8 @@ extension VirtualMachineRunner {
             let result = try await runTool(WindowsGuestTool.reg.request(arguments), with: agent, in: &passed)
             if result.exitCode != 0, failure == nil { failure = failed(result) }
         }
+        let mountPoint = try await runTool(WindowsGuestTool.setSharesMountPoint, with: agent, in: &passed)
+        if mountPoint.exitCode != 0, failure == nil { failure = failed(mountPoint) }
         let query = try await runTool(WindowsGuestTool.sc.request(["query", service.name]), with: agent, in: &passed)
         // ERROR_SERVICE_DOES_NOT_EXIST.
         let creating = query.exitCode == 1060

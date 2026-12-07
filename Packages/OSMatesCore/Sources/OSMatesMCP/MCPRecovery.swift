@@ -130,9 +130,17 @@ public enum MCPRecovery {
                 ],
                 []
             )
-        // A disc is the person's, which no tool changes (ADR-0152), and so is a machine's firmware (ADR-0172).
+        case .goAheadWhileRunning(let machine, .snapshot(let name, let memory)):
+            var arguments: [String: JSONValue] = ["vm": .string(machine), "force": true]
+            if let name { arguments["name"] = .string(name) }
+            if memory { arguments["include_memory"] = true }
+            return ([Call(tool: "vm_snapshot", arguments: arguments)], [])
+
+        // A disc is the person's, which no tool changes (ADR-0152), and so is a machine's firmware (ADR-0172), and on a
+        // disk that may stall Windows its compaction, a clone of it running and its snapshots' deletion (ADR-0053).
         case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems, .changeDiscAnyway, .insertDisc,
-            .accountSettings, .updateFirmwareWithoutAgent:
+            .accountSettings, .updateFirmwareWithoutAgent, .compactDisk, .goAheadWhileRunning(_, .clone),
+            .goAheadWhileRunning(_, .deleteSnapshot):
             return ([], [])
         }
     }

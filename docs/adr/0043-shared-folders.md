@@ -85,14 +85,20 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
    `WindowsInstaller.winFsp` name them; the build copies them into the app's `WindowsDrivers`, and the store puts them
    and virtio-win's license on the answer disc.
 2. **First logon.** Before the agent's `install`, the first logon adds `viofs` with `pnputil`, installs WinFsp with
-   `msiexec /qn /norestart`, copies `virtiofs.exe` to `C:\Program Files\OSMates`, sets `CaseInsensitive` 1 and
-   `FileSystemName` `NTFS` under `HKLM\Software\VirtIO-FS`, and creates `VirtioFsSvc` with `sc` as the wiki does:
-   started automatically, depending on `VirtioFsDrv`, with its path quoted, and no trigger. Names that differ only in
-   case are one, as Windows programs expect and as the Mac's default volumes have it. `NTFS` follows upstream's wiki,
-   which says running a program as administrator from a share needs it, as Samba's shares do; that was not tried
-   here. It also turns hibernation off with `powercfg /hibernate off`, Fast Startup with it, so the power button shuts
-   Windows down and the next start boots it, and gives `VirtioFsSvc` the failure actions of the agent's service: a
-   restart 5 seconds after it ends, three a day. This amends ADR-0024, point 3.
+   `msiexec /qn /norestart`, copies `virtiofs.exe` to `C:\Program Files\OSMates`, sets `CaseInsensitive` 1,
+   `FileSystemName` `NTFS` and `MountPoint` under `HKLM\Software\VirtIO-FS`, and creates `VirtioFsSvc` with `sc` as the
+   wiki does: started automatically, depending on `VirtioFsDrv`, with its path quoted, and no trigger. Names that
+   differ only in case are one, as Windows programs expect and as the Mac's default volumes have it. `NTFS` follows
+   upstream's wiki. `MountPoint` is a Mount Manager drive, `\\.\Z:` unless a drive has that letter: a PowerShell
+   script keeps the letter the value already names while no drive has it, else takes the first free one from Z down to
+   D. `virtiofs.exe` 0.1.302 reads the value and hands it to `FspFileSystemSetMountPoint`, and WinFsp has the Mount
+   Manager make the drive. Without it WinFsp defines the drive with `DefineDosDeviceW`, and Windows APIs that resolve
+   a file's volume, as `GetFinalPathNameByHandleW` and Run as administrator do, fail there with
+   `ERROR_UNRECOGNIZED_VOLUME` (1005), "The volume does not contain a recognized file system"; WinFsp's author
+   (winfsp#410) says resolution works only on Mount Manager drives and network drives. It also turns hibernation off
+   with `powercfg /hibernate off`, Fast Startup with it, so the power button shuts Windows down and the next start
+   boots it, and gives `VirtioFsSvc` the failure actions of the agent's service: a restart 5 seconds after it ends,
+   three a day. This amends ADR-0024, point 3.
 3. **Device.** `VirtioFileSystem`, device type 26, class `018000h`, with the tag `osmates`, one request queue of
    1024 and a high-priority queue of 256. Every engine machine has one, so shares come and go while it runs. A
    doorbell schedules the device's queue, which copies each request into host memory with the device's lock held,
@@ -215,7 +221,13 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
 ## Consequences
 
 - A Windows machine shows a drive labelled `osmates`, `Z:` unless that letter is taken, empty until a share is added.
-  A share added or removed while it runs shows in the next listing of the drive.
+  A share added or removed while it runs shows in the next listing of the drive. A program in a share runs as
+  administrator after the consent prompt, and a file's volume resolves on the drive. The `shares` step checks both:
+  Run as administrator on a program in a share raises the prompt and runs it elevated, writing the share, and
+  `GetFinalPathNameByHandleW` names a share's file on the drive `MountPoint` gives.
+- The Mount Manager's letter is global: a drive another program defines at that letter later hides the share in that
+  program's session. A machine on the previous driver set gets `MountPoint` at its next driver pass, after the
+  snapshot the pass takes ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md)).
 - Moving a file between two shares fails in Windows with a general error; copying works. `virtiofs.exe` reads error
   numbers as its C runtime numbers them, which differ from Linux's past 34: a name too long shows as a general
   failure. A symbolic link shows as one, and opening it fails with an invalid name, its target being a Mac path.
@@ -362,12 +374,6 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
 - Point 7 is amended by [ADR-0168](0168-writable-shares-report-return-paths.md) on 2026-11-10: `osmatesd` reads a
   writable share's folder for the files the Mac runs, so macOS asks once for OSMates too, and names the writable
   shares that hold a git repository.
-- Point 2 is amended on 2026-11-22 with the answer it left to measure: `FileSystemName` `NTFS` does not let a program
-  in a share start through Run as administrator. Windows refuses it before the consent prompt, saying the volume has
-  no recognized file system. The guide's known issues tell the person to copy such a program to the
-  machine's disk and run it from there. The `shares` step expects the refusal, and checks that the same program copied
-  to the machine's disk is elevated after the prompt. Whether the cause is WinFsp's volume or `virtiofs.exe` is not
-  known; the step prints `fsutil fsinfo volumeinfo` of the drive and whether the elevated copy could write the share.
 - Point 1 is amended on 2026-12-01: `ThirdParty/winfsp` keeps WinFsp's `License.txt` and no installer.
   `scripts/build/build-guest-agent.sh` downloads `winfsp-2.1.25156.msi` from the `source` URL of the folder's
   `component.json` into `.build/winfsp`, stops when its SHA-256 differs from the one there, and copies it into the

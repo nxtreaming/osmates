@@ -105,6 +105,14 @@ public enum CommandLineRecovery {
         case .updateFirmwareWithoutAgent(let machine): "osmates vm update-firmware \(word(machine)) --without-agent"
         case .revert(let machine, let snapshot):
             "osmates snapshot revert \(word(machine)) \(snapshot.id.uuidString)"
+        case .compactDisk(let machine): "osmates vm stop \(word(machine)) && osmates vm compact \(word(machine))"
+        case .goAheadWhileRunning(let machine, .snapshot(let name, let memory)):
+            "osmates snapshot create \(word(machine))" + (name.map { " --name \(word($0))" } ?? "")
+                + (memory ? " --memory" : "") + " --force"
+        case .goAheadWhileRunning(let machine, .clone(let name)):
+            "osmates vm clone \(word(machine)) \(word(name)) --force"
+        case .goAheadWhileRunning(let machine, .deleteSnapshot(let snapshot)):
+            "osmates snapshot delete \(word(machine)) \(word(snapshot)) --force"
         }
     }
 

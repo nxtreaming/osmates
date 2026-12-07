@@ -840,6 +840,9 @@ extension VirtualMachineCommand {
         @Option(help: ArgumentHelp("A destination the clone's allowlist allows; repeat for more.", valueName: "rule"))
         var allow: [String] = []
 
+        @Flag(help: Snapshots.forceHelp)
+        var force = false
+
         @OptionGroup var output: OutputOptions<MachineDetails>
 
         func run() async throws {
@@ -848,7 +851,8 @@ extension VirtualMachineCommand {
                 source: sourceMachine, snapshot: snapshot, name: cloneName, hostName: hostName, isEphemeral: ephemeral,
                 ownerProcess: owner,
                 clipboard: clipboard?.sharing, preset: preset?.preset,
-                egress: try EgressRules.policy(mode: egress, allow: allow), keepsIdentifier: keepsIdentifier)
+                egress: try EgressRules.policy(mode: egress, allow: allow), keepsIdentifier: keepsIdentifier,
+                force: force)
             let clone: MachineDetails
             if sourceMachine != nil {
                 clone = try await service.cloneMachine(request)

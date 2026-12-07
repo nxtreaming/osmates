@@ -1689,6 +1689,9 @@ extension IntegrationTests {
             'signature|' + $s.Status + '|' + $signer + '|' + [bool]$s.TimeStamperCertificate + '|' + $chain
             $policy = Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy' -ErrorAction SilentlyContinue
             'sac|' + $policy.VerifiedAndReputablePolicyState + '|' + (Get-MpComputerStatus).SmartAppControlState
+            'policies|' + ((Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3099} `
+              -ErrorAction SilentlyContinue | % { if ($_.Message -match 'VerifiedAndReputable\\w*') { $Matches[0] } }) |
+              Sort-Object -Unique) -join ','
             try { Start-MpScan -ScanType CustomScan -ScanPath $file -ErrorAction Stop; 'scan|done' } catch { 'scan|' + $_ }
             'threats|' + @(Get-MpThreatDetection | ? { $_.Resources -match 'osmates-agent' }).Count
             'blocks|' + @(Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3077} `
@@ -1722,10 +1725,14 @@ extension IntegrationTests {
             }
             #expect(fields["scan"] == ["done"] && fields["threats"] == ["0"], "\(output)")
             #expect(fields["blocks"] == ["0"], "\(output)")
+            // On, Smart App Control blocks the unsigned agent; in evaluation Windows turns it on or off by itself later,
+            // which the run reports (ADR-0089).
             let state = fields["sac"] ?? []
+            #expect(state.first != "1", "Smart App Control is on: \(output)")
             let mode = ["0": "off", "1": "on", "2": "in evaluation"][state.first ?? ""] ?? "not set"
             let defender = state.dropFirst().first.flatMap { $0.isEmpty ? nil : $0 } ?? "no state from Defender"
-            run.note("Smart App Control \(mode) (\(defender))")
+            let policies = fields["policies"]?.first.flatMap { $0.isEmpty ? nil : $0 } ?? "none"
+            run.note("Smart App Control \(mode) (\(defender)); Code Integrity loaded \(policies)")
         }
 
         // Windows sees the machine's identifier as its UUID, and the serial number made from it; the BIOS is
@@ -2344,8 +2351,21 @@ extension IntegrationTests {
         }
 
         // After the disk's measures, which encryption would slow; every start from here unlocks the drive.
+        // A machine of this tree's answer file never had device encryption: C: is fully decrypted and BitLocker-Driver
+        // logged no 24641 until the step turns BitLocker on (ADR-0118). A kept clone may be older.
         func encryptsTheDrive(_ run: WindowsRun) async throws {
-            try await checksBitLocker(run.name, in: run.environment)
+            let (environment, name) = (run.environment, run.name)
+            let before = try encryption(of: name, in: environment)
+            let starts = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "@(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-BitLocker-Driver'; "
+                    + "Id=24641} -ErrorAction SilentlyContinue).Count")
+            run.note("before BitLocker: C: \(before.volume), \(before.encrypted)% encrypted, 24641 logged \(starts) times")
+            if run.mode != .machine {
+                #expect(before.volume == "FullyDecrypted" && before.protectors.isEmpty, "\(before)")
+                #expect(starts == "0", "BitLocker-Driver 24641 before BitLocker was turned on")
+            }
+            try await checksBitLocker(name, in: environment)
             let disk = try run.bundle.rootDisk
             run.note(
                 IntegrationBase.diskUse(

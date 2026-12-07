@@ -193,10 +193,10 @@
             try await service.setMachineBackups(included: included)
         }
 
-        func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
-            -> SnapshotRecord
+        func createSnapshot(of machine: String, named name: String?, includingMemory: Bool, force: Bool)
+            async throws -> SnapshotRecord
         {
-            try await service.createSnapshot(of: machine, named: name, includingMemory: includingMemory)
+            try await service.createSnapshot(of: machine, named: name, includingMemory: includingMemory, force: force)
         }
 
         func snapshotCodeSession(of machine: String, agent: CodingAgent) async throws -> SnapshotRecord {
@@ -211,8 +211,8 @@
             try await service.revert(machine, to: snapshot)
         }
 
-        func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
-            try await service.deleteSnapshot(snapshot, of: machine)
+        func deleteSnapshot(_ snapshot: String, of machine: String, force: Bool) async throws {
+            try await service.deleteSnapshot(snapshot, of: machine, force: force)
         }
 
         func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws

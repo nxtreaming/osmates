@@ -92,11 +92,24 @@ What Microsoft documents, and which this decision relies on:
    step or the cycle. The suite's `stops` step checks point 7 at the login screen: with a wrong password kept through
    `vm password` the sign-in fails, the next types nothing and says another control has the keyboard, and after Return
    and the right password the step signs in. The right password is kept again also when the check throws.
+9. **Text typed at the login screen.** LogonUI takes its curtain back after about 35 seconds without a key, and the
+   keys that lift it never reach the password box, so a request of a client or an agent session that types text, as
+   `vm type`, `type_text` and `input_actions`, on a Windows machine whose agent reports the login screen, or a
+   signed-in user's locked screen, first takes point 5's rounds of Control and focus reads. At `passwordBox` it types
+   as asked; once someone is signed in or no login screen shows, it types as asked too. After 60 seconds without
+   `passwordBox` it types nothing and fails with `loginScreenKeptKeys`, which says whether another control kept the
+   keyboard. Keys without text, the window's own keys and OSMates' own typing go as before, and so does a machine
+   whose agent does not answer. The suite's `idle-keys` step types the password with plain `vm type` after 65
+   seconds without input, when the curtain is back, and it signs in.
 
 ## Consequences
 
-- Keys reach Windows' login screen only once its password box has the keyboard, whatever the host's load. A password
-  box of another program, as the credential prompt of User Account Control on the same desktop, never counts.
+- Keys reach Windows' login screen only once its password box has the keyboard, whatever the host's load, from a
+  sign-in and from typed text alike. A password box of another program, as the credential prompt of User Account
+  Control on the same desktop, never counts.
+- Text typed at the login screen takes a Control and a focus read first, about a second, and each part `vm type
+  --method keys` sends takes one; text into another control of the login screen, as a user name, waits 60 seconds
+  and is refused.
 - A sign-in at a login screen that still draws itself takes up to 60 seconds more, and each round starts a process in
   the guest.
 - The box is found by `IsPassword`, so the read does not change with the display language. A Windows build that draws

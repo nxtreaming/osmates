@@ -66,7 +66,7 @@ import Testing
             "guestAgentSilent", "diskBeingCompacted", "diskBeingGrown", "machineBeingReverted", "updatePending",
             "otherBuild", "approvalPending", "approvalExpired", "controlHeld", "controlPausedByPerson",
             "machineOffline", "machineBeingMoved", "machineIdentifierInUse",
-            "accountUnreachable", "accountKeychainUnavailable",
+            "accountUnreachable", "accountKeychainUnavailable", "loginScreenKeptKeys", "fragmentedDiskWhileRunning",
         ]
         let wrongInput: Set<String> = [
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",

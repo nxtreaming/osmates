@@ -340,8 +340,11 @@ public final class MachineWindowModel {
 
     // A snapshot of a machine the person paused leaves memory out only when asked, and is crash-consistent then; a
     // stopped one's saves its disks.
-    public func takeSnapshot(named name: String?, includingMemory: Bool) async throws -> SnapshotRecord {
-        try await service.createSnapshot(of: spec.id.description, named: name, includingMemory: includingMemory)
+    public func takeSnapshot(named name: String?, includingMemory: Bool, force: Bool = false) async throws
+        -> SnapshotRecord
+    {
+        try await service.createSnapshot(
+            of: spec.id.description, named: name, includingMemory: includingMemory, force: force)
     }
 
     // The names the sheet keeps a new snapshot from; none when osmatesd does not answer, which then refuses a taken one.
@@ -482,7 +485,7 @@ public final class MachineWindowModel {
     // Account Settings… opens Settings > Account in the app (ADR-0164 point 18), and Insert Disc… the window's Open
     // panel (ADR-0204).
     public static let windowActions: Set<RecoveryAction.Kind> = [
-        .start, .startFromDisk, .changeDiscAnyway, .insertDisc, .openPage, .accountSettings,
+        .start, .startFromDisk, .changeDiscAnyway, .insertDisc, .openPage, .accountSettings, .goAheadWhileRunning,
     ]
 
     public func recoverable(title: String, _ error: any Error) -> RecoverableFailure {

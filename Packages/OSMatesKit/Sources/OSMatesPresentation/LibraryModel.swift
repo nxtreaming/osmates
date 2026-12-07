@@ -782,7 +782,8 @@ public final class LibraryModel {
             if let item { await changeDisc(change, of: item) }
         // The view chooses the disc for Insert Disc….
         case .shutDown, .signIn, .setPassword, .snapshotWithoutMemory, .pushWorkspace, .listImages, .openLoginItems,
-            .captureScreen, .insertDisc, .accountSettings, .updateFirmwareWithoutAgent, .revert:
+            .captureScreen, .insertDisc, .accountSettings, .updateFirmwareWithoutAgent, .revert, .compactDisk,
+            .goAheadWhileRunning:
             break
         }
         return nil

@@ -105,7 +105,8 @@ public struct WindowsInstaller: Hashable, Sendable {
 }
 
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
-// none of which passes over a hardware requirement. It installs to the first disk and creates one administrator. At
+// none of which passes over a hardware requirement. It installs to the first disk, keeps device encryption from turning
+// itself on, whose key protects nothing on a local account (ADR-0118), and creates one administrator. At
 // that account's first logon it sets the boot manager up, turns hibernation off, sets the account's password never to
 // expire, installs the drivers of the virtio GPU, network device and file system, WinFsp and the shares' service, and
 // the guest agent from the disc it is on, has Windows show the GPU's display alone at the machine's scale, gives the
@@ -197,6 +198,9 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             <ComputerName>\(Self.escaped(computerName))</ComputerName>\(activation)
             <TimeZone>\(timeZone)</TimeZone>
             </component>
+            \(Self.component("Microsoft-Windows-SecureStartup-FilterDriver"))
+            <PreventDeviceEncryption>true</PreventDeviceEncryption>
+            </component>
             </settings>
             <settings pass="oobeSystem">
             \(Self.component("Microsoft-Windows-International-Core"))
@@ -265,6 +269,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
         case .serviceSettings(let service):
             let lines =
                 service.registryArguments.map { (["reg.exe"] + $0).joined(separator: " ") } + [
+                    powerShell(ShareServiceSettings.mountPointStatements),
                     commandLine(["sc.exe"] + service.serviceArguments(creating: true)),
                     commandLine(["sc.exe"] + service.failureArguments),
                 ]

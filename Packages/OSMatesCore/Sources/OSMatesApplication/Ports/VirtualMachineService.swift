@@ -102,8 +102,8 @@ public protocol VirtualMachineService: Sendable {
     func setMachineBackups(included: Bool) async throws
 
     // Memory can be included only while the machine runs, or from its suspension (ADR-0064). A name another snapshot
-    // has is refused (ADR-0079).
-    func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
+    // has is refused (ADR-0079), and so is a running Windows machine whose disk may stall it, unless forced (ADR-0053).
+    func createSnapshot(of machine: String, named name: String?, includingMemory: Bool, force: Bool) async throws
         -> SnapshotRecord
     // The person's, as `osmates code` opens a session: an automatic snapshot, with memory as the machine's policy
     // says, whose newest `osmates code --undo` reverts to (ADR-0163).
@@ -113,7 +113,7 @@ public protocol VirtualMachineService: Sendable {
     // A snapshot with memory resumes the machine, with the hardware it was taken with; one without boots it again if
     // it was running. The machine's policy has its current state saved first (ADR-0079).
     func revert(_ machine: String, to snapshot: String) async throws -> RevertResult
-    func deleteSnapshot(_ snapshot: String, of machine: String) async throws
+    func deleteSnapshot(_ snapshot: String, of machine: String, force: Bool) async throws
     func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws -> SnapshotRecord
     // The display when the snapshot was taken, a PNG; nil when none was kept.
     func snapshotScreen(_ snapshot: String, of machine: String) async throws -> Data?
@@ -151,6 +151,16 @@ public protocol JobService: Sendable {
 }
 
 extension VirtualMachineService {
+    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
+        -> SnapshotRecord
+    {
+        try await createSnapshot(of: machine, named: name, includingMemory: includingMemory, force: false)
+    }
+
+    public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
+        try await deleteSnapshot(snapshot, of: machine, force: false)
+    }
+
     public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
         -> DisplayResizeResult
     {

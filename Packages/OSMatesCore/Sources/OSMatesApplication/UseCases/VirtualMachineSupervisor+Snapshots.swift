@@ -4,18 +4,20 @@ import OSMatesDomain
 // Snapshots (ADR-0013, ADR-0079).
 extension VirtualMachineSupervisor {
     // The person's, from the app or the command line.
-    public func createSnapshot(of name: String, named snapshotName: String?, includingMemory: Bool) async throws
-        -> SnapshotRecord
-    {
-        try await createSnapshot(of: name, named: snapshotName, includingMemory: includingMemory, origin: .manual)
-    }
-
-    // An agent's, which retention keeps by the policy's Keep, and which needs the room a program's in the guest does.
-    public func createSnapshot(of name: String, named snapshotName: String?, includingMemory: Bool, by client: String)
+    public func createSnapshot(of name: String, named snapshotName: String?, includingMemory: Bool, force: Bool)
         async throws -> SnapshotRecord
     {
         try await createSnapshot(
-            of: name, named: snapshotName, includingMemory: includingMemory, origin: .agent(client: client))
+            of: name, named: snapshotName, includingMemory: includingMemory, origin: .manual, force: force)
+    }
+
+    // An agent's, which retention keeps by the policy's Keep, and which needs the room a program's in the guest does.
+    public func createSnapshot(
+        of name: String, named snapshotName: String?, includingMemory: Bool, force: Bool = false, by client: String
+    ) async throws -> SnapshotRecord {
+        try await createSnapshot(
+            of: name, named: snapshotName, includingMemory: includingMemory, origin: .agent(client: client),
+            force: force)
     }
 
     // The person's, by `osmates code`, which retention keeps by the policy's Keep (ADR-0163).
@@ -31,12 +33,13 @@ extension VirtualMachineSupervisor {
     }
 
     private func createSnapshot(
-        of name: String, named snapshotName: String?, includingMemory: Bool, origin: SnapshotOrigin
+        of name: String, named snapshotName: String?, includingMemory: Bool, origin: SnapshotOrigin, force: Bool
     ) async throws -> SnapshotRecord {
         let machine = try await library.machine(named: name)
         if let snapshotName {
             try await library.checkFreeName(snapshotName, of: machine)
         }
+        try await refuseWhileItMayStall(machine, .snapshot(name: snapshotName, memory: includingMemory), force: force)
         return try await takeSnapshot(
             of: machine, origin: origin, named: snapshotName, includingMemory: includingMemory)
     }
@@ -472,9 +475,11 @@ extension VirtualMachineSupervisor {
         }
     }
 
-    public func deleteSnapshot(_ snapshotName: String, of name: String) async throws {
+    public func deleteSnapshot(_ snapshotName: String, of name: String, force: Bool) async throws {
         let machine = try await library.machine(named: name)
-        try await library.deleteSnapshot(library.snapshot(named: snapshotName, of: machine), of: machine)
+        let snapshot = try await library.snapshot(named: snapshotName, of: machine)
+        try await refuseWhileItMayStall(machine, .deleteSnapshot(snapshotName), force: force)
+        try await library.deleteSnapshot(snapshot, of: machine)
         append(.snapshotsChanged, for: machine.id, name: machine.name)
     }
 

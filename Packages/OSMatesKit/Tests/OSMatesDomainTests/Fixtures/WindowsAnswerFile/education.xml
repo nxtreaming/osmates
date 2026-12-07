@@ -43,6 +43,9 @@
 <ComputerName>WINBASE</ComputerName>
 <TimeZone>UTC</TimeZone>
 </component>
+<component name="Microsoft-Windows-SecureStartup-FilterDriver" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+<PreventDeviceEncryption>true</PreventDeviceEncryption>
+</component>
 </settings>
 <settings pass="oobeSystem">
 <component name="Microsoft-Windows-International-Core" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -129,38 +132,42 @@
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>14</Order>
-<CommandLine>cmd.exe /v:on /c (sc.exe create VirtioFsSvc binPath= &quot;\&quot;C:\Program Files\OSMates\virtiofs.exe\&quot;&quot; start= auto depend= VirtioFsDrv DisplayName= &quot;VirtIO-FS Service&quot;) &amp; if !errorlevel! neq 0 (echo shares-service)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; $k = &apos;HKLM:\Software\VirtIO-FS&apos;; if (-not (Test-Path $k)) { New-Item -Path $k | Out-Null }; $v = [string](Get-ItemProperty -Path $k -Name MountPoint -ErrorAction SilentlyContinue).MountPoint; $used = @([IO.Directory]::GetLogicalDrives() | ForEach-Object { $_.Substring(0, 1).ToUpper() }); $kept = @(if ($v.Length -eq 6 -and $v.StartsWith(&apos;\\.\&apos;) -and $v.EndsWith(&apos;:&apos;)) { $v.Substring(4, 1).ToUpper() }); $free = @($kept + [string[]][char[]]&apos;ZYXWVUTSRQPONMLKJIHGFED&apos; | Where-Object { &apos;DEFGHIJKLMNOPQRSTUVWXYZ&apos;.Contains($_) -and $used -notcontains $_ }) | Select-Object -First 1; if (-not $free) { throw &apos;every drive letter from D to Z is taken&apos; }; New-ItemProperty -Path $k -Name MountPoint -PropertyType String -Value (&apos;\\.\&apos; + $free + &apos;:&apos;) -Force | Out-Null&quot;) &amp; if !errorlevel! neq 0 (echo shares-service)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>15</Order>
-<CommandLine>cmd.exe /v:on /c (sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000) &amp; if !errorlevel! neq 0 (echo shares-service)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (sc.exe create VirtioFsSvc binPath= &quot;\&quot;C:\Program Files\OSMates\virtiofs.exe\&quot;&quot; start= auto depend= VirtioFsDrv DisplayName= &quot;VirtIO-FS Service&quot;) &amp; if !errorlevel! neq 0 (echo shares-service)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>16</Order>
-<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe (%d:\osmates-agent.exe install &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 (echo agent)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000) &amp; if !errorlevel! neq 0 (echo shares-service)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>17</Order>
-<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe (%d:\osmates-agent.exe display --scale 1 &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 (echo display)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe (%d:\osmates-agent.exe install &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 (echo agent)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>18</Order>
-<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; $l = New-WinUserLanguageList &apos;en-US&apos;; foreach ($x in $l) { $x.InputMethodTips.Clear() }; $l[0].InputMethodTips.Add(&apos;0409:00000409&apos;); Set-WinUserLanguageList $l -Force&quot;) &amp; if !errorlevel! neq 0 (echo keyboards)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe (%d:\osmates-agent.exe display --scale 1 &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 (echo display)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>19</Order>
-<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; Set-Culture &apos;en-US&apos;; Set-WinHomeLocation -GeoId ([Globalization.RegionInfo]::new(&apos;en-US&apos;).GeoId); Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true&quot;) &amp; if !errorlevel! neq 0 (echo region)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; $l = New-WinUserLanguageList &apos;en-US&apos;; foreach ($x in $l) { $x.InputMethodTips.Clear() }; $l[0].InputMethodTips.Add(&apos;0409:00000409&apos;); Set-WinUserLanguageList $l -Force&quot;) &amp; if !errorlevel! neq 0 (echo keyboards)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>20</Order>
-<CommandLine>cmd.exe /v:on /c (reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f) &amp; if !errorlevel! neq 0 (echo secure-boot)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; Set-Culture &apos;en-US&apos;; Set-WinHomeLocation -GeoId ([Globalization.RegionInfo]::new(&apos;en-US&apos;).GeoId); Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true&quot;) &amp; if !errorlevel! neq 0 (echo region)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>21</Order>
-<CommandLine>cmd.exe /v:on /c (changepk.exe /ProductKey NW6C2-QMPVW-D7KKK-3GKT6-VCFB2) &amp; if !errorlevel! neq 0 (echo edition)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f) &amp; if !errorlevel! neq 0 (echo secure-boot)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>22</Order>
+<CommandLine>cmd.exe /v:on /c (changepk.exe /ProductKey NW6C2-QMPVW-D7KKK-3GKT6-VCFB2) &amp; if !errorlevel! neq 0 (echo edition)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>23</Order>
 <CommandLine>cmd.exe /c if not exist &quot;C:\Windows\Setup\osmates-first-logon.txt&quot; shutdown.exe /s /t 0</CommandLine>
 </SynchronousCommand>
 </FirstLogonCommands>

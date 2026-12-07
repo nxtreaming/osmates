@@ -132,17 +132,26 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     case updateFirmwareWithoutAgent(machine: String)
     // Back to a snapshot, as before a change that went wrong (ADR-0172).
     case revert(machine: String, snapshot: SnapshotReference)
+    // A shut-down and then a compaction of the machine's disk, which the person runs (ADR-0053).
+    case compactDisk(machine: String)
+    // The same step on a running Windows machine whose disk may stall it, forced (ADR-0053).
+    case goAheadWhileRunning(machine: String, FragmentedDiskStep)
 
     enum OpenPageCodingKeys: String, CodingKey { case _0 = "link" }
     enum ChangeDiscAnywayCodingKeys: String, CodingKey {
         case machine
         case _1 = "change"
     }
+    enum GoAheadWhileRunningCodingKeys: String, CodingKey {
+        case machine
+        case _1 = "step"
+    }
 
     public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
         case start, startFromDisk, shutDown, resumeCreation, delete, signIn, setPassword, renewHostKey
         case snapshotWithoutMemory, pushWorkspace, listImages, openPage, openLoginItems, captureScreen
         case changeDiscAnyway, insertDisc, accountSettings, updateFirmwareWithoutAgent, revert
+        case compactDisk, goAheadWhileRunning
     }
 
     public var kind: Kind {
@@ -166,6 +175,8 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .accountSettings: .accountSettings
         case .updateFirmwareWithoutAgent: .updateFirmwareWithoutAgent
         case .revert: .revert
+        case .compactDisk: .compactDisk
+        case .goAheadWhileRunning: .goAheadWhileRunning
         }
     }
 
@@ -175,7 +186,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
             .setPassword(let name), .renewHostKey(let name), .snapshotWithoutMemory(let name),
             .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name), .captureScreen(let name),
             .changeDiscAnyway(let name, _), .insertDisc(let name), .updateFirmwareWithoutAgent(let name),
-            .revert(let name, _):
+            .revert(let name, _), .compactDisk(let name), .goAheadWhileRunning(let name, _):
             name
         case .listImages, .openPage, .openLoginItems, .accountSettings:
             nil
@@ -219,6 +230,11 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .updateFirmwareWithoutAgent(let machine):
             "update \(machine)'s firmware without asking Windows to suspend BitLocker"
         case .revert(let machine, let snapshot): "revert \(machine) to \"\(snapshot.name)\""
+        case .compactDisk(let machine): "shut down \(machine) and compact its disk"
+        case .goAheadWhileRunning(let machine, .snapshot): "take the snapshot of \(machine) anyway"
+        case .goAheadWhileRunning(let machine, .clone): "clone \(machine) anyway"
+        case .goAheadWhileRunning(let machine, .deleteSnapshot(let snapshot)):
+            "delete \(machine)'s snapshot \"\(snapshot)\" anyway"
         }
     }
 

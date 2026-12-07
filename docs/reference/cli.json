@@ -1402,6 +1402,26 @@
                 "valueName": "rule"
               },
               {
+                "abstract": "Go ahead while Windows runs on a disk image in many pieces.",
+                "discussion": "Without it, a running Windows machine whose disk image `osmates vm info` says may stall it is refused: the hold can last past Windows' 40 seconds, after which it reports read errors. Shutting it down and running `osmates vm compact` first avoids that.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "force"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "force"
+                },
+                "shouldDisplay": true,
+                "valueName": "force"
+              },
+              {
                 "abstract": "Print machine-readable JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -5637,6 +5657,26 @@
                 "valueName": "memory"
               },
               {
+                "abstract": "Go ahead while Windows runs on a disk image in many pieces.",
+                "discussion": "Without it, a running Windows machine whose disk image `osmates vm info` says may stall it is refused: the hold can last past Windows' 40 seconds, after which it reports read errors. Shutting it down and running `osmates vm compact` first avoids that.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "force"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "force"
+                },
+                "shouldDisplay": true,
+                "valueName": "force"
+              },
+              {
                 "abstract": "Print machine-readable JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -5754,6 +5794,26 @@
                 "parsingStrategy": "default",
                 "shouldDisplay": true,
                 "valueName": "snapshot"
+              },
+              {
+                "abstract": "Go ahead while Windows runs on a disk image in many pieces.",
+                "discussion": "Without it, a running Windows machine whose disk image `osmates vm info` says may stall it is refused: the hold can last past Windows' 40 seconds, after which it reports read errors. Shutting it down and running `osmates vm compact` first avoids that.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "force"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "force"
+                },
+                "shouldDisplay": true,
+                "valueName": "force"
               }
             ],
             "commandName": "delete",

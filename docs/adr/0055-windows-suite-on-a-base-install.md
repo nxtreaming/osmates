@@ -107,8 +107,8 @@ disk-copy checks measure in `disk-clone-boot` and `disk-desktop-run`
      and that `git status` as the account at its desktop is clean, and applies the guest's changes on the Mac
      ([ADR-0082](0082-workspaces-and-shares-on-virtualization.md)).
    - `agent-file`, after `agent`, reads the installed agent's version resource and signature status, scans it with
-     Defender and looks for Code Integrity's blocks of it, and notes Smart App Control's state
-     ([ADR-0089](0089-windows-agent-versioning-and-signing.md)).
+     Defender and looks for Code Integrity's blocks of it, checks that Smart App Control is not on, and notes its state
+     and the Smart App Control policy Code Integrity loaded ([ADR-0089](0089-windows-agent-versioning-and-signing.md)).
    - `ssh`, after `network`, adds OpenSSH Server with Microsoft's line from `osmates ssh`'s error and checks the
      machine's key and the firewall rule ([ADR-0056](0056-ssh.md)). On a machine that has the server from an earlier
      run it stops it and sets it to Manual first, and checks the stopped server's line.
@@ -117,8 +117,11 @@ disk-copy checks measure in `disk-clone-boot` and `disk-desktop-run`
      `DisableDeleteNotify` back to 0 also when it fails ([ADR-0075](0075-disks-give-freed-blocks-back.md)).
    - The eight disk-copy steps, `disk-fragment` to `disk-compact`, run between `trim` and `bitlocker`
      ([ADR-0053](0053-disk-image-cloning-and-compaction.md)). `disk-fragment` fragments the disk on the host
-     with the machine stopped. The others need a disk in more than 400,000 extents, which the runner fragments the
-     same way first when it is not. Each starts its own load and waits for a quiet host. `disk-snapshot` deletes the
+     with the machine stopped, then stops it once more after its start so that `osmatesd` counts the pieces. The
+     others need a disk in more than 400,000 extents, which the runner fragments the same way first when it is not.
+     `disk-snapshot`, `disk-clone` and `disk-snapshot-delete` first check that their step without `--force` is
+     refused while `osmatesd`'s count says the disk may stall Windows, then force it. Each starts its own load and
+     waits for a quiet host. `disk-snapshot` deletes the
      disk steps' earlier snapshots first and leaves its own, `disk-clone` leaves its copy, and `disk-clone-boot`,
      `disk-clone-delete` and `disk-snapshot-delete` take a copy or a snapshot first when there is none. The run
      deletes the copy at its end. The table gives each step's bounds on the guest's writes: a second from a mark to
@@ -403,12 +406,12 @@ disk-copy checks measure in `disk-clone-boot` and `disk-desktop-run`
   password no longer expires, so a base older than 30 days is stale only because Windows catches up on what a
   machine stopped for long missed. The `idle-keys` step after `typing`, 81 in all, types into the recorder after 65
   seconds without input, and at the sign-in screen, after a Control that lifts its lock screen, types the password
-  and Return after 65 seconds of pointer moves without a key and after 65 seconds without input. Keys typed while
-  the password box shows must sign in; the step notes what the screen showed after the quiet minute. Windows takes
-  its sign-in screen back to the lock screen after about 35 seconds without input, and the keys that dismiss it do
-  not reach the box; the engine's keyboard holds every report in order until the guest takes it, and Windows keeps
-  it out of selective suspend on its defaults ([ADR-0059](0059-usb-remote-wakeup.md)), so the loss is Windows' and
-  `vm sign-in`'s Control avoids it ([ADR-0145](0145-windows-login-waits-for-password-focus.md) point 5).
+  and Return after 65 seconds of pointer moves without a key and after 65 seconds without input; both must sign in,
+  and the step notes what the screen showed after the quiet minute. Windows takes its sign-in screen back to the lock
+  screen after about 35 seconds without input, and the keys that dismiss it do not reach the box; the engine's
+  keyboard holds every report in order until the guest takes it, and Windows keeps it out of selective suspend on its
+  defaults ([ADR-0059](0059-usb-remote-wakeup.md)), so the loss is Windows', and `vm sign-in` and `vm type` wait for
+  the box ([ADR-0145](0145-windows-login-waits-for-password-focus.md) points 5 and 9).
   `IntegrationTests.MacOS` does the same on Virtualization.framework's keyboard: Terminal after 65 seconds without
   input, the lock screen's password after 65 seconds of pointer moves, and `vm sign-in --locked` after 65 seconds
   without input.

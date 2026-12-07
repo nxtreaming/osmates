@@ -233,6 +233,7 @@ public enum SnapshotWords {
         case .delete: String(localized: "The snapshot was not deleted", bundle: .module)
         case .rename: String(localized: "The snapshot was not renamed", bundle: .module)
         case .keep: String(localized: "The snapshot did not change", bundle: .module)
+        case .compact: String(localized: "The disk of “\(machine)” was not compacted", bundle: .module)
         }
     }
 }
