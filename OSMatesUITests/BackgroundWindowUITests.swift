@@ -36,9 +36,10 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
         CGPoint(x: display.frame.midX, y: display.frame.midY)
     }
 
-    // The subtitle of a window the person has not come to yet (ADR-0074).
-    var saysClickToType: Bool {
-        showsSubtitle("Click to type", within: 2)
+    // What the worker tells VoiceOver each time it becomes active before the person came to its window (ADR-0074). The
+    // subtitle says Click to type only while no status comes first, and the test guest's No Network does.
+    var clickToType: String {
+        "Click in the window to type in “\(machineName)”."
     }
 
     func type(_ codes: CGKeyCode...) {
@@ -114,13 +115,16 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
     // Fails on main, where any activation of the worker hands its display the keyboard.
     func testCommandTabTakesNoKeys() throws {
         let process = try XCTUnwrap(status?.workerProcessIdentifier)
+        let announcements = try Announcements(of: process)
         worker.activate()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { UITestSupport.frontmostProcess() == process })
         XCTAssertFalse(isCaptured)
-        XCTAssertTrue(saysClickToType, "the subtitle says how to type in the window")
+        XCTAssertTrue(
+            announcements.waitFor(clickToType), "the window says how to type in it: \(announcements.heard)")
         library.activate()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.libraryIsInUse })
         let mark = console.count
+        let said = announcements.heard.count
 
         // ⌘Tab goes to the app used before the library: the worker, which the test activated just before it.
         KeyboardShortcutsUITests.chord(KeyboardShortcutsUITests.command, .maskCommand, KeyboardShortcutsUITests.tab)
@@ -130,7 +134,7 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
             "⌘Tab brought \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing") forward, not the "
                 + "worker \(process); the windows on screen, front to back: \(UITestSupport.windowOrder())")
         XCTAssertFalse(isCaptured, "\(displayValue ?? "no value")")
-        XCTAssertTrue(saysClickToType)
+        XCTAssertTrue(announcements.waitFor(clickToType, since: said), "\(announcements.heard)")
         type(Self.s, Self.a)
         closeWithCommandW()
         XCTAssertFalse(events(since: mark).contains { $0.hasPrefix("KEY_") }, "\(events(since: mark))")
@@ -161,5 +165,43 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
             "Return reached the page, not the hidden display")
         XCTAssertFalse(page.exists)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured }, "\(displayValue ?? "no value")")
+    }
+}
+
+// What a process asks VoiceOver to say, heard as any assistive app hears it, so the runner needs Accessibility. The
+// main run loop delivers it, which `waitFor` turns while it waits.
+final class Announcements {
+    private(set) var heard: [String] = []
+    private var observer: AXObserver?
+
+    init(of process: pid_t) throws {
+        var created: AXObserver?
+        let callback: AXObserverCallbackWithInfo = { _, _, _, info, context in
+            guard let context, let text = (info as NSDictionary)[kAXAnnouncementKey] as? String else { return }
+            Unmanaged<Announcements>.fromOpaque(context).takeUnretainedValue().heard.append(text)
+        }
+        let made = AXObserverCreateWithInfoCallback(process, callback, &created)
+        let observer = try XCTUnwrap(created, "no accessibility observer of process \(process): \(made.rawValue)")
+        self.observer = observer
+        let added = AXObserverAddNotification(
+            observer, AXUIElementCreateApplication(process), kAXAnnouncementRequestedNotification as CFString,
+            Unmanaged.passUnretained(self).toOpaque())
+        try UITestSupport.require(added == .success, "process \(process)'s announcements: \(added.rawValue)")
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
+    }
+
+    deinit {
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
+        }
+    }
+
+    // `text` among the announcements after the first `mark`.
+    func waitFor(_ text: String, since mark: Int = 0, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date.now.addingTimeInterval(timeout)
+        while !heard.dropFirst(mark).contains(text), Date.now < deadline {
+            _ = CFRunLoopRunInMode(.defaultMode, 0.1, true)
+        }
+        return heard.dropFirst(mark).contains(text)
     }
 }
