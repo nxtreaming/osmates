@@ -66,7 +66,7 @@ static GLenum read_format;
 static struct {
     GLuint texture;
     GLsizei width, height;
-    bool rgba;
+    GLenum internal_format;
 } copies[OSM_VIRGL_COPY_SLOTS];
 static bool has_bgra_textures;
 
@@ -672,11 +672,11 @@ int osm_virgl_read(const struct osm_virgl_frame *frame, uint32_t width, uint32_t
 }
 
 // A host without BGRA textures gets the copy's red and blue swapped on the way, into memory of its own.
-int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t height, bool rgba)
+int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t height, uint32_t layout)
 {
     if (!started)
         return fail(-1, "the renderer has not started");
-    if (slot >= OSM_VIRGL_COPY_SLOTS || !pixels || !width || !height)
+    if (slot >= OSM_VIRGL_COPY_SLOTS || !pixels || !width || !height || layout > OSM_VIRGL_COPY_RGB10A2)
         return fail(-2, "nothing to copy for scanout %u", slot);
     EGLContext previous;
     int result = use_view(&previous);
@@ -684,8 +684,8 @@ int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t h
         return result;
     const void *source = pixels;
     uint8_t *swapped = NULL;
-    bool as_rgba = rgba || !has_bgra_textures;
-    if (!rgba && !has_bgra_textures) {
+    bool bgra = layout == OSM_VIRGL_COPY_BGRA;
+    if (bgra && !has_bgra_textures) {
         size_t count = (size_t)width * height * 4;
         swapped = malloc(count);
         if (!swapped) {
@@ -701,22 +701,27 @@ int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t h
         }
         source = swapped;
     }
-    GLenum format = as_rgba ? GL_RGBA : GL_BGRA_EXT;
+    // GLES 3 uploads R10G10B10A2 as RGBA words of 2_10_10_10_REV, red in the low bits, and keeps all 10 bits.
+    bool ten_bit = layout == OSM_VIRGL_COPY_RGB10A2;
+    bool as_bgra = bgra && has_bgra_textures;
+    GLenum format = as_bgra ? GL_BGRA_EXT : GL_RGBA;
+    GLenum internal_format = ten_bit ? GL_RGB10_A2 : as_bgra ? GL_BGRA_EXT : GL_RGBA8;
+    GLenum type = ten_bit ? GL_UNSIGNED_INT_2_10_10_10_REV : GL_UNSIGNED_BYTE;
     if (!copies[slot].texture)
         glGenTextures(1, &copies[slot].texture);
     glBindTexture(GL_TEXTURE_2D, copies[slot].texture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    if (copies[slot].width != (GLsizei)width || copies[slot].height != (GLsizei)height || copies[slot].rgba != as_rgba) {
-        glTexImage2D(GL_TEXTURE_2D, 0, as_rgba ? GL_RGBA8 : GL_BGRA_EXT, (GLsizei)width, (GLsizei)height, 0, format,
-                     GL_UNSIGNED_BYTE, source);
+    if (copies[slot].width != (GLsizei)width || copies[slot].height != (GLsizei)height ||
+        copies[slot].internal_format != internal_format) {
+        glTexImage2D(GL_TEXTURE_2D, 0, (GLint)internal_format, (GLsizei)width, (GLsizei)height, 0, format, type, source);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         copies[slot].width = (GLsizei)width;
         copies[slot].height = (GLsizei)height;
-        copies[slot].rgba = as_rgba;
+        copies[slot].internal_format = internal_format;
     } else {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)width, (GLsizei)height, format, GL_UNSIGNED_BYTE, source);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)width, (GLsizei)height, format, type, source);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     free(swapped);

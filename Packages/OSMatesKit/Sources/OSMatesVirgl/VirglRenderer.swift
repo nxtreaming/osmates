@@ -387,8 +387,13 @@ public final class VirglRenderer: GPURenderer {
         guard let base = pixels.baseAddress, let slot = UInt32(exactly: index), width > 0, height > 0,
             pixels.count >= width * height * 4
         else { return false }
-        return noted(
-            osm_virgl_copy(slot, base, UInt32(clamping: width), UInt32(clamping: height), order == .rgba))
+        let layout: UInt32 =
+            switch order {
+            case .bgra: OSM_VIRGL_COPY_BGRA
+            case .rgba: OSM_VIRGL_COPY_RGBA
+            case .rgb10a2: OSM_VIRGL_COPY_RGB10A2
+            }
+        return noted(osm_virgl_copy(slot, base, UInt32(clamping: width), UInt32(clamping: height), layout))
     }
 
     public func dropCopy(ofScanout index: Int) {

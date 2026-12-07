@@ -10,7 +10,7 @@ public enum GPUQueue: Int, Sendable {
 
 // The scanout's resource and the rectangle of it the guest shows; for a blob, the rectangle of its framebuffer, which
 // the renderer holds a copy of from the last flush (ADR-0193). `format` is the resource's virgl format, which the
-// window's layer follows (ADR-0206); a blob's copy is B8G8R8A8.
+// window's layer follows (ADR-0206); a blob's copy is B8G8R8A8, or R10G10B10A2 for a blob of 10-bit pixels.
 public struct GPUScanout: Equatable, Sendable {
     public var resource: UInt32
     public var rectangle: GPURectangle
@@ -195,8 +195,9 @@ final class VirglDevice {
     static let loggedFailures = 32
     // The virtio GPU 2D formats (5.7.6.8), which are virgl's numbers too.
     static let formats2D: Set<UInt32> = [1, 2, 3, 4, 67, 68, 121, 134]
-    // The formats of a scanout's blob the display copies as they lie: B8G8R8A8, B8G8R8X8, R8G8B8A8 and R8G8B8X8.
-    static let blobFormats: [UInt32: GPUPixelOrder] = [1: .bgra, 2: .bgra, 67: .rgba, 134: .rgba]
+    // The formats of a scanout's blob the display copies as they lie: B8G8R8A8, B8G8R8X8, R8G8B8A8, R8G8B8X8, and
+    // R10G10B10A2, which a Windows 3D driver scans out for a 10-bit mode.
+    static let blobFormats: [UInt32: GPUPixelOrder] = [1: .bgra, 2: .bgra, 67: .rgba, 134: .rgba, 8: .rgb10a2]
     // What a driver takes before it gets a Venus context, and BLOB_ALIGNMENT unless the region's pages are its own.
     static let venusFeatures: GPUFeatures = [.resourceBlob, .contextInit]
 
@@ -1059,7 +1060,8 @@ final class VirglDevice {
             return GPUResponse.noData
         }
         guard let resource = resources[layout.resource] else { return GPUResponse.invalidResource }
-        guard let blob = resource.blob, Self.blobFormats[layout.format] != nil, Self.fits(layout, in: blob.size) else {
+        guard let blob = resource.blob, let order = Self.blobFormats[layout.format], Self.fits(layout, in: blob.size)
+        else {
             return GPUResponse.invalidParameter
         }
         let previous = blobScanouts[index]
@@ -1072,7 +1074,9 @@ final class VirglDevice {
             }
             return GPUResponse.unspecified
         }
-        let shown = GPUScanout(resource: layout.resource, rectangle: layout.rectangle, isCopy: true)
+        let shown = GPUScanout(
+            resource: layout.resource, rectangle: layout.rectangle, isCopy: true,
+            format: order == .rgb10a2 ? layout.format : 1)
         scanouts[index] = shown
         changed([(index, .scanout(shown))])
         return GPUResponse.noData
