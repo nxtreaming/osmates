@@ -151,7 +151,7 @@ import Testing
         #expect(expected.count > USBHIDDevice.queueLimit)
         let input = Self.patient(keyInterval: .zero)
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input, polls: 20)
+        let guest = Guest(input)
         defer { guest.finish() }
 
         try await input.perform([.type(text)], width: 800, height: 600)
@@ -188,51 +188,59 @@ import Testing
 
     // MARK: - The keyboard's pace (ADR-0066)
 
-    // A guest that polls the keyboard from its own thread, as a vCPU does, every `polls` microseconds, and takes a
-    // report once it has waited `late` for it. It records each report with the instant the device stamped its take, and
-    // when it first saw each.
-    final class PollingGuest: Sendable {
+    // A guest that takes the keyboard's reports as the device queues them, as an interrupt transfer it keeps pending
+    // completes, once it has waited `late` for each. It records each report with the instant the device stamped its
+    // take, when it first saw each, and the most that waited at once. Its reads run on a task that waits for the
+    // device's signal; `aShiftClickReachesTheGuestInOrder` keeps a guest on a thread of its own, as a vCPU.
+    final class Guest: Sendable {
         let taken = Mutex<[(report: Data, at: ContinuousClock.Instant)]>([])
         let seen = Mutex<[ContinuousClock.Instant]>([])
         let mostWaiting = Mutex(0)
-        private let stopped = Mutex(false)
+        private let queued = FakeSignal()
+        private let took = FakeSignal()
+        private let reading = Mutex<Task<Void, Never>?>(nil)
 
-        init(_ input: USBInput, polls: UInt32 = 200, late: @escaping @Sendable (Int) -> Duration = { _ in .zero }) {
-            Thread { [self] in
-                var waitingSince: ContinuousClock.Instant?
-                while !stopped.withLock({ $0 }) {
-                    let waiting = input.keyboard.backlog.waiting
-                    mostWaiting.withLock { $0 = max($0, waiting) }
-                    if waiting > 0 {
-                        let since = waitingSince ?? .now
-                        if waitingSince == nil {
-                            waitingSince = since
-                            seen.withLock { $0.append(since) }
-                        }
-                        let index = taken.withLock { $0.count }
-                        if ContinuousClock.now - since >= late(index),
-                            case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8)
-                        {
-                            let at = input.keyboard.lastTaken ?? .now
-                            taken.withLock { $0.append((report, at)) }
-                            waitingSince = nil
-                        }
-                    }
-                    usleep(polls)
+        init(_ input: USBInput, late: @escaping @Sendable (Int) -> Duration = { _ in .zero }) {
+            input.keyboard.connect { [queued] in queued.changed() }
+            reading.withLock { $0 = Task { [self] in await read(input.keyboard, late: late) } }
+        }
+
+        private func read(_ keyboard: USBHIDDevice, late: @Sendable (Int) -> Duration) async {
+            while !Task.isCancelled {
+                let version = queued.version
+                let waiting = keyboard.backlog.waiting
+                mostWaiting.withLock { $0 = max($0, waiting) }
+                guard waiting > 0 else {
+                    await queued.wait(after: version)
+                    continue
                 }
-            }.start()
+                seen.withLock { $0.append(.now) }
+                let delay = late(taken.withLock { $0.count })
+                if delay > .zero {
+                    do { try await Task.sleep(for: delay) } catch { return }
+                }
+                if case .completed(let report) = keyboard.transferIn(endpoint: 1, length: 8) {
+                    taken.withLock { $0.append((report, keyboard.lastTaken ?? .now)) }
+                    took.changed()
+                }
+            }
         }
 
         func finish() {
-            stopped.withLock { $0 = true }
+            reading.withLock { $0 }?.cancel()
         }
 
+        // The reports taken once there are `count`, or those taken within 30 seconds.
         func reports(_ count: Int) async throws -> [Data] {
             let deadline = ContinuousClock.now + .seconds(30)
-            while taken.withLock({ $0.count }) < count, ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(1))
+            while true {
+                let version = took.version
+                let reports = taken.withLock { $0.map(\.report) }
+                let left = deadline - .now
+                guard left > .zero, reports.count < count else { return reports }
+                await took.wait(after: version, upTo: left)
+                try Task.checkCancellation()
             }
-            return taken.withLock { $0.map(\.report) }
         }
 
         var takes: [ContinuousClock.Instant] {
@@ -272,7 +280,7 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func keyboardReportsReachTheGuestAKeyIntervalApart() async throws {
         let input = Self.patient(keyInterval: .milliseconds(5))
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input)
+        let guest = Guest(input)
         defer { guest.finish() }
         let expected = try Self.reports(typing: "aBC!d")
 
@@ -290,7 +298,7 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func aLateTakeMovesTheSlotsOn() async throws {
         let input = Self.patient(keyInterval: .milliseconds(5))
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input, late: { $0 == 1 ? .milliseconds(30) : .zero })
+        let guest = Guest(input, late: { $0 == 1 ? .milliseconds(30) : .zero })
         defer { guest.finish() }
 
         try await input.perform([.type("abc")], width: 800, height: 600)
@@ -355,7 +363,7 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func aGuestHeldMidTextGetsItsKeysInOrder() async throws {
         let input = Self.patient(keyInterval: .milliseconds(5))
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input, late: { $0 == 6 ? .milliseconds(300) : .zero })
+        let guest = Guest(input, late: { $0 == 6 ? .milliseconds(300) : .zero })
         defer { guest.finish() }
         let text = "abcdefghij"
         let expected = try Self.reports(typing: text)
@@ -373,7 +381,7 @@ import Testing
         let budgetClock = ManualClock()
         let input = USBInput(keyInterval: .milliseconds(1), budgetClock: budgetClock)
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input, late: { $0 >= 4 ? .seconds(60) : .zero })
+        let guest = Guest(input, late: { $0 >= 4 ? .seconds(60) : .zero })
         defer { guest.finish() }
         let actions = [InputAction.type("abcdefgh")]
         let budget = InputAction.keyboardBudget(of: actions)
@@ -461,7 +469,7 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func typingStopsAtTheNextKeyChangeWhenCancelled() async throws {
         let input = USBInput(keyInterval: .seconds(3600))
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input)
+        let guest = Guest(input)
         defer { guest.finish() }
         let text = "ABCDEFGHIJKLMNOP"
         let typing = Task { try await input.perform([.type(text)], width: 800, height: 600) }
@@ -505,7 +513,7 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func thePersonsKeysKeepThePace() async throws {
         let input = Self.patient()
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input)
+        let guest = Guest(input)
         defer { guest.finish() }
 
         for action in [InputAction.keyDown(.a), .keyUp(.a), .keyDown(.b), .keyUp(.b)] {
@@ -520,7 +528,7 @@ import Testing
 
     // The keyboard's reports for an action that uses no other device, which a guest takes as they come.
     func keyboardReports(of action: InputAction) async throws -> [Data] {
-        let guest = PollingGuest(input)
+        let guest = Guest(input)
         defer { guest.finish() }
         let before = input.keyboard.backlog.taken
         try await input.perform([action], width: 800, height: 600)
