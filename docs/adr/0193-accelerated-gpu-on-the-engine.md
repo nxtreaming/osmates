@@ -28,6 +28,9 @@ date: 2026-11-12
   aligned on both sides: 16 KiB on the Mac, or 4 KiB in a VM made with `hv_vm_config_set_ipa_granule` at 4 KiB, which
   macOS 26 added. An access the guest makes where nothing is mapped exits to the engine.
   This Mac's guest addresses are 36 bits by default and 40 at most (`HypervisorLimits`).
+- A virtio driver's features are known at its `DRIVER_OK`, long after the VM and its page size exist. Linux's
+  `virtio_gpu` takes `BLOB_ALIGNMENT` from 7.2 (ADR-0166): Omarchy's Linux 7.3 has it, Debian 13's 6.12 and Ubuntu
+  26.04's 7.0 do not, and neither does the signed Windows 3D driver package.
 - virglrenderer keeps its contexts and resources without any serialization (ADR-0157 point 6). A driver learns that
   its device lost them only from `VIRTIO_CONFIG_S_NEEDS_RESET` (VIRTIO 1.4, 2.1.2). Linux's `virtio_gpu` has no
   handler for it, and Mesa's virgl and Venus drivers keep their GL and Vulkan objects in the guest's processes, which a
@@ -53,9 +56,9 @@ date: 2026-11-12
    `AcceleratedVirtioGPU` in the display's PCI slot in place of `VirtioGPU`: `1af4:1050`, subsystem `1af4:1101`,
    class 03:80:00, BAR 0 of 64 MiB as the 2D GPU's, a control and a cursor queue of 256, the features `VIRGL`,
    `EDID`, `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT` with the VM's page of point 7 in `blob_alignment`,
-   4096 with the region of point 5 and 16384 without it, a scanout for each of the machine's displays, and the
-   capability sets the renderer fills: `VENUS` only with the region of point 5, and Direct3D's, capability set 7, only
-   with that region and for a Windows guest (the amendment of 2026-11-14).
+   4096 or 16384 with the region of point 5 and 16384 without it, a scanout for each of the machine's displays, and
+   the capability sets the renderer fills: `VENUS` only with the region of point 5, and Direct3D's, capability set 7,
+   only with that region and for a Windows guest (the amendment of 2026-11-14).
    The machine reads the setting from its spec, `hasAcceleratedGraphics`, so the engine capability table decides
    which machines may have it ([ADR-0187](0187-linux-on-the-engine.md)): a Linux machine with a display on the
    engine has it, as on Virtualization.framework, and Machine Settings, `vm set --3d`, `vm create --3d` and `vm info`
@@ -67,12 +70,11 @@ date: 2026-11-12
    leaves the run on the 2D GPU, with the reason in the worker's log. A restore always builds the 2D GPU: no run with
    this device saves its memory (point 8), so saved memory is a 2D run's. With the region of point 5 and a render
    server that started, the renderer runs Venus: the device offers `VENUS` and makes a Venus context for a driver that
-   took `RESOURCE_BLOB` and `CONTEXT_INIT`. The region's pages are 4 KiB (point 7), so a driver without
-   `BLOB_ALIGNMENT`, which places and sizes blobs on its own 4 KiB pages, keeps to them: Debian 13's Linux 6.12 gets a
-   Venus context as Linux 7.2 does. Virtualization.framework's region has the Mac's 16 KiB pages, where Venus still
-   needs `BLOB_ALIGNMENT` (ADR-0166). A fence on a context's ring is that context's: the renderer's polling reads the
-   ring from the render server's shared memory, and the reply goes back to its chain through the device's queue, as
-   every reply does.
+   took `RESOURCE_BLOB` and `CONTEXT_INIT`, and `BLOB_ALIGNMENT` too where the region's pages are the Mac's 16 KiB, as
+   on Virtualization.framework (ADR-0166). Where they are 4 KiB (point 7), a driver without `BLOB_ALIGNMENT`, which
+   places and sizes blobs on its own 4 KiB pages, keeps to them: there Debian 13's Linux 6.12 gets a Venus context as
+   Linux 7.2 does. A fence on a context's ring is that context's: the renderer's polling reads the ring from the render
+   server's shared memory, and the reply goes back to its chain through the device's queue, as every reply does.
 3. **The transport.** A doorbell schedules the work on the device's queue, which takes the chains with `deviceLock`
    held. A request of fewer bytes than a header or more than `GPULimits.requestBytes` is refused with
    `ERR_UNSPEC` without a fence; any other is copied out of guest memory once and goes to `VirglGPU.receive`, which
@@ -112,13 +114,33 @@ date: 2026-11-12
    `ERR_UNSPEC`; the renderer lets a blob's memory go only after `hv_vm_unmap` took it out of the guest (ADR-0157).
    Hypervisor.framework refuses an unmap only of a VM that is gone, as Virtualization.framework's region does, so a
    refused unmap leaves the guest nothing to see either.
-   - The VM's page is Hypervisor.framework's IPA granule. A machine whose GPU has the region, a Linux machine or a
-     Windows clone in a Debug build, has its VM made with `hv_vm_config_set_ipa_granule` at 4 KiB: a 3D driver that
-     takes no `BLOB_ALIGNMENT`, Linux's before 7.2 or the Windows 3D driver package, places and sizes blobs on its own
-     4 KiB pages, which a stage 2 of 16 KiB pages cannot map. The region, `blob_alignment` and the device's checks then
-     keep to 4 KiB, and the worker's log says so at the start. Every other machine, one whose GPU has no region among
-     them, keeps the framework's default, the Mac's 16 KiB. The rule asks nothing of the guest: the granule is fixed
-     when the VM is made, before any driver runs, and a driver with `BLOB_ALIGNMENT` keeps to 4 KiB as well.
+   - The VM's page is Hypervisor.framework's IPA granule, fixed when the VM is made, before any driver runs. A 3D
+     driver that takes no `BLOB_ALIGNMENT`, Linux's before 7.2 or the Windows 3D driver package, places and sizes
+     blobs on its own 4 KiB pages, which a stage 2 of 16 KiB pages cannot map. A machine whose GPU has the region has
+     its VM made with `hv_vm_config_set_ipa_granule` at 4 KiB when it is a Windows clone in a Debug build, or a Linux
+     machine whose configuration records `fourKiBPages`; the region, `blob_alignment` and the device's checks then
+     keep to 4 KiB. Every other machine keeps the framework's default, the Mac's 16 KiB, and a driver with
+     `BLOB_ALIGNMENT` keeps to either. The worker's log names the page at each start.
+   - The record. At `DRIVER_OK` the device knows the features the driver took. A driver that took `RESOURCE_BLOB` and
+     `CONTEXT_INIT` where the device offers `VENUS` can have Venus contexts, and the device tells the worker whether it
+     took `BLOB_ALIGNMENT`; the firmware's driver takes neither, and a device without the region offers no `VENUS`.
+     For a Linux guest, when that answer differs from the pages the run has, the worker tells osmatesd, once in the run
+     and again only if a later driver of the run answers otherwise. osmatesd writes `fourKiBPages` into `config.json`,
+     or takes it out, in the machine's settings turn, and records the event `gpuPages`; the next start takes it. A
+     missing key is the Mac's 16 KiB, as before, so `config.json` keeps its version. A creation's boot records into
+     the staged machine: Debian 13 Desktop's set-up boot runs the desktop's own kernel, so the desktop has 4 KiB pages
+     from its first start, while Omarchy, on Linux 7.3, keeps the Mac's. A clone and an image keep the record, as they
+     keep the guest's disk. A spec file's machine records nothing, and its file may name `fourKiBPages`.
+   - What the person sees. For the rest of the run that found a driver without `BLOB_ALIGNMENT`, the machine's window
+     says "Vulkan Off Until Restart" in its subtitle, as it says "Network Off Until Restart"; `vm events` and
+     `vm_events` have the event, and `vm info` and `vm_info` name the pages of an engine machine with 3D. A restart from
+     inside the guest keeps the VM and its pages; OSMates' Restart, or a stop and a start, takes the new ones.
+   - When the record is wrong, one run pays for it. A kernel that changes, by an upgrade to 7.2, an older kernel from
+     the boot menu or a revert to a snapshot made with another one, runs once on the pages its predecessor needed. On
+     16 KiB pages a driver without `BLOB_ALIGNMENT` gets no Venus context in that run, so a Vulkan program's
+     `vkCreateInstance` fails with `ERROR_OUT_OF_HOST_MEMORY` once Mesa's Venus driver is installed, and OpenGL through
+     vrend is unchanged; on 4 KiB pages a driver with it runs Venus at the cost below for that run. Either run corrects
+     the record for the next.
    - At 4 KiB, `hv_vm_map` takes offsets and lengths of 4 KiB pages, and host memory that starts on one, also 4 KiB
      into a page of the Mac's; the guest reads the host's words at each such page. Measured on an M4 Pro with macOS 27,
      a vCPU with its stage 1 in 4 KiB pages: the first store to each 4 KiB page of fresh memory takes 1.1 to 1.2 µs
@@ -164,10 +186,17 @@ date: 2026-11-12
 ## Consequences
 
 - A Linux guest on the engine whose machine has 3D acceleration draws OpenGL through vrend and, with Mesa's Venus
-  driver, Vulkan through Venus, with its stock drivers and whatever its kernel: Debian 13's Linux 6.12 too. On
+  driver, Vulkan through Venus, with its stock drivers and whatever its kernel: Debian 13's Linux 6.12 too, from the
+  start after its machine first saw that driver, which for Debian 13 Desktop is its creation's set-up boot. On
   Virtualization.framework Vulkan still needs Linux 7.2 and Mesa 26.2.4.
-- Such a machine pays point 7's cost of 4 KiB pages: a desktop starts about 0.4 s later, work on the guest's processors
-  takes a few percent longer, random access over a few tens of MiB up to twice as long, and drawing is unchanged.
+- Only a machine whose driver lacks `BLOB_ALIGNMENT` pays point 7's cost of 4 KiB pages: a desktop starts about 0.4 s
+  later, work on the guest's processors takes a few percent longer, random access over a few tens of MiB up to twice
+  as long, and drawing is unchanged. Linux 7.2 and later keep the Mac's pages and their speed.
+- A Linux machine made before its driver was seen, as one made before this rule, installed by hand from an ISO or
+  imported, has no Vulkan through Venus in its first start where its kernel lacks `BLOB_ALIGNMENT`, and has it from
+  the next; that run's window says so.
+- A guest controls one bit of its machine's configuration through the features its driver takes, which changes only
+  the pages of its own next start.
 - Debian 13's Mesa 25.0.7 offers no swapchain on its Venus device here, where Omarchy's Mesa 26.3.1 does, so a Vulkan
   program with a window there takes lavapipe; Vulkan without a window runs on the Mac's GPU.
 - In a run with the device, the firmware puts every 64-bit BAR in the high window, so the guest finds the other
@@ -192,12 +221,18 @@ date: 2026-11-12
   36 bits this Mac gives by default for up to 55 GiB of RAM.
 - **A window for every machine.** EDK2 would move every 64-bit BAR of every machine, Windows' saved memory with them.
 - **Exits for the region's accesses.** Each access of the guest's Vulkan memory would stop a vCPU.
-- **4 KiB pages only for a guest whose driver needs them.** The granule is fixed when the VM is made, before the
-  guest's driver negotiates. Its kernel's version, from the agent or the image's metadata, tells only of the last run
-  or of the image as made, and `BLOB_ALIGNMENT` is the fact that counts, which the device learns once the driver starts.
-  A record of it for each machine would spare Linux 7.2 and later point 7's cost, for state kept per machine and a run
-  without Venus each time it is wrong; a setting would ask the person about pages. Outside random access over tens of
-  MiB the cost is a few percent.
+- **4 KiB pages for every machine whose GPU has the region.** The rule of 2026-12-07's first change: no state, and
+  Venus on Debian 13 from its first start, but every Linux 7.2 or later desktop, which gains nothing from them, paid
+  point 7's cost at each start and in its work.
+- **The kernel's version, from the agent or the image's metadata.** It tells only of the last run or of the image as
+  made, and a version is not the feature: `BLOB_ALIGNMENT` is the fact that counts, which the device sees at the
+  driver's start.
+- **A field in the template for images known to need it.** Debian 13 Desktop's set-up boot runs its kernel, so the
+  record holds before the desktop's first start without a field that would go stale when the image's kernel moves.
+- **Waiting for a refused Venus context.** It would spare a guest that never runs Vulkan the cost, but the record and
+  the window's line would come whenever a program first asks, often in a later run, so the person would wait one
+  restart more.
+- **A setting.** It would ask the person about pages, which only the guest's driver decides.
 - **The 2D GPU with the features switched on.** It keeps its own resources and saved state for Windows' 2D driver;
   the renderer holds a virgl GPU's, which nothing saves.
 - **A reset on restore for Linux.** Neither the kernel's driver nor Mesa's come back from it; the guest's desktop
@@ -428,5 +463,6 @@ date: 2026-11-12
   scanouts are 4 ports, each connected or not through `pmodes[i].enabled` with one display event for a change, each with
   its EDID serial and its own cursor.
 - Points 1, 2 and 7 are amended on 2026-12-07: a Linux machine whose GPU has the region gets 4 KiB pages too, where
-  only a Windows clone did, so a driver without `BLOB_ALIGNMENT`, Debian 13's Linux 6.12 among them, gets Venus on the
-  engine. Point 7 has the measurements, Alternatives the rule for guests that need it alone.
+  only a Windows clone did, once it recorded a 3D driver without `BLOB_ALIGNMENT`, Debian 13's Linux 6.12 among them,
+  which then gets Venus on the engine; a driver with it keeps the Mac's 16 KiB. Point 7 has the rule, the record and
+  the measurements, and Alternatives the first rule of that day, 4 KiB pages for every such machine.
