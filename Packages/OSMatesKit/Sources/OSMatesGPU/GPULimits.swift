@@ -5,10 +5,10 @@ public struct GPULimits: Equatable, Sendable {
     // Live resources: Mesa makes one for each buffer and texture a program keeps.
     public var resources: Int
     public var resourceBytes: Int
-    // Live contexts, one for each guest process that draws with OpenGL or Vulkan.
+    // Live contexts, one for each guest process that draws with OpenGL, Vulkan or Direct3D.
     public var contexts: Int
-    // Live Venus contexts among them: each is a process of the render server's, with its own Vulkan device.
-    public var venusContexts: Int
+    // Live Venus and Direct3D contexts among them: each is a process of the render server's, with its own device.
+    public var serverContexts: Int
     // Backing entries of all resources together; each holds a mapping of guest memory.
     public var backingEntries: Int
     // Fits an ATTACH_BACKING of `GPUProtocol.largestBacking` entries; Mesa's command buffers stay under 300 KiB.
@@ -18,12 +18,12 @@ public struct GPULimits: Equatable, Sendable {
 
     public init(
         resources: Int, resourceBytes: Int, contexts: Int, backingEntries: Int, requestBytes: Int,
-        mappedBytes: Int = 1 << 30, venusContexts: Int = 8
+        mappedBytes: Int = 1 << 30, serverContexts: Int = 8
     ) {
         self.resources = resources
         self.resourceBytes = resourceBytes
         self.contexts = contexts
-        self.venusContexts = venusContexts
+        self.serverContexts = serverContexts
         self.backingEntries = backingEntries
         self.requestBytes = requestBytes
         self.mappedBytes = mappedBytes
@@ -33,13 +33,13 @@ public struct GPULimits: Equatable, Sendable {
     // mapped, which leaves the guest's allocator room between its blobs.
     public static let standard = GPULimits(
         resources: 1 << 15, resourceBytes: 2 << 30, contexts: 64, backingEntries: 1 << 20,
-        requestBytes: 32 + 16 * GPUProtocol.largestBacking, mappedBytes: Int(hostVisibleSize / 2), venusContexts: 32)
+        requestBytes: 32 + 16 * GPUProtocol.largestBacking, mappedBytes: Int(hostVisibleSize / 2), serverContexts: 32)
 
-    // A Windows 3D driver makes a VIRGL context beside each process's Venus context, and one for each GDI device's
-    // copies to the screen, so its contexts are twice the Venus ones and as many again.
+    // A Windows 3D driver makes a VIRGL context beside each process's Venus or Direct3D context, and one for each GDI
+    // device's copies to the screen, so its contexts are twice the render server's and as many again.
     public static let windows: GPULimits = {
         var limits = standard
-        limits.contexts = 4 * limits.venusContexts
+        limits.contexts = 4 * limits.serverContexts
         return limits
     }()
 
@@ -77,8 +77,8 @@ public struct GPUCounters: Equatable, Sendable {
     public var contexts = 0 {
         didSet { peakContexts = max(peakContexts, contexts) }
     }
-    public var venusContexts = 0 {
-        didSet { peakVenusContexts = max(peakVenusContexts, venusContexts) }
+    public var serverContexts = 0 {
+        didSet { peakServerContexts = max(peakServerContexts, serverContexts) }
     }
     public var backingEntries = 0
     public var mappedBytes = 0 {
@@ -86,7 +86,7 @@ public struct GPUCounters: Equatable, Sendable {
     }
     // The most at once since the device was made, across its resets.
     public private(set) var peakContexts = 0
-    public private(set) var peakVenusContexts = 0
+    public private(set) var peakServerContexts = 0
     public private(set) var peakMappedBytes = 0
     public private(set) var peakResourceBytes = 0
     public var flushes = 0

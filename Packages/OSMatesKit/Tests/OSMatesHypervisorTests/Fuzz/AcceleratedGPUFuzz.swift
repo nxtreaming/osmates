@@ -8,8 +8,8 @@ import OSMatesTesting
 // The accelerated GPU on the engine as a driver reaches it (ADR-0193): virgl requests with blobs, contexts and fences on
 // the control and cursor queues through the transport, BAR 2 placed, moved and turned off, new display sizes and the
 // display event; besides what a driver does to any virtio device. Each input drives a Linux guest's device on the Mac's
-// 16 KiB pages and a Windows guest's on 4 KiB ones. The host-visible region's pages stay whole, inside the high window
-// and over nothing else, and none is left in the guest's addresses once the device stops.
+// 16 KiB pages and a Windows guest's on 4 KiB ones, which offers Direct3D too. The host-visible region's pages stay
+// whole, inside the high window and over nothing else, and none is left in the guest's addresses once the device stops.
 enum AcceleratedGPUFuzz {
     enum Operation: Int, CaseIterable {
         case request, bar, decoding, preferred, clear, signal, finish
@@ -22,7 +22,7 @@ enum AcceleratedGPUFuzz {
     ]
     static let limits = GPULimits(
         resources: 8, resourceBytes: 1 << 22, contexts: 3, backingEntries: 16, requestBytes: 4096,
-        mappedBytes: 1 << 20, venusContexts: 2)
+        mappedBytes: 1 << 20, serverContexts: 2)
     static let types: [UInt32] = [
         0x0100, 0x0101, 0x0102, 0x0103, 0x0104, 0x0105, 0x0106, 0x0107, 0x0108, 0x0109, 0x010A, 0x010C, 0x010D,
         0x0200, 0x0201, 0x0202, 0x0203, 0x0204, 0x0205, 0x0206, 0x0207, 0x0208, 0x0209, 0x0300, 0x0301,
@@ -43,14 +43,17 @@ enum AcceleratedGPUFuzz {
         var input = FuzzInput(bytes)
         let page = system == .windows ? IPAGranule.fourKiB.bytes : IPAGranule.sixteenKiB.bytes
         let renderer = FakeGPURenderer()
-        renderer.update { $0.capsets[4] = (0, 160) }
+        renderer.update {
+            $0.capsets[4] = (0, 160)
+            $0.capsets[7] = (0, 60)
+        }
         let space = RecordedAddressSpace(page: page)
         let driving = VirtioFuzz.Driving(maximums: [256, 256], offered: UInt64(GPUFeatures.offered.rawValue))
         let display = DisplaySpec(width: 1280, height: 800)
         guard let initial = AcceleratedVirtioGPU.displays(display, count: 2, system: system) else {
             fatalError("virtio-gpu-3d: no EDID for the machine's display")
         }
-        let gpu = VirglGPU(displays: initial, limits: limits, hostVisible: true)
+        let gpu = VirglGPU(displays: initial, limits: limits, hostVisible: true, direct3D: system == .windows)
         do {
             try gpu.start { renderer }
         } catch {
@@ -145,7 +148,7 @@ enum AcceleratedGPUFuzz {
             bytes += V.bytes(UInt64(input.choice(4))) + V.bytes(size) + entries(count)
         case 0x0200:
             let name = Array("fuzz".utf8)
-            bytes += V.words(UInt32(name.count), input.flag() ? UInt32(input.choice(6)) : field())
+            bytes += V.words(UInt32(name.count), input.flag() ? UInt32(input.choice(8)) : field())
             bytes += name + [UInt8](repeating: 0, count: 64 - name.count)
         case 0x0208:
             let offset =

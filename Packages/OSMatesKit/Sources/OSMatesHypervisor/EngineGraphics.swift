@@ -62,9 +62,10 @@ extension HypervisorMachine {
                 "The GPU has no host-visible region: its window ends at \(window.upperBound >> 30) GiB, past this Mac's \(limits.maximumAddressBits)-bit guest addresses"
             )
         }
+        let windows = spec.guestSystem == .windows
         let gpu = VirglGPU(
-            displays: initial, limits: spec.guestSystem == .windows ? .windows : .standard,
-            hostVisible: highWindow != nil, highDynamicRange: spec.highDynamicRange == true)
+            displays: initial, limits: windows ? .windows : .standard, hostVisible: highWindow != nil,
+            direct3D: windows, highDynamicRange: spec.highDynamicRange == true)
         do {
             try gpu.start(renderer: makeRenderer)
         } catch {

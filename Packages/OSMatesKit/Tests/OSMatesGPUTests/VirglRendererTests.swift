@@ -741,7 +741,7 @@ struct VirglRendererTests {
         #expect(R.type(of: fenced) == 0x1100 && R.fence(of: fenced) == 1 << 41)
         #expect(R.type(of: try send(gpu, R.request(R.header(0x0201, context: 1)), ram: ram)) == 0x1100)
         let counters = gpu.counters
-        #expect(counters.rendererErrors == 0 && counters.fencesCompleted == 1 && counters.venusContexts == 0)
+        #expect(counters.rendererErrors == 0 && counters.fencesCompleted == 1 && counters.serverContexts == 0)
 
         gpu.stop()
         #expect(kill(pid, 0) == -1 && errno == ESRCH, "the server is gone")
@@ -789,7 +789,7 @@ struct VirglRendererTests {
         #expect(gpu.capsets == [1, 2, 4], "the capability sets are the device's from its start")
         #expect(R.type(of: try send(gpu, R.contextCreate(1, contextInit: 4), ram: ram)) == 0x1200)
         #expect(R.type(of: try send(gpu, R.contextCreate(2, contextInit: 2), ram: ram)) == 0x1100)
-        #expect(gpu.counters.venusContexts == 0 && gpu.counters.contexts == 1)
+        #expect(gpu.counters.serverContexts == 0 && gpu.counters.contexts == 1)
     }
 
     @Test func refusesASecondRendererAndMissingLibraries() throws {

@@ -60,7 +60,7 @@ import Testing
         device.features = .offered
         #expect(type(device, R.contextCreate(2, contextInit: 4)) == 0x1100)
         #expect(renderer.current.contextCapsets == [1: 2, 2: 4])
-        #expect(device.counters.contexts == 2 && device.counters.venusContexts == 1)
+        #expect(device.counters.contexts == 2 && device.counters.serverContexts == 1)
     }
 
     // A Windows 3D driver that takes no BLOB_ALIGNMENT places Venus memory on its own 4 KiB pages, which a region of
@@ -83,25 +83,25 @@ import Testing
         let regionless = makeDevice(hostVisible: false)
         regionless.features = device.features
         #expect(type(regionless, R.contextCreate(4, contextInit: 4)) == 0x1205)
-        #expect(device.counters.venusContexts == 1 && renderer.current.violations.isEmpty)
+        #expect(device.counters.serverContexts == 1 && renderer.current.violations.isEmpty)
     }
 
-    @Test func boundsVenusContexts() {
+    @Test func boundsServerContexts() {
         let device = makeDevice(
             limits: GPULimits(
                 resources: 8, resourceBytes: 1 << 20, contexts: 4, backingEntries: 8, requestBytes: 4096,
-                venusContexts: 2))
+                serverContexts: 2))
         #expect(type(device, R.contextCreate(1, contextInit: 4)) == 0x1100)
         #expect(type(device, R.contextCreate(2, contextInit: 4)) == 0x1100)
-        #expect(type(device, R.contextCreate(3, contextInit: 4)) == 0x1201, "past the Venus contexts")
+        #expect(type(device, R.contextCreate(3, contextInit: 4)) == 0x1201, "past the render server's contexts")
         #expect(type(device, R.contextCreate(3, contextInit: 2)) == 0x1100, "an OpenGL context still fits")
         #expect(type(device, R.request(R.header(0x0201, context: 1))) == 0x1100)
-        #expect(device.counters.venusContexts == 1)
+        #expect(device.counters.serverContexts == 1)
         #expect(type(device, R.contextCreate(4, contextInit: 4)) == 0x1100, "the destroyed one's room")
         #expect(type(device, R.contextCreate(5, contextInit: 2)) == 0x1100)
         #expect(type(device, R.contextCreate(6, contextInit: 2)) == 0x1201, "past the contexts")
         device.reset()
-        #expect(device.counters.venusContexts == 0 && device.counters.contexts == 0)
+        #expect(device.counters.serverContexts == 0 && device.counters.contexts == 0)
         #expect(renderer.current.violations.isEmpty)
     }
 
@@ -116,12 +116,12 @@ import Testing
             #expect(type(device, R.contextCreate(2 * process + 1, contextInit: 4)) == 0x1100)
             #expect(type(device, R.contextCreate(2 * process + 2, contextInit: 2)) == 0x1100)
         }
-        #expect(type(device, R.contextCreate(65, contextInit: 4)) == 0x1201, "past the Venus contexts")
+        #expect(type(device, R.contextCreate(65, contextInit: 4)) == 0x1201, "past the render server's contexts")
         for id in UInt32(65)...128 {
             #expect(type(device, R.contextCreate(id, contextInit: 2)) == 0x1100)
         }
         #expect(type(device, R.contextCreate(129, contextInit: 2)) == 0x1201, "past the contexts")
-        #expect(device.counters.peakContexts == 128 && device.counters.peakVenusContexts == 32)
+        #expect(device.counters.peakContexts == 128 && device.counters.peakServerContexts == 32)
     }
 
     // The most at once of each, which destroys and resets do not lower.
@@ -137,7 +137,7 @@ import Testing
         region.answer()
         let counters = device.counters
         #expect(counters.contexts == 0 && counters.mappedBytes == 0 && counters.resourceBytes == 0)
-        #expect(counters.peakContexts == 2 && counters.peakVenusContexts == 1)
+        #expect(counters.peakContexts == 2 && counters.peakServerContexts == 1)
         #expect(counters.peakResourceBytes == 32768 && counters.peakMappedBytes == 32768)
     }
 

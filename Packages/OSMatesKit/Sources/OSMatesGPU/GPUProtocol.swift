@@ -64,6 +64,8 @@ public enum GPUProtocol {
         public static let virgl: UInt32 = 1
         public static let virgl2: UInt32 = 2
         public static let venus: UInt32 = 4
+        // Direct3D 11 for a Windows 3D driver's user-mode driver, which the render server runs on DXMT.
+        public static let direct3D: UInt32 = 7
         // virtio_gpu_ctx_create's context_init: the capset in its low byte, no flags beyond.
         public static let mask: UInt32 = 0xFF
 
@@ -73,6 +75,7 @@ public enum GPUProtocol {
             case virgl: "VIRGL"
             case virgl2: "VIRGL2"
             case venus: "VENUS"
+            case direct3D: "D3D"
             default: "\(id)"
             }
         }

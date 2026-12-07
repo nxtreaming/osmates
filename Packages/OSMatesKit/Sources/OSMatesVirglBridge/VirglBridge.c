@@ -47,6 +47,7 @@ static osm_virgl_log_fn log_fn;
 static osm_virgl_server_fn server_fn;
 static bool started;
 static bool venus;
+static bool direct3d;
 static char failure[512];
 static char host[2048];
 // The renderer's context of no share, whose group holds every resource's texture; a reset makes another.
@@ -217,7 +218,7 @@ static void end_display(void)
 }
 
 int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fence_fn context_fence,
-                    osm_virgl_log_fn log, osm_virgl_server_fn server)
+                    osm_virgl_log_fn log, osm_virgl_server_fn server, bool with_direct3d)
 {
     if (started)
         return fail(-1, "the renderer has started already");
@@ -227,6 +228,7 @@ int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fe
     log_fn = log;
     server_fn = server;
     venus = false;
+    direct3d = false;
     failure[0] = 0;
     host[0] = 0;
 
@@ -299,8 +301,10 @@ int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fe
     }
 
     virgl_set_log_callback(on_log, cookie, NULL);
-    // The render server takes every Venus context; vrend stays in this process.
+    // The render server takes every Venus and Direct3D context; vrend stays in this process.
     int flags = server ? VIRGL_RENDERER_VENUS | VIRGL_RENDERER_RENDER_SERVER : 0;
+    if (server && with_direct3d)
+        flags |= VIRGL_RENDERER_D3D;
     int result = virgl_renderer_init(cookie, flags, &callbacks);
     if (result != 0 && flags != 0) {
         say(VIRGL_LOG_LEVEL_WARNING, "Venus did not start (%d); the renderer goes on with OpenGL alone", result);
@@ -312,6 +316,7 @@ int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fe
         return fail(-8, "virgl_renderer_init failed: %d", result);
     }
     venus = flags != 0;
+    direct3d = (flags & VIRGL_RENDERER_D3D) != 0;
     started = true;
     return 0;
 }
@@ -319,6 +324,11 @@ int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fe
 bool osm_virgl_has_venus(void)
 {
     return started && venus;
+}
+
+bool osm_virgl_has_direct3d(void)
+{
+    return started && direct3d;
 }
 
 static void end_view(void)

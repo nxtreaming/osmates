@@ -12,6 +12,8 @@ public final class VirglGPU: @unchecked Sendable {
     private let displays: [GPUDisplay]
     public let limits: GPULimits
     private let hostVisible: Bool
+    // A Windows guest's GPU, which offers the Direct3D capability set when the renderer fills it.
+    private let direct3D: Bool
     // The machine's EDID says HDR, so its windows show a floating-point scanout in EDR (ADR-0206).
     public let highDynamicRange: Bool
     // Counts what the display showed, which the device bumps on the renderer's thread and the window reads on its own.
@@ -40,22 +42,23 @@ public final class VirglGPU: @unchecked Sendable {
     // The scanout's preferred size, which GET_DISPLAY_INFO tells, and its EDID, if any.
     public convenience init(
         width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard, hostVisible: Bool = false,
-        highDynamicRange: Bool = false
+        direct3D: Bool = false, highDynamicRange: Bool = false
     ) {
         self.init(
             displays: [GPUDisplay(width: width, height: height, edid: edid)], limits: limits, hostVisible: hostVisible,
-            highDynamicRange: highDynamicRange)
+            direct3D: direct3D, highDynamicRange: highDynamicRange)
     }
 
     // A scanout for each display, 1 to 16 (ADR-0188).
     public init(
-        displays: [GPUDisplay], limits: GPULimits = .standard, hostVisible: Bool = false,
+        displays: [GPUDisplay], limits: GPULimits = .standard, hostVisible: Bool = false, direct3D: Bool = false,
         highDynamicRange: Bool = false
     ) {
         precondition((1...GPUProtocol.scanoutSlots).contains(displays.count), "a GPU of \(displays.count) scanouts")
         self.displays = displays
         self.limits = limits
         self.hostVisible = hostVisible
+        self.direct3D = direct3D
         self.highDynamicRange = highDynamicRange
         shown = Mutex(
             Shown(
@@ -87,7 +90,8 @@ public final class VirglGPU: @unchecked Sendable {
             do {
                 let renderer = try makeRenderer()
                 let device = VirglDevice(
-                    renderer: renderer, displays: displays, limits: limits, hostVisible: hostVisible)
+                    renderer: renderer, displays: displays, limits: limits, hostVisible: hostVisible,
+                    direct3D: direct3D)
                 device.frameChanged = { [weak self] in self?.frames.add(1, ordering: .releasing) }
                 device.displayChanged = { [weak self] scanout, change in self?.noteChange(scanout, change) }
                 device.displayRead = { [weak self] in self?.handlers.withLock { $0.displayRead }?() }

@@ -3,22 +3,32 @@ import Foundation
 import Metal
 import os
 
-// virglrenderer's render server, which runs each Venus context's Vulkan driver in a process outside the worker.
+// virglrenderer's render server, which runs each Venus context's Vulkan driver, and each Direct3D context's, in a
+// process outside the worker.
 public struct RenderServer: Equatable, Sendable {
     public var executable: URL
     // The Khronos loader's manifest of the one driver it may load.
     public var driverManifest: URL
+    // DXMT, which a Direct3D context's process loads by its name from the server's rpath; nil runs no Direct3D.
+    public var direct3D: URL?
 
-    public init(executable: URL, driverManifest: URL) {
+    public init(executable: URL, driverManifest: URL, direct3D: URL? = nil) {
         self.executable = executable
         self.driverManifest = driverManifest
+        self.direct3D = direct3D
     }
 
-    // The loader and the driver are in the bundle's Frameworks, which the server's rpath names.
+    // The name a Direct3D context's process opens DXMT by.
+    public static let direct3DLibrary = "libdxmt-native.dylib"
+
+    // The loader, the driver and DXMT are in the bundle's Frameworks, which the server's rpath names; a bundle without
+    // DXMT runs no Direct3D.
     public static func inBundle(_ bundle: URL) -> RenderServer {
-        RenderServer(
+        let direct3D = bundle.appending(path: "Contents/Frameworks/\(direct3DLibrary)")
+        return RenderServer(
             executable: bundle.appending(path: "Contents/Helpers/virgl_render_server"),
-            driverManifest: bundle.appending(path: "Contents/Resources/vulkan/icd.d/kosmickrisp_icd.json"))
+            driverManifest: bundle.appending(path: "Contents/Resources/vulkan/icd.d/kosmickrisp_icd.json"),
+            direct3D: FileManager.default.fileExists(atPath: direct3D.path) ? direct3D : nil)
     }
 
     // Nothing of the worker's: the one driver, no layers, and the server's own path for its contexts' processes.

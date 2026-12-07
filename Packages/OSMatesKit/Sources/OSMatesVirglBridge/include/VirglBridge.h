@@ -12,11 +12,14 @@ typedef void (*osm_virgl_log_fn)(void *cookie, int level, const char *message);
 typedef int (*osm_virgl_server_fn)(void *cookie);
 
 // On the renderer's thread, which every later call shares; 0 on success, else osm_virgl_failure says why.
-// Without `server`, or when the server it starts fails, the renderer runs OpenGL alone.
+// Without `server`, or when the server it starts fails, the renderer runs OpenGL alone. `with_direct3d` has the server
+// run Direct3D contexts too, on the backend library its contexts' processes load.
 int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fence_fn context_fence,
-                    osm_virgl_log_fn log, osm_virgl_server_fn server);
+                    osm_virgl_log_fn log, osm_virgl_server_fn server, bool with_direct3d);
 // Whether Venus runs, in the render server `server` started.
 bool osm_virgl_has_venus(void);
+// Whether that server runs Direct3D contexts too.
+bool osm_virgl_has_direct3d(void);
 // Ends the renderer and its display; it may start again after.
 void osm_virgl_stop(void);
 const char *osm_virgl_failure(void);

@@ -479,7 +479,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             framebuffer.dropScratchPages()
         }
         Self.logger.notice(
-            "The accelerated GPU's guest held at most \(counters.peakContexts) contexts, \(counters.peakVenusContexts) of them Venus, \(counters.peakResourceBytes >> 20) MiB of resources and \(counters.peakMappedBytes >> 20) MiB in the host-visible region at once; \(counters.refused) of \(counters.requests) requests were refused"
+            "The accelerated GPU's guest held at most \(counters.peakContexts) contexts, \(counters.peakServerContexts) of them in the render server, \(counters.peakResourceBytes >> 20) MiB of resources and \(counters.peakMappedBytes >> 20) MiB in the host-visible region at once; \(counters.refused) of \(counters.requests) requests were refused"
         )
         if let hostVisible, hostVisible.scratchFaults > 0 {
             Self.logger.notice(

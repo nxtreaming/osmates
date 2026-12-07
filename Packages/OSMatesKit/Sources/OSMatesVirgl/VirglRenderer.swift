@@ -125,7 +125,7 @@ public final class VirglRenderer: GPURenderer {
                 : { cookie in
                     guard let cookie else { return -1 }
                     return Unmanaged<VirglRenderer>.fromOpaque(cookie).takeUnretainedValue().launchRenderServer()
-                })
+                }, self.renderServer?.direct3D != nil)
         if !osm_virgl_has_venus() {
             renderServerProcess?.stop()
             renderServerProcess = nil
@@ -181,6 +181,8 @@ public final class VirglRenderer: GPURenderer {
 
     public var hasVenus: Bool { osm_virgl_has_venus() }
 
+    public var hasDirect3D: Bool { osm_virgl_has_direct3d() }
+
     private func log(_ level: Int, _ message: String) {
         let line = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if level >= Int(VIRGL_LOG_LEVEL_ERROR.rawValue) {
@@ -205,14 +207,16 @@ public final class VirglRenderer: GPURenderer {
         return call() == 0
     }
 
-    // VIRGL always, VIRGL2 when vrend has a version of it, as QEMU offers them, and VENUS while the server runs.
+    // VIRGL always, VIRGL2 when vrend has a version of it, as QEMU offers them, VENUS while the server runs, and the
+    // Direct3D set while it runs DXMT.
     public var capsets: [UInt32] {
         let virgl = [GPUProtocol.Capset.virgl, GPUProtocol.Capset.virgl2].filter { id in
             let capset = capset(id)
             return capset.size > 0 && (id == GPUProtocol.Capset.virgl || capset.version > 0)
         }
         let venus = hasVenus && capset(GPUProtocol.Capset.venus).size > 0
-        return virgl + (venus ? [GPUProtocol.Capset.venus] : [])
+        let direct3D = hasDirect3D && capset(GPUProtocol.Capset.direct3D).size > 0
+        return virgl + (venus ? [GPUProtocol.Capset.venus] : []) + (direct3D ? [GPUProtocol.Capset.direct3D] : [])
     }
 
     public func capset(_ id: UInt32) -> (version: UInt32, size: Int) {

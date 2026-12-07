@@ -198,8 +198,11 @@ final class VirglDevice {
     // The formats of a scanout's blob the display copies as they lie: B8G8R8A8, B8G8R8X8, R8G8B8A8, R8G8B8X8, and
     // R10G10B10A2, which a Windows 3D driver scans out for a 10-bit mode.
     static let blobFormats: [UInt32: GPUPixelOrder] = [1: .bgra, 2: .bgra, 67: .rgba, 134: .rgba, 8: .rgb10a2]
-    // What a driver takes before it gets a Venus context, and BLOB_ALIGNMENT unless the region's pages are its own.
-    static let venusFeatures: GPUFeatures = [.resourceBlob, .contextInit]
+    // What a driver takes before it gets a context in the render server, and BLOB_ALIGNMENT unless the region's pages
+    // are its own.
+    static let serverFeatures: GPUFeatures = [.resourceBlob, .contextInit]
+    // The capability sets whose contexts the render server runs, each in a process of its own.
+    static let serverCapsets: Set<UInt32> = [GPUProtocol.Capset.venus, GPUProtocol.Capset.direct3D]
 
     let renderer: any GPURenderer
     let limits: GPULimits
@@ -255,17 +258,18 @@ final class VirglDevice {
 
     convenience init(
         renderer: any GPURenderer, width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard,
-        hostVisible: Bool = false
+        hostVisible: Bool = false, direct3D: Bool = false
     ) {
         self.init(
             renderer: renderer, displays: [GPUDisplay(width: width, height: height, edid: edid)], limits: limits,
-            hostVisible: hostVisible)
+            hostVisible: hostVisible, direct3D: direct3D)
     }
 
-    // A scanout for each display, 1 to 16. Venus maps all a context's host-visible memory, so a device without the
-    // region does not offer it.
+    // A scanout for each display, 1 to 16. Venus and Direct3D map all a context's host-visible memory, so a device
+    // without the region offers neither; Direct3D is a Windows driver's alone, for a device that `direct3D` lets.
     init(
-        renderer: any GPURenderer, displays: [GPUDisplay], limits: GPULimits = .standard, hostVisible: Bool = false
+        renderer: any GPURenderer, displays: [GPUDisplay], limits: GPULimits = .standard, hostVisible: Bool = false,
+        direct3D: Bool = false
     ) {
         precondition((1...GPUProtocol.scanoutSlots).contains(displays.count), "a GPU of \(displays.count) scanouts")
         self.renderer = renderer
@@ -273,7 +277,13 @@ final class VirglDevice {
         scanouts = Array(repeating: nil, count: displays.count)
         cursors = Array(repeating: nil, count: displays.count)
         self.limits = limits
-        capsets = renderer.capsets.filter { $0 != GPUProtocol.Capset.venus || hostVisible }
+        capsets = renderer.capsets.filter { capset in
+            switch capset {
+            case GPUProtocol.Capset.venus: hostVisible
+            case GPUProtocol.Capset.direct3D: hostVisible && direct3D
+            default: true
+            }
+        }
         renderer.fenceSignaled = { [unowned self] fence in fenceSignaled(fence) }
         renderer.contextFenceSignaled = { [unowned self] context, ring, fence in
             ringSignaled(Ring(context: context, index: ring), fence)
@@ -593,7 +603,7 @@ final class VirglDevice {
         counters.resources = 0
         counters.resourceBytes = 0
         counters.contexts = 0
-        counters.venusContexts = 0
+        counters.serverContexts = 0
         counters.backingEntries = 0
     }
 
@@ -774,9 +784,9 @@ final class VirglDevice {
             let capset = contextInit & GPUProtocol.Capset.mask
             guard contextInit == capset, capset == 0 || (features.contains(.contextInit) && capsets.contains(capset))
             else { return reply(GPUResponse.invalidParameter) }
-            let isVenus = capset == GPUProtocol.Capset.venus
-            guard !isVenus || takesVenus else { return reply(GPUResponse.invalidParameter) }
-            guard contexts.count < limits.contexts, !isVenus || counters.venusContexts < limits.venusContexts else {
+            let inServer = Self.serverCapsets.contains(capset)
+            guard !inServer || takesServerContexts else { return reply(GPUResponse.invalidParameter) }
+            guard contexts.count < limits.contexts, !inServer || counters.serverContexts < limits.serverContexts else {
                 return reply(GPUResponse.outOfMemory)
             }
             guard renderer.createContext(id, name: name, capset: capset) else {
@@ -785,14 +795,14 @@ final class VirglDevice {
             }
             contexts[id] = Context(name: Self.printable(name), capset: capset)
             counters.contexts = contexts.count
-            counters.venusContexts += isVenus ? 1 : 0
+            counters.serverContexts += inServer ? 1 : 0
             return reply(GPUResponse.noData)
         case .contextDestroy:
             let id = header.context
             guard let context = contexts.removeValue(forKey: id) else { return reply(GPUResponse.invalidContext) }
             renderer.destroyContext(id)
             counters.contexts = contexts.count
-            counters.venusContexts -= context.capset == GPUProtocol.Capset.venus ? 1 : 0
+            counters.serverContexts -= Self.serverCapsets.contains(context.capset) ? 1 : 0
             // Its rings' fences went with it, so their replies go now.
             for entry in ringPending where entry.ring?.ring.context == id {
                 entry.isSignaled = true
@@ -818,10 +828,10 @@ final class VirglDevice {
         }
     }
 
-    // Venus maps all a context's host-visible memory on the region's pages: those of the Mac only a driver that took
-    // BLOB_ALIGNMENT keeps to, and 4 KiB ones any driver does.
-    private var takesVenus: Bool {
-        guard features.isSuperset(of: Self.venusFeatures), let sharedMemory else { return false }
+    // Venus and Direct3D map all a context's host-visible memory on the region's pages: those of the Mac only a driver
+    // that took BLOB_ALIGNMENT keeps to, and 4 KiB ones any driver does.
+    private var takesServerContexts: Bool {
+        guard features.isSuperset(of: Self.serverFeatures), let sharedMemory else { return false }
         return features.contains(.blobAlignment) || sharedMemory.page <= GPUProtocol.driverPage
     }
 
