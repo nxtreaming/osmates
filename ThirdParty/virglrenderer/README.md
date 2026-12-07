@@ -23,8 +23,8 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
   carried for it until 2026-12-06). It builds on macOS as it is.
 - Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `7b0f9d6ad3a8` plus OSMates' commits, one
   or a series for each merge request, in this order, each signed. The seven vrend commits sent upstream each carry
-  their test in virglrenderer's `tests/`. `7ee7299f` and the three vkr commits have none there; OSMates' tests cover
-  them, as their entries say. The Direct3D series, last, is not for upstream:
+  their test in virglrenderer's `tests/`. `7ee7299f`, the three vkr commits and `f3aaa35b` have none there; OSMates'
+  tests cover them, as their entries say. The Direct3D series is not for upstream:
   - `70c107cb` vrend/blitter: build GLSL ES 3.00 shaders on ES 3.0 hosts,
     [!1713](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1713). The blitter's shaders asked
     for GLSL ES 3.10, which an OpenGL ES 3.0 host such as ANGLE on Metal does not compile, so blits that need a shader
@@ -112,6 +112,19 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
     (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererDirect3DTests.swift`) has the real render server fill
     the capability set, wire format 2 with DXMT's capabilities, make and end a context, and retire fences of its
     ordered rings and of an event ring through the GPU's polling, with no DXMT.
+  - `f3aaa35b` vrend: type shm blobs as linear textures for copies and blits; not yet sent. A Windows 3D kernel
+    driver presents with `RESOURCE_COPY_REGION` between Venus blobs and vrend resources in a context of its own,
+    after `PIPE_RESOURCE_SET_TYPE` gives a blob a format and a layout. vrend typed only dma-buf, so on macOS, where
+    Venus memory is shm, the command failed and the context with it. A shm blob now gets a texture whose one linear
+    plane lies inside the blob: one plane, a linear modifier or none, a format that is neither compressed nor depth,
+    a stride of at least a row, and the plane's end inside the blob, else the command fails as before. Before a copy
+    or a blit reads such a texture, the box it reads comes from the memory, and after one writes it the box goes
+    back, each through a buffer of vrend's own. OSMates tests it on the Mac:
+    `VirglRendererTests.copiesBetweenVenusMemoryAndTexturesAsAKernelDriverPresents`
+    (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererVenusCopyTests.swift`) has a Venus context in the render
+    server export a 64 x 32 surface with rows 512 bytes apart from 4 KiB on, and a VIRGL context type it, copy it into
+    a 3D resource and read it back, copy the resource and a 16 x 8 rectangle of it into the blob, with every byte
+    outside the plane kept, and refuse a plane past the blob, a short stride and a tiled modifier.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) is superseded by upstream's
   eventfd emulation (!1727), which only a renderer started with `VIRGL_RENDERER_THREAD_SYNC` uses; the worker starts
   none, so virglrenderer keeps no fence thread on macOS and the worker's polling retires Venus' fences from the shared
