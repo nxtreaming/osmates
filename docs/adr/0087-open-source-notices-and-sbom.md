@@ -90,7 +90,12 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
      (`DYNAMIC_LINK`), in Debug and official Release builds, with its license notice and, as its source, the pinned
      commit of its fork in the `osmates` organization, which its manifest and the window link: DXMT, which the render
      server's Direct3D contexts open by name. It keeps its own install name and interface, so a build of the same
-     source can take its place, with the bundle signed again.
+     source can take its place, with the bundle signed again. It also keeps the Metal selectors its fork calls that
+     the SDK's headers lack: `setLogicOperationEnabled:` and `setLogicOperation:` for logic operations, which feature
+     level 11_1 needs; `createMachPort`, `eventPort` and `newSharedEventWithMachPort:` for shared fences and keyed
+     mutexes; and `addLabel:after:`, `insertMetric:` and `updateLabel:value:` for its HUD. That is the one exception
+     to [ADR-0002](0002-public-apis-only.md), for a third-party library OSMates carries and does not change for it;
+     OSMates' own code calls public API alone.
    - `GPL-3.0-only` only for what OSMates carries unlinked and unmodified (`CONTAINS`), with its source beside each
      release: WinFsp's installer.
 
@@ -251,3 +256,6 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   to its source at the pinned commit of `osmates/dxmt`. LLVM 15's libraries linked into DXMT bring NCSA and Unicode,
   Inc.'s terms of `ConvertUTF.cpp`, `LicenseRef-Unicode-ConvertUTF`. The point now also names BSL-1.0 and
   `GPL-3.0-only`, which the amendment of 2026-11-09 and ADR-0164 point 17 allowed.
+- Point 5 is rewritten in place on 2026-12-07: DXMT keeps the Metal selectors its fork calls outside the SDK's
+  headers, the one exception to [ADR-0002](0002-public-apis-only.md), as it ships to every Windows machine with 3D
+  ([ADR-0193](0193-accelerated-gpu-on-the-engine.md)'s Windows amendment).

@@ -128,3 +128,10 @@ copy into the guest ran at 4 MB/s, and often stopped.
 - [ADR-0202](0202-app-window-spike.md) adds `windows/watch` on 2026-11-13, which the Windows agent answers from its
   resident session helper with one app's top-level windows, long-polled on WinEvent hooks, and the Linux and macOS
   agents with -32007. Only a Debug worker's app window spike asks.
+- [ADR-0193](0193-accelerated-gpu-on-the-engine.md) adds `device/drivers` and `device/install` on 2026-12-07, which
+  the Windows agent answers through the configuration manager and SetupAPI, and the Linux and macOS agents with
+  -32007. `device/drivers` {id} gives the PCI device instances, present or not, that have the ID among their hardware
+  and compatible IDs, at most 64 in order of the instance: `instance`, `present`, the driver's published `inf` and
+  `version`, and a present device's `problem`. `device/install` {inf, id} installs the INF's driver on the present
+  devices of the ID with `UpdateDriverForPlugAndPlayDevices` and `INSTALLFLAG_FORCE`, and answers `restart`, true
+  when Windows finishes at its next restart. The host closes the connection on an answer out of that shape.

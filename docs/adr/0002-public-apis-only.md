@@ -32,3 +32,9 @@ public fallback, and its use is recorded in an ADR.
 Some features arrive later or work differently than they would with private SPI. Windows guests need an engine built
 on Hypervisor.framework instead of Virtualization.framework. In return, macOS updates are less likely to break
 the product, and "public APIs only" can be stated to customers truthfully.
+
+## Amendments
+
+- 2026-12-07: the rule binds OSMates' own code. DXMT, the third-party Direct3D 11 library the render server loads for
+  Windows guests, keeps the Metal selectors its fork calls that the SDK's headers lack, named in
+  [ADR-0087](0087-open-source-notices-and-sbom.md) point 5, which owns that exception.
