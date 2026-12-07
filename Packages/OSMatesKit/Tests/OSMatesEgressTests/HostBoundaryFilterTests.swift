@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
@@ -669,48 +670,71 @@ extension HTTPRelayTests {
         #expect(server.accepted.isEmpty)
     }
 
-    // The production parameters never take lo0, which a connection to the Mac's own address would.
+    // The production parameters never take lo0: each address a plain connection reaches over lo0 alone is refused.
+    // 127.0.0.1 is one on every Mac. The Mac's own address is one where only lo0 reaches it; where its interface does
+    // too, as en0 on GitHub's virtual Macs, the connection goes out that interface to the Mac as `host`, which the
+    // filter decides before any relay connects (ADR-0153 points 6 and 9).
     @Test func prohibitsTheLoopbackInterface() async throws {
-        let parameters = UpstreamConnector.guarded.parameters()
         let listener = try NWListener(using: .tcp)
-        let port = Locked<UInt16?>(nil)
+        let (ports, readied) = AsyncStream<UInt16>.makeStream()
         listener.stateUpdateHandler = { state in
-            if case .ready = state { port.set(listener.port?.rawValue) }
+            if case .ready = state, let port = listener.port?.rawValue { readied.yield(port) }
         }
         listener.newConnectionHandler = { $0.cancel() }
         listener.start(queue: .global())
         defer { listener.cancel() }
-        for _ in 0..<200 where port.value == nil { try await Task.sleep(for: .milliseconds(10)) }
-        let listening = try #require(port.value)
-        var targets = [(interface: "lo0", address: "127.0.0.1")]
-        if let own = Self.ownAddress() { targets.append(own) } else { print("No non-loopback IPv4 address to try") }
-        for target in targets {
-            let connection = NWConnection(
-                host: NWEndpoint.Host(target.address), port: NWEndpoint.Port(rawValue: listening)!, using: parameters)
-            let state = Locked<String>("")
-            let path = Locked<String>("no path")
-            connection.stateUpdateHandler = { update in
-                if let current = connection.currentPath {
-                    let interfaces = current.availableInterfaces.map { "\($0.name) (\($0.type))" }
-                    let local = current.localEndpoint.map { "\($0)" } ?? "nowhere"
-                    path.set("\(interfaces.joined(separator: ", ")) from \(local)")
-                }
-                switch update {
-                case .ready: state.set("ready")
-                case .failed, .waiting: state.set("refused")
-                default: break
-                }
+        let port = try #require(try await withDeadline(.seconds(5)) { await ports.first { _ in true } })
+        var overLoopback: [String] = []
+        for target in ["127.0.0.1", "::1"] + [Self.ownAddress()].compactMap(\.self) {
+            let plain = try await Self.reach(target, port: port, using: .tcp)
+            guard plain.isReady, plain.isOverLoopbackAlone else {
+                print("\(target) is \(plain), so the guarded parameters are not tried on it")
+                continue
             }
-            connection.start(queue: .global())
-            for _ in 0..<300 where state.value.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-            connection.cancel()
-            #expect(
-                state.value == "refused", "\(target.address) of \(target.interface): \(state.value) over \(path.value)")
+            overLoopback.append(target)
+            let guarded = try await Self.reach(target, port: port, using: UpstreamConnector.guarded.parameters())
+            #expect(!guarded.isReady, "\(target): \(guarded)")
+        }
+        #expect(overLoopback.contains("127.0.0.1"), "\(overLoopback)")
+    }
+
+    struct Reached: CustomStringConvertible {
+        var isReady: Bool
+        var interfaces: [(name: String, type: NWInterface.InterfaceType)]
+
+        var isOverLoopbackAlone: Bool {
+            !interfaces.isEmpty && interfaces.allSatisfy { $0.type == .loopback }
+        }
+
+        var description: String {
+            let path = interfaces.map { "\($0.name) (\($0.type))" }.joined(separator: ", ")
+            return "\(isReady ? "ready" : "refused") over \(path)"
         }
     }
 
-    // An IPv4 address of a broadcast interface that is up, and the interface's name, from getifaddrs.
-    static func ownAddress() -> (interface: String, address: String)? {
+    // Ready, or refused with `.waiting` or `.failed`, within 5 seconds, and the interfaces of its path then.
+    static func reach(_ host: String, port: UInt16, using parameters: NWParameters) async throws -> Reached {
+        let connection = NWConnection(
+            host: NWEndpoint.Host(host), port: try #require(NWEndpoint.Port(rawValue: port)), using: parameters)
+        defer { connection.cancel() }
+        let (states, changed) = AsyncStream<Reached>.makeStream()
+        connection.stateUpdateHandler = { state in
+            let isReady: Bool
+            switch state {
+            case .ready: isReady = true
+            case .waiting, .failed: isReady = false
+            default: return
+            }
+            let interfaces = connection.currentPath?.availableInterfaces.map { (name: $0.name, type: $0.type) } ?? []
+            changed.yield(Reached(isReady: isReady, interfaces: interfaces))
+        }
+        connection.start(queue: .global())
+        let reached = try await withDeadline(.seconds(5)) { await states.first { _ in true } }
+        return try #require(reached, "\(host) neither connected nor was refused")
+    }
+
+    // An IPv4 address of a broadcast interface that is up, from getifaddrs.
+    static func ownAddress() -> String? {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return nil }
         defer { freeifaddrs(list) }
@@ -720,7 +744,7 @@ extension HTTPRelayTests {
                 let address = entry.pointee.ifa_addr, address.pointee.sa_family == sa_family_t(AF_INET)
             else { continue }
             let value = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
-            return (String(cString: entry.pointee.ifa_name), IPv4Address(UInt32(bigEndian: value)).description)
+            return IPv4Address(UInt32(bigEndian: value)).description
         }
         return nil
     }

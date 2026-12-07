@@ -103,8 +103,11 @@ What the probes measured, on macOS 27.0.1 (26A434), xnu-12377.121.6 being the ne
    the Mac's loopback; have the service listen on another address and allow host:<port>"; one inside `0.0.0.0/8`,
    `::/128` or `::ffff:0.0.0.0/104` "is not a destination". Wider ranges stay rules; the checks win.
 9. **Connections OSMates opens for a guest.** The relay connects through `UpstreamConnector.guarded`:
-   `prohibitedInterfaceTypes = [.loopback]`, which measurements showed refuses every address of the Mac, and an address check of
-   the never set and `fe80::/10` only. A refusal resets the guest before its first byte is read. The HTTPS relay upstream takes
+   `prohibitedInterfaceTypes = [.loopback]`, which refuses every path that only lo0 offers, and an address check of the
+   never set and `fe80::/10` only. The loopback addresses and lo0's aliases take lo0 alone on every Mac, and so did the
+   Mac's own addresses on the Macs measured. Where the Mac's interface reaches its own address too, as en0 does on
+   GitHub's virtual macOS runners, the connection goes out that interface to the Mac as `host`, which point 6 decides
+   before any relay connects. A refusal resets the guest before its first byte is read. The HTTPS relay upstream takes
    the same connector.
 10. **What stays.** DNS through the Mac, port forwards, ssh, readiness, Remote (7330 on 127.0.0.1 alone, 7331 behind
     `DevicePeerFilter`), the divert listeners, vmnet's configuration, and IPv4 broadcast and multicast in Open, which
