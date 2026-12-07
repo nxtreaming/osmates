@@ -32,7 +32,8 @@ date: 2026-12-05
   assets can't change. raw.githubusercontent.com limits anonymous clients and answers `text/plain`. GitHub Pages serves
   a project site from a branch or from a deployment, with `application/xml` and `max-age=600` for an XML file.
 - `GITHUB_TOKEN` can't move a ref across a change to `.github/workflows`
-  ([ADR-0092](0092-publishing-docs-with-each-release.md)).
+  ([ADR-0092](0092-publishing-docs-with-each-release.md)). GitHub doesn't accept GitHub Actions as a bypass actor on a
+  repository ruleset, so a branch ruleset that refuses updates refuses the release job's token too.
 - `Package.resolved` on `main` had lost the three packages only the private package needs, as a build without it
   rewrote the file, so an official build resolved them anew, unpinned.
 - The decisions of 2026-12-05: releases run on GitHub Actions when a `v*` tag is pushed; the signing material lives in
@@ -68,11 +69,11 @@ date: 2026-12-05
 4. **The jobs.** `build`, in `release`: checks the tag, checks out the private package at the commit the tag records,
    builds, signs and notarizes (`release.sh build`), writes the appcast (`release.sh feed`, the only step with Sparkle's
    key), encrypts the dSYMs (`release.sh dsyms`), and keeps what follows in an artifact for a day. `publish`, with
-   `contents: write` and no secret: the GitHub release (point 6), then the appcast (point 7). `site`: moves `site` to
-   the tag's commit (ADR-0092 point 6); the branch's ruleset lets only the repository's admins and GitHub Actions move
-   it. `announce`, in `release`: posts to Discord
-   ([ADR-0154](0154-beta-updates-and-release-announcements.md) point 13). One release runs at a time, and no feed names
-   a file before its release is public.
+   `contents: write` and no secret: the GitHub release (point 6), then the appcast (point 7). `site`: fast-forwards
+   `site` to the tag's commit with `GITHUB_TOKEN` (ADR-0092 point 6); the branch's ruleset "site" refuses its deletion
+   and any move that is not a fast-forward to everyone but the repository's admins. `announce`, in `release`: posts to
+   Discord ([ADR-0154](0154-beta-updates-and-release-announcements.md) point 13). One release runs at a time, and no
+   feed names a file before its release is public.
 5. **Checks.** `release.sh build` runs every check `release.sh` made on the Mac, among them the soak's gate of ADR-0118
    point 17, whose record's macOS major is the SDK's. Before that, `release.sh check-tag` stops unless the tag is
    annotated, verified by GitHub, of the right form for `MARKETING_VERSION`, on `main`, and names a commit on `main` of
@@ -138,8 +139,8 @@ date: 2026-12-05
   host is a rule's target and a branch to publish from, with no app release.
 - The first release from a tag signs the feed again with 0.1.0's and 0.2.0's items moved to GitHub, after which the
   site and the account service need only GitHub's prefix.
-- A release whose range changes `.github/workflows` moves `site` by hand with the push its `site` job prints. The first
-  release from a tag does.
+- A release whose range changes `.github/workflows`, or that follows a docs fix cherry-picked onto `site`, moves `site`
+  by hand: an admin runs the push its `site` job prints. The first release from a tag does.
 - A fix to the release scripts after a soak needs no new soak; a change to the app's code does.
 - The image updates weekly. When it drops Xcode 27.1, releases fail until `release.yml` names the Xcode to use.
 - Losing the age key loses every release's dSYMs; it is kept with the other recovery material.

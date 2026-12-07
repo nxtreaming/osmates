@@ -78,11 +78,12 @@ A release of the default channel is soaked before its tag, and a beta is not soa
   Only then it commits `appcast.xml` to the branch `appcast`, if the branch still has the feed the build read, asks
   GitHub Pages to build it, and waits until `https://downloads.osmates.com/appcast.xml` serves it. No feed names a file
   before its release is public.
-- **site**: moves the branch `site`, which osmates.com publishes the reference and release notes from, to the tag's
-  commit ([ADR-0092](../adr/0092-publishing-docs-with-each-release.md)). The branch's ruleset lets only the
-  repository's admins and GitHub Actions move it. GitHub still refuses `GITHUB_TOKEN` a move across a change to
-  `.github/workflows`; the job then fails and prints the `git push --force origin <tag>^{commit}:refs/heads/site` to
-  run by hand.
+- **site**: fast-forwards the branch `site`, which osmates.com publishes the reference and release notes from, to the
+  tag's commit with `GITHUB_TOKEN` ([ADR-0092](../adr/0092-publishing-docs-with-each-release.md)). The branch's
+  ruleset refuses its deletion and any move that is not a fast-forward to everyone but the repository's admins.
+  GitHub refuses `GITHUB_TOKEN` a move across a change to `.github/workflows`, and the ruleset refuses it a move past a
+  docs fix cherry-picked onto `site` since the last release. The job then fails and prints the
+  `git push --force origin <tag>^{commit}:refs/heads/site` for an admin to run.
 - **announce**, in the environment `release`: posts to `#osmates-releases` ([Announcements](#announcements)).
 
 ### Dry run
