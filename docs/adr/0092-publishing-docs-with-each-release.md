@@ -50,8 +50,8 @@ previously reported are fixed. The issue list is:
 - password expiry only if a Windows machine's account shows it, which a guest check must verify.
 
 Of what [ADR-0090](0090-linux-machines-from-arm-disk-images.md) leaves, the console log without the kernel's
-messages on images without grubby or update-grub is a known issue. The removable-media loader a disk image needs and
-the 64 KiB-page kernels Apple silicon doesn't run are limits Apple sets.
+messages at a disk image's first start, and on Alpine at every start, is a known issue. The removable-media loader a
+disk image needs and the 64 KiB-page kernels Apple silicon doesn't run are limits Apple sets.
 
 AppKit's About panel shows its `ApplicationVersion` option as the version, with "Version" before it when it looks like
 a number, and leaves the build out when the `Version` option is empty. It names the app with `CFBundleName` unless the

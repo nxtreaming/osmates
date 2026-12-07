@@ -229,9 +229,10 @@ The qcow2, tar and xz fuzz targets follow
 - An agent's URL is fetched by the Mac, so no guest network rule applies to it; the digest and boot checks keep
   anything but a bootable disk image that matches its checksum out of the machine. A rule for the URLs agents name
   would belong to egress filtering.
-- The kernel console script knows grubby and update-grub only, so on openSUSE and Alpine `serial.log` lacks the
-  kernel's messages. Alpine's cloud-init renders network-config with ENI, which drops the Mac's name servers: the
-  guest takes the ones DHCP gives.
+- Alpine's Limine has no tool for its command line, so the kernel console script leaves it alone and an Alpine
+  machine's `serial.log` lacks the kernel's messages ([ADR-0073](0073-guest-disk-space-and-kernel-faults.md) point 7).
+  Alpine's cloud-init renders network-config with ENI, which drops the Mac's name servers: the guest takes the ones
+  DHCP gives.
 - An account's password locked with `!` becomes `*` on every image, which changes nothing for password logins.
 - The domain imports Compression for the gzip decoder that stops at 1 MiB; Foundation's writes all a stream holds.
 - A 64 KiB-page kernel cannot boot on Apple silicon, and the host cannot see the page size: the machine shows no
