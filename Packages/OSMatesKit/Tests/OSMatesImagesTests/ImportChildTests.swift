@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 import Virtualization
@@ -47,12 +48,15 @@ import Virtualization
     }
 
     @Test func aCancelEndsTheChild() async throws {
+        let marker = FileManager.default.temporaryDirectory.appending(path: "osmates-child-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: marker) }
         let started = ContinuousClock.now
         let run = Task {
             try await ImageChild.run(
-                URL(filePath: "/bin/sleep"), arguments: ["30"], descriptors: [], name: "sleep")
+                URL(filePath: "/bin/sh"), arguments: ["-c", "touch \"$0\"; exec /bin/sleep 30", marker.path],
+                descriptors: [], name: "sleep")
         }
-        try await Task.sleep(for: .milliseconds(200))
+        try await eventually { FileManager.default.fileExists(atPath: marker.path) }
         run.cancel()
         await #expect(throws: CancellationError.self) { try await run.value }
         #expect(ContinuousClock.now - started < .seconds(10))

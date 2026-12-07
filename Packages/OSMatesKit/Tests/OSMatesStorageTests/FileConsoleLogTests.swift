@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import OSMatesApplication
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -100,18 +101,16 @@ import Testing
     @Test func marksWhatItDropped() throws {
         let gate = Gate()
         let log = try FileConsoleLogs(write: gate.write, limits: FileConsoleLog.Limits(pending: 8)).open(url) { _ in }
-        func waitForWrite(_ count: Int) {
-            while gate.state.withLock({ $0.calls }) < count {
-                Thread.sleep(forTimeInterval: 0.01)
-            }
+        func waitForWrite(_ count: Int) throws {
+            try eventuallyOnThisThread { gate.state.withLock { $0.calls } >= count }
         }
         // The writer holds "held" in its first write, so the next 8 bytes fill what waits and "lost" finds no room.
         append("held", to: log)
-        waitForWrite(1)
+        try waitForWrite(1)
         append("12345678", to: log)
         append("lost", to: log)
         gate.open()
-        waitForWrite(2)
+        try waitForWrite(2)
         append("next\n", to: log)
         log.close(within: .seconds(5))
         #expect(
@@ -138,10 +137,8 @@ import Testing
         let log = try FileConsoleLogs(write: gate.write, limits: FileConsoleLog.Limits()).open(url) { _ in }
         append("refused\n", to: log)
         gate.open()
-        while gate.state.withLock({ $0.calls }) == 0 {
-            Thread.sleep(forTimeInterval: 0.01)
-        }
-        Thread.sleep(forTimeInterval: 0.1)
+        // The write read its failure as it was called.
+        try eventuallyOnThisThread { gate.state.withLock { $0.calls } > 0 }
         gate.state.withLock { $0.failing = 0 }
         append("landed\n", to: log)
         log.close(within: .seconds(5))

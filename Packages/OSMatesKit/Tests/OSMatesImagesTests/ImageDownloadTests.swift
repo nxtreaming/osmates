@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -63,17 +64,9 @@ import Testing
 
     @Test func cancellingADownloadKeepsThePartialFile() async throws {
         ImageServer.stall("/disk.raw", after: 1 << 20)
-        let started = Mutex(false)
         let (cache, image) = (cache, image)
-        let download = Task {
-            try await cache.baseImage(of: image, limit: .max) { step in
-                if case .downloading(let received, _) = step, received > 0 { started.withLock { $0 = true } }
-            }
-        }
-        for _ in 0..<500 where !started.withLock({ $0 }) && !FileManager.default.fileExists(atPath: partial.path) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try await Task.sleep(for: .milliseconds(100))
+        let download = Task { try await cache.baseImage(of: image, limit: .max) { _ in } }
+        try await eventually { Self.size(of: partial) == 1 << 20 }
 
         download.cancel()
 
@@ -150,12 +143,11 @@ import Testing
     @Test func keepsASharedDownloadForTheCallerThatStays() async throws {
         ImageServer.stall("/disk.raw", after: 1 << 20)
         let (cache, image) = (cache, image)
-        let leaving = Task { try await cache.baseImage(of: image, limit: .max) { _ in } }
-        let staying = Task { try await cache.baseImage(of: image, limit: .max) { _ in } }
-        for _ in 0..<500 where !FileManager.default.fileExists(atPath: partial.path) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try await Task.sleep(for: .milliseconds(100))
+        let (left, stays) = (Heard(), Heard())
+        let leaving = Task { try await cache.baseImage(of: image, limit: .max) { _ in left.note() } }
+        let staying = Task { try await cache.baseImage(of: image, limit: .max) { _ in stays.note() } }
+        // A caller that joins the download hears its progress so far, or its first.
+        try await eventually { left.any && stays.any && Self.size(of: partial) == 1 << 20 }
 
         leaving.cancel()
 
@@ -240,6 +232,24 @@ import Testing
         _ = try await cache.baseImage(of: image, limit: .max) { _ in }
 
         #expect(await cache.isCached(image))
+    }
+}
+
+extension ImageDownloadTests {
+    // A partial download's bytes, which the download writes before it reads more.
+    static func size(of file: URL) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int) ?? 0
+    }
+}
+
+// Whether a caller's progress said anything yet.
+final class Heard: Sendable {
+    private let heard = Mutex(false)
+
+    var any: Bool { heard.withLock { $0 } }
+
+    func note() {
+        heard.withLock { $0 = true }
     }
 }
 

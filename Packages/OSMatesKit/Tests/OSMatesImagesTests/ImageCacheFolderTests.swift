@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -71,9 +72,7 @@ extension ImageDownloadTests {
         let image = restoreImage
         let download = Task { try await cache.restoreImage(image) { _ in } }
         let partial = folder("Images").appending(path: "macos-25A354.download")
-        for _ in 0..<500 where !FileManager.default.fileExists(atPath: partial.path) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually { FileManager.default.fileExists(atPath: partial.path) }
 
         place.url = folder("Drive Images")
         #expect(!(await cache.isCached(image)))

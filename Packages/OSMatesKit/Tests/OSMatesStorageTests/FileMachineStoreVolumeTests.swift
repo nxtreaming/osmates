@@ -355,8 +355,9 @@ import Testing
         try place(machine)
         _ = try await move(machine.id)
         let cut = driveLibrary.appending(path: ".\(VirtualMachineID()).moving", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: cut, withIntermediateDirectories: false)
-        try await Task.sleep(for: .milliseconds(20))
+        try FileManager.default.createDirectory(
+            at: cut, withIntermediateDirectories: false,
+            attributes: [.creationDate: Date.now.addingTimeInterval(-60)])
         volumes.detach(Self.external)
         _ = try await store.machines()
 

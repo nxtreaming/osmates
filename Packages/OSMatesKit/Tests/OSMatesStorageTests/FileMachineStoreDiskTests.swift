@@ -159,7 +159,7 @@ extension FileMachineStoreTests {
         let gate = LibraryTrashTests.Gate()
         let restarted = FileMachineStore(
             library: library, sshConfiguration: root.appending(path: "SSH/config"), removeTrashed: gate.remove)
-        await restarted.reclaim(leftBefore: try await startedAfter())
+        await restarted.reclaim(leftBefore: startedAfter())
         gate.open()
         await restarted.trash.settle()
 

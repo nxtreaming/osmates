@@ -92,7 +92,7 @@ extension FileMachineStoreTests {
         let left = bundle.exportClone(JobID())
         try Data(repeating: 1, count: 8192).write(to: left)
 
-        await store.reclaim(leftBefore: try await startedAfter())
+        await store.reclaim(leftBefore: startedAfter())
         await store.trash.settle()
 
         #expect(!FileManager.default.fileExists(atPath: left.path))

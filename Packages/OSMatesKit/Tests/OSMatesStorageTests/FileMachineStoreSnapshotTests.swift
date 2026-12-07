@@ -9,10 +9,10 @@ import Testing
 extension FileMachineStoreTests {
     static let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
-    func snapshot(_ name: String, of configuration: MachineConfiguration, screen: Data? = nil) async throws
-        -> SnapshotRecord
-    {
-        let record = SnapshotRecord(name: name, includesMemory: false, hardware: .test)
+    func snapshot(
+        _ name: String, of configuration: MachineConfiguration, screen: Data? = nil, createdAt: Date = .now
+    ) async throws -> SnapshotRecord {
+        let record = SnapshotRecord(name: name, createdAt: createdAt, includesMemory: false, hardware: .test)
         try await store.stageSnapshot(record.id, of: configuration.id, withSuspendedMemory: false)
         try await store.commitSnapshot(record, screen: screen, of: configuration.id)
         return record
@@ -113,8 +113,7 @@ extension FileMachineStoreTests {
     @Test func listsDetailsNewestLast() async throws {
         let configuration = configuration()
         _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
-        let first = try await snapshot("first", of: configuration)
-        try await Task.sleep(for: .milliseconds(10))
+        let first = try await snapshot("first", of: configuration, createdAt: .now.addingTimeInterval(-60))
         let second = try await snapshot("second", of: configuration)
 
         let records = try await store.snapshots(of: configuration.id)

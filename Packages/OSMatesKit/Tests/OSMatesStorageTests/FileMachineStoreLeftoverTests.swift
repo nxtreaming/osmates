@@ -15,15 +15,14 @@ extension FileMachineStoreTests {
     }
 
     // A start after the leftovers were made, as a successor's.
-    func startedAfter() async throws -> Date {
-        try await Task.sleep(for: .milliseconds(20))
-        return .now
+    func startedAfter() -> Date {
+        .now.addingTimeInterval(60)
     }
 
     @Test func reclaimsACloneCutBeforeItJoined() async throws {
         let cut = try folder(store.stagingBundle(for: VirtualMachineID()).url)
 
-        await store.reclaim(leftBefore: try await startedAfter())
+        await store.reclaim(leftBefore: startedAfter())
 
         #expect(!exists(cut))
         #expect(await trashIsEmpty())
@@ -38,7 +37,7 @@ extension FileMachineStoreTests {
         try await store.beginCreation(creation)
         let inCreation = try folder(store.stagingBundle(for: creation.id).stagedSnapshot(UUID()).url)
 
-        await store.reclaim(leftBefore: try await startedAfter())
+        await store.reclaim(leftBefore: startedAfter())
 
         #expect(!exists(staged) && !exists(inCreation))
         #expect(try await store.snapshots(of: configuration.id) == [kept])
@@ -49,7 +48,7 @@ extension FileMachineStoreTests {
         let saving = try folder(bundle.suspension.staged.url, holding: 1 << 20)
         try Data().write(to: bundle.workerLock)
 
-        await store.reclaim(leftBefore: try await startedAfter())
+        await store.reclaim(leftBefore: startedAfter())
 
         #expect(!exists(saving))
     }
@@ -60,7 +59,7 @@ extension FileMachineStoreTests {
         let worker = try LockHolder(bundle.workerLock)
         defer { worker.stop() }
 
-        await store.reclaim(leftBefore: try await startedAfter())
+        await store.reclaim(leftBefore: startedAfter())
 
         #expect(exists(saving))
     }
@@ -71,11 +70,11 @@ extension FileMachineStoreTests {
         let discs = try folder(bundle.discs)
 
         let worker = try LockHolder(bundle.workerLock)
-        await store.reclaim(leftBefore: try await startedAfter())
+        await store.reclaim(leftBefore: startedAfter())
         #expect(exists(discs), "a running machine's")
         worker.stop()
 
-        await store.reclaim(leftBefore: try await startedAfter())
+        await store.reclaim(leftBefore: startedAfter())
         #expect(!exists(discs))
     }
 
@@ -98,7 +97,7 @@ extension FileMachineStoreTests {
         let creation = creation()
         try await store.beginCreation(creation)
 
-        await store.reclaim(leftBefore: try await startedAfter())
+        await store.reclaim(leftBefore: startedAfter())
 
         #expect(try await store.creations() == [creation])
     }
@@ -111,14 +110,13 @@ extension FileMachineStoreTests {
             library.appending(path: ".\(UUID().uuidString.lowercased()).creating", directoryHint: .isDirectory))
         let notSnapshot = try folder(bundle.snapshots.appending(path: ".not-a-uuid.creating"))
 
-        await store.reclaim(leftBefore: try await startedAfter())
+        await store.reclaim(leftBefore: startedAfter())
 
         #expect(exists(notes) && exists(foo) && exists(lowercase) && exists(notSnapshot))
     }
 
     @Test func leavesWhatThisOsmatesdStaged() async throws {
-        let startedAt = Date.now
-        try await Task.sleep(for: .milliseconds(20))
+        let startedAt = Date.now.addingTimeInterval(-60)
         let bundle = try await store.create(configuration(), rootDiskFrom: baseImage, seed: seed)
         let clone = try folder(store.stagingBundle(for: VirtualMachineID()).url)
         let staged = try folder(bundle.stagedSnapshot(UUID()).url)

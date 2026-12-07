@@ -6,19 +6,15 @@ import Testing
 
 @testable import OSMatesStorage
 
-// Another process's exclusive flock on a file, as Virtualization.framework's service holds a running machine's disk
-// (ADR-0124 point 1). It ends with the test's `stop()` or after a minute.
+// An exclusive flock on a file, as Virtualization.framework's service holds a running machine's disk (ADR-0124 point
+// 1). A flock belongs to its open file, so the store's own opens meet it as they meet another process's. It ends with
+// the test's `stop()`.
 final class LockHolder {
-    private let process = Process()
+    private let descriptor: Int32
 
     init(_ file: URL) throws {
-        process.executableURL = URL(filePath: "/usr/bin/lockf")
-        process.arguments = ["-k", file.path, "/bin/sleep", "60"]
-        try process.run()
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !Self.isLocked(file), ContinuousClock.now < deadline {
-            usleep(10_000)
-        }
+        descriptor = open(file.path, O_RDWR | O_CREAT | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o644)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
     static func isLocked(_ file: URL) -> Bool {
@@ -28,13 +24,8 @@ final class LockHolder {
         return false
     }
 
-    // Not waitUntilExit: it has blocked a test for 20 minutes after lockf had exited, past the test's time limit.
     func stop() {
-        process.terminate()
-        let deadline = ContinuousClock.now + .seconds(10)
-        while process.isRunning, ContinuousClock.now < deadline {
-            usleep(10_000)
-        }
+        close(descriptor)
     }
 }
 
