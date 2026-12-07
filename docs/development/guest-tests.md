@@ -496,13 +496,19 @@ never offers them, and a base, which is no clone, refuses them too
 with `manage-bde -protectors -disable C: -RebootCount 0`, as Secure Boot's state is in PCR 7. After the next start,
 `bcdedit /set testsigning on` and a restart let the driver load.
 
-A Debug build also gives such a clone the accelerated GPU, for a test-signed 3D driver:
+A Debug build also gives such a clone the accelerated GPU, for a Windows 3D driver under test:
 `osmates vm set <clone> --3d` on the shut-down clone, and `--no-3d` takes it back to the 2D GPU. The clone needs a
 display. As with 3D on Linux, it then has no suspend and no snapshot with memory. A Release build refuses both, and
 refuses to start a clone a Debug build left with 3D on, so turn it off in a Debug build first
 ([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.md), amendment of 2026-11-14). The accelerated GPU is PCI
-revision 2 and the 2D GPU revision 1, so viogpudo keeps the 2D GPU while viogpu3d is installed for the other
-([ADR-0057](../adr/0057-device-ids.md), amendment of 2026-11-14).
+revision 2 and the 2D GPU revision 1, so viogpudo keeps the 2D GPU while OSMates' test-signed viogpu3d is installed
+for the other ([ADR-0057](../adr/0057-device-ids.md), amendment of 2026-11-14). With 3D on, the clone's VM maps its
+memory in 4 KiB pages, which a driver that places the GPU's memory on its own pages needs, and the guest's first touch
+of its memory costs about a quarter of a second more a GiB (ADR-0193 point 7). A Microsoft-signed Windows 3D driver
+package needs neither test signing nor Secure Boot off. It matches both GPUs by the generic `PCI\VEN_1AF4&DEV_1050`
+and outranks viogpudo by its date, so install it only on a clone without the test-signed viogpu3d, which outranks it on
+the accelerated GPU, and remove it with `pnputil /delete-driver <oemN.inf> /uninstall` before the clone starts with
+`--no-3d`: on the 2D GPU it fails to start, and Windows falls back to the firmware's framebuffer.
 
 ### Agent interruptions
 

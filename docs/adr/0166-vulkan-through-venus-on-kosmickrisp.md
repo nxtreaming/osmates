@@ -62,9 +62,11 @@ date: 2026-11-10
    manifest names the library by file name, which the loader opens in the server's rpath, the bundle's Frameworks.
    !1685 is carried as patch 0007, unchanged, with its author. !1688 and !1696 are not carried, nor any Mesa patch.
 4. **What the device offers.** `VENUS` after `VIRGL` and `VIRGL2` when the renderer runs Venus and the device has the
-   host-visible region. A Venus context is made only for a driver that took `RESOURCE_BLOB`, `CONTEXT_INIT` and
-   `BLOB_ALIGNMENT`; any other gets `ERR_INVALID_PARAMETER` before a process starts. `GPULimits` allows 32 Venus
-   contexts among its 64.
+   host-visible region. A Venus context is made only for a driver that took `RESOURCE_BLOB` and `CONTEXT_INIT`, and
+   `BLOB_ALIGNMENT` too where the region's pages are the Mac's 16 KiB, as they are on Virtualization.framework; any
+   other gets `ERR_INVALID_PARAMETER` before a process starts. Only the engine's region for a Windows guest has 4 KiB
+   pages ([ADR-0193](0193-accelerated-gpu-on-the-engine.md) point 7). `GPULimits` allows 32 Venus contexts among its
+   64, and among 128 for a Windows guest.
 5. **The server's word.** What the server sends is the guest's. The worker maps a Venus blob only from a descriptor the
    server calls shared memory, of at least the blob's length, never through virglrenderer's own map of a dma-buf or an
    opaque descriptor the server names, which would load Vulkan into the worker, and tells the guest only a cache mode
