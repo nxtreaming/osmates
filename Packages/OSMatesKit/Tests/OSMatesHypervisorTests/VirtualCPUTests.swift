@@ -11,6 +11,7 @@ import Testing
         var cpus: [VirtualCPU] = []
         let bus = MMIOBus(devices: [])
         let hostVisible: HostVisibleRegion? = nil
+        let framebuffer: HostVisibleRegion? = nil
         let gate = MachineGate()
         let resets = 0
 
@@ -224,6 +225,41 @@ import Testing
             try VirtualCPU.route(dataAbort: store, at: 0x4_03E1_3C24, hostVisible: region)
         }
         #expect(region.scratchFaults == 2 && space.current.violations.isEmpty)
+    }
+
+    // ADR-0193: a Windows guest's 3D driver stopped and Windows' basic display wrote the framebuffer it was handed, BAR
+    // 0's start, with a store pair (syndrome 0x92000045 at 0x500000000 in a 4 KiB VM).
+    @Test func routesStorePairsOnBAR0sFramebufferToItsMemory() throws {
+        let window = MemoryMap.highPCIMemory(memorySize: 8 << 30)
+        let space = RecordedAddressSpace(page: 4096)
+        let hostVisible = HostVisibleRegion(window: window, page: 4096, space: space.space)
+        let framebuffer = AcceleratedVirtioGPU.framebuffer(window: window, page: 4096, space: space.space)
+        let memory = try #require(AnonymousMemory(size: Int(framebuffer.size)))
+        framebuffer.map(memory.bytes, at: 0, length: framebuffer.size) { _ in }
+        let bar0: UInt64 = 0x5_0000_0000
+        hostVisible.place(at: window.lowerBound)
+        framebuffer.place(at: bar0)
+        #expect(space.takeCalls() == [.map(address: bar0, length: AcceleratedVirtioGPU.framebufferSize)])
+        let storePair: UInt64 = 0x9200_0045
+        func route(_ syndrome: UInt64, _ address: UInt64) throws -> VirtualCPU.DataAbort {
+            try VirtualCPU.route(dataAbort: syndrome, at: address, hostVisible: hostVisible, framebuffer: framebuffer)
+        }
+        #expect(try route(storePair, bar0) == .again(.mapped, bar: 0), "a fault from before the map runs again")
+        framebuffer.place(at: nil)
+        #expect(try route(storePair, bar0 + 0x1008) == .again(.stale(isFirst: true), bar: 0))
+        #expect(
+            space.takeCalls() == [
+                .unmap(address: bar0, length: framebuffer.size), .map(address: bar0 + 0x1000, length: 4096),
+            ])
+        framebuffer.place(at: bar0)
+        // The structures at BAR 0's end are the device's registers.
+        let structures = bar0 + AcceleratedVirtioGPU.framebufferSize
+        #expect(try route(storePair | 1 << 24, structures + 0x14) == .device)
+        #expect(throws: HypervisorError.unhandledException(syndrome: storePair, address: structures)) {
+            try route(storePair, structures)
+        }
+        #expect(try route(storePair, window.lowerBound + 0x2000) == .again(.scratch(isFirst: true)))
+        #expect(space.current.violations.isEmpty)
     }
 
     // ADR-0193: a Windows restart turned BAR 2's decoding off 14 ms after a scratch page, then wrote the page again.

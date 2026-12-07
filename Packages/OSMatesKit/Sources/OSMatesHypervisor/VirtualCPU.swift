@@ -401,9 +401,11 @@ final class VirtualCPU: @unchecked Sendable {
         switch (syndrome >> 26) & 0x3F {
         case 0x24:
             let address = exception.physical_address
-            switch try Self.route(dataAbort: syndrome, at: address, hostVisible: machine.hostVisible) {
-            case .again(let fault):
-                if fault.isFirst { noteScratch(fault, syndrome: syndrome, address: address) }
+            switch try Self.route(
+                dataAbort: syndrome, at: address, hostVisible: machine.hostVisible, framebuffer: machine.framebuffer)
+            {
+            case .again(let fault, let region):
+                if fault.isFirst { noteScratch(fault, in: region, syndrome: syndrome, address: address) }
             case .device:
                 try accessDevice(syndrome: syndrome, address: address)
                 try advance()
@@ -432,25 +434,31 @@ final class VirtualCPU: @unchecked Sendable {
     // MARK: - Devices
 
     enum DataAbort: Equatable {
-        // The PC stays: the instruction runs again on the page the region holds now.
-        case again(HostVisibleRegion.Fault)
+        // The PC stays: the instruction runs again on the page the region behind `bar` holds now.
+        case again(HostVisibleRegion.Fault, bar: Int = 2)
         case device
     }
 
-    // Outside the GPU's region only an abort with ISV can be decoded (ARM DDI 0487, ESR_EL2.ISS for data aborts).
-    static func route(dataAbort syndrome: UInt64, at address: UInt64, hostVisible: HostVisibleRegion?) throws
-        -> DataAbort
-    {
+    // Outside the GPU's memory only an abort with ISV can be decoded (ARM DDI 0487, ESR_EL2.ISS for data aborts):
+    // its host-visible region behind BAR 2, and for a Windows guest BAR 0's framebuffer.
+    static func route(
+        dataAbort syndrome: UInt64, at address: UInt64, hostVisible: HostVisibleRegion?,
+        framebuffer: HostVisibleRegion? = nil
+    ) throws -> DataAbort {
+        let regions = [hostVisible, framebuffer].compactMap(\.self)
         // Translation faults only (DFSC 0b0001xx): any other fault on a page the region maps would come back at once.
         let isTranslation = syndrome & 0x3C == 0x04
-        if isTranslation, let fault = hostVisible?.fault(at: address) {
-            return .again(fault)
+        if isTranslation {
+            for region in regions {
+                if let fault = region.fault(at: address) { return .again(fault, bar: region.bar) }
+            }
         }
         guard syndrome & (1 << 24) != 0 else {
-            if let state = hostVisible?.state(at: address) {
+            for region in regions {
+                guard let state = region.state(at: address) else { continue }
                 let kind = isTranslation ? "" : ", not a translation fault,"
                 Self.logger.notice(
-                    "The guest's data abort at \(ProcessorIdentity.hex(address), privacy: .public) (syndrome \(ProcessorIdentity.hex(syndrome), privacy: .public))\(kind, privacy: .public) stops the machine in the GPU's host-visible memory: \(state, privacy: .public) (ADR-0193)"
+                    "The guest's data abort at \(ProcessorIdentity.hex(address), privacy: .public) (syndrome \(ProcessorIdentity.hex(syndrome), privacy: .public))\(kind, privacy: .public) stops the machine in the GPU's \(region.name, privacy: .public): \(state, privacy: .public) (ADR-0193)"
                 )
             }
             throw HypervisorError.unhandledException(syndrome: syndrome, address: address)
@@ -459,15 +467,15 @@ final class VirtualCPU: @unchecked Sendable {
     }
 
     // Once a run, as a guest can repeat the fault; the stop's line counts them (ADR-0193).
-    private func noteScratch(_ fault: HostVisibleRegion.Fault, syndrome: UInt64, address: UInt64) {
+    private func noteScratch(_ fault: HostVisibleRegion.Fault, in bar: Int, syndrome: UInt64, address: UInt64) {
         let access = syndrome & (1 << 6) != 0 ? "wrote" : "read"
         let pc = (try? get(.pc)).map(ProcessorIdentity.hex) ?? "unknown"
         let rule =
             fault == .stale(isFirst: true)
-            ? "BAR 2 no longer decodes there, so such accesses get a scratch page as a PCI bus drops them"
+            ? "BAR \(bar) no longer decodes there, so such accesses get a scratch page as a PCI bus drops them"
             : "such pages get a scratch page"
         Self.logger.notice(
-            "vCPU \(self.index) \(access, privacy: .public) the GPU's host-visible memory at \(ProcessorIdentity.hex(address), privacy: .public), where no blob is mapped, from PC \(pc, privacy: .public) (syndrome \(ProcessorIdentity.hex(syndrome), privacy: .public)): \(rule, privacy: .public) (ADR-0193)"
+            "vCPU \(self.index) \(access, privacy: .public) the GPU's BAR \(bar) at \(ProcessorIdentity.hex(address), privacy: .public), where nothing is mapped, from PC \(pc, privacy: .public) (syndrome \(ProcessorIdentity.hex(syndrome), privacy: .public)): \(rule, privacy: .public) (ADR-0193)"
         )
     }
 
@@ -1304,8 +1312,10 @@ private final class Reply<Value: Sendable>: @unchecked Sendable {
 // What a vCPU needs from the machine around it.
 protocol MachineContext: AnyObject, Sendable {
     var bus: MMIOBus { get }
-    // The accelerated GPU's, which takes faults the bus does not.
+    // The accelerated GPU's memory, which takes faults the bus does not: the host-visible region, and for a Windows
+    // guest BAR 0's framebuffer.
     var hostVisible: HostVisibleRegion? { get }
+    var framebuffer: HostVisibleRegion? { get }
     var gate: MachineGate { get }
     // How many times the machine has reset.
     var resets: Int { get }

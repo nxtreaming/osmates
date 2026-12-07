@@ -68,6 +68,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let desktop: Mutex<DesktopState>
     private var gpu: (any MachineGPU)?
     private(set) var hostVisible: HostVisibleRegion?
+    private(set) var framebuffer: HostVisibleRegion?
     // Starts the renderer of the accelerated GPU, which the worker hands the engine (ADR-0193).
     private let makeGPURenderer: HypervisorEngine.GPURendererMaker?
     let input: USBInput
@@ -403,10 +404,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             functions[slots.disk(index)] = controller
         }
         if let graphics, let size = spec.display, let slot = slots.gpu(of: spec) {
+            let page = graphics.granule.bytes
             let gpu = AcceleratedVirtioGPU(
                 memory: ram, ram: guestRAM, gpu: graphics.gpu, display: size, system: spec.guestSystem,
                 connected: connectedDisplays.count, highDynamicRange: spec.highDynamicRange == true,
-                hostVisible: graphics.highWindow.map { HostVisibleRegion(window: $0, page: graphics.granule.bytes) },
+                hostVisible: graphics.highWindow.map { HostVisibleRegion(window: $0, page: page) },
+                framebuffer: spec.guestSystem == .windows
+                    ? graphics.highWindow.map { AcceleratedVirtioGPU.framebuffer(window: $0, page: page) } : nil,
                 powerManaged: virtioPowerManaged, interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
             // Only the first display's size is the machine's (ADR-0044, ADR-0188).
             let shown = AcceleratedDisplays(
@@ -421,6 +425,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             }
             self.gpu = gpu
             hostVisible = gpu.hostVisible
+            framebuffer = gpu.framebuffer
             functions[slot] = gpu
         } else if let display, let size = spec.display, let slot = slots.gpu(of: spec) {
             let gpu = VirtioGPU(

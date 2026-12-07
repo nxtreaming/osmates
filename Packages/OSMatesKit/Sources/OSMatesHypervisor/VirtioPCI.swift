@@ -1,8 +1,9 @@
 import Foundation
 
 // A virtio device over PCI (VIRTIO 1.3, 4.1, whose section numbers these are), without the legacy interface. Its
-// structures are in the first 32 KiB of one 64-bit memory BAR, with the MSI-X table after them; a device may make the
-// BAR larger, and give each of its shared memory regions a 64-bit prefetchable BAR of its own (VIRTIO 1.4, 4.1.4.7).
+// structures are in 32 KiB of one 64-bit memory BAR, with the MSI-X table after them: at the BAR's start, or at its end
+// for a device whose driver takes the start for a framebuffer. A device may make the BAR larger, and give each of its
+// shared memory regions a 64-bit prefetchable BAR of its own (VIRTIO 1.4, 4.1.4.7).
 // A subclass handles its queues and its device-specific configuration with `deviceLock` held. Work it does
 // off the vCPU threads writes guest memory only with `deviceLock` held, and through `unlessReset` when it read the
 // queues before it took the lock, so that nothing reaches memory the driver took back with a reset. After `stop` it
@@ -41,6 +42,8 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     private var configurationGeneration: UInt8 = 0
     private var queueSelect: UInt16 = 0
     private let queueSizes: [UInt16]
+    // Where in BAR 0 the structures start; the driver finds them through the capabilities.
+    let structuresOffset: UInt64
     var queues: [Virtqueue]
     // Work that began before the latest reset is void.
     private(set) var resets = 0
@@ -64,25 +67,31 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     }
 
     // `deviceType` is the Virtio Device ID (5); `features` are the device's own; `queueSizes` the largest size of
-    // each queue; `barSize` a power of 2 of at least `structuresSize`; `revision` 1 or more. A `powerManaged` function
+    // each queue; `barSize` a power of 2 of at least `structuresSize`, which holds the structures at
+    // `structuresOffset`, a multiple of their size; `revision` 1 or more. A `powerManaged` function
     // has D3hot with No_Soft_Reset, so that Linux keeps the device as it is through suspend to idle (ADR-0178).
     init(
         memory: GuestMemory, deviceType: UInt16, classCode: UInt32, revision: UInt8 = 1, features: UInt64,
-        queueSizes: [UInt16], barSize: UInt64 = structuresSize, sharedMemory: [SharedMemoryRegion] = [],
-        powerManaged: Bool = false, interruptLine: @escaping @Sendable (Bool) -> Void,
+        queueSizes: [UInt16], barSize: UInt64 = structuresSize, structuresOffset: UInt64 = 0,
+        sharedMemory: [SharedMemoryRegion] = [], powerManaged: Bool = false,
+        interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         precondition(revision >= 1)
+        precondition(
+            structuresOffset % Self.structuresSize == 0
+                && structuresOffset + Self.structuresSize <= max(barSize, Self.structuresSize))
         precondition(
             sharedMemory.allSatisfy { (2...4).contains($0.bar) && $0.bar % 2 == 0 && $0.size & ($0.size - 1) == 0 }
                 && Set(sharedMemory.map(\.bar)).count == sharedMemory.count)
         self.memory = memory
         offeredFeatures = features | Self.indirectDescriptors | Self.eventIndex | Self.version1
         self.queueSizes = queueSizes
+        self.structuresOffset = structuresOffset
         queues = queueSizes.map(Virtqueue.init(maximumSize:))
         let queueCount = queueSizes.count
         func capability(_ type: UInt8, offset: UInt64, length: UInt64, extra: [UInt8] = []) -> [UInt8] {
-            [0x09, 0, UInt8(16 + extra.count), type, 0, 0, 0, 0] + AML.bytes(UInt32(offset))
+            [0x09, 0, UInt8(16 + extra.count), type, 0, 0, 0, 0] + AML.bytes(UInt32(structuresOffset + offset))
                 + AML.bytes(UInt32(length)) + extra
         }
         // virtio_pci_cap64: the region's ID in `id`, and the offset's and length's upper halves after the cap.
@@ -102,7 +111,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
                 capability(4, offset: Region.device, length: Region.size),
             ].map { Capability($0) } + sharedMemory.map { Capability(region($0)) }
             + (powerManaged ? [Capability.powerManagementWithoutWake] : [])
-            + [Capability(capability(5, offset: 0, length: 0, extra: [0, 0, 0, 0]))]
+            + [Capability([0x09, 0, 20, 5, 0, 0, 0, 0] + AML.bytes(UInt32(0)) + AML.bytes(UInt32(0)) + [0, 0, 0, 0])]
         var bars = [0: BAR(size: max(barSize, Self.structuresSize), is64Bit: true)]
         for shared in sharedMemory {
             bars[shared.bar] = BAR(size: shared.size, is64Bit: true, isPrefetchable: true)
@@ -112,7 +121,9 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
         super.init(
             vendor: 0x1AF4, device: 0x1040 + deviceType, classCode: classCode, revision: revision,
             bars: bars,
-            messageTable: MessageTable(bar: 0, table: Region.table, pending: Region.pending, vectors: vectors),
+            messageTable: MessageTable(
+                bar: 0, table: structuresOffset + Region.table, pending: structuresOffset + Region.pending,
+                vectors: vectors),
             capabilities: capabilities, interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
@@ -306,7 +317,8 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
 
     override func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 {
         if let value = readMessageTable(index, at: offset, width: width) { return value }
-        guard index == 0 else { return 0 }
+        guard index == 0, offset >= structuresOffset else { return 0 }
+        let offset = offset - structuresOffset
         return deviceLock.withLock {
             switch offset {
             case Region.common..<Region.common + 0x40:
@@ -327,7 +339,8 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
 
     override func writeBAR(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) {
         if writeMessageTable(index, value, at: offset, width: width) { return }
-        guard index == 0 else { return }
+        guard index == 0, offset >= structuresOffset else { return }
+        let offset = offset - structuresOffset
         deviceLock.withLock {
             switch offset {
             case Region.common..<Region.common + 0x40:

@@ -57,10 +57,12 @@ enum AcceleratedGPUFuzz {
             fatalError("virtio-gpu-3d: the fake renderer did not start")
         }
         let region = HostVisibleRegion(window: window, page: page, space: space.space)
+        let framebuffer =
+            system == .windows ? AcceleratedVirtioGPU.framebuffer(window: window, page: page, space: space.space) : nil
         let sender = driving.driver.interruptSender
         let device = AcceleratedVirtioGPU(
             memory: driving.driver.memory, ram: driving.driver, gpu: gpu, display: display, system: system,
-            hostVisible: region, interruptLine: sender.line, sendMessage: sender.message)
+            hostVisible: region, framebuffer: framebuffer, interruptLine: sender.line, sendMessage: sender.message)
         driving.driver.attach(device)
         while !input.isExhausted {
             let (common, specific) = VirtioFuzz.pick(&input, specific: Operation.allCases.count)
@@ -76,15 +78,17 @@ enum AcceleratedGPUFuzz {
                 driving.post(on: queue, readable: [command], writable: room > 0 ? [room] : [], indirect: input.flag())
             case .bar:
                 let place = input.flag() ? places[input.choice(places.count)] : input.integer(UInt64.self)
-                device.writeConfiguration(place & 0xFFFF_FFFF, at: 0x18, width: 4)
-                device.writeConfiguration(place >> 32, at: 0x1C, width: 4)
+                // A Windows guest's BAR 0 is framebuffer memory too.
+                let register = framebuffer != nil && input.flag() ? 0x10 : 0x18
+                device.writeConfiguration(place & 0xFFFF_FFFF, at: register, width: 4)
+                device.writeConfiguration(place >> 32, at: register + 4, width: 4)
             case .decoding:
                 device.writeConfiguration(input.flag() ? 0b110 : 0b100, at: 0x04, width: 2)
             case .preferred:
                 let size = sizes[input.choice(sizes.count)]
                 _ = device.setPreferredSize(DisplaySpec(width: size.0, height: size.1), scanout: input.choice(3))
             case .clear:
-                device.writeBAR(0, UInt64(input.byte()), at: 0x2004, width: 4)
+                device.writeBAR(0, UInt64(input.byte()), at: driving.driver.structures + 0x2004, width: 4)
             case .signal:
                 let signals = input.flag()
                 renderer.update { $0.signalsOnPoll = signals }
@@ -100,8 +104,8 @@ enum AcceleratedGPUFuzz {
         device.finishWork()
         device.stop()
         precondition(
-            space.current.mapped.isEmpty && region.mapped.isEmpty,
-            "virtio-gpu-3d: the region's pages stayed in the guest's addresses after the stop")
+            space.current.mapped.isEmpty && region.mapped.isEmpty && framebuffer?.mapped.isEmpty != false,
+            "virtio-gpu-3d: the region's or the framebuffer's pages stayed in the guest's addresses after the stop")
         let violations = renderer.current.violations + space.current.violations
         precondition(violations.isEmpty, "virtio-gpu-3d: the renderer or the address space saw \(violations)")
     }

@@ -576,7 +576,7 @@ import Testing
         #expect(
             Self.steady(region.state(at: base + 5 * Self.page))
                 == "BAR 2 stopped decoding at 0x200000000 N ms before; the page at offset 0x14000 is a hole; stale "
-                + "accesses get no scratch page since BAR 2 decoding outside the window N ms before")
+                + "accesses get no scratch page since the BAR decoding outside the window N ms before")
         region.place(at: base)
         #expect(space.takeCalls() == [.map(address: base + 2 * Self.page, length: Self.page)])
         #expect(region.fault(at: base + 5 * Self.page) == .scratch(isFirst: false))
@@ -590,7 +590,7 @@ import Testing
         #expect(region.guestAddress == nil && region.fault(at: base + 5 * Self.page) == nil)
         #expect(
             Self.steady(region.state(at: base + 2 * Self.page))?.hasSuffix(
-                "is a blob's; stale accesses get no scratch page since BAR 2 decoding outside the window N ms before")
+                "is mapped; stale accesses get no scratch page since the BAR decoding outside the window N ms before")
                 == true)
         #expect(region.scratchFaults == 2 && region.staleFaults == 1)
         #expect(space.current.mapped.isEmpty && space.current.violations.isEmpty)
@@ -643,7 +643,7 @@ import Testing
                 + "translation fault there gets a page")
         #expect(
             Self.steady(region.state(at: base + 2 * Self.page))
-                == "BAR 2 decodes at 0x200000000, placed N ms before; the page at offset 0x8000 is a blob's; a "
+                == "BAR 2 decodes at 0x200000000, placed N ms before; the page at offset 0x8000 is mapped; a "
                 + "translation fault there gets a page")
         space.update { $0.refusesMaps = true }
         #expect(region.fault(at: base + 9 * Self.page + 0xCC) == nil)
@@ -660,8 +660,8 @@ import Testing
         #expect(region.fault(at: moved + 2 * Self.page) == nil)
         #expect(
             Self.steady(region.state(at: moved + 2 * Self.page))
-                == "BAR 2 decodes at 0x300000000, placed N ms before; the page at offset 0x8000 is a blob's that did "
-                + "not reach BAR 2's place; Hypervisor.framework refused its scratch page: Refused()")
+                == "BAR 2 decodes at 0x300000000, placed N ms before; the page at offset 0x8000 is mapped but did not "
+                + "reach BAR 2's place; Hypervisor.framework refused its scratch page: Refused()")
         region.place(at: nil)
         #expect(region.fault(at: moved + 5 * Self.page) == nil)
         #expect(
@@ -671,7 +671,7 @@ import Testing
         region.withdraw(.deviceReset)
         #expect(
             Self.steady(region.state(at: moved + 2 * Self.page))
-                == "BAR 2 stopped decoding at 0x300000000 N ms before; the page at offset 0x8000 is a blob's; stale "
+                == "BAR 2 stopped decoding at 0x300000000 N ms before; the page at offset 0x8000 is mapped; stale "
                 + "accesses get no scratch page since the device's reset N ms before")
         #expect(
             Self.steady(region.state(at: base + 2 * Self.page))
