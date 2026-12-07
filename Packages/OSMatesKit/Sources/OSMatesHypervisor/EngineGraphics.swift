@@ -9,9 +9,7 @@ import os
 struct EngineGraphics {
     let gpu: VirglGPU
     let highWindow: Range<UInt64>?
-
-    // A driver without BLOB_ALIGNMENT, Windows' or Linux's before 7.2, places blobs on its own 4 KiB pages.
-    var granule: IPAGranule { highWindow == nil ? .sixteenKiB : .fourKiB }
+    let granule: IPAGranule
 }
 
 extension HypervisorMachine {
@@ -77,12 +75,22 @@ extension HypervisorMachine {
         }
         let capsets = gpu.capsets.map { GPUProtocol.Capset.name(of: $0) }.joined(separator: ", ")
         graphicsLogger.notice("The GPU offers the capability sets \(capsets, privacy: .public)")
-        let graphics = EngineGraphics(gpu: gpu, highWindow: highWindow)
-        if graphics.granule != .sixteenKiB {
+        let graphics = EngineGraphics(
+            gpu: gpu, highWindow: highWindow, granule: granule(for: spec, hostVisible: highWindow != nil))
+        if graphics.granule == .sixteenKiB {
+            graphicsLogger.notice("\(name, privacy: .public) maps the guest's addresses in the Mac's 16 KiB pages")
+        } else {
             graphicsLogger.notice(
-                "\(name, privacy: .public) maps the guest's addresses in \(graphics.granule.description, privacy: .public) pages, which its 3D driver may place the GPU's memory on"
+                "\(name, privacy: .public) maps the guest's addresses in \(graphics.granule.description, privacy: .public) pages, which its 3D driver places the GPU's memory on"
             )
         }
         return graphics
+    }
+
+    // A 3D driver without BLOB_ALIGNMENT places the GPU's memory on its own 4 KiB pages, which a stage 2 of the Mac's
+    // pages cannot map: the Windows 3D driver always, and a Linux guest's before 7.2, which its machine records once
+    // such a driver started (ADR-0193 point 7). Any other VM keeps the Mac's 16 KiB.
+    static func granule(for spec: VirtualMachineSpec, hostVisible: Bool) -> IPAGranule {
+        hostVisible && (spec.guestSystem == .windows || spec.fourKiBPages == true) ? .fourKiB : .sixteenKiB
     }
 }

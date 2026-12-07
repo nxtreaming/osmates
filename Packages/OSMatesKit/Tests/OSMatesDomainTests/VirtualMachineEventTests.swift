@@ -78,6 +78,28 @@ import Testing
         #expect(audited?.op == "suspendable" && audited?.detail["can"] == AuditValue(false))
     }
 
+    // ADR-0193 point 7: the pages a Linux guest's 3D driver needs from the machine's next start, kept out of the audit
+    // trail.
+    @Test func saysWhichPagesTheGuestsDriverNeeds() throws {
+        for fourKiB in [true, false] {
+            let event = VirtualMachineEvent(
+                sequence: 4, machine: VirtualMachineID(), name: "debian",
+                date: Date(timeIntervalSince1970: 1_790_000_000), kind: .gpuPages(fourKiB: fourKiB))
+            #expect(try JSONDecoder().decode(VirtualMachineEvent.self, from: JSONEncoder().encode(event)) == event)
+            #expect(event.kind.audited == nil)
+        }
+        #expect(
+            String(decoding: try JSONEncoder().encode(VirtualMachineEvent.Kind.gpuPages(fourKiB: true)), as: UTF8.self)
+                == #"{"gpuPages":{"fourKiB":true}}"#)
+        #expect(
+            VirtualMachineEvent.Kind.gpuPages(fourKiB: true).description
+                == "its 3D driver places the GPU's memory on 4 KiB pages, which the machine gets from its next start, "
+                + "and Vulkan on the Mac's GPU with them")
+        #expect(
+            VirtualMachineEvent.Kind.gpuPages(fourKiB: false).description
+                == "its 3D driver keeps to the Mac's 16 KiB pages, which the machine gets again from its next start")
+    }
+
     // ADR-0134: a start without Rosetta names Apple's command only where it helps; the guest's reason is a guest piece,
     // and none of them reaches the audit trail.
     @Test func rosettaEvents() throws {

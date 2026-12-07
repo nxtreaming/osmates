@@ -100,6 +100,8 @@ public struct GPUFeatures: OptionSet, Hashable, Sendable {
     public static let offered: GPUFeatures = [.virgl, .edid, .resourceBlob, .contextInit, .blobAlignment]
     // A driver's before it negotiated, as one before blob resources took them.
     public static let unnegotiated: GPUFeatures = [.virgl, .edid]
+    // What a driver takes before it gets a context in the render server, Venus' or Direct3D's.
+    public static let serverContexts: GPUFeatures = [.resourceBlob, .contextInit]
 }
 
 public enum GPUResponse {

@@ -61,6 +61,14 @@ import Testing
         #expect(MachineStatus(MachineCondition(MachineReport(state: .stopped, isInRecovery: true))).overlays.isEmpty)
     }
 
+    // ADR-0193 point 7: the window's run lacks the 4 KiB pages its Linux guest's 3D driver needs for Vulkan.
+    @Test func aRunWhoseVulkanWaitsForARestart() {
+        var report = MachineReport(state: .running, vulkanOffUntilRestart: true)
+        #expect(MachineStatus(MachineCondition(report)).overlays == [.vulkanOffUntilRestart])
+        report.vulkanOffUntilRestart = false
+        #expect(MachineStatus(MachineCondition(report)).overlays.isEmpty)
+    }
+
     @Test func aStopSavesMemoryOrWaitsForUpdates() {
         var condition = M(state: .stopping).windowCondition
         condition.isSuspending = true

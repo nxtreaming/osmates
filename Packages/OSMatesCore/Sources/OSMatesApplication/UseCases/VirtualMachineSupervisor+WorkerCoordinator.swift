@@ -540,6 +540,14 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             try? await library.recordWindowsDrivers(WindowsDriverRecord(report), of: id)
             endTurn(turn)
         }
+        // Only a change osmatesd recorded is one: a spec file's machine starts again from its file.
+        if case .gpuPages(let fourKiB) = event {
+            let turn = Turn(machine: id, kind: .settings)
+            await waitForTurn(turn)
+            let recorded = (try? await library.recordFourKiBPages(fourKiB, of: id)) ?? false
+            endTurn(turn)
+            guard recorded else { return }
+        }
         switch event {
         case .displayFellBack: records[id]?.displayFellBack = true
         case .displayRecovered: records[id]?.displayFellBack = false

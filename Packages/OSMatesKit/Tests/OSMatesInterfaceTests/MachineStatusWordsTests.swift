@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import Testing
@@ -15,7 +16,8 @@ struct MachineStatusWordsTests {
     static let overlays: [MachineStatus.Overlay] = [
         .otherBuild("0.4.0"), .installationPaused, .savingMemory, .installingUpdates(percent: 40),
         .installingUpdates(percent: nil), .shuttingDown, .didNotShutDown, .takingSnapshot, .installingDrivers,
-        .basicDisplay, .recovery, .network(.off), .network(.detached), .network(.restricted(mode: .blocked)),
+        .basicDisplay, .recovery, .vulkanOffUntilRestart, .network(.off), .network(.detached),
+        .network(.restricted(mode: .blocked)),
         .network(.noAddress), .agent(name: "Claude Code", isPaused: false), .agent(name: "Claude Code", isPaused: true),
         .recorded, .microphone,
     ]
@@ -74,6 +76,12 @@ struct MachineStatusWordsTests {
         #expect(status(.running).windowSubtitle == nil)
         #expect(status(.suspended).windowSubtitle == "Suspended")
         #expect(status(.starting).windowSubtitle == "Starting")
+    }
+
+    // ADR-0193 point 7: a run whose Linux guest's 3D driver needs 4 KiB pages it does not have.
+    @Test func theWindowSaysVulkanWaitsForARestart() {
+        let report = MachineReport(state: .running, vulkanOffUntilRestart: true)
+        #expect(MachineStatus(MachineCondition(report)).windowSubtitle == "Vulkan Off Until Restart")
     }
 
     @Test func whatTheMachineIsBusyWithComesBeforeItsPhase() {

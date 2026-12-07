@@ -7866,6 +7866,9 @@
     "Volume" : {
 
     },
+    "Vulkan Off Until Restart" : {
+
+    },
     "WSL" : {
 
     },

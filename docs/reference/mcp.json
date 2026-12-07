@@ -2409,6 +2409,9 @@
                 },
                 "type": "array"
               },
+              "fourKiBPages": {
+                "type": "boolean"
+              },
               "highDynamicRange": {
                 "type": "boolean"
               },
@@ -4021,6 +4024,9 @@
                   "$ref": "#/$defs/PortForward"
                 },
                 "type": "array"
+              },
+              "fourKiBPages": {
+                "type": "boolean"
               },
               "highDynamicRange": {
                 "type": "boolean"
@@ -8458,6 +8464,9 @@
             },
             "type": "array"
           },
+          "fourKiBPages": {
+            "type": "boolean"
+          },
           "highDynamicRange": {
             "type": "boolean"
           },
@@ -10223,6 +10232,9 @@
                   "$ref": "#/$defs/PortForward"
                 },
                 "type": "array"
+              },
+              "fourKiBPages": {
+                "type": "boolean"
               },
               "highDynamicRange": {
                 "type": "boolean"
@@ -12879,6 +12891,25 @@
                         "displayRecovered"
                       ],
                       "type": "string"
+                    },
+                    {
+                      "properties": {
+                        "gpuPages": {
+                          "properties": {
+                            "fourKiB": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "fourKiB"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "gpuPages"
+                      ],
+                      "type": "object"
                     },
                     {
                       "properties": {
@@ -15975,6 +16006,9 @@
                   "$ref": "#/$defs/PortForward"
                 },
                 "type": "array"
+              },
+              "fourKiBPages": {
+                "type": "boolean"
               },
               "highDynamicRange": {
                 "type": "boolean"
@@ -20411,6 +20445,9 @@
                   "$ref": "#/$defs/PortForward"
                 },
                 "type": "array"
+              },
+              "fourKiBPages": {
+                "type": "boolean"
               },
               "highDynamicRange": {
                 "type": "boolean"
@@ -25021,6 +25058,9 @@
               "$ref": "#/$defs/PortForward"
             },
             "type": "array"
+          },
+          "fourKiBPages": {
+            "type": "boolean"
           },
           "highDynamicRange": {
             "type": "boolean"

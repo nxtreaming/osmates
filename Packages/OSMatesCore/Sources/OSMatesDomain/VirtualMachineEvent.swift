@@ -117,6 +117,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // again after it (ADR-0114).
         case displayFellBack(reason: String)
         case displayRecovered
+        // A Linux guest's 3D driver took no BLOB_ALIGNMENT, or took it again, so the engine maps the guest's addresses
+        // in 4 KiB pages, or the Mac's 16 KiB, from the machine's next start (ADR-0193 point 7).
+        case gpuPages(fourKiB: Bool)
         // The worker installs the app's Windows driver set, by its name, after the snapshot named; its results; or why
         // it did not, and whether the next cold start tries again (ADR-0114).
         case windowsDriversInstalling(set: String, snapshot: String)
@@ -362,6 +365,11 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .suspendable(let can): can ? "the machine can be suspended now" : "the machine cannot be suspended now"
         case .displayFellBack(let reason): "the display fell back to the firmware framebuffer: \(reason)"
         case .displayRecovered: "the display shows the virtio GPU again"
+        case .gpuPages(fourKiB: true):
+            "its 3D driver places the GPU's memory on 4 KiB pages, which the machine gets from its next start, and "
+                + "Vulkan on the Mac's GPU with them"
+        case .gpuPages(fourKiB: false):
+            "its 3D driver keeps to the Mac's 16 KiB pages, which the machine gets again from its next start"
         case .windowsDriversInstalling(let set, let snapshot):
             "installing Windows drivers \(set) after snapshot \"\(snapshot)\""
         case .rosettaUnavailable(let availability):
@@ -732,7 +740,8 @@ extension VirtualMachineEvent.Kind {
             .automaticSnapshotFailed, .automaticSnapshotWithoutMemory, .retentionFailed, .clockChanged,
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
-            .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget, .memoryWithinBudget,
+            .gpuPages, .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget,
+            .memoryWithinBudget,
             .discInserted, .discEjected, .discUnavailable, .screenKeptOn, .screenNotKeptOn, .watchdogRestarting,
             .watchdogLeftStopped, .watchdogRefused, .macOSUpdateNotSaved, .macOSMemoryShort, .returnPathsChanged:
             nil
@@ -772,6 +781,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case forwardUnavailable, forwardRefused, sharesMounted, sharesNotMounted, shareReplayCollapsed, shareReplayOff
         case workspacePushed, workspaceDiffTaken, workspaceKept, workspaceForgotten, guestKernelFault, microphone
         case soundUnavailable, suspendable, notStartedAtLogin, notStartedWhenReady, displayFellBack, displayRecovered
+        case gpuPages
         case camera
         case windowsDriversInstalling, windowsDriversInstalled, windowsDriversNotInstalled, rosettaUnavailable
         case rosettaRegistered, rosettaNotRegistered, guestRequest, guestRequestsRefused, guestRequestsLimited
@@ -857,6 +867,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .notStartedWhenReady: .notStartedWhenReady
         case .displayFellBack: .displayFellBack
         case .displayRecovered: .displayRecovered
+        case .gpuPages: .gpuPages
         case .windowsDriversInstalling: .windowsDriversInstalling
         case .windowsDriversInstalled: .windowsDriversInstalled
         case .windowsDriversNotInstalled: .windowsDriversNotInstalled
@@ -976,6 +987,7 @@ extension VirtualMachineEvent.Kind {
         case .notStartedWhenReady: self = .notStartedWhenReady(try coded.value("error"))
         case .displayFellBack: self = .displayFellBack(reason: try coded.value("reason"))
         case .displayRecovered: self = .displayRecovered
+        case .gpuPages: self = .gpuPages(fourKiB: try coded.value("fourKiB"))
         case .windowsDriversInstalling:
             self = .windowsDriversInstalling(set: try coded.value("set"), snapshot: try coded.value("snapshot"))
         case .windowsDriversInstalled: self = .windowsDriversInstalled(try coded.value("report"))
@@ -1204,6 +1216,9 @@ extension VirtualMachineEvent.Kind {
         case .displayFellBack(let reason):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(reason, "reason")
+        case .gpuPages(let fourKiB):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(fourKiB, "fourKiB")
         case .windowsDriversInstalling(let set, let snapshot):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(set, "set")

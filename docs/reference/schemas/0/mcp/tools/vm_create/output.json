@@ -1352,6 +1352,9 @@
           },
           "type": "array"
         },
+        "fourKiBPages": {
+          "type": "boolean"
+        },
         "highDynamicRange": {
           "type": "boolean"
         },

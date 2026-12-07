@@ -2089,6 +2089,25 @@
               },
               {
                 "properties": {
+                  "gpuPages": {
+                    "properties": {
+                      "fourKiB": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "fourKiB"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "gpuPages"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
                   "camera": {
                     "properties": {
                       "state": {

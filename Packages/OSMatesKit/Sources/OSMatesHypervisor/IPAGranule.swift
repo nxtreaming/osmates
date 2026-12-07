@@ -1,7 +1,7 @@
 import Hypervisor
 
 // The page of Hypervisor.framework's stage 2, which maps the guest's addresses: the Mac's 16 KiB, or 4 KiB where the
-// accelerated GPU has the host-visible region, as a 3D driver may place the GPU's memory on its own 4 KiB pages
+// accelerated GPU has the host-visible region and the guest's 3D driver places the GPU's memory on its own 4 KiB pages
 // (ADR-0193).
 enum IPAGranule: Equatable, Sendable, CustomStringConvertible {
     case fourKiB

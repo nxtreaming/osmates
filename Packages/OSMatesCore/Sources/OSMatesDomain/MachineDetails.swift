@@ -51,6 +51,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var displayCount: Int?
     public var nestedVirtualization: Bool?
     public var highDynamicRange: Bool?
+    public var fourKiBPages: Bool?
     public var imported: ImportRecord?
     public var dataDisks: [DataDisk]?
     public var diskBus: DiskBus?
@@ -109,6 +110,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         displayCount = configuration.displayCount
         nestedVirtualization = configuration.nestedVirtualization
         highDynamicRange = configuration.highDynamicRange
+        fourKiBPages = configuration.fourKiBPages
         imported = configuration.imported
         dataDisks = configuration.dataDisks
         diskBus = configuration.diskBus

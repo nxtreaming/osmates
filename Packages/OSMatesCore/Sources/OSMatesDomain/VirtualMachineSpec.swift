@@ -101,6 +101,10 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // The guest runs its own hypervisor, on a Mac that offers it; a spec file may leave it out, which is off
     // (ADR-0205).
     public var nestedVirtualization: Bool?
+    // The engine maps a Linux guest's addresses in 4 KiB pages where its accelerated GPU has the host-visible region,
+    // as a 3D driver without BLOB_ALIGNMENT needs; a spec file may leave it out, which is the Mac's 16 KiB. A Windows
+    // guest's GPU has them either way (ADR-0193 point 7).
+    public var fourKiBPages: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),

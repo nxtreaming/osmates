@@ -512,8 +512,10 @@ extension VirtualMachineSupervisor {
                     with: install, showing: Self.firstDesktopStep(of: template), within: desktopLimit(of: template),
                     progress: progress)
             }
-            try await library.commitStaged(machine)
-            return machine
+            // The boot may have recorded the pages the guest's 3D driver needs (ADR-0193 point 7).
+            let set = (try? await library.stagedMachine(of: staged)) ?? machine
+            try await library.commitStaged(set)
+            return set
         case .macOS:
             if resuming, creation.phase == .xcode {
                 // macOS is installed and set up: only the Xcode boot runs again (ADR-0179).

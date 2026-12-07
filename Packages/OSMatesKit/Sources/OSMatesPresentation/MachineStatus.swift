@@ -31,6 +31,8 @@ public struct MachineStatus: Hashable, Sendable {
         case basicDisplay
         // A run started in macOS Recovery (ADR-0237).
         case recovery
+        // A run without the 4 KiB pages its Linux guest's 3D driver needs for Vulkan on the Mac's GPU (ADR-0193).
+        case vulkanOffUntilRestart
         case network(GuestNetwork)
         case agent(name: String, isPaused: Bool)
         case recorded
@@ -80,6 +82,7 @@ public struct MachineStatus: Hashable, Sendable {
                 (condition.isShutDownRequested, .shuttingDown), (condition.isShutDownUnanswered, .didNotShutDown),
                 (condition.isSnapshotPending, .takingSnapshot), (condition.isInstallingDrivers, .installingDrivers),
                 (condition.showsBasicDisplay, .basicDisplay), (condition.isInRecovery, .recovery),
+                (condition.isVulkanOffUntilRestart, .vulkanOffUntilRestart),
             ]
             overlays += activity.filter(\.0).map(\.1)
         }

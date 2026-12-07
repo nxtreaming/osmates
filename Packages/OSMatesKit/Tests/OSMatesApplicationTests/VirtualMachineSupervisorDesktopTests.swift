@@ -86,6 +86,23 @@ extension VirtualMachineSupervisorTests {
         #expect(offsets == offsets.sorted(), "no byte is read twice")
     }
 
+    // The set-up boot runs the desktop's kernel, so the pages its 3D driver needs hold from the machine's first start
+    // (ADR-0193 point 7).
+    @Test func theSetUpBootRecordsThePagesTheDesktopsDriverNeeds() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id, assignment) = try await installingDesktop(supervisor)
+        #expect(assignment.spec.fourKiBPages == nil)
+
+        try await supervisor.record(.gpuPages(fourKiB: true), for: id)
+        store.setConsole(Self.desktopConsole("progress 100", "installed"), of: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
+
+        let machine = try await creation.value
+        #expect(machine.fourKiBPages == true)
+        #expect(await store.configurations[id]?.fourKiBPages == true)
+    }
+
     @Test func installedCountsHoweverMuchTheGuestPrintsAfterIt() async throws {
         let supervisor = makeSupervisor()
         let (creation, id, _) = try await installingDesktop(supervisor)

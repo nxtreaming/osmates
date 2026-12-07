@@ -116,6 +116,32 @@ import Virtualization
         #expect(space == Data(Self.words(0, 0, 1, region ? 3 : 2, 16384)))
     }
 
+    // ADR-0193 point 7: Apple Virtualization's region keeps the Mac's 16 KiB pages, which no record of a machine's driver
+    // changes, so a driver without blob alignment still gets no Venus context there.
+    @available(macOS 27.0, *)
+    @Test func givesVenusOnlyToADriverWithBlobAlignment() throws {
+        transport.gpu.stop()
+        let gpu = try AcceleratedGPU(display: DisplaySpec(width: 1280, height: 800, scale: 1)) {
+            let renderer = FakeGPURenderer()
+            renderer.update { $0.capsets[4] = (0, 160) }
+            return renderer
+        }
+        defer { gpu.stop() }
+        guard gpu.gpu.capsets.contains(GPUProtocol.Capset.venus) else { return }
+        gpu.gpu.attach(sharedMemory: FakeGPUSharedMemory(size: GPULimits.hostVisibleSize, page: 16384))
+        func createVenusContext(_ id: UInt32) -> UInt32? {
+            let name = Array("test".utf8) + [UInt8](repeating: 0, count: 60)
+            let element = Element(Self.header(0x0200, context: id) + Self.words(4, GPUProtocol.Capset.venus) + name)
+            gpu.transport.queue.sync { gpu.transport.receive(element, from: 0) { _, _ in nil } }
+            return element.waitForReply() ? Self.type(of: element.written) : nil
+        }
+
+        gpu.driverStarted(features: [.virgl, .edid, .resourceBlob, .contextInit])
+        #expect(createVenusContext(1) == 0x1205)
+        gpu.driverStarted(features: .offered)
+        #expect(createVenusContext(2) == 0x1100)
+    }
+
     @Test func answersWithinTheRoomTheDriverGave() {
         defer { transport.gpu.stop() }
         let element = Element(Self.header(0x0100), room: 24)
