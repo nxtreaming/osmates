@@ -39,8 +39,10 @@ extension VirtualMachineRunner {
             await installGraphicsDriver(package, replacing: replacing, with: agent, in: &passed)
             await endDriverChange()
         case .remove(let infs):
+            let published = await packages(infs, of: package, with: agent, in: &passed)
+            guard !published.isEmpty else { return }
             beginDriverChange("removing the Windows 3D driver", agent: agent, identity: identity)
-            await removeGraphicsDriver(infs, with: agent, in: &passed)
+            await removeGraphicsDriver(published, with: agent, in: &passed)
             await endDriverChange()
         }
     }
@@ -82,7 +84,7 @@ extension VirtualMachineRunner {
                 "The Windows 3D driver \(package.name) is installed on the accelerated GPU in "
                     + "\(ContinuousClock.now - started)\(restarts ? "; Windows finishes at its next restart" : "").")
             await resetTimeoutDetection(with: agent, in: &passed)
-            for inf in replacing {
+            for inf in await packages(replacing, of: package, with: agent, in: &passed) {
                 let removed = try await runTool(
                     WindowsGuestTool.pnputil.request(["/delete-driver", inf]), with: agent, in: &passed)
                 if removed.exitCode != 0 {
@@ -104,6 +106,21 @@ extension VirtualMachineRunner {
                 WindowsGuestTool.cmd.request(["/c", "rmdir", WindowsDriverSet.stagingParent]), with: agent, in: &passed,
                 recovering: true)
         }
+    }
+
+    // A device keeps a freed INF name, which Windows gives the next package it publishes, so the file's bytes decide.
+    private func packages(
+        _ infs: [String], of package: WindowsGraphicsDriver, with agent: any GuestAgent, in passed: inout DriverPass
+    ) async -> [String] {
+        var published = [String]()
+        for inf in infs {
+            guard (try? passed.check(runner: self, agent: agent)) != nil else { break }
+            let digest = try? await agent.digest(ofFile: WindowsGraphicsDriver.publishedSetupFile(inf))
+            if let digest, package.setupFileDigests.contains(digest.sha256) {
+                published.append(inf)
+            }
+        }
+        return published
     }
 
     // The zip written in chunks and read back by digest, then unpacked by Windows' own tar beside it.
@@ -148,13 +165,20 @@ extension VirtualMachineRunner {
         }
     }
 
-    // pnputil takes each published INF off every device it drives, present or not, and out of the driver store, and
-    // the package's TdrDebugMode and EnablePreemption with it; the 2D GPU then takes viogpudo again.
+    // pnputil takes each published INF off the devices it drives and out of the driver store, and the package's
+    // TdrDebugMode and EnablePreemption with it; the 2D GPU then takes viogpudo again.
     private func removeGraphicsDriver(_ infs: [String], with agent: any GuestAgent, in passed: inout DriverPass) async {
         for inf in infs {
             do {
-                let removed = try await runTool(
-                    WindowsGuestTool.pnputil.request(["/delete-driver", inf, "/uninstall"]), with: agent, in: &passed)
+                let request = WindowsGuestTool.pnputil.request(["/delete-driver", inf, "/uninstall"])
+                var removed = try await runTool(request, with: agent, in: &passed)
+                var tries = 1
+                // Windows refuses the delete as in use while it still restarts the 2D GPU on viogpudo.
+                while removed.exitCode == Self.infInUseByDevices, tries < Self.removalTries {
+                    try? await Task.sleep(for: timing.driverRemovalRetryEvery)
+                    removed = try await runTool(request, with: agent, in: &passed)
+                    tries += 1
+                }
                 switch removed.exitCode {
                 case 0: log("The Windows 3D driver \(inf) is removed, as the machine runs on the 2D GPU.")
                 case 3010, 1641:
@@ -180,6 +204,10 @@ extension VirtualMachineRunner {
             log("TdrDebugMode is back to Windows' default, which resets a GPU that stops answering.")
         }
     }
+
+    // SetupAPI's ERROR_INF_IN_USE_BY_DEVICES, as pnputil exits with it.
+    static let infInUseByDevices = Int32(bitPattern: 0xE000_023D)
+    static let removalTries = 10
 
     private static func outcome(of result: GuestCommandResult) -> String {
         output(of: result) ?? "it exited with \(result.exitCode.map(String.init) ?? "nothing")"

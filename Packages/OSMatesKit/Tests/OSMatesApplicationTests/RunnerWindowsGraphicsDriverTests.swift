@@ -58,7 +58,7 @@ import Testing
         let timing = VirtualMachineRunner.Timing(
             guestAgentWait: .seconds(5), heartbeatInterval: .milliseconds(20), heartbeatTimeout: .milliseconds(200),
             agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20), pasteWait: .milliseconds(100),
-            gpuDrawsAfterLogin: .seconds(30))
+            driverRemovalRetryEvery: .milliseconds(10), gpuDrawsAfterLogin: .seconds(30))
         let logged = logged
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
@@ -156,6 +156,12 @@ import Testing
         try await stop(machine, run)
     }
 
+    static func publishes(_ inf: String) -> @Sendable (FakeGuestAgent) -> Void {
+        { guest in
+            guest[file: WindowsGraphicsDriver.publishedSetupFile(inf)] = FakeWindowsDriverFiles.publishedSetupFile
+        }
+    }
+
     // Round 0's code 43: a start with 3D off finds the package on the 2D GPU too. pnputil takes it off every device
     // and out of the store, and viogpudo drives the 2D GPU again.
     @Test func theTwoDimensionalGPURemovesThePackage() async throws {
@@ -164,8 +170,10 @@ import Testing
             GuestDeviceDriver(
                 instance: Self.standard, present: true, inf: "oem4.inf", version: Self.version, problem: 43),
         ]
-        let (machine, coordinator, run) = try await running(.standard, devices: devices)
+        let (machine, coordinator, run) = try await running(
+            .standard, devices: devices, prepare: Self.publishes("oem4.inf"))
         try await connected(coordinator)
+        #expect(machine.guest.journal.contains("digest \(WindowsGraphicsDriver.publishedSetupFile("oem4.inf"))"))
 
         #expect(
             Self.started(machine).filter { $0.contains("pnputil.exe /delete-driver oem4.inf /uninstall") }.count == 1)
@@ -173,6 +181,59 @@ import Testing
         #expect(!Self.started(machine).contains { $0.contains("TdrDebugMode") })
         #expect(logged.value.contains { $0.contains("oem4.inf is removed") })
         try await stop(machine, run)
+    }
+
+    // Windows refuses the delete as in use while it restarts the 2D GPU on viogpudo: tried again, at most 10 times.
+    @Test func theDeleteIsTriedAgainWhileWindowsHoldsIt() async throws {
+        let devices = [
+            GuestDeviceDriver(instance: Self.accelerated, present: false, inf: "oem4.inf", version: Self.version),
+            GuestDeviceDriver(instance: Self.standard, present: true, inf: "oem0.inf", version: Self.viogpudo),
+        ]
+        let held = VirtualMachineRunner.infInUseByDevices
+        for (inUse, removed) in [(2, true), (Int.max, false)] {
+            logged.withLock { $0 = [] }
+            let deletes = Locked(0)
+            let (machine, coordinator, run) = try await running(.standard, devices: devices) { guest in
+                Self.publishes("oem4.inf")(guest)
+                guest.responder = { command in
+                    guard command.arguments.joined(separator: " ").contains("/delete-driver oem4.inf") else {
+                        return GuestCommandResult(exitCode: 0)
+                    }
+                    let tried = deletes.withLock { count in
+                        count += 1
+                        return count
+                    }
+                    return GuestCommandResult(exitCode: tried <= inUse ? held : 0)
+                }
+            }
+            try await connected(coordinator)
+
+            let tries = removed ? 3 : VirtualMachineRunner.removalTries
+            #expect(
+                Self.started(machine).filter { $0.contains("pnputil.exe /delete-driver oem4.inf /uninstall") }.count
+                    == tries)
+            #expect(logged.value.contains { $0.contains(removed ? "oem4.inf is removed" : "oem4.inf was not removed") })
+            try await stop(machine, run)
+        }
+    }
+
+    // An absent device keeps a freed INF name, which another package may have taken: only the package's bytes go.
+    @Test func aNameAnotherPackageTookIsLeftAlone() async throws {
+        let devices = [
+            GuestDeviceDriver(instance: Self.accelerated, present: false, inf: "oem3.inf", version: Self.version),
+            GuestDeviceDriver(instance: Self.standard, present: true, inf: "oem0.inf", version: Self.viogpudo),
+        ]
+        for other in [Data("[Version]\r\nClass=Printer\r\n".utf8), nil] {
+            let (machine, coordinator, run) = try await running(.standard, devices: devices) { guest in
+                guest[file: WindowsGraphicsDriver.publishedSetupFile("oem3.inf")] = other
+            }
+            try await connected(coordinator)
+
+            #expect(machine.guest.journal.contains("digest \(WindowsGraphicsDriver.publishedSetupFile("oem3.inf"))"))
+            #expect(Self.started(machine).isEmpty, "\(Self.started(machine))")
+            #expect(!logged.value.contains { $0.contains("Windows 3D driver") })
+            try await stop(machine, run)
+        }
     }
 
     @Test func viogpudoOnTheTwoDimensionalGPUIsLeftAlone() async throws {

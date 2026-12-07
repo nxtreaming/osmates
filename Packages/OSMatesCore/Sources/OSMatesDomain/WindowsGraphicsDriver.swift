@@ -13,13 +13,19 @@ public struct WindowsGraphicsDriver: Hashable, Sendable {
     // The INF's DriverVer version, which Windows gives for each device the package drives: this package's first, then
     // those of packages an earlier release carried, which a start on the 2D GPU removes too.
     public var versions: [String]
+    // The INF's SHA-256 in each of those packages, as Windows publishes it unchanged in C:\Windows\INF.
+    public var setupFileDigests: [String]
 
-    public init(name: String, file: WindowsDriverFile, setupFolder: String, setupFile: String, versions: [String]) {
+    public init(
+        name: String, file: WindowsDriverFile, setupFolder: String, setupFile: String, versions: [String],
+        setupFileDigests: [String]
+    ) {
         self.name = name
         self.file = file
         self.setupFolder = setupFolder
         self.setupFile = setupFile
         self.versions = versions
+        self.setupFileDigests = setupFileDigests
     }
 
     public static let current = WindowsGraphicsDriver(
@@ -27,7 +33,8 @@ public struct WindowsGraphicsDriver: Hashable, Sendable {
         file: WindowsDriverFile(
             folder: "viogpu3d", name: "viogpu3d-arm64x-signed.zip",
             sha256: "723131a1d0a8b7f01037b7efe3b6ac7b90f034734460885fba0edd7d8c75425f"),
-        setupFolder: "drivers\\viogpu3d", setupFile: "viogpu3d.inf", versions: ["100.6.101.58000"])
+        setupFolder: "drivers\\viogpu3d", setupFile: "viogpu3d.inf", versions: ["100.6.101.58000"],
+        setupFileDigests: ["b5b05426e733c81f3991c195be01423f72ad80fac97cdde9b5d2e6198c8602c2"])
 
     // Both virtio GPUs have it among their compatible IDs, and so does every package that drives either.
     public static let gpuID = "PCI\\VEN_1AF4&DEV_1050"
@@ -43,6 +50,8 @@ public struct WindowsGraphicsDriver: Hashable, Sendable {
     public var stagingFolder: String { "\(WindowsDriverSet.stagingParent)\\\(file.folder)" }
     public var stagedFile: String { "\(stagingFolder)\\\(file.name)" }
     public var stagedSetupFile: String { "\(stagingFolder)\\\(setupFolder)\\\(setupFile)" }
+
+    public static func publishedSetupFile(_ inf: String) -> String { "C:\\Windows\\INF\\\(inf)" }
 
     public func step(for gpu: VirtioGPUKind, devices: [GuestDeviceDriver]) -> WindowsGraphicsDriverStep {
         let ours = devices.filter { device in device.version.map(versions.contains) == true }

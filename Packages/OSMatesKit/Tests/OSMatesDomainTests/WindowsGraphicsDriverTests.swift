@@ -22,6 +22,8 @@ import Testing
         #expect(Self.package.file.name == "viogpu3d-arm64x-signed.zip")
         #expect(Self.package.file.sha256 == "723131a1d0a8b7f01037b7efe3b6ac7b90f034734460885fba0edd7d8c75425f")
         #expect(Self.package.versions == [Self.version])
+        #expect(Self.package.setupFileDigests == ["b5b05426e733c81f3991c195be01423f72ad80fac97cdde9b5d2e6198c8602c2"])
+        #expect(WindowsGraphicsDriver.publishedSetupFile("oem3.inf") == #"C:\Windows\INF\oem3.inf"#)
         #expect(Self.package.stagingFolder == #"C:\Program Files\OSMates\Drivers\viogpu3d"#)
         #expect(Self.package.stagedFile == #"C:\Program Files\OSMates\Drivers\viogpu3d\viogpu3d-arm64x-signed.zip"#)
         #expect(

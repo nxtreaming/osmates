@@ -89,6 +89,8 @@ public actor VirtualMachineRunner {
         public var driverDisplayWait: Duration
         public var installerRetryEvery: Duration
         public var installerRetryFor: Duration
+        // How long apart the Windows 3D driver's delete is tried while Windows holds it in use (ADR-0193).
+        public var driverRemovalRetryEvery: Duration
         // How long after a boot's login screen or sign-in its GPU may still draw first (ADR-0114).
         public var gpuDrawsAfterLogin: Duration
         // How long the agent's hand-out waits for the guest to register Rosetta (ADR-0134).
@@ -142,7 +144,8 @@ public actor VirtualMachineRunner {
             lossJoinEvery: Duration = .seconds(60), uplinkSettle: Duration = .seconds(1),
             uplinkPoll: Duration = .seconds(10), driverPassLimit: Duration = .seconds(15 * 60),
             driverDisplayWait: Duration = .seconds(30), installerRetryEvery: Duration = .seconds(15),
-            installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10),
+            installerRetryFor: Duration = .seconds(2 * 60), driverRemovalRetryEvery: Duration = .seconds(1),
+            gpuDrawsAfterLogin: Duration = .seconds(10),
             rosettaWait: Duration = .seconds(10), guestDNSRetry: Duration = .seconds(1),
             guestDNSRefusedRetry: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval,
             discOpen: Duration = DiscDrive.openLimit, discGuestWait: Duration = DiscDrive.guestWait,
@@ -200,6 +203,7 @@ public actor VirtualMachineRunner {
             self.driverDisplayWait = driverDisplayWait
             self.installerRetryEvery = installerRetryEvery
             self.installerRetryFor = installerRetryFor
+            self.driverRemovalRetryEvery = driverRemovalRetryEvery
             self.gpuDrawsAfterLogin = gpuDrawsAfterLogin
             self.rosettaWait = rosettaWait
             self.guestDNSRetry = guestDNSRetry
