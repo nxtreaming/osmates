@@ -58,8 +58,7 @@ public enum DragAndDropError: Error, Hashable, Sendable, CustomStringConvertible
         case .notOnThisGuest:
             "Only Windows and macOS guests take files dragged across their window."
         case .off(let machine):
-            "Drag and drop is off for \(machine). Turn it on in its Sharing settings or with "
-                + "`osmates vm set \(machine) --drag-and-drop`."
+            "Drag and drop is off for \(machine). Turn it on in its Sharing settings."
         }
     }
 }

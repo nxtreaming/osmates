@@ -273,7 +273,7 @@ enum ElementReadRules {
                 "A destination a machine's network access refuses is the person's choice, not a network fault: ask "
                     + "for it with vm_egress request and a reason, and never look for a way around it."))
         #expect(VirtualMachineToolbox.guide.contains("Ask with `vm_egress` `request` and a `reason`"))
-        #expect(VirtualMachineToolbox.skillText.contains("That is the person's choice, not a network fault"))
+        #expect(VirtualMachineToolbox.skillText.contains("A destination the network refuses is the person's choice"))
         let egress = VirtualMachineToolbox.allTools.first { $0.name == "vm_egress" }
         #expect(egress?.inputSchema["properties"]?["request"]?["type"] == "string")
         #expect(egress?.inputSchema["properties"]?["reason"]?["type"] == "string")

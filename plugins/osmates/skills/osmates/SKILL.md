@@ -11,17 +11,14 @@ are in this conversation, use them instead: two sessions would compete for a mac
 
 ## The session and the person
 
-- OSMates asks the person on the Mac before you use a machine. A command that waits for them exits 75: once they
-  answered, run the same command again. If they refused, ask them in the conversation.
+- OSMates asks the person on the Mac before you use a machine. A command that waits for them exits 75: run it again
+  once they answer. If they refuse, ask them in the conversation.
+- A destination the network refuses is the person's choice: ask with `vm_egress` `request`, never work around it.
 - Your first change takes the machine's lease and a snapshot of its disks. Each call renews the lease; it ends 30
-  minutes after the last one, when this program exits, or with `osmates agent call control_release '{"vm": "dev"}'`.
-  When the person takes control, stop: wait for `controlResumed` in `osmates agent call vm_events '{"vm": "dev"}'`,
-  then take a screenshot.
-- A machine's network access may refuse a destination. That is the person's choice, not a network fault: ask for it
-  with `osmates agent call vm_egress '{"vm": "dev", "request": "pypi.org", "reason": "..."}'`, which waits for their
-  answer as any question does, and never look for a way around it.
+  minutes after the last one, when this program exits, or on `control_release`. When the person takes control,
+  stop: wait for `controlResumed` in `vm_events`, then take a screenshot.
 - Use no other `osmates` command: the rest are the person's.
-- Run each command bare, not inside another program or with a variable before it, so the session stays this program's.
+- Run each command bare, not inside another program or after `VAR=value`, so the session stays this program's.
 
 ## The screen
 
@@ -30,7 +27,7 @@ are in this conversation, use them instead: two sessions would compete for a mac
    `--mode skeleton` then `--scope element --ref <ref>` finds a region; `--since <readId>` lists only what changed.
    `osmates agent text dev` reads the screen's text with boxes.
 2. `osmates agent screenshot dev` writes a JPEG and names it on standard error as `image: <path>`; read that file to
-   see it. The output gives the `frameId` and the scale.
+   see it. The output gives its `frameId` and scale.
 3. Drag and drop, drawing on a canvas and scrolling a very long list need the pointer, then a screenshot to check:
    `osmates agent drag dev 100 200 400 200 --frame-id <frameId>`, or `click`, `move` and `scroll --dy 3`, in display
    pixels; with a scaled screenshot add `--coordinate-space screenshot --screenshot-width <width>`.
@@ -49,8 +46,7 @@ and `sign-in dev` do what their tools do.
   arguments.
 - `osmates agent call vm_exec '{"vm": "dev", "argv": ["uname", "-a"]}'` runs any tool with its MCP arguments; `-`
   reads them from standard input. A tool name in any result or error runs this way.
-- `osmates agent guide` prints the full guide.
-- `--json` prints the tool's structured content.
+- `osmates agent guide` prints the full guide, and `--json` a tool's structured content.
 - Never ask for a token or put one in a machine: a granted credential's placeholder is in `vm_info` and the
   environment of `vm_exec` programs; OSMates sends the value only to its hosts.
 

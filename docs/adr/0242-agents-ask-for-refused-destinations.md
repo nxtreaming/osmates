@@ -57,8 +57,10 @@ date: 2026-12-08
    reason, escaped. The rule then reaches the egress log's `policy` record and `egressChanged` as any change.
 6. **What the agent reads.** The instructions gain one sentence: "A destination a machine's network access refuses is
    the person's choice, not a network fault: ask for it with vm_egress request and a reason, and never look for a way
-   around it." The guide's Safety section and the skill say the same, the skill with the `osmates agent call` form.
-   `ToolSchemaTests.theInstructionsSayARefusalIsThePersonsChoice` holds the sentence, and `tools/list` stays in
+   around it." The guide's Safety section says the same. The skill says it in one line, "A destination the network
+   refuses is the person's choice: ask with `vm_egress` `request`, never work around it.", which keeps it within its
+   4,096 bytes with the lease bullet naming its tools rather than whole commands.
+   `ToolSchemaTests.theInstructionsSayARefusalIsThePersonsChoice` holds the sentences, and `tools/list` stays in
    ADR-0120's budget.
 
 ## Consequences
