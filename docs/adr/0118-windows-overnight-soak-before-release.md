@@ -3,7 +3,7 @@ status: accepted
 date: 2026-10-30
 ---
 
-# ADR-0118: A night's soak of Windows on the engine comes before each release of the default channel and after each beta
+# ADR-0118: A night's soak of Windows on the engine comes before each release of the default channel
 
 ## Context
 
@@ -40,7 +40,8 @@ engine's guests.
 A run takes that Mac for 4 to 6 hours, and a run that fails on errors of Windows' own runs again once point 7 lists
 them, as the 0.2.0 soak's second and third runs of one commit did. Every release before 1.0.0 is a beta, and betas go
 to testers, who report what fails in Discord ([ADR-0230](0230-releases-built-and-hosted-on-github.md) point 13). The
-decision of 2026-12-06: a beta is released first, and its soak runs on the released code right after.
+decision of 2026-12-07: betas are not soaked, and every release of the default channel, 1.0.0 first, is soaked before
+its tag.
 
 ## Decision
 
@@ -138,16 +139,14 @@ decision of 2026-12-06: a beta is released first, and its soak runs on the relea
     - **A release of the default channel**, `v<version>` from 1.0.0, fix releases included, is soaked before it is
       tagged. The release stops unless a record vouches for it. The record goes into the release's pull request, and
       from the soak's start until that pull request merges, nothing that changes code merges into `main`.
-    - **A beta**, `v<version>-beta.<n>` and so every release before 1.0.0, ships first. With no committed record for
-      its version, `release.sh` prints one line saying the soak runs after publishing and goes on. Once the release is
-      published, the release Mac soaks the tag's commit, and the record is committed to `main` in a pull request of its
-      own. A committed record of a beta's version must still vouch for it, or the release stops: a record of other code
-      is worse than none. When the soak finds a bug in OSMates, the fix ships as the next patch beta, whose soak again
-      follows its release.
-    - **Why betas go first.** A beta reaches testers, who report what fails. The soak costs 4 to 6 hours a run on the
-      only Mac that runs it, more when a run fails on Windows' own errors, and `main` takes no code meanwhile; holding
-      each beta for it holds the testers' reports as long. A release of the default channel reaches everyone, so it
-      still waits.
+    - **A beta**, `v<version>-beta.<n>` and so every release before 1.0.0, is not soaked, before or after it ships.
+      With no committed record for its version, `release.sh` goes on and says nothing about the soak. A committed
+      record of a beta's version must still vouch for it, or the release stops: a record of other code is worse than
+      none.
+    - **Why betas are not soaked.** A beta reaches testers, who report what fails. The soak costs 4 to 6 hours a run on
+      the only Mac that runs it, more when a run fails on Windows' own errors, and that Mac runs no other guest
+      meanwhile. Before a beta it holds the testers' reports as long; after one it finds what testers meet anyway. A
+      release of the default channel reaches everyone, so it waits for the soak.
     - A dry run lists a record the release would refuse among its other refusals; a beta with none is no refusal.
 18. **Other chips.** `scripts/release/release-soak.sh --app <OSMates.app>` runs the same soak on a published release on any
     Apple silicon Mac with macOS 27, Xcode 27.1, autoconf, automake, libtool, 16 GB of memory and 60 GB free beside a
@@ -159,11 +158,10 @@ decision of 2026-12-06: a beta is released first, and its soak runs on the relea
 ## Consequences
 
 - A release of the default channel needs about 4 to 6 hours with one guest on the Mac and no code merges before
-  tagging. A beta is tagged once its pull request merges; its soak takes the Mac for those hours after publishing,
-  with no hold on `main`.
-- A failed soak blocks a release of the default channel until a fix is soaked in full. A beta's failed soak finds a
-  bug that testers may already have; its fix ships as the next patch beta.
-- A beta is not said to be soaked until its record is committed.
+  tagging. A beta is tagged once its pull request merges, and the soak never takes the Mac for it.
+- A failed soak blocks a release of the default channel until a fix is soaked in full.
+- Betas from 0.3.1 on have no record, and none is said to be soaked. What the soak would find in one reaches testers
+  first, or the soak of the next release of the default channel finds it.
 - The feature update runs every phase a version change runs, without changing the version, until a newer Windows
   exists for the base.
 - If Windows Setup refuses the upgrade on OSMates, the soak says so in every record and no release claims a feature

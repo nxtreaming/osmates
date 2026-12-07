@@ -871,13 +871,13 @@ soaked_on() {
     sw_vers() { echo 26.4; }
     soak_passed
 }
-# What make tag checks: a beta with no committed record ships and says its soak follows; a record it has must still
-# vouch for its code (ADR-0118 point 17).
+# What make tag checks: a beta with no committed record needs none and says nothing of the soak; a record it has must
+# still vouch for its code (ADR-0118 point 17).
 soak_checked() {
     VERSION=0.2.0
     ROOT="$SOAKED"
     sdk_version() { echo 27.1; }
-    soak_after_publishing || soak_passed
+    unsoaked_beta || soak_passed
 }
 # preflight in a dry run, which lists the record it would refuse, or nothing.
 preflighted() {
@@ -903,14 +903,13 @@ preflighted() {
         [[ "${REFUSALS[*]:-}" == *"$1"* ]] || die "the dry run lists '${REFUSALS[*]:-}'"
     fi
 }
-SOAK_AFTER="docs/soak/0.2.0 has no record: a beta's soak runs on the released code after publishing (ADR-0118 point 17)."
 refuses "docs/soak/0.2.0 has no committed passing soak of this commit's code on macOS 27: run" "" "" soaked_on 27.1
 refuses "docs/soak/0.2.0 has no committed passing soak of this commit's code on macOS 27: run" "" "" soak_checked
 takes "" "" preflighted "docs/soak/0.2.0 has no committed passing soak of this commit's code on macOS 27"
 output="$(step "" beta soak_checked 2>&1)" || fail "a beta without a soak record was refused: $output"
-[[ "$output" == "$SOAK_AFTER" ]] || fail "a beta without a soak record says: $output"
+[[ -z "$output" ]] || fail "a beta without a soak record says: $output"
 output="$(step "" beta preflighted "" 2>&1)" || fail "a dry run of a beta without a soak record refused it: $output"
-[[ "$output" == *"$SOAK_AFTER"* ]] || fail "a dry run of a beta without a soak record says: $output"
+[[ "$output" != *soak* ]] || fail "a dry run of a beta without a soak record says: $output"
 # The release job's checkout has no file a commit lacks, so make tag counts none either.
 echo '{"result": "failed"}' >"$SOAKED/docs/soak/0.2.0/apple-m4-pro-macos-27.json"
 takes "" beta soak_checked
@@ -1256,8 +1255,7 @@ git -C "$TAGGED" rm -q -r docs/soak
 git -C "$TAGGED" commit -q -m "no soak record"
 git -C "$TAGGED" push -q origin main
 output="$(step "" "" tagging v0.3.0-beta.1 2>&1)" || fail "make tag refused a beta without a soak record: $output"
-[[ "$output" == *"docs/soak/0.3.0 has no record: a beta's soak runs on the released code after publishing"* ]] ||
-    fail "make tag of a beta without a soak record says: $output"
+[[ "$output" != *soak* ]] || fail "make tag of a beta without a soak record says: $output"
 message="$(git -C "$ORIGIN" tag -l --format='%(contents)' v0.3.0-beta.1)"
 [[ "$(git -C "$ORIGIN" cat-file -t v0.3.0-beta.1)" == tag ]] || fail "make tag pushed no annotated tag"
 [[ "$message" == "OSMates 0.3.0"$'\n\n'"Known issues: osmates/docs@$FAKE_GH_COMMIT"$'\n'"-----BEGIN SSH SIGNATURE-----"* ]] ||
