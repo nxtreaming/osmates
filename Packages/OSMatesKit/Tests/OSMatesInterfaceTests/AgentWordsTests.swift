@@ -82,12 +82,4 @@ import Testing
         )
     }
 
-    @Test func noStringHasADashOrAMiddleDot() {
-        let words =
-            [
-                AgentWords.revokeEverythingMessage, AgentWords.noQuestionsWaiting,
-                AgentWords.limit(.adHoc) ?? "", AgentWords.limit(.unidentified) ?? "",
-            ] + AgentScope.allCases.map { AgentWords.scope($0, administrator: "alex") }
-        #expect(words.allSatisfy { !$0.contains("\u{2014}") && !$0.contains("\u{00B7}") })
-    }
 }

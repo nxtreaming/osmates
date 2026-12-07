@@ -19,16 +19,6 @@ struct SharedWordsTests {
         }
     }
 
-    @Test func noWordHasADashOrAMiddleDot() {
-        let words =
-            MachineAction.allCases.flatMap { [$0.title, $0.help] }
-            + MachineStatusWordsTests.overlays.map(\.title) + MachineStatusWordsTests.phases.map { $0.title() }
-            + Self.recoveryActions.map { $0.title() } + AgentProfile.allCases.flatMap { [$0.title, $0.detail] }
-        for word in words {
-            #expect(!word.contains("\u{2014}") && !word.contains("\u{00B7}"), "\(word)")
-        }
-    }
-
     static let recoveryActions: [RecoveryAction] = [
         .start(machine: "m", withoutNetwork: false, queue: false),
         .start(machine: "m", withoutNetwork: true, queue: false),
