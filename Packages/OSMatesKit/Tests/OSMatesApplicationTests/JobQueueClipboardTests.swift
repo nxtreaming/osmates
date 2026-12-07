@@ -13,11 +13,11 @@ extension JobQueueTests {
 
         let job = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["echo"]))))
         var clone: MachineConfiguration?
-        for _ in 0..<500 where clone == nil {
+        try await eventually {
             if let id = launcher.launched.first(where: { $0 != source.id }) {
                 clone = await store.configurations[id]
             }
-            try await Task.sleep(for: .milliseconds(10))
+            return clone != nil
         }
 
         #expect(clone?.clipboard == .off)
@@ -32,11 +32,11 @@ extension JobQueueTests {
 
         let job = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["echo"]))))
         var clone: MachineConfiguration?
-        for _ in 0..<500 where clone == nil {
+        try await eventually {
             if let id = launcher.launched.first(where: { $0 != source.id }) {
                 clone = await store.configurations[id]
             }
-            try await Task.sleep(for: .milliseconds(10))
+            return clone != nil
         }
 
         let launched = try #require(clone)

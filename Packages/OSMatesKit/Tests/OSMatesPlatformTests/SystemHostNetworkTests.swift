@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import Testing
 
 @testable import OSMatesPlatform
@@ -84,10 +85,7 @@ import Testing
         #expect(lines.isEmpty)
         // A shell ended before its echo leaves no pid; SIGTERM's end is reaped a moment after.
         if let pid = watchdog.pid {
-            let deadline = ContinuousClock.now + .seconds(30)
-            while kill(pid, 0) == 0, ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await eventually(timeout: .seconds(30), every: .milliseconds(10)) { kill(pid, 0) != 0 }
             #expect(kill(pid, 0) != 0, "the tool ended")
         }
         #expect(await !watchdog.overran(), "giving up ended the tool, not the watchdog")

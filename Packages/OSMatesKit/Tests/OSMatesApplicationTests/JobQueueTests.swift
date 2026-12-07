@@ -456,12 +456,10 @@ import Testing
     func signsIn(with password: String) -> Task<Void, any Error> {
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         return Task {
-            for _ in 0..<500 where !control.performed.contains(.type(password)) {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(every: .milliseconds(10)) {
+                control.performed.contains(.type(password))
             }
-            if control.performed.contains(.type(password)) {
-                control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
-            }
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
     }
 
@@ -492,8 +490,8 @@ import Testing
             try await Task.sleep(for: .milliseconds(700))
             #expect(!control.performed.contains(.type("secret")), "typed before the login screen showed")
             control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-            for _ in 0..<500 where !control.performed.contains(.type("secret")) {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(every: .milliseconds(10)) {
+                control.performed.contains(.type("secret"))
             }
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
@@ -518,9 +516,7 @@ import Testing
         let source = try await source(.windows)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         let signingIn = Task {
-            for _ in 0..<1000 where typed("secret") < 2 {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await eventually(timeout: .seconds(10), every: .milliseconds(10)) { typed("secret") >= 2 }
             if typed("secret") == 2 {
                 control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
             }
@@ -541,8 +537,7 @@ import Testing
     func failsADesktopRunThatCannotSignIn() async throws {
         let source = try await source(.windows)
         control.guest.setLoginFocus([.passwordBox, .otherControl])
-        let signingIn = signsIn(with: "another password")
-        defer { signingIn.cancel() }
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
 
         let status = try await run(
             RunRequest(source: "base", process: GuestProcessRequest(["winver.exe"], runsOnDesktop: true)),
@@ -652,8 +647,8 @@ import Testing
             try await Task.sleep(for: .seconds(1))
             control.sinceWrite = nil
             control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-            for _ in 0..<500 where !control.performed.contains(.type("secret")) {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(every: .milliseconds(10)) {
+                control.performed.contains(.type("secret"))
             }
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
@@ -673,8 +668,8 @@ import Testing
         control.guest.session = GuestSessionState(isGraphical: true)
         let reason = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30).description
         let holding = Task {
-            for _ in 0..<500 where !control.guest.answered.contains("guest/info") {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(every: .milliseconds(10)) {
+                control.guest.answered.contains("guest/info")
             }
             control.agentWaitRefusal = .machinePaused(VirtualMachineID(), reason)
         }

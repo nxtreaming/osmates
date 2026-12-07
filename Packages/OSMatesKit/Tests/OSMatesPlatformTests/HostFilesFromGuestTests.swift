@@ -587,7 +587,7 @@ import Testing
         let sink = try #require(try files.extractFromGuest(into: copy.path, .tree) as? GuestCopySink)
 
         try await GuestCopyFixtures.send(try stream(of: "guest"), to: sink)
-        try await eventually(every: .milliseconds(5)) { sink.tarHasExited }
+        try await eventually(timeout: .seconds(30), every: .milliseconds(5)) { sink.tarHasExited }
         try await sink.write(Data(count: 10240))
         _ = try await sink.finish()
 

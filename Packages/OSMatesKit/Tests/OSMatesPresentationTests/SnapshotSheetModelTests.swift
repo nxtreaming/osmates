@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesPresentation
 import Testing
 
@@ -57,9 +58,7 @@ import Testing
         }
 
         func untilHeld() async throws {
-            for _ in 0..<200 where release == nil {
-                try await Task.sleep(for: .milliseconds(5))
-            }
+            try await eventually(every: .milliseconds(5)) { release != nil }
         }
 
         func answer() {

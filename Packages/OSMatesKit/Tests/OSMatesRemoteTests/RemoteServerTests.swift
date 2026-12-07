@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesMCP
 import OSMatesRemote
 import OSMatesTesting
@@ -175,9 +176,8 @@ import Testing
         func written(_ message: JSONValue) async throws -> Data {
             let before = lines.withLock { $0.count }
             await stdio.receive(try JSONEncoder().encode(message))
-            let deadline = ContinuousClock.now + .seconds(10)
-            while lines.withLock({ $0.count }) == before, ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(5))
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+                lines.withLock({ $0.count }) != before
             }
             return try #require(lines.withLock { $0.count > before ? $0[before] : nil })
         }

@@ -468,7 +468,7 @@ import Testing
         machine.ignoreStopRequests()
 
         await runner.stop()
-        try await eventually { machine.stopRequests > 0 }
+        try await eventually(timeout: .seconds(30)) { machine.stopRequests > 0 }
         machine.guest.disconnect()
         try await ended(coordinator)
 

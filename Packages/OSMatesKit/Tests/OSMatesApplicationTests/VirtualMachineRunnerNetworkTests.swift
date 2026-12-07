@@ -384,7 +384,7 @@ import Testing
         }
         try await eventually { machine.guest.networkChecks.count >= 2 }
         #expect(networks(coordinator).isEmpty)
-        try await eventually { !networks(coordinator).isEmpty }
+        try await eventually(timeout: .seconds(30)) { !networks(coordinator).isEmpty }
         guard case .isolated? = networks(coordinator).first else {
             Issue.record("\(networks(coordinator))")
             return

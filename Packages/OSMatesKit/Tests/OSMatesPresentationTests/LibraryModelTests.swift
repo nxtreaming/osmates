@@ -969,9 +969,7 @@ import Testing
             name: "win", image: WindowsInstallation.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             installationFileName: "Win11_Arm64.iso", password: "secret")
         let creating = Task { try await supervisor.createMachine(request, media: media) }
-        for _ in 0..<300 where launcher.launched.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { !launcher.launched.isEmpty }
         let id = try #require(launcher.launched.last)
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)

@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -773,10 +774,7 @@ import Testing
         #expect(exits.withLock { $0 } == 0, "the session still runs")
         peer.end()
 
-        let deadline = ContinuousClock.now + .seconds(1)
-        while exits.withLock({ $0 }) == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(timeout: .seconds(1), every: .milliseconds(10)) { exits.withLock({ $0 }) != 0 }
         #expect(exits.withLock { $0 } == 1)
     }
 
@@ -787,10 +785,7 @@ import Testing
 
         restart.begin(after: Peer(role: .commandLine, sessions: FakeClientSessions()))
 
-        let deadline = ContinuousClock.now + .seconds(10)
-        while exits.withLock({ $0 }) == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(50)) { exits.withLock({ $0 }) != nil }
         let exited = try #require(exits.withLock { $0 })
         #expect(exited - began >= Restart.sessionWait)
     }

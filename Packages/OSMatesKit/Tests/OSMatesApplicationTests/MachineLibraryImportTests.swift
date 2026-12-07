@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -194,9 +195,7 @@ import Testing
             service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         importer.holdConversion(true)
         let job = try await jobs.startJob(.createMachine(request()), media: try source())
-        for _ in 0..<300 where importer.conversions.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { !importer.conversions.isEmpty }
         let id = try #require(await store.importStagings.keys.first)
 
         try await jobs.cancelJob(job.id)

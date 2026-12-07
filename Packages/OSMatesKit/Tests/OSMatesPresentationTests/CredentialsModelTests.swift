@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesPresentation
 import OSMatesTesting
 import Testing
@@ -347,9 +348,7 @@ import Testing
             CredentialRequest(
                 name: "cli", uses: [CredentialUse(host: CredentialHost(name: "example.com"), place: .basic)]),
             value: Data(Self.value.utf8))
-        for _ in 0..<200 where model.credentials.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { !model.credentials.isEmpty }
         #expect(model.credentials.map(\.name) == ["cli"])
     }
 
@@ -374,8 +373,8 @@ import Testing
 
         _ = try await supervisor.grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev"))
 
-        for _ in 0..<200 where credentials.granted(on: dev.id).isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually(every: .milliseconds(10)) {
+            !credentials.granted(on: dev.id).isEmpty
         }
         #expect(credentials.granted(on: dev.id).map(\.credential.name) == ["gh"])
         #expect(!kept(credentials).contains(Self.value))

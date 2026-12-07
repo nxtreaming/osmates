@@ -263,9 +263,7 @@ import Testing
             setCRB(UInt64(0x80 + index), UInt64(byte), width: 1)
         }
         setCRB(0x4C, 1)
-        for _ in 0..<400 where crbRegister(0x4C) & 1 != 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { crbRegister(0x4C) & 1 == 0 }
     }
 
     @Test func raisesTheCRBsStartWhenTheResponseIsInTheBuffer() async throws {

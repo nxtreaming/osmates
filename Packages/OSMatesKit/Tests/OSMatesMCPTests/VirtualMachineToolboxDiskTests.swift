@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesMCP
 import OSMatesTesting
 import Testing
@@ -179,9 +180,7 @@ import Testing
         await store.holdCompactions()
         let job = JobID()
         let compaction = Task { try await harness.supervisor.compactDisk(named: "windev", job: job) { _ in } }
-        for _ in 0..<200 where await store.compactions.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { await !store.compactions.isEmpty }
 
         let list = try await harness.callTool("vm_list", ["include_stopped": true])
         let info = try await harness.callTool("vm_info", ["vm": "windev"])

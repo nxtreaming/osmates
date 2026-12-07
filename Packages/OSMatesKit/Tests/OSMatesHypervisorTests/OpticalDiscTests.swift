@@ -49,10 +49,7 @@ import Testing
         gate.signal()
         try eventuallyOnThisThread(every: .milliseconds(1)) { read.withLock { $0 } != nil }
         #expect(read.withLock { $0 } == true)
-        let deadline = ContinuousClock.now + .seconds(5)
-        while gone != nil, ContinuousClock.now < deadline {
-            Thread.sleep(forTimeInterval: 0.001)
-        }
+        try eventuallyOnThisThread(timeout: .seconds(5), every: .milliseconds(1)) { gone == nil }
         #expect(gone == nil, "closed once the read let it go")
     }
 

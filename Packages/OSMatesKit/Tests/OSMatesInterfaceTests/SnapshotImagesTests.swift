@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesExpectations
 import OSMatesPresentation
 import OSMatesTesting
 import Testing
@@ -22,9 +23,8 @@ import Testing
         await fixture.store.holdScreens()
 
         let loading = Task { try await images.load(shown[0], from: model) != nil }
-        let deadline = ContinuousClock.now + .seconds(30)
-        while await fixture.store.heldScreenCount == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually(timeout: .seconds(30), every: .milliseconds(10)) {
+            await fixture.store.heldScreenCount != 0
         }
         try #require(await fixture.store.heldScreenCount == 1)
         loading.cancel()

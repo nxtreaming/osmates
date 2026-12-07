@@ -467,8 +467,7 @@ import X509
 
         let fresh = question(2, path: "/Users/me/secret-name.iso")
         helper.ask([waiting, fresh])
-        let deadline = ContinuousClock.now + .seconds(5)
-        while transport.posts.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try await eventually(timeout: .seconds(5)) { !transport.posts.isEmpty }
         await sender.stop()
         let post = try #require(transport.posts.first)
         #expect(transport.posts.count == 1)

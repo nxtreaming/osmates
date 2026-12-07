@@ -298,9 +298,11 @@ arguments and structured content, and the error codes are one API, versioned by 
   - Bound every wait and pass a cancel on: a time limit cancels the test, not the tasks and threads it made, and a
     starved pool keeps the limit from firing at all. Wait with `eventually`, or `eventuallyOnThisThread` in a
     synchronous test, for a task the test made with `value(of:within:)`, and for a view's layout or preferences with
-    `ViewSettling.settle`, which turns the main run loop until they hold still. Never wait with a bare loop,
-    `await task.value`, or a fixed number of sleeps or run loop spins. Sleep with `try await Task.sleep`; `try?`
-    swallows the cancel and runs on.
+    `ViewSettling.settle`, which turns the main run loop until they hold still. `eventually` gives up after 10 s,
+    five times the slowest wait a whole unit run measured on that default; a wait on another process, the file system
+    or a product timer of seconds names a longer `timeout`. Never wait with a hand-written loop of sleeps, which falls
+    through or polls past its own bound, `await task.value`, or a fixed number of sleeps or run loop spins. Sleep with
+    `try await Task.sleep`; `try?` swallows the cancel and runs on.
   - Give code that waits on time the clock it counts, and move a `ManualClock` in its tests: no test sleeps for an
     answer or checks how long something took by the Mac's clock ([Time in tests](testing.md#time-in-tests)).
   - Run a program of the Mac with `HostTool.run`, which waits through `ChildProcess` and ends the program at its

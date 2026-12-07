@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -54,9 +55,7 @@ extension JobQueueTests {
         _ = try await stoppedMachine()
         await store.holdCompactions()
         let job = try await jobs.startJob(.compactDisk(machine: "dev"))
-        for _ in 0..<200 where await store.compactions.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { await !store.compactions.isEmpty }
 
         try await jobs.cancelJob(job.id)
 
@@ -98,9 +97,7 @@ extension JobQueueTests {
         let machine = try await stoppedMachine()
         await store.holdGrowths()
         let job = try await jobs.startJob(.growDisk(machine: "dev", size: 12 << 30))
-        for _ in 0..<200 where await store.heldGrowthCount == 0 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { await store.heldGrowthCount != 0 }
 
         try await jobs.cancelJob(job.id)
 
@@ -161,9 +158,7 @@ extension JobQueueTests {
         let (file, url) = try exportFile()
         defer { try? FileManager.default.removeItem(at: url) }
         let job = try await jobs.startJob(.exportDisk(DiskExportRequest(machine: "dev")), media: file)
-        for _ in 0..<200 where await store.waitingExportClones == 0 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { await store.waitingExportClones != 0 }
 
         try await jobs.cancelJob(job.id)
         await store.releaseExportClones()

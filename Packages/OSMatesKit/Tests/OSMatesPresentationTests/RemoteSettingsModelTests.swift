@@ -97,10 +97,7 @@ import Testing
         let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         await service.holdCreates()
         let making = Task { await model.createToken(named: "scripts", profile: .operator, days: nil) }
-        let deadline = ContinuousClock.now + .seconds(10)
-        while await service.waitingCreates == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { await service.waitingCreates != 0 }
         try #require(await service.waitingCreates == 1)
 
         model.forgetCreated()
@@ -118,10 +115,7 @@ import Testing
         let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         await service.holdCreates()
         let making = Task { await model.createToken(named: "scripts", profile: .operator, days: nil) }
-        let deadline = ContinuousClock.now + .seconds(10)
-        while await service.waitingCreates == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { await service.waitingCreates != 0 }
         try #require(await service.waitingCreates == 1)
 
         model.forgetCreated()

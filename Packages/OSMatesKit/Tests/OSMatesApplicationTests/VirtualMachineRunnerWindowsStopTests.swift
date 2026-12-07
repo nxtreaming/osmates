@@ -321,18 +321,14 @@ extension VirtualMachineRunnerTests {
         try await waitFor(coordinator, Self.isWaiting(.installingUpdates))
         let reads = recognizer.reads
         recognizer.answers = [.lines([])]
-        for _ in 0..<300 where recognizer.reads == reads {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { recognizer.reads != reads }
         // Halfway between the read without the update screen and the next.
         try await Task.sleep(for: watch / 2)
         // The restart's last frame, a firmware frame, the update screen again, and then none.
         recognizer.answers = [.lines([]), .lines([]), updates, .lines([])]
         let restarted = recognizer.reads
         machine.emit(.restarted(lastScreen: Data([0x89, 0x50])))
-        for _ in 0..<500 where recognizer.reads < restarted + 3 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { recognizer.reads >= restarted + 3 }
 
         // The read before the restart and the firmware frame after it are not two in a row.
         #expect(machine.stopRequests == 1)
@@ -471,20 +467,14 @@ extension VirtualMachineRunnerTests {
 
         let started = ContinuousClock.now
         let stop = Task { await runner.shutDown(timeout: .seconds(1)) }
-        for _ in 0..<500 where machine.guest.powerOffs == 0 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { machine.guest.powerOffs != 0 }
         machine.guest.isReachable = false
         machine.guest.disconnect()
         machine.emit(.restarted(lastScreen: Data([0x89, 0x50])))
         try await waitFor(coordinator, Self.isWaiting(.shuttingDown))
-        for _ in 0..<500 where restartCounts(coordinator).isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { !restartCounts(coordinator).isEmpty }
         let reads = recognizer.reads
-        for _ in 0..<500 where recognizer.reads < reads + 3 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { recognizer.reads >= reads + 3 }
         #expect(machine.stopRequests == 0)
         machine.guest.powerOffOutcome = .powersOff
         machine.guest.isReachable = true

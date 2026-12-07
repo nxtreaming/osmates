@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesExpectations
 import OSMatesProcess
 import Testing
 
@@ -16,13 +17,11 @@ import Testing
         }
     }
 
-    // Up to 30 seconds, so that a loaded host passes too.
     static func pid(in marker: URL) async throws -> Int32 {
-        let deadline = ContinuousClock.now + .seconds(30)
-        var pid = written(in: marker)
-        while pid == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
+        var pid: Int32?
+        try await eventually(timeout: .seconds(30), every: .milliseconds(20)) {
             pid = written(in: marker)
+            return pid != nil
         }
         return try #require(pid)
     }
@@ -129,10 +128,7 @@ import Testing
 
     // Up to 10 seconds, so that a loaded host passes too.
     static func isGone(_ pid: Int32) async throws -> Bool {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while kill(pid, 0) == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(20)) { kill(pid, 0) != 0 }
         return kill(pid, 0) != 0
     }
 

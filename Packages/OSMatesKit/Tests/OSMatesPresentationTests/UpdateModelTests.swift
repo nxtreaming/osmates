@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesPresentation
 import OSMatesTesting
 import Synchronization
@@ -113,10 +114,7 @@ import Testing
         service.set(plan: UpdatePlan(phase: .outdated, room: 100 << 30, items: [Self.machine]))
         let finishing = Task { await model.finish() }
 
-        let deadline = ContinuousClock.now + .seconds(5)
-        while model.rows.first?.step != .suspending, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(timeout: .seconds(5), every: .milliseconds(10)) { model.rows.first?.step == .suspending }
         #expect(model.rows.first?.step == .suspending && model.isFinishing)
         var failing = Self.machine
         failing.step = .failed

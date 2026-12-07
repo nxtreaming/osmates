@@ -441,15 +441,13 @@ import Testing
 
     // Every process `pids` names is gone.
     func expectEnded(_ pids: URL) async throws {
-        for _ in 0..<100 where !FileManager.default.fileExists(atPath: pids.path) {
-            try await Task.sleep(for: .milliseconds(50))
+        try await eventually(every: .milliseconds(50)) {
+            FileManager.default.fileExists(atPath: pids.path)
         }
         let listed = try String(contentsOf: pids, encoding: .utf8).split(separator: "\n").compactMap { Int32($0) }
         #expect(!listed.isEmpty)
         for pid in listed {
-            for _ in 0..<100 where kill(pid, 0) == 0 {
-                try await Task.sleep(for: .milliseconds(50))
-            }
+            try await eventually(every: .milliseconds(50)) { kill(pid, 0) != 0 }
             #expect(kill(pid, 0) != 0, "process \(pid) still runs")
         }
     }
@@ -481,8 +479,8 @@ import Testing
         let asif = try file(Data("shdw".utf8) + Data(count: (1 << 20) - 4), named: "image.asif")
         let script = try child(diskutil: diskutil)
         let run = Task { try await Self.runParent(script, folder: folder, input: asif) }
-        for _ in 0..<200 where !FileManager.default.fileExists(atPath: pids.path) {
-            try await Task.sleep(for: .milliseconds(50))
+        try await eventually(timeout: .seconds(10), every: .milliseconds(50)) {
+            FileManager.default.fileExists(atPath: pids.path)
         }
         #expect(FileManager.default.fileExists(atPath: pids.path), "the child ran diskutil")
         run.cancel()

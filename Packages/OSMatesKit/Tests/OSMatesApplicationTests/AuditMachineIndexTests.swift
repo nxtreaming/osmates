@@ -36,9 +36,8 @@ import Testing
     }
 
     func written(_ records: Int, in trail: AuditTrail) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while (await trail.snapshot().head?.seq ?? 0) < UInt64(records), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
+        try await eventually(timeout: .seconds(20), every: .milliseconds(5)) {
+            (await trail.snapshot().head?.seq ?? 0) >= UInt64(records)
         }
         #expect(await trail.snapshot().head?.seq ?? 0 >= UInt64(records))
     }

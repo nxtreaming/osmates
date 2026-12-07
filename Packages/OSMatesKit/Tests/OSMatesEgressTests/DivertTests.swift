@@ -344,9 +344,9 @@ final class Loopback: @unchecked Sendable {
         made.activate()
         defer { filter.stop() }
         var listening: UInt16?
-        for _ in 0..<300 where listening == nil {
+        try await eventually("the listener started") {
             listening = filter.state.withLock { $0.listenerPorts[false] }
-            try await Task.sleep(for: .milliseconds(10))
+            return listening != nil
         }
         let port = try #require(listening, "the listener started")
 

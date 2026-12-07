@@ -997,9 +997,8 @@ import Testing
         _ = try fixture.configuredHID(port: 1, armed: true)
         fixture.link(port: 1, 3)
         try await fixture.input.perform([.press(Keystroke(.a))], width: 800, height: 600)
-        let deadline = ContinuousClock.now + .seconds(10)
-        while fixture.linkState(1) != 15, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(1))
+        try await OSMatesExpectations.eventually(timeout: .seconds(10), every: .milliseconds(1)) {
+            fixture.linkState(1) == 15
         }
         #expect(fixture.linkState(1) == 15)
         #expect(fixture.nextEvent()?.kind == .portStatusChange)

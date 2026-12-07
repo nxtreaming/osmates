@@ -54,10 +54,9 @@ import Testing
     ) async throws -> String {
         async let code = remote.requestCloudConsent(request)
         var pending: [CloudConsent] = []
-        let deadline = ContinuousClock.now + .seconds(10)
-        while pending.isEmpty, ContinuousClock.now < deadline {
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             pending = try await remote.cloudConsents(after: nil, waiting: .zero).pending
-            try await Task.sleep(for: .milliseconds(5))
+            return !pending.isEmpty
         }
         let shown = try #require(pending.first)
         #expect(shown.client == request.client && shown.profile == request.profile && shown.passkey == "iPhone")

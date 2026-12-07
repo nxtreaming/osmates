@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -159,9 +160,8 @@ final class HandoffToolbox: MCPToolbox {
         _ = try await after.response(to: 7)
         try await Task.sleep(for: .milliseconds(50))
         toolbox.change("osmates://machine/a")
-        let deadline = ContinuousClock.now + .seconds(5)
-        while await after.notifications("notifications/resources/updated").isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually(timeout: .seconds(5), every: .milliseconds(10)) {
+            await !after.notifications("notifications/resources/updated").isEmpty
         }
         #expect(await after.notifications("notifications/resources/updated").count == 1)
         #expect(await after.sent.filter { $0["id"] != nil }.map { $0["id"] } == [.number(7)])

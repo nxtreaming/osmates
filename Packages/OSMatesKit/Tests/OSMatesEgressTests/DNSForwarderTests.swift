@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import Testing
 
 @testable import OSMatesEgress
@@ -193,9 +194,9 @@ struct DNSForwarderTests {
         #expect(Self.ask(rig, TestFrames.query("", type: 2)).count == 1)
         rig.clock.advance(seconds: 1.25)
         var answered: DNSMessage?
-        for _ in 0..<200 where answered == nil {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually {
             answered = Self.localAnswer(rig)?.0
+            return answered != nil
         }
         #expect(answered?.responseCode == 0)
         #expect(answered?.answers.first?.pieces == [.name("a.root-servers.net")])
@@ -346,9 +347,9 @@ struct DNSForwarderTests {
             payload: TestFrames.query("example.com"))
         #expect(rig.send(query).isEmpty, "not sent to [gateway]:53")
         var answered: (DNSMessage, ParsedFrame)?
-        for _ in 0..<200 where answered == nil {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually {
             answered = Self.localAnswer(rig)
+            return answered != nil
         }
         #expect(answered?.0.answers.compactMap(DNSForwarder.address).map(\.description) == ["93.184.215.14"])
         #expect(answered?.1.ip?.source == TestFrames.gateway6)
@@ -392,9 +393,9 @@ struct DNSForwarderTests {
         Self.ask(rig, TestFrames.query("example.com"))
         rig.clock.advance(seconds: 1.25)
         var answered: DNSMessage?
-        for _ in 0..<200 where answered == nil {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually {
             answered = Self.localAnswer(rig)?.0
+            return answered != nil
         }
         #expect(answered?.answers.first?.ttl == 300)
         var records: [EgressRecord] = []

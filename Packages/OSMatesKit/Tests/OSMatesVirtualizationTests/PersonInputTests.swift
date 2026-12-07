@@ -44,9 +44,7 @@ final class InputRecord {
     }
 
     func until(_ count: Int) async throws {
-        for _ in 0..<500 where entries.count < count {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { entries.count >= count }
         try #require(entries.count == count, "\(names)")
     }
 
