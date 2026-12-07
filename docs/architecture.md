@@ -237,10 +237,10 @@ or run a VM itself ([ADR-0012](adr/0012-mcp-server.md), [ADR-0056](adr/0056-ssh.
 
 ### `osmates-remoted`, Remote's helper
 
-The remote LaunchAgent owns authenticated HTTP MCP on `127.0.0.1:7330`, paired-Mac connections on port 7331, the
-browser at the Mac's tailnet name on port 7332, cloud clients that the person's Tailscale Funnel forwards to
-`127.0.0.1:7333`, and outgoing remote connections, Web Push included. It translates those transports into daemon
-requests, opening a separate XPC session for each agent session. Local access uses bearer tokens; paired Macs use
+The remote LaunchAgent owns authenticated HTTP MCP on port 7330 of `127.0.0.1` and `::1`, paired-Mac connections on
+port 7331, the browser at the Mac's tailnet name on port 7332, cloud clients that the person's Tailscale Funnel
+forwards to `127.0.0.1:7333`, and outgoing remote connections, Web Push included. It translates those transports into
+daemon requests, opening a separate XPC session for each agent session. Local access uses bearer tokens; paired Macs use
 authenticated TLS and pinned identities; browsers use passkeys under the certificate Tailscale issues; cloud clients use
 OAuth access tokens, whose grants osmatesd keeps and decides. The helper alone links the remote networking libraries.
 This keeps HTTP, WebAuthn, OAuth and remote protocol parsing out of the daemon and the machine workers

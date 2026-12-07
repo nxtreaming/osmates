@@ -69,7 +69,7 @@ It reads a finished task's result from `tasks/get`. Codex 0.167.0 still opens wi
   release of the SDK has 2026-07-28 and tasks.
 - Point 3 is amended by
   [ADR-0150](0150-local-mcp-over-authenticated-http.md) on 2026-11-04:
-  MCP also runs over Streamable HTTP on 127.0.0.1:7330, served by `osmates-remoted` with the same `MCPServer`,
+  MCP also runs over Streamable HTTP on loopback port 7330, served by `osmates-remoted` with the same `MCPServer`,
   whose sink names the request each message belongs to.
 - Point 3 is amended by
   [ADR-0151](0151-mac-pairing-and-remote-machine-control.md) on

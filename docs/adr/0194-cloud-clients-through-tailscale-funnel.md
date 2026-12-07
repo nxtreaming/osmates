@@ -12,7 +12,7 @@ date: 2026-11-12
 ## Context
 
 - MCP clients that run in the cloud, such as claude.ai's and ChatGPT's connectors and cloud agents, connect to a
-  public HTTPS URL and authorize with OAuth. Local's `127.0.0.1:7330` and the tailnet page's port 7332 are out of
+  public HTTPS URL and authorize with OAuth. Local's loopback port 7330 and the tailnet page's port 7332 are out of
   their reach. OSMates runs no relay ([ADR-0164](0164-free-pro-and-team-editions.md)), so these clients come through
   the person's own Tailscale Funnel, with OAuth on the Mac.
 - Tailscale Funnel exposes a port of the node's MagicDNS name on the internet: 443, 8443 or 10000 only, through
