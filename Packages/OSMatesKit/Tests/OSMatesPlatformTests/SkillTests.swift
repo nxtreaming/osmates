@@ -26,8 +26,9 @@ import Testing
 
     // The copy `osmates mcp` serves is this file, byte for byte.
     @Test func isWhatTheServerServes() throws {
-        #expect(VirtualMachineToolbox.skillText == (try Self.skill()))
-        #expect(MCPSkill(path: "osmates", files: ["SKILL.md": try Self.skill()]) != nil)
+        let file = try Self.skill()
+        #expect(Array(VirtualMachineToolbox.skillText.utf8) == Array(file.utf8))
+        #expect(MCPSkill(path: "osmates", files: ["SKILL.md": file]) != nil)
     }
 
     @Test func namesCommandsAndToolsThatExist() throws {

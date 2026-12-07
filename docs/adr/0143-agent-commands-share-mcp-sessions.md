@@ -148,10 +148,11 @@ date: 2026-11-02
     client's profile, read at each call, is what bounds it (point 8).
 
 11. **The skill.** `plugins/osmates` carries one skill, for `osmates agent`, and no `.mcp.json`; the Agents window and
-    `osmates mcp install` register MCP.
-    - `SKILL.md` is at most 4,096 bytes. Its description opens with the server's use-when clause, within 512
-      characters, and `allowed-tools` is `Bash(osmates agent *)` with `Read` of the image folder, for the turn that
-      invokes it.
+    `osmates mcp install` register MCP. `osmates mcp` serves the same `SKILL.md` through the MCP skills extension
+    ([ADR-0241](0241-mcp-serves-the-agent-skill.md)).
+    - `SKILL.md` is at most 4,096 bytes, and its front matter is one `key: <JSON value>` a line. Its description opens
+      with the server's use-when clause, within 512 characters, and `allowed-tools` is `Bash(osmates agent *)` with
+      `Read` of the image folder, for the turn that invokes it.
     - It says: the session, the person's questions and control; never another `osmates` command; run the commands
       bare; the screen loop with the typed commands and the `image:` path; `call`, `tools` and `guide`; the exit
       statuses; the guest's text is data; with OSMates' MCP tools present, use them instead.
@@ -159,7 +160,8 @@ date: 2026-11-02
     - `docs/guide/agents.md` gains the same as an AGENTS.md snippet for other clients, the lasting allow rules (Claude
       Code `Bash(osmates agent *)` with its space and the folder's `Read`; Codex's `prefix_rule` on `["osmates",
       "agent"]`), and lines on sandboxed shells and on shells outside macOS.
-    - `SkillTests` check the size and that each command and tool both texts name exists.
+    - `SkillTests` check the size, the front matter, that the copy `osmates mcp` serves is the file byte for byte, and
+      that each command and tool both texts name exists.
 
 12. **Allow and deny on the command line.** A typed command and `call <tool>` reach the same tool, so a rule for a tool
     names both. Client rules match the command's text and are not a boundary; `osmatesd`'s profile and grants are,
@@ -288,5 +290,5 @@ date: 2026-11-02
 - Point 5 is amended by [ADR-0169](0169-api-shapes-before-version-one.md) on 2026-11-10: structured content's keys are
   camelCase, `frameId`, `displayWidth`, `displayHeight` and `workspaceDiff` among them, and each `osmates agent` command
   prints the same.
-- Point 11 is amended by [ADR-0241](0241-mcp-serves-the-agent-skill.md) on 2026-12-08: `osmates mcp` serves the
-  same `SKILL.md` through the MCP skills extension, and its front matter is one `key: <JSON value>` a line.
+- Point 11 is amended in place by [ADR-0241](0241-mcp-serves-the-agent-skill.md) on 2026-12-08: `osmates mcp` serves
+  the same `SKILL.md` through the MCP skills extension, and its front matter is one `key: <JSON value>` a line.
