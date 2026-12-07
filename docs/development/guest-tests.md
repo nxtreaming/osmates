@@ -504,15 +504,22 @@ refuses to start a clone a Debug build left with 3D on, so turn it off in a Debu
 revision 2 and the 2D GPU revision 1, so viogpudo keeps the 2D GPU while OSMates' test-signed viogpu3d is installed
 for the other ([ADR-0057](../adr/0057-device-ids.md), amendment of 2026-11-14). With 3D on, the clone's VM maps its
 memory in 4 KiB pages, which a driver that places the GPU's memory on its own pages needs, and the guest's first touch
-of its memory costs about a quarter of a second more a GiB (ADR-0193 point 7). A Microsoft-signed Windows 3D driver
-package needs neither test signing nor Secure Boot off. It matches both GPUs by the generic `PCI\VEN_1AF4&DEV_1050`
-and outranks viogpudo by its date, so install it only on a clone without the test-signed viogpu3d, which outranks it on
-the accelerated GPU, and remove it with `pnputil /delete-driver <oemN.inf> /uninstall` before the clone starts with
-`--no-3d`: on the 2D GPU it fails to start, and Windows falls back to the firmware's framebuffer. Its Vulkan runs
-through Venus. Its Direct3D needs the device's capability set 7, which the Debug app offers only where its worker's
-`Contents/Frameworks` holds DXMT's `libdxmt-native.dylib`, and no build makes DXMT yet (ADR-0193, amendment of
-2026-11-14). Without it the desktop's compositor and every Direct3D program get no device: the desktop stays black,
-and Windows stops the GPU about two minutes after it starts.
+of its memory costs about a quarter of a second more a GiB (ADR-0193 point 7).
+
+A Microsoft-signed Windows 3D driver package needs neither test signing nor Secure Boot off. It matches both GPUs by
+the generic `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, so install it with `pnputil /add-driver
+<inf> /install` only on a clone without the test-signed viogpu3d, which outranks it on the accelerated GPU, and remove
+it with `pnputil /delete-driver <oemN.inf> /uninstall` before the clone starts with `--no-3d`: on the 2D GPU it fails
+to start, and Windows falls back to the firmware's framebuffer. Its Vulkan runs through Venus. Its Direct3D needs the
+device's capability set 7, which the Debug app offers only where its worker's `Contents/Frameworks` holds DXMT's
+`libdxmt-native.dylib`, signed with the same team and hardened runtime as the libraries beside it, as the render
+server refuses any other; no build makes DXMT yet (ADR-0193, amendment of 2026-11-14). Without it the desktop's
+compositor and every Direct3D program get no device: the desktop stays black, and Windows stops the GPU about two
+minutes after it starts. With it the desktop composes on the GPU, Direct3D 11 programs for ARM64, x64 and x86 get
+feature level 11_1 and present at the display's 60 frames a second, and Direct3D 12 and Direct3D 9 report no device.
+The package sets `TdrDebugMode` to 1 for every adapter, so a GPU that stops answering holds its programs until it
+answers again instead of Windows resetting it. Without the value, a stall of 4 seconds ends in a reset that the
+desktop recovers from and the program sees as a removed device, and a longer one in bug check 0x116.
 
 ### Agent interruptions
 

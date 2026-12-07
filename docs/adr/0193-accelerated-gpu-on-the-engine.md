@@ -241,27 +241,31 @@ date: 2026-11-12
     8184 a side and 16,777,216 pixels. The engine checked what a guest's scanout shows, and read an accelerated
     scanout, against the engine's rule for Linux, 4088 x 4095. Both now take `DisplaySpec.engineLargest`, every
     system's displays on the engine, and the runner still holds a size to the machine's own rule, so a Windows 5K
-    display is reported and read on either GPU.
+    display is reported and read on either GPU. A new size reaches the driver as ADR-0044 point 2 has it, with the
+    configuration vector under MSI-X, and with ISR bit 1 and INTx once the driver has read the ISR status since its
+    last reset: the signed package's driver asks for line-based interrupts, reads the ISR status on each, and reads
+    the size on bit 1. A driver that has read none, as the firmware's, which polls, gets the size at the next start.
   - Saved state follows point 8: no suspend and no snapshot with memory; automatic snapshots take the disks alone, and
     a revert to memory saved before 3D runs the 2D GPU.
   - Memory: with the region, the VM has 4 KiB pages (point 7), whichever driver the guest has.
-  - Limits: `GPULimits.windows`, the standard limits with 128 contexts in place of 64. A Windows 3D driver makes a
-    VIRGL context beside each process's Venus or Direct3D context and one for each GDI device's copies to the screen,
-    so the 32 processes the render server runs take 64 contexts before any other. The GPU's stop logs the most
-    contexts, contexts in the render server, resource bytes and mapped bytes the guest held at once, and how many
-    requests it refused, on either system.
+  - Limits: `GPULimits.windows`, the standard limits with 64 contexts in the render server in place of 32 and 256
+    contexts in place of 64. Every Windows process that draws has a context in the render server: in a guest run with
+    the signed package and DXMT, the shell alone held about 20, and Paint, Settings and the test programs took the
+    render server to 30, each context's process with 7 to 40 MiB on the Mac. A Windows 3D driver makes a VIRGL
+    context beside each and one for each GDI device's copies to the screen, so the 64 processes the render server runs
+    take 128 contexts before any other. The GPU's stop logs the most contexts, contexts in the render server, resource
+    bytes and mapped bytes the guest held at once, and how many requests it refused, on either system.
   - Direct3D: a Windows guest's device offers capability set 7 after `VENUS` when the renderer fills it, which it does
-    where the worker's bundle carries DXMT, `Contents/Frameworks/libdxmt-native.dylib`, and the render server
-    started; a Linux guest's device never offers it. The set is the Direct3D renderer of OSMates' virglrenderer fork,
-    which the signed package's user-mode driver talks to: it fills the set with wire format 2, which that driver
-    checks exactly and refuses any other, and with DXMT's capabilities, without Direct3D 12, which DXMT lacks. A
-    context of it needs what a Venus context needs (point 2) and counts with them against the 32 the render server
-    runs; its process decodes the guest's Direct3D calls and replays them on DXMT, a Direct3D 11 implementation on
-    Metal, which it opens by name from the server's rpath. Fences of a context's rings 0 to 31 retire as its commands
-    reach them; those of rings 32 to 63 wait for the Windows event the guest's commands arm on that ring and reach
-    the context's process on a socket of their own, so they never queue behind the commands that arm them. The
-    worker's polling retires both, as it retires Venus' (point 2). No build of OSMates carries DXMT yet, so the device
-    offers the set only where a bundle has it.
+    where the worker's bundle carries DXMT, `Contents/Frameworks/libdxmt-native.dylib`, and the render server started; a
+    Linux guest's device never offers it. The set is the Direct3D renderer of OSMates' virglrenderer fork, which the
+    signed package's user-mode driver talks to: it fills the set with wire format 2, which that driver checks exactly
+    and refuses any other, and with DXMT's capabilities, without Direct3D 12, which DXMT lacks. A context of it needs
+    what a Venus context needs (point 2) and counts with them against the render server's 64; its process decodes the
+    guest's Direct3D calls and replays them on DXMT, a Direct3D 11 implementation on Metal, which it opens by name from
+    the server's rpath. Fences of a context's rings 0 to 31 retire as its commands reach them; those of rings 32 to 63
+    wait for the Windows event the guest's commands arm on that ring and reach the context's process on a socket of
+    their own, so they never queue behind the commands that arm them. The worker's polling retires both, as it retires
+    Venus' (point 2). No build of OSMates carries DXMT yet, so the device offers the set only where a bundle has it.
   - Drivers: a start with the GPU still installs the app's driver set after its snapshot
     ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 4 and 5). Its viogpudo binds the
     accelerated GPU only where viogpu3d is not installed. The way back to 2D is `--no-3d`, whose 2D GPU is the device
