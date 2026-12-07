@@ -295,7 +295,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             let state: VirtioGPU.ChangeState =
                 if !isDriverReady {
                     .pending("the display driver has not started")
-                } else if configurationMessageVector == nil {
+                } else if !takesConfigurationChanges {
                     .pending("the display driver does not use MSI-X")
                 } else {
                     .announced

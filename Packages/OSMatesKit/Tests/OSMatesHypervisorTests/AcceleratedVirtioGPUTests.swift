@@ -381,6 +381,27 @@ typealias V = VirglRequests
         #expect(harness.device.state(ofChange: change.number) == .pending("the display driver does not use MSI-X"))
     }
 
+    // A Windows 3D driver that asks for line-based interrupts reads the ISR status, and takes a change through it.
+    @Test func tellsANewSizeThroughINTx() throws {
+        let harness = try AcceleratedGPUHarness(system: .windows)
+        defer { harness.device.stop() }
+        harness.start(vectors: false)
+        _ = harness.driver.interruptStatus()
+        let change = harness.device.setPreferredSize(DisplaySpec(width: 1920, height: 1200), scanout: 0)
+        #expect(change.state == .announced && harness.driver.line)
+        #expect(harness.driver.interruptStatus() == 2 && !harness.driver.line)
+        #expect(harness.driver.configuration(0, width: 4) == 1)
+        let info = try #require(harness.send(V.header(0x0100)))
+        #expect(Array(info[24..<48]) == V.words(0, 0, 1920, 1200, 1, 0))
+        harness.driver.setCommon(0x2004, 1)
+        #expect(harness.device.state(ofChange: change.number) == .acknowledged)
+        harness.driver.setCommon(0x14, 0, width: 1)
+        harness.start(vectors: false)
+        #expect(
+            harness.device.setPreferredSize(DisplaySpec(width: 1600, height: 900), scanout: 0).state
+                == .pending("the display driver does not use MSI-X"), "a reset driver read no ISR status yet")
+    }
+
     // ADR-0188 with 3D on: every display a scanout, each sized on its own.
     @Test func keepsSeveralScanouts() throws {
         let harness = try AcceleratedGPUHarness(displays: 2)

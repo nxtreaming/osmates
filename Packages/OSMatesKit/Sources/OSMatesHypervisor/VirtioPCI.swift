@@ -49,6 +49,8 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     private(set) var resets = 0
     private var isStopped = false
     private var interruptStatus: UInt8 = 0
+    // The driver read the ISR status since the last reset: it takes INTx, where a firmware driver polls.
+    private(set) var readsInterruptStatus = false
     // The BAR access the VIRTIO_PCI_CAP_PCI_CFG capability describes.
     private var access: (bar: UInt8, offset: UInt32, length: UInt32) = (0, 0, 0)
     // While the machine is saved, notifications wait, by vector and by ISR bit (ADR-0064).
@@ -153,6 +155,12 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     // held.
     var configurationMessageVector: UInt16? {
         configurationVector != Self.noVector && messageSignaledInterruptsEnabled ? configurationVector : nil
+    }
+
+    // Whether a configuration change interrupts the driver, by its MSI-X vector or by INTx and the ISR status; with
+    // `deviceLock` held.
+    var takesConfigurationChanges: Bool {
+        configurationMessageVector != nil || (!messageSignaledInterruptsEnabled && readsInterruptStatus)
     }
 
     // Returns a chain to the driver and notifies it unless it asked not to be (2.7.7.2, 4.1.5.3), with `deviceLock`
@@ -309,6 +317,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
         queues = queueSizes.map(Virtqueue.init(maximumSize:))
         resets += 1
         interruptStatus = 0
+        readsInterruptStatus = false
         raiseInterrupt(false)
         resetDeviceSpecific()
     }
@@ -327,6 +336,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
                 // Reading the ISR status clears it and deasserts INTx (4.1.4.5).
                 let value = interruptStatus
                 interruptStatus = 0
+                readsInterruptStatus = readsInterruptStatus || isDriverReady
                 raiseInterrupt(false)
                 return UInt64(value)
             case Region.device..<Region.device + Region.size:
