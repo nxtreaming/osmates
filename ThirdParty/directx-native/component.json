@@ -12,17 +12,19 @@
   },
   "purl": "pkg:github/osy/directx-native",
   "license": "Apache-2.0",
-  "licenseComments": "Its headers alone: the shared-resource descriptors and embedder interface virglrenderer's Direct3D renderer compiles, with their inline functions. None of its library is built. LICENSE is its own, unchanged.",
+  "licenseComments": "The interface between virglrenderer's Direct3D renderer and DXMT. The renderer compiles its headers alone, with their inline functions, into CVirgl and the render server; DXMT links its library, the events, shared memory and log behind that interface, statically into libdxmt-native. LICENSE is its own, unchanged.",
   "copyright": "Copyright 2026 Turing Software LLC",
   "notices": [
     "LICENSE"
   ],
   "usage": [
     "linkedIntoOSMates",
+    "loadedByOSMates",
     "inOSMates"
   ],
   "binaryTargets": [
     "CVirgl",
-    "virgl_render_server"
+    "virgl_render_server",
+    "libdxmt-native"
   ]
 }

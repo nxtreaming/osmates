@@ -58,6 +58,32 @@ import Testing
         }
     }
 
+    // DXMT is a dynamic library apart that the render server loads, with its notice and its fork's commit as its
+    // source (ADR-0087 point 5).
+    @Test func allowsLGPLOnlyWhenLoaded() throws {
+        try policy.check(Self.document("LGPL-2.1-or-later AND MIT AND Zlib", .dynamicLink))
+        for link in [SPDXDocument.RelationshipType.staticLink, .contains] {
+            #expect(throws: ThirdPartyError.self) {
+                try policy.check(Self.document("LGPL-2.1-or-later", link))
+            }
+        }
+        for license in ["LGPL-2.1-only", "LGPL-3.0-or-later", "GPL-3.0-only"] {
+            #expect(
+                throws: ThirdPartyError.licenseOutsidePolicy(
+                    package: "it 1.0", expression: license, relationship: "DYNAMIC_LINK")
+            ) {
+                try policy.check(Self.document(license, .dynamicLink))
+            }
+        }
+    }
+
+    @Test func allowsLLVMsLegacyAndSupportTerms() throws {
+        try policy.check(
+            Self.document(
+                "Apache-2.0 WITH LLVM-exception AND NCSA AND BSD-3-Clause AND ISC AND LicenseRef-Unicode-ConvertUTF",
+                .dynamicLink, texts: ["LicenseRef-Unicode-ConvertUTF"]))
+    }
+
     @Test func refusesWhatIsOutsideThePolicyWhenContained() {
         for element in [OSMatesElement.app, OSMatesElement.answerDisc] {
             for license in ["GPL-3.0-or-later", "AGPL-3.0-only", "LicenseRef-WinFsp", "LicenseRef-other"] {

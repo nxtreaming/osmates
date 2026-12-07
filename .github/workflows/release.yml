@@ -81,10 +81,10 @@ jobs:
 
       # Everything third-party that builds outside Xcode runs before the private package's source or any signing
       # material is on the runner, and from source: a release takes no binary another run wrote.
-      - name: Build libtpms and the GPU renderer
+      - name: Build libtpms, the GPU renderer and DXMT
         run: |
-          make libtpms virgl
-          rm -rf .build/virgl
+          make libtpms virgl dxmt
+          rm -rf .build/virgl .build/dxmt
           df -h .
 
       - name: Read the private package's commit
@@ -259,10 +259,10 @@ jobs:
             spirv-tools
           xcodebuild -downloadComponent MetalToolchain
           (cd osmates-agent && rustup toolchain install)
-      - name: Build libtpms and the GPU renderer
+      - name: Build libtpms, the GPU renderer and DXMT
         run: |
-          make libtpms virgl
-          rm -rf .build/virgl
+          make libtpms virgl dxmt
+          rm -rf .build/virgl .build/dxmt
           df -h .
       - name: Build as the release would
         env:

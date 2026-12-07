@@ -55,6 +55,7 @@
 		130000000000000000000012 /* libGLESv2.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 130000000000000000000002 /* libGLESv2.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		130000000000000000000013 /* libvulkan.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 130000000000000000000004 /* libvulkan.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		130000000000000000000014 /* libvulkan_kosmickrisp.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 130000000000000000000005 /* libvulkan_kosmickrisp.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		130000000000000000000017 /* libdxmt-native.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 130000000000000000000008 /* libdxmt-native.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		130000000000000000000015 /* virgl_render_server in Embed Render Server */ = {isa = PBXBuildFile; fileRef = 130000000000000000000006 /* virgl_render_server */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		130000000000000000000016 /* kosmickrisp_icd.json in Embed Vulkan Driver Manifest */ = {isa = PBXBuildFile; fileRef = 130000000000000000000007 /* kosmickrisp_icd.json */; };
 /* End PBXBuildFile section */
@@ -151,6 +152,7 @@
 				130000000000000000000012 /* libGLESv2.xcframework in Embed Frameworks */,
 				130000000000000000000013 /* libvulkan.xcframework in Embed Frameworks */,
 				130000000000000000000014 /* libvulkan_kosmickrisp.xcframework in Embed Frameworks */,
+				130000000000000000000017 /* libdxmt-native.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -207,6 +209,7 @@
 		130000000000000000000002 /* libGLESv2.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = libGLESv2.xcframework; sourceTree = "<group>"; };
 		130000000000000000000004 /* libvulkan.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = libvulkan.xcframework; sourceTree = "<group>"; };
 		130000000000000000000005 /* libvulkan_kosmickrisp.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = libvulkan_kosmickrisp.xcframework; sourceTree = "<group>"; };
+		130000000000000000000008 /* libdxmt-native.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = "libdxmt-native.xcframework"; sourceTree = "<group>"; };
 		130000000000000000000006 /* virgl_render_server */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; path = RenderServer/virgl_render_server; sourceTree = "<group>"; };
 		130000000000000000000007 /* kosmickrisp_icd.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = RenderServer/kosmickrisp_icd.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -441,6 +444,7 @@
 				130000000000000000000002 /* libGLESv2.xcframework */,
 				130000000000000000000004 /* libvulkan.xcframework */,
 				130000000000000000000005 /* libvulkan_kosmickrisp.xcframework */,
+				130000000000000000000008 /* libdxmt-native.xcframework */,
 				130000000000000000000006 /* virgl_render_server */,
 				130000000000000000000007 /* kosmickrisp_icd.json */,
 			);

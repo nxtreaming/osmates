@@ -80,7 +80,7 @@ jobs:
             Packages/OSMatesKit/Frameworks/libvulkan.xcframework
             Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework
             Packages/OSMatesKit/Frameworks/RenderServer
-          key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'scripts/build/virgl-requirements.txt', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/venus-protocol/component.json', 'ThirdParty/mesa/component.json', 'ThirdParty/vulkan-loader/component.json') }}
+          key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'scripts/build/virgl-requirements.txt', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/venus-protocol/component.json', 'ThirdParty/directx-native/component.json', 'ThirdParty/mesa/component.json', 'ThirdParty/vulkan-loader/component.json') }}
 
       - name: Build the GPU renderer
         timeout-minutes: 180
@@ -111,6 +111,37 @@ jobs:
             Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework
             Packages/OSMatesKit/Frameworks/RenderServer
           key: ${{ steps.virgl.outputs.cache-primary-key }}
+
+      # DXMT and the LLVM libraries it links change only with its script and manifests; without the cache the script
+      # builds LLVM's libraries first.
+      - name: Restore DXMT
+        id: dxmt
+        timeout-minutes: 10
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Packages/OSMatesKit/Frameworks/libdxmt-native.xcframework
+          key: dxmt-${{ hashFiles('scripts/build/build-dxmt.sh', 'ThirdParty/dxmt/component.json', 'ThirdParty/directx-native/component.json', 'ThirdParty/llvm/component.json') }}
+
+      - name: Build DXMT
+        timeout-minutes: 60
+        env:
+          CACHE_HIT: ${{ steps.dxmt.outputs.cache-hit }}
+        run: |
+          if [ "$CACHE_HIT" = true ]; then
+            touch Packages/OSMatesKit/Frameworks/libdxmt-native.xcframework
+          else
+            brew install meson ninja cmake
+            xcodebuild -downloadComponent MetalToolchain
+            make dxmt
+          fi
+
+      - name: Save DXMT
+        if: steps.dxmt.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Packages/OSMatesKit/Frameworks/libdxmt-native.xcframework
+          key: ${{ steps.dxmt.outputs.cache-primary-key }}
 
       # llvm-mingw links the guest agent for Windows; the build fetches it unless the cache has it.
       - name: Cache llvm-mingw

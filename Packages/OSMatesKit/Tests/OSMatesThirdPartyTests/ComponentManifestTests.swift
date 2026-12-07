@@ -78,7 +78,7 @@ import Testing
         let targets = package.matches(of: /\.binaryTarget\(name: "([^"]+)"/).map { String($0.output.1) }
         let project = try Self.text("OSMates.xcodeproj/project.pbxproj")
         let embedded = Set(
-            project.matches(of: /path = [^;]*?([A-Za-z0-9_]+)\.xcframework;/).map { String($0.output.1) })
+            project.matches(of: /path = "?[^;"]*?([A-Za-z0-9_-]+)\.xcframework"?;/).map { String($0.output.1) })
         let programs = Set(project.matches(of: /path = RenderServer\/([A-Za-z0-9_]+);/).map { String($0.output.1) })
         let manifests = try Self.manifests()
         func feeding(_ target: String) -> Set<String> {
@@ -86,7 +86,7 @@ import Testing
         }
 
         #expect(!targets.isEmpty)
-        #expect(embedded == ["libEGL", "libGLESv2", "libvulkan", "libvulkan_kosmickrisp"])
+        #expect(embedded == ["libEGL", "libGLESv2", "libvulkan", "libvulkan_kosmickrisp", "libdxmt-native"])
         #expect(programs == ["virgl_render_server"])
         for target in targets + embedded + programs {
             #expect(!feeding(target).isEmpty, "\(target)")
@@ -96,6 +96,7 @@ import Testing
         #expect(feeding("virgl_render_server") == ["virglrenderer", "venus-protocol", "directx-native"])
         #expect(feeding("libEGL") == ["angle"] && feeding("libGLESv2") == ["angle"])
         #expect(feeding("libvulkan") == ["vulkan-loader"] && feeding("libvulkan_kosmickrisp") == ["mesa"])
+        #expect(feeding("libdxmt-native") == ["dxmt", "llvm", "directx-native"])
     }
 
     // The renderer's script reads every pin it downloads from the manifests, but the Vulkan headers', which put no
@@ -114,11 +115,28 @@ import Testing
         #expect(script.matches(of: /[0-9a-f]{64}/).count == 1, "the Vulkan headers' digest alone")
     }
 
+    // DXMT's script reads its pins from the manifests, but the DirectX headers', which put no code into the library and
+    // follow the fork's submodule.
+    @Test func buildDXMTTakesItsPinsFromTheManifests() throws {
+        let script = try Self.text("scripts/build/build-dxmt.sh")
+
+        for id in ["dxmt", "directx-native", "llvm"] {
+            #expect(script.contains("manifest \(id) version"), "\(id)")
+            guard case .fixed(let version) = try Self.manifest(id).version else {
+                Issue.record("\(id)'s manifest pins no version")
+                continue
+            }
+            #expect(!script.contains(version), "\(id) \(version)")
+        }
+        #expect(script.matches(of: /[0-9a-f]{64}/).count == 1, "the DirectX headers' digest alone")
+        #expect(!script.contains("patches"))
+    }
+
     // The build takes GitHub's archive of the fork's commit, which sits on an upstream commit (ADR-0183).
     @Test func aForkIsBuiltFromTheArchiveOfItsCommit() throws {
         let forks = try Self.manifests().filter { $0.fork != nil }
 
-        #expect(forks.map(\.id) == ["mesa", "virglrenderer"])
+        #expect(forks.map(\.id) == ["dxmt", "mesa", "virglrenderer"])
         for manifest in forks {
             let fork = try #require(manifest.fork)
             guard case .fixed(let commit) = manifest.version else {
@@ -140,6 +158,12 @@ import Testing
         #expect(
             virgl.upstream.repository.absoluteString == "https://gitlab.freedesktop.org/virgl/virglrenderer"
                 && virgl.upstream.branch == "main")
+        let dxmt = try #require(try Self.manifest("dxmt").fork)
+        #expect(dxmt.repository.absoluteString == "https://github.com/osmates/dxmt")
+        #expect(dxmt.branch == "osmates")
+        #expect(
+            dxmt.upstream.repository.absoluteString == "https://github.com/3Shain/dxmt"
+                && dxmt.upstream.branch == "main")
         let mesa = try #require(try Self.manifest("mesa").fork)
         #expect(mesa.repository.absoluteString == "https://github.com/osmates/mesa")
         #expect(mesa.branch == "osmates")
@@ -294,10 +318,30 @@ import Testing
 
     // GPLv3 asks for the source of what OSMates hands on under it, which each release puts beside its disk image.
     @Test func everyGPLComponentHasItsSourceBesideTheRelease() throws {
-        let copyleft = try Self.manifests().filter { $0.license.description.contains("GPL") }
+        let copyleft = try Self.manifests().filter {
+            $0.license.description.contains("GPL") && !$0.license.description.contains("LGPL")
+        }
         #expect(copyleft.map(\.id) == ["winfsp"])
         for manifest in copyleft {
             #expect(manifest.sourceArchive?.commit.count == 40, "\(manifest.id)")
+        }
+    }
+
+    // An LGPL component is a library apart that OSMates loads, built from its fork's commit, whose archive the source
+    // link points to (ADR-0087 point 5).
+    @Test func everyLGPLComponentIsALoadedLibraryWithItsSourceAtItsCommit() throws {
+        let lesser = try Self.manifests().filter { $0.license.description.contains("LGPL") }
+        #expect(lesser.map(\.id) == ["dxmt"])
+        for manifest in lesser {
+            #expect(manifest.usage == [.loadedByOSMates], "\(manifest.id)")
+            let fork = try #require(manifest.fork, "\(manifest.id)")
+            guard case .fixed(let commit) = manifest.version else {
+                Issue.record("\(manifest.id)'s manifest names no commit")
+                continue
+            }
+            #expect(
+                manifest.source?.url.absoluteString
+                    == fork.repository.appending(path: "archive/\(commit).tar.gz").absoluteString)
         }
     }
 
