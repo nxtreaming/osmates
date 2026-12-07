@@ -11,7 +11,7 @@ import Testing
 extension IntegrationTests.LinuxOnTheEngine {
     static let failingRenderers = (domain: "com.osmates.OSMates.Worker", key: "TestFailingGPURenderers")
 
-    // The card of the virtio GPU, beside the firmware's framebuffer, which Linux keeps as a card of its own.
+    // The card the virtio GPU's driver has.
     static let virtioCard =
         "for card in /sys/class/drm/card[0-9]; do readlink \"$card/device/driver\" | grep -q virtio "
         + "&& echo /dev/dri/${card##*/}; done"

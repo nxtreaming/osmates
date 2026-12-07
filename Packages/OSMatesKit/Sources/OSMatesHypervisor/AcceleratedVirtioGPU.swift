@@ -117,7 +117,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         }
         super.init(
             memory: memory, deviceType: GPUProtocol.deviceType,
-            classCode: UInt32(GPUProtocol.pciClass) << 16 | UInt32(GPUProtocol.pciSubclass) << 8,
+            classCode: VirtioGPU.classCode(for: system),
             revision: DeviceIdentifiers.acceleratedGPURevision, features: UInt64(GPUFeatures.offered.rawValue),
             queueSizes: [256, 256], barSize: Self.barSize, structuresOffset: backing == nil ? 0 : Self.framebufferSize,
             sharedMemory: regions ?? [], powerManaged: powerManaged, interruptLine: interruptLine,

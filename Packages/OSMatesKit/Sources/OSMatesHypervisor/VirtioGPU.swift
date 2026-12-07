@@ -6,7 +6,7 @@ import Synchronization
 import os
 
 // A virtio GPU in 2D mode (VIRTIO 1.3, 5.7, whose section numbers these are) with one or more scanouts and EDID,
-// without VGA compatibility, beside the ramfb the firmware draws on (ADR-0030). Its requests decode as the virgl GPU's
+// without legacy VGA, beside the ramfb the firmware draws on (ADR-0030). Its requests decode as the virgl GPU's
 // do (`GPURequest`). Its resources live in the host, and the guest's backing pages reach them by TRANSFER_TO_HOST_2D. A
 // doorbell only schedules the queues' work, which runs in order on a queue of the device's own with `deviceLock`
 // held. The host changes a scanout's preferred size while the machine runs, with a display event (ADR-0044). Each
@@ -31,6 +31,11 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     // VIRTIO_GPU_EVENT_DISPLAY.
     static let displayEvent: UInt32 = 1
     static let scanoutCounts = DisplaySpec.counts
+
+    // virtio_gpu removes the ramfb's framebuffer only for VGA; viogpudo would take a VGA function's BAR 0 (ADR-0057).
+    static func classCode(for system: GuestOperatingSystem?) -> UInt32 {
+        system == .linux ? 0x03_0000 : 0x03_8000
+    }
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
@@ -211,8 +216,9 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         self.changed = changed
         self.cursorChanged = cursorChanged
         super.init(
-            memory: memory, deviceType: 16, classCode: 0x03_8000, features: Self.edidFeature, queueSizes: [256, 256],
-            barSize: Self.barSize, powerManaged: powerManaged, interruptLine: interruptLine, sendMessage: sendMessage)
+            memory: memory, deviceType: 16, classCode: Self.classCode(for: system), features: Self.edidFeature,
+            queueSizes: [256, 256], barSize: Self.barSize, powerManaged: powerManaged, interruptLine: interruptLine,
+            sendMessage: sendMessage)
     }
 
     // MARK: - Configuration (5.7.4)
