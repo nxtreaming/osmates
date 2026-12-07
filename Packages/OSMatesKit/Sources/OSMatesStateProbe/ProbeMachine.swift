@@ -14,6 +14,7 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
 
     let bus: MMIOBus
     let hostVisible: HostVisibleRegion? = nil
+    let framebuffer: HostVisibleRegion? = nil
     let device = ProbeDevice()
     private let guestRAM: GuestRAM
     let ram: GuestMemory

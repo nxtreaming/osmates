@@ -12,11 +12,14 @@ typedef void (*osm_virgl_log_fn)(void *cookie, int level, const char *message);
 typedef int (*osm_virgl_server_fn)(void *cookie);
 
 // On the renderer's thread, which every later call shares; 0 on success, else osm_virgl_failure says why.
-// Without `server`, or when the server it starts fails, the renderer runs OpenGL alone.
+// Without `server`, or when the server it starts fails, the renderer runs OpenGL alone. `with_direct3d` has the server
+// run Direct3D contexts too, on the backend library its contexts' processes load.
 int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fence_fn context_fence,
-                    osm_virgl_log_fn log, osm_virgl_server_fn server);
+                    osm_virgl_log_fn log, osm_virgl_server_fn server, bool with_direct3d);
 // Whether Venus runs, in the render server `server` started.
 bool osm_virgl_has_venus(void);
+// Whether that server runs Direct3D contexts too.
+bool osm_virgl_has_direct3d(void);
 // Ends the renderer and its display; it may start again after.
 void osm_virgl_stop(void);
 const char *osm_virgl_failure(void);
@@ -41,9 +44,14 @@ struct osm_virgl_frame {
 
 // The slots a scanout's copy of a blob takes, one a scanout.
 #define OSM_VIRGL_COPY_SLOTS 16
-// `width` by `height` pixels, B8G8R8A8 or with `rgba` R8G8B8A8, rows from the top `width` * 4 bytes apart, kept in
-// the slot until the next copy, a drop or a stop.
-int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t height, bool rgba);
+// How a copy's pixels lie: B8G8R8A8, R8G8B8A8, or a word of 10-bit red, green and blue from the lowest bits and
+// 2-bit alpha.
+#define OSM_VIRGL_COPY_BGRA 0u
+#define OSM_VIRGL_COPY_RGBA 1u
+#define OSM_VIRGL_COPY_RGB10A2 2u
+// `width` by `height` pixels as `layout` has them, rows from the top `width` * 4 bytes apart, kept in the slot until
+// the next copy, a drop or a stop.
+int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t height, uint32_t layout);
 void osm_virgl_drop_copy(uint32_t slot);
 void osm_virgl_drop_copies(void);
 

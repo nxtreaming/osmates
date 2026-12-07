@@ -31,6 +31,18 @@ struct RenderServerTests {
         #expect(server.driverManifest.path.hasSuffix("Contents/Resources/vulkan/icd.d/kosmickrisp_icd.json"))
     }
 
+    // DXMT sits beside the Vulkan loader in the bundle's Frameworks, where the server's rpath finds it by name.
+    @Test func runsDirect3DOnlyWhereTheBundleHasDXMT() throws {
+        let bundle = FileManager.default.temporaryDirectory.appending(path: "osmates-dxmt-\(UUID().uuidString)")
+        #expect(RenderServer.inBundle(bundle).direct3D == nil)
+        let library = bundle.appending(path: "Contents/Frameworks/libdxmt-native.dylib")
+        try FileManager.default.createDirectory(
+            at: library.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: library)
+        #expect(RenderServer.inBundle(bundle).direct3D == library)
+        #expect(library.lastPathComponent == RenderServer.direct3DLibrary)
+    }
+
     @Test func namesWhatKeepsVenusOff() throws {
         let server = try StandIn.server(script: "exit 0")
         let missing = RenderServer(executable: server.executable, driverManifest: server.driverManifest)

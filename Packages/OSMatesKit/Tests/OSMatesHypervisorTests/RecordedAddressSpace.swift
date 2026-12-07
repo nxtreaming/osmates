@@ -22,6 +22,12 @@ final class RecordedAddressSpace: Sendable {
     }
 
     private let state = Mutex(State())
+    // The VM's stage 2 page, which Hypervisor.framework keeps every address, length and host address to.
+    let page: UInt64
+
+    init(page: UInt64 = 16384) {
+        self.page = page
+    }
 
     var current: State { state.withLock { $0 } }
 
@@ -39,11 +45,11 @@ final class RecordedAddressSpace: Sendable {
 
     var space: HostVisibleRegion.AddressSpace {
         HostVisibleRegion.AddressSpace(
-            map: { [self] bytes, address, length in
+            map: { [self, page] bytes, address, length in
                 try state.withLock { state in
                     state.calls.append(.map(address: address, length: length))
                     if state.refusesMaps { throw Refused() }
-                    if address % 16384 != 0 || length % 16384 != 0 || UInt(bitPattern: bytes) % 16384 != 0 {
+                    if address % page != 0 || length % page != 0 || UInt64(UInt(bitPattern: bytes)) % page != 0 {
                         state.violations.append("a map off the pages at \(address)")
                     }
                     if state.mapped.contains(where: { $0.key < address + length && address < $0.key + $0.value.length })

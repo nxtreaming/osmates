@@ -145,6 +145,34 @@ import Testing
         #expect(harness.space.current.violations.isEmpty && harness.renderer.current.violations.isEmpty)
     }
 
+    // A Windows 3D driver that takes no BLOB_ALIGNMENT gets Venus on a VM of 4 KiB pages, and its blobs reach the guest
+    // where it placed them, from half the region up as it places its own; on the Mac's pages it gets no Venus context.
+    @Test func givesVenusToADriverWithoutBlobAlignmentOn4KiBPages() throws {
+        let features = AcceleratedGPUHarness.features & ~UInt64(GPUFeatures.blobAlignment.rawValue)
+        let windows = try AcceleratedGPUHarness(system: .windows, page: 4096)
+        defer { windows.device.stop() }
+        windows.start(features: features)
+        let base = windows.window.lowerBound
+        windows.placeRegion(at: base)
+        let half = GPULimits.hostVisibleSize / 2
+        #expect(windows.type(V.contextCreate(1, capset: 4)) == 0x1100)
+        #expect(windows.type(V.createBlob(1, size: 4096)) == 0x1100)
+        #expect(windows.type(V.createBlob(2, size: 3 * 4096)) == 0x1100)
+        #expect(windows.type(V.mapBlob(1, at: half + 4096)) == 0x1106)
+        #expect(windows.type(V.mapBlob(2, at: half + 8192)) == 0x1106, "the page after blob 1")
+        #expect(windows.type(V.mapBlob(2, at: half + 2048)) == 0x1200, "blob 2 is mapped")
+        #expect(
+            windows.space.current.mapped.mapValues { $0.length } == [
+                base + half + 4096: 4096, base + half + 8192: 12288,
+            ])
+        #expect(windows.space.current.violations.isEmpty && windows.renderer.current.violations.isEmpty)
+
+        let mac = try AcceleratedGPUHarness(system: .windows)
+        defer { mac.device.stop() }
+        mac.start(features: features)
+        #expect(mac.type(V.contextCreate(1, capset: 4)) == 0x1205, "16 KiB pages need BLOB_ALIGNMENT")
+    }
+
     // The region checks what it is handed itself, whatever the device checked before.
     @Test func refusesWhatIsNotWholePagesInsideOrIsMappedAlready() {
         let space = RecordedAddressSpace()
@@ -164,7 +192,7 @@ import Testing
         region.map(memory + Int(Self.page), at: 0, length: 2 * Self.page, done: answers.done)
         #expect(
             answers.taken() == [
-                "off the Mac's 16 KiB pages", "off the Mac's 16 KiB pages", "off the Mac's 16 KiB pages",
+                "off the region's 16 KiB pages", "off the region's 16 KiB pages", "off the region's 16 KiB pages",
                 "past the region's end", "past the region's end", "past the region's end", nil,
                 "over the mapping at 16384", "over the mapping at 16384",
             ])
@@ -176,6 +204,39 @@ import Testing
                 "nothing of that length is mapped at 32768", "nothing of that length is mapped at 16384", nil,
             ])
         #expect(region.mapped.isEmpty && space.current.mapped.isEmpty && space.current.violations.isEmpty)
+    }
+
+    // A Windows guest's VM has 4 KiB pages: blobs, holes and scratch pages keep to them, and the Mac's memory behind a
+    // blob may start 4 KiB into one of its own pages, as Hypervisor.framework takes at that granule.
+    @Test func keepsToTheVMsPagesWhenTheyAre4KiB() {
+        let space = RecordedAddressSpace(page: 4096)
+        let region = HostVisibleRegion(size: 64 * Self.page, window: Self.window, page: 4096, space: space.space)
+        let base = Self.window.lowerBound
+        region.place(at: base)
+        let memory = Self.pages(2)
+        defer { memory.deallocate() }
+        let answers = Answers()
+        region.map(memory, at: 4096, length: 4096, done: answers.done)
+        region.map(memory + 4096, at: 8192, length: 12288, done: answers.done)
+        region.map(memory + 2048, at: 32768, length: 4096, done: answers.done)
+        region.map(memory, at: 34816, length: 4096, done: answers.done)
+        region.map(memory, at: 40960, length: 2048, done: answers.done)
+        region.map(memory, at: 16384, length: 4096, done: answers.done)
+        #expect(
+            answers.taken() == [
+                nil, nil, "off the region's 4 KiB pages", "off the region's 4 KiB pages",
+                "off the region's 4 KiB pages", "over the mapping at 8192",
+            ])
+        #expect(
+            space.takeCalls() == [
+                .map(address: base + 4096, length: 4096), .map(address: base + 8192, length: 12288),
+            ])
+        #expect(region.fault(at: base + 0x10) == .scratch(isFirst: true))
+        #expect(region.fault(at: base + 20480 + 8) == .scratch(isFirst: false), "the page after the second blob")
+        #expect(region.fault(at: base + 4096 + 8) == .mapped && region.fault(at: base + 16384) == .mapped)
+        #expect(space.takeCalls() == [.map(address: base, length: 4096), .map(address: base + 20480, length: 4096)])
+        #expect(region.scratchPages == [0, 20480] && region.mapped == [4096: 4096, 8192: 12288])
+        #expect(space.current.violations.isEmpty)
     }
 
     // Hypervisor.framework's refusal of a map reaches the device, and the region keeps nothing of it.
@@ -411,7 +472,7 @@ import Testing
         #expect(
             answers.taken() == [
                 "nothing of that length is mapped at 131072", "over the mapping at 32768",
-                "off the Mac's 16 KiB pages",
+                "off the region's 16 KiB pages",
             ])
         #expect(region.scratchPages == [8 * Self.page])
         space.update { $0.refusesMaps = true }
@@ -515,7 +576,7 @@ import Testing
         #expect(
             Self.steady(region.state(at: base + 5 * Self.page))
                 == "BAR 2 stopped decoding at 0x200000000 N ms before; the page at offset 0x14000 is a hole; stale "
-                + "accesses get no scratch page since BAR 2 decoding outside the window N ms before")
+                + "accesses get no scratch page since the BAR decoding outside the window N ms before")
         region.place(at: base)
         #expect(space.takeCalls() == [.map(address: base + 2 * Self.page, length: Self.page)])
         #expect(region.fault(at: base + 5 * Self.page) == .scratch(isFirst: false))
@@ -529,7 +590,7 @@ import Testing
         #expect(region.guestAddress == nil && region.fault(at: base + 5 * Self.page) == nil)
         #expect(
             Self.steady(region.state(at: base + 2 * Self.page))?.hasSuffix(
-                "is a blob's; stale accesses get no scratch page since BAR 2 decoding outside the window N ms before")
+                "is mapped; stale accesses get no scratch page since the BAR decoding outside the window N ms before")
                 == true)
         #expect(region.scratchFaults == 2 && region.staleFaults == 1)
         #expect(space.current.mapped.isEmpty && space.current.violations.isEmpty)
@@ -582,7 +643,7 @@ import Testing
                 + "translation fault there gets a page")
         #expect(
             Self.steady(region.state(at: base + 2 * Self.page))
-                == "BAR 2 decodes at 0x200000000, placed N ms before; the page at offset 0x8000 is a blob's; a "
+                == "BAR 2 decodes at 0x200000000, placed N ms before; the page at offset 0x8000 is mapped; a "
                 + "translation fault there gets a page")
         space.update { $0.refusesMaps = true }
         #expect(region.fault(at: base + 9 * Self.page + 0xCC) == nil)
@@ -599,8 +660,8 @@ import Testing
         #expect(region.fault(at: moved + 2 * Self.page) == nil)
         #expect(
             Self.steady(region.state(at: moved + 2 * Self.page))
-                == "BAR 2 decodes at 0x300000000, placed N ms before; the page at offset 0x8000 is a blob's that did "
-                + "not reach BAR 2's place; Hypervisor.framework refused its scratch page: Refused()")
+                == "BAR 2 decodes at 0x300000000, placed N ms before; the page at offset 0x8000 is mapped but did not "
+                + "reach BAR 2's place; Hypervisor.framework refused its scratch page: Refused()")
         region.place(at: nil)
         #expect(region.fault(at: moved + 5 * Self.page) == nil)
         #expect(
@@ -610,7 +671,7 @@ import Testing
         region.withdraw(.deviceReset)
         #expect(
             Self.steady(region.state(at: moved + 2 * Self.page))
-                == "BAR 2 stopped decoding at 0x300000000 N ms before; the page at offset 0x8000 is a blob's; stale "
+                == "BAR 2 stopped decoding at 0x300000000 N ms before; the page at offset 0x8000 is mapped; stale "
                 + "accesses get no scratch page since the device's reset N ms before")
         #expect(
             Self.steady(region.state(at: base + 2 * Self.page))

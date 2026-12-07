@@ -135,6 +135,32 @@ import Testing
         #expect(device.counters.mappedBytes == 0 && noViolations)
     }
 
+    // A Windows guest's region on the engine has 4 KiB pages: blobs size and map on them, with BLOB_ALIGNMENT or
+    // without, and the renderer's memory still starts on a page of the Mac's.
+    @Test func mapsOnTheRegionsPagesWhenTheyAre4KiB() {
+        let small = FakeGPUSharedMemory(size: 1 << 20, page: 4096)
+        renderer.region = small
+        let device = makeDevice()
+        device.sharedMemory = small
+        send(device, R.contextCreate(1, contextInit: 2))
+        #expect(type(device, R.createBlob(1, size: 4096)) == 0x1100, "BLOB_ALIGNMENT promised the region's 4 KiB")
+        #expect(type(device, R.createBlob(2, size: 2048)) == 0x1205)
+        device.features.remove(.blobAlignment)
+        #expect(type(device, R.createBlob(3, size: 12288)) == 0x1100)
+        for (blob, offset): (UInt32, UInt64) in [(1, 4096), (3, 8192)] {
+            #expect(send(device, R.mapBlob(blob, at: offset)) == nil)
+            small.answer()
+            #expect(replies.withLock { $0.last.map(R.type) } == 0x1106, "blob \(blob)")
+        }
+        #expect(type(device, R.createBlob(4, size: 4096)) == 0x1100)
+        #expect(type(device, R.mapBlob(4, at: 2048)) == 0x1205, "off the region's pages")
+        #expect(type(device, R.mapBlob(4, at: 16384)) == 0x1205, "over blob 3")
+        renderer.update { $0.mapMisalignment = 4096 }
+        #expect(type(device, R.mapBlob(4, at: 20480)) == 0x1200, "the renderer's memory is off the Mac's pages")
+        #expect(small.current.mapped.mapValues { $0.length } == [4096: 4096, 8192: 12288])
+        #expect(device.counters.mappedBytes == 16384 && small.current.violations.isEmpty && noViolations)
+    }
+
     // MARK: - Mapping
 
     // The reply waits for the region; requests after it wait too, the cursor's do not.

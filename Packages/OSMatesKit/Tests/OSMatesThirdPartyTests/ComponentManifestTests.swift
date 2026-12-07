@@ -92,8 +92,8 @@ import Testing
             #expect(!feeding(target).isEmpty, "\(target)")
         }
         #expect(feeding("CLibTPMS") == ["openssl", "libtpms"])
-        #expect(feeding("CVirgl") == ["libepoxy", "virglrenderer", "venus-protocol"])
-        #expect(feeding("virgl_render_server") == ["virglrenderer", "venus-protocol"])
+        #expect(feeding("CVirgl") == ["libepoxy", "virglrenderer", "venus-protocol", "directx-native"])
+        #expect(feeding("virgl_render_server") == ["virglrenderer", "venus-protocol", "directx-native"])
         #expect(feeding("libEGL") == ["angle"] && feeding("libGLESv2") == ["angle"])
         #expect(feeding("libvulkan") == ["vulkan-loader"] && feeding("libvulkan_kosmickrisp") == ["mesa"])
     }
@@ -103,7 +103,7 @@ import Testing
     @Test func buildVirglTakesItsPinsFromTheManifests() throws {
         let script = try Self.text("scripts/build/build-virgl.sh")
 
-        for id in ["angle", "libepoxy", "virglrenderer", "venus-protocol", "mesa", "vulkan-loader"] {
+        for id in ["angle", "libepoxy", "virglrenderer", "venus-protocol", "directx-native", "mesa", "vulkan-loader"] {
             #expect(script.contains("manifest \(id) version"), "\(id)")
             guard case .fixed(let version) = try Self.manifest(id).version else {
                 Issue.record("\(id)'s manifest pins no version")

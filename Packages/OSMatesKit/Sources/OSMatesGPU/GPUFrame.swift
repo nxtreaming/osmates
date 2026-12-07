@@ -31,10 +31,12 @@ public struct GPUFrame: Equatable, Sendable {
     }
 }
 
-// How a scanout's copy of a blob holds its pixels: four bytes each, in this order, the fourth alpha or nothing.
+// How a scanout's copy of a blob holds its pixels: four bytes each, in this order, the fourth alpha or nothing; or a
+// 32-bit word each of red, green and blue in 10 bits from the lowest and alpha in the top 2.
 public enum GPUPixelOrder: Sendable {
     case bgra
     case rgba
+    case rgb10a2
 }
 
 extension GPURectangle {

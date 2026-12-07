@@ -74,7 +74,7 @@ enum VirglFuzz {
 
     static let limits = GPULimits(
         resources: 8, resourceBytes: 1 << 22, contexts: 3, backingEntries: 16, requestBytes: 4096,
-        mappedBytes: 1 << 17, venusContexts: 2)
+        mappedBytes: 1 << 17, serverContexts: 2)
     static let ram = 1 << 18
     static let region: UInt64 = 1 << 18
     static let types: [UInt32] = [
@@ -92,13 +92,16 @@ enum VirglFuzz {
     ) { bytes in
         var input = FuzzInput(bytes)
         let renderer = FakeGPURenderer()
-        renderer.update { $0.capsets[4] = (0, 160) }
+        renderer.update {
+            $0.capsets[4] = (0, 160)
+            $0.capsets[7] = (0, 60)
+        }
         let memory = TestRAM(size: ram)
         let shared = FakeGPUSharedMemory(size: region)
         renderer.region = shared
         let device = VirglDevice(
             renderer: renderer, width: 1280, height: 800, edid: [UInt8](repeating: 0, count: 128), limits: limits,
-            hostVisible: true)
+            hostVisible: true, direct3D: true)
         device.features = .offered
         device.sharedMemory = shared
         let log = DeliveryLog()
@@ -159,7 +162,7 @@ enum VirglFuzz {
                 (0...limits.resourceBytes).contains(counters.resourceBytes)
                     && (0...limits.backingEntries).contains(counters.backingEntries)
                     && (0...limits.contexts).contains(counters.contexts)
-                    && (0...min(limits.venusContexts, counters.contexts)).contains(counters.venusContexts)
+                    && (0...min(limits.serverContexts, counters.contexts)).contains(counters.serverContexts)
                     && (0...limits.resources).contains(counters.resources)
                     && (0...limits.mappedBytes).contains(counters.mappedBytes),
                 "virtio-gpu-virgl: the counters left their limits: \(counters)")

@@ -120,3 +120,10 @@ date: 2026-11-12
   renderer amendment): two commits over the sixth, `a47fa0ab` and `2b0fd564`, on `kk-linear-color-attachment`. They
   apply to Mesa's `main` alone. `osmates` moved to them without a rebase, so `50fedb44` stays on the branch and needs
   no `pinned/` tag.
+- 2026-12-07: virglrenderer's `osmates` carries a series that is not for upstream: the Direct3D renderer behind
+  capability set 7 ([ADR-0193](0193-accelerated-gpu-on-the-engine.md)'s Windows amendment), four commits from
+  `b93c6a42` to `c226ce71`, last on the branch. The first takes the renderer and its generated protocol unchanged from
+  another fork of virglrenderer, under its MIT and Apache-2.0 terms, with its copyright lines; the other three are
+  OSMates' own. Decision 1's one commit for each request does not apply to it, and it has no request branch. Its tests
+  are the two programs it adds to `tests/` and OSMates' host test of the render server that
+  `ThirdParty/virglrenderer/README.md` names. A rebase keeps it last, as upstream takes none of it.

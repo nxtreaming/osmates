@@ -60,26 +60,86 @@ import Testing
         device.features = .offered
         #expect(type(device, R.contextCreate(2, contextInit: 4)) == 0x1100)
         #expect(renderer.current.contextCapsets == [1: 2, 2: 4])
-        #expect(device.counters.contexts == 2 && device.counters.venusContexts == 1)
+        #expect(device.counters.contexts == 2 && device.counters.serverContexts == 1)
     }
 
-    @Test func boundsVenusContexts() {
+    // A Windows 3D driver that takes no BLOB_ALIGNMENT places Venus memory on its own 4 KiB pages, which a region of
+    // 4 KiB pages maps where the driver put it; without the region there is still no Venus.
+    @Test func makesAVenusContextForAnyBlobDriverOnARegionOf4KiBPages() {
+        let small = FakeGPUSharedMemory(size: 1 << 20, page: 4096)
+        renderer.region = small
+        let device = makeDevice()
+        device.sharedMemory = small
+        device.features = [.virgl, .edid, .resourceBlob, .contextInit]
+        #expect(type(device, R.contextCreate(1, contextInit: 4)) == 0x1100)
+        #expect(type(device, R.createBlob(2, size: 12288)) == 0x1100)
+        #expect(send(device, R.mapBlob(2, at: 4096)) == nil)
+        small.answer()
+        #expect(replies.withLock { $0.last.map(R.type) } == 0x1106)
+        #expect(small.current.mapped[4096]?.length == 12288 && small.current.violations.isEmpty)
+        device.features = [.virgl, .edid, .contextInit]
+        #expect(type(device, R.contextCreate(3, contextInit: 4)) == 0x1205, "no blobs")
+        device.features = [.virgl, .edid, .resourceBlob, .contextInit]
+        let regionless = makeDevice(hostVisible: false)
+        regionless.features = device.features
+        #expect(type(regionless, R.contextCreate(4, contextInit: 4)) == 0x1205)
+        #expect(device.counters.serverContexts == 1 && renderer.current.violations.isEmpty)
+    }
+
+    @Test func boundsServerContexts() {
         let device = makeDevice(
             limits: GPULimits(
                 resources: 8, resourceBytes: 1 << 20, contexts: 4, backingEntries: 8, requestBytes: 4096,
-                venusContexts: 2))
+                serverContexts: 2))
         #expect(type(device, R.contextCreate(1, contextInit: 4)) == 0x1100)
         #expect(type(device, R.contextCreate(2, contextInit: 4)) == 0x1100)
-        #expect(type(device, R.contextCreate(3, contextInit: 4)) == 0x1201, "past the Venus contexts")
+        #expect(type(device, R.contextCreate(3, contextInit: 4)) == 0x1201, "past the render server's contexts")
         #expect(type(device, R.contextCreate(3, contextInit: 2)) == 0x1100, "an OpenGL context still fits")
         #expect(type(device, R.request(R.header(0x0201, context: 1))) == 0x1100)
-        #expect(device.counters.venusContexts == 1)
+        #expect(device.counters.serverContexts == 1)
         #expect(type(device, R.contextCreate(4, contextInit: 4)) == 0x1100, "the destroyed one's room")
         #expect(type(device, R.contextCreate(5, contextInit: 2)) == 0x1100)
         #expect(type(device, R.contextCreate(6, contextInit: 2)) == 0x1201, "past the contexts")
         device.reset()
-        #expect(device.counters.venusContexts == 0 && device.counters.contexts == 0)
+        #expect(device.counters.serverContexts == 0 && device.counters.contexts == 0)
         #expect(renderer.current.violations.isEmpty)
+    }
+
+    // A Windows 3D driver makes a VIRGL context beside each process's Venus or Direct3D context, and one for each GDI
+    // device: its limits hold 64 processes with both and as many contexts again. Only the contexts differ from Linux's.
+    @Test func windowsLimitsHoldAVirglContextBesideEachServerOne() {
+        var others = GPULimits.windows
+        others.contexts = GPULimits.standard.contexts
+        others.serverContexts = GPULimits.standard.serverContexts
+        #expect(GPULimits.windows.contexts == 256 && GPULimits.windows.serverContexts == 64 && others == .standard)
+        let device = makeDevice(limits: .windows)
+        for process in UInt32(0)..<64 {
+            #expect(type(device, R.contextCreate(2 * process + 1, contextInit: 4)) == 0x1100)
+            #expect(type(device, R.contextCreate(2 * process + 2, contextInit: 2)) == 0x1100)
+        }
+        #expect(type(device, R.contextCreate(129, contextInit: 4)) == 0x1201, "past the render server's contexts")
+        for id in UInt32(129)...256 {
+            #expect(type(device, R.contextCreate(id, contextInit: 2)) == 0x1100)
+        }
+        #expect(type(device, R.contextCreate(257, contextInit: 2)) == 0x1201, "past the contexts")
+        #expect(device.counters.peakContexts == 256 && device.counters.peakServerContexts == 64)
+    }
+
+    // The most at once of each, which destroys and resets do not lower.
+    @Test func keepsThePeaksAcrossDestroysAndResets() {
+        let device = makeDevice()
+        send(device, R.contextCreate(1, contextInit: 4))
+        send(device, R.contextCreate(2, contextInit: 2))
+        send(device, R.createBlob(3, size: 32768))
+        #expect(send(device, R.mapBlob(3, at: 0)) == nil)
+        region.answer()
+        #expect(type(device, R.request(R.header(0x0201, context: 2))) == 0x1100)
+        device.reset()
+        region.answer()
+        let counters = device.counters
+        #expect(counters.contexts == 0 && counters.mappedBytes == 0 && counters.resourceBytes == 0)
+        #expect(counters.peakContexts == 2 && counters.peakServerContexts == 1)
+        #expect(counters.peakResourceBytes == 32768 && counters.peakMappedBytes == 32768)
     }
 
     // Linux takes cached, uncached and write-combined memory; the render server's word is not enough for more.

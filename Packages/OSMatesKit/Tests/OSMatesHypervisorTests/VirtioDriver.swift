@@ -19,6 +19,8 @@ final class VirtioDriver {
     let memory: GuestMemory
     let interrupts = Interrupts()
     private(set) var device: VirtioPCIFunction?
+    // Where BAR 0's structures start, as the common configuration's capability tells (4.1.4.3).
+    private(set) var structures: UInt64 = 0
     private var rings: [Ring] = []
     // The buffers of each chain made available, by queue and head.
     private var chains: [Int: [UInt16: [Buffer]]] = [:]
@@ -67,20 +69,35 @@ final class VirtioDriver {
         // Memory decoding and bus mastering, and BAR 0 where the firmware would put it.
         device.writeConfiguration(0b110, at: 0x04, width: 2)
         device.writeConfiguration(0x1000_0000, at: 0x10, width: 4)
+        structures = Self.structures(of: device)
     }
 
     // A restored device in the place of the one the driver set up, as a machine restored from a saved state has it:
     // its configuration space came back with its state (ADR-0064).
     func takeUp(_ device: VirtioPCIFunction) {
         self.device = device
+        structures = Self.structures(of: device)
+    }
+
+    static func structures(of device: VirtioPCIFunction) -> UInt64 {
+        var offset = Int(device.readConfiguration(at: 0x34, width: 1))
+        while offset != 0 {
+            if device.readConfiguration(at: offset, width: 1) == 0x09,
+                device.readConfiguration(at: offset + 3, width: 1) == 1
+            {
+                return device.readConfiguration(at: offset + 8, width: 4)
+            }
+            offset = Int(device.readConfiguration(at: offset + 1, width: 1))
+        }
+        return 0
     }
 
     func common(_ offset: UInt64, width: Int = 4) -> UInt64 {
-        device?.readBAR(0, at: offset, width: width) ?? 0
+        device?.readBAR(0, at: structures + offset, width: width) ?? 0
     }
 
     func setCommon(_ offset: UInt64, _ value: UInt64, width: Int = 4) {
-        device?.writeBAR(0, value, at: offset, width: width)
+        device?.writeBAR(0, value, at: structures + offset, width: width)
     }
 
     func configuration(_ offset: UInt64, width: Int) -> UInt64 {
@@ -128,9 +145,9 @@ final class VirtioDriver {
         if vectors {
             setCommon(0x10, 0, width: 2)
             for vector in 0...queueSizes.count {
-                device?.writeBAR(0, 0x0802_0040, at: 0x4000 + UInt64(vector) * 16, width: 4)
-                device?.writeBAR(0, UInt64(100 + vector), at: 0x4008 + UInt64(vector) * 16, width: 4)
-                device?.writeBAR(0, 0, at: 0x400C + UInt64(vector) * 16, width: 4)
+                setCommon(0x4000 + UInt64(vector) * 16, 0x0802_0040)
+                setCommon(0x4008 + UInt64(vector) * 16, UInt64(100 + vector))
+                setCommon(0x400C + UInt64(vector) * 16, 0)
             }
             device?.writeConfiguration(0x8000, at: 0x42, width: 2)
         }

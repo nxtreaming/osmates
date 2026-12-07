@@ -30,11 +30,12 @@ extension VirtioGPU: MachineGPU {
 
 // The virtio GPU of a machine with 3D acceleration on the engine (VIRTIO 1.4, 5.7): VIRGL, EDID, RESOURCE_BLOB,
 // CONTEXT_INIT and BLOB_ALIGNMENT, a scanout for each display, and the host-visible region, shared memory region 1,
-// behind BAR 2 (ADR-0193). Its queues go to `VirglGPU`, as GPUTransport's go on Virtualization.framework: a doorbell
-// schedules the work, which copies each request out of guest memory once, on the device's queue, with `deviceLock`
-// held. Replies come back from the renderer's thread through that queue, which returns their chains unless the driver
-// reset the device since; the renderer's thread never waits for `deviceLock`, which a reset holds while it waits for
-// the renderer.
+// behind BAR 2 (ADR-0193). For a Windows guest BAR 0 is memory up to the structures at its end, as a VGA device's
+// framebuffer BAR: the 3D driver hands its start to Windows' basic display when it stops. Its queues go to
+// `VirglGPU`, as GPUTransport's go on Virtualization.framework: a doorbell schedules the work, which copies each
+// request out of guest memory once, on the device's queue, with `deviceLock` held. Replies come back from the
+// renderer's thread through that queue, which returns their chains unless the driver reset the device since; the
+// renderer's thread never waits for `deviceLock`, which a reset holds while it waits for the renderer.
 final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU, @unchecked Sendable {
     // `displays`, `events` and `changes` are guarded by `deviceLock`; `isScheduled` guards itself.
     static let hostVisibleBAR = 2
@@ -42,6 +43,8 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     static let displayEvent: UInt32 = 1
     // As the 2D GPU's: viogpudo gives its framebuffers as much memory as BAR 0 has.
     static let barSize = VirtioGPU.barSize
+    // BAR 0 before the structures, for a Windows guest.
+    static let framebufferSize = barSize - VirtioPCIFunction.structuresSize
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
@@ -67,6 +70,8 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     let gpu: VirglGPU
     let scanoutCount: Int
     let hostVisible: HostVisibleRegion?
+    let framebuffer: HostVisibleRegion?
+    private let framebufferMemory: AnonymousMemory?
     // Keeps guest RAM mapped while the renderer may hold pointers into it, which it holds none of after `stop`; guarded
     // by `deviceLock`.
     private var ram: AnyObject?
@@ -85,7 +90,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     init(
         memory: GuestMemory, ram: AnyObject, gpu: VirglGPU, display: DisplaySpec, system: GuestOperatingSystem?,
         connected: Int? = nil, highDynamicRange: Bool = false, hostVisible: HostVisibleRegion?,
-        powerManaged: Bool = false,
+        framebuffer: HostVisibleRegion? = nil, powerManaged: Bool = false,
         interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
@@ -94,6 +99,9 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         self.system = system
         self.highDynamicRange = highDynamicRange
         self.hostVisible = hostVisible
+        let backing = framebuffer.flatMap { AnonymousMemory(size: Int($0.size)) }
+        self.framebuffer = backing == nil ? nil : framebuffer
+        framebufferMemory = backing
         scanoutCount = gpu.scanoutCount
         let connected = connected ?? gpu.scanoutCount
         displays = (0..<gpu.scanoutCount).map {
@@ -106,11 +114,14 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             memory: memory, deviceType: GPUProtocol.deviceType,
             classCode: UInt32(GPUProtocol.pciClass) << 16 | UInt32(GPUProtocol.pciSubclass) << 8,
             revision: DeviceIdentifiers.acceleratedGPURevision, features: UInt64(GPUFeatures.offered.rawValue),
-            queueSizes: [256, 256], barSize: Self.barSize,
+            queueSizes: [256, 256], barSize: Self.barSize, structuresOffset: backing == nil ? 0 : Self.framebufferSize,
             sharedMemory: regions ?? [], powerManaged: powerManaged, interruptLine: interruptLine,
             sendMessage: sendMessage)
         if let hostVisible {
             gpu.attach(sharedMemory: hostVisible)
+        }
+        if let framebuffer = self.framebuffer, let backing {
+            framebuffer.map(backing.bytes, at: 0, length: framebuffer.size) { _ in }
         }
         let work = work
         gpu.onDisplayRead { [weak self] in
@@ -164,11 +175,12 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
 
     // MARK: - Configuration (5.7.4)
 
-    // events_read, events_clear, num_scanouts, num_capsets and blob_alignment.
+    // events_read, events_clear, num_scanouts, num_capsets and blob_alignment, the region's page.
     override func readDeviceSpecific(at offset: UInt64, width: Int) -> UInt64 {
-        Self.read(
+        let alignment = hostVisible.map { UInt32($0.page) } ?? GPUProtocol.blobAlignment
+        return Self.read(
             AML.bytes(events) + AML.bytes(UInt32(0)) + AML.bytes(UInt32(scanoutCount))
-                + AML.bytes(UInt32(gpu.capsets.count)) + AML.bytes(GPUProtocol.blobAlignment),
+                + AML.bytes(UInt32(gpu.capsets.count)) + AML.bytes(alignment),
             at: offset, width: width)
     }
 
@@ -213,10 +225,19 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         }
     }
 
+    // BAR 0's framebuffer for a Windows guest, in the high PCI window as the host-visible region is.
+    static func framebuffer(
+        window: Range<UInt64>, page: UInt64, space: HostVisibleRegion.AddressSpace = .hypervisor
+    ) -> HostVisibleRegion {
+        HostVisibleRegion(
+            size: framebufferSize, window: window, page: page, bar: 0, name: "framebuffer memory", space: space)
+    }
+
     // Withdrawn before the device's reset inside it, so the log names a conventional reset.
     override func resetDevice() {
         followBAR()
         hostVisible?.withdraw(.conventionalReset)
+        framebuffer?.withdraw(.conventionalReset)
         super.resetDevice()
     }
 
@@ -227,13 +248,15 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
 
     override func barsWillDecode(_ bars: [(address: UInt64, size: UInt64)]) {
         hostVisible?.barsWillDecode(bars)
+        framebuffer?.barsWillDecode(bars)
     }
 
     private func followBAR() {
-        guard let hostVisible else { return }
+        guard hostVisible != nil || framebuffer != nil else { return }
         following.withLock { _ in
-            let decoded = decodedBARs.first { $0.index == Self.hostVisibleBAR }
-            hostVisible.place(at: decoded?.address)
+            let decoded = decodedBARs
+            hostVisible?.place(at: decoded.first { $0.index == Self.hostVisibleBAR }?.address)
+            framebuffer?.place(at: decoded.first { $0.index == 0 }?.address)
         }
     }
 
@@ -272,7 +295,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             let state: VirtioGPU.ChangeState =
                 if !isDriverReady {
                     .pending("the display driver has not started")
-                } else if configurationMessageVector == nil {
+                } else if !takesConfigurationChanges {
                     .pending("the display driver does not use MSI-X")
                 } else {
                     .announced
@@ -443,15 +466,29 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     // The renderer lets go without waiting for the host, as the guest runs no more; the GPU's handlers, which hold the
     // displays that hold the GPU, go with it.
     override func stop() {
+        let counters = gpu.counters
         super.stop()
         gpu.stop()
         gpu.onDisplayChange(nil)
         gpu.onDisplayRead(nil)
         work.sync {}
         deviceLock.withLock { ram = nil }
+        // Out of the guest's addresses before the memory can go.
+        if let framebuffer {
+            framebuffer.unmap(at: 0, length: framebuffer.size) { _ in }
+            framebuffer.dropScratchPages()
+        }
+        Self.logger.notice(
+            "The accelerated GPU's guest held at most \(counters.peakContexts) contexts, \(counters.peakServerContexts) of them in the render server, \(counters.peakResourceBytes >> 20) MiB of resources and \(counters.peakMappedBytes >> 20) MiB in the host-visible region at once; \(counters.refused) of \(counters.requests) requests were refused"
+        )
         if let hostVisible, hostVisible.scratchFaults > 0 {
             Self.logger.notice(
                 "The accelerated GPU stopped after \(hostVisible.scratchFaults) guest faults on its host-visible memory where no blob was mapped, \(hostVisible.staleFaults) of them while BAR 2 did not decode, each given a scratch page (ADR-0193)"
+            )
+        }
+        if let framebuffer, framebuffer.scratchFaults > 0 {
+            Self.logger.notice(
+                "The accelerated GPU stopped after \(framebuffer.scratchFaults) guest faults on BAR 0's framebuffer memory, \(framebuffer.staleFaults) of them while BAR 0 did not decode, each given a scratch page (ADR-0193)"
             )
         }
     }
@@ -466,5 +503,23 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
 
     func restore(_ saved: DeviceState) throws {
         throw DeviceState.invalid("the accelerated virtio GPU", "has no saved state to restore")
+    }
+}
+
+// Host pages the kernel commits only as they are touched, for BAR 0's framebuffer.
+final class AnonymousMemory: @unchecked Sendable {
+    let bytes: UnsafeMutableRawPointer
+    let size: Int
+
+    init?(size: Int) {
+        guard let bytes = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0), bytes != MAP_FAILED
+        else { return nil }
+        self.bytes = bytes
+        self.size = size
+    }
+
+    // Hypervisor.framework's VM goes before the machine lets its GPU go.
+    deinit {
+        munmap(bytes, size)
     }
 }

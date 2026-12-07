@@ -51,8 +51,10 @@ date: 2026-11-12
 1. **The device.** A run whose spec has 3D acceleration on, with a display that is not the basic one, gets
    `AcceleratedVirtioGPU` in the display's PCI slot in place of `VirtioGPU`: `1af4:1050`, subsystem `1af4:1101`,
    class 03:80:00, BAR 0 of 64 MiB as the 2D GPU's, a control and a cursor queue of 256, the features `VIRGL`,
-   `EDID`, `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT` with 16384 in `blob_alignment`, a scanout for each
-   of the machine's displays, and the capability sets the renderer fills, `VENUS` only with the region of point 5.
+   `EDID`, `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT` with the region's page of point 7 in
+   `blob_alignment`, 16384 or a Windows guest's 4096, a scanout for each of the machine's displays, and the capability
+   sets the renderer fills: `VENUS` only with the region of point 5, and Direct3D's, capability set 7, only with that
+   region and for a Windows guest (the amendment of 2026-11-14).
    The machine reads the setting from its spec, `hasAcceleratedGraphics`, so the engine capability table decides
    which machines may have it ([ADR-0187](0187-linux-on-the-engine.md)): a Linux machine with a display on the
    engine has it, as on Virtualization.framework, and Machine Settings, `vm set --3d`, `vm create --3d` and `vm info`
@@ -64,9 +66,11 @@ date: 2026-11-12
    leaves the run on the 2D GPU, with the reason in the worker's log. A restore always builds the 2D GPU: no run with
    this device saves its memory (point 8), so saved memory is a 2D run's. With the region of point 5 and a render
    server that started, the renderer runs Venus: the device offers `VENUS` and makes a Venus context for a driver that
-   took `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT`, as on Virtualization.framework (ADR-0166). A fence on a
-   context's ring is that context's: the renderer's polling reads the ring from the render server's shared memory, and
-   the reply goes back to its chain through the device's queue, as every reply does.
+   took `RESOURCE_BLOB` and `CONTEXT_INIT`, and `BLOB_ALIGNMENT` too where the region's pages are the Mac's 16 KiB, as
+   on Virtualization.framework (ADR-0166). Where they are 4 KiB (point 7), a driver that places and sizes blobs on its
+   own 4 KiB pages keeps to the region's, so it gets a Venus context without `BLOB_ALIGNMENT`. A fence on a context's
+   ring is that context's: the renderer's polling reads the ring from the render server's shared memory, and the reply
+   goes back to its chain through the device's queue, as every reply does.
 3. **The transport.** A doorbell schedules the work on the device's queue, which takes the chains with `deviceLock`
    held. A request of fewer bytes than a header or more than `GPULimits.requestBytes` is refused with
    `ERR_UNSPEC` without a fence; any other is copied out of guest memory once and goes to `VirglGPU.receive`, which
@@ -96,15 +100,27 @@ date: 2026-11-12
    reach its end runs the device without the region, and says so in the worker's log. A run without this device has
    no such window and keeps the layout it had.
 7. **Mapping.** A blob's host memory reaches the guest with `hv_vm_map`, read and write, at BAR 2's address plus
-   the blob's offset, only while BAR 2 decodes whole inside the high window at a 16 KiB boundary; memory decoding off,
-   or a BAR outside the window, maps nothing. When the guest moves BAR 2, the engine unmaps each blob at the old
-   address and maps it at the new one; a conventional reset leaves the BAR unassigned and the region empty. The
-   region refuses on its own what is not whole 16 KiB pages of offset, length and host memory, what lies past its
-   end, what overlaps a mapping, and an unmap of anything but a whole mapping. Before it, `VirglDevice` refuses a map
-   off the pages, over another blob, past the region or over the mapped-bytes limit with `ERR_INVALID_PARAMETER`,
-   and the renderer lets a blob's memory go only after `hv_vm_unmap` took it out of the guest (ADR-0157).
+   the blob's offset, only while BAR 2 decodes whole inside the high window at a boundary of the VM's page; memory
+   decoding off, or a BAR outside the window, maps nothing. When the guest moves BAR 2, the engine unmaps each blob at
+   the old address and maps it at the new one; a conventional reset leaves the BAR unassigned and the region empty.
+   The region refuses on its own what is not whole pages of the VM's in offset, length and host memory, what lies past
+   its end, what overlaps a mapping, and an unmap of anything but a whole mapping. Before it, `VirglDevice` refuses a
+   map off the region's pages, over another blob or past the region with `ERR_INVALID_PARAMETER`, one over the
+   mapped-bytes limit with `ERR_OUT_OF_MEMORY`, and host memory the renderer gives off the Mac's pages with
+   `ERR_UNSPEC`; the renderer lets a blob's memory go only after `hv_vm_unmap` took it out of the guest (ADR-0157).
    Hypervisor.framework refuses an unmap only of a VM that is gone, as Virtualization.framework's region does, so a
    refused unmap leaves the guest nothing to see either.
+   - The VM's page is Hypervisor.framework's IPA granule. Every machine keeps the framework's default, the Mac's
+     16 KiB, but a Windows machine whose GPU has the region: its VM is made with `hv_vm_config_set_ipa_granule` at
+     4 KiB, as a Windows 3D driver that takes no `BLOB_ALIGNMENT` places and sizes blobs on its own 4 KiB pages, which a
+     stage 2 of 16 KiB pages cannot map. The region, `blob_alignment` and the device's checks then keep to 4 KiB, and
+     the worker's log says so at the start.
+   - At 4 KiB, `hv_vm_map` takes offsets and lengths of 4 KiB pages, and host memory that starts on one, also 4 KiB
+     into a page of the Mac's; the guest reads the host's words at each such page. Measured on an M4 Pro with macOS 27,
+     a vCPU with its stage 1 in 4 KiB pages: the first store to each 4 KiB page of fresh memory takes 1.1 to 1.2 µs
+     where 16 KiB pages take 0.3 to 0.45 µs, and the second 0.35 to 0.43 µs where they take 0.12 to 0.14, about a
+     quarter of a second more for each GiB the guest touches, once; after that, loads that miss the TLB at every access
+     take up to a tenth longer, and others the same.
 8. **Saved state.** A run with this device saves no memory: suspend and snapshots with memory are refused with
    ADR-0157's words, "3D acceleration is on, and the GPU's state is not saved; turn 3D acceleration off to save its
    memory", and the device's capture throws them too. The machine runs on, and automatic snapshots take its disks
@@ -117,16 +133,19 @@ date: 2026-11-12
    a fake renderer and a recorded address space ([ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md)); the threat
    model names the device and the mapping.
 10. **Scanouts of blobs.** `SET_SCANOUT_BLOB` shows a blob in a linear layout of one plane, B8G8R8A8, B8G8R8X8,
-    R8G8B8A8 or R8G8B8X8, on either engine. Resource 0 turns the scanout off. A blob that is not one, another format,
-    a rectangle outside the framebuffer or of a side past 4096 pixels, rows shorter than the framebuffer's width, or a
-    last shown byte past the blob's size get `ERR_INVALID_PARAMETER`. The device copies the shown rectangle, row by
-    row, out of the blob's memory: guest memory from its backing, or host memory the worker reads only as the shared
-    memory object the renderer exports, read-only, never vrend's own map or another kind of descriptor (ADR-0166 point
-    5). Memory it cannot read gets `ERR_UNSPEC`. The renderer keeps the copy as a texture of the scanout and draws it
-    as it draws a resource, with the cursor; a flush whose rectangle meets the scanout copies it again. The copy goes
-    when the scanout shows something else or nothing, when its blob goes, and at a reset. A Venus driver's copy into a
-    vrend resource with `VIRGL_CCMD_RESOURCE_COPY_REGION` finds no texture of the Venus blob on macOS, so such a
-    driver scans the blob out instead.
+    R8G8B8A8, R8G8B8X8 or R10G10B10A2, on either engine; a Windows 3D driver scans out R10G10B10A2 for a 10-bit mode.
+    Resource 0 turns the scanout off. A blob that is not one, another format, a rectangle outside the framebuffer or of
+    a side past 4096 pixels, rows shorter than the framebuffer's width, or a last shown byte past the blob's size get
+    `ERR_INVALID_PARAMETER`. The device copies the shown rectangle, row by row, out of the blob's memory: guest memory
+    from its backing, or host memory the worker reads only as the shared memory object the renderer exports,
+    read-only, never vrend's own map or another kind of descriptor (ADR-0166 point 5). Memory it cannot read gets
+    `ERR_UNSPEC`. The renderer keeps the copy as a texture of the scanout, of 8-bit channels or, for R10G10B10A2, of
+    all 10 bits, and draws it as it draws a resource, with the cursor; a flush whose rectangle meets the scanout copies
+    it again. The scanout reports the copy's format, B8G8R8A8 or R10G10B10A2, which the window's layer follows
+    ([ADR-0206](0206-retina-and-hdr-displays-for-windows.md)). The copy goes when the scanout shows something else or
+    nothing, when its blob goes, and at a reset. A Venus driver's copy into a vrend resource with
+    `VIRGL_CCMD_RESOURCE_COPY_REGION` finds no texture of the Venus blob on macOS, so such a driver scans the blob out
+    instead.
 11. **A Debug build's Secure Boot switch.** In a Debug build, `vm set --no-secure-boot` on a shut-down clone of a
     Windows machine, or of its snapshot, that is not a template, writes `SecureBootEnable` 0 into the clone's
     `nvram.bin` and records `secureBoot` false; `--secure-boot` writes 1. Every key stays, and a suspended clone is
@@ -186,9 +205,12 @@ date: 2026-11-12
   `fillModeNonSolid` covers points and lines alike. Metal draws a triangle's edges as lines, which the fork's
   `polygon-mode` branch does, but has no fill mode for points, so the feature stays off until the driver emulates
   points, and DXVK refuses the device until then. A Linux guest sees the new features through Venus.
-- Windows on the accelerated GPU in a Debug build (2026-11-14), for the Windows 3D driver of OSMates' fork of
-  kvm-guest-drivers-windows ([ADR-0183](0183-third-party-changes-in-forks.md)), which needs a host before it can run.
-  Point 1's table stays as it is: no Windows machine has 3D in a Release build.
+- Windows on the accelerated GPU in a Debug build (2026-11-14, and on 2026-12-07 its memory, BAR 0, limits and
+  Direct3D), for a Windows 3D driver under test: the one of OSMates' fork of kvm-guest-drivers-windows
+  ([ADR-0183](0183-third-party-changes-in-forks.md)), which needs a host before it can run, or a Microsoft-signed
+  Windows 3D driver package, which installs with Secure Boot on, takes no `BLOB_ALIGNMENT`, and runs Vulkan through
+  Venus and Direct3D through capability set 7. Point 1's table stays as it is: no Windows machine has 3D in a Release
+  build.
   - In a Debug build, `vm set <clone> --3d` on a shut-down clone of a Windows machine on the engine, or of its
     snapshot, with a display and not a template, gives it the accelerated GPU from its next start; `--no-3d` takes it
     back to the 2D GPU. As point 11's switch: `DeveloperAcceleratedGraphics` lies inside `#if DEBUG`, the setting's
@@ -207,18 +229,53 @@ date: 2026-11-12
     Windows binds viogpu3d to it and keeps viogpudo on the 2D GPU. Its BARs: Windows assigns them within the root
     bridge's `_CRS`, which names the high window with a QWord memory descriptor as QEMU's virt machine does, and only
     the high window holds BAR 2's 4 GiB, so the region maps under point 7 whether Windows keeps EDK2's placement or
-    makes its own.
+    makes its own. BAR 0 keeps its 64 MiB, but the virtio structures and the MSI-X table take its last 32 KiB, where
+    the capabilities point, and the rest is memory, as a VGA device's framebuffer BAR. The signed Windows 3D package
+    takes BAR 0 for that framebuffer: when it stops, it hands BAR 0's start to Windows' basic display, which writes a
+    1024 x 768 frame there, partly with store pairs, which carry no instruction syndrome. On registers at BAR 0's start
+    that stopped the machine with "does not handle" at BAR 0's address, during a `pnputil /restart-device` and during
+    a stop of the driver while Vulkan programs ran. The memory is anonymous host memory, committed only as the guest
+    touches it, mapped where BAR 0 decodes inside the high window and moved with it under point 7's rules, with point
+    7's scratch page at BAR 0's last place while it does not decode; BAR 0 outside the window is registers alone, and
+    the GPU's stop line counts the scratch pages BAR 0 took. A Linux guest keeps the structures at BAR 0's start.
   - Displays: the EDID gives the Windows physical size of ADR-0206 point 2, and the sizes Windows' rule takes, up to
     8184 a side and 16,777,216 pixels. The engine checked what a guest's scanout shows, and read an accelerated
     scanout, against the engine's rule for Linux, 4088 x 4095. Both now take `DisplaySpec.engineLargest`, every
     system's displays on the engine, and the runner still holds a size to the machine's own rule, so a Windows 5K
-    display is reported and read on either GPU.
+    display is reported and read on either GPU. A new size reaches the driver as ADR-0044 point 2 has it, with the
+    configuration vector under MSI-X, and with ISR bit 1 and INTx once the driver has read the ISR status since its
+    last reset: the signed package's driver asks for line-based interrupts, reads the ISR status on each, and reads
+    the size on bit 1. A driver that has read none, as the firmware's, which polls, gets the size at the next start.
   - Saved state follows point 8: no suspend and no snapshot with memory; automatic snapshots take the disks alone, and
     a revert to memory saved before 3D runs the 2D GPU.
+  - Memory: with the region, the VM has 4 KiB pages (point 7), whichever driver the guest has.
+  - Limits: `GPULimits.windows`, the standard limits with 64 contexts in the render server in place of 32 and 256
+    contexts in place of 64. Every Windows process that draws has a context in the render server: in a guest run with
+    the signed package and DXMT, the shell alone held about 20, and Paint, Settings and the test programs took the
+    render server to 30, each context's process with 7 to 40 MiB on the Mac. A Windows 3D driver makes a VIRGL
+    context beside each and one for each GDI device's copies to the screen, so the 64 processes the render server runs
+    take 128 contexts before any other. The GPU's stop logs the most contexts, contexts in the render server, resource
+    bytes and mapped bytes the guest held at once, and how many requests it refused, on either system.
+  - Direct3D: a Windows guest's device offers capability set 7 after `VENUS` when the renderer fills it, which it does
+    where the worker's bundle carries DXMT, `Contents/Frameworks/libdxmt-native.dylib`, and the render server started; a
+    Linux guest's device never offers it. The set is the Direct3D renderer of OSMates' virglrenderer fork, which the
+    signed package's user-mode driver talks to: it fills the set with wire format 2, which that driver checks exactly
+    and refuses any other, and with DXMT's capabilities, without Direct3D 12, which DXMT lacks. A context of it needs
+    what a Venus context needs (point 2) and counts with them against the render server's 64; its process decodes the
+    guest's Direct3D calls and replays them on DXMT, a Direct3D 11 implementation on Metal, which it opens by name from
+    the server's rpath. Fences of a context's rings 0 to 31 retire as its commands reach them; those of rings 32 to 63
+    wait for the Windows event the guest's commands arm on that ring and reach the context's process on a socket of
+    their own, so they never queue behind the commands that arm them. The worker's polling retires both, as it retires
+    Venus' (point 2). No build of OSMates carries DXMT yet, so the device offers the set only where a bundle has it.
+    Debug and Release builds link the same renderer and render server, so a Release build carries the Direct3D
+    renderer's code and its notices, directx-native's among them, but offers the set to no machine.
   - Drivers: a start with the GPU still installs the app's driver set after its snapshot
     ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 4 and 5). Its viogpudo binds the
-    accelerated GPU only where viogpu3d is not installed. The way back to 2D is `--no-3d`, whose 2D GPU is the device
-    instance that kept viogpudo, or a start on the basic display, or a revert.
+    accelerated GPU only where no Windows 3D driver is installed. viogpu3d matches the accelerated GPU's revision
+    alone. The signed package matches both GPUs by `PCI\VEN_1AF4&DEV_1050` and outranks viogpudo by its date, so it
+    takes the 2D GPU too, where it fails to start and Windows shows the firmware's framebuffer; viogpu3d outranks it on
+    the accelerated GPU. The way back to 2D is `--no-3d`, whose 2D GPU is the device instance that kept viogpudo, once
+    the signed package is removed, or a start on the basic display, or a revert.
 - Point 2's renderer is amended again on 2026-11-14: the fork draws polygon modes too, so KosmicKrisp has
   `fillModeNonSolid` and meets every device requirement of DXVK for Direct3D 11 and 9. Lines are Metal's lines fill
   mode; points are drawn by a geometry shader, the application's or a passthrough one, as the vertices of each triangle
@@ -310,10 +367,10 @@ date: 2026-11-12
   restart or a shutdown: the driver had reset the device, so the host had unmapped every blob, and a process still
   wrote to one with an access whose syndrome has no ISV, which the engine refused with "The guest raised an exception
   OSMates does not handle". A real GPU's BAR is memory wherever its driver mapped nothing.
-  - A stage 2 translation fault inside the placement, with or without ISV, maps one zeroed 16 KiB page, read and write
-    and never executable, at the faulting page, and the vCPU runs the instruction again with its PC where it was. One
-    allocation backs every scratch page of the region, so a guest gets at most the region's 262,144 pages this way,
-    all of them that one page of the Mac's memory.
+  - A stage 2 translation fault inside the placement, with or without ISV, maps one zeroed page of the VM's, read and
+    write and never executable, at the faulting page, and the vCPU runs the instruction again with its PC where it was.
+    One allocation of a page of the Mac's backs every scratch page of the region, so a guest gets at most the region's
+    262,144 pages this way, or 1,048,576 on a VM of 4 KiB pages, all of them that one page of the Mac's memory.
   - A blob mapped over scratch pages takes their place. A BAR that moves takes them along. Decoding off, a
     conventional reset and the driver's reset of the device drop them, and the next fault maps one again. A fault that
     finds a blob or a scratch page there by the time it holds the region's lock runs the instruction again as it is.

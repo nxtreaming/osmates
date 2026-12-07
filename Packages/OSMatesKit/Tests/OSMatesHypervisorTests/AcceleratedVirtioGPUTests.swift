@@ -56,13 +56,18 @@ final class AcceleratedGPUHarness {
 
     let driver = VirtioDriver()
     let renderer = FakeGPURenderer()
-    let space = RecordedAddressSpace()
+    let space: RecordedAddressSpace
     let window = MemoryMap.highPCIMemory(memorySize: 1 << 30)
     let device: AcceleratedVirtioGPU
     // What the device returned and nobody took yet, by queue and head.
     private var returned: [Int: [UInt16: Int]] = [:]
 
-    init(displays: Int = 1, hostVisible: Bool = true, system: GuestOperatingSystem = .linux) throws {
+    // `page` is the VM's stage 2 page, 4 KiB for a Windows guest's, which has BAR 0's framebuffer when `framebuffer`.
+    init(
+        displays: Int = 1, hostVisible: Bool = true, system: GuestOperatingSystem = .linux, page: UInt64 = 16384,
+        framebuffer: Bool = false
+    ) throws {
+        space = RecordedAddressSpace(page: page)
         renderer.update { $0.capsets[4] = (0, 160) }
         guard let initial = AcceleratedVirtioGPU.displays(Self.display, count: displays, system: system) else {
             throw NoEDID()
@@ -73,7 +78,9 @@ final class AcceleratedGPUHarness {
         let sender = driver.interruptSender
         device = AcceleratedVirtioGPU(
             memory: driver.memory, ram: driver, gpu: gpu, display: Self.display, system: system,
-            hostVisible: hostVisible ? HostVisibleRegion(window: window, space: space.space) : nil,
+            hostVisible: hostVisible ? HostVisibleRegion(window: window, page: page, space: space.space) : nil,
+            framebuffer: framebuffer
+                ? AcceleratedVirtioGPU.framebuffer(window: window, page: page, space: space.space) : nil,
             interruptLine: sender.line, sendMessage: sender.message)
         driver.attach(device)
     }
@@ -120,6 +127,18 @@ final class AcceleratedGPUHarness {
         device.writeConfiguration(address >> 32, at: 0x1C, width: 4)
     }
 
+    // The MSI-X capability's Table Offset/Table BIR.
+    var messageTable: UInt64? {
+        var offset = Int(device.readConfiguration(at: 0x34, width: 1))
+        while offset != 0 {
+            if device.readConfiguration(at: offset, width: 1) == 0x11 {
+                return device.readConfiguration(at: offset + 4, width: 4)
+            }
+            offset = Int(device.readConfiguration(at: offset + 1, width: 1))
+        }
+        return nil
+    }
+
     // The vendor capabilities' bytes, by cfg_type.
     var virtioCapabilities: [UInt8: [UInt8]] {
         var found: [UInt8: [UInt8]] = [:]
@@ -154,6 +173,55 @@ typealias V = VirglRequests
                 | VirtioPCIFunction.eventIndex)
         // events_read, events_clear, one scanout, VIRGL, VIRGL2 and VENUS, blobs on the Mac's 16 KiB pages.
         #expect((0..<5).map { harness.driver.configuration(UInt64($0 * 4), width: 4) } == [0, 0, 1, 3, 16384])
+    }
+
+    // The signed Windows 3D driver hands BAR 0's start to Windows' basic display as the framebuffer when it stops, so a
+    // Windows guest's BAR 0 is memory before the structures at its end, where the capabilities point.
+    @Test func givesAWindowsGuestBAR0sStartAsFramebufferMemory() throws {
+        let harness = try AcceleratedGPUHarness(system: .windows, page: 4096, framebuffer: true)
+        defer { harness.device.stop() }
+        let device = harness.device
+        let size = AcceleratedVirtioGPU.framebufferSize
+        #expect(size == (64 << 20) - 0x8000)
+        #expect(harness.driver.structures == size)
+        #expect(harness.messageTable == size + 0x4000, "the MSI-X table in BAR 0, after the structures")
+        harness.start()
+        #expect(harness.driver.configuration(16, width: 4) == 4096, "blob_alignment, read at the structures' place")
+        // A store at BAR 0's start while its memory is not mapped there reaches no register.
+        device.writeBAR(0, 0, at: 0x14, width: 1)
+        #expect(device.readBAR(0, at: 0x14, width: 1) == 0)
+        #expect(harness.driver.common(0x14, width: 1) == 15, "the device status keeps DRIVER_OK")
+
+        // BAR 0 in the high window gets the memory, which leaves when decoding stops; a stale access gets a scratch page.
+        let place = harness.window.lowerBound + (4 << 30)
+        _ = harness.space.takeCalls()
+        device.writeConfiguration(place & 0xFFFF_FFFF, at: 0x10, width: 4)
+        device.writeConfiguration(place >> 32, at: 0x14, width: 4)
+        #expect(harness.space.takeCalls() == [.map(address: place, length: size)])
+        device.writeConfiguration(0b100, at: 0x04, width: 2)
+        #expect(harness.space.takeCalls() == [.unmap(address: place, length: size)])
+        #expect(device.framebuffer?.fault(at: place + 0x3010) == .stale(isFirst: true))
+        #expect(harness.space.takeCalls() == [.map(address: place + 0x3000, length: 4096)])
+        #expect(harness.space.current.violations.isEmpty)
+    }
+
+    // Linux keeps the structures at BAR 0's start and has no framebuffer memory.
+    @Test func keepsALinuxGuestsStructuresAtBAR0sStart() throws {
+        let harness = try AcceleratedGPUHarness()
+        defer { harness.device.stop() }
+        #expect(harness.device.framebuffer == nil)
+        #expect(harness.driver.structures == 0)
+        #expect(harness.messageTable == 0x4000)
+    }
+
+    // A Windows guest's VM has 4 KiB pages, which blob_alignment tells; without the region it tells the Mac's.
+    @Test func tellsTheRegionsPageAsTheBlobAlignment() throws {
+        let windows = try AcceleratedGPUHarness(system: .windows, page: 4096)
+        defer { windows.device.stop() }
+        #expect(windows.driver.configuration(16, width: 4) == 4096)
+        let without = try AcceleratedGPUHarness(hostVisible: false, system: .windows)
+        defer { without.device.stop() }
+        #expect(without.driver.configuration(16, width: 4) == 16384)
     }
 
     // The accelerated GPU is the 2D GPU's model, VIRTIO's 1af4:1050 with OSMates' subsystem, at a revision of its own,
@@ -311,6 +379,27 @@ typealias V = VirglRequests
         let change = harness.device.setPreferredSize(DisplaySpec(width: 1680, height: 1050), scanout: 0)
         harness.driver.setCommon(0x14, 0, width: 1)
         #expect(harness.device.state(ofChange: change.number) == .pending("the display driver does not use MSI-X"))
+    }
+
+    // A Windows 3D driver that asks for line-based interrupts reads the ISR status, and takes a change through it.
+    @Test func tellsANewSizeThroughINTx() throws {
+        let harness = try AcceleratedGPUHarness(system: .windows)
+        defer { harness.device.stop() }
+        harness.start(vectors: false)
+        _ = harness.driver.interruptStatus()
+        let change = harness.device.setPreferredSize(DisplaySpec(width: 1920, height: 1200), scanout: 0)
+        #expect(change.state == .announced && harness.driver.line)
+        #expect(harness.driver.interruptStatus() == 2 && !harness.driver.line)
+        #expect(harness.driver.configuration(0, width: 4) == 1)
+        let info = try #require(harness.send(V.header(0x0100)))
+        #expect(Array(info[24..<48]) == V.words(0, 0, 1920, 1200, 1, 0))
+        harness.driver.setCommon(0x2004, 1)
+        #expect(harness.device.state(ofChange: change.number) == .acknowledged)
+        harness.driver.setCommon(0x14, 0, width: 1)
+        harness.start(vectors: false)
+        #expect(
+            harness.device.setPreferredSize(DisplaySpec(width: 1600, height: 900), scanout: 0).state
+                == .pending("the display driver does not use MSI-X"), "a reset driver read no ISR status yet")
     }
 
     // ADR-0188 with 3D on: every display a scanout, each sized on its own.

@@ -194,6 +194,22 @@ import Testing
         #expect(renderer.current.violations.isEmpty)
     }
 
+    // A Windows 3D driver scans out R10G10B10A2 for a 10-bit mode: the copy keeps its words, and the scanout tells the
+    // format, which the window's layer follows; an 8-bit blob's copy is B8G8R8A8 again. B10G10R10A2 is not taken.
+    @Test func copiesA10BitBlobAsItLies() throws {
+        let device = makeDevice()
+        writeFramebuffer(frame: 1)
+        guestBlob(device)
+        #expect(type(device, Self.setScanoutBlob(0, resource: 1, rectangle: [0, 0, 16, 16], format: 131)) == 0x1205)
+        #expect(type(device, Self.setScanoutBlob(0, resource: 1, rectangle: [0, 0, 16, 16], format: 8)) == 0x1100)
+        let copy = try #require(renderer.current.copies[0])
+        #expect(copy.order == .rgb10a2 && copy.pixels == Self.expected(x: 0, y: 0, width: 16, height: 16, frame: 1))
+        #expect(device.scanouts[0]?.format == 8 && device.scanouts[0]?.isCopy == true)
+        #expect(type(device, Self.setScanoutBlob(0, resource: 1, rectangle: [0, 0, 16, 16], format: 2)) == 0x1100)
+        #expect(device.scanouts[0]?.format == 1 && renderer.current.copies[0]?.order == .bgra)
+        #expect(renderer.current.violations.isEmpty)
+    }
+
     // A copy the renderer refuses leaves the scanout as it was.
     @Test func aRefusedCopyLeavesTheScanout() {
         let device = makeDevice()

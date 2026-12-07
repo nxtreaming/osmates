@@ -4,11 +4,12 @@ import OSMatesDomain
 import OSMatesGPU
 import os
 
-// What a run with the accelerated GPU starts with: its renderer, and the high PCI window for the host-visible region
-// when this Mac's guest addresses reach it (ADR-0193).
+// What a run with the accelerated GPU starts with: its renderer, the high PCI window for the host-visible region when
+// this Mac's guest addresses reach it, and the stage 2 page the VM and the region keep to (ADR-0193).
 struct EngineGraphics {
     let gpu: VirglGPU
     let highWindow: Range<UInt64>?
+    var granule: IPAGranule = .sixteenKiB
 }
 
 extension HypervisorMachine {
@@ -61,8 +62,10 @@ extension HypervisorMachine {
                 "The GPU has no host-visible region: its window ends at \(window.upperBound >> 30) GiB, past this Mac's \(limits.maximumAddressBits)-bit guest addresses"
             )
         }
+        let windows = spec.guestSystem == .windows
         let gpu = VirglGPU(
-            displays: initial, hostVisible: highWindow != nil, highDynamicRange: spec.highDynamicRange == true)
+            displays: initial, limits: windows ? .windows : .standard, hostVisible: highWindow != nil,
+            direct3D: windows, highDynamicRange: spec.highDynamicRange == true)
         do {
             try gpu.start(renderer: makeRenderer)
         } catch {
@@ -72,6 +75,17 @@ extension HypervisorMachine {
         }
         let capsets = gpu.capsets.map { GPUProtocol.Capset.name(of: $0) }.joined(separator: ", ")
         graphicsLogger.notice("The GPU offers the capability sets \(capsets, privacy: .public)")
-        return EngineGraphics(gpu: gpu, highWindow: highWindow)
+        let granule = Self.granule(for: spec.guestSystem, hostVisible: highWindow != nil)
+        if granule != .sixteenKiB {
+            graphicsLogger.notice(
+                "\(name, privacy: .public) maps the guest's addresses in \(granule.description, privacy: .public) pages, which its 3D driver may place the GPU's memory on"
+            )
+        }
+        return EngineGraphics(gpu: gpu, highWindow: highWindow, granule: granule)
+    }
+
+    // A Windows 3D driver that takes no BLOB_ALIGNMENT places blobs on its own 4 KiB pages; Linux keeps to the Mac's.
+    static func granule(for system: GuestOperatingSystem?, hostVisible: Bool) -> IPAGranule {
+        system == .windows && hostVisible ? .fourKiB : .sixteenKiB
     }
 }

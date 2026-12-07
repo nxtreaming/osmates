@@ -1,14 +1,18 @@
 # virglrenderer
 
-The renderer of accelerated Linux guests: it runs the VirGL command streams a guest's Mesa sends over virtio-gpu on
-OpenGL ES, which ANGLE provides on Metal, through an EGL display the app owns, and Venus' Vulkan commands on
-KosmicKrisp, in its render server. OSMates builds it from its fork, <https://github.com/osmates/virglrenderer>
-([ADR-0183](../../docs/adr/0183-third-party-changes-in-forks.md)). `scripts/build/build-virgl.sh` downloads GitHub's
-archive of the commit `component.json` names, checks its SHA-256 and builds it with Meson, with venus-protocol as its
-subproject: the library with libepoxy into `CVirgl.xcframework`, the vrend renderer on EGL and Venus' proxy, and the
-render server, `RenderServer/virgl_render_server`, which the worker's bundle carries in `Contents/Helpers` and starts
-itself. The DRM native-context renderers, video, tests and tracing are off. The library's prefix is `/var/empty`, so
-the render server path it would fork and exec when the worker handed it none names nothing.
+The renderer of accelerated guests: it runs the VirGL command streams a guest's Mesa sends over virtio-gpu on OpenGL
+ES, which ANGLE provides on Metal, through an EGL display the app owns, and, in its render server, Venus' Vulkan
+commands on KosmicKrisp and a Windows 3D driver's Direct3D 11 commands on DXMT. OSMates builds it from its fork,
+<https://github.com/osmates/virglrenderer> ([ADR-0183](../../docs/adr/0183-third-party-changes-in-forks.md)).
+`scripts/build/build-virgl.sh` downloads GitHub's archive of the commit `component.json` names, checks its SHA-256 and
+builds it with Meson, with venus-protocol and [directx-native](../directx-native/README.md)'s headers as its
+subprojects: the library with libepoxy into `CVirgl.xcframework`, the vrend renderer on EGL and the render server's
+proxy, and the render server, `RenderServer/virgl_render_server`, which the worker's bundle carries in
+`Contents/Helpers` and starts itself. The DRM native-context renderers, video, tests and tracing are off. The library's
+prefix is `/var/empty`, so the render server path it would fork and exec when the worker handed it none names nothing.
+Each Direct3D context's process opens DXMT, `libdxmt-native.dylib`, by name from the server's rpath. No build of
+OSMates makes DXMT yet, and a bundle without it offers no Direct3D
+([ADR-0193](../../docs/adr/0193-accelerated-gpu-on-the-engine.md), amendment of 2026-11-14).
 
 - Upstream: <https://gitlab.freedesktop.org/virgl/virglrenderer>, `main` at `7b0f9d6ad3a8` (2026-12-01), after
   1.3.0, for the bounds checks on guest commands, transfers and shaders that landed since, and Venus on macOS: the
@@ -20,7 +24,7 @@ the render server path it would fork and exec when the worker handed it none nam
 - Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `7b0f9d6ad3a8` plus OSMates' commits, one
   or a series for each merge request, in this order, each signed. The seven vrend commits sent upstream each carry
   their test in virglrenderer's `tests/`. `7ee7299f` and the three vkr commits have none there; OSMates' tests cover
-  them, as their entries say:
+  them, as their entries say. The Direct3D series, last, is not for upstream:
   - `70c107cb` vrend/blitter: build GLSL ES 3.00 shaders on ES 3.0 hosts,
     [!1713](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1713). The blitter's shaders asked
     for GLSL ES 3.10, which an OpenGL ES 3.0 host such as ANGLE on Metal does not compile, so blits that need a shader
@@ -87,14 +91,37 @@ the render server path it would fork and exec when the worker handed it none nam
       the cached map needs `01c0f349`, as the code shows, but that run never reached it.
     - `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop` runs a Linux guest's Vulkan desktop on
       them, whose mappable allocations' blobs share their memory's shm.
+  - `b93c6a42`, `60125c19`, `93ea8f9d`, `c226ce71`: the Direct3D renderer behind capability set 7, for the
+    Microsoft-signed Windows 3D driver package's user-mode driver, which a Debug build runs on the accelerated GPU.
+    - `b93c6a42` adds the renderer and its generated protocol, unchanged with their copyright lines from the fork of
+      virglrenderer of their authors at `dd0652b1`, wire format 2, the version the package's user-mode driver checks
+      exactly. It builds behind an option, with directx-native's headers as a subproject.
+    - `60125c19` answers the capability set with DXMT's capabilities on an arm64 Mac, without loading DXMT into the
+      process that fills it, the worker. The render server's contexts there run its arm64 slice, whose backend is
+      DXMT whatever the environment names, and DXMT has no Direct3D 12.
+    - `93ea8f9d` has the render server run a capability set 7 context in a process of the Direct3D renderer, as it runs
+      a Venus one in Venus', and gives such a context a second socket for the fences of its rings 32 to 63, which a
+      thread of the context's process takes as they come: each waits for the guest's arm of a Windows event, which
+      the context's commands carry, so on the ordered socket it would queue behind the commands that wait for it. A
+      Venus context's process starts and runs as before. Its two tests, from the same fork with the capability set's
+      check rewritten for an arm64 Mac, run on the Mac: 14 cases, from the capability set and contexts to the
+      renderer's queue of objects made on another thread.
+    - `c226ce71` names the build option `direct3d`.
+
+    OSMates tests the series on the Mac: `VirglRendererTests.runsDirect3DContextsInTheRenderServer`
+    (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererDirect3DTests.swift`) has the real render server fill
+    the capability set, wire format 2 with DXMT's capabilities, make and end a context, and retire fences of its
+    ordered rings and of an event ring through the GPU's polling, with no DXMT.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) is superseded by upstream's
   eventfd emulation (!1727), which only a renderer started with `VIRGL_RENDERER_THREAD_SYNC` uses; the worker starts
   none, so virglrenderer keeps no fence thread on macOS and the worker's polling retires Venus' fences from the shared
   memory the render server writes them to.
-- License: `COPYING`, the commit's own, unchanged: MIT, for virglrenderer and the Mesa code in it. Two files the
-  library builds carry other terms in their header comments, which upstream ships in no separate file:
-  `LICENSE-virgl-iov` is lines 7 to 38 of `src/virgl_iov.c`, BSD-3-Clause, and `LICENSE-xxhash` lines 1 to 33 of
-  `src/mesa/util/xxhash.h`, BSD-2-Clause, both unchanged.
+- License: `COPYING`, the commit's own, unchanged: MIT, for virglrenderer and the Mesa code in it. The Direct3D
+  renderer is MIT too, as its files' SPDX lines say, with its authors' copyright line, which `component.json` adds;
+  its protocol headers, generated, are Apache-2.0, and `LICENSE-apache-2.0` is that license's text, the same as the
+  fork's own copy. Two files the library builds carry other terms in their header comments, which upstream ships in no
+  separate file: `LICENSE-virgl-iov` is lines 7 to 38 of `src/virgl_iov.c`, BSD-3-Clause, and `LICENSE-xxhash` lines
+  1 to 33 of `src/mesa/util/xxhash.h`, BSD-2-Clause, both unchanged.
 
 ## Updating
 
@@ -117,7 +144,7 @@ git push --force-with-lease origin osmates
 - Run virglrenderer's tests on the Mac where they run, then, in OSMates, set `version` to the new head,
   `source.url` to `https://github.com/osmates/virglrenderer/archive/<head>.tar.gz`, `source.sha256` to the
   archive's digest (`curl -fsSL <url> | shasum -a 256`) and `fork.upstream.commit` to upstream's commit. Compare the
-  three license files with the source and their digests, update the lists above, and run `make virgl` and the GPU
+  four license files with the source and their digests, update the lists above, and run `make virgl` and the GPU
   tests.
 
 A new change is a signed commit, or a series of them, on top of `osmates` with its test in `tests/`, and the same
