@@ -64,6 +64,8 @@ pub struct Bus {
     // The connection's unique name as request and session paths spell it.
     sender: String,
     session: Option<OwnedObjectPath>,
+    // The session's Closed signal, followed from its creation.
+    closed: Option<MessageStream>,
     start: Option<(OwnedObjectPath, MessageStream)>,
 }
 
@@ -98,6 +100,7 @@ impl Bus {
                 connection,
                 sender,
                 session: None,
+                closed: None,
                 start: None,
             })
         })
@@ -176,8 +179,12 @@ impl Bus {
     }
 
     // The session's PipeWire remote, and a pipe that ends once the portal closes the session.
-    pub fn remote(&self) -> Result<(OwnedFd, OwnedFd), String> {
+    pub fn remote(&mut self) -> Result<(OwnedFd, OwnedFd), String> {
         let session = self.session.clone().ok_or("there is no session")?;
+        let mut closed = self
+            .closed
+            .take()
+            .ok_or("the session's end isn't followed")?;
         let remote = block(CALL_WAIT, async {
             let reply = self
                 .connection
@@ -197,19 +204,6 @@ impl Bus {
                 .map_err(|error| PortalError::Failed(error.to_string()))
         })
         .map_err(|error| format!("{error:?}"))?;
-        let rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .interface(SESSION)
-            .and_then(|rule| rule.member("Closed"))
-            .and_then(|rule| rule.path(session))
-            .map_err(|error| error.to_string())?
-            .build();
-        let mut closed = block(CALL_WAIT, async {
-            MessageStream::for_match_rule(rule, &self.connection, None)
-                .await
-                .map_err(failed)
-        })
-        .map_err(|error| format!("{error:?}"))?;
         let (reader, writer) = std::io::pipe().map_err(|error| error.to_string())?;
         std::thread::Builder::new()
             .name("portal session".into())
@@ -222,6 +216,7 @@ impl Bus {
     }
 
     pub fn close_session(&mut self) {
+        self.closed = None;
         if let Some(session) = self.session.take() {
             let _ = block(CALL_WAIT, async {
                 self.connection
@@ -268,7 +263,7 @@ impl Portal for Bus {
     }
 
     fn ask(&mut self, token: Option<&str>) -> Result<(), PortalError> {
-        let session = block(CALL_WAIT, async {
+        let (session, closed) = block(CALL_WAIT, async {
             let options: Options = HashMap::from([
                 ("handle_token", Value::from("osmates_create")),
                 ("session_handle_token", Value::from("osmates")),
@@ -277,15 +272,29 @@ impl Portal for Bus {
                 .request("osmates_create", "CreateSession", &(options,))
                 .await?;
             let (code, results) = Self::response(&mut stream).await?;
-            match (code, text(&results, "session_handle")) {
+            let session = match (code, text(&results, "session_handle")) {
                 (0, Some(session)) => OwnedObjectPath::try_from(session)
-                    .map_err(|error| PortalError::Failed(error.to_string())),
-                _ => Err(PortalError::Failed(format!(
-                    "CreateSession answered {code}"
-                ))),
-            }
+                    .map_err(|error| PortalError::Failed(error.to_string()))?,
+                _ => {
+                    return Err(PortalError::Failed(format!(
+                        "CreateSession answered {code}"
+                    )));
+                }
+            };
+            let rule = MatchRule::builder()
+                .msg_type(Type::Signal)
+                .interface(SESSION)
+                .and_then(|rule| rule.member("Closed"))
+                .and_then(|rule| rule.path(session.clone()))
+                .map_err(failed)?
+                .build();
+            let closed = MessageStream::for_match_rule(rule, &self.connection, None)
+                .await
+                .map_err(failed)?;
+            Ok((session, closed))
         })?;
         self.session = Some(session.clone());
+        self.closed = Some(closed);
         let start = block(CALL_WAIT, async {
             let mut options: Options = HashMap::from([
                 ("handle_token", Value::from("osmates_select")),
