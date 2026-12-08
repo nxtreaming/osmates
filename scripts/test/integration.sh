@@ -2,5 +2,5 @@
 # Runs the integration suites with the paths selected by make.
 set -e
 
-mkdir -p $ATTACHMENTS
-exec swift test --package-path $PACKAGE --filter "$INTEGRATION_FILTER" --attachments-path "$ATTACHMENTS_PATH"
+mkdir -p "$ATTACHMENTS"
+exec swift test --package-path "$INTEGRATION" --filter "$INTEGRATION_FILTER" --attachments-path "$ATTACHMENTS_PATH"

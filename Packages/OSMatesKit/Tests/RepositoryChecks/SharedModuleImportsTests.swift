@@ -23,6 +23,7 @@ import Testing
         "OSMatesGuestAgent": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesHypervisor": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesImages": ["OSMatesApplication", "OSMatesDomain", "OSMatesProcess"],
+        "OSMatesIntegrationSupport": ["OSMatesDomain"],
         "OSMatesInterface": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesLanguageModel": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesPresentation": ["OSMatesApplication", "OSMatesDomain"],

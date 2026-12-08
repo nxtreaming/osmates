@@ -10,7 +10,9 @@ import Testing
     static let packages = ["Packages/OSMatesCore/Sources", "Packages/OSMatesKit/Sources"].map {
         ReferenceTests.repository.appending(path: $0)
     }
-    static let skipped = ["OSMatesMCP", "OSMatesClients", "OSMatesTesting", "OSMatesUnpackerProbe"]
+    static let skipped = [
+        "OSMatesMCP", "OSMatesClients", "OSMatesTesting", "OSMatesIntegrationSupport", "OSMatesUnpackerProbe",
+    ]
     // An agent's session's errors, and the words programs in a guest get, which no surface renders (ADR-0131); the
     // catalog that turns the trail's tool names into Activity's words, which shows only the words; the keys of a Mac's
     // report to its team, which are the account service's (ADR-0239).
