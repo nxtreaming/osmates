@@ -1,7 +1,7 @@
 // AT-SPI's source for the walk (ADR-0146): the registry's apps and their windows as roots, each element from one batch
 // of calls, its children in chunks of up to 64 within the element budget, every call of a chunk sent before any reply
-// is awaited, and the calls of its actions, over a Bus whose replies are D-Bus bodies or error names. On Wayland a box
-// within its window is put on the display where the desktop says that window is, read once a request.
+// is awaited, and the calls of its actions, over a Bus whose replies are D-Bus bodies or error names. On Wayland a
+// position from its toplevel's corner is put on the display where the desktop says that window is, read once a request.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use super::places::{Offset, Places};
 use super::replies::{self, Body, Ref, signature};
 use super::{
-    ACTIONS, Call, Detail, Interfaces, Place, Raw, SCREEN, States, Toolkit, WINDOW, choose,
+    ACTIONS, Call, Detail, Interfaces, Place, Raw, SCREEN, States, Toolkit, choose,
     closes_on_focus, content, counts_focused, enabled, from_surface, has_boxes, holds_cells,
     holds_items, interface, is_password, marks, name, native, reads_text, role, state, takes,
 };
@@ -668,8 +668,8 @@ impl<B: Bus> AtspiSource<B> {
         Ok(cells)
     }
 
-    // Positions within a window onto the display, on Wayland: each window's offset from its own read in this batch,
-    // else from its name and its extents within itself, read in one batch.
+    // Positions from a toplevel's corner onto the display, on Wayland: each toplevel's offset from its own read in this
+    // batch, else from its name and extents, read in one batch.
     fn place(
         &mut self,
         names: &[(Rc<str>, Rc<str>)],
@@ -715,7 +715,7 @@ impl<B: Bus> AtspiSource<B> {
                 asks.push(get(&to, &path, interface::ACCESSIBLE, "Name"));
                 asks.push(with(
                     call(&to, &path, interface::COMPONENT, "GetExtents"),
-                    Args::Coords(WINDOW),
+                    Args::Coords(SCREEN),
                     signature::EXTENTS,
                 ));
             }
@@ -776,7 +776,7 @@ impl<B: Bus> AtspiSource<B> {
             {
                 asks.push(with(
                     call(to, path, interface::COMPONENT, "GetExtents"),
-                    Args::Coords(if self.wayland { WINDOW } else { SCREEN }),
+                    Args::Coords(SCREEN),
                     signature::EXTENTS,
                 ));
                 parts.push((index, Part::Extents));

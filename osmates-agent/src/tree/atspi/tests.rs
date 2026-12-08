@@ -1004,7 +1004,7 @@ fn files_beside_thunar(wayland: bool) -> (FakeBus, usize) {
 }
 
 fn placed(pid: u32, title: &str, frame: [f64; 4]) -> places::Placed {
-    places::Placed::new(pid, title, places::Area::of(frame).unwrap(), None)
+    places::Placed::new(pid, title, places::Area::of(frame).unwrap(), None, true)
 }
 
 // Omarchy's display, 2880 x 1800 at scale 2, with the windows at their places in the layout.
@@ -1102,7 +1102,7 @@ fn a_wayland_desktop_that_says_where_its_windows_are_gives_boxes_on_its_display(
             .asked
             .iter()
             .filter(|asked| asked.method == "GetExtents")
-            .all(|asked| asked.args == source::Args::Coords(WINDOW))
+            .all(|asked| asked.args == source::Args::Coords(SCREEN))
     );
 
     let (mut bus, _) = files_beside_thunar(true);
@@ -1184,6 +1184,34 @@ fn a_subtree_and_an_act_read_their_windows_place_again() {
         Some([360, 160, 200, 40])
     );
     let _ = pane;
+}
+
+// An open GTK 3 combo box's menu shows in a popup surface of its own below the combo, at 120, 330 of the fake's screen;
+// its items' window positions would start at the popup's corner, their screen ones start at the toplevel's.
+#[test]
+fn a_gtk_3_popup_on_wayland_counts_from_its_toplevel() {
+    let mut bus = FakeBus::new(Instant::now());
+    bus.wayland = true;
+    let app = bus.app("mousepad", 1700, "gtk", "3.24.49");
+    let window = bus.window(app, "Notes", (100, 100, 600, 400));
+    bus.objects[window].states = bus.objects[window].states.with(state::ACTIVE);
+    let mut combo = object(role::COMBO_BOX, "Colour");
+    combo.extents = (120, 300, 200, 30);
+    let combo = bus.add(window, combo);
+    let mut menu = object(role::MENU, "");
+    menu.extents = (120, 330, 200, 60);
+    let menu = bus.add(combo, menu);
+    let mut green = object(role::MENU_ITEM, "Green");
+    green.extents = (124, 360, 192, 26);
+    bus.add(menu, green);
+    bus.places = Ok(omarchy(vec![placed(
+        1700,
+        "Notes",
+        [50.0, 40.0, 600.0, 400.0],
+    )]));
+    let mut source = AtspiSource::new(bus, true);
+    let tree = read(&mut source, &mut Refs::new(1), &params(Scope::Screen));
+    assert_eq!(named(&tree, "Green").bounds, Some([148, 600, 384, 52]));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-# A GTK 3 window titled by its argument, with two check buttons and a button, for the Hyprland rows' boxes.
+# A GTK 3 window titled by its argument, with two check buttons, a combo box and a button, for the Hyprland rows' boxes.
 import sys
 
 import gi
@@ -11,6 +11,11 @@ box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
 box.set_border_width(24)
 for name in ["Apples", "Pears"]:
     box.add(Gtk.CheckButton(label=name))
+colours = Gtk.ComboBoxText()
+for colour in ["Red", "Green", "Blue"]:
+    colours.append_text(colour)
+colours.set_active(0)
+box.add(colours)
 box.add(Gtk.Button(label="Done"))
 window.add(box)
 window.connect("destroy", Gtk.main_quit)

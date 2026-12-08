@@ -674,10 +674,10 @@ pub fn from_surface(toolkit: Toolkit) -> bool {
     toolkit == Toolkit::Gtk
 }
 
-// GetExtents' coordinate types, atspi-constants.h's AtspiCoordType: X11's screen, else within the window, as on
-// Wayland no client knows where its windows are.
+// GetExtents' screen coordinates, atspi-constants.h's ATSPI_COORD_TYPE_SCREEN. On Wayland a toolkit puts its toplevel
+// at a made-up (0, 0) and its popups where they show from it; GTK 3's window coordinates start a popup at its own
+// corner.
 pub const SCREEN: u32 = 0;
-pub const WINDOW: u32 = 1;
 
 // GetExtents' x, y, width and height: no box for a size below zero, and a sum that would pass i32 is cut at it.
 pub fn extents(x: i32, y: i32, width: i32, height: i32) -> Option<Rect> {

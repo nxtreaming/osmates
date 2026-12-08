@@ -74,12 +74,16 @@ extension IntegrationTests.LinuxDesktop {
             let named = tree.elements.compactMap { $0.name == text ? $0.box : nil }
             guard !named.isEmpty else { continue }
             compared += 1
-            let (x, y) = (line.x + line.width / 2, line.y + line.height / 2)
-            if !named.contains(where: { x >= $0.x && x <= $0.x + $0.width && y >= $0.y && y <= $0.y + $0.height }) {
+            if !named.contains(where: { Self.centred($0, line) }) {
                 off.append("\(text) at \(line.x),\(line.y) \(line.width)x\(line.height)")
             }
         }
         return (compared, off)
+    }
+
+    static func centred(_ box: ElementBox, _ line: ScreenText) -> Bool {
+        let (x, y) = (line.x + line.width / 2, line.y + line.height / 2)
+        return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height
     }
 
     func waitForWindow(
@@ -451,8 +455,9 @@ extension IntegrationTests.LinuxDesktop {
 
     // Omarchy's Hyprland says where each window is, so a GTK 3 window's controls have boxes on their OCR lines: one
     // window alone on its workspace, both tiled windows once a second opens, and the second after the first closes and
-    // it moves into its place and after the display changes size; a click on a check button's box checks it. zenity's
-    // GTK 4 window has no box.
+    // it moves into its place and after the display changes size; a click on a check button's box checks it, and the
+    // open list of a combo box, a popup surface of its own, has its items on their lines. zenity's GTK 4 window has no
+    // box.
     func checkTheHyprlandBoxes(of name: String, in environment: IntegrationEnvironment) async throws {
         let script = "/home/\(Self.account)/gtk3-window.py"
         try environment.run(
@@ -481,6 +486,22 @@ extension IntegrationTests.LinuxDesktop {
             try await environment.eventually(timeout: .seconds(5)) {
                 try element("Pears", in: try environment.elements(of: name)).states.contains(.checked)
             }, "a click on Pears' box checks it")
+        let colours = try #require(try element("Red", in: try environment.elements(of: name)).box, "the combo box")
+        try environment.run(
+            environment.cli, "vm", "click", name, String(colours.x + colours.width / 2),
+            String(colours.y + colours.height / 2))
+        try await Task.sleep(for: .seconds(1))
+        let others = ["Green", "Blue"]
+        let items = try environment.elements(of: name, ["--scope", "screen"]).tree.elements.filter {
+            others.contains($0.name) && $0.box != nil
+        }
+        let lines = try environment.screenLines(of: name).filter { others.contains(Self.words(of: $0)) }
+        let placed = lines.filter { line in items.contains { Self.centred($0.box!, line) } }
+        let listed = items.map { "\($0.name) \($0.box!)" }
+        #expect(
+            lines.count == 2 && placed.count == 2,
+            "the open list: \(listed), lines \(lines.map { "\($0.text) \($0.x),\($0.y)" })")
+        try environment.run(environment.cli, "vm", "key", name, "esc")
         try await open("Fruit Two")
         try check("two windows")
         _ = try guest(name, "pkill -u \(Self.account) -f '[g]tk3-window.py Fruit One'", in: environment)

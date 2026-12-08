@@ -126,16 +126,20 @@ fn hyprland() -> Result<Places, String> {
 }
 
 // KWin's scripting API (develop.kde.org/docs/plasma/kwin/api): each window's client and buffer geometry, whether it
-// shows on the current virtual desktop, and each output, handed back to this helper with callDBus.
-const KWIN_SCRIPT: &str = r#"const desktop = workspace.currentDesktop;
+// shows on the current virtual desktop and activity, and each output, handed back to this helper with callDBus. A
+// title leaves out what KWin adds to it, as a window's shortcut, where captionNormal names it (Plasma 6.2 on).
+const KWIN_SCRIPT: &str = r#"const desktop = workspace.currentDesktop.id;
+const activity = workspace.currentActivity;
 const area = (rect) => [rect.x, rect.y, rect.width, rect.height];
 callDBus(SERVICE, "/com/osmates/WindowPlaces", "com.osmates.WindowPlaces", "Report", JSON.stringify({
     windows: workspace.windowList().map((window) => ({
         pid: window.pid,
-        title: window.caption,
+        title: window.captionNormal ?? window.caption,
         frame: area(window.clientGeometry),
         surface: area(window.bufferGeometry),
-        shown: !window.minimized && (window.onAllDesktops || window.desktops.includes(desktop)),
+        shown: !window.minimized
+            && (window.onAllDesktops || window.desktops.some((each) => each.id === desktop))
+            && (activity === "" || window.activities.length === 0 || window.activities.includes(activity)),
     })),
     outputs: workspace.screens.map((output) => ({
         name: output.name,

@@ -1,8 +1,8 @@
-// Where a Wayland desktop shows each window (ADR-0146). On Wayland a toolkit gives an element's position only within
-// its window, so its box is that position from the window's corner, which the compositor names: Hyprland's IPC, a
-// KWin script, or OSMates' GNOME Shell extension. A window is matched by its process, its title and its size, and no
-// match or two is no box. What the desktop says comes from the session's programs, so the parsers here take nothing on
-// trust.
+// Where a Wayland desktop shows each window (ADR-0146). On Wayland a toolkit gives an element's position only from its
+// toplevel's corner, so its box is that position from where the compositor shows the window: Hyprland's IPC, a KWin
+// script, or OSMates' GNOME Shell extension. A window is matched by its process, its title and its size among every
+// window the desktop has, shown or not, and no match, two, or one the desktop does not show is no box. What the desktop
+// says comes from the session's programs, so the parsers here take nothing on trust.
 
 use std::collections::BTreeMap;
 
@@ -47,11 +47,13 @@ impl Area {
     }
 }
 
-// A window the desktop shows now: on the current workspace, not minimized.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placed {
     pub pid: u32,
     pub title: String,
+    // On the current workspace and activity, not minimized and not behind a group's tab. A toolkit lists the others as
+    // shown too.
+    pub shown: bool,
     // Where its toolkit's window starts, in the desktop's units: its client area, or its own decorations' area for a
     // window that draws them, without the invisible margins around them.
     pub frame: Area,
@@ -60,10 +62,11 @@ pub struct Placed {
 }
 
 impl Placed {
-    pub fn new(pid: u32, title: &str, frame: Area, surface: Option<Area>) -> Placed {
+    pub fn new(pid: u32, title: &str, frame: Area, surface: Option<Area>, shown: bool) -> Placed {
         Placed {
             pid,
             title: plain(title),
+            shown,
             frame,
             surface,
         }
@@ -172,9 +175,10 @@ impl Places {
         }
     }
 
-    // The window of `pid` titled `title` whose size is `own`'s, the toolkit's window in its own positions; `surface`
-    // for a toolkit whose positions start at the window's whole surface. On a logical desktop the sizes are equal, on
-    // one in pixels a whole number of times the toolkit's, as the scale makes them; within a pixel either way.
+    // The window of `pid` titled `title` whose size is `own`'s, the toolkit's window in its own positions, if it is the
+    // only such window and shown; `surface` for a toolkit whose positions start at the window's whole surface. On a
+    // logical desktop the sizes are equal, on one in pixels a whole number of times the toolkit's, as the scale makes
+    // them; within a pixel either way.
     pub fn offset(&self, pid: u32, title: &str, own: Rect, surface: bool) -> Option<Offset> {
         let width = f64::from(own.right) - f64::from(own.left);
         let height = f64::from(own.bottom) - f64::from(own.top);
@@ -199,9 +203,12 @@ impl Places {
             if found.is_some() {
                 return None;
             }
-            found = Some((area, factor));
+            found = Some((window.shown, area, factor));
         }
-        let (area, factor) = found?;
+        let (shown, area, factor) = found?;
+        if !shown {
+            return None;
+        }
         let per_unit = match self.units {
             Units::Pixels => 1.0,
             Units::Logical => self.scale,
@@ -277,9 +284,9 @@ struct HyprlandMonitor {
     special: HyprlandWorkspace,
 }
 
-// `j/clients` and `j/monitors` from Hyprland's socket: each mapped, unhidden window on its monitor's active or open
-// special workspace, at its place in the layout's logical pixels. Hyprland keeps a window's place without the shadow
-// GTK draws around it, so a GTK 3 window with one matches nothing.
+// `j/clients` and `j/monitors` from Hyprland's socket: each window at its place in the layout's logical pixels, shown
+// when mapped, not hidden in a group and on its monitor's active or open special workspace. Hyprland keeps a window's
+// place without the shadow GTK draws around it, so a GTK 3 window with one matches nothing.
 pub fn hyprland(clients: &str, monitors: &str) -> Result<Vec<Placed>, String> {
     let clients: Vec<HyprlandClient> = serde_json::from_str(clients)
         .map_err(|_| "Hyprland's windows were unreadable".to_string())?;
@@ -287,17 +294,23 @@ pub fn hyprland(clients: &str, monitors: &str) -> Result<Vec<Placed>, String> {
         .map_err(|_| "Hyprland's monitors were unreadable".to_string())?;
     Ok(clients
         .into_iter()
-        .filter(|client| client.mapped && !client.hidden)
-        .filter(|client| {
-            monitors.iter().any(|monitor| {
-                monitor.id == client.monitor
-                    && (client.workspace.id == monitor.active.id
-                        || (monitor.special.id != 0 && client.workspace.id == monitor.special.id))
-            })
-        })
         .filter_map(|client| {
+            let shown = client.mapped
+                && !client.hidden
+                && monitors.iter().any(|monitor| {
+                    monitor.id == client.monitor
+                        && (client.workspace.id == monitor.active.id
+                            || (monitor.special.id != 0
+                                && client.workspace.id == monitor.special.id))
+                });
             let frame = Area::of([client.at[0], client.at[1], client.size[0], client.size[1]])?;
-            Some(Placed::new(pid(client.pid)?, &client.title, frame, None))
+            Some(Placed::new(
+                pid(client.pid)?,
+                &client.title,
+                frame,
+                None,
+                shown,
+            ))
         })
         .take(MOST_WINDOWS)
         .collect())
@@ -318,11 +331,16 @@ struct Reported {
 fn placed(reported: Vec<Reported>) -> Vec<Placed> {
     reported
         .into_iter()
-        .filter(|window| window.shown)
         .filter_map(|window| {
             let frame = Area::of(window.frame)?;
             let surface = window.surface.and_then(Area::of);
-            Some(Placed::new(pid(window.pid)?, &window.title, frame, surface))
+            Some(Placed::new(
+                pid(window.pid)?,
+                &window.title,
+                frame,
+                surface,
+                window.shown,
+            ))
         })
         .take(MOST_WINDOWS)
         .collect()
@@ -352,7 +370,7 @@ struct KWinReport {
 }
 
 // The KWin script's report: each window's client and buffer geometry and whether it shows on the current virtual
-// desktop, and each output's connector, logical geometry and scale.
+// desktop and activity, and each output's connector, logical geometry and scale.
 pub fn kwin(text: &str) -> Result<(Vec<Placed>, Read), String> {
     let report: KWinReport =
         serde_json::from_str(text).map_err(|_| "KWin's windows were unreadable".to_string())?;

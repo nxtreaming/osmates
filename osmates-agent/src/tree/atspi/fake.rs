@@ -54,7 +54,7 @@ pub struct Object {
     pub id: String,
     pub states: States,
     pub interfaces: Vec<&'static str>,
-    // Where it is on the screen; on Wayland each toolkit answers from its window's corner.
+    // Where it is on the screen; on Wayland each toolkit answers from its toplevel's corner.
     pub extents: (i32, i32, i32, i32),
     // GetName's names, the toolkit's own.
     pub actions: Vec<String>,
@@ -105,7 +105,7 @@ pub struct FakeBus {
     pub clock: Instant,
     pub per_round: Duration,
     pub screen: Result<(u32, u32), String>,
-    // Every toolkit counts within its window, as on Wayland.
+    // Every toolkit counts from its toplevel's corner, as on Wayland.
     pub wayland: bool,
     // How many times the source asked where the windows are.
     pub places_asked: usize,
@@ -412,7 +412,8 @@ impl FakeBus {
         }
     }
 
-    // GTK 4 answers (0, 0) for a screen position; on Wayland every toolkit counts from its window's corner.
+    // GTK 4 answers (0, 0) for a screen position. On Wayland every toolkit counts a screen position from its toplevel's
+    // corner, and GTK 3 a window position in a menu from the menu's own, which shows in a popup surface of its own.
     fn extents_of(&self, index: usize, kind: u32) -> (i32, i32, i32, i32) {
         let (x, y, width, height) = self.objects[index].extents;
         if kind == SCREEN && self.toolkit(index) == super::Toolkit::Gtk4 {
@@ -421,8 +422,14 @@ impl FakeBus {
         if !self.wayland {
             return (x, y, width, height);
         }
+        let popups = kind != SCREEN && self.toolkit(index) == super::Toolkit::Gtk;
         let mut window = index;
-        while let Some(parent) = self.objects[window].parent
+        while !(popups
+            && matches!(
+                self.objects[window].role,
+                super::role::MENU | super::role::POPUP_MENU
+            ))
+            && let Some(parent) = self.objects[window].parent
             && self.objects[parent].role != super::role::APPLICATION
         {
             window = parent;
