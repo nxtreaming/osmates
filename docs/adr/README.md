@@ -252,3 +252,4 @@ and 0137 to 0140 were never used.
 | 0242 | [A refusal of a machine's network access reaches the agent as the person's choice, and the agent asks the person for the destination](0242-agents-ask-for-refused-destinations.md) | accepted |
 | 0243 | [One place says what a machine reaches past its disks, and the person isolates it with one command](0243-machine-reach-and-isolation.md) | accepted |
 | 0244 | [A system tool's failure keeps its command, exit status and words, and a caller maps only what its rule recognizes](0244-system-tool-failures-keep-their-words.md) | accepted |
+| 0245 | [The release soak checks each display's size by numbers, at scale 1 and 2, on three kinds of machine](0245-display-sizes-checked-by-numbers.md) | accepted |

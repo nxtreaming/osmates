@@ -128,10 +128,10 @@ size, as the test guest's does.
 10. **Display area and sizes.** `DisplayContainerView` keeps the view at the shown size's aspect ratio, centred on
     whole backing pixels with black bars, on both engines. `DisplayWindowSizing` runs in the window for both engines
     and asks only when a person's live resize ends, and 250 ms after a zoom, a full-screen change, a toolbar shown or
-    hidden, or a move to a screen of another scale. A window that opens takes its saved frame, or the display's size
-    fitted to the screen and shows the guest at its own size: an engine window to 80% of it, and a
-    Virtualization.framework window, whose screenshots are taken of it, to all of it, so that a display that fits the screen
-    opens pixel for pixel. Requests go through the runner into
+    hidden, or a move to a screen of another scale. A window that opens takes the display's size fitted to the screen,
+    at its saved place when it has one, and shows the guest at its own size: an engine window to 80% of it, and a
+    Virtualization.framework window, whose screenshots are taken of it, to all of it, so that a display that fits the
+    screen opens pixel for pixel ([ADR-0245](0245-display-sizes-checked-by-numbers.md) point 8). Requests go through the runner into
     `DisplayResizing`. A pending request letterboxes; a failed one returns the window to the shown size.
     `displayRequested` goes. On the engine the window asks at the machine's scale, a Virtualization.framework scanout
     at scale 1 and a Mac display at its screen's scale.

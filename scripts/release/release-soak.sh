@@ -4,7 +4,8 @@ set -euo pipefail
 # Usage: scripts/release/release-soak.sh [--app <OSMates.app>] [--only <phases>]
 #        scripts/release/release-soak.sh record <run folder>
 # The release soak of Windows on the engine (ADR-0118): checks this Mac, then runs `make windows-base` and `make soak`,
-# about 4 to 6 hours on an M4 Pro. A laptop keeps its lid open and its adapter in. A second run of the same commit,
+# about 4 to 6 hours on an M4 Pro, and the displays phase, which also makes a Linux desktop on each engine from the
+# catalog over the network (ADR-0245). A laptop keeps its lid open and its adapter in. A second run of the same commit,
 # phases and app in the same boot of the Mac goes on where the first was cut. --only, or OSMATES_SOAK_ONLY, picks
 # phases. With --app it soaks an installed release, whose version is this tree's, from the repository at that
 # release's tag; its record documents the chip and gates nothing. `record` copies a passed, full record of a clean tree

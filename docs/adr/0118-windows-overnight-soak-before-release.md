@@ -45,19 +45,21 @@ its tag.
 
 ## Decision
 
-1. **What soaks.** Windows on the engine. Linux on the engine starts only from spec files and has no guest agent there;
-   `IntegrationTests.HypervisorEngine` keeps covering it. Guests on Virtualization.framework do not join.
+1. **What soaks.** Windows on the engine, through every phase. The displays phase also checks a Linux desktop on the
+   engine and one on Apple Virtualization, each made for it and deleted after
+   ([ADR-0245](0245-display-sizes-checked-by-numbers.md)); no other machine joins.
 2. **The build and the machine.** `make soak` builds the tree's Release configuration; `SOAK_APP` names an installed
    release instead, whose version must be the tree's. The machine is a throwaway clone `it-soak-<run>` of the Windows
    base ([ADR-0055](0055-windows-suite-on-a-base-install.md) base mode) with 6 GiB, which leaves a 24 GiB Mac in use by
    day room beside its one guest, the base's processors and 64 GiB disk, clipboard off and automatic updates off as in
-   the suite. Every start is `--no-window`. `vm set --keep-awake` is on
+   the suite. Every start is `--no-window` but the displays phase's, which needs the window. `vm set --keep-awake` is on
    ([ADR-0109](0109-machine-sleep-and-wake-behavior.md)), and the test process holds its own
    activity that keeps the Mac from idle sleep, since the worker's lapses between a stop and the next start. No other
    machine runs. The Mac needs 16 GiB and 60 GB free beside the base, the ISO and the update, and the update's pin must
    be newer than the clone's Windows before the first cycle.
-3. **Phases.** 50 restarts, 10 cold boots, the feature update, 50 restarts, the cumulative update, 10 cold boots, end
-   checks. Each update is followed by boots of the updated system.
+3. **Phases.** 50 restarts, 10 cold boots, the feature update, 50 restarts, the cumulative update, 10 cold boots, the
+   displays ([ADR-0245](0245-display-sizes-checked-by-numbers.md)), end checks. Each update is followed by boots of the
+   updated system.
 4. **A restart** is `shutdown.exe /r /t 0` through the agent once the previous boot's checks are done. A new Boot
    Manager line shows on the worker's console within 120 s, the agent answers within 300 s, the login screen shows
    within 300 s, the worker is the same and a `restarted` event follows. A Windows RE screen fails the cycle. Every
@@ -126,7 +128,8 @@ its tag.
     and logs of the first 5 failing cycles are kept in the run folder. A failed run never becomes a release record.
 16. **Output.** `report.json` with every cycle, and `record.json`: version, commit, build, result, partial, clean tree,
     chip and its file name, model, memory, macOS, Hypervisor.framework's limits, base, ISO, Windows builds, times,
-    counts, peak load and each resume with its cause, and no account, Mac or path name.
+    counts, peak load, each resume with its cause and each display size beside its window's, and no account, Mac or
+    path name.
 17. **Release gate.** `scripts/release/release-soak.sh record` puts a passed, full record of a clean tree in
     `docs/soak/<version>/<chip>-macos-<major>.json`. A record vouches for a release when it is committed, passed, was
     a Release build of a clean tree, was made on the major of the macOS SDK the release builds with, and names an
