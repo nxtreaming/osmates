@@ -338,6 +338,25 @@
             "cannotListen"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "commandFailed": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "commandFailed"
+          ],
+          "type": "object"
         }
       ]
     },

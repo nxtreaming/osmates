@@ -73,7 +73,7 @@ import Testing
         #expect(lines == ["Firewall is disabled. (State = 0)", "Firewall stealth mode is off"])
     }
 
-    // The tool outlives the suite's limit: only giving up answers, and the tool is ended.
+    // The tool outlives the suite's limit: only giving up answers, says so, and the tool is ended (ADR-0244).
     @Test func givesUpOnAFirewallThatDoesNotAnswer() async throws {
         let watchdog = ToolWatchdog(bound: .seconds(40))
         let tool = try script("echo $$ > '\(watchdog.marker.path)'\nexec sleep 3600")
@@ -82,7 +82,7 @@ import Testing
             try? FileManager.default.removeItem(at: tool)
         }
         let lines = await SystemHostNetwork(firewallTool: tool, arguments: [], limit: .seconds(1)).firewallState()
-        #expect(lines.isEmpty)
+        #expect(lines.count == 1 && lines.first?.hasPrefix("\(tool.path) did not finish within 1 second") == true)
         // A shell ended before its echo leaves no pid; SIGTERM's end is reaped a moment after.
         if let pid = watchdog.pid {
             try await eventually(timeout: .seconds(30), every: .milliseconds(10)) { kill(pid, 0) != 0 }
@@ -91,9 +91,19 @@ import Testing
         #expect(await !watchdog.overran(), "giving up ended the tool, not the watchdog")
     }
 
-    @Test func aMissingFirewallToolGivesNothing() async {
-        let tool = URL(filePath: "/nonexistent/socketfilterfw")
-        #expect(await SystemHostNetwork(firewallTool: tool, arguments: []).firewallState().isEmpty)
+    // Neither line says the firewall's state, so the explanation names none.
+    @Test func aFirewallThatCannotBeReadSaysWhy() async throws {
+        let missing = URL(filePath: "/nonexistent/socketfilterfw")
+        let unread = await SystemHostNetwork(firewallTool: missing, arguments: ["--getglobalstate"]).firewallState()
+        #expect(
+            unread.count == 1 && unread[0].hasPrefix("/nonexistent/socketfilterfw --getglobalstate could not start"))
+        let tool = try script("echo 'socketfilterfw: no such option' >&2\nexit 2")
+        defer { try? FileManager.default.removeItem(at: tool) }
+        let failed = await SystemHostNetwork(firewallTool: tool, arguments: [], limit: .seconds(30)).firewallState()
+        #expect(failed == ["\(tool.path) exited with status 2: socketfilterfw: no such option"])
+        let problem = HostNetworkProblem(
+            step: .startMachine, cause: .noAnswer(afterMilliseconds: 5000), firewall: unread + failed)
+        #expect(problem.isFirewallOn == nil && problem.isStealthModeOn == nil)
     }
 
     @Test func leavesOutAddressesGuestsCannotReach() {

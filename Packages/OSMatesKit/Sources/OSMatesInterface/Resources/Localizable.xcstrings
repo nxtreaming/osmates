@@ -6445,6 +6445,9 @@
     "Tailscale isn’t installed on this Mac" : {
 
     },
+    "Tailscale’s command failed: %@" : {
+
+    },
     "Take Control" : {
 
     },

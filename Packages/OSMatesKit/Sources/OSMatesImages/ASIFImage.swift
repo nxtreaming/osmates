@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import OSMatesDomain
+import OSMatesProcess
 import Synchronization
 
 // Attaching the image, as `diskutil image info` does, would have the kernel read its untrusted partition table.
@@ -22,10 +23,10 @@ enum ASIFImage {
     static func convert(_ source: URL, to disk: URL, diskutil: URL = diskutil, stop: StopSignal?) throws {
         // With standard input empty, an encrypted image fails instead of asking for its passphrase.
         let arguments = ["image", "--stdinpassphrase", "create", "from", "--format", "RAW", source.path, disk.path]
-        let (status, said) = try RunningTool.run(diskutil, arguments, stop: stop)
-        guard status == 0 else {
-            throw ImageError.unpackerFailed(
-                "diskutil could not convert the ASIF image: \(said.trimmingCharacters(in: .whitespacesAndNewlines))")
+        do {
+            try RunningTool.run(diskutil, arguments, stop: stop)
+        } catch let failure as ToolFailure {
+            throw ImageError.unpackerFailed("The ASIF image could not be converted: \(failure)")
         }
         var info = stat()
         guard stat(disk.path, &info) == 0 else {
@@ -48,8 +49,9 @@ enum RunningTool {
         }
     }
 
-    // Both pipes are read while it runs, so that neither fills; returns its status and what it said on standard error.
-    static func run(_ tool: URL, _ arguments: [String], stop: StopSignal?) throws -> (Int32, String) {
+    // Both pipes are read while it runs, so that neither fills; one that does not exit with 0 throws a ToolFailure
+    // with what it said on standard error.
+    static func run(_ tool: URL, _ arguments: [String], stop: StopSignal?) throws {
         let process = Process()
         process.executableURL = tool
         process.arguments = arguments
@@ -60,9 +62,14 @@ enum RunningTool {
         process.standardError = errors
         let ended = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in ended.signal() }
-        try current.withLock { running in
-            try process.run()
-            running = process
+        do {
+            try current.withLock { running in
+                try process.run()
+                running = process
+            }
+        } catch {
+            throw ToolFailure(
+                command: ToolFailure.command(tool, arguments), end: .notStarted(error.localizedDescription))
         }
         defer { current.withLock { $0 = nil } }
         let said = Collected()
@@ -84,7 +91,13 @@ enum RunningTool {
         }
         read.wait()
         if stopped || stop?.isRaised == true { throw CancellationError() }
-        return (process.terminationStatus, String(decoding: said.data, as: UTF8.self))
+        let status = process.terminationStatus
+        let signalled = process.terminationReason == .uncaughtSignal
+        guard status == 0, !signalled else {
+            throw ToolFailure(
+                command: ToolFailure.command(tool, arguments), end: signalled ? .signalled(status) : .exited(status),
+                said: ToolFailure.said(errors: said.data, output: nil))
+        }
     }
 
     private final class Collected: Sendable {

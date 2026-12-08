@@ -995,8 +995,6 @@ public struct FileMachineStore: MachineStore {
                     try derived.write(to: publicKey, options: .atomic)
                 }
                 return try Data(contentsOf: publicKey)
-            } catch let error as DiscImageError {
-                throw StorageError.writeFailed(identity.path, error.reason)
             } catch {
                 throw StorageError.writeFailed(identity.path, error.localizedDescription)
             }

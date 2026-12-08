@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesProcess
 import OSMatesTesting
 import Testing
 
@@ -7,7 +8,7 @@ import Testing
 
 // The media's volume mounts on a folder only its user can enter, made before the attach, as diskutil on macOS 26 needs,
 // and removed once nothing is mounted on it. Only diskutil's word that the file has no volume makes it the wrong file;
-// a mount point it cannot use is its own failure (ADR-0104).
+// a mount point it cannot use is its own failure, with its command, status and words (ADR-0104, ADR-0244).
 @Suite(.serialized, .timeLimit(.minutes(1))) final class MountedImageTests {
     let root: URL
 
@@ -49,6 +50,7 @@ import Testing
         #expect(try Data(contentsOf: copy.appending(path: "sources/boot.wim")) == Data("Windows PE".utf8))
     }
 
+    // The beta's "it has no UDF volume" for a Windows ISO that was fine (#417).
     @Test func aMountPointDiskutilRefusesIsItsFailureNotTheFiles() async throws {
         let stub = try diskutil(
             attach: """
@@ -56,14 +58,62 @@ import Testing
                 exit 1
                 """)
 
-        let error = await #expect(throws: DiscImageError.self) {
+        let failure = await #expect(throws: ToolFailure.self) {
             try await MountedImage.copy(["sources/boot.wim"], from: self.iso, to: self.root, diskutil: stub.path)
         }
 
         let point = try note("point")
-        #expect(error?.reason == "diskutil exited with 1: Error: Mount point \(point) doesn't exist\n")
-        #expect(error?.refusesImage == false)
+        #expect(
+            failure
+                == ToolFailure(
+                    command:
+                        "\(stub.path) image attach --plist --readOnly --nobrowse --mountPoint \(point) \(iso.path)",
+                    end: .exited(1), said: "Error: Mount point \(point) doesn't exist"))
         #expect(!FileManager.default.fileExists(atPath: point))
+    }
+
+    @Test func anAttachThatPrintsNoPropertyListIsDiskutilsFailureNotTheFiles() async throws {
+        let stub = try diskutil(attach: "echo 'Volume mounted'")
+
+        let error = await #expect(throws: DiscImageError.self) {
+            try await MountedImage.copy(["sources/boot.wim"], from: self.iso, to: self.root, diskutil: stub.path)
+        }
+
+        #expect(error?.reason.hasPrefix("\(stub.path) image attach --plist ") == true)
+        #expect(error?.reason.hasSuffix("printed no property list") == true)
+        #expect(try note("ejected") == note("point"), "what may have mounted on the point is ejected")
+    }
+
+    // The copy is made, so an eject diskutil refuses is said where it is noted and fails nothing.
+    @Test func anEjectThatFailsIsNotedAndLeavesTheCopy() async throws {
+        let volume = root.appending(path: "volume", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(
+            at: volume.appending(path: "sources"), withIntermediateDirectories: true)
+        try Data("Windows PE".utf8).write(to: volume.appending(path: "sources/boot.wim"))
+        let copy = root.appending(path: "copy", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+        let stub = try diskutil(
+            attach: """
+                cat <<'PLIST'
+                <?xml version="1.0" encoding="UTF-8"?>
+                <plist version="1.0"><dict><key>system-entities</key><array>
+                <dict><key>dev-entry</key><string>/dev/disk99</string>
+                <key>mount-point</key><string>\(volume.path)</string></dict>
+                </array></dict></plist>
+                PLIST
+                """, eject: "echo 'Error: Resource busy' >&2; exit 16")
+        var noted: [ToolFailure] = []
+
+        try await MountedImage.copy(
+            ["sources/boot.wim"], from: iso, to: copy, diskutil: stub.path, ejectFailed: { noted.append($0) })
+
+        #expect(
+            noted
+                == [
+                    ToolFailure(
+                        command: "\(stub.path) eject /dev/disk99", end: .exited(16), said: "Error: Resource busy")
+                ])
+        #expect(try Data(contentsOf: copy.appending(path: "sources/boot.wim")) == Data("Windows PE".utf8))
     }
 
     @Test func aFileMacOSMountsNoVolumeFromIsNotUDF() async throws {
@@ -120,8 +170,8 @@ import Testing
     var iso: URL { root.appending(path: "Win11_Arm64.iso") }
 
     // A diskutil that notes the mount point an attach names and what is there, as it does at the eject, then runs
-    // `attach`, whose script reads the notes' folder as $notes.
-    func diskutil(attach: String) throws -> URL {
+    // `attach` or `eject`, whose scripts read the notes' folder as $notes.
+    func diskutil(attach: String, eject: String = "exit 0") throws -> URL {
         let stub = root.appending(path: "diskutil")
         let script = """
             #!/bin/sh
@@ -129,7 +179,7 @@ import Testing
             if [ "$1" = eject ]; then
                 echo "$2" > "$notes/ejected"
                 stat -f '%HT %Lp' "$(cat "$notes/point")" > "$notes/at-eject"
-                exit 0
+                \(eject)
             fi
             while [ $# -gt 1 ]; do
                 [ "$1" = --mountPoint ] && echo "$2" > "$notes/point"

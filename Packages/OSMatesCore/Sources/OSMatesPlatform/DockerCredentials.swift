@@ -119,19 +119,18 @@ public struct DockerCredentials: RegistryCredentialSource {
             let executable = folders.map({ URL(filePath: $0).appending(path: program) })
                 .first(where: { FileManager.default.isExecutableFile(atPath: $0.path(percentEncoded: false)) })
         else { throw DockerCredentialError.helperMissing(program) }
-        let ran: ChildProcess.Ran
-        do {
-            ran = try await ChildProcess.run(
-                executable, ["get"], environment: environment, input: Data(key.utf8), within: helperLimit)
-        } catch let error where !(error is CancellationError) {
-            throw DockerCredentialError.helperFailed(program, error.localizedDescription)
-        }
+        let ran = try await ChildProcess.run(
+            executable, ["get"], environment: environment, input: Data(key.utf8), within: helperLimit)
         guard !ran.timedOut else { throw DockerCredentialError.helperTimedOut(program, helperLimit) }
-        guard ran.status == 0 else {
-            let said = String(decoding: ran.output + ran.errors, as: UTF8.self)
-            // docker-credential-helpers' errCredentialsNotFound.
-            if said.contains("credentials not found") { return nil }
-            throw DockerCredentialError.helperFailed(program, said.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let failure = ToolFailure(
+            command: ToolFailure.command(executable, ["get"]), ran: ran, within: helperLimit)
+        {
+            // docker-credential-helpers' errCredentialsNotFound, on standard output, where their client reads it.
+            if case .exited = failure.end, String(decoding: ran.output, as: UTF8.self).contains("credentials not found")
+            {
+                return nil
+            }
+            throw failure
         }
         struct Answer: Decodable {
             var username: String?

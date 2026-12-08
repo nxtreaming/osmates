@@ -10,23 +10,36 @@ public struct SystemGit: HostGit {
     // Each call reads a tree of this Mac: ten minutes is past any real tree's listing, and ends a git that hangs.
     public static let limit = Duration.seconds(600)
 
-    private let developerFolder: @Sendable () async -> String?
+    private let developerFolder: @Sendable () async throws -> String?
 
-    public init(developerFolder: @escaping @Sendable () async -> String? = SystemGit.activeDeveloperFolder) {
+    public init(developerFolder: @escaping @Sendable () async throws -> String? = SystemGit.activeDeveloperFolder) {
         self.developerFolder = developerFolder
     }
 
-    // `xcode-select -p`, which itself never prompts.
-    public static func activeDeveloperFolder() async -> String? {
-        guard let ran = try? await ChildProcess.run(URL(filePath: "/usr/bin/xcode-select"), ["-p"], within: limit),
-            ran.status == 0, !ran.timedOut
-        else { return nil }
+    // `xcode-select -p`, which itself never prompts, and exits with 2 when no developer folder is chosen; any other
+    // failure is refused with its words (ADR-0244).
+    public static func activeDeveloperFolder() async throws -> String? {
+        try await activeDeveloperFolder(tool: URL(filePath: "/usr/bin/xcode-select"))
+    }
+
+    static func activeDeveloperFolder(tool: URL) async throws -> String? {
+        let ran: ChildProcess.Ran
+        do {
+            ran = try await ChildProcess.succeeding(tool, ["-p"], within: limit)
+        } catch let failure as ToolFailure {
+            if case .exited(let status) = failure.end,
+                status == 2 || failure.said.contains("unable to get active developer directory")
+            {
+                return nil
+            }
+            throw ServiceError.workspaceRefused(failure.description)
+        }
         let folder = String(decoding: ran.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return folder.isEmpty ? nil : folder
     }
 
     private func executable() async throws -> URL {
-        guard let folder = await developerFolder() else {
+        guard let folder = try await developerFolder() else {
             try Task.checkCancellation()
             throw ServiceError.gitUnavailable
         }
@@ -50,33 +63,42 @@ public struct SystemGit: HostGit {
         return environment
     }
 
-    private func git(_ arguments: [String], in folder: String?) async throws -> ChildProcess.Ran {
+    // The output of a call; nil for a failure `expected` recognizes, and any other is refused with git's words.
+    private func git(
+        _ arguments: [String], in folder: String?, expected: (ToolFailure) -> Bool
+    ) async throws -> Data? {
         let program = try await executable()
-        let ran = try await ChildProcess.run(
-            program, Self.safety + arguments, environment: Self.environment, in: folder.map { URL(filePath: $0) },
-            within: Self.limit)
-        guard !ran.timedOut else {
-            throw ServiceError.workspaceRefused(
-                "git \(arguments.joined(separator: " ")) did not finish within "
-                    + Self.limit.formatted(.units(allowed: [.minutes], width: .wide)) + ".")
+        do {
+            return try await ChildProcess.succeeding(
+                program, Self.safety + arguments, shown: ToolFailure.command(["git"] + arguments),
+                environment: Self.environment, in: folder.map { URL(filePath: $0) }, within: Self.limit
+            ).output
+        } catch let failure as ToolFailure {
+            if expected(failure) { return nil }
+            throw ServiceError.workspaceRefused(failure.description)
         }
-        return ran
     }
 
     // The output of a call that has to succeed.
     private func succeeding(_ arguments: [String], in folder: String?) async throws -> Data {
-        let ran = try await git(arguments, in: folder)
-        guard ran.status == 0 else {
-            throw ServiceError.workspaceRefused(
-                "git \(arguments.joined(separator: " ")) failed: "
-                    + String(decoding: ran.errors.prefix(2048), as: UTF8.self))
-        }
-        return ran.output
+        try await git(arguments, in: folder) { _ in false } ?? Data()
+    }
+
+    // git-rev-parse(1)'s --verify exits with 1 for a name that is not a commit; git-config(1)'s --get with 1 for a
+    // key that is not set.
+    static func exitedWithOne(_ failure: ToolFailure) -> Bool {
+        failure.end == .exited(1)
+    }
+
+    // Outside any repository git exits with 128 and says so; any other failure is not "no work tree".
+    static func notARepository(_ failure: ToolFailure) -> Bool {
+        failure.end == .exited(128) && failure.said.contains("not a git repository")
     }
 
     public func workTree(at folder: String) async throws -> GitWorkTree? {
-        let inside = try await git(["rev-parse", "--is-inside-work-tree"], in: folder)
-        guard inside.status == 0, Self.lines(inside.output).first == "true" else { return nil }
+        let inside = try await git(
+            ["rev-parse", "--is-inside-work-tree"], in: folder, expected: Self.notARepository)
+        guard let inside, Self.lines(inside).first == "true" else { return nil }
         let paths = Self.lines(
             try await succeeding(
                 ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"],
@@ -85,15 +107,15 @@ public struct SystemGit: HostGit {
             throw ServiceError.workspaceRefused("git did not name the work tree of \(folder).")
         }
         let format = Self.lines(try await succeeding(["rev-parse", "--show-object-format"], in: folder)).first
-        let head = try await git(["rev-parse", "--verify", "-q", "HEAD"], in: folder)
-        let hooks = try await git(["config", "--get", "core.hooksPath"], in: paths[0])
+        let head = try await git(["rev-parse", "--verify", "-q", "HEAD"], in: folder, expected: Self.exitedWithOne)
+        let hooks = try await git(["config", "--get", "core.hooksPath"], in: paths[0], expected: Self.exitedWithOne)
         let commonDir = paths[2]
         return GitWorkTree(
             top: paths[0], gitDir: paths[1], commonDir: commonDir,
             submodules: try await submodules(of: paths[0], below: ""),
-            commit: head.status == 0 ? Self.lines(head.output).first : nil,
+            commit: head.flatMap { Self.lines($0).first },
             objectFormat: format == "sha256" ? .sha256 : .sha1,
-            hooksPath: hooks.status == 0 ? Self.lines(hooks.output).first : nil,
+            hooksPath: hooks.flatMap { Self.lines($0).first },
             hasAlternates: FileManager.default.fileExists(atPath: commonDir + "/objects/info/alternates"))
     }
 
@@ -137,9 +159,10 @@ public struct SystemGit: HostGit {
 
     // Unset, git reads $XDG_CONFIG_HOME/git/ignore or ~/.config/git/ignore (git-config(1)).
     public func excludes(of top: String) async throws -> String {
-        let configured = try await git(["config", "--path", "--get", "core.excludesFile"], in: top)
+        let configured = try await git(
+            ["config", "--path", "--get", "core.excludesFile"], in: top, expected: Self.exitedWithOne)
         let path: String
-        if configured.status == 0, let named = Self.lines(configured.output).first, !named.isEmpty {
+        if let configured, let named = Self.lines(configured).first, !named.isEmpty {
             path = named
         } else if let config = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"], !config.isEmpty {
             path = config + "/git/ignore"

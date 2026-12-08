@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesClients
 import OSMatesDomain
+import OSMatesProcess
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -101,17 +102,34 @@ import Testing
 
     @Test func endsACommandPastItsTime() async throws {
         let start = ContinuousClock.now
-        await #expect(throws: ClientError.timedOut("sleep 30", limit: .milliseconds(200))) {
+        await #expect(
+            throws: ClientError.commandFailed(
+                ToolFailure(command: "sleep 30", end: .timedOut(.milliseconds(200))))
+        ) {
             try await ClientRegistrar.runProcess(
                 URL(filePath: "/bin/sleep"), ["30"], environment: [:], limit: .milliseconds(200))
         }
         #expect(ContinuousClock.now - start < .seconds(10))
     }
 
-    @Test func saysWhatAFailedCommandPrinted() async throws {
+    @Test func saysWhatAFailedCommandPrintedAndItsStatus() async throws {
         let script = "echo out; echo no such scope >&2; exit 3"
-        await #expect(throws: ClientError.commandFailed("sh -c \(script)", "out\nno such scope")) {
+        let failure = ToolFailure(command: "sh -c '\(script)'", end: .exited(3), said: "out\nno such scope")
+        await #expect(throws: ClientError.commandFailed(failure)) {
             try await ClientRegistrar.runProcess(URL(filePath: "/bin/sh"), ["-c", script], environment: [:])
+        }
+        #expect(ClientError.commandFailed(failure).description.hasPrefix("sh -c '\(script)' exited with status 3: "))
+    }
+
+    @Test func aCommandThatCannotStartSaysWhich() async throws {
+        await #expect {
+            try await ClientRegistrar.runProcess(
+                URL(filePath: "/nonexistent/claude"), ["mcp", "add-json", "-s", "user"], environment: [:])
+        } throws: { error in
+            guard case ClientError.commandFailed(let failure) = error, case .notStarted = failure.end else {
+                return false
+            }
+            return failure.command == "claude mcp add-json"
         }
     }
 }
@@ -145,8 +163,11 @@ import Testing
         let file = URL(filePath: "/Users/me/.cursor/mcp.json")
         let errors: [ClientError] = [
             .malformedFile(file, "line 3: a value was expected."), .changedSincePlan(file),
-            .commandNotFound("claude"), .commandFailed("claude mcp add-json", "Error: no such scope"),
-            .timedOut("claude mcp add-json", limit: .seconds(60)), .writeFailed(file, "the disk is full"),
+            .commandNotFound("claude"),
+            .commandFailed(
+                ToolFailure(command: "claude mcp add-json", end: .exited(1), said: "Error: no such scope")),
+            .commandFailed(ToolFailure(command: "claude mcp add-json", end: .timedOut(.seconds(60)))),
+            .writeFailed(file, "the disk is full"),
             .readOnly(file, .add("Include ~/.osmates/ssh/config")),
             .readOnly(file, .remove("Include ~/.osmates/ssh/config")),
             .addedByThePerson(file, line: "Include ~/.osmates/ssh/config"),
@@ -158,8 +179,11 @@ import Testing
             #expect(vocabulary.ownWords(in: error.text.description).isEmpty, "\(error.text)")
             #expect(error.description == error.text.description)
         }
-        #expect(ClientError.commandFailed("claude", "\u{1B}]52;c;x\u{7}").text.quotesGuest)
-        #expect(ClientError.timedOut("claude mcp add-json", limit: .seconds(60)).description.contains("60"))
-        #expect(ClientError.timedOut("claude mcp add-json", limit: .milliseconds(200)).description.contains("200"))
+        #expect(
+            ClientError.commandFailed(ToolFailure(command: "claude", end: .exited(1), said: "\u{1B}]52;c;x\u{7}"))
+                .text.quotesGuest)
+        #expect(
+            ClientError.commandFailed(ToolFailure(command: "claude mcp add-json", end: .timedOut(.seconds(60))))
+                .description == "claude mcp add-json did not finish within 1 minute and was ended.")
     }
 }

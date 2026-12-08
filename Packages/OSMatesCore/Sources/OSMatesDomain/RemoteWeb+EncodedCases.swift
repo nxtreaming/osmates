@@ -39,7 +39,7 @@ extension TailnetState: EncodedCases {
 
 extension TailnetProblem: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
-        case noTailscale, notConnected, httpsOff, certificate, cannotListen
+        case noTailscale, notConnected, httpsOff, certificate, cannotListen, commandFailed
     }
 
     public var encodedCase: EncodedCase {
@@ -49,6 +49,7 @@ extension TailnetProblem: EncodedCases {
         case .httpsOff: .httpsOff
         case .certificate: .certificate
         case .cannotListen: .cannotListen
+        case .commandFailed: .commandFailed
         }
     }
 
@@ -60,6 +61,7 @@ extension TailnetProblem: EncodedCases {
         case .httpsOff: self = .httpsOff(try coded.value("name"))
         case .certificate: self = .certificate(try coded.value("reason"))
         case .cannotListen: self = .cannotListen(try coded.value("reason"))
+        case .commandFailed: self = .commandFailed(try coded.value("reason"))
         }
     }
 
@@ -69,7 +71,7 @@ extension TailnetProblem: EncodedCases {
         case .httpsOff(let name):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(name, "name")
-        case .certificate(let reason), .cannotListen(let reason):
+        case .certificate(let reason), .cannotListen(let reason), .commandFailed(let reason):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(reason, "reason")
         }

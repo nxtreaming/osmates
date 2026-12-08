@@ -5,7 +5,8 @@ import Synchronization
 // The one runner of a program of this Mac that host code waits for, holding no thread while it runs: Swift
 // concurrency has a thread a core, and one blocked in a pipe's read, a group's wait or waitUntilExit holds back the
 // tasks behind it. Output and errors go to files, which never fill as a pipe would, and input comes from one. A run past
-// its limit gets SIGTERM, and SIGKILL `killAfter` later; a cancel of the calling task ends it the same way.
+// its limit gets SIGTERM, and SIGKILL `killAfter` later; a cancel of the calling task ends it the same way. A program
+// that cannot start throws a ToolFailure.
 public enum ChildProcess {
     public static let killAfter = Duration.seconds(2)
 
@@ -14,6 +15,8 @@ public enum ChildProcess {
         public var output: Data
         public var errors: Data
         public var timedOut: Bool
+        // The signal that ended it, whose number `status` then is.
+        public var signal: Int32?
     }
 
     // `environment` nil is this process's, and `input` nil is /dev/null. `errorsInOutput` puts standard error into
@@ -25,8 +28,9 @@ public enum ChildProcess {
         input: Data? = nil, errorsInOutput: Bool = false, keeping kept: Int = .max, within limit: Duration
     ) async throws -> Ran {
         try Task.checkCancellation()
-        let output = try UnnamedFile()
-        let errors: UnnamedFile? = try errorsInOutput ? nil : UnnamedFile()
+        let (output, errors) = try starting(program, arguments) {
+            (try UnnamedFile(), try errorsInOutput ? nil : UnnamedFile())
+        }
         let process = Process()
         process.executableURL = program
         process.arguments = arguments
@@ -37,7 +41,7 @@ public enum ChildProcess {
             process.currentDirectoryURL = folder
         }
         if let input {
-            let file = try UnnamedFile()
+            let file = try starting(program, arguments) { try UnnamedFile() }
             try file.writing.write(contentsOf: input)
             process.standardInput = file.reading
         } else {
@@ -46,11 +50,12 @@ public enum ChildProcess {
         process.standardOutput = output.writing
         process.standardError = errors?.writing ?? output.writing
         let child = Child()
-        let status = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, any Error>) in
+        let (status, signalled) = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Int32, Bool), any Error>) in
                 process.terminationHandler = { ended in
                     child.ended()
-                    continuation.resume(returning: ended.terminationStatus)
+                    continuation.resume(
+                        returning: (ended.terminationStatus, ended.terminationReason == .uncaughtSignal))
                 }
                 guard !child.isCancelled else {
                     continuation.resume(throwing: CancellationError())
@@ -59,7 +64,7 @@ public enum ChildProcess {
                 do {
                     try process.run()
                 } catch {
-                    continuation.resume(throwing: error)
+                    continuation.resume(throwing: notStarted(program, arguments, error))
                     return
                 }
                 child.started(process.processIdentifier, within: limit)
@@ -70,7 +75,46 @@ public enum ChildProcess {
         try Task.checkCancellation()
         return Ran(
             status: status, output: try output.contents(keeping: kept),
-            errors: try errors?.contents(keeping: kept) ?? Data(), timedOut: child.timedOut)
+            errors: try errors?.contents(keeping: kept) ?? Data(), timedOut: child.timedOut,
+            signal: signalled ? status : nil)
+    }
+
+    // A run of a tool for what it prints: one that does not exit with 0 within its limit throws a ToolFailure, which
+    // names it as `shown`, or by its program and arguments.
+    public static func succeeding(
+        _ program: URL, _ arguments: [String] = [], shown: String? = nil, environment: [String: String]? = nil,
+        in folder: URL? = nil, input: Data? = nil, keeping kept: Int = .max, quotesOutput: Bool = true,
+        within limit: Duration
+    ) async throws -> Ran {
+        let command = shown ?? ToolFailure.command(program, arguments)
+        let ran: Ran
+        do {
+            ran = try await run(
+                program, arguments, environment: environment, in: folder, input: input, keeping: kept, within: limit)
+        } catch var failure as ToolFailure {
+            failure.command = command
+            throw failure
+        }
+        if let failure = ToolFailure(command: command, ran: ran, within: limit, quotesOutput: quotesOutput) {
+            throw failure
+        }
+        return ran
+    }
+
+    private static func notStarted(_ program: URL, _ arguments: [String], _ error: any Error) -> any Error {
+        guard !(error is CancellationError) else { return error }
+        return ToolFailure(
+            command: ToolFailure.command(program, arguments), end: .notStarted(error.localizedDescription))
+    }
+
+    private static func starting<Result>(_ program: URL, _ arguments: [String], _ body: () throws -> Result) throws
+        -> Result
+    {
+        do {
+            return try body()
+        } catch {
+            throw notStarted(program, arguments, error)
+        }
     }
 
     public struct Ended: Sendable {
@@ -116,7 +160,7 @@ public enum ChildProcess {
                 do {
                     try process.run()
                 } catch {
-                    continuation.resume(throwing: error)
+                    continuation.resume(throwing: notStarted(program, arguments, error))
                     return
                 }
                 child.started(process.processIdentifier, within: limit)

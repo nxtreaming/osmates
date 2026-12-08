@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import OSMatesApplication
+import OSMatesProcess
 import Testing
 
 @testable import OSMatesPlatform
@@ -30,6 +31,25 @@ import Testing
         #expect(try text(errors) == "oops")
         let mode = try FileManager.default.attributesOfItem(atPath: output)[.posixPermissions] as? Int
         #expect(mode == 0o600)
+    }
+
+    // Its exit is the run's result whatever it is; only a program that cannot start fails the run, saying which
+    // (ADR-0244).
+    @Test func aProgramThatCannotStartSaysWhich() async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let program = folder.appending(path: "agent")
+        try Data("not a program".utf8).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+
+        await #expect {
+            _ = try await HostAgentPrograms().run(
+                [program.path(percentEncoded: false), "--task", "one"], environment: [:],
+                in: folder.path(percentEncoded: false), output: output, errors: errors, within: .seconds(30))
+        } throws: { error in
+            guard let failure = error as? ToolFailure, case .notStarted = failure.end else { return false }
+            return failure.command == "\(program.path(percentEncoded: false)) --task one"
+        }
     }
 
     // Ended at its limit: the signal, no exit code, and the limit named.

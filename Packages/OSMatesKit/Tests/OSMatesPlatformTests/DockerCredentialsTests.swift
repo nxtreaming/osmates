@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesProcess
 import Testing
 
 @testable import OSMatesPlatform
@@ -110,8 +111,10 @@ import Testing
         }
         try helper("broken", answer: "the keychain is locked", status: 1)
         try write(#"{"credsStore":"broken"}"#)
-        await #expect(throws: DockerCredentialError.helperFailed("docker-credential-broken", "the keychain is locked"))
-        {
+        let failure = ToolFailure(
+            command: bin.appending(path: "docker-credential-broken").path + " get", end: .exited(1),
+            said: "the keychain is locked")
+        await #expect(throws: failure) {
             _ = try await credentials.credential(for: reference("ghcr.io/acme/base"))
         }
         try write(#"{"credsStore":"../../bin/sh"}"#)

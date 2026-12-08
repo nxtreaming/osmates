@@ -251,3 +251,4 @@ and 0137 to 0140 were never used.
 | 0241 | [`osmates mcp` serves the agent skill through the MCP skills extension](0241-mcp-serves-the-agent-skill.md) | accepted |
 | 0242 | [A refusal of a machine's network access reaches the agent as the person's choice, and the agent asks the person for the destination](0242-agents-ask-for-refused-destinations.md) | accepted |
 | 0243 | [One place says what a machine reaches past its disks, and the person isolates it with one command](0243-machine-reach-and-isolation.md) | accepted |
+| 0244 | [A system tool's failure keeps its command, exit status and words, and a caller maps only what its rule recognizes](0244-system-tool-failures-keep-their-words.md) | accepted |

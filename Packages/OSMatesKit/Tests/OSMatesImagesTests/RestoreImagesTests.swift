@@ -53,10 +53,25 @@ import Testing
         await #expect(throws: ImageError.restoreImageLookupFailed(said)) { try await catalog.latest() }
     }
 
-    @Test func aLookupThatSaysNothingGivesItsStatus() async throws {
-        let catalog = try lookup(status: 3)
-        await #expect(throws: ImageError.restoreImageLookupFailed("The lookup ended with status 3.")) {
-            try await catalog.latest()
+    // Only the lookup's own failure, its words and EXIT_FAILURE, is said as it said it (ADR-0244).
+    @Test func anyOtherEndOfTheLookupSaysTheCommandAndHowItEnded() async throws {
+        let command = root.appending(path: "lookup").path + " --latest-restore-image"
+        let silent = try lookup(status: 1)
+        await #expect(throws: ImageError.restoreImageLookupFailed("\(command) exited with status 1.")) {
+            try await silent.latest()
+        }
+        let other = try lookup(saying: "Illegal instruction", status: 3)
+        await #expect(
+            throws: ImageError.restoreImageLookupFailed("\(command) exited with status 3: Illegal instruction")
+        ) {
+            try await other.latest()
+        }
+        let missing = RestoreImages(executable: root.appending(path: "missing"))
+        await #expect {
+            try await missing.latest()
+        } throws: { error in
+            guard case ImageError.restoreImageLookupFailed(let reason) = error else { return false }
+            return reason.hasPrefix(root.appending(path: "missing").path + " --latest-restore-image could not start: ")
         }
     }
 

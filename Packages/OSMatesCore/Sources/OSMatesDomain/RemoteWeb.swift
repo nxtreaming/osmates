@@ -95,6 +95,8 @@ public enum TailnetProblem: Error, Codable, Hashable, Sendable {
     case certificate(String)
     // Port 7332 on the tailnet addresses is held, or macOS refused it.
     case cannotListen(String)
+    // A `tailscale` command failed in a way no case above names: the command, how it ended and what it said.
+    case commandFailed(String)
 
     public var reason: String {
         switch self {
@@ -103,6 +105,7 @@ public enum TailnetProblem: Error, Codable, Hashable, Sendable {
         case .httpsOff(let name): "the tailnet doesn't issue HTTPS certificates for \(name)"
         case .certificate(let said): "Tailscale didn't give a certificate: \(said)"
         case .cannotListen(let said): "port \(TailnetListener.port) can't be used: \(said)"
+        case .commandFailed(let failure): failure
         }
     }
 }

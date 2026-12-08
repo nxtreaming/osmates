@@ -195,9 +195,22 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: marker.path), "the program never started")
     }
 
-    @Test func aProgramThatIsNotThereThrows() async {
-        await #expect(throws: (any Error).self) {
-            _ = try await ChildProcess.run(URL(filePath: "/nonexistent/program"), within: .seconds(30))
+    @Test func aProgramThatIsNotThereSaysWhichCommandDidNotStart() async {
+        let failure = await #expect(throws: ToolFailure.self) {
+            _ = try await ChildProcess.run(URL(filePath: "/nonexistent/program"), ["-x", "a b"], within: .seconds(30))
         }
+        #expect(failure?.command == "/nonexistent/program -x 'a b'")
+        guard case .notStarted(let reason) = failure?.end else {
+            Issue.record("\(String(describing: failure))")
+            return
+        }
+        #expect(!reason.isEmpty)
+    }
+
+    @Test func aProgramEndedByASignalSaysWhich() async throws {
+        let ran = try await ChildProcess.run(Self.shell, ["-c", "kill -9 $$"], within: .seconds(30))
+        #expect(ran.signal == 9 && ran.status == 9)
+        let exited = try await ChildProcess.run(Self.shell, ["-c", "exit 9"], within: .seconds(30))
+        #expect(exited.signal == nil && exited.status == 9)
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesProcess
 
 public enum ClientError: Error, Equatable, Sendable {
     public enum HandEdit: Equatable, Sendable {
@@ -12,9 +13,8 @@ public enum ClientError: Error, Equatable, Sendable {
     case malformedFile(URL, String)
     case changedSincePlan(URL)
     case commandNotFound(String)
-    case commandFailed(String, String)
-    // The command ran past its limit, so it was ended.
-    case timedOut(String, limit: Duration)
+    // A client's command that did not start, exited with another status than 0, or ran past its limit.
+    case commandFailed(ToolFailure)
     case writeFailed(URL, String)
     // The file is not writable, so the person makes the change.
     case readOnly(URL, HandEdit)
@@ -38,10 +38,10 @@ extension ClientError: HostTextConvertible, CustomStringConvertible {
             "\(host: file.path) changed while OSMates was editing it. Nothing was written to it; try again."
         case .commandNotFound(let name):
             "\(host: name) was found neither on the PATH nor in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin."
-        case .commandFailed(let command, let output):
-            "\(host: command) failed: \(guest: output)"
-        case .timedOut(let command, let limit):
-            "\(host: command) did not finish within \(host: Self.words(limit)), so OSMates ended it."
+        case .commandFailed(let failure) where failure.said.isEmpty:
+            "\(host: failure.description)"
+        case .commandFailed(let failure):
+            "\(host: failure.command) \(host: failure.ending): \(guest: failure.said)"
         case .writeFailed(let file, let reason):
             "\(host: file.path) could not be written: \(host: reason)"
         case .readOnly(let file, .add(let line)):
@@ -65,10 +65,6 @@ extension ClientError: HostTextConvertible, CustomStringConvertible {
 
     public var description: String {
         text.description
-    }
-
-    private static func words(_ limit: Duration) -> String {
-        limit.formatted(.units(allowed: [.seconds, .milliseconds], width: .wide))
     }
 }
 
