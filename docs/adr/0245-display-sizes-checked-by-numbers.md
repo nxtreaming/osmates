@@ -70,10 +70,12 @@ date: 2026-12-08
 7. **On its own.** `IntegrationTests.DisplaySizes` runs the same check without the night. It clones each stopped
    library machine that `OSMATES_DISPLAY_SIZES_MACHINES` names, one at a time, and deletes each clone after;
    `OSMATES_DISPLAY_SIZES_WINDOW_SCALE` sets each clone's `TestWindowScale`.
-8. **A window opens at its display's size.** A machine window opens at its display's size in points, fitted to its
-   screen as a new window is, and its saved frame gives the place alone. The display's size is what the machine keeps:
-   the person's last resize, an agent's or a `vm resize`, never a size the guest showed by itself. Display windows after
-   the first keep ADR-0226's rule: they remember the frame the person gives them and ask for its size.
+8. **A window opens at its display's size.** A machine window with a saved frame opens at that place with its
+   display's size in points, scaled down only as far as its screen needs, as when it follows a size the guest shows; a
+   new window still takes at most 80% of an engine machine's screen (ADR-0044). The display's size is the one the
+   machine keeps (ADR-0044 point 10): a person's resize, an agent's, a `vm resize` or a size the signed-in user chose in
+   the guest, never one ADR-0044 leaves unrecorded, such as a console's while the guest shuts down. Display windows
+   after the first keep ADR-0226's rule: they remember the frame the person gives them and ask for its size.
 
 ## Consequences
 
