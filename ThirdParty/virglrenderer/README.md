@@ -23,8 +23,8 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
   carried for it until 2026-12-06). It builds on macOS as it is.
 - Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `7b0f9d6ad3a8` plus OSMates' commits, one
   or a series for each merge request, in this order, each signed. The seven vrend commits sent upstream each carry
-  their test in virglrenderer's `tests/`. `7ee7299f`, the three vkr commits, `f3aaa35b` and the shared image
-  commits have none there; OSMates' tests cover them, as their entries say. The Direct3D series is not for upstream:
+  their test in virglrenderer's `tests/`. `7ee7299f`, the three vkr commits and the shared image series have none
+  there; OSMates' tests cover them, as their entries say. The Direct3D series is not for upstream:
   - `70c107cb` vrend/blitter: build GLSL ES 3.00 shaders on ES 3.0 hosts,
     [!1713](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1713). The blitter's shaders asked
     for GLSL ES 3.10, which an OpenGL ES 3.0 host such as ANGLE on Metal does not compile, so blits that need a shader
@@ -112,24 +112,19 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
     (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererDirect3DTests.swift`) has the real render server fill
     the capability set, wire format 2 with DXMT's capabilities, make and end a context, and retire fences of its
     ordered rings and of an event ring through the GPU's polling, with no DXMT.
-  - `f3aaa35b` vrend: type shm blobs as linear textures for copies and blits; not yet sent. A Windows 3D kernel
-    driver presents with `RESOURCE_COPY_REGION` between Venus blobs and vrend resources in a context of its own,
-    after `PIPE_RESOURCE_SET_TYPE` gives a blob a format and a layout. vrend typed only dma-buf, so on macOS, where
-    Venus memory is shm, the command failed and the context with it. A shm blob now gets a texture whose one linear
-    plane lies inside the blob: one plane, a linear modifier or none, a format that is neither compressed nor depth,
-    a stride of at least a row, and the plane's end inside the blob, else the command fails as before. Before a copy
-    or a blit reads such a texture, the box it reads comes from the memory, and after one writes it the box goes
-    back, each through a buffer of vrend's own. OSMates tests it on the Mac:
-    `VirglRendererTests.copiesBetweenVenusMemoryAndTexturesAsAKernelDriverPresents`
-    (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererVenusCopyTests.swift`) has a Venus context in the render
-    server export a 64 x 32 surface with rows 512 bytes apart from 4 KiB on, and a VIRGL context type it, copy it into
-    a 3D resource and read it back, copy the resource and a 16 x 8 rectangle of it into the blob, with every byte
-    outside the plane kept, and refuse a plane past the blob, a short stride and a tiled modifier.
-  - Shared images, three commits behind `VIRGL_RENDERER_SHM_IMAGES`, a flag of the fork's that the worker sets only
+  - Shared images, five commits behind `VIRGL_RENDERER_SHM_IMAGES`, a flag of the fork's that the worker sets only
     for a Debug build's Windows clone with its developer's own 3D driver (ADR-0193 point 11); not for upstream as
-    they are, as the flag is OSMates' own. A Windows Direct3D driver that renders through Venus makes its primaries
-    and shared surfaces as vrend textures, asks their layout with `GET_PIPE_RESOURCE_LAYOUT`, and imports them into
-    Venus by resource with that linear layout, which a Linux host serves with GBM buffers and dma-buf.
+    they are, as the flag is OSMates' own. A Windows 3D kernel driver presents with `RESOURCE_COPY_REGION` between
+    Venus blobs and vrend resources in a context of its own, after `PIPE_RESOURCE_SET_TYPE` gives a blob a format and
+    a layout, and its Direct3D driver, which renders through Venus, makes its primaries and shared surfaces as vrend
+    textures, asks their layout with `GET_PIPE_RESOURCE_LAYOUT`, and imports them into Venus by resource with that
+    linear layout. A Linux host serves both with GBM buffers and dma-buf; on macOS Venus memory is shm.
+    - `f3aaa35b` vrend: type shm blobs as linear textures for copies and blits. vrend typed only dma-buf, so on macOS
+      the command failed and the context with it. A shm blob gets a texture whose one linear plane lies inside the
+      blob: one plane, a linear modifier or none, a format that is neither compressed nor depth, a stride of at least
+      a row, and the plane's end inside the blob, else the command fails as before. Before a copy or a blit reads
+      such a texture, the box it reads comes from the memory, and after one writes it the box goes back, each through
+      a buffer of vrend's own.
     - `fb1ea5e3` vrend: keep shareable textures in shm as linear Metal textures on macOS. A 2D texture with the
       shared bind, of one level, layer and sample and a format a linear Metal texture takes, lies in shm of its own,
       rows 256 bytes apart, and its GL texture is an EGL image of a Metal texture over that memory, so every vrend
@@ -141,12 +136,23 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
       applications, and the driver's `VK_EXT_image_drm_format_modifier`; vkr turns the dma-buf handle type into a
       host allocation in queries and in image, buffer and memory creation, and enables neither dma-buf nor fd
       external memory on the driver's device. Without the flag the guest gets neither extension, as before.
+    - `b2c72c72` vrend: type shm blobs only with shm images. `f3aaa35b`'s texture follows the blob around copies and
+      blits, not when a shader samples it, and a Linux guest's OpenGL driver types the Venus memory it imports with
+      the same command, so without the flag a shm blob is refused as before `f3aaa35b`.
 
-    OSMates tests them on the Mac: `VirglRendererTests.sharesAPrimaryWithVenusInSharedMemory`
-    (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererSharedImageTests.swift`) has a VIRGL context make a 60 x
-    32 primary and read its layout, a Venus context with both extensions enabled import it as dma-buf memory and bind
-    an image of the linear modifier at that layout, Venus' GPU write each row, and vrend's readback and the display
-    find those rows; `refusesTheLayoutQueryWithoutSharedImages` keeps the old refusal without the flag.
+    OSMates tests them on the Mac, on the real renderer and render server:
+    `VirglRendererTests.copiesBetweenVenusMemoryAndTexturesAsAKernelDriverPresents`
+    (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererVenusCopyTests.swift`) has a Venus context export a 64 x
+    32 surface with rows 512 bytes apart from 4 KiB on, and a VIRGL context type it, copy it into a 3D resource and
+    read it back, copy the resource and a 16 x 8 rectangle of it into the blob, with every byte outside the plane
+    kept, and refuse a plane past the blob, a short stride and a tiled modifier.
+    `VirglRendererTests.sharesAPrimaryWithVenusInSharedMemory`
+    (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererSharedImageTests.swift`) finds both extensions in the
+    guest's list, has a VIRGL context make a 60 x 32 primary and read its layout, a Venus context with both extensions
+    enabled import it as dma-buf memory and bind an image of the linear modifier at that layout, Venus' GPU write
+    each row, and vrend's readback and the display find those rows. Without the flag,
+    `keepsVenusAndVrendAsTheyWereWithoutSharedImages` finds neither extension in the list and the typing of Venus
+    memory refused, and `refusesTheLayoutQueryWithoutSharedImages` the layout query refused.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) is superseded by upstream's
   eventfd emulation (!1727), which only a renderer started with `VIRGL_RENDERER_THREAD_SYNC` uses; the worker starts
   none, so virglrenderer keeps no fence thread on macOS and the worker's polling retires Venus' fences from the shared

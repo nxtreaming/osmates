@@ -27,6 +27,23 @@ extension VirglRendererTests {
     }
 
     static let primaryBind: UInt32 = 1 << 1 | 1 << 3 | 1 << 7 | 1 << 18 | 1 << 20
+    // Room for every device extension's 268 bytes in a reply.
+    static let replySize: UInt64 = 1 << 17
+
+    // The device extensions Venus offers the guest: their count, then that many names.
+    static func deviceExtensions(
+        of physicalDevice: UInt64, reply: UnsafeRawPointer, venus: ([UInt32]) throws -> Bool
+    ) throws -> Set<String> {
+        typealias V = VenusCommands
+        guard try venus(V.deviceExtensions(of: physicalDevice, count: 0)) else { return [] }
+        let count = Int(reply.loadUnaligned(fromByteOffset: 16, as: UInt32.self))
+        guard try venus(V.deviceExtensions(of: physicalDevice, count: UInt32(count))) else { return [] }
+        return Set(
+            (0..<count).map { index in
+                let name = UnsafeRawBufferPointer(start: reply + 36 + 268 * index, count: 256)
+                return String(decoding: name.prefix { $0 != 0 }, as: UTF8.self)
+            })
+    }
 
     @Test(.enabled(if: VenusBundle.server != nil)) func sharesAPrimaryWithVenusInSharedMemory() async throws {
         typealias V = VenusCommands
@@ -52,7 +69,7 @@ extension VirglRendererTests {
         // Venus in context 1 with the extensions the guest's driver enables for its Direct3D driver; the host has
         // neither external memory one.
         #expect(try answer(R.contextCreate(1, name: "venus", contextInit: 4)) == 0x1100)
-        #expect(try answer(R.createBlob(101, flags: 1, blob: 0, size: 16384, context: 1)) == 0x1100)
+        #expect(try answer(R.createBlob(101, flags: 1, blob: 0, size: Self.replySize, context: 1)) == 0x1100)
         let reply = try #require(try mapped(101, at: 0))
         var fence: UInt64 = 1 << 44
         func venus(_ command: [UInt32]) throws -> Bool {
@@ -67,9 +84,13 @@ extension VirglRendererTests {
             return try answer(R.submit(1, commands, fence: fence, ring: 0)) == 0x1100
         }
         fence += 1
-        #expect(try answer(R.submit(1, V.replyStream(101, size: 16384), fence: fence, ring: 0)) == 0x1100)
+        #expect(try answer(R.submit(1, V.replyStream(101, size: Self.replySize), fence: fence, ring: 0)) == 0x1100)
         #expect(try venus(V.instance(1)))
         #expect(try venus(V.physicalDevices(instance: 1, ids: [2])))
+        let offered = try Self.deviceExtensions(of: 2, reply: reply, venus: venus)
+        #expect(
+            offered.isSuperset(of: ["VK_EXT_external_memory_dma_buf", "VK_EXT_image_drm_format_modifier"]),
+            "\(offered.sorted())")
         let extensions = [
             "VK_EXT_image_drm_format_modifier", "VK_EXT_external_memory_dma_buf", "VK_KHR_external_memory_fd",
         ]
@@ -146,6 +167,59 @@ extension VirglRendererTests {
         #expect(region.current.violations.isEmpty)
     }
 
+    // Without shared images Venus offers the guest neither extension, though KosmicKrisp has the modifier, and vrend
+    // refuses to type Venus memory, which ends the context that asked: the signed driver and Linux guests see Venus and
+    // vrend as before (ADR-0193 point 11).
+    @Test(.enabled(if: VenusBundle.server != nil)) func keepsVenusAndVrendAsTheyWereWithoutSharedImages() throws {
+        typealias V = VenusCommands
+        let folder = try #require(ANGLELibraries.folder)
+        let server = try #require(VenusBundle.server)
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil, hostVisible: true)
+        try gpu.start { try VirglRenderer(libraries: folder, renderServer: server) }
+        defer { gpu.stop() }
+        gpu.driverReady(features: .offered)
+        let region = FakeGPUSharedMemory(size: 1 << 22)
+        region.update { $0.answersAtOnce = true }
+        gpu.attach(sharedMemory: region)
+        let ram = TestRAM()
+
+        func answer(_ request: GPURequest) throws -> UInt32 {
+            R.type(of: try send(gpu, request, ram: ram))
+        }
+        #expect(try answer(R.contextCreate(1, name: "venus", contextInit: 4)) == 0x1100)
+        #expect(try answer(R.createBlob(101, flags: 1, blob: 0, size: Self.replySize, context: 1)) == 0x1100)
+        #expect(try answer(R.mapBlob(101, at: 0)) == 0x1106)
+        let reply = try #require(region.current.mapped[0].flatMap { UnsafeMutableRawPointer(bitPattern: $0.address) })
+        var fence: UInt64 = 1 << 45
+        func venus(_ command: [UInt32]) throws -> Bool {
+            reply.initializeMemory(as: UInt8.self, repeating: 0, count: 64)
+            fence += 1
+            let done = try send(gpu, R.submit(1, V.seekReply() + command, fence: fence, ring: 0), ram: ram)
+            return R.type(of: done) == 0x1100 && reply.loadUnaligned(as: UInt32.self) == command[0]
+                && reply.loadUnaligned(fromByteOffset: 4, as: Int32.self) == 0
+        }
+        fence += 1
+        #expect(try answer(R.submit(1, V.replyStream(101, size: Self.replySize), fence: fence, ring: 0)) == 0x1100)
+        #expect(try venus(V.instance(1)))
+        #expect(try venus(V.physicalDevices(instance: 1, ids: [2])))
+        let offered = try Self.deviceExtensions(of: 2, reply: reply, venus: venus)
+        #expect(offered.contains("VK_KHR_external_memory_fd"), "\(offered.sorted())")
+        #expect(
+            offered.isDisjoint(with: ["VK_EXT_external_memory_dma_buf", "VK_EXT_image_drm_format_modifier"]),
+            "\(offered.sorted())")
+        #expect(try venus(V.device(3, physicalDevice: 2)))
+
+        // A kernel driver's VIRGL context gives Venus memory a format and a layout, as its presents would.
+        #expect(try venus(V.allocate(20, device: 3, size: 65536, type: 0, exporting: V.noHandleType)))
+        #expect(try answer(R.createBlob(200, flags: 3, blob: 20, size: 65536, context: 1)) == 0x1100)
+        #expect(try answer(R.contextCreate(2, name: "present", contextInit: 2)) == 0x1100)
+        #expect(try answer(R.request(R.header(0x0202, context: 2) + R.words(200, 0))) == 0x1100)
+        let bind: UInt32 = 1 << 1 | 1 << 3 | 1 << 18 | 1 << 20
+        #expect(try answer(R.submit(2, [49 | 10 << 16, 200, 1, bind, 64, 32, 0, 0, 0, 512, 4096])) == 0x1205)
+        #expect(gpu.counters.lostContexts == 1, "\(gpu.counters)")
+        #expect(region.current.violations.isEmpty)
+    }
+
     // Without shared images a texture keeps vrend's own storage, and a layout query is refused as before, which ends
     // the context that asked.
     @Test func refusesTheLayoutQueryWithoutSharedImages() throws {
@@ -172,6 +246,15 @@ extension VirglRendererTests {
 }
 
 extension VenusCommands {
+    static let enumerateDeviceExtensionProperties: UInt32 = 14
+
+    // No layer; `count` names to fill, or none to ask for the count. The reply has the count at byte 16 and each
+    // name, 256 bytes, at byte 36 + 268 * its index.
+    static func deviceExtensions(of physicalDevice: UInt64, count: UInt32) -> [UInt32] {
+        header(enumerateDeviceExtensionProperties) + u64(physicalDevice) + u64(0) + u64(1) + [count]
+            + u64(UInt64(count))
+    }
+
     // Its extensions by name, each a counted string padded to 4 bytes.
     static func device(_ id: UInt64, physicalDevice: UInt64, extensions: [String]) -> [UInt32] {
         let queue: [UInt32] = [2] + u64(0) + [0, 0, 1] + u64(1) + [Float(1).bitPattern]

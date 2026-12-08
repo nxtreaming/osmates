@@ -6,7 +6,8 @@ import Testing
 @testable import OSMatesGPU
 
 // A Windows kernel driver presents by copying between Venus memory and vrend's textures in a virgl context of its own,
-// once PIPE_RESOURCE_SET_TYPE gives the memory a format and a layout; Venus memory here is shared memory (ADR-0193).
+// once PIPE_RESOURCE_SET_TYPE gives the memory a format and a layout. Venus memory here is shared memory, which vrend
+// types only for a renderer with shared images (ADR-0193 point 11).
 extension VirglRendererTests {
     @Test(.enabled(if: VenusBundle.server != nil)) func copiesBetweenVenusMemoryAndTexturesAsAKernelDriverPresents()
         throws
@@ -15,7 +16,7 @@ extension VirglRendererTests {
         let folder = try #require(ANGLELibraries.folder)
         let server = try #require(VenusBundle.server)
         let gpu = VirglGPU(width: 1280, height: 800, edid: nil, hostVisible: true)
-        try gpu.start { try VirglRenderer(libraries: folder, renderServer: server) }
+        try gpu.start { try VirglRenderer(libraries: folder, renderServer: server, sharesImages: true) }
         defer { gpu.stop() }
         gpu.driverReady(features: .offered)
         let region = FakeGPUSharedMemory(size: 1 << 22)
