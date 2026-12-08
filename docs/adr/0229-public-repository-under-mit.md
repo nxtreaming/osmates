@@ -43,7 +43,9 @@ date: 2026-12-05
    jobs read the repository's contents and nothing else, keep no token in the checkout and use no secret. Every action
    is pinned to a commit with its version beside it, and `.github/dependabot.yml` proposes new versions weekly. The
    caches of libtpms and the GPU renderer are saved as soon as each is built, so a run that fails later still keeps
-   them.
+   them. A pull request from outside the team runs once a maintainer approves each run. One whose files are all in
+   `sdk/` and `integrations/` runs the SDKs' suites and the checks every pull request gets, all on Ubuntu, and skips
+   the jobs that build or test the rest, so a contributor without a Mac gets a whole answer from CI.
 6. **Secrets.** The repository holds no secret. The release's credentials are secrets of the environment `release`,
    which only a job on a `v*` tag reaches, with no reviewer: the tag ruleset "release tags" lets only the repository's
    admins create, move or delete such a tag ([ADR-0230](0230-releases-built-and-hosted-on-github.md)).
@@ -80,3 +82,5 @@ date: 2026-12-05
   [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: releases are built on GitHub Actions from a
   tag only the repository's admins may push, with the environment `release`'s secrets and no reviewer, published on
   GitHub and attested there.
+- Point 5 is rewritten in place on 2026-12-08: a pull request from outside the team runs once a maintainer approves
+  each run, and one that changes only `sdk/` and `integrations/` skips the jobs that build or test the rest.

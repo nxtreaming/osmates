@@ -24,11 +24,12 @@ tools:
 brew install meson ninja cmake pkgconf python@3.14 llvm spirv-llvm-translator spirv-tools
 ```
 
-The [SDKs and integrations](testing.md#sdks-and-integrations) need their own tools: Python 3.9 or later for
-`sdk/python`, Python 3.11 or later for `integrations/hermes`, Node 22.18 or later for `sdk/typescript`, and Ruby 2.6
-or later for `integrations/vagrant`. `make test` runs the Python SDK's tests with the `python3` on your PATH, and skips
-the others when their tool is missing. `make lint` checks the schemas with Python 3.11 to 3.14 and skips the link
-check without lychee (`brew install lychee`).
+The [SDKs and integrations](testing.md#sdks-and-integrations) need their own tools, and no Mac
+([Change the SDKs or docs without a Mac](../../CONTRIBUTING.md#change-the-sdks-or-docs-without-a-mac)): Python 3.9 or
+later for `sdk/python`, Python 3.11 or later for `integrations/hermes`, Node 22.18 or later for `sdk/typescript`, and
+Ruby 2.6 or later for `integrations/vagrant`. `make test` runs the Python SDK's tests with the `python3` on your
+PATH, and skips the others when their tool is missing. `make lint` checks the schemas with Python 3.11 to 3.14 and
+skips the link check without lychee (`brew install lychee`).
 
 ## Signing
 

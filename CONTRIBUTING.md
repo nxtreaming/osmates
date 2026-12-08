@@ -1,7 +1,9 @@
 # Contributing to OSMates
 
-Use this guide to report a bug, propose a change and get a pull request merged.
-The [development docs](docs/development/index.md) cover building, testing and code conventions in depth.
+Use this guide to report a bug, propose a change and get a pull request merged. Building the app takes an Apple
+silicon Mac, but a change to the SDKs, the integrations or the docs doesn't: you can make and test it on Linux, or on
+Windows in WSL, as [Change the SDKs or docs without a Mac](#change-the-sdks-or-docs-without-a-mac) explains. The
+[development docs](docs/development/index.md) cover building, testing and code conventions in depth.
 
 ## Report a bug
 
@@ -23,9 +25,9 @@ explains.
 
 ## Set up and build
 
-You need an Apple silicon Mac with macOS 27, Xcode 27.1 or later, [rustup](https://rustup.rs) and Homebrew. OSMates
-runs on macOS 26.4 and later ([ADR-0221](docs/adr/0221-current-and-previous-macos.md)), and every suite runs on 27.
-From the repository root:
+To build and test the app, you need an Apple silicon Mac with macOS 27, Xcode 27.1 or later,
+[rustup](https://rustup.rs) and Homebrew. OSMates runs on macOS 26.4 and later
+([ADR-0221](docs/adr/0221-current-and-previous-macos.md)), and every suite runs on 27. From the repository root:
 
 ```sh
 brew install autoconf automake libtool meson ninja cmake pkgconf python@3.14 llvm spirv-llvm-translator spirv-tools
@@ -52,10 +54,36 @@ OSMates team can sign the worker for now. [Signing](docs/development/setup.md#si
 maintainer runs the signed checks your change needs, such as the [guest tests](docs/development/guest-tests.md) for
 workers, networking and the daemon.
 
+## Change the SDKs or docs without a Mac
+
+The Python and TypeScript SDKs in `sdk/` and the Vagrant and Hermes integrations in `integrations/` drive OSMates
+through the `osmates` command, and their tests run against a fake of it. You don't need a Mac, Xcode, the
+Accessibility permission or a guest to change them and run their tests: Linux is enough. On Windows, use WSL, since
+the tests start stand-in `osmates` scripts that Windows can't run directly.
+
+Each package's tests run from its folder, such as the Python SDK's:
+
+```sh
+cd sdk/python
+python3 -m unittest discover -s tests
+```
+
+[SDKs and integrations](docs/development/testing.md#sdks-and-integrations) lists the command and the Python, Node or
+Ruby each package needs, and `make test-sdk` runs all four from the repository root. A pull request that changes only
+`sdk/` and `integrations/` gets CI's SDKs job on Ubuntu, along with the checks every pull request gets. The jobs that
+build and test the app skip it.
+
+The user guide lives in [osmates/docs](https://github.com/osmates/docs), which has its own checks and needs no Mac
+either. For Markdown in this repository, `scripts/check/check-links.sh` checks local links and anchors when
+[lychee](https://github.com/lycheeverse/lychee) is installed, and CI runs the other doc checks on GitHub's Macs. Leave
+`docs/reference` alone: the build writes it.
+
 ## Code style and checks
 
 - Swift follows `swift-format` with the repository's `.swift-format`, and Rust follows `cargo fmt` and clippy with
   warnings as errors. `make format` formats both.
+- The TypeScript SDK follows Prettier with the settings in its `package.json`. `npm run format` in `sdk/typescript`
+  formats it.
 - Put code where [Code conventions](docs/development/conventions.md) says, and follow its interface, API and error
   rules.
 - A comment says why, not what the code already shows.
@@ -70,7 +98,8 @@ make check
 It runs `make lint` (formatting, interface rules, String Catalog keys, schemas, local links and clippy) and every test
 goal but the timing tests and the fuzz corpus: the unit tests, the repository checks, the guest agent's tests and the
 script and SDK checks. `make test` runs all of them, and CI runs each in a job of its own
-([Testing](docs/development/testing.md#ci-checks)). A change to a view also needs a check on the real running window, as
+([Testing](docs/development/testing.md#ci-checks)). A change only in `sdk/` and `integrations/` needs only
+`make test-sdk`, which runs without a Mac. A change to a view also needs a check on the real running window, as
 [Interface checks](docs/development/testing.md#interface-checks) describes. Regenerate the
 [reference](docs/development/docs.md#generated-reference) with `make docs-reference` when a command or an MCP tool
 changes; CI fails if it differs from what the build prints.
@@ -108,8 +137,10 @@ match the commit's author. Sign-off starts with the repository's publication; co
 
 ## How pull requests are reviewed
 
-- A maintainer reviews every pull request. The CI run of a first-time contributor waits for a maintainer to approve it.
-- [CI](docs/development/testing.md#ci-checks) must pass: lint, unit tests and build, schemas, docs links and sign-off.
+- A maintainer reviews every pull request. CI on a pull request from outside the team waits for a maintainer to
+  approve each run.
+- [CI](docs/development/testing.md#ci-checks) must pass. A change only in `sdk/` and `integrations/` runs the SDKs,
+  Schemas, Docs links and Sign-off checks, and any other change runs the lint, unit tests and builds as well.
 - The reviewer may ask for changes. Push new commits to the same branch, signed off, rather than opening a new pull
   request.
 - A maintainer runs the signed and guest checks a change needs before merging it.

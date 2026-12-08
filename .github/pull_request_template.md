@@ -8,7 +8,7 @@
 
 <!-- List checks and their results, including manual checks. If a check was skipped, say why. -->
 
-- [ ] `make check`
+- [ ] `make check`, or `make test-sdk` for a change only in `sdk/` and `integrations/`
 
 ## Screenshots
 

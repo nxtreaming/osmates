@@ -354,7 +354,7 @@ endif
 
 # One run per user registers osmatesd, build included (ADR-0055); -k keeps the file, so waiting runs start in turn.
 # What a run reads from .cache is made first, outside the lock: a caller's `make -o` never reaches a sub-make.
-INTEGRATION_LOCK := $(shell getconf DARWIN_USER_TEMP_DIR)com.osmates.OSMates.integration.lock
+INTEGRATION_LOCK = $(shell getconf DARWIN_USER_TEMP_DIR)com.osmates.OSMates.integration.lock
 
 integration: ## Run the integration suites.
 windows-base: ## Install or find the Windows test base.

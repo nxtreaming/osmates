@@ -19,10 +19,39 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
 
 jobs:
+  # A pull request that changes only sdk/ and integrations/ needs no Mac: the SDKs job and the checks every pull request
+  # gets cover it, and the jobs that build or test the rest of the repository skip. A pull request's checkout is its
+  # merge into the base branch, whose first parent is the base.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.changes.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: List the changed files
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          full=true
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD | tee "$RUNNER_TEMP/changed"
+            grep -qvE '^(sdk|integrations)/' "$RUNNER_TEMP/changed" || full=false
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+
   # libtpms, the GPU renderer and DXMT, which the Swift and app jobs link, from GitHub's cache. A key the cache lacks is
   # built here and saved as soon as it is built; without the renderer's cache this builds ANGLE first.
   frameworks:
     name: Frameworks
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: xcode-27
     timeout-minutes: 240
     outputs:
@@ -128,6 +157,8 @@ jobs:
 
   lint:
     name: Lint
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -249,6 +280,8 @@ jobs:
   # checks; nothing here builds the package.
   agent:
     name: Agent and scripts
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -316,6 +349,8 @@ jobs:
   # guests'.
   agent-linux:
     name: Agent on Linux
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:

@@ -71,8 +71,8 @@ without a Metal device.
 `make test-sdk` runs the suites of [SDKs and integrations](#sdks-and-integrations):
 
 - `scripts/test/test-sdk-python.sh`, the Python SDK's unittest suite against its fake transport
-- `scripts/test/test-sdk-typescript.sh`, the TypeScript SDK's `npm test`, after `npm ci` when `package-lock.json` is
-  newer than `node_modules`; skipped without Node 22.18 or later
+- `scripts/test/test-sdk-typescript.sh`, the TypeScript SDK's `npm run typecheck`, `npm test` and `npm run lint`,
+  after `npm ci` when `package-lock.json` is newer than `node_modules`; skipped without Node 22.18 or later
 - `scripts/test/test-vagrant.sh`, the Vagrant plugin's `rake test` against its fake `osmates`; skipped without `ruby`
   and `rake`
 - `scripts/test/test-hermes.sh`, the Hermes integration's unittest suite on the first Python 3.11 or later on your
@@ -433,8 +433,9 @@ build without the private package ignores the variable.
 ## SDKs and integrations
 
 Each package in `sdk/` and `integrations/` has its own tests. They run against a fake of `osmates`, with no machine
-and no build of the app ([ADR-0182](../adr/0182-outside-programs-drive-the-command-line.md)). Run each command in the
-package's folder.
+and no build of the app ([ADR-0182](../adr/0182-outside-programs-drive-the-command-line.md)), so they need no Mac.
+They run on Linux, and on Windows in WSL, since Windows itself can't run the stand-in `osmates` scripts they start. Run
+each command in the package's folder.
 
 | Folder | Command | Needs |
 |---|---|---|
@@ -443,11 +444,11 @@ package's folder.
 | `integrations/vagrant` | `rake test`, or `ruby -Ilib -Itest test/<name>_test.rb` for one file | Ruby 2.6, without Vagrant |
 | `integrations/hermes` | `python3 -m unittest discover -s tests` | Python 3.11; the provider and environment tests need `HERMES_AGENT_REPO` naming a Hermes Agent v0.23.1 checkout, and skip otherwise |
 
-`make test-sdk` runs all four through the scripts in [Unit tests](#unit-tests). The TypeScript, Vagrant and Hermes
-scripts say they skipped when their tool is missing; CI's SDKs job installs Python 3.12 and Node 22.18 beside the
-image's Ruby, and fails when one skips. The TypeScript script runs `npm test` without `typecheck` or `lint`. The Python SDK's Anthropic, OpenAI
-and Harbor tests run when those SDKs are installed at the versions `pyproject.toml` pins, and skip otherwise, on CI too.
-The TypeScript suite type-checks against the vendor SDKs that `package-lock.json` pins.
+`make test-sdk` runs all four through the scripts in [Unit tests](#unit-tests), each package's commands from the table.
+The TypeScript, Vagrant and Hermes scripts say they skipped when their tool is missing; CI's SDKs job installs Python
+3.12 and Node 22.18 beside the image's Ruby, and fails when one skips. The Python SDK's Anthropic, OpenAI and Harbor
+tests run when those SDKs are installed at the versions `pyproject.toml` pins, and skip otherwise, on CI too. The
+TypeScript suite type-checks against the vendor SDKs that `package-lock.json` pins.
 
 The examples in `sdk/python/examples` and `sdk/typescript/examples` run a task on a real clone. Run them by hand after a
 change to a driver, as each README says.
@@ -564,11 +565,15 @@ then run `make fuzz FUZZ_TARGETS=<target>`.
 
 CI runs on GitHub-hosted runners for every pull request and every push to `main`, and by hand from the repository's
 Actions tab. Its jobs read the repository and nothing else, and use no secrets
-([ADR-0229](../adr/0229-public-repository-under-mit.md)). They run at once, the three that link the frameworks after
-Frameworks, so a run takes about as long as its longest job. The macOS ones run on the `xcode-27` runner:
+([ADR-0229](../adr/0229-public-repository-under-mit.md)). CI on a pull request from outside the team waits for a
+maintainer to approve each run. The jobs run at once, Frameworks, Lint, Agent and scripts and Agent on Linux after
+Changes, and the three that link the frameworks after Frameworks, so a run takes about as long as its longest job. A
+pull request whose files are all in `sdk/` and `integrations/` skips every job after Changes: SDKs, Schemas, Docs links
+and Sign-off check it on Ubuntu, and no Mac runs. The macOS jobs run on the `xcode-27` runner:
 
 | Job | What it checks |
 | --- | --- |
+| Changes | Whether a pull request changes a file outside `sdk/` and `integrations/`, from the diff of its merge commit against the base; a push or a run by hand counts as one that does. |
 | Frameworks | That GitHub's cache holds libtpms, the GPU renderer and DXMT for their scripts and manifests; one it lacks is built and saved as soon as it is built, the renderer after ANGLE. Unit tests, Integration build and App start after it. |
 | Lint | `make lint`. |
 | Unit tests | `make api-baseline`, then on one build `make test-swift` with `APIBaselineTests`, `make test-repository` with `ReferenceTests`, `make test-timing` and `make test-fuzz-corpus`, each step also after another failed. |
