@@ -45,12 +45,15 @@ extension IntegrationTests.Windows {
             }, "disconnecting did not reach the login screen")
     }
 
-    // Control lifts the lock screen and types nothing (ADR-0145).
+    // Control lifts the lock screen and types nothing (ADR-0145). The agent reports the login screen before LogonUI
+    // takes keys, and a Control in between is lost, so it goes again each round until the box shows.
     func liftsTheLockScreen(_ name: String, in environment: IntegrationEnvironment) async throws {
-        try environment.run(environment.cli, "vm", "key", name, "control")
         try #require(
-            try await environment.eventually(timeout: .seconds(30)) { try showsThePasswordBox(name, in: environment) },
-            "the password box: \((try? environment.screenText(of: name)) ?? "")")
+            try await environment.eventually(timeout: .seconds(30), every: .seconds(3)) {
+                if try showsThePasswordBox(name, in: environment) { return true }
+                try environment.run(environment.cli, "vm", "key", name, "control")
+                return false
+            }, "the password box: \((try? environment.screenText(of: name)) ?? "")")
     }
 
     func typesThePassword(_ name: String, in environment: IntegrationEnvironment) throws {
