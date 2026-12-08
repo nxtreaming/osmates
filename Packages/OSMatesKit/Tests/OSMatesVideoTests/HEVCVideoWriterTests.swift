@@ -194,17 +194,23 @@ final class HEVCVideoWriterTests {
         #expect(read.size == CGSize(width: 320, height: 200) && read.frames == 2 && summary.frames == 2, "\(read)")
     }
 
-    // The writer cuts fragments as the time passes, so the frames come in real time, here for a 1-second fragment and
-    // 2.5 s past it, which a loaded Mac's encoder and writer need to land it.
+    // The writer cuts fragments as the time passes, so the frames come in real time, here for a 1-second fragment, until
+    // the file holds it: a loaded runner's encoder and writer land it seconds later.
     @Test func keepsWhatWasWrittenBeforeAFragmentWhenNotFinished() async throws {
         var writer: HEVCVideoWriter? = try self.writer(fragment: .seconds(1))
         let url = try #require(writer?.url)
         let fragment = try #require(writer?.fragment)
         let started = ContinuousClock.now
         var index = 0
-        while ContinuousClock.now - started < fragment + .milliseconds(2_500) {
+        while ContinuousClock.now - started < .seconds(30) {
             writer?.append(Self.image(shade: index), at: ContinuousClock.now - started)
             index += 1
+            if ContinuousClock.now - started > fragment,
+                let written = try? await AVURLAsset(url: url).load(.duration).seconds,
+                written >= fragment / .seconds(1)
+            {
+                break
+            }
             try await Task.sleep(for: .milliseconds(200))
         }
         // As a worker that dies: nothing finishes the file.
