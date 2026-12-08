@@ -281,7 +281,13 @@ extension VirtualMachineRunnerTests {
 
         machine.emit(.displayChanged(DisplaySpec(width: 1024, height: 768)))
 
-        #expect(await reports.next()?.display == DisplaySpec(width: 1024, height: 768))
+        // A report of another change can come first, with the size it had.
+        var shown: DisplaySpec?
+        while let report = await reports.next() {
+            shown = report.display
+            if shown == DisplaySpec(width: 1024, height: 768) { break }
+        }
+        #expect(shown == DisplaySpec(width: 1024, height: 768))
         machine.finish(with: .stopped)
         await run.value
     }

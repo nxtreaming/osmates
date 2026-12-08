@@ -243,6 +243,7 @@ import Testing
         let msiexec = "\(WindowsGuestTool.systemFolder)\\msiexec.exe"
         let (runner, machine, coordinator, run) = try await running { guest in guest.endless = [msiexec] }
         try await eventually { started(machine).contains { $0.contains("msiexec.exe /i") } }
+        let passing = ContinuousClock.now
 
         let request = Task { try await runner.guest(.info) }
         do {
@@ -252,7 +253,9 @@ import Testing
             #expect(reason.contains("The guest agent is installing Windows drivers fake drivers 1.0"), "\(reason)")
         }
         let wait = try await runner.waitForAgent(upTo: .milliseconds(200))
-        #expect(wait.agent == nil && GuestWait.readiness(.milliseconds(100)).verdict(wait.silence) == .wait)
+        // The agent answered after the pass began, however late a loaded runner's heartbeats come.
+        let sincePass = ContinuousClock.now - passing
+        #expect(wait.agent == nil && GuestWait.readiness(sincePass).verdict(wait.silence) == .wait, "\(wait.silence)")
         #expect(!coordinator.events.contains { if case .agentConnected = $0 { true } else { false } })
 
         let process = try #require(machine.guest.startedProcesses.last)
