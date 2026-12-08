@@ -397,21 +397,23 @@ What the trail and recordings cost:
     filter that keeps nothing, each row filtered once, and answers `auditMachines` over more than 100 files from the
     trail's index without reading a file ([ADR-0098](0098-persistent-audit-trail-with-hash-chains.md) point 10).
 - Point 7's measure is amended on 2026-11-25 and 2026-12-08. `make test` runs `ActivityTableTimingTests` alone in
-  `make test-timing`, and a step over the bound fails it. CI runs the same tests under the same bound in a Timing job
-  of its own, which is not a required check: a hosted runner's speed varies from run to run, and on GitHub's 3-core
-  runner a step read up to 7 times what it read on a Mac. The job's log shows every step's figures, and a change
-  that holds the main thread longer shows there too. `ActivityTableTimingTests` bounds the main thread's own
-  time while a ping waits for it, and no longer how late it answers, which also counts time it waits for a core other
-  processes have. Own time is its CPU time and the time it waits on something else: a lock, a sleep, a poll, a
-  page-in. Uninterruptible waits, page-ins among them, are reported apart. A ping's wait counts from its sample, or
-  from the answer to the ping before it when that came later. The thread that samples the main thread every 5 ms runs
-  with a time constraint, as an audio thread does: at user-interactive QoS on a 3-core runner it took 7 samples in a
-  300 ms hold, which read as 241 ms. Each reading says how far apart its samples were. The suite's main thread runs
-  at user-interactive QoS, as an app's main thread does; a command line process's runs at default QoS, which builds
-  share. Each step and each tail call must still show within a second, counted less the time the main thread waited
-  for a core meanwhile. `theProbeReadsEachWayTheMainThreadIsHeld` holds the main thread 300 ms by computing, by one
-  sleep, by a lock another thread holds and by a 1 ms polling sleep: each must read 250 ms or more, an idle main
-  thread less, and the sampling thread must have its time constraint.
+  `make test-timing`, and a step over the bound fails it. CI runs the same tests under the same bound in a Timing job of
+  its own, which is not a required check: a hosted runner's speed varies from run to run, and on GitHub's 3-core runner
+  a step read up to 7 times what it read on a Mac. The job's log shows every step's figures. With the table's views and
+  the picker's items kept (2026-12-08), the runner read each change of the table's rows at 36 ms or less, from up to
+  397, the rows that come after a search that kept one at 126 ms, opening Activity again at 197 ms, from 359, and Range
+  All with a search that keeps nothing at 46 ms, from 742. `ActivityTableTimingTests` bounds the main thread's own time
+  while a ping waits for it, and no longer how late it answers, which also counts time it waits for a core other
+  processes have. Own time is its CPU time and the time it waits on something else: a lock, a sleep, a poll, a page-in.
+  Uninterruptible waits, page-ins among them, are reported apart. A ping's wait counts from its sample, or from the
+  answer to the ping before it when that came later. The thread that samples the main thread every 5 ms runs with a time
+  constraint, as an audio thread does: at user-interactive QoS on a 3-core runner it took 7 samples in a 300 ms hold,
+  which read as 241 ms. Each reading says how far apart its samples were. The suite's main thread runs at
+  user-interactive QoS, as an app's main thread does; a command line process's runs at default QoS, which builds share.
+  Each step and each tail call must still show within a second, counted less the time the main thread waited for a core
+  meanwhile. `theProbeReadsEachWayTheMainThreadIsHeld` holds the main thread 300 ms by computing, by one sleep, by a
+  lock another thread holds and by a 1 ms polling sleep: each must read 250 ms or more, an idle main thread less, and
+  the sampling thread must have its time constraint.
 - The open test makes a plain text field the focus in a window of its own before its steps, and reports what that
   cost. AppKit loads its text input frameworks at the first text field that takes the focus in a process, and a
   profile of Other Machine…'s first opening put most of its extra main-thread time there, as its search field took
