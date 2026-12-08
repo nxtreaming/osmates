@@ -321,9 +321,9 @@ mod tests {
         serving.join().unwrap();
         // Linux resets a socket closed with bytes it did not read; macOS ends it.
         let answer = protocol::read_message(&mut client);
+        let reset = matches!(&answer, Err(error) if error.kind() == io::ErrorKind::ConnectionReset);
         assert!(
-            matches!(answer, Ok(None))
-                || matches!(&answer, Err(error) if error.kind() == io::ErrorKind::ConnectionReset),
+            matches!(answer, Ok(None)) || (cfg!(target_os = "linux") && reset),
             "closed without an answer: {answer:?}"
         );
         assert!(
