@@ -292,9 +292,11 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case credentialNotGranted(credential: String, machine: String)
     case credentialKeychainFailed(String)
     // A grant takes a filtered run: Allowed Destinations Only on Virtualization.framework, and a policy that allows each
-    // of the credential's hosts (ADR-0086, ADR-0160).
+    // of the credential's hosts; a Virtualization.framework machine with grants, active or ended, doesn't go Open until
+    // they are revoked (ADR-0086, ADR-0160).
     case credentialNeedsAllowlist(machine: String)
     case credentialHostNotAllowed(host: String, machine: String)
+    case openAccessWithCredentials(machine: String, credentials: [String])
     // The authority stays in a guest's trust while the machine has grants, and a guest may have no way to trust it, in
     // its words (ADR-0160 point 7).
     case credentialsStillGranted(machine: String)
@@ -445,6 +447,16 @@ extension ServiceError: CustomStringConvertible {
         var explanation = words
         explanation.code = caseName
         return explanation
+    }
+
+    private static func openAccess(_ machine: String, credentials: [String]) -> Explanation {
+        let one = credentials.count == 1
+        return Explanation(
+            problem: "\(machine) has \(one ? "a credential" : "credentials") granted (\(names(credentials))). "
+                + "With Open network access on Apple Virtualization, its connections wouldn't pass through OSMates "
+                + "and \(one ? "the credential" : "the credentials") would stop working.",
+            suggestion: "Revoke \(one ? "it" : "them") in the machine's Settings > Agents first, then set Open.",
+            kind: .wrongInput)
     }
 
     private static func loginScreenKeptKeys(_ machine: String, focus: LoginFocus, seconds: Int) -> Explanation {
@@ -1169,6 +1181,8 @@ extension ServiceError: CustomStringConvertible {
             Explanation(
                 problem: "\(machine)'s network access doesn't allow \(host), where the credential goes.",
                 suggestion: "Allow \(host) in its network access, then try again.", kind: .wrongInput)
+        case .openAccessWithCredentials(let machine, let credentials):
+            Self.openAccess(machine, credentials: credentials)
         case .credentialsStillGranted(let machine):
             Explanation(
                 problem: "\(machine) still has credentials granted, which need the authority in its trust.",

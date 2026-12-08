@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 
 // A failure as the command line prints it (ADR-0104): `osmates: <problem>`, with the guest's words escaped and cut
@@ -135,6 +136,15 @@ public enum CommandLineRecovery {
         case .ipsw: "--ipsw"
         case .diskImage: "--image"
         case .machine: "--path"
+        }
+    }
+
+    // The commands for a refusal no RecoveryAction covers: each credential's revoke, before the machine goes Open
+    // (ADR-0160 point 4).
+    public static func steps(for error: ServiceError) -> [CommandLineStep] {
+        guard case .openAccessWithCredentials(let machine, let credentials) = error else { return [] }
+        return credentials.map {
+            CommandLineStep(purpose: "revoke \($0)", command: "osmates credential revoke \(word($0)) \(word(machine))")
         }
     }
 

@@ -37,6 +37,23 @@ import Testing
         frames.first.flatMap(TestFrames.parsed)?.tcp?.destinationPort
     }
 
+    // A QUIC Initial's first bytes, which the filter never reads.
+    func datagram(to address: HostAddress, port: UInt16 = 443) -> [UInt8] {
+        TestFrames.udp(
+            from: address.isIPv6 ? TestFrames.guest6 : TestFrames.guest4, to: address, destinationPort: port,
+            payload: [0xC3, 0, 0, 0, 1])
+    }
+
+    func refusedRecords(_ rig: FilterRig) async -> [EgressRecord] {
+        rig.clock.advance(seconds: 1.5)
+        var records: [EgressRecord] = []
+        for await batch in rig.filter.records {
+            records += batch
+            if records.contains(where: { $0.decision == .refused }) { break }
+        }
+        return records.filter { $0.decision == .refused }
+    }
+
     @Test func divertsAFlowToAGrantedHostsAddressAndPort() throws {
         let rig = try rig()
         #expect(destinationPort(rig.send(syn(to: Self.apiAddress, port: 443))) == 47980)
@@ -62,6 +79,45 @@ import Testing
         let rig = try rig(policy: EgressPolicy(mode: .allowlist, rules: [try EgressRule("example.org")]))
         #expect(rig.send(syn(to: Self.apiAddress, port: 443)).isEmpty)
         #expect(rig.filter.divertEntry(guest: TestFrames.guest4, port: 40_000) == nil)
+    }
+
+    // HTTP/3 would go past the proxy, so UDP to a granted host's address and port gets port unreachable in every mode,
+    // a UDP rule's allowlist too, and the client goes to TCP.
+    @Test(arguments: [EgressMode.open, .allowlist]) func refusesUDPToAGrantedHostWithPortUnreachable(mode: EgressMode)
+        async throws
+    {
+        let rules = Self.allowlist.rules + [try EgressRule("udp api.example.com:443")]
+        let rig = try rig(policy: mode == .open ? .open : EgressPolicy(mode: .allowlist, rules: rules))
+        let apiAddress6 = TestFrames.address("2606:2800:21f:cb07:6820:80da:af6b:8b2c")
+        let name = try DomainName("api.example.com")
+        rig.filter.state.withLock { $0.names.bind(name, to: [apiAddress6], at: rig.clock.now) }
+        for (address, code) in [(Self.apiAddress, UInt8(3)), (apiAddress6, 4)] {
+            #expect(rig.send(datagram(to: address)).isEmpty, "\(address)")
+            let reply = try #require(rig.fromNetwork().first.flatMap(TestFrames.parsed), "\(address)")
+            #expect(reply.icmp?.type == (address.isIPv6 ? 1 : 3) && reply.icmp?.code == code, "\(address)")
+            let guest = address.isIPv6 ? TestFrames.guest6 : TestFrames.guest4
+            #expect(reply.ip?.source == address && reply.ip?.destination == guest, "\(address)")
+        }
+        let refused = await refusedRecords(rig)
+        #expect(refused.map(\.transport) == ["udp", "udp"] && refused.allSatisfy { $0.reason == .credential })
+        #expect(refused.allSatisfy { $0.port == 443 })
+    }
+
+    @Test func leavesUDPToOtherAddressesAndPortsAndRunsWithoutRoutes() throws {
+        let rig = try rig(policy: .open)
+        #expect(rig.send(datagram(to: TestFrames.address("93.184.215.99"))).count == 1)
+        #expect(rig.send(datagram(to: Self.apiAddress, port: 8443)).count == 1)
+        let without = try self.rig(routes: nil, policy: .open)
+        #expect(without.send(datagram(to: Self.apiAddress)).count == 1)
+    }
+
+    // A datagram flow that began before the grant ends with it, and its next datagram is refused.
+    @Test func newRoutesEndADatagramFlowToAGrantedHost() throws {
+        let rig = try rig(routes: nil, policy: .open)
+        #expect(rig.send(datagram(to: Self.apiAddress)).count == 1)
+        rig.filter.setCredentialRoutes(Self.routes, admit: { _, _ in })
+        #expect(rig.send(datagram(to: Self.apiAddress)).isEmpty)
+        #expect(rig.fromNetwork().first.flatMap(TestFrames.parsed)?.icmp?.code == 3)
     }
 
     @Test func servesTheRevocationListOnTheGatewaysRevocationPortWhileThereAreRoutes() throws {

@@ -13664,7 +13664,7 @@
                 "valueName": "always"
               },
               {
-                "abstract": "Clones of the machine keep the grant, whoever makes them; an agent sandbox never does.",
+                "abstract": "Clones of the machine keep the grant, whoever makes them; an agent sandbox or an Open clone on Apple Virtualization never does.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -13703,7 +13703,7 @@
               }
             ],
             "commandName": "grant",
-            "discussion": "The machine's network access must allow each of the credential's hosts, and a machine on Apple Virtualization needs Allowed Destinations Only. A grant lasts 24 hours unless --for, --until-stop or --always says otherwise; granting again renews it with the same placeholder. Programs OSMates starts in the machine find the placeholder in the credential's variable, and Node the authority's file in NODE_EXTRA_CA_CERTS.",
+            "discussion": "The machine's network access must allow each of the credential's hosts, and a machine on Apple Virtualization needs Allowed Destinations Only and can't go Open until the grant is revoked. A grant lasts 24 hours unless --for, --until-stop or --always says otherwise; granting again renews it with the same placeholder. Programs OSMates starts in the machine find the placeholder in the credential's variable, and Node the authority's file in NODE_EXTRA_CA_CERTS.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

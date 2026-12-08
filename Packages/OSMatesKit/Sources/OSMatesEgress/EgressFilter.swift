@@ -307,10 +307,19 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
 
     // MARK: - Credential routes
 
+    // A datagram flow to a host the routes now grant ends, so that its next datagram is refused as a new flow's.
     public func setCredentialRoutes(_ routes: CredentialRoutes?, admit: CredentialAdmission?) {
+        let now = clock()
         state.withLock { state in
             state.credentials = routes
             state.admit = routes == nil ? nil : admit
+            let granted = state.flows.flows.filter { key, flow in
+                key.protocolNumber == IPProtocol.udp && flow.fromGuest && flow.decision == .allowed
+                    && credentialHost(
+                        port: key.remotePort, names: state.names.names(for: key.remote, at: now), state) != nil
+            }
+            for key in granted.keys { state.flows[key] = nil }
+            recordEnds(granted.map { ($0.key, $0.value) }, &state, now: now)
         }
     }
 
@@ -329,12 +338,12 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         }
     }
 
-    // A SYN to a granted host's address and port, which the hello then routes.
-    private func credentialHost(_ tcp: TCPHeader, names: [DomainName], _ state: State) -> DomainName? {
-        guard let routes = state.credentials, routes.ports.contains(tcp.destinationPort),
-            state.network?.mode != .hostOnly
+    // A granted host whose address the worker's DNS answered with, on that host's port: a SYN there is diverted, and
+    // a datagram refused (ADR-0160 point 5).
+    private func credentialHost(port: UInt16, names: [DomainName], _ state: State) -> DomainName? {
+        guard let routes = state.credentials, routes.ports.contains(port), state.network?.mode != .hostOnly
         else { return nil }
-        return names.first { routes.routes(CredentialHost(name: $0.text, port: tcp.destinationPort)) }
+        return names.first { routes.routes(CredentialHost(name: $0.text, port: port)) }
     }
 
     // MARK: - Frames from the guest
@@ -492,9 +501,18 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         }
         let destination = state.hosts.classifyFrame(ip.destination, toMacMAC: key.remoteIsMac)
         let names = state.names.names(for: ip.destination, at: now)
+        // HTTP/3 there would go past the proxy; port unreachable sends the client to TCP at once, in every mode.
+        if case .udp(let udp) = ip.transport, credentialHost(port: udp.destinationPort, names: names, state) != nil {
+            refuse(
+                &state, reason: .credential, parsed: parsed, frame: frame, now: now, injected: &injected,
+                unreachable: .port)
+            return .drop
+        }
         let verdict = state.policy.verdict(for: key, destination: destination, names: names)
         var flow = Flow(decision: .allowed, fromGuest: true, created: now, lastSeen: now)
-        if case .tcp(let tcp) = ip.transport, let host = credentialHost(tcp, names: names, state) {
+        if case .tcp(let tcp) = ip.transport,
+            let host = credentialHost(port: tcp.destinationPort, names: names, state)
+        {
             switch verdict {
             case .refused: break
             case .address(let rule):
@@ -1360,10 +1378,10 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         noteRefusal(&state, reason: reason, parsed: parsed)
     }
 
-    // A refused flow answered fast: a RST to TCP, administratively prohibited to the rest, at most 100 a second.
+    // A refused flow answered fast: a RST to TCP, an ICMP unreachable to the rest, at most 100 a second.
     private func refuse(
         _ state: inout State, reason: EgressReason, parsed: ParsedFrame, frame: UnsafeRawBufferPointer, now: UInt64,
-        injected: inout [[UInt8]], record: Bool = true
+        injected: inout [[UInt8]], record: Bool = true, unreachable: ReplyFrames.Unreachable = .prohibited
     ) {
         if record {
             refuse(&state, reason: reason, parsed: parsed)
@@ -1371,7 +1389,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         guard allowReply(&state, now: now) else { return }
         let reply =
             parsed.tcp != nil
-            ? ReplyFrames.reset(answering: parsed) : ReplyFrames.prohibited(answering: frame, parsed)
+            ? ReplyFrames.reset(answering: parsed) : ReplyFrames.unreachable(unreachable, answering: frame, parsed)
         if let reply { injected.append(reply) }
     }
 

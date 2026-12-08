@@ -622,6 +622,11 @@ public enum ServiceErrorSamples {
         case .credentialKeychainFailed: [.credentialKeychainFailed("The keychain refused the request (-25308).")]
         case .credentialNeedsAllowlist: [.credentialNeedsAllowlist(machine: "dev")]
         case .credentialHostNotAllowed: [.credentialHostNotAllowed(host: "api.github.com", machine: "dev")]
+        case .openAccessWithCredentials:
+            [
+                .openAccessWithCredentials(machine: "dev", credentials: ["github"]),
+                .openAccessWithCredentials(machine: "dev", credentials: ["github", "npm", "openai"]),
+            ]
         case .credentialsStillGranted: [.credentialsStillGranted(machine: "dev")]
         case .credentialTrustUnavailable:
             [

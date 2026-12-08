@@ -175,6 +175,26 @@ import Testing
                 for: ServiceError.discNotNow(machine: "deb", .atStart).explanation.kind) == 75)
     }
 
+    // ADR-0160 point 4: a machine that keeps its limit for its credentials prints each one's revoke.
+    @Test func openAccessWithCredentialsPrintsEachRevoke() {
+        let failure = CommandLineFailure.withSteps(
+            ServiceError.openAccessWithCredentials(machine: "my dev", credentials: ["gh", "npm"]).explanation,
+            steps: CommandLineRecovery.steps(
+                for: .openAccessWithCredentials(machine: "my dev", credentials: ["gh", "npm"])))
+        let (lines, status) = CommandLineRecovery.render(failure, json: false)
+        #expect(
+            lines == [
+                "osmates: my dev has credentials granted (gh and npm). With Open network access on Apple "
+                    + "Virtualization, its connections wouldn't pass through OSMates and the credentials would stop "
+                    + "working.",
+                "Revoke them in the machine's Settings > Agents first, then set Open.",
+                "To revoke gh: osmates credential revoke gh 'my dev'",
+                "To revoke npm: osmates credential revoke npm 'my dev'",
+            ])
+        #expect(status == 65)
+        #expect(CommandLineRecovery.steps(for: .credentialsStillGranted(machine: "dev")).isEmpty)
+    }
+
     // ADR-0204: a machine whose disk has no boot loader names the ISO it lacks and the command that puts one in.
     @Test func nothingToStartFromSaysWhyAndHowToInsertAnISO() {
         let lost = ServiceError.nothingToStartFrom(

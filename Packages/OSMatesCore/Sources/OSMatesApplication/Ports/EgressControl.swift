@@ -12,7 +12,8 @@ public protocol EgressControl: Sendable {
     // The run's end: its flows end, the connections it relays close, and `records` finishes with the last ones.
     func stop()
     // TLS flows whose hello names a route's host and port go to osmatesd's listener on 127.0.0.1, each admitted by
-    // `admit` before its first byte; the gateway serves the routes' revocation list on port 80. Nil: none (ADR-0160).
+    // `admit` before its first byte, and UDP there is refused; the gateway serves the routes' revocation list on
+    // `CredentialRoutes.revocationPort`. Nil: none (ADR-0160).
     func setCredentialRoutes(_ routes: CredentialRoutes?, admit: CredentialAdmission?)
     // The address the guest reaches the Mac at, each time a port on a network with another one takes over.
     var gateways: AsyncStream<IPAddress> { get }

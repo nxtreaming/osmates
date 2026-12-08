@@ -388,16 +388,17 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   relay never connects to the Mac or over `lo0`; in allowlist and blocked, broadcast and multicast by either destination
   carry only the link's own messages
   ([ADR-0153](adr/0153-guest-isolation-from-host-loopback.md)).
-- Credential flows ([ADR-0160](adr/0160-proxy-credentials.md)): while a machine has grants, the filter diverts a SYN
-  to an address its own DNS answered for a granted host and port, and the worker's relay reads the guest's ClientHello,
-  at most 16 KiB. A hello to a granted host goes to `osmatesd`'s listener on 127.0.0.1, which takes the connection only
-  once the machine's own worker admitted its source port, and closes it when its server name is not the admitted host or
-  it chose a protocol other than HTTP/1.1. `osmatesd` then reads the guest's requests and the service's answers, both
-  untrusted: strict HTTP/1.1 (RFC 9112), heads of at most 64 KiB and 100 fields, a value put only in its use's place,
-  values in responses, trailers and WebSocket messages turned back into placeholders, compressed bodies refused, and
-  the service reached by the grant's name with the system's trust and the machine's address rules. Values live in
-  `osmatesd` alone; the worker and the guest hold placeholders, routes and the authority's certificate. A crash of the
-  proxy costs `osmatesd`, every machine's requests through it and its other work.
+- Credential flows ([ADR-0160](adr/0160-proxy-credentials.md)): while a machine has grants, the filter diverts a SYN to
+  an address its own DNS answered for a granted host and port, refuses UDP there with ICMP port unreachable so that
+  HTTP/3 can't pass the proxy, and the worker's relay reads the guest's ClientHello, at most 16 KiB. A hello to a
+  granted host goes to `osmatesd`'s listener on 127.0.0.1, which takes the connection only once the machine's own worker
+  admitted its source port, and closes it when its server name is not the admitted host or it chose a protocol other
+  than HTTP/1.1. `osmatesd` then reads the guest's requests and the service's answers, both untrusted: strict HTTP/1.1
+  (RFC 9112), heads of at most 64 KiB and 100 fields, a value put only in its use's place, values in responses, trailers
+  and WebSocket messages turned back into placeholders, compressed bodies refused, and the service reached by the
+  grant's name with the system's trust and the machine's address rules. Values live in `osmatesd` alone; the worker and
+  the guest hold placeholders, routes and the authority's certificate. A crash of the proxy costs `osmatesd`, every
+  machine's requests through it and its other work.
 - Left: an open Virtualization.framework run keeps its vmnet attachment, which the worker does not see; macOS drops its
   packets to `127.0.0.0/8`, but services on `::1` can receive its datagrams and services on other `lo0` addresses its
   connections, as `vm info` says (ADR-0153). Port forwards

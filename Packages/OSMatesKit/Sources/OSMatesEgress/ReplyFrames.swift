@@ -120,8 +120,8 @@ extension UnsafeMutableRawBufferPointer {
     }
 }
 
-// Frames the filter sends the guest in place of what it refused, or as an answer it gives itself: a RST, ICMP's
-// administratively prohibited, or a DNS answer over UDP from the server the guest asked.
+// Frames the filter sends the guest in place of what it refused, or as an answer it gives itself: a RST, an ICMP
+// destination unreachable, or a DNS answer over UDP from the server the guest asked.
 enum ReplyFrames {
     // From the remote side of a refused TCP segment. To a SYN, <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK> (RFC 9293
     // 3.10.7.1); later, at the sequence number the receiver expects (RFC 5961 3).
@@ -170,17 +170,32 @@ enum ReplyFrames {
         return frame
     }
 
-    // Destination unreachable, administratively prohibited: ICMP type 3 code 13 (RFC 1812 5.2.7.1), ICMPv6 type 1
-    // code 1 (RFC 4443 3.1), quoting the offending packet, never for an ICMP error, a multicast or broadcast, a later
-    // fragment or a source that is not one host (RFC 1122 3.2.2, RFC 4443 2.4(e)).
-    static func prohibited(answering frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame) -> [UInt8]? {
+    // Destination unreachable, ICMP type 3 and ICMPv6 type 1: administratively prohibited, codes 13 (RFC 1812 5.2.7.1)
+    // and 1 (RFC 4443 3.1), or port unreachable, codes 3 (RFC 1122 4.1.3.1) and 4.
+    enum Unreachable {
+        case prohibited
+        case port
+
+        func code(ipv6: Bool) -> UInt8 {
+            switch self {
+            case .prohibited: ipv6 ? 1 : 13
+            case .port: ipv6 ? 4 : 3
+            }
+        }
+    }
+
+    // Quoting the offending packet, never for an ICMP error, a multicast or broadcast, a later fragment or a source
+    // that is not one host (RFC 1122 3.2.2, RFC 4443 2.4(e)).
+    static func unreachable(_ kind: Unreachable, answering frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame)
+        -> [UInt8]?
+    {
         guard let ip = parsed.ip, !ip.isLaterFragment, !parsed.destination.isGroup, !isError(ip),
             isOneHost(ip.source), isOneHost(ip.destination)
         else { return nil }
         let isIPv6 = ip.source.isIPv6
         let quoteEnd = min(ip.offset + ip.totalLength, isIPv6 ? ip.offset + 1280 - 48 : ip.offset + ip.headerLength + 8)
         let quote = Array(frame[ip.offset..<quoteEnd])
-        var message: [UInt8] = isIPv6 ? [1, 1, 0, 0, 0, 0, 0, 0] : [3, 13, 0, 0, 0, 0, 0, 0]
+        var message: [UInt8] = [isIPv6 ? 1 : 3, kind.code(ipv6: isIPv6), 0, 0, 0, 0, 0, 0]
         message += quote
         var reply = ethernet(source: parsed.destination, destination: parsed.source, ipv6: isIPv6)
         reply += ipHeader(

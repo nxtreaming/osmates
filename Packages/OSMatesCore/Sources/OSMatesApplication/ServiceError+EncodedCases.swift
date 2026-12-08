@@ -44,7 +44,8 @@ extension ServiceError: EncodedCases {
         case managedByOrganization
         case machineOffline, volumeRefused, machineBeingMoved, imageCacheRefused
         case noSuchCredential, credentialExists, invalidCredential, credentialNotGranted, credentialKeychainFailed
-        case credentialNeedsAllowlist, credentialHostNotAllowed, credentialsStillGranted, credentialTrustUnavailable
+        case credentialNeedsAllowlist, credentialHostNotAllowed, openAccessWithCredentials, credentialsStillGranted
+        case credentialTrustUnavailable
         case machineIsTemplate, templateRefused, notATemplate, noAgentTemplate, macOSUpdate, firmwareUpdate
         case identifierNotKept, machineIdentifierInUse
         case imageTransfer
@@ -217,6 +218,7 @@ extension ServiceError: EncodedCases {
         case .credentialKeychainFailed: .credentialKeychainFailed
         case .credentialNeedsAllowlist: .credentialNeedsAllowlist
         case .credentialHostNotAllowed: .credentialHostNotAllowed
+        case .openAccessWithCredentials: .openAccessWithCredentials
         case .credentialsStillGranted: .credentialsStillGranted
         case .credentialTrustUnavailable: .credentialTrustUnavailable
         case .machineIsTemplate: .machineIsTemplate

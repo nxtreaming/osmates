@@ -406,8 +406,9 @@ connects it between the engine and vmnet. It enforces destination policy and pro
 is independent of whether the guest cooperates with the guest service
 ([ADR-0086](adr/0086-worker-enforces-network-egress-policy.md),
 [ADR-0153](adr/0153-guest-isolation-from-host-loopback.md)). While the machine has credential routes, it hands TLS
-flows to a granted host to osmatesd's listener on 127.0.0.1 by their ClientHello, and serves the authority's revocation
-list on the gateway's port 49152 ([ADR-0160](adr/0160-proxy-credentials.md)).
+flows to a granted host to osmatesd's listener on 127.0.0.1 by their ClientHello, refuses UDP to that host's port so
+that HTTP/3 falls back to TCP, and serves the authority's revocation list on the gateway's port 49152
+([ADR-0160](adr/0160-proxy-credentials.md)).
 
 ### `OSMatesCredentialProxy`
 
