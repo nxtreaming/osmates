@@ -9,7 +9,7 @@ import Testing
 
 // ASIF images become RAW disks through `diskutil image create from`, which attaches nothing; an encrypted one fails
 // instead of asking for a passphrase, and a cancel ends diskutil (ADR-0090). No machine runs.
-@Suite(.timeLimit(.minutes(1))) final class ASIFImageTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) final class ASIFImageTests {
     let root: URL
 
     init() throws {
@@ -28,8 +28,6 @@ import Testing
 
     // diskutil copies what a file system it knows uses, so the test's bytes are a file's, as on the vendors' disks.
     @Test func convertsAnASIFImageBackToTheSameDisk() async throws {
-        await DiskUtility.turns.take()
-        defer { DiskUtility.turns.pass() }
         let esp = SyntheticDisk.fat(
             sectors: 8 << 11, kind: .fat12,
             files: [
@@ -63,8 +61,6 @@ import Testing
     }
 
     @Test func refusesAnEncryptedImageWithoutAskingForAPassphrase() async throws {
-        await DiskUtility.turns.take()
-        defer { DiskUtility.turns.pass() }
         let encrypted = root.appending(path: "encrypted.asif")
         let created = try await diskutil(
             [
