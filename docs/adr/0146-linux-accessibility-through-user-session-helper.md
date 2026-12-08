@@ -29,10 +29,33 @@ What AT-SPI and its implementations do:
 - GTK serves `Properties.GetAll` of Accessible; Qt answers only `Properties.Get` of one property and returns an error
   to GetAll. GetAll of Application failed on every app measured, GTK 3 and Gecko alike.
 - `Component.GetExtents` gives screen, window or parent coordinates. On Wayland no client knows where its windows are:
-  GTK 3 puts every toplevel at a fake (0, 0). GTK 4, on every display server, answers a request for screen coordinates
-  with coordinates within the element's own window.
-  GTK 4 also answers NotSupported to GrabFocus and ScrollTo; GTK 3 leaves ScrollTo unimplemented, and Qt has no
-  ScrollTo. Gecko's ScrollTo works.
+  GTK 3 puts every toplevel at a fake (0, 0), and Qt and Gecko count from it too, so their window positions are their
+  screen ones. GTK 3's start at the window's whole surface, the invisible margins it draws a shadow in included.
+- GTK 4, on every display server, answers (0, 0) for a screen position. For a window position
+  (`gtk_at_spi_translate_coordinates_from_accessible`) it adds up each widget's corner within its parent
+  (`gtk_widget_accessible_get_bounds`), but GTK places a child from its parent's content box, inside the parent's
+  border and padding, which the sum leaves out; GTK 4.18 and main add up the same way. In measurements zenity's
+  checklist on Debian 13 and on Omarchy came 22 to 25 logical pixels left of and 12 to 41 above where it shows, the
+  window itself in place. GTK 4 also answers NotSupported to GrabFocus and ScrollTo; GTK 3 leaves ScrollTo
+  unimplemented, and Qt has no ScrollTo. Gecko's ScrollTo works.
+- Where a window is, each Wayland desktop says through its own documented interface:
+  - Hyprland: its request socket, `$XDG_RUNTIME_DIR/hypr/<instance>/.socket.sock`, answers `j/clients` with each
+    window's place and size in the layout's logical pixels, without the margins, its process, title, workspace and
+    monitor, and `j/monitors` with each monitor's place, mode, scale and active workspaces. Its wiki asks for one
+    connection per request, closed at once, since Hyprland serves the socket synchronously.
+  - KDE Plasma 6: KWin loads a script through `org.kde.kwin.Scripting.loadScript` on the session bus and runs it
+    through the script's own object. Its scripting API (develop.kde.org/docs/plasma/kwin/api) lists each window's
+    client and buffer geometry, process, caption, minimized state and virtual desktops, and each output's name,
+    geometry and scale, in logical pixels; `callDBus` calls any D-Bus method from the script.
+  - GNOME tells no other program where windows are: mutter's `org.freedesktop.a11y.Manager` names only the window
+    under the pointer, and only to Orca's connection, and `org.gnome.Shell.Introspect` gives no positions and answers
+    only GNOME's portal. A GNOME Shell extension sees every window through mutter's Meta API: `Meta.Window`'s frame,
+    client and buffer rectangles, process, title and workspace (gjs.guide documents how). Extensions name the GNOME
+    versions they run on, and the Shell loads one it found at its start once the account's `enabled-extensions` names
+    it, which `gnome-extensions enable` does. mutter counts in logical pixels in its logical layout mode and in the
+    display's pixels in its physical one, which `DisplayConfig.GetCurrentState` names.
+  - GNOME's AT-SPI inspector, Accerciser, places GTK 4's positions the same way: a window's origin from Wnck on X11, a
+    KWin script or a Shell extension of its own, matched by title.
 - By convention an object's first action is its default. GTK 3's buttons and menu items name theirs 'click', combo boxes
   'press', switches 'toggle'; every tree view cell lists 'expand or contract', 'edit' and 'activate', and a toggle cell
   lists 'toggle' first without being CHECKABLE. exo's icon views, which Thunar and Xfce's Settings Manager use, install
@@ -153,10 +176,33 @@ What OSMates had:
    source. A name is the Name, else the Description. The id is AccessibleId. A field's, terminal's or document's value
    is its first 1,024 characters, a Value element's its number. The app is the process's executable, by the pid the
    bus gives for its connection.
-8. **Frames.** On X11 a box is the screen extents, clipped to the X screen, whose size `xrandr --current` gives at each
-   read and action: the screenshot's pixels at scale 1, also after a resize. A size below zero is no box. In measurements the
-   boxes held the screenshot's OCR lines and window boxes included the window manager's frame. A GTK 4 app's elements
-   have no box, since what GTK 4 gives as screen coordinates is within its own window. On Wayland no element has a box and the tree has no `display`.
+8. **Boxes.** A box is in the screenshot's pixels, and a size below zero is no box. A GTK 4 app's elements have none,
+   since its positions within its window leave out its containers' border and padding, and no `GetExtents` is asked
+   of them.
+   - On X11 it is the screen extents, clipped to the X screen, whose size `xrandr --current` gives at each read and
+     action: the screenshot's pixels at scale 1, also after a resize. In measurements the boxes held the screenshot's
+     OCR lines and window boxes included the window manager's frame.
+   - On Wayland it is the extents within the element's window (`ATSPI_COORD_TYPE_WINDOW`) from where the desktop shows
+     that window, read once a request through the desktop's own interface. On Hyprland: `j/clients` and
+     `j/monitors` on its request socket, each window mapped, not hidden and on its monitor's active or open special
+     workspace. On KDE Plasma 6: a script written to a file only the user reads, loaded under a name of its own, run
+     once and unloaded, reports each window's client and buffer geometry, whether it shows on the current virtual
+     desktop, and each output, through `callDBus` to the helper, which answers only KWin's own connection. On GNOME:
+     the Shell extension of OSMates' Ubuntu desktop ([ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md)) answers
+     `com.osmates.WindowPlaces.Windows` with each window's client and buffer rectangles and whether it shows on the
+     active workspace, and `GetCurrentState` gives mutter's outputs and units. Another Wayland desktop, or a GNOME
+     without the extension, gives no box.
+   - The window is the one of the element's process titled as its toplevel's name, white space folded, whose size is
+     the toplevel's own: equal on a desktop that counts logical pixels, as toolkits do, and 1, 2 or 3 times it on one
+     that counts the display's pixels, as mutter's physical mode does, within a pixel either way.
+     GTK 3's positions start at the window's whole surface, so its window is the buffer rectangle where the desktop
+     gives one; Hyprland gives none, and a GTK 3 window with a shadow there matches nothing. No match, or two, is no
+     box. A toplevel read in the same batch places itself; an element read by ref reads its toplevel's name and extents
+     first.
+   - On Wayland the tree's `display` is display 0: the output whose EDID names port 0
+     ([ADR-0226](0226-displays-extend-one-desktop.md)), else the desktop's only output, in its own pixels. A desktop
+     that names no windows or no such output gives a tree without `display`, its elements without boxes, and no
+     `GetExtents` is asked. In measurements on Omarchy a GTK 3 window's controls held their OCR lines.
 9. **Actions an element lists.** From its action names (GetName, not GetActions' localized labels), ignoring case, its
    interfaces and states: `invoke` for a press (click, press, activate, jump, open), toggle, select or expand path;
    `toggle` on an element that toggles; `expand` and `collapse` on an expandable element with 'expand or contract',
@@ -176,10 +222,12 @@ What OSMates had:
 11. **Refs.** A ref names a bus name and path the helper listed, in walk.rs's table, under its tag and the epoch. One
     whose name left the bus, whose object is gone or defunct, or whose role or name changed is stale.
 12. **Code.** The agent library's `tree` holds the methods' params, `walk.rs`, `refs.rs` and `atspi.rs` (the rules),
-    `atspi/replies.rs` (the bodies' decoding), `atspi/source.rs` (the walk's source over a `Bus` trait, and `Reads`,
+    `atspi/replies.rs` (the bodies' decoding), `atspi/places.rs` (where the desktop shows each window: the match, the
+    offset and the desktops' answers' decoding), `atspi/source.rs` (the walk's source over a `Bus` trait, and `Reads`,
     which connects again after a closed connection with refs of a new tag) and `atspi/fake.rs` (a fake desktop and a
     bus that answers from a script, for the tests and the fuzz target). The executable's `accessibility/linux.rs` is
-    the zbus `Bus`, beside `windows.rs` and `macos.rs`, and `helper/linux.rs` the helper and its start, whose
+    the zbus `Bus`, beside `windows.rs` and `macos.rs`, with `accessibility/linux/places.rs`, which asks each desktop
+    where its windows are, and `helper/linux.rs` the helper and its start, whose
     `Helpers::ask` answers a locked screen before the helper; it re-exports the library's walk with the walk's tests,
     which drive it through UIA's rules.
 13. **Host.** `GuestAgent.accessibilityTree(_:epoch:display:)` takes the size the worker shows, which the runner reads
@@ -195,23 +243,28 @@ What OSMates had:
     it says to unlock it at the machine's window. `ServiceError.guestNotSignedIn` carries `loginScreen` from the
     agent's data, and it and `guestScreenLocked` carry the system, which `naming(_:system:)` takes from osmatesd's
     record of the machine. Telling the two unsigned cases apart keeps an agent that
-    reads right after `vm start` from restarting a machine about to sign in. The tools and the CLI name AT-SPI and say
-    a Linux Wayland desktop gives no boxes.
+    reads right after `vm start` from restarting a machine about to sign in. The tools and the CLI name AT-SPI and the
+    Wayland desktops that give boxes.
 14. **Untrusted data.** `agent_atspi_replies` reads seven bytes of scope, budget and screen, then answers each call of a
     tree, of actions on the first elements that list any and of a subtree by ref with the next error name, timeout or
     D-Bus body of any bytes from its input, which `replies.rs` decodes as it decodes the real bus's; it fails on a
     panic, an overflow, a box outside the display, a string past its cut, an answer past `MAX_ANSWER`, a ref of another
     tag or two focused elements. Its seeds are a fake desktop's answers to the same calls. zbus's reading of message
-    headers has no target: it runs as the account whose programs write those bytes, and what the helper gives root
-    crosses the helper's wire (`agent_helper_wire`) and the host's checks.
+    headers and `places.rs`'s reading of the desktops' answers have no target: they run as the account whose programs
+    write those bytes, `places.rs` takes only finite places inside the layout's coordinates, at most 512 windows and
+    titles cut where names are, and what the helper gives root crosses the helper's wire (`agent_helper_wire`) and the
+    host's checks.
 15. **Suite.** `IntegrationTests.LinuxDesktop` reads Thunar (its files in Detailed List) and Settings Manager 10 times
     each for their counts and medians, keeps both full reads for `ElementReadBudgetTests`, checks boxes against OCR
     before and after a resize, runs each action on an element that lists it and reads again for its effect (a GTK 3
     toggle cell in the autostart list of Session and Startup, `xfce4-session-settings`; File System's folders in
     Thunar's Tree pane), checks `-32000`, `-32010`, both Linux `-32008` words and a stopped app, runs the lean reads of ADR-0142
     on Thunar, and reads GNOME's and KDE's desktops on Wayland, whose fixtures set IsEnabled, at the size shown before
-    and after a resize. The toggle cell is not zenity's checklist: Debian 13's zenity (4.1.90) is GTK 4, whose check
-    buttons list no AT-SPI action; the suite records that zenity's check box lists no `toggle`.
+    and after a resize: KDE's Qt apps and Firefox on GNOME with their named elements inside their OCR lines' boxes,
+    GNOME's GTK 4 apps without boxes. On Omarchy a GTK 3 window's controls lie inside their OCR lines alone, beside a
+    second window, after it moves into the first one's place and after a resize, and zenity has no box. The toggle cell
+    is not zenity's checklist: Debian 13's zenity (4.1.90) is GTK 4, whose check buttons list no AT-SPI action; the
+    suite records that zenity's check box lists no `toggle` and no box.
 
 ## Consequences
 
@@ -225,8 +278,14 @@ What OSMates had:
 - `screen` lists windows another window covers, since AT-SPI has no stacking order; `focused` is unaffected.
 - GTK 4's check boxes list no action, since GTK 4 gives a check button no AT-SPI action of its own; agents click what
   `screen_text` finds. A known issue says so.
-- Elements on a Wayland desktop and in GTK 4 apps have no box; agents act on them by ref or click what `screen_text`
-  finds. A known issue says so.
+- Elements have boxes on X11, on Hyprland, on KDE Plasma 6 and on the GNOME of OSMates' Ubuntu desktop, outside GTK 4.
+  GTK 4 apps, which are most of GNOME's, give none until GTK counts its window positions from each container's
+  content box. Another Wayland desktop, a GNOME without OSMates' extension, as one made before it or by another app, a
+  window whose title another window of its program shares and a GTK 3 window with a shadow on Hyprland give none
+  either; agents act on those by ref or click what `screen_text` finds. A known issue says so.
+- A read on KDE Plasma loads, runs and unloads a script in KWin, and a read on GNOME asks OSMates' extension in the
+  Shell; any program of the user can ask that extension where the user's windows are.
+- The extension names GNOME 50, Ubuntu 26.04's: a later GNOME takes it once it is checked there and named.
 - Only Gecko's elements list `scroll_into_view` so far.
 - Xfce Settings Manager's icons and Thunar's icon and compact views list no items, since exo's accessible does not load
   on GTK 3; agents use Thunar's Detailed List, or click what `screen_text` finds. A known issue says so; the case goes
@@ -266,9 +325,19 @@ What OSMates had:
   press, which this decision does not synthesize.
 - X11's `_NET_CLIENT_LIST_STACKING` for the window order: AT-SPI has no window id to match, and Wayland has no such
   list. The default scope needs only the active window.
-- Boxes relative to their window on Wayland: `input_actions` would click the wrong place. The compositors' own D-Bus
-  APIs for window positions are each desktop's private interface; a Wayland client in the helper would still learn no
-  window position.
+- Boxes within their window as toolkits give them on Wayland: `input_actions` would click the wrong place, and a
+  Wayland client in the helper would still learn no window position.
+- A window's place guessed from the screenshot, its controls' names matched to OCR lines: wrong where windows overlap or
+  names repeat, and nothing a desktop says.
+- mutter's `QueryPointer`: it names only the window under the pointer, and mutter answers only Orca's connection.
+- KWin's `queryWindowInfo` and `getWindowInfo` over D-Bus: the first waits for a click on the window, the second needs
+  a window's id, which only a script lists.
+- The KWin script's output from the journal, as Accerciser reads it: the journal is the system's log, open to more
+  than the helper; `callDBus` hands the report to the helper alone.
+- `hyprctl -j clients`: the same answer through one more process each read.
+- GTK 4's window positions from where EWMH or the compositor shows its window: the window lands in place and its
+  controls tens of pixels off, as GTK leaves out its containers' padding.
+- Window positions for GTK 3, Qt and Gecko on X11: their screen positions need no match.
 - Setting IsEnabled from the agent: it would change the person's setting.
 - Each app's default action for `invoke`: GTK 3's cells list 'expand or contract' first.
 - The guest's own word for its system in a `-32008`'s words: osmatesd knows the machine's system from its record.
@@ -287,6 +356,8 @@ What OSMates had:
   cell by its own rule;
 - This decision changes point 9 of [ADR-0136](0136-debian-desktop-creation-with-xfce.md): the greeter's
   `-32008` carries `loginScreen` in its data, which tells it from nobody before the autologin;
+- This decision changes point 3 of [ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md): the GNOME desktop's seed
+  writes OSMates' Shell extension, and the session script enables it at each login;
 - This decision changes points 2, 7 and 8 of [ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md): a parser that runs as
   the account whose programs write its bytes, and whose results reach a more privileged process only across a
   boundary with its own target, may have no target of its own; the agent's target `agent_atspi_replies` is in
