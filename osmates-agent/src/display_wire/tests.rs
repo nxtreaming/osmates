@@ -102,8 +102,8 @@ fn a_layout_lists_outputs_on_ports_from_the_origin() {
     );
 }
 
-// Recorded from Omarchy on the engine: Hyprland lists the firmware's framebuffer, simpledrm's Unknown-1, right of the
-// ports' outputs, and spreads the pointer over it too.
+// Recorded from Omarchy on the engine while its GPU wasn't VGA: Hyprland listed the firmware's framebuffer, simpledrm's
+// Unknown-1, right of the ports' outputs, and spread the pointer over it too.
 const HYPRCTL_FIRMWARE: &str = r#"[{"id":0,"name":"Virtual-1","serial":"1","width":2880,"height":1800,"x":0,"y":0,
 "scale":2.00,"transform":0,"disabled":false},{"id":1,"name":"Virtual-2","serial":"2","width":2880,"height":1800,
 "x":1440,"y":0,"scale":2.00,"transform":0,"disabled":false},{"id":2,"name":"Unknown-1","description":"","serial":"",
