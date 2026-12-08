@@ -153,11 +153,14 @@ import Testing
     // `installed` from the agent's run alone.
     @Test func theirLinesReadAsTheSetUpsReport() {
         let failed = "\nOSMATES-DESKTOP failed the installer stopped with an error\n"
+        #expect(InstallerAnswers.errorCommand.contains(#"printf '\n%s\n' 'OSMATES-DESKTOP failed the installer"#))
         #expect(DesktopSetUpReport.read(failed).failure == "the installer stopped with an error")
         #expect(!AutoinstallAnswers.setUpScript.contains("installed"), "the live system never says it")
 
         let finish = AutoinstallAnswers.finishScript
         #expect(finish.hasPrefix(InstallerAnswers.consoleLine + "cloud-init status --wait > /dev/null 2>&1\ncode=$?\n"))
+        #expect(finish.contains(#"if [ "$code" != 0 ] && [ "$code" != 2 ]; then"#))
+        #expect(finish.contains(#"    say "failed cloud-init: exit $code""#))
         #expect(finish.hasSuffix("say \"progress 100\"\nsay installed\nsystemctl --no-block poweroff\n"))
         let ended = DesktopSetUpReport.read("\nOSMATES-DESKTOP progress 100\n\nOSMATES-DESKTOP installed\n")
         #expect(ended.installed && ended.progress == 100 && ended.failure == nil)

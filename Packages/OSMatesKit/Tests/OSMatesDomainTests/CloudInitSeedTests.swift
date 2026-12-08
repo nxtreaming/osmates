@@ -43,9 +43,12 @@ import Testing
         #expect(seed.userData.hasPrefix(expected))
     }
 
-    // Without the Mac user's ID the image picks the account's; with one, Fixtures/Answers has it (ADR-0082).
-    @Test func leavesTheIDOutWithoutTheMacUsers() {
-        #expect(!seed.userData.contains("uid:"))
+    // cloud-init takes the ID as an integer; a string is deprecated (ADR-0082).
+    @Test func givesTheAccountTheMacUsersID() {
+        var seed = seed
+        seed.uid = 501
+        #expect(seed.userData.contains("    lock_passwd: true\n    uid: 501\n"))
+        #expect(!self.seed.userData.contains("uid:"))
     }
 
     // The script writes the unit itself, so that it also works from the seed in a guest without cloud-init (ADR-0090).
@@ -66,6 +69,27 @@ import Testing
         #expect(!seed.userData.contains("osmates-agent.service\"\n"), "no unit in write_files")
         #expect(!seed.userData.contains("MIME-Version"))
         #expect(!seed.userData.contains("merge_how"))
+    }
+
+    // ADR-0090: systemd or OpenRC, the account's shell and doas rule, and the seed found by blkid or findfs.
+    @Test func installScriptCoversSystemdOpenRCAndNeither() {
+        let script = CloudInitSeed.installScript(user: "me")
+        #expect(script.hasPrefix("#!/bin/sh\nset -eu\nagent=/usr/local/bin/osmates-agent\n"))
+        #expect(script.contains("\nuser='me'\nif id \"$user\""))
+        #expect(script.contains("if [ -d /run/systemd/system ]; then"))
+        #expect(
+            script.contains(
+                "write_unit /etc/systemd/system/osmates-agent.service << 'EOF'\n\(CloudInitSeed.agentUnit)EOF\n"))
+        #expect(script.contains(Self.enablesBoth))
+        #expect(script.contains("elif command -v openrc-run > /dev/null; then"))
+        #expect(script.contains("cat > /etc/init.d/osmates-agent << 'EOF'\n\(CloudInitSeed.openRCScript)EOF\n"))
+        #expect(script.contains("rc-update add osmates-agent default"))
+        #expect(script.contains("the guest agent needs systemd or OpenRC\" > /dev/console\n    exit 1\n"))
+        #expect(script.contains("blkid -L cidata") && script.contains("findfs LABEL=CIDATA"))
+        #expect(script.contains(#"if [ "$(basename "$0")" = osmates-install ] && [ -f "$here/osmates-agent" ]; then"#))
+        #expect(CloudInitSeed.openRCScript.contains("supervisor=supervise-daemon\n"))
+        #expect(CloudInitSeed.openRCScript.contains("respawn_max=0\n"))
+        #expect(CloudInitSeed.openRCScript.contains("modprobe -q vmw_vsock_virtio_transport"))
     }
 
     // ADR-0134 decision 6: after systemd-binfmt, which drops every entry, and before sysinit.target, so that services
@@ -114,7 +138,15 @@ import Testing
         #expect(!script.components(separatedBy: "elif command -v openrc-run")[1].contains("timedated"))
     }
 
-    @Test func theInstallScriptQuotesTheAccountsName() {
+    // useradd only warns about a missing shell, which sshd refuses; Alpine's doas reads /etc/doas.d.
+    @Test func installScriptRepairsTheShellAndAddsADoasRule() {
+        let script = CloudInitSeed.installScript(user: "me")
+        #expect(script.contains(#"if [ ! -x "$shell" ] && command -v usermod > /dev/null; then"#))
+        #expect(script.contains(#"usermod -s /bin/sh "$user""#))
+        #expect(script.contains(#"'!' | '!!' | '!*')"#) && script.contains(#"usermod -p '*' "$user""#))
+        #expect(script.contains("printf '%s\\n' \"$rule\" > /etc/doas.d/osmates.conf"))
+        #expect(script.contains("chmod 0400 /etc/doas.d/osmates.conf"))
+        #expect(script.contains("printf '%s\\n' \"$rule\" >> /etc/doas.conf"))
         #expect(CloudInitSeed.installScript(user: "a'b").contains(#"user='a'\''b'"#))
     }
 
@@ -351,11 +383,15 @@ import Testing
         for account in ["user=", "usermod", "doas", "getent"] {
             #expect(!script.contains(account), "\(account)")
         }
+        #expect(script.contains(Self.enablesBoth))
+        #expect(script.contains("rc-update add osmates-agent default"))
     }
 
     // Run as osmates-install from a disc, the agent beside it is the one; no meta-data is needed there.
     @Test func findsItsFilesBesideItselfWithoutMetaData() {
         let script = CloudInitSeed.installScript(user: nil)
+        #expect(script.contains(#"if [ "$(basename "$0")" = osmates-install ] && [ -f "$here/osmates-agent" ]; then"#))
+        #expect(script.contains("    source=$here\n"))
         #expect(!script.contains("meta-data"))
         #expect(CloudInitSeed.agentInstallScriptPath.hasSuffix("/osmates-agent"), "the per-boot copy always mounts")
     }
@@ -521,6 +557,15 @@ import Testing
     // them last. tty0 stays /dev/console.
     @Test func logsTheKernelConsoleFromTheSecondBoot() throws {
         let script = CloudInitSeed.consoleScript
+        #expect(script.hasPrefix("#!/bin/sh\n"))
+        #expect(
+            script.contains(
+                #"grubby --update-kernel=ALL --args="console=hvc0 console=tty0 "#
+                    + #"systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80""#))
+        #expect(
+            script.contains(
+                "    cat > \"$settings.new\" << 'EOF'\n\(CloudInitSeed.consoleGrubSettings)EOF\n"))
+        #expect(script.contains("    mv \"$settings.new\" \"$settings\"\n    \"$@\"\nfi\n"))
         // Plain grub-mkconfig last, as Fedora and Debian have it beside their own tools.
         let tools = ["grubby", "update-grub", "pbl", "kernel-install", "grub-mkconfig"]
         let places = try tools.map { try #require(script.range(of: "command -v \($0)")).lowerBound }
@@ -727,6 +772,11 @@ import Testing
         let update = try #require(script.range(of: "retry update update_lists"))
         let install = try #require(script.range(of: "retry install install_packages"))
         #expect(stop.lowerBound < update.lowerBound && update.lowerBound < install.lowerBound)
+        #expect(script.contains("systemctl is-active --quiet apt-daily.service apt-daily-upgrade.service"))
+        #expect(script.contains("while apt_daily_runs && [ \"$waited\" -lt 900 ]; do"))
+        #expect(script.contains("[ \"$tries\" -lt 3 ] || fail \"$step\" \"$code\""))
+        #expect(script.contains("sleep 30"))
+        #expect(script.contains("-o DPkg::Lock::Timeout=600") && script.contains("-o Acquire::Retries=3"))
         #expect(script.contains("apt-get -q -o Acquire::Retries=3 --error-on=any update"), "a network failure retries")
     }
 

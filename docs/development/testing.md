@@ -181,9 +181,10 @@ test checks its generator against its file byte for byte:
 - `Answers`, every seed, answer file and set-up script a Linux or FreeBSD guest is given (cloud-init, Subiquity,
   Kickstart, Agama, Omarchy, nuageinit and the desktops' set-ups), which `OSMATES_WRITE_ANSWER_FIXTURES=1` rewrites from
   the generators. A change to a generator shows in review as its files' diff: read every changed line before you commit
-  a rewritten file. The tests beside them keep what a whole file cannot say, such as what a script must never hold, how
-  a value is quoted, and the scripts run against fake commands. `AnswerFileFixtureTests.isValidShell` reads every
-  script with `/bin/sh -n` and `/bin/dash -n`, the `/bin/sh` of Debian and Ubuntu guests.
+  a rewritten file. The tests beside them keep what a rewritten file could lose in a long diff: what a script must never
+  hold, the lines an ADR or a stated reason asks for, how a value is quoted, and the scripts run against fake commands.
+  `AnswerFileFixtureTests.isValidShell` reads every script with `/bin/sh -n` and `/bin/dash -n`, the `/bin/sh` of Debian
+  and Ubuntu guests.
 
 In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
 unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a
