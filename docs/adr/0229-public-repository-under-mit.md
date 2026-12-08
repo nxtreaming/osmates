@@ -78,8 +78,8 @@ date: 2026-12-05
 - A contributor license agreement: more for a contributor to sign than the MIT License needs. The DCO keeps the same
   terms in and out.
 - The DCO app from GitHub's marketplace: a third party that writes checks, for what a short job in CI does.
-- Discussions with GitHub's other default categories: General and Ideas overlap the issue forms and Discord, and
-  Announcements the release notes.
+- Discussions with GitHub's other default categories: General, Ideas, Polls and Show and tell overlap the issue forms
+  and Discord, and Announcements the release notes.
 
 ## Amendments
 

@@ -119,7 +119,7 @@ Search it first, since someone may have asked already.
 Report a bug or request a feature in [GitHub issues](https://github.com/osmates/osmates/issues/new/choose).
 Beta testers can also [post in the feedback forum](https://osmates.com/docs/report-a-problem).
 
-Report a vulnerability privately, as [SECURITY.md](SECURITY.md) explains. Never in a public issue.
+Report a vulnerability privately, as [SECURITY.md](SECURITY.md) explains. Never in a public issue or discussion.
 
 ## Contribute
 

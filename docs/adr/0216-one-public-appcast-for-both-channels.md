@@ -109,8 +109,8 @@ date: 2026-12-03
    `SystemWebAuthentication`, `FakeWebAuthentication`, `BrowserCallback.customScheme`
    ([ADR-0212](0212-account-sign-in-and-entitlements.md)'s private-use fallback), `KeychainSecretStore`'s delete by
    reference and the `osmates://` scheme stay. The welcome asks testers to turn on Send crash reports when
-   `updater.isBeta` and reports can be sent. Help has Report a Problem… after Known Issues and Ask a Question…
-   ([ADR-0229](0229-public-repository-under-mit.md) point 7) and before Collect Diagnostics…, which opens
+   `updater.isBeta` and reports can be sent. Help's Report a Problem… comes after Known Issues and Ask a Question…
+   ([ADR-0229](0229-public-repository-under-mit.md) point 7) and before Collect Diagnostics…, and opens
    `HelpLinks.reportProblem`, `https://osmates.com/docs/report-a-problem`. That page names where to report today, so
    moving that place after the beta is a guide edit.
 7. **The beta is public.** osmates.com's download page offers the newest release, or the newest beta while there is
