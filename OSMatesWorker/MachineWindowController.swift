@@ -69,7 +69,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     init(
         model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard,
         systemShortcuts: SystemShortcuts, attended: Bool, screens: any HostScreenChanges,
-        feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil }, offersAllDisplays: Bool = false
+        feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil },
+        feignedPointScale: @escaping () -> Int? = { nil }, offersAllDisplays: Bool = false
     ) {
         self.model = model
         self.offersAllDisplays = offersAllDisplays
@@ -87,7 +88,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             sizing: DisplayWindowSizing(
                 display: display, engine: spec.boot.engine, system: spec.guestSystem,
                 screenScale: Int((window.screen ?? NSScreen.main)?.backingScaleFactor ?? 1)),
-            screens: screens, feignedScreen: feignedScreen, ask: { [model] in await model.windowAsks(for: $0) })
+            screens: screens, feignedScreen: feignedScreen, feignedPointScale: feignedPointScale,
+            ask: { [model] in await model.windowAsks(for: $0) })
         let traits = model.traits
         toolbarDelegate = MachineToolbar(
             trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
