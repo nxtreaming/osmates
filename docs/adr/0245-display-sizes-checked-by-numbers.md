@@ -37,7 +37,7 @@ date: 2026-12-08
 ## Decision
 
 1. **The window's line.** A machine's window logs what it shows of its display, in the worker's log, each time that
-   changes: `Display 0's window: 1132 x 748 points on a screen at scale 2, showing 2264 x 1496 pixels at scale 2`
+   changes: `Machine window: 1132 x 748 points on a screen at scale 2, showing 2264 x 1496 pixels at scale 2`
    (`DisplayWindowReading`).
 2. **The displays phase.** The release soak has a phase `displays`, one cycle, after the second cold boots and before
    the end checks. It checks three machines one at a time, each with its window on the Mac's screen: the soak's Windows
@@ -97,6 +97,9 @@ date: 2026-12-08
 - Windows' EDID in the guest: viogpudo doesn't read it again after a live change.
 - Feigning a change of the Mac's displays with `TestScreenSize` in the soak: a Debug hook, and the soak checks the
   Release build.
+- Changing the Mac's screen mode with Quartz Display Services during the phase: a real change, but it changes the
+  person's screen for the session, and a window its smaller screen no longer holds scales the guest down by ADR-0170's
+  rule, which this comparison would call a failure.
 - A Debug build for the whole soak: not what ships (ADR-0118).
 - Desktops kept on the release Mac and cloned: they age with their images, and the catalog makes the desktop people
   get.
