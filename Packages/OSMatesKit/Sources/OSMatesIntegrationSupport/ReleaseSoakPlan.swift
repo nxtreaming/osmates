@@ -5,7 +5,7 @@ import OSMatesDomain
 // of one night and what it writes at the end (ADR-0118). ReleaseSoakRun in the integration tests drives it.
 public enum ReleaseSoakPlan {
     public enum Kind: String, Codable, Hashable, Sendable {
-        case restarts, coldBoots, featureUpdate, cumulativeUpdate, end
+        case restarts, coldBoots, featureUpdate, cumulativeUpdate, displays, end
     }
 
     public struct Phase: Codable, Hashable, Sendable {
@@ -21,7 +21,7 @@ public enum ReleaseSoakPlan {
     }
 
     // Each update is followed by boots of the updated system; the feature update comes while the clone and the ISO are
-    // the same build.
+    // the same build. The display sizes of three kinds of machine come before the end checks (ADR-0245).
     public static let phases = [
         Phase("restarts-1", .restarts, count: 50),
         Phase("cold-boots-1", .coldBoots, count: 10),
@@ -29,6 +29,7 @@ public enum ReleaseSoakPlan {
         Phase("restarts-2", .restarts, count: 50),
         Phase("cumulative-update", .cumulativeUpdate),
         Phase("cold-boots-2", .coldBoots, count: 10),
+        Phase("displays", .displays),
         Phase("end", .end),
     ]
 
@@ -113,7 +114,7 @@ public enum ReleaseSoakPlan {
         switch kind {
         case .restarts: index % 10 == 0
         case .coldBoots: index % 5 == 0
-        case .featureUpdate, .cumulativeUpdate, .end: false
+        case .featureUpdate, .cumulativeUpdate, .displays, .end: false
         }
     }
 
@@ -167,6 +168,8 @@ public enum ReleaseSoakPlan {
     public enum Check: String, Codable, Hashable, Sendable, CaseIterable {
         case bootManager, agent, loginScreen, worker, restarted, recovery, signIn, stop, display, network, disk, clock,
             devices, identity, events, bugcheck, daemon, crash, keepAwake, update, end, audit, host, memory
+        // The displays phase's (ADR-0245).
+        case displaySize
         // The week's soak's own (ADR-0211).
         case growth, stall, copy, share, pause
     }
@@ -1365,6 +1368,8 @@ extension ReleaseSoakPlan {
         public var cycles: [Cycle]
         public var featureUpdate: UpdateResult?
         public var cumulativeUpdate: UpdateResult?
+        // The displays phase's sizes, each beside its window's (ADR-0245).
+        public var displaySizes: [DisplaySizeCheck.Pair]
         public var daemonRestarts: DaemonRestarts
         public var resumes: [Resume]
         public var abandoned: [Abandoned]
@@ -1396,6 +1401,7 @@ extension ReleaseSoakPlan {
             self.selection = selection
             self.started = started
             cycles = []
+            displaySizes = []
             daemonRestarts = DaemonRestarts()
             resumes = []
             abandoned = []
@@ -1476,6 +1482,7 @@ extension ReleaseSoakPlan {
         public var phases: [PhaseSummary]
         public var featureUpdate: UpdateResult?
         public var cumulativeUpdate: UpdateResult?
+        public var displaySizes: [DisplaySizeCheck.Pair]
         public var daemonRestarts: DaemonRestarts
         public var resumes: [Resume]
         public var peakLoad: Double?
@@ -1531,6 +1538,7 @@ extension ReleaseSoakPlan {
                 update.detail = update.detail.map(redacted)
                 return update
             }
+            displaySizes = report.displaySizes
             daemonRestarts = report.daemonRestarts
             resumes = report.resumes
             peakLoad = report.peakLoad

@@ -115,6 +115,15 @@ import Testing
         #expect(sizing.settle(at: start + .seconds(1)) == [], "opening asked nothing")
     }
 
+    // A person's resize may have grown the display past the share a new window takes (ADR-0245 point 8).
+    @Test func reopensAtItsDisplaysSizeWithinTheWholeScreen() {
+        let grown = unopened(2800, 1700)
+        #expect(grown.openingContentSize(screen: screen) == Size(width: 1210, height: 734), "80% of the screen")
+        #expect(grown.reopeningContentSize(screen: screen) == Size(width: 1400, height: 850))
+        #expect(unopened(3200, 2000).reopeningContentSize(screen: screen) == Size(width: 1472, height: 920))
+        #expect(grown.reopeningContentSize(screen: nil) == Size(width: 1400, height: 850))
+    }
+
     // Screenshots of a Virtualization.framework machine are of its window: one that fits opens pixel for pixel.
     @Test func aVirtualizationWindowOpensAtItsDisplaysSizeWhenTheScreenHoldsIt() {
         let testGuest = DisplayWindowSizing(

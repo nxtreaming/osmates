@@ -102,11 +102,12 @@ public struct DisplayWindowSizing: Sendable {
 
     // Virtualization.framework screenshots are of the window, so its window scales down only as far as `screen` needs.
     public func openingContentSize(screen: Size?) -> Size {
-        let points = points(of: shown)
-        guard let screen else { return points }
-        let room = engine == .virtualization ? 1 : Self.screenShare
-        let share = min(1, room * screen.width / points.width, room * screen.height / points.height)
-        return Size(width: (points.width * share).rounded(), height: (points.height * share).rounded())
+        fitted(points(of: shown), into: screen, room: engine == .virtualization ? 1 : Self.screenShare)
+    }
+
+    // A window with a saved frame may fill more of its screen than a new one opens at (ADR-0245 point 8).
+    public func reopeningContentSize(screen: Size?) -> Size {
+        fitted(points(of: shown), into: screen)
     }
 
     // The window is on screen with its view installed, at its saved frame or the opening size.
@@ -238,11 +239,7 @@ public struct DisplayWindowSizing: Sendable {
     }
 
     private mutating func follow(content: Size, screen: Size?) -> [Action] {
-        var target = points(of: shown)
-        if let screen {
-            let share = min(1, screen.width / target.width, screen.height / target.height)
-            target = Size(width: (target.width * share).rounded(), height: (target.height * share).rounded())
-        }
+        let target = fitted(points(of: shown), into: screen)
         guard !Self.matches(target, content) else { return [] }
         ownChange = target
         return [.resizeWindow(target)]
@@ -260,6 +257,12 @@ public struct DisplayWindowSizing: Sendable {
         guard !(requests.last ?? shown).sameSize(as: display) else { return [] }
         requests.append(display)
         return [.request(display)]
+    }
+
+    private func fitted(_ size: Size, into screen: Size?, room: Double = 1) -> Size {
+        guard let screen else { return size }
+        let share = min(1, room * screen.width / size.width, room * screen.height / size.height)
+        return Size(width: (size.width * share).rounded(), height: (size.height * share).rounded())
     }
 
     private func points(of display: DisplaySpec) -> Size {

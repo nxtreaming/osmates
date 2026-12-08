@@ -811,10 +811,25 @@ A release of the default channel, from 1.0.0, gets the release soak of its code 
 [Release soak](releasing.md#release-soak)). `scripts/release/release-soak.sh` checks the Mac, then runs
 `make windows-base` and `make soak`: this tree's Release build on a throwaway clone `it-soak-<run>` of the Windows base
 with 6 GiB and no window, 50 restarts of Windows, 10 cold boots, Windows Setup's in-place upgrade from the base's ISO,
-50 restarts, the pinned cumulative update, 10 cold boots and end checks, with `osmatesd` restarted on purpose 4 times
-and the guest's display, network, disk, clock, devices and event log checked after every boot, and the worker's memory
-against its budget ([ADR-0149](../adr/0149-worker-memory-budget-and-notifications.md)). Allow 4 to 6 hours on an M4
-Pro and 60 GB free beside the base, ISO and downloaded 4.5 GB update.
+50 restarts, the pinned cumulative update, 10 cold boots, the displays and end checks, with `osmatesd` restarted on
+purpose 4 times and the guest's display, network, disk, clock, devices and event log checked after every boot, and the
+worker's memory against its budget ([ADR-0149](../adr/0149-worker-memory-budget-and-notifications.md)). Allow 4 to 6
+hours on an M4 Pro, the displays phase on top, and 60 GB free beside the base, ISO and downloaded 4.5 GB update.
+
+The displays phase checks the display's size by numbers on the clone, then on a `debian-13-desktop` it makes on the
+OSMates engine and one on Apple Virtualization, one at a time with its window on the Mac's screen, each desktop deleted
+after ([ADR-0245](../adr/0245-display-sizes-checked-by-numbers.md)). At scale 1 and 2 it resizes to a size off the
+standard list and then stops and starts the machine, and each time compares the window's points times the scale with
+the worker's display, `vm info`, the guest's mode and Linux's preferred mode. The record keeps every pair. To run the
+check alone, on clones of stopped library machines, with any build:
+
+```sh
+OSMATES_DISPLAY_SIZES_MACHINES=<a Windows machine>,<a Linux desktop> \
+  make integration INTEGRATION_FILTER=IntegrationTests/DisplaySizes
+```
+
+A Debug build with `OSMATES_DISPLAY_SIZES_WINDOW_SCALE=1` gives each clone's window one pixel a point through the
+worker's `TestWindowScale`, and the check must then fail at scale 2.
 
 The soak uses the integration lock and runs one guest. It prevents idle sleep; keep a laptop open and plugged in. A run
 cut short, by its time limit or a killed process, goes on at the next `make soak` of the same request (commit, phases,

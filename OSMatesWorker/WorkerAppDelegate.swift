@@ -542,9 +542,13 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let feigned = TestScreenSize(machine: model.spec.id)
             let screens: any HostScreenChanges = MergedScreenChanges([ScreenParameterChanges(), feigned])
             let feignedScreen: () -> DisplayWindowSizing.Size? = { feigned.size }
+            let feignedPointScale: () -> Int? = { [machine = model.spec.id.description] in
+                Self.testWindowScale(for: machine)
+            }
         #else
             let screens: any HostScreenChanges = ScreenParameterChanges()
             let feignedScreen: () -> DisplayWindowSizing.Size? = { nil }
+            let feignedPointScale: () -> Int? = { nil }
         #endif
         let oneDisplay = hostMacOS.flatMap { macOS in
             model.spec.hasDisplayPorts(on: macOS) ? nil : model.spec.oneDisplayReason(on: macOS)
@@ -552,7 +556,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let controller = MachineWindowController(
             model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts,
             attended: attentionAsked, screens: screens, feignedScreen: feignedScreen,
-            offersAllDisplays: hostMacOS != nil && oneDisplay == nil)
+            feignedPointScale: feignedPointScale, offersAllDisplays: hostMacOS != nil && oneDisplay == nil)
+        let logger = logger
+        controller.displaySizer.readingChanged = { logger.notice("\($0, privacy: .public)") }
         controller.openLink = { link in Self.open(link) }
         makeAllDisplays(model: model, machine: controller, oneDisplay: hostMacOS == nil ? .noDisplay : oneDisplay)
         controller.openAccountSettings = { AppLinkOpener.open(AccountLink.settings.url, in: Self.app) }
@@ -1141,6 +1147,14 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     extension UserDefaults {
         @objc(TestScreenSize) nonisolated dynamic fileprivate var testScreenSize: [String: Any]? {
             dictionary(forKey: "TestScreenSize")
+        }
+    }
+
+    // `defaults write com.osmates.OSMates.Worker TestWindowScale -dict-add <machine id> -int 1` (ADR-0245 point 6).
+    extension WorkerAppDelegate {
+        nonisolated fileprivate static func testWindowScale(for machine: String) -> Int? {
+            let value = UserDefaults.standard.dictionary(forKey: "TestWindowScale")?[machine]
+            return (value as? NSNumber)?.intValue ?? (value as? String).flatMap { Int($0) }
         }
     }
 

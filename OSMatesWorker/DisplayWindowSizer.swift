@@ -28,15 +28,27 @@ final class DisplayWindowSizer {
     var feignedFullScreen: (size: DisplayWindowSizing.Size, scale: Int)?
     // Requests the runner has yet to answer.
     private var asking = 0
+    // Setting it reports at once, as the window may show its display before the worker sets it (ADR-0245).
+    var readingChanged: (DisplayWindowReading) -> Void = { _ in } {
+        didSet {
+            lastReading = nil
+            report()
+        }
+    }
+    private var lastReading: DisplayWindowReading?
+    // A Debug worker's TestWindowScale, a mis-scale the release soak's display check must fail on (ADR-0245).
+    private let feignedPointScale: () -> Int?
 
     init(
         window: NSWindow, sizing: DisplayWindowSizing, screens: any HostScreenChanges,
         feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil },
+        feignedPointScale: @escaping () -> Int? = { nil },
         ask: @escaping (DisplaySpec) async -> DisplayResizeResult?
     ) {
         self.window = window
         self.sizing = sizing
         self.feignedScreen = feignedScreen
+        self.feignedPointScale = feignedPointScale
         self.ask = ask
         screenChanges = ScreenChangeFollower(
             changes: screens, began: { [weak self] in self?.screensChanging() },
@@ -71,11 +83,15 @@ final class DisplayWindowSizer {
     }
 
     // A window without a saved frame takes its opening size, centred; a saved one may be on a screen of another scale.
-    func open(fittingFirst fits: Bool) {
+    // Without `keepingSavedSize` a saved frame gives only the place: its size may be a shutdown console's (ADR-0245).
+    func open(fittingFirst fits: Bool, keepingSavedSize: Bool = true) {
         if fits {
             let size = sizing.openingContentSize(screen: screenSize)
             window.setContentSize(NSSize(width: size.width, height: size.height))
             window.center()
+        } else if !keepingSavedSize {
+            let size = sizing.reopeningContentSize(screen: screenSize)
+            resize(to: NSSize(width: size.width, height: size.height))
         }
         if let scale = window.screen?.backingScaleFactor {
             _ = sizing.screenScaleChanged(to: Int(scale), content: contentSize)
@@ -182,12 +198,32 @@ final class DisplayWindowSizer {
             }
         }
         constrain()
+        report()
+    }
+
+    private func pointScaled(_ size: NSSize) -> NSSize {
+        guard let scale = feignedPointScale(), DisplaySpec.scales.contains(scale), scale != sizing.shown.scale else {
+            return size
+        }
+        let factor = Double(sizing.shown.scale) / Double(scale)
+        let drawn = NSSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
+        sizing.keepsContent(DisplayWindowSizing.Size(width: drawn.width, height: drawn.height))
+        return drawn
+    }
+
+    private func report() {
+        let content = contentSize
+        let reading = DisplayWindowReading(
+            width: content.width, height: content.height, screenScale: backingScale, shown: sizing.shown)
+        guard reading != lastReading else { return }
+        lastReading = reading
+        readingChanged(reading)
     }
 
     // Full screen keeps its size. The top left corner stays.
     private func resize(to content: NSSize) {
         guard !window.styleMask.contains(.fullScreen) else { return }
-        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: content))
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: pointScaled(content)))
         frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
         if let visible = window.screen?.visibleFrame {
             frame.origin.x = min(max(frame.origin.x, visible.minX), max(visible.minX, visible.maxX - frame.width))

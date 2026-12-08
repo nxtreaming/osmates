@@ -463,6 +463,7 @@ final class ReleaseSoakRun {
             case .coldBoots: try await coldBoots(index: cycle)
             case .featureUpdate: try await updatesTheFeatures(from: update)
             case .cumulativeUpdate: try await installsTheCumulativeUpdate(from: update)
+            case .displays: try await checksTheDisplaySizes()
             case .end: try await endChecks()
             }
         } catch let error where !Self.isCancellation(error) {
@@ -1364,6 +1365,34 @@ final class ReleaseSoakRun {
         try await comparesTheDevices()
         try await probes(kind: .cumulativeUpdate)
         checksTheHost()
+    }
+
+    // MARK: - Displays
+
+    // A cut cycle's desktops go first; the clone ends running without its window for the end checks (ADR-0245).
+    func checksTheDisplaySizes() async throws {
+        let check = DisplaySizesRun(environment: environment)
+        let desktops = [DisplaySizeCheck.Machine.linuxEngine, .linuxVirtualization].map {
+            (machine: $0, name: "\(name)-\($0.rawValue)")
+        }
+        for desktop in desktops {
+            environment.delete(desktop.name)
+        }
+        await check.checks(.windowsEngine, named: name, restoring: true)
+        for desktop in desktops {
+            do {
+                try check.makesADesktop(desktop.name, on: desktop.machine.engine)
+                await check.checks(desktop.machine, named: desktop.name, restoring: false)
+            } catch {
+                fail(.displaySize, "\(desktop.machine): \(desktop.name) could not be made: \(error)")
+            }
+            environment.delete(desktop.name)
+        }
+        checkpoint.report.displaySizes = check.pairs
+        current.findings += check.findings
+        current.notes += check.notes
+        try await windows.startsAlone(name, windows.windowOptions + ["--wait", "agent"])
+        try await windows.answers()
     }
 
     // MARK: - The end
