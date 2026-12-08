@@ -170,8 +170,8 @@ enum ReplyFrames {
         return frame
     }
 
-    // Destination unreachable: administratively prohibited, ICMP type 3 code 13 (RFC 1812 5.2.7.1) and ICMPv6 type 1
-    // code 1 (RFC 4443 3.1), or port unreachable, code 3 (RFC 1122 4.1.3.1) and code 4.
+    // Destination unreachable, ICMP type 3 and ICMPv6 type 1: administratively prohibited, codes 13 (RFC 1812 5.2.7.1)
+    // and 1 (RFC 4443 3.1), or port unreachable, codes 3 (RFC 1122 4.1.3.1) and 4.
     enum Unreachable {
         case prohibited
         case port

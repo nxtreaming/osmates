@@ -453,8 +453,8 @@ extension ServiceError: CustomStringConvertible {
         let one = credentials.count == 1
         return Explanation(
             problem: "\(machine) has \(one ? "a credential" : "credentials") granted (\(names(credentials))). "
-                + "With Open network access on Apple Virtualization its connections wouldn't pass through OSMates, so "
-                + "\(one ? "it" : "they") would stop working.",
+                + "With Open network access on Apple Virtualization, its connections wouldn't pass through OSMates "
+                + "and \(one ? "the credential" : "the credentials") would stop working.",
             suggestion: "Revoke \(one ? "it" : "them") in the machine's Settings > Agents first, then set Open.",
             kind: .wrongInput)
     }

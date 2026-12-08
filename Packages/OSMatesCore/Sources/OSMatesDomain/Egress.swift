@@ -429,7 +429,8 @@ public enum EgressReason: String, Codable, Hashable, Sendable, CaseIterable {
     case detached
     case loopback
     case host
-    // The credential proxy's (ADR-0160): a request it sent on to a granted host, and its own refusals.
+    // ADR-0160: a request the credential proxy sent on to a granted host, the proxy's own refusals, and UDP the filter
+    // refused there.
     case credential
     case grantEnded = "grant_ended"
     case refusedRequest = "refused_request"

@@ -185,7 +185,8 @@ import Testing
         #expect(
             lines == [
                 "osmates: my dev has credentials granted (gh and npm). With Open network access on Apple "
-                    + "Virtualization its connections wouldn't pass through OSMates, so they would stop working.",
+                    + "Virtualization, its connections wouldn't pass through OSMates and the credentials would stop "
+                    + "working.",
                 "Revoke them in the machine's Settings > Agents first, then set Open.",
                 "To revoke gh: osmates credential revoke gh 'my dev'",
                 "To revoke npm: osmates credential revoke npm 'my dev'",
