@@ -65,6 +65,14 @@ BENCH_APP     := $(DERIVED_DATA)/Build/Products/Release/OSMates.app
 # A stopped machine whose running clone `make mcp-conformance` also calls the tools that read a machine on.
 CONFORMANCE_MACHINE ?=
 
+# What `make test` runs, in turn; `make check` leaves out the timing tests and the fuzz corpus.
+TEST_GOALS    := test-swift test-repository test-timing test-fuzz-corpus test-agent test-scripts test-sdk
+SCRIPT_CHECKS := test-appcast.sh test-cask.sh test-release.sh test-announce.sh test-check-interface.sh test-benchmark.sh
+SDK_CHECKS    := test-sdk-python.sh test-sdk-typescript.sh test-vagrant.sh test-hermes.sh
+
+# How long `make hdr-look` shows its pattern, in seconds.
+HDR_SECONDS   ?= 20
+
 # What `make integration` runs: a suite or a test, such as IntegrationTests/Windows/checksWindows.
 INTEGRATION_FILTER ?= OSMatesIntegrationTests
 
@@ -113,7 +121,8 @@ SBOM_OUTPUT   ?= $(dir $(DMG))
 # The disk image `make dmg` lays out APP in, the tree's build unless APP names another (ADR-0213).
 OUT           ?= .build/dmg/OSMates.dmg
 
-.PHONY: help all build edition build-tests agent agent-variant update-variant libtpms virgl dxmt test fuzz fuzz-names \
+.PHONY: help all build edition build-tests agent agent-variant update-variant libtpms virgl dxmt test test-build \
+	test-swift test-repository test-timing test-fuzz-corpus test-agent test-scripts test-sdk hdr-look fuzz fuzz-names \
 	fuzz-swift fuzz-agent integration windows-base macos-base \
 	uitest contract soak soak-week benchmark mcp-conformance format lint check clean integration-locked \
 	windows-base-locked macos-base-locked uitest-locked contract-locked soak-locked soak-week-locked benchmark-locked \
@@ -198,12 +207,52 @@ dxmt: $(DXMT) ## Build DXMT and the LLVM libraries it links.
 $(DXMT): scripts/build/build-dxmt.sh $(DXMT_INPUTS)
 	scripts/build/build-dxmt.sh $@
 
-## The unit tests, then on the same build the timing tests alone, the Activity table's and the marks on 5,000 copied
-## files, which no other suite's work may count in (ADR-0107 point 7, ADR-0129), and the fuzz targets' corpus and fixed
-## mutations, whose children then have the processors to themselves; a child that traps prints where; cargo test
-## replays the agent's fuzz corpus (ADR-0103).
-test: $(LIBTPMS) $(VIRGL) $(DXMT) ## Run unit, timing, fuzz corpus and script tests.
-	PACKAGE="$(PACKAGE)" AGENT="$(AGENT)" CURDIR="$(CURDIR)" scripts/test/unit-tests.sh
+## Each goal of TEST_GOALS, the next one also after one fails; make test fails at the end if any did.
+test: ## Run the unit, repository, timing, fuzz corpus, agent, script and SDK tests.
+	@$(MAKE) --no-print-directory -k $(TEST_GOALS)
+
+## The package's tests, built once for the goals that run them.
+test-build: $(LIBTPMS) $(VIRGL) $(DXMT)
+	swift build --package-path $(PACKAGE) --build-tests
+
+SWIFT_TESTS := PACKAGE="$(PACKAGE)" AGENT="$(AGENT)" CURDIR="$(CURDIR)" scripts/test/swift-tests.sh
+
+test-swift: test-build ## Run the package’s unit tests.
+	$(SWIFT_TESTS) unit
+
+## RepositoryChecks: the scripts, docs, release files and module imports the repository keeps.
+test-repository: test-build ## Run the repository checks.
+	$(SWIFT_TESTS) repository
+
+## The Activity table's timing tests and the marks on 5,000 copied files alone, which no other suite's work may count
+## in (ADR-0107 point 7, ADR-0129).
+test-timing: test-build ## Run the timing tests alone.
+	$(SWIFT_TESTS) timing
+
+## The fuzz targets' corpus and fixed mutations, whose children then have the processors to themselves; a child that
+## traps prints where (ADR-0103).
+test-fuzz-corpus: test-build ## Run the fuzz targets’ corpus.
+	$(SWIFT_TESTS) fuzz-corpus
+
+## cargo test, which replays the agent's fuzz corpus (ADR-0103), then the tests of the agent's macOS capture package and
+## of scripts/test/metal-probe; none of them needs the package's build.
+test-agent: ## Run the agent’s cargo test and the capture and Metal packages’ tests.
+	cd $(AGENT) && cargo test --locked
+	$(SWIFT_TESTS) agent-packages
+
+## The release, appcast, cask, announcement, interface check and benchmark scripts against fakes.
+test-scripts: ## Run the release, appcast and other script checks.
+	@failed=; for script in $(SCRIPT_CHECKS); do scripts/test/$$script || failed="$$failed $$script"; done; \
+		[ -z "$$failed" ] || { echo "make test-scripts: failed:$$failed" >&2; exit 1; }
+
+## The SDKs' and integrations' own suites against fakes of osmates; each says when it skips for a missing tool.
+test-sdk: ## Run the SDK and integration suites.
+	@failed=; for script in $(SDK_CHECKS); do scripts/test/$$script || failed="$$failed $$script"; done; \
+		[ -z "$$failed" ] || { echo "make test-sdk: failed:$$failed" >&2; exit 1; }
+
+## ScanoutHDRLookTests' HDR test pattern in EDR, for HDR_SECONDS, for a person to look at (ADR-0206).
+hdr-look: test-build ## Show the HDR test pattern for HDR_SECONDS.
+	OSMATES_HDR_LOOK=$(HDR_SECONDS) swift test --package-path $(PACKAGE) --skip-build --filter ScanoutHDRLookTests
 
 ## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in
 ## .build/fuzz/findings and .build/fuzz/agent/findings; with OSMATES_FUZZ_REPLAY, that input alone (ADR-0103). A name in
@@ -519,7 +568,8 @@ lint: shell-check ## Check source formatting and conventions.
 	cd $(AGENT) && cargo clippy --locked --release --target aarch64-unknown-linux-musl -- -D warnings
 	cd $(AGENT) && cargo clippy --locked --release --all-targets --target aarch64-pc-windows-gnullvm -- -D warnings
 
-check: lint test ## Run lint and unit tests.
+check: ## Run lint and every test goal but the timing tests and the fuzz corpus.
+	@$(MAKE) --no-print-directory -k lint $(filter-out test-timing test-fuzz-corpus,$(TEST_GOALS))
 
 clean: ## Remove build outputs.
 	rm -rf .build $(PACKAGE)/.build $(INTEGRATION)/.build $(LIBTPMS) $(VIRGL) $(ANGLE) $(VULKAN) $(DXMT) $(AGENT)/target

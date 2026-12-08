@@ -10,13 +10,13 @@ import Testing
 
 // An HDR test pattern for a person to look at: a 16-bit floating-point scanout drawn by the real renderer in a window
 // whose layer is in EDR, as a guest's HDR desktop would be (ADR-0206). It runs only with OSMATES_HDR_LOOK set to the
-// seconds to show it, and needs `make virgl`'s libraries.
+// seconds to show it, as `make hdr-look` sets it, and needs `make virgl`'s libraries.
 @MainActor
 @Suite(
     .serialized, .timeLimit(.minutes(5)),
     .enabled(
         if: ProcessInfo.processInfo.environment["OSMATES_HDR_LOOK"] != nil,
-        "Set OSMATES_HDR_LOOK to the seconds to show the pattern."))
+        "Run make hdr-look, or set OSMATES_HDR_LOOK to the seconds to show the pattern."))
 struct ScanoutHDRLookTests {
     static let (width, height) = (1280, 720)
 
