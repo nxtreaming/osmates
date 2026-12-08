@@ -66,6 +66,10 @@ built on it.
    - The account name is the one the person gives, or the first user of a graphical session the agent reports, when
      it is 1 to 32 of POSIX's portable filename characters, not starting with `-`. Until then ssh needs a user and a
      workspace a path, as for imported Windows.
+   - The network settings stay the guest's. Once the worker's check finds no address in the guest (ADR-0078's
+     `noAddress`), `vm info` and `vm_info` say its settings may still name the network card it had in its app, and link
+     the guide's commands for each distribution:
+     `https://osmates.com/docs/known-issues#imported-linux-machine-has-no-network`. OSMates never edits the settings.
 4. **macOS: where its files come from.** Only from:
    - a folder with `HardwareModel`, `MachineIdentifier` and `AuxiliaryStorage` at its top, as Apple's `VM.bundle`; the
      disk is `Disk.img`, else the one disk at its top or in `Data/` that starts a system, as in a folder without
@@ -84,7 +88,7 @@ built on it.
    - Bounds: the hardware model at most 64 KiB, the identifier at most 4 KiB, the auxiliary storage a regular file of
      1 to 256 MiB.
    - The disk is RAW, or ASIF converted as ADR-0090 point 6 converts it, from a copy in the staging folder.
-5. **macOS: identity.**
+5. **macOS: identity and processors.**
    - Kept, the identifier comes along; new, none is written and the first start makes one. Its `VirtualMachineID` is
      new either way.
    - A kept identifier is never refused: the survey and `vm info` say not to run it in its app, or another copy here,
@@ -92,11 +96,22 @@ built on it.
    - The password is optional, for `vm sign-in`. The agent installs from the guest tools share, which the machine gets
      at cold starts until its agent answered; its never-answered hint says to run OSMates Agent.pkg from My Shared
      Files.
+   - A machine whose app gave it fewer than 4 CPUs gets 4, unless the import names its CPUs. Web pages stay blank in
+     macOS 27 with fewer, from a core count check that WebKit has since removed (bug 323881) and macOS 27.2.1 still
+     has; the survey doesn't read which macOS the disk holds (point 1). The form starts at 4 and says why while it
+     stays at 4, and the check and the import's result say it too, from `ImportRecord.cpuCountInApp`; `vm info`
+     doesn't. Nothing is refused or warned about: the person lowers it in the form, with `--cpus` or `cpus`, or in
+     the machine's settings.
 6. **For every system.**
-   - A disk image another process holds a lock on, as Virtualization.framework does while a machine runs, is still
-     open: the child tries `flock(LOCK_SH | LOCK_NB)` on each handed file.
-   - A `*.vzvmsave` entry, or `Data/vmstate` in a config.plist bundle whose Backend is Apple, is `suspended`, beside
-     ADR-0117's checkpoint and `.vmss`.
+   - A file another process holds a lock on is still open, as Virtualization.framework holds a running machine's disks
+     (ADR-0124) and QEMU the images it opened. The child asks `fcntl(F_GETLK)` whether a write lock over each handed
+     file would conflict, which any other owner's lock does: `flock`'s, `fcntl`'s or an open file description's,
+     shared or exclusive. It takes no lock. A file system that answers no `F_GETLK` gets `flock(LOCK_SH | LOCK_NB)`,
+     which only an exclusive lock refuses. QEMU's lock is a read lock on single bytes from byte 100 on, which a shared
+     `flock` never meets. An app whose running machine holds no lock is not seen.
+   - A `*.vzvmsave` or `*.vmss` entry, or `Data/vmstate` in a config.plist bundle whose Backend is Apple, is
+     `suspended`, beside ADR-0117's checkpoint. Below depth 2 the client's walk of a chosen folder lists those names
+     alone, to depth 4 and over at most 4,096 names, and hands none of them.
    - A disk with snapshot layers beside it, `<image>.<name>.asif`, RAW or ASIF alike, is refused: its current state is
      in the layers, which neither diskutil nor DiskImageKit reads as blocks.
 7. **Other disks.**
@@ -165,7 +180,11 @@ built on it.
 - Linux and macOS machines from other apps keep their systems, files and, for macOS, their identifier.
 - A Linux whose loader sits only behind a boot entry needs one command in its app first.
 - An imported Linux machine has no cloud-init from OSMates: the person's host keys, accounts and network settings stay.
-  Its network may stay down until its settings take the new interface or MAC; the agent answers over vsock regardless.
+  Its network may stay down until its settings take the new interface or MAC; the agent answers over vsock regardless,
+  and `vm info` and `vm_info` link the commands that fix it.
+- A macOS machine its app ran on fewer than 4 CPUs takes 4 of this Mac's here, unless the person names fewer.
+- An app whose running machine locks no file, or that keeps a saved state more than 4 folders down, still isn't seen
+  as running.
 - A macOS machine from an app whose layout has no public description cannot come in.
 - A machine with snapshots in stacked layers comes in only once its app merged them.
 - An ASIF disk takes room for its copy and its RAW while it converts.
@@ -181,6 +200,12 @@ built on it.
 - Writing `BOOTAA64.EFI` onto the converted disk: a loader moved out of its folder may not find its configuration, and
   it writes into the guest's file system.
 - A cloud-init seed for imported Linux: a new instance changes the person's system.
+- A step that rewrites an imported Linux machine's network settings for its new card: the settings differ by network
+  stack, and it edits a system the person set up (point 10).
+- Raising only a macOS 27 machine's CPUs: it needs the system version inside the APFS container, which the survey
+  doesn't read (point 1), and a machine on macOS 26 can update to 27 here.
+- Walking a chosen folder to its end for saved states: a folder chosen by mistake, such as the home folder, would be
+  read whole.
 - A Linux preparation script that rewrites the boot loader or the initramfs: the commands differ by distribution.
 - Reading other macOS layouts or the auxiliary storage's contents.
 - Refusing a macOS identifier another library machine has: refusing a second copy remains undecided, and the other
@@ -202,8 +227,9 @@ built on it.
 - This decision changes point 1 of [ADR-0117](0117-imported-windows-machines-keep-system-uuid.md): an import is a Windows,
   macOS or Linux machine, told by its boot disk or, for an ASIF disk, by its settings, and its other disks come
   along; point 3: the settings also give a Linux machine's MAC address, a macOS machine's platform files and the
-  other disks; points 6, 16 and 18: the survey names the system and the other disks, a disk another process locks is
-  still open, and `ImportProblem` changes as point 9 below says;
+  other disks; point 4: the walk lists saved states below depth 2; points 6, 16 and 18: the survey names the system
+  and the other disks, a file another process locks is still open, and `ImportProblem` changes as point 9 below says;
+  point 10: a macOS machine gets at least 4 CPUs unless the import names them;
 - This decision changes points 8 and 11 of [ADR-0090](0090-linux-machines-from-arm-disk-images.md): an imported Linux disk passes the
   same boot check, and `osmates-install` also runs from the OSMATES disc without touching an account;
 - This decision changes point 13 of [ADR-0093](0093-daemon-updates-restore-running-machines.md): an imported Linux
