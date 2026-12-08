@@ -58,7 +58,7 @@ date: 2026-12-08
    | `RestoreImages.latest` | osmatesd `--latest-restore-image` | its own words with exit status 1: `restoreImageLookupFailed` with them | `restoreImageLookupFailed` with the failure |
    | `TailscaleCommand` | `tailscale` | no command where Tailscale installs it: `noTailscale`; `status` that says "Failed to connect to local Tailscale daemon": `notConnected` | `TailnetProblem.commandFailed`, `certificate` or `CloudProblem.funnel` with the failure; `cert` quotes no standard output |
    | `DockerCredentials` | `docker-credential-<name> get` | "credentials not found" on standard output: no login; past its limit: `helperTimedOut` | the `ToolFailure` |
-   | `SystemGit.activeDeveloperFolder` | `xcode-select -p` | exit status 2, or "unable to get active developer directory": no developer folder, so `gitUnavailable` | `workspaceRefused` with the failure |
+   | `SystemGit.activeDeveloperFolder` | `xcode-select -p` | exit status 2, or "unable to get active developer directory" in either case (macOS 27 writes "Unable"): no developer folder, so `gitUnavailable` | `workspaceRefused` with the failure |
    | `SystemGit` | `git` | `rev-parse --is-inside-work-tree` with 128 and "not a git repository": no work tree; `rev-parse --verify -q HEAD` and `config --get` with 1: no commit, no value | `workspaceRefused` with the failure |
    | `SystemLog` | `log show` | past its limit: `timedOut`; "Must be admin" or "Must be root": `notAdministrator` | `SystemLogProblem.failed` with the failure |
    | `SystemLogAuditHeads` | `log show` | none | `AuditHeadsError.unreadable` with the failure |

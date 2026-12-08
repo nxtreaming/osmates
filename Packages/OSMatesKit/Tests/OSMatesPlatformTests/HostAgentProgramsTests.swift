@@ -33,8 +33,7 @@ import Testing
         #expect(mode == 0o600)
     }
 
-    // Its exit is the run's result whatever it is; only a program that cannot start fails the run, saying which
-    // (ADR-0244).
+    // Its exit is the run's result whatever it is; only a program that cannot start fails the run (ADR-0244).
     @Test func aProgramThatCannotStartSaysWhich() async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }

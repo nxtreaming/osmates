@@ -147,6 +147,11 @@ import Testing
         }
         let none = try tool("echo 'xcode-select: error: unable to get active developer directory' >&2\nexit 2")
         #expect(try await SystemGit.activeDeveloperFolder(tool: none) == nil)
+        // macOS 27.0.1's words, at a status other than 2.
+        let unset = try tool(
+            "echo 'xcode-select: error: Unable to get active developer directory. Use `sudo xcode-select --switch "
+                + "path/to/Xcode.app` to set one (or see `man xcode-select`)' >&2\nexit 1")
+        #expect(try await SystemGit.activeDeveloperFolder(tool: unset) == nil)
         let broken = try tool("echo 'xcode-select: error: tool crashed' >&2\nexit 1")
         await #expect(
             throws: ServiceError.workspaceRefused(
@@ -156,8 +161,7 @@ import Testing
         }
     }
 
-    // Only git's "not a git repository" is no work tree; a repository git refuses is refused with git's words, never
-    // copied as a plain folder.
+    // A repository git refuses is never copied as a plain folder.
     @Test func aRepositoryGitRefusesIsRefusedInGitsWords() async throws {
         let root = try Self.folder()
         defer { try? FileManager.default.removeItem(at: root) }

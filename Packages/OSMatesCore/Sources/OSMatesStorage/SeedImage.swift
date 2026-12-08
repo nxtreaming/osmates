@@ -91,8 +91,7 @@ enum MountedImage {
         return refusals.contains { said.contains($0) }
     }
 
-    // Copies `items`, files or folders, from the image into `folder` under the same paths. An eject that fails leaves
-    // the copy standing and goes to `ejectFailed` (ADR-0244).
+    // Copies `items` under the same paths; an eject that fails leaves the copy standing (ADR-0244).
     static func copy(
         _ items: [String], from image: URL, to folder: URL, diskutil: String = diskutil,
         ejectFailed: (ToolFailure) -> Void = { logger.error("\($0.description, privacy: .public)") }
@@ -160,9 +159,7 @@ enum Tool {
     // hdiutil, diskutil and ssh-keygen end in seconds; past this a run is ended.
     static let limit = Duration.seconds(10 * 60)
 
-    // Runs a tool of the system to its end and returns what it printed; one that fails throws a ToolFailure. It runs
-    // in a task of its own, so a cancel of the caller leaves it to finish: an attached image is ejected only once
-    // diskutil said where.
+    // Its own task, which a cancel of the caller leaves to finish: an image is ejected once diskutil said where.
     static func run(_ path: String, _ arguments: [String]) async throws -> Data {
         let tool = URL(filePath: path)
         return try await Task { try await ChildProcess.succeeding(tool, arguments, within: Self.limit) }.value.output

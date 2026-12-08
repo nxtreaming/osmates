@@ -16,8 +16,7 @@ public struct SystemGit: HostGit {
         self.developerFolder = developerFolder
     }
 
-    // `xcode-select -p`, which itself never prompts, and exits with 2 when no developer folder is chosen; any other
-    // failure is refused with its words (ADR-0244).
+    // xcode-select itself never prompts; only its "no developer folder" is no git (ADR-0244).
     public static func activeDeveloperFolder() async throws -> String? {
         try await activeDeveloperFolder(tool: URL(filePath: "/usr/bin/xcode-select"))
     }
@@ -27,9 +26,9 @@ public struct SystemGit: HostGit {
         do {
             ran = try await ChildProcess.succeeding(tool, ["-p"], within: limit)
         } catch let failure as ToolFailure {
-            if case .exited(let status) = failure.end,
-                status == 2 || failure.said.contains("unable to get active developer directory")
-            {
+            // macOS 27's xcode-select writes "Unable", older ones "unable".
+            let noFolder = failure.said.localizedCaseInsensitiveContains("unable to get active developer directory")
+            if case .exited(let status) = failure.end, status == 2 || noFolder {
                 return nil
             }
             throw ServiceError.workspaceRefused(failure.description)
@@ -84,8 +83,7 @@ public struct SystemGit: HostGit {
         try await git(arguments, in: folder) { _ in false } ?? Data()
     }
 
-    // git-rev-parse(1)'s --verify exits with 1 for a name that is not a commit; git-config(1)'s --get with 1 for a
-    // key that is not set.
+    // rev-parse --verify exits with 1 for a name that is no commit, and config --get with 1 for a key that is not set.
     static func exitedWithOne(_ failure: ToolFailure) -> Bool {
         failure.end == .exited(1)
     }

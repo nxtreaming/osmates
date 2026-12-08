@@ -49,8 +49,7 @@ enum RunningTool {
         }
     }
 
-    // Both pipes are read while it runs, so that neither fills; one that does not exit with 0 throws a ToolFailure
-    // with what it said on standard error.
+    // Both pipes are read while it runs, so that neither fills.
     static func run(_ tool: URL, _ arguments: [String], stop: StopSignal?) throws {
         let process = Process()
         process.executableURL = tool

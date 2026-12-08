@@ -1,7 +1,6 @@
 import Foundation
 
-// A program of this Mac that did not do what it was run for, with the command, how it ended and what it said. A caller
-// maps to an error of its own only what its rule recognizes, and lets any other failure out whole (ADR-0244).
+// A caller maps only the failures its rule recognizes and lets any other out whole (ADR-0244).
 public struct ToolFailure: Error, Hashable, Sendable {
     public enum End: Hashable, Sendable {
         case notStarted(String)
@@ -23,8 +22,7 @@ public struct ToolFailure: Error, Hashable, Sendable {
         self.said = said
     }
 
-    // Nil for a run that exited with 0 within its limit. `quotesOutput` false keeps standard output out of `said`, for
-    // a program whose output may hold a secret.
+    // `quotesOutput` false keeps standard output, which may hold a secret, out of `said`.
     public init?(command: String, ran: ChildProcess.Ran, within limit: Duration, quotesOutput: Bool = true) {
         let end: End
         if ran.timedOut {
