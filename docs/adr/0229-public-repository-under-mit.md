@@ -49,9 +49,12 @@ date: 2026-12-05
 6. **Secrets.** The repository holds no secret. The release's credentials are secrets of the environment `release`,
    which only a job on a `v*` tag reaches, with no reviewer: the tag ruleset "release tags" lets only the repository's
    admins create, move or delete such a tag ([ADR-0230](0230-releases-built-and-hosted-on-github.md)).
-7. **Reports.** Bugs and requests go to GitHub's issues through the forms in `.github/ISSUE_TEMPLATE`. A vulnerability
-   goes to security@osmates.com or to GitHub's private vulnerability reporting, as `SECURITY.md` says, never to an
-   issue.
+7. **Reports and questions.** Bugs and requests go to GitHub's issues through the forms in `.github/ISSUE_TEMPLATE`.
+   Questions go to the repository's Discussions, whose one category is Q&A, where an answer can be marked and found
+   again. The issue chooser, the README and Help > Ask a Question… link it (`HelpLinks.questions`). The guide's Why
+   OSMates page answers how OSMates differs with facts a reader can check, and names no other product; the README and
+   Help > Why OSMates link it (`HelpLinks.whyOSMates`). A vulnerability goes to security@osmates.com or to GitHub's
+   private vulnerability reporting, as `SECURITY.md` says, never to an issue or a discussion.
 
 ## Consequences
 
@@ -75,6 +78,8 @@ date: 2026-12-05
 - A contributor license agreement: more for a contributor to sign than the MIT License needs. The DCO keeps the same
   terms in and out.
 - The DCO app from GitHub's marketplace: a third party that writes checks, for what a short job in CI does.
+- Discussions with GitHub's other default categories: General and Ideas overlap the issue forms and Discord, and
+  Announcements the release notes.
 
 ## Amendments
 
@@ -84,3 +89,5 @@ date: 2026-12-05
   GitHub and attested there.
 - Point 5 is rewritten in place on 2026-12-08: a pull request from outside the team runs once a maintainer approves
   each run, and one that changes only `sdk/` and `integrations/` skips the jobs that build or test the rest.
+- Point 7 is rewritten in place on 2026-12-08: questions go to Discussions, which has the one category Q&A, and the
+  README and Help link it and the guide's Why OSMates page.
