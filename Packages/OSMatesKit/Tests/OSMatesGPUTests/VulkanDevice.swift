@@ -20,7 +20,7 @@ final class VulkanDevice {
     private let arena = VulkanArena()
     private var cleanups: [() -> Void] = []
 
-    init(_ vulkan: VulkanInstance) throws {
+    init(_ vulkan: VulkanInstance, extensions: [String] = []) throws {
         self.vulkan = vulkan
         var familyCount: UInt32 = 8
         var families = [VkQueueFamilyProperties](repeating: VkQueueFamilyProperties(), count: 8)
@@ -47,6 +47,11 @@ final class VulkanDevice {
         deviceInfo.pNext = UnsafeRawPointer(arena.value(vulkan13))
         deviceInfo.queueCreateInfoCount = 1
         deviceInfo.pQueueCreateInfos = arena.value(queueInfo)
+        if !extensions.isEmpty {
+            deviceInfo.enabledExtensionCount = UInt32(extensions.count)
+            let arena = arena
+            deviceInfo.ppEnabledExtensionNames = arena.values(extensions.map { Optional(arena.string($0)) })
+        }
         var device: VkDevice?
         try VulkanFailure.check(
             vulkan.function("vkCreateDevice", as: PFN_vkCreateDevice.self)(

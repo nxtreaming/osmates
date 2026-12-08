@@ -218,7 +218,7 @@ static void end_display(void)
 }
 
 int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fence_fn context_fence,
-                    osm_virgl_log_fn log, osm_virgl_server_fn server, bool with_direct3d)
+                    osm_virgl_log_fn log, osm_virgl_server_fn server, bool with_direct3d, bool shm_images)
 {
     if (started)
         return fail(-1, "the renderer has started already");
@@ -305,6 +305,8 @@ int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fe
     int flags = server ? VIRGL_RENDERER_VENUS | VIRGL_RENDERER_RENDER_SERVER : 0;
     if (server && with_direct3d)
         flags |= VIRGL_RENDERER_D3D;
+    if (server && shm_images)
+        flags |= VIRGL_RENDERER_SHM_IMAGES;
     int result = virgl_renderer_init(cookie, flags, &callbacks);
     if (result != 0 && flags != 0) {
         say(VIRGL_LOG_LEVEL_WARNING, "Venus did not start (%d); the renderer goes on with OpenGL alone", result);

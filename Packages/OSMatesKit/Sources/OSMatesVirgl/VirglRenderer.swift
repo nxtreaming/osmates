@@ -82,10 +82,11 @@ public final class VirglRenderer: GPURenderer {
     // The process Venus runs in, which virglrenderer asks for as it starts.
     public private(set) var renderServerProcess: RenderServerProcess?
 
-    // ANGLE goes in before libepoxy looks for EGL by name, which ends the process when it finds none.
+    // ANGLE goes in before libepoxy looks for EGL by name, which ends the process when it finds none. `sharesImages`
+    // keeps the textures a guest shares in shared memory that its Vulkan contexts import (ADR-0193 point 11).
     public init(
-        libraries folder: URL, renderServer: RenderServer? = nil, context: Limits = .context, total: Limits = .total,
-        shader: ShaderLimits = .mesa
+        libraries folder: URL, renderServer: RenderServer? = nil, sharesImages: Bool = false,
+        context: Limits = .context, total: Limits = .total, shader: ShaderLimits = .mesa
     ) throws {
         for name in Self.libraries {
             guard dlopen(folder.appending(path: name).path, RTLD_NOW | RTLD_LOCAL) != nil else {
@@ -125,7 +126,7 @@ public final class VirglRenderer: GPURenderer {
                 : { cookie in
                     guard let cookie else { return -1 }
                     return Unmanaged<VirglRenderer>.fromOpaque(cookie).takeUnretainedValue().launchRenderServer()
-                }, self.renderServer?.direct3D != nil)
+                }, self.renderServer?.direct3D != nil, sharesImages)
         if !osm_virgl_has_venus() {
             renderServerProcess?.stop()
             renderServerProcess = nil

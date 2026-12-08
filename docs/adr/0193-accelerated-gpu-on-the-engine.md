@@ -186,7 +186,25 @@ date: 2026-11-12
     Such a clone runs a test-signed 3D driver its developer installs, so while its Secure Boot is off its runs leave
     the GPU's drivers to the developer: the spec carries `ownGraphicsDriver`, also inside `#if DEBUG`, and the boot's
     3D driver step of the Windows amendment installs nothing, removes nothing and leaves `TdrDebugMode` as it is,
-    and says so in the worker's log.
+    and says so in the worker's log. The same runs share images between the guest's virgl and Venus contexts in
+    shared memory, as a 3D driver whose Direct3D driver renders through Venus needs on a host without dma-buf:
+    `HypervisorEngine`'s renderer closure takes `sharesImages`, true for such a run alone, and the renderer then
+    starts virglrenderer with `VIRGL_RENDERER_SHM_IMAGES`, a flag of OSMates' fork.
+    - vrend puts a texture with the shared bind, 2D, of one level, layer and sample, in a format that a linear Metal
+      texture takes (B8G8R8A8, B8G8R8X8, R8G8B8A8, R8G8B8X8, their sRGB forms, R10G10B10A2, R16G16B16A16 unorm or
+      float), in shared memory of its own, rows 256 bytes apart, and draws it through an EGL image of a linear Metal
+      texture over that memory. A copy, a blit, a transfer and the display all reach the memory itself. Any other
+      texture keeps vrend's own storage.
+    - Such a texture exports as shared memory, which the proxy hands the render server when the guest attaches the
+      resource to a Venus context, and `GET_PIPE_RESOURCE_LAYOUT` answers its one plane: the linear modifier, offset
+      0, its rows' stride and their size. Any other texture's answer has no plane. Without the flag the command is
+      refused, as it always was on macOS.
+    - Venus offers the guest `VK_EXT_external_memory_dma_buf`, whose handle type means memory shared through a
+      virtio-gpu resource, here shared memory the Mac's Vulkan driver imports as host memory: vkr gives that driver
+      host allocations where the guest names dma-buf, in its queries and in image, buffer and memory creation, and
+      enables neither that extension nor `VK_KHR_external_memory_fd` on the driver's device. It also passes the
+      driver's `VK_EXT_image_drm_format_modifier`, whose one modifier is linear. Without the flag the guest gets
+      neither, as before.
 
 ## Consequences
 
@@ -217,6 +235,10 @@ date: 2026-11-12
 - A test-signed driver loads in a Debug build's clone, never in a Release build's machine. Every build installs the
   Microsoft-signed Windows 3D driver package on a Windows machine's accelerated GPU (the amendment of 2026-12-07),
   but on a Debug build's clone with Secure Boot off, which keeps its developer's driver.
+- Only that clone's renderer shares images in shared memory (point 11): the signed package, Linux guests and every
+  Release build see the renderer and Venus as before. Its guest's Vulkan and Direct3D share a surface with no copy;
+  a texture that the shared bind puts in shared memory is linear, so it renders and samples without the GPU's own
+  tiling, and its memory is whole 16 KiB pages of the Mac's.
 - The machine's windows show the scanouts through the presenter both engines share.
 
 ## Alternatives
@@ -397,6 +419,7 @@ date: 2026-11-12
   - A test-signed Windows 3D driver, OSMates' own or another under test, runs in a Debug build's clone whose Secure
     Boot point 11's switch turned off, and that clone's boot step leaves the GPU's drivers alone: the signed package
     neither goes over the developer's driver nor out of the store, and `TdrDebugMode` stays as that driver wrote it.
+    Its renderer keeps the images that driver shares in shared memory, linear, which Venus imports (point 11).
     With Secure Boot on again the next boot installs the signed package over any other version on the accelerated GPU
     with `INSTALLFLAG_FORCE`, as on every machine. A driver that matches the accelerated GPU's revision alone leaves
     the 2D GPU's instance on viogpudo, and a start with 3D off leaves it in the store, as it is no package OSMates

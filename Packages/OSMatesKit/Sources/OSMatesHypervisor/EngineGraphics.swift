@@ -74,8 +74,12 @@ extension HypervisorMachine {
         let gpu = VirglGPU(
             displays: initial, limits: windows ? .windows : .standard, hostVisible: highWindow != nil,
             direct3D: windows, highDynamicRange: spec.highDynamicRange == true)
+        let sharesImages = sharesImages(spec)
+        if sharesImages {
+            graphicsLogger.notice("\(name, privacy: .public) keeps the images its 3D driver shares in shared memory")
+        }
         do {
-            try gpu.start(renderer: makeRenderer)
+            try gpu.start { try makeRenderer(sharesImages) }
         } catch {
             graphicsLogger.error(
                 "\(name, privacy: .public) runs on the 2D GPU: \(String(describing: error), privacy: .public)")
@@ -100,6 +104,18 @@ extension HypervisorMachine {
             )
         }
         return graphics
+    }
+
+    // A Debug build's Windows clone with its developer's own 3D driver, whose Direct3D driver imports the surfaces it
+    // shares into Venus: they lie in shared memory, which the Mac's Vulkan driver takes as host memory, and its
+    // Vulkan contexts learn of external memory and a linear layout for them. Any other run keeps the renderer as the
+    // signed driver and Linux guests know it (ADR-0193 point 11).
+    static func sharesImages(_ spec: VirtualMachineSpec) -> Bool {
+        #if DEBUG
+            spec.guestSystem == .windows && spec.ownGraphicsDriver == true
+        #else
+            false
+        #endif
     }
 
     // A 3D driver without BLOB_ALIGNMENT places the GPU's memory on its own 4 KiB pages, which a stage 2 of the Mac's
