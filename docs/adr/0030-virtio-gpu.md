@@ -37,8 +37,8 @@ Manager draws through the ramfb's GOP.
    `0x1040` plus the device type, revision 1, with the common, notification, ISR and device configuration
    structures in BAR 0 behind vendor capabilities, MSI-X with a vector for the configuration and one a queue, and
    the pin when the driver enables no MSI-X. `Virtqueue` is the split virtqueue (2.7), 256 descriptors at most.
-2. **Device.** `VirtioGPU` has device type 16 and, for Windows, PCI class display, other (`0x038000`), so that viogpudo
-   leaves the firmware's framebuffer to the basic display driver; a Linux guest's is VGA
+2. **Device.** `VirtioGPU` has device type 16 and, for Windows and FreeBSD, PCI class display, other (`0x038000`), so
+   that viogpudo leaves the firmware's framebuffer to the basic display driver; a Linux guest's is VGA
    ([ADR-0057](0057-device-ids.md)). It has the features `VIRTIO_F_VERSION_1` and `VIRTIO_GPU_F_EDID`; a control queue
    and a cursor queue; one scanout of the size in the machine's spec. It serves the 2D commands: `GET_DISPLAY_INFO`,
    `GET_EDID`, `RESOURCE_CREATE_2D`, `RESOURCE_UNREF`, `SET_SCANOUT`, `RESOURCE_FLUSH`, `TRANSFER_TO_HOST_2D`,

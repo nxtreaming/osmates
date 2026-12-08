@@ -192,9 +192,9 @@ date: 2026-12-05
   run.
 - GNOME and KDE Plasma take the machine's scale from the agent at each sign-in and each change of a display, with or
   without 3D acceleration, also when the sign-in comes before the compositor's socket (point 5); before this decision
-  GNOME without it and Plasma kept scales of their own. GNOME 50 offers a scale only where the display keeps at least
-  800 x 480 logical pixels of area at it (mutter's `MINIMUM_LOGICAL_AREA`; 600 x 600 from mutter 51), so a window of
-  800 x 450 points with Retina on stays at 100% on Ubuntu 26.04.
+  GNOME without it and Plasma kept scales of their own. Mutter before 50.2 offers a scale only where the display keeps
+  at least 800 x 480 logical pixels of area at it (`MINIMUM_LOGICAL_AREA`; 600 x 600 from 50.2), so a window of 800 x
+  450 points with Retina on stayed at 100% on Ubuntu 26.04 in December 2026.
 - The guest's cursor moves with the Mac pointer at once; a guest that warps its cursor doesn't move the Mac pointer
   unless Capture Pointer holds it.
 - The GPU's saved state, `DisplayPoint`, `ElementBox` and the agent's display methods change format, which nothing
