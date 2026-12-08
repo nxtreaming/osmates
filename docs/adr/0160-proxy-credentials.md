@@ -31,10 +31,14 @@ What the systems and standards give:
   `SecKey`.
 - On macOS 11 and later, changing system-wide trust needs an administrator in a GUI session; a launch daemon can't.
   Windows checks revocation through a certificate's CRL distribution point, and Schannel clients do by default.
+- HTTP/3 runs over QUIC on UDP (RFC 9114). A client that can use TCP too falls back to it when QUIC fails, and an ICMP
+  port unreachable fails a connected UDP socket at once (RFC 1122 4.1.3.1, RFC 4443 3.1) instead of after its
+  handshake times out.
 
 A value must reach only machines whose traffic OSMates filters. A grant therefore works only on a filtered run, which
 is every engine machine and a Virtualization.framework machine with Allowed Destinations Only; on an open Linux or
-macOS machine, granting says that Allowed Destinations Only is needed.
+macOS machine, granting says that Allowed Destinations Only is needed, and a Virtualization.framework machine with
+grants doesn't become open.
 
 ## Decision
 
@@ -75,6 +79,10 @@ macOS machine, granting says that Allowed Destinations Only is needed.
      allowlist. On an open Virtualization.framework machine it is refused with `credentialNeedsAllowlist`. Each host
      must pass the policy by a name rule for TCP to its port, or the Open mode of an engine machine; otherwise
      `credentialHostNotAllowed` names the host. Granting never changes the policy.
+   - A grant also keeps its machine filtered: a change to Open of a Virtualization.framework machine with a grant,
+     active or ended, is refused with `openAccessWithCredentials`, which names its credentials, since its next start
+     would be direct and the services would get the placeholders. The command line adds each one's revoke. Revoking
+     them lets the change through; a narrower policy only takes away the routes of hosts it no longer allows.
    - A grant ends at a time (24 hours unless asked, 1 minute to 30 days), when the machine stops (a suspension keeps
      it), or never. Granting again renews it in its place with its placeholder. An ended grant stays, inactive, until
      it is revoked, so the proxy can say why it refuses its placeholder.
@@ -105,6 +113,9 @@ macOS machine, granting says that Allowed Destinations Only is needed.
      within 2 seconds; any other name goes on to where the guest connected, under the checks of a held hello for a
      flow a name rule allowed on 443 ([ADR-0086](0086-worker-enforces-network-egress-policy.md)). Both sides compare
      the hello's name without case or one trailing dot.
+   - UDP to such an address on a granted host's port is refused in every mode, an allowlist's UDP rule for it too,
+     with ICMP port unreachable and the reason `credential`, so that HTTP/3 falls back to TCP and its SYN comes to the
+     relay. A UDP flow there that began before the routes ends when they come.
    - The worker's DNS answers HTTPS and SVCB queries (RFC 9460) for a granted host empty in every mode, since ECH
      would hide the name the relay reads.
    - The worker asks `osmatesd` for the machine's routes on each network its filter takes, naming the address its
@@ -194,22 +205,28 @@ macOS machine, granting says that Allowed Destinations Only is needed.
 - An agent in a guest uses a service with a token it never has; the value stays out of the guest, its transcript, MCP
   results, logs and the worker.
 - The value goes only to its credential's hosts, and only from machines whose traffic OSMates filters. An open
-  Linux or macOS machine needs Allowed Destinations Only, and its restart, before a grant.
+  Linux or macOS machine needs Allowed Destinations Only, and its restart, before a grant, and keeps a limit until its
+  grants are revoked.
 - Anything in a granted guest can use the token within its scope while the grant lasts; tokens are scoped at the
   service and grants kept short.
 - Until agents' permissions cover them, a program with a shell on the Mac can add credentials whose value it knows and
   grant existing ones. It can't read a value or point one at a host of its choice.
-- Programs with a trust list of their own need the authority's file; clients that pin certificates or need HTTP/2 or
-  HTTP/3 fail on a granted host.
-- On an engine machine with Open access, a program that uses HTTP/3 or looks up names itself, as with DNS over HTTPS,
-  reaches a granted host directly. The service then gets the placeholder and refuses it.
+- Programs with a trust list of their own need the authority's file; clients that pin certificates, need HTTP/2 or
+  speak only HTTP/3 fail on a granted host. One that tries HTTP/3 first gets port unreachable and goes on over TCP.
+- On an engine machine with Open access, a program that looks up names itself, as with DNS over HTTPS, or a VPN in the
+  guest reaches a granted host directly. The service then gets the placeholder and refuses it.
 - While a machine has grants, a `host:49152` rule, or Open access to that port, reaches the worker's revocation list
-  instead of the Mac.
+  at the gateway's address instead of the Mac. The Mac's other addresses, such as its LAN address, still reach its own
+  service there.
 - A Keychain item another build cannot read stays in the Keychain and out of OSMates' lists.
 
 ## Alternatives
 
 - An explicit HTTP proxy in the guest: every program needs proxy settings, and the gateway already sees the flows.
+- Ending a machine's grants when it is set to Open: the person loses grants they didn't ask to revoke, and a later
+  limit doesn't bring them back.
+- Holding every new TLS flow of an Open machine with a grant to read its hello, which would catch names its own DNS
+  looked up: every HTTPS connection of that machine would go through the worker's relay.
 - Values in the worker beside the filter: the process that emulates devices for the guest would hold them.
 - A certificate authority per machine: a new approval in each macOS guest, and no attack it stops, since each listener
   serves only its machine's hosts.
