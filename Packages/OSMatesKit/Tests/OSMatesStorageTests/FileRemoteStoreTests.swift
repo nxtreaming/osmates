@@ -34,5 +34,4 @@ struct FileRemoteStoreTests {
         let folderMode = try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int
         #expect(folderMode == 0o700)
     }
-
 }

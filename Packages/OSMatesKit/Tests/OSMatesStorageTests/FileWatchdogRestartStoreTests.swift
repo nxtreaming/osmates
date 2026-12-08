@@ -25,5 +25,4 @@ import Testing
         let text = try String(contentsOf: store.file, encoding: .utf8)
         #expect(text.contains("\"\(dev)\"") && text.contains("2033-05-18T03:33:20Z"))
     }
-
 }
