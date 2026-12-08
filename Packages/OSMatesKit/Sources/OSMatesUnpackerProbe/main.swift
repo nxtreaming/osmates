@@ -31,11 +31,24 @@ if arguments == ["--list-descriptors"] {
     print(open.map(String.init).joined(separator: ",") + ";" + heads.joined(separator: ","))
     exit(EXIT_SUCCESS)
 }
+// For MachineImportSurveyTests: fcntl's read lock on one byte, as QEMU holds an image, until standard input ends.
+if arguments.count == 3, arguments[0] == "--hold-read-lock", let offset = off_t(arguments[2]) {
+    var lock = Darwin.flock()
+    lock.l_type = Int16(F_RDLCK)
+    lock.l_whence = Int16(SEEK_SET)
+    lock.l_start = offset
+    lock.l_len = 1
+    let descriptor = open(arguments[1], O_RDONLY | O_CLOEXEC)
+    guard descriptor >= 0, fcntl(descriptor, F_SETLK, &lock) == 0 else { exit(EXIT_FAILURE) }
+    FileHandle.standardOutput.write(Data("held\n".utf8))
+    _ = FileHandle.standardInput.readDataToEndOfFile()
+    exit(EXIT_SUCCESS)
+}
 guard arguments.first == ImageUnpacker.argument else {
     FileHandle.standardError.write(
         Data(
             ("usage: OSMatesUnpackerProbe [--diskutil <path>] --unpack-image ... | --read-windows-media | "
-                + "--import-machine ... | --list-descriptors\n").utf8))
+                + "--import-machine ... | --list-descriptors | --hold-read-lock <file> <offset>\n").utf8))
     exit(EX_USAGE)
 }
 exit(ImageUnpacker.answer(Array(arguments.dropFirst()), diskutil: diskutil))

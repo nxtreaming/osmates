@@ -73,6 +73,30 @@ import Testing
         #expect(source.entries.contains("SaveFile.vzvmsave"))
     }
 
+    // Below depth 2 the walk lists saved states alone, to depth 4, and hands nothing (ADR-0147 point 6).
+    @Test func listsSavedStatesFoldersDown() throws {
+        for name in [
+            "Data/deep/State.vzvmsave", "States/One/Saved/State.vzvmsave", "States/One/Saved/Windows-1.VMSS",
+            "States/One/Saved/disk.vmdk", "States/One/Saved/Five/State.vzvmsave",
+        ] {
+            let file = root.appending(path: name)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(name.utf8).write(to: file)
+        }
+        let source = try HandedFiles.openSource(root)
+        defer { source.closeAll() }
+        #expect(source.entries.contains("Data/deep/State.vzvmsave"))
+        #expect(source.entries.contains("States/One/Saved/State.vzvmsave"))
+        #expect(source.entries.contains("States/One/Saved/Windows-1.VMSS"))
+        #expect(!source.entries.contains("States/One/Saved/Five/State.vzvmsave"))
+        #expect(!source.entries.contains("States/One/Saved/disk.vmdk") && !source.entries.contains("States/One/Saved"))
+        #expect(!source.files.contains { $0.name.hasPrefix("States/") || $0.name.hasPrefix("Data/deep/") })
+        let chosen = try HandedFiles.openSource(root.appending(path: "Windows 11.vmx"))
+        defer { chosen.closeAll() }
+        #expect(!chosen.entries.contains { ImportSurvey.isSavedState($0) })
+    }
+
     @Test func aLinkIsNotFollowed() throws {
         #expect(throws: (any Error).self) { try HandedFiles.openSource(root.appending(path: "linked.vmdk")) }
     }

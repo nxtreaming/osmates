@@ -316,4 +316,60 @@ import Testing
         #expect(body(.installed(.windows)) == "Windows finished installing.")
         #expect(body(.downloaded) == "Its disk image finished downloading.")
     }
+
+    // MARK: - What an import adds (ADR-0147 points 3, 5 and 6)
+
+    @Test func aSavedStateIsTakenByItsNameAtAnyDepth() {
+        #expect(ImportSurvey.isSavedState("Windows 11-1.vmss"))
+        #expect(ImportSurvey.isSavedState("States/One/Saved/State.VZVMSAVE"))
+        #expect(!ImportSurvey.isSavedState("Windows 11-Snapshot1.vmsn"))
+        #expect(!ImportSurvey.isSavedState("Data/vmstate"))
+    }
+
+    // Web pages stay blank in macOS 27 below 4 CPUs, and the survey doesn't know the macOS on the disk.
+    @Test func aMacOSMachineBelowFourCPUsGetsFour() {
+        var mac = ImportSurvey.macOSSample()
+        mac.cpuCount = 2
+        #expect(mac.raisesCPUCount && mac.importedCPUCount(default: 4, within: 2...10) == 4)
+        #expect(
+            mac.raisedCPUCountLine
+                == "Its app gave it 2 CPUs and OSMates gives it 4: web pages stay blank in macOS 27 with fewer.")
+        mac.cpuCount = 1
+        #expect(mac.raisedCPUCountLine?.hasPrefix("Its app gave it 1 CPU and") == true)
+        mac.cpuCount = 6
+        #expect(!mac.raisesCPUCount && mac.importedCPUCount(default: 4, within: 2...10) == 6)
+        #expect(mac.raisedCPUCountLine == nil)
+        mac.cpuCount = nil
+        #expect(!mac.raisesCPUCount && mac.importedCPUCount(default: 4, within: 2...10) == 4)
+    }
+
+    @Test func otherSystemsKeepTheirAppsCPUsWithinThisMac() {
+        let linux = ImportSurvey.linuxSample()
+        #expect(linux.cpuCount == 2 && !linux.raisesCPUCount && linux.raisedCPUCountLine == nil)
+        #expect(linux.importedCPUCount(default: 4, within: 1...10) == 2)
+        var windows = ImportSurvey.sample(cpuCount: 64, memorySize: 8 << 30)
+        #expect(windows.importedCPUCount(default: 4, within: 2...10) == 10)
+        windows.cpuCount = nil
+        #expect(windows.importedCPUCount(default: 4, within: 2...10) == 4)
+    }
+
+    @Test func theRecordSaysTheRaiseOnlyWhenItHadOne() {
+        var record = ImportRecord(.macOSSample(), identity: .kept)
+        #expect(record.raisedCPUCountLine == nil)
+        record.cpuCountInApp = 2
+        #expect(record.raisedCPUCountLine == ImportSurvey.raisedCPUCountText(from: 2))
+    }
+
+    // OSMates points at each distribution's commands and never edits the guest's network settings.
+    @Test func anImportedLinuxWithoutAnAddressIsPointedAtTheGuide() throws {
+        let linux = ImportRecord(.linuxSample(), identity: .kept)
+        let hint = try #require(linux.networkHint(for: .noAddress))
+        #expect(hint.hasSuffix(ImportRecord.networkGuide))
+        #expect(
+            ImportRecord.networkGuide == "https://osmates.com/docs/known-issues#imported-linux-machine-has-no-network")
+        #expect(linux.networkHint(for: .connected) == nil && linux.networkHint(for: nil) == nil)
+        #expect(linux.networkHint(for: .noDNS(reason: "none answered")) == nil)
+        #expect(ImportRecord(.macOSSample(), identity: .kept).networkHint(for: .noAddress) == nil)
+        #expect(ImportRecord(.sample(), identity: .kept).networkHint(for: .noAddress) == nil)
+    }
 }

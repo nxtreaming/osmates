@@ -77,7 +77,8 @@ OSMates' agent answers. The agent needs only Windows' own USB serial driver.
    - `-uuid` among a bundle's extra arguments makes its UUID unknown.
    - Nothing else is read, and no settings file of a `.hdd` folder's machine.
 4. **Handing the files.**
-   - The client opens what the person chose, without following links, to depth 2. It hands every entry's relative
+   - The client opens what the person chose, without following links, to depth 2, and a chosen folder's saved states
+     to depth 4 ([ADR-0147](0147-importing-machines-and-exporting-disks.md) point 6). It hands every entry's relative
      path, the chosen file, and descriptors for the files the importer reads, at most 1,024. Both ends raise the open
      file limit to 8,192 first. A Finder alias or a link the person dropped is followed first, as ADR-0122's drop and
      the open panel do; none inside the folder is.
@@ -136,7 +137,9 @@ OSMates' agent answers. The agent needs only Windows' own USB serial driver.
    - New Identity gives a random one.
    - A Keychain item left under that identifier is removed first.
 10. **What else.**
-    - Processors and memory come from the settings within the Mac's limits; the name from the settings or the folder.
+    - Processors and memory come from the settings within the Mac's limits, a macOS machine's CPUs at least 4 unless
+      the import names them ([ADR-0147](0147-importing-machines-and-exporting-disks.md) point 5); the name from the
+      settings or the folder.
     - The clock starts in the Mac's local time.
     - Maker, product, serial, board, processor
       ([ADR-0096](0096-machines-keep-their-processor-model.md)), MAC, device serials,

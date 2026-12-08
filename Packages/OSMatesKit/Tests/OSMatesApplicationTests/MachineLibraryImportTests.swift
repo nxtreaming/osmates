@@ -464,6 +464,30 @@ import Testing
         }
     }
 
+    // Web pages stay blank in macOS 27 below 4 CPUs; the result says so and `vm info` doesn't (ADR-0147 point 5).
+    @Test func aMacOSImportBelowFourCPUsGetsFourAndSaysSo() async throws {
+        var mac = ImportSurvey.macOSSample()
+        mac.cpuCount = 2
+        importer.setSurvey(mac)
+        let raised = try await importAny(importRequest(name: "raised"))
+        #expect(raised.cpuCount == 4 && raised.imported?.cpuCountInApp == 2)
+        #expect(raised.imported?.raisedCPUCountLine == mac.raisedCPUCountLine)
+        #expect(try await library.machine(named: "raised").imported?.cpuCountInApp == 2)
+        var asked = importRequest(name: "asked")
+        asked.cpuCount = 2
+        let kept = try await importAny(asked)
+        #expect(kept.cpuCount == 2 && kept.imported?.cpuCountInApp == nil)
+        importer.setSurvey(.macOSSample())
+        let four = try await importAny(importRequest(name: "four"))
+        #expect(four.cpuCount == 4 && four.imported?.cpuCountInApp == nil)
+    }
+
+    @Test func aLinuxImportKeepsItsAppsCPUs() async throws {
+        importer.setSurvey(.linuxSample())
+        let machine = try await importAny(importRequest())
+        #expect(machine.cpuCount == 2 && machine.imported?.cpuCountInApp == nil)
+    }
+
     @Test func refreshSeedSkipsAnImport() async throws {
         importer.setSurvey(.linuxSample())
         let machine = try await importAny(importRequest(user: "me"))

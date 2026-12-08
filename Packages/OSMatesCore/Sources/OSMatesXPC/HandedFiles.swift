@@ -24,6 +24,8 @@ public enum HandedFiles {
         "config.plist", "DiskDescriptor.xml", "HardwareModel", "MachineIdentifier", "AuxiliaryStorage",
     ]
     static let deepest = 2
+    // Apps keep saved states further down; below `deepest` the walk lists only those (ADR-0147 point 6).
+    static let savedStateDepth = 4
 
     public static func isImported(_ name: String) -> Bool {
         importedNames.contains(name) || importedSuffixes.contains { name.lowercased().hasSuffix($0) }
@@ -43,7 +45,9 @@ public enum HandedFiles {
         guard root >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         defer { close(root) }
         var walk = Walk()
-        try walk.read(root, prefix: "", depth: 1, deepest: isFolder ? deepest : 1)
+        try walk.read(
+            root, prefix: "", depth: 1, deepest: isFolder ? deepest : 1,
+            savedStateDepth: isFolder ? savedStateDepth : 1)
         let holdsDescriptor = Set(
             walk.files.filter { ($0 as NSString).lastPathComponent == "DiskDescriptor.xml" }.map {
                 ($0 as NSString).deletingLastPathComponent
@@ -73,8 +77,9 @@ public enum HandedFiles {
     private struct Walk {
         var entries: [String] = []
         var files: [String] = []
+        var namesBelow = 0
 
-        mutating func read(_ folder: Int32, prefix: String, depth: Int, deepest: Int) throws {
+        mutating func read(_ folder: Int32, prefix: String, depth: Int, deepest: Int, savedStateDepth: Int) throws {
             let copy = dup(folder)
             guard copy >= 0, let directory = fdopendir(copy) else {
                 throw POSIXError(.init(rawValue: errno) ?? .EIO)
@@ -88,22 +93,34 @@ public enum HandedFiles {
                 guard name != ".", name != "..", !name.hasPrefix("._") else { continue }
                 names.append(name)
             }
+            let listsAll = depth <= deepest
             for name in names.sorted() {
                 let entry = prefix + name
-                entries.append(entry)
-                guard entries.count <= ImportProblem.maximumEntries else {
-                    throw ImportProblem.tooManyFiles(entries.count)
+                if listsAll {
+                    entries.append(entry)
+                    guard entries.count <= ImportProblem.maximumEntries else {
+                        throw ImportProblem.tooManyFiles(entries.count)
+                    }
+                } else {
+                    // A folder chosen by mistake, such as the home folder, isn't read whole.
+                    namesBelow += 1
+                    guard namesBelow <= ImportProblem.maximumEntries else { return }
+                    if ImportSurvey.isSavedState(entry), entries.count < ImportProblem.maximumEntries {
+                        entries.append(entry)
+                    }
                 }
                 var status = stat()
                 guard fstatat(folder, name, &status, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
                 switch status.st_mode & S_IFMT {
-                case S_IFREG:
+                case S_IFREG where listsAll:
                     files.append(entry)
-                case S_IFDIR where depth < deepest:
+                case S_IFDIR where depth < max(deepest, savedStateDepth):
                     let child = openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                     guard child >= 0 else { continue }
                     defer { close(child) }
-                    try read(child, prefix: entry + "/", depth: depth + 1, deepest: deepest)
+                    try read(
+                        child, prefix: entry + "/", depth: depth + 1, deepest: deepest, savedStateDepth: savedStateDepth
+                    )
                 default:
                     break
                 }

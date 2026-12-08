@@ -817,6 +817,10 @@ struct ResourcesSection: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("creator.cpus")
             ProblemLabels(creator.problems(for: .cpuCount))
+            if survey != nil, let note = creator.importCPUCountNote {
+                Text(verbatim: note)
+                    .accessibilityIdentifier("creator.import.cpus")
+            }
             ResourceField(Text("Memory", bundle: .module), size: $creator.memorySize, in: creator.memoryRange)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("creator.memory")

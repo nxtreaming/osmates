@@ -52,7 +52,7 @@ extension MachineLibrary {
         request.hostName = names.hostName
         let limits = ResourceLimits(of: template, host: host)
         if request.cpuCount == 0 {
-            request.cpuCount = Self.clamp(survey.cpuCount ?? template.defaults.cpuCount, to: limits.cpuCounts)
+            request.cpuCount = survey.importedCPUCount(default: template.defaults.cpuCount, within: limits.cpuCounts)
         }
         if request.memorySize == 0 {
             let memory =
@@ -291,6 +291,9 @@ extension MachineLibrary {
         }
         var record = ImportRecord(survey, identity: identity)
         record.leftBehind = leftBehind
+        if survey.raisesCPUCount, request.cpuCount == ImportSurvey.leastMacOSCPUCount {
+            record.cpuCountInApp = survey.cpuCount
+        }
         // An ASIF disk's size comes with its conversion, and the list with it: staged before, the machine lists none.
         let dataDisks =
             otherDisks.allSatisfy({ $0.virtualSize != nil })
