@@ -71,8 +71,8 @@ without a Metal device.
 `make test-sdk` runs the suites of [SDKs and integrations](#sdks-and-integrations):
 
 - `scripts/test/test-sdk-python.sh`, the Python SDK's unittest suite against its fake transport
-- `scripts/test/test-sdk-typescript.sh`, the TypeScript SDK's `npm test`, after `npm ci` when `package-lock.json` is
-  newer than `node_modules`; skipped without Node 22.18 or later
+- `scripts/test/test-sdk-typescript.sh`, the TypeScript SDK's `npm run typecheck`, `npm test` and `npm run lint`,
+  after `npm ci` when `package-lock.json` is newer than `node_modules`; skipped without Node 22.18 or later
 - `scripts/test/test-vagrant.sh`, the Vagrant plugin's `rake test` against its fake `osmates`; skipped without `ruby`
   and `rake`
 - `scripts/test/test-hermes.sh`, the Hermes integration's unittest suite on the first Python 3.11 or later on your
@@ -443,11 +443,11 @@ package's folder.
 | `integrations/vagrant` | `rake test`, or `ruby -Ilib -Itest test/<name>_test.rb` for one file | Ruby 2.6, without Vagrant |
 | `integrations/hermes` | `python3 -m unittest discover -s tests` | Python 3.11; the provider and environment tests need `HERMES_AGENT_REPO` naming a Hermes Agent v0.23.1 checkout, and skip otherwise |
 
-`make test-sdk` runs all four through the scripts in [Unit tests](#unit-tests). The TypeScript, Vagrant and Hermes
-scripts say they skipped when their tool is missing; CI's SDKs job installs Python 3.12 and Node 22.18 beside the
-image's Ruby, and fails when one skips. The TypeScript script runs `npm test` without `typecheck` or `lint`. The Python SDK's Anthropic, OpenAI
-and Harbor tests run when those SDKs are installed at the versions `pyproject.toml` pins, and skip otherwise, on CI too.
-The TypeScript suite type-checks against the vendor SDKs that `package-lock.json` pins.
+`make test-sdk` runs all four through the scripts in [Unit tests](#unit-tests), each package's commands from the table.
+The TypeScript, Vagrant and Hermes scripts say they skipped when their tool is missing; CI's SDKs job installs Python
+3.12 and Node 22.18 beside the image's Ruby, and fails when one skips. The Python SDK's Anthropic, OpenAI and Harbor
+tests run when those SDKs are installed at the versions `pyproject.toml` pins, and skip otherwise, on CI too. The
+TypeScript suite type-checks against the vendor SDKs that `package-lock.json` pins.
 
 The examples in `sdk/python/examples` and `sdk/typescript/examples` run a task on a real clone. Run them by hand after a
 change to a driver, as each README says.
