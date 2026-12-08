@@ -147,6 +147,7 @@ ERROR_CODES: frozenset[str] = frozenset(
         "notThisSessionsProcess",
         "notTypeable",
         "nothingToStartFrom",
+        "openAccessWithCredentials",
         "otherBuild",
         "previousWorkerRunning",
         "recoveryRefused",

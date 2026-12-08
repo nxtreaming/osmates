@@ -143,6 +143,7 @@ export const ERROR_CODES: ReadonlySet<string> = new Set([
     'notThisSessionsProcess',
     'notTypeable',
     'nothingToStartFrom',
+    'openAccessWithCredentials',
     'otherBuild',
     'previousWorkerRunning',
     'recoveryRefused',
