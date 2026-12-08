@@ -60,8 +60,12 @@ public enum CredentialGrantProblem: Hashable, Sendable {
 
 extension EgressPolicy {
     // Engine runs are always filtered, Virtualization.framework ones only under a limit (ADR-0086 decision 1).
+    public func filtersRuns(on engine: VirtualMachineEngineKind) -> Bool {
+        engine != .virtualization || mode != .open
+    }
+
     public func grantProblem(for uses: [CredentialUse], engine: VirtualMachineEngineKind) -> CredentialGrantProblem? {
-        if engine == .virtualization, mode == .open { return .unfiltered }
+        if !filtersRuns(on: engine) { return .unfiltered }
         return uses.first { !allows($0.host) }.map { .hostNotAllowed($0.host) }
     }
 

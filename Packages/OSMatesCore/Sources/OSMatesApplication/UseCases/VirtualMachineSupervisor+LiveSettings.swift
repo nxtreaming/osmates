@@ -521,6 +521,11 @@ extension VirtualMachineSupervisor {
         _ edit: EgressEdit, current: VirtualMachineSpec, configuration: MachineConfiguration?, record: Record?
     ) async throws -> EgressApplied {
         let policy = edit.applied(to: configuration?.egressPolicy ?? current.egressPolicy)
+        // Its next start would be direct, and the services would get the placeholders (ADR-0160 point 4).
+        if let configuration, !configuration.grants.isEmpty, !policy.filtersRuns(on: configuration.engine) {
+            throw ServiceError.openAccessWithCredentials(
+                machine: configuration.name, credentials: await grantedNames(of: configuration))
+        }
         var applied = EgressApplied.atNextStart
         var path: EgressPath?
         if let record, !record.status.state.isFinal {

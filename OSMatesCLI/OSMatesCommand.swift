@@ -92,8 +92,14 @@ struct OSMatesCommand: AsyncParsableCommand {
         if let refusal = error as? ValidationError {
             return .refused(refusal.message)
         }
-        if case .otherBuild(let daemon) = error as? ServiceError {
-            return await CommandBuild.failure(meeting: daemon, runsAProgram: false)
+        if let error = error as? ServiceError {
+            if case .otherBuild(let daemon) = error {
+                return await CommandBuild.failure(meeting: daemon, runsAProgram: false)
+            }
+            let steps = CommandLineRecovery.steps(for: error)
+            if !steps.isEmpty {
+                return .withSteps(error.explanation, steps: steps)
+            }
         }
         return .explained(Explanation(error))
     }

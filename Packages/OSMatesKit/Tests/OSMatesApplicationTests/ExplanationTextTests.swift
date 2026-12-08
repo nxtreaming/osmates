@@ -73,9 +73,10 @@ import Testing
             "imageChanged", "frameOutdated", "notTypeable", "machineRequestRefused", "exportRefused",
             "invalidEgressRule", "noEgressLog", "egressAllowlistNeedsSpec", "networkNameTaken",
             "sessionSnapshotChanged", "agentSandbox", "noSuchCredential", "credentialExists", "invalidCredential",
-            "credentialNotGranted", "credentialNeedsAllowlist", "credentialHostNotAllowed", "credentialsStillGranted",
-            "machineIsTemplate", "notATemplate", "noAgentTemplate", "secureBootNeedsSignedLoader", "identifierNotKept",
-            "accountFileRefused", "nothingToStartFrom", "machineExists", "invalidMachineName", "ambiguousMachine",
+            "credentialNotGranted", "credentialNeedsAllowlist", "credentialHostNotAllowed", "openAccessWithCredentials",
+            "credentialsStillGranted", "machineIsTemplate", "notATemplate", "noAgentTemplate",
+            "secureBootNeedsSignedLoader", "identifierNotKept", "accountFileRefused", "nothingToStartFrom",
+            "machineExists", "invalidMachineName", "ambiguousMachine",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =

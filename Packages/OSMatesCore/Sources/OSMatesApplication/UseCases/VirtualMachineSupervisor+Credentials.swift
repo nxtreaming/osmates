@@ -156,6 +156,16 @@ extension VirtualMachineSupervisor: CredentialService {
         return summaries.sorted { $0.name < $1.name }
     }
 
+    // Each grant's credential by name, or by its identifier once the credential is gone.
+    func grantedNames(of machine: MachineConfiguration) async -> [String] {
+        var names: [String] = []
+        for grant in machine.grants {
+            let definition = try? await credentials?.definition(grant.credential)
+            names.append(definition?.name ?? grant.credential.description)
+        }
+        return names.sorted()
+    }
+
     // In the machine's turn, so that a policy changed meanwhile counts, as does a credential removed meanwhile.
     func checkGrant(_ grant: CredentialGrant, on machine: MachineConfiguration) async throws {
         guard let definition = try await credentialLibrary().definition(grant.credential) else {

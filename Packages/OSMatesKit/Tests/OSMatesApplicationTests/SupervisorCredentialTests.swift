@@ -118,6 +118,46 @@ import Testing
         #expect(try await library.machine(named: "dev").credentials == nil)
     }
 
+    // Open would make its next start direct, so a machine on Virtualization.framework keeps a limit while it has
+    // grants, ended ones too, until they are revoked (ADR-0160 point 4).
+    @Test func refusesOpenOnVirtualizationFrameworkWhileTheMachineHasGrants() async throws {
+        let supervisor = makeSupervisor()
+        try await machine(supervisor)
+        _ = try await add(supervisor)
+        let npm = try await add(
+            supervisor, "npm", uses: [CredentialUse(host: CredentialHost(name: "github.com"), place: .basic)])
+        for name in ["npm", "gh"] {
+            _ = try await supervisor.grantCredential(CredentialGrantRequest(credential: name, machine: "dev"))
+        }
+        var dev = try await library.machine(named: "dev")
+        let ended = try #require(dev.credentials?.firstIndex { $0.credential == npm.id })
+        dev.credentials?[ended].ended = CredentialGrantEnd(at: .now, reason: .expired)
+        try await store.update(dev)
+        let refusal = ServiceError.openAccessWithCredentials(machine: "dev", credentials: ["gh", "npm"])
+        for edit: EgressEdit in [.mode(.open), .replace(.open)] {
+            await #expect(throws: refusal) { try await supervisor.change(.egress(edit), of: "dev") }
+        }
+        #expect(try await library.machine(named: "dev").egressPolicy == Self.allowlist)
+        _ = try await supervisor.change(.egress(.mode(.blocked)), of: "dev")
+        _ = try await supervisor.revokeCredential(named: "gh", from: .all)
+        await #expect(throws: ServiceError.openAccessWithCredentials(machine: "dev", credentials: ["npm"])) {
+            try await supervisor.change(.egress(.mode(.open)), of: "dev")
+        }
+        _ = try await supervisor.revokeCredential(named: "npm", from: .all)
+        _ = try await supervisor.change(.egress(.mode(.open)), of: "dev")
+        #expect(try await library.machine(named: "dev").egressPolicy.mode == .open)
+    }
+
+    // Every engine run is filtered, so an engine machine with grants goes Open.
+    @Test func anEngineMachineWithGrantsGoesOpen() async throws {
+        let supervisor = makeSupervisor()
+        try await windows(egress: Self.allowlist)
+        _ = try await add(supervisor)
+        _ = try await supervisor.grantCredential(CredentialGrantRequest(credential: "gh", machine: "win"))
+        _ = try await supervisor.change(.egress(.mode(.open)), of: "win")
+        #expect(try await library.machine(named: "win").egressPolicy.mode == .open)
+    }
+
     @Test func refusesAHostThePolicyDoesNotAllow() async throws {
         let supervisor = makeSupervisor()
         try await machine(supervisor, egress: EgressPolicy(mode: .allowlist, rules: [try EgressRule("github.com")]))
