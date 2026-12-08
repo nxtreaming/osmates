@@ -10,7 +10,7 @@ import Virtualization
 
 // osmatesd's children start through posix_spawn with only their pipes and the handed descriptors, from 3 on, moved
 // clear of those numbers first (ADR-0117).
-@Suite(.serialized, .timeLimit(.minutes(1))) struct ImageChildTests {
+@Suite(.timeLimit(.minutes(1))) struct ImageChildTests {
     var probe: URL {
         Bundle(for: ProbeLocator.self).bundleURL.deletingLastPathComponent().appending(path: "OSMatesUnpackerProbe")
     }
@@ -63,35 +63,6 @@ import Virtualization
     }
 
     // The child ends without reading its input: the write fails with EPIPE, and no SIGPIPE ends this process.
-    @Test func aChildOfAParentThatIgnoresAndBlocksSIGTERMEndsAtTheFirstSignal() async throws {
-        let previous = signal(SIGTERM, SIG_IGN)
-        defer { signal(SIGTERM, previous) }
-        let spawned = try await withCheckedThrowingContinuation { continuation in
-            Thread {
-                var blocked = sigset_t()
-                sigemptyset(&blocked)
-                sigaddset(&blocked, SIGTERM)
-                var saved = sigset_t()
-                pthread_sigmask(SIG_BLOCK, &blocked, &saved)
-                defer { pthread_sigmask(SIG_SETMASK, &saved, nil) }
-                continuation.resume(
-                    with: Result {
-                        try ImageChild.spawn(
-                            URL(filePath: "/bin/sleep"), arguments: ["30"], input: nil, writesInput: false,
-                            descriptors: [], name: "sleep")
-                    })
-            }.start()
-        }
-        defer {
-            close(spawned.output)
-            close(spawned.errors)
-        }
-        let waiter = ExitWaiter(pid: spawned.pid)
-        waiter.terminate(after: ImageChild.termination)
-        let status = await waiter.wait()
-        #expect(status.signal == SIGTERM)
-    }
-
     @Test func aChildThatReadsNoInputLeavesItsParentRunning() async throws {
         let ran = try await ImageChild.run(
             URL(filePath: "/usr/bin/true"), arguments: [], stdin: Data(count: 4 << 20), name: "true")
@@ -105,8 +76,38 @@ import Virtualization
     }
 }
 
+// A parent that ignores SIGTERM and blocks it on the spawning thread hands neither to its child (ADR-0117). The
+// disposition is the whole process's, so the parent is an exit test's process of its own, not the one the other tests
+// spawn children from.
+@Suite(.timeLimit(.minutes(1))) struct ImageChildSignalTests {
+    @Test func aChildOfAParentThatIgnoresAndBlocksSIGTERMEndsAtTheFirstSignal() async {
+        await #expect(processExitsWith: .success) {
+            signal(SIGTERM, SIG_IGN)
+            let spawned = try await withCheckedThrowingContinuation { continuation in
+                Thread {
+                    var blocked = sigset_t()
+                    sigemptyset(&blocked)
+                    sigaddset(&blocked, SIGTERM)
+                    pthread_sigmask(SIG_BLOCK, &blocked, nil)
+                    continuation.resume(
+                        with: Result {
+                            try ImageChild.spawn(
+                                URL(filePath: "/bin/sleep"), arguments: ["30"], input: nil, writesInput: false,
+                                descriptors: [], name: "sleep")
+                        })
+                }.start()
+            }
+            let waiter = ExitWaiter(pid: spawned.pid)
+            waiter.terminate(after: ImageChild.termination)
+            let status = await waiter.wait()
+            #expect(status.signal == SIGTERM)
+            exit(status.signal == SIGTERM ? EXIT_SUCCESS : EXIT_FAILURE)
+        }
+    }
+}
+
 // The import child as osmatesd runs it: the manifest, the descriptors and its one line (ADR-0117).
-@Suite(.serialized, .timeLimit(.minutes(1))) struct ImportChildTests {
+@Suite(.timeLimit(.minutes(1))) struct ImportChildTests {
     var reader: MachineImportReader {
         MachineImportReader(
             executable: Bundle(for: ProbeLocator.self).bundleURL.deletingLastPathComponent()
@@ -326,6 +327,8 @@ extension ImportChildTests {
     }
 
     @Test func convertsAnASIFThroughDiskutilAndChecksItsSystem() async throws {
+        await DiskUtility.turns.take()
+        defer { DiskUtility.turns.pass() }
         let folder = try ImportTestFolder()
         try folder.write("config.plist", ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.asif")]))
         _ = try await asif(in: folder, loader: true)
@@ -352,6 +355,8 @@ extension ImportChildTests {
     // A RAW disk's writer stops at the limit as it goes; the ASIF disk beside it, its copy and its RAW, is checked
     // before anything is written.
     @Test func theASIFDiskOfAMixedSetIsCheckedUpFront() async throws {
+        await DiskUtility.turns.take()
+        defer { DiskUtility.turns.pass() }
         let folder = try ImportTestFolder()
         try folder.write(
             "config.plist",
@@ -370,6 +375,8 @@ extension ImportChildTests {
     }
 
     @Test func aConvertedASIFThatStartsNothingIsRefusedAndLeavesNoFile() async throws {
+        await DiskUtility.turns.take()
+        defer { DiskUtility.turns.pass() }
         let folder = try ImportTestFolder()
         try folder.write("config.plist", ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.asif")]))
         _ = try await asif(in: folder, loader: false)
