@@ -1424,6 +1424,25 @@ extension VirtualMachineSupervisorTests {
         #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
     }
 
+    // A password typed into a user name box would show as the name, so a sign-in waits for the password box alone.
+    @Test func typesNoPasswordIntoAUserNameBox() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.textBox], atOnce: true)
+        let before = control.performed.count
+
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(verification.status == .unverified)
+        #expect(
+            verification.evidence
+                == "Nothing was typed: another text box of Windows' login screen, as a user name box, kept the "
+                + "keyboard for 1 second; type into it and press Tab, then sign in again.")
+        #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
+    }
+
     // Someone signs in, or the login screen goes.
     @Test(arguments: [
         (

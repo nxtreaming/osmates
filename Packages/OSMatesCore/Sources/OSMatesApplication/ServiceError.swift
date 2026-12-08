@@ -70,8 +70,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case guestScreenLocked(machine: String?, user: String, system: GuestOperatingSystem? = nil)
     // A User Account Control prompt shows on the secure desktop, which no program of the user's can read (ADR-0058).
     case guestPromptShows(machine: String?, user: String)
-    // Text for Windows' login or lock screen waited `seconds` for its password box, which `focus` says did not get
-    // the keyboard; nothing was typed (ADR-0145).
+    // Text for Windows' login or lock screen waited `seconds` for a text box, which `focus` says did not get the
+    // keyboard; nothing was typed (ADR-0145).
     case loginScreenKeptKeys(machine: String, focus: LoginFocus, seconds: Int)
     // macOS has not allowed OSMates Agent to use accessibility features, which only a person in the guest does, in the
     // pane its version shows; nil while the version is not known (ADR-0081).
@@ -463,8 +463,8 @@ extension ServiceError: CustomStringConvertible {
         let bound = seconds == 1 ? "1 second" : "\(seconds) seconds"
         guard focus == .otherControl else {
             return Explanation(
-                problem: "Nothing was typed: Windows' login screen on \(machine) did not give its password box the "
-                    + "keyboard within \(bound).",
+                problem: "Nothing was typed: Windows' login screen on \(machine) did not give a text box the keyboard "
+                    + "within \(bound).",
                 suggestion: "Try again.", kind: .temporary)
         }
         return Explanation(

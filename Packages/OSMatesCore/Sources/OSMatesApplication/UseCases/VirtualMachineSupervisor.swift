@@ -2195,7 +2195,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Windows' login and lock screens take back their curtain after about 35 seconds without a key, and the keys that
-    // lift it never reach the password box, so text typed there waits for the box as a sign-in does (ADR-0145).
+    // lift it never reach a box, so text typed there waits until a text box has the keyboard: the password box, or
+    // another as a user name box (ADR-0145).
     private func liftWindowsLoginScreen(
         for actions: [InputAction], of id: VirtualMachineID, with control: any MachineControl, origin: InputOrigin
     ) async throws {
@@ -2203,8 +2204,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             actions.contains(where: { if case .type = $0 { true } else { false } }),
             let state = try? await session(of: control, in: id), Self.showsWindowsLogonUI(state)
         else { return }
-        switch try await untilThePasswordBoxHasTheKeyboard(of: id, with: control, origin: origin) {
-        case .passwordBox, .signedIn, .noLoginScreen:
+        switch try await untilTheKeyboardReaches([.passwordBox, .textBox], of: id, with: control, origin: origin) {
+        case .box, .signedIn, .noLoginScreen:
             return
         case .elsewhere(let focus):
             let seconds = Int(Milliseconds(timing.signInFocus).wholeSeconds)
@@ -2491,13 +2492,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             // The agent says where Windows' keys go, so no frame is waited for.
             let seconds = Milliseconds(timing.signInFocus).wholeSeconds
             let bound = seconds == 1 ? "1 second" : "\(seconds) seconds"
-            switch try await untilThePasswordBoxHasTheKeyboard(of: id, with: control, origin: origin) {
-            case .passwordBox:
+            switch try await untilTheKeyboardReaches([.passwordBox], of: id, with: control, origin: origin) {
+            case .box:
                 break
             case .signedIn(let user):
                 return Self.alreadySignedIn(user, account: account)
             case .noLoginScreen:
                 return Verification(.unverified, Self.noLoginScreen)
+            case .elsewhere(.textBox):
+                return Verification(
+                    .unverified,
+                    "Nothing was typed: another text box of Windows' login screen, as a user name box, kept the "
+                        + "keyboard for \(bound); type into it and press Tab, then sign in again.")
             case .elsewhere(.otherControl):
                 return Verification(
                     .unverified,
@@ -2565,7 +2571,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // Where the rounds of Control and focus reads left Windows' keyboard.
     enum LoginScreenRounds: Equatable {
-        case passwordBox
+        // One of the boxes asked for.
+        case box(LoginFocus)
         case signedIn(String?)
         case noLoginScreen
         // The bound passed with the last reading elsewhere.
@@ -2573,8 +2580,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // A Control sent to the black screen is lost, so each round presses it again (ADR-0145).
-    private func untilThePasswordBoxHasTheKeyboard(
-        of id: VirtualMachineID, with control: any MachineControl, origin: InputOrigin
+    private func untilTheKeyboardReaches(
+        _ boxes: Set<LoginFocus>, of id: VirtualMachineID, with control: any MachineControl, origin: InputOrigin
     ) async throws -> LoginScreenRounds {
         let deadline = SuspendingClock.now + timing.signInFocus
         var focus = LoginFocus.nothing
@@ -2584,7 +2591,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
             let left = max(.zero, deadline - SuspendingClock.now)
             focus = try await loginFocus(of: id, with: control, waiting: min(timing.signInFocusRound, left))
-            if focus == .passwordBox { return .passwordBox }
+            if boxes.contains(focus) { return .box(focus) }
             if let state = try? await session(of: control, in: id) {
                 if state.isSignedIn == true { return .signedIn(state.user) }
                 if Self.showsNoLoginScreen(state) { return .noLoginScreen }

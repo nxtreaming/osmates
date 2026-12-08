@@ -223,8 +223,9 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
 
 - A Windows machine shows a drive labelled `osmates`, `Z:` unless that letter is taken, empty until a share is added.
   A share added or removed while it runs shows in the next listing of the drive. A program in a share runs as
-  administrator after the consent prompt, and a file's volume resolves on the drive. The `shares` step checks both:
-  Run as administrator on a program in a share raises the prompt and runs it elevated, writing the share, and
+  administrator after the consent prompt, and a file's volume resolves on the drive. The `shares` step checks both,
+  as a person's machine would run them, with Defender on its defaults and no exclusion: Run as administrator on
+  Windows' own `cmd.exe` copied into a share raises the prompt and runs it elevated, writing the share, and
   `GetFinalPathNameByHandleW` names a share's file on the drive `MountPoint` gives.
 - The Mount Manager's letter is global: a drive another program defines at that letter later hides the share in that
   program's session. A machine on the previous driver set gets `MountPoint` at its next driver pass, after the

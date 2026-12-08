@@ -103,8 +103,9 @@ extension IntegrationTests.Windows {
 
     // The shares are a Mount Manager drive, which Windows resolves a file's volume through: Run as administrator on a
     // program in a share raises the consent prompt and runs it elevated, writing the share, and
-    // GetFinalPathNameByHandleW names a share's file on that drive (ADR-0043 point 2). Each run prints the volume's
-    // information.
+    // GetFinalPathNameByHandleW names a share's file on that drive (ADR-0043 point 2). The program is Windows' own
+    // cmd.exe copied into the share: Defender's cloud protection took an unsigned test program for unwanted software
+    // (os error 225), and the step adds no exclusion. Each run prints the volume's information.
     func elevatesAProgramInTheShare(_ run: WindowsRun, root: String, folder: URL) async throws {
         let (environment, name) = (run.environment, run.name)
         let mountPoint = try environment.guestOutput(
@@ -115,30 +116,16 @@ extension IntegrationTests.Windows {
         #expect(
             finalPath.caseInsensitiveCompare("\\\\?\\\(root)work\\README.TXT") == .orderedSame,
             "GetFinalPathNameByHandleW: \(finalPath)")
-        guard let probes = IntegrationEnvironment.archProbes else {
-            return run.note("Run as administrator from a share needs OSMATES_ARCH_PROBES")
-        }
-        try FileManager.default.copyItem(
-            at: probes.appending(path: "arch-probe-admin.exe"), to: folder.appending(path: "admin.exe"))
-        let shared = "\(root)work\\admin.exe"
+        let shared = "\(root)work\\cmd.exe"
+        _ = try environment.guestOutput(name, "cmd.exe", "/c", "copy", "/y", "C:\\Windows\\System32\\cmd.exe", shared)
         let written = folder.appending(path: "elevated.txt")
-        // The probe also writes its line on the system's drive, naming there a share's file it could not open.
+        // The elevated cmd writes its groups on the system's drive first, which says it ran when the share's file is
+        // missing.
         let onDisk = "C:\\Users\\Public\\osmates-elevated.txt"
-        let files = ["\(root)work\\elevated.txt", onDisk]
+        let files = [onDisk, "\(root)work\\elevated.txt"]
         let removeOnDisk = { _ = try? environment.guestOutput(name, "cmd.exe", "/c", "del", "/f", "/q", onDisk) }
         removeOnDisk()
         defer { removeOnDisk() }
-        // Defender's cloud protection can take the unsigned probe for unwanted software (os error 225).
-        let excluded = try environment.guestOutput(
-            name, "powershell.exe", "-NoProfile", "-Command",
-            "try { Add-MpPreference -ExclusionPath '\(root)work' -ErrorAction Stop; 'excluded' } "
-                + "catch { \"Defender: $_\" }")
-        print("The share's program for Run as administrator: \(excluded)")
-        defer {
-            _ = try? environment.guestOutput(
-                name, "powershell.exe", "-NoProfile", "-Command",
-                "Remove-MpPreference -ExclusionPath '\(root)work' -ErrorAction SilentlyContinue")
-        }
         let volume = try? environment.guestOutput(name, "fsutil.exe", "fsinfo", "volumeinfo", String(root.prefix(2)))
         print("The share's volume: \(volume ?? "fsutil did not answer")")
 
@@ -153,7 +140,7 @@ extension IntegrationTests.Windows {
             keepsTheElevation(of: name, in: environment)
         }
         let ran = try await environment.eventually(timeout: .seconds(60)) {
-            (try? environment.guestOutput(name, "cmd.exe", "/c", "type", onDisk))?.contains("elevated=") == true
+            (try? environment.guestOutput(name, "cmd.exe", "/c", "type", onDisk))?.contains("S-1-16-") == true
         }
         let report = await elevationReport(elevated, onDisk: onDisk, of: name, in: environment)
         print("Run as administrator from the share: \(report)")
@@ -161,10 +148,14 @@ extension IntegrationTests.Windows {
             Issue.record("the share's program did not run as administrator: \(report)")
             return
         }
-        let line = try environment.guestOutput(name, "cmd.exe", "/c", "type", onDisk)
-        #expect(line.hasPrefix("arm64 ") && line.contains("elevated=1"), "\(line)")
-        #expect(FileManager.default.fileExists(atPath: written.path(percentEncoded: false)), "\(report)")
+        let groups = try environment.guestOutput(name, "cmd.exe", "/c", "type", onDisk)
+        #expect(groups.contains(Self.highIntegrity), "\(groups)")
+        let inTheShare = (try? Data(contentsOf: written)).map { String(decoding: $0, as: UTF8.self) }
+        #expect(inTheShare?.contains(Self.highIntegrity) == true, "\(report)")
     }
+
+    // Mandatory Label\High Mandatory Level, which an elevated token carries; a SID reads the same in any language.
+    static let highIntegrity = "S-1-16-12288"
 
     // What GetFinalPathNameByHandleW names for an open file, or the Windows error it failed with.
     static func finalPath(of file: String) -> String {
@@ -177,11 +168,11 @@ extension IntegrationTests.Windows {
             + "$f.Close(); if ($n -gt 0) { $p.ToString() } else { \"error $e\" }"
     }
 
-    // -Wait alone hides how the program ended.
+    // cmd.exe run as administrator writes `whoami /groups` into each file. -Wait alone hides how it ended.
     static func elevation(of program: String, writing files: [String]) -> String {
-        let arguments = files.map { "'\($0)'" }.joined(separator: ",")
-        return "try { $p = Start-Process '\(program)' -ArgumentList \(arguments) -Verb RunAs -Wait -PassThru "
-            + "-ErrorAction Stop; \"admin.exe exit code $($p.ExitCode)\" } catch { \"Start-Process failed: $_\"; exit 1 }"
+        let commands = files.map { "whoami /groups > \"\($0)\"" }.joined(separator: " & ")
+        return "try { $p = Start-Process '\(program)' -ArgumentList '/c \(commands)' -Verb RunAs -Wait -PassThru "
+            + "-ErrorAction Stop; \"cmd.exe exit code $($p.ExitCode)\" } catch { \"Start-Process failed: $_\"; exit 1 }"
     }
 
     // A prompt the event missed would show on the screen and as consent.exe in the guest's processes.
@@ -219,40 +210,44 @@ extension IntegrationTests.Windows {
             (try? IntegrationEnvironment.finished(environment.cli, ["job", "output", job])).map {
                 ($0.output + $0.errors).trimmingCharacters(in: .whitespacesAndNewlines)
             } ?? "job output did not run"
-        let line = (try? environment.guestOutput(name, "cmd.exe", "/c", "type", onDisk)) ?? "missing"
-        return "\(ended), printing \"\(printed)\"; \(onDisk): \(line)"
+        let groups = try? environment.guestOutput(name, "cmd.exe", "/c", "type", onDisk)
+        let level =
+            switch groups {
+            case nil: "missing"
+            case let groups? where groups.contains(Self.highIntegrity): "High Mandatory Level"
+            case let groups?: groups.firstMatch(of: /S-1-16-\d+/).map { String($0.0) } ?? "no integrity level"
+            }
+        return "\(ended), printing \"\(printed)\"; \(onDisk): \(level)"
     }
 
-    // Each open of a small file costs the share's round trips.
+    // Each open of a small file costs the share's round trips. Get-FileHash reads them as a person would: Defender
+    // stopped a command line of .NET calls that hashed the files' bytes as Trojan:Win32/ClickFix.ZZH!MTB.
     func readsSmallFiles(_ name: String, root: String, folder: URL, in environment: IntegrationEnvironment) throws {
         let small = folder.appending(path: "small", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: small, withIntermediateDirectories: true)
-        var hash = SHA256()
+        var digests: [String] = []
         for index in 0..<1000 {
             let data = Data(repeating: UInt8(index % 251), count: 1024 + index)
             try data.write(to: small.appending(path: String(format: "f%04d.bin", index)))
-            hash.update(data: data)
+            digests.append(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
         }
-        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
         let copy = "C:\\Users\\Public\\osmates-small-\(UUID().uuidString.prefix(8))"
         defer { _ = try? environment.guestOutput(name, "cmd.exe", "/c", "rmdir", "/s", "/q", copy) }
 
+        // The milliseconds the hashes took, then each file's hash in the order of the names.
         func pass(_ folder: String, throughTheShare: Bool) throws -> Int {
             let script =
-                "$files = [IO.Directory]::GetFiles('\(folder)') | Sort-Object; "
-                + "$sha = [Security.Cryptography.SHA256]::Create(); $watch = [Diagnostics.Stopwatch]::StartNew(); "
-                + "foreach ($file in $files) { $bytes = [IO.File]::ReadAllBytes($file); "
-                + "[void]$sha.TransformBlock($bytes, 0, $bytes.Length, $null, 0) }; $watch.Stop(); "
-                + "[void]$sha.TransformFinalBlock([byte[]]::new(0), 0, 0); "
-                + "'{0} {1} {2}' -f $files.Count, [long]$watch.Elapsed.TotalMilliseconds, "
-                + "(-join ($sha.Hash | ForEach-Object { $_.ToString('x2') }))"
+                "$ErrorActionPreference = 'Stop'; $files = Get-ChildItem -File -LiteralPath '\(folder)' | "
+                + "Sort-Object Name; $started = Get-Date; $hashes = $files | Get-FileHash -Algorithm SHA256; "
+                + "[long]((Get-Date) - $started).TotalMilliseconds; $hashes.Hash"
             let arguments = ["powershell.exe", "-NoProfile", "-Command", script]
             let output =
                 throughTheShare
                 ? try readsTheShare(name, arguments, in: environment) : try environment.guestOutput(name, arguments)
-            let fields = output.split(separator: " ").map(String.init)
-            #expect(fields.count == 3 && fields.first == "1000" && fields.last == digest, "\(folder): \(output)")
-            return fields.count == 3 ? Int(fields[1]) ?? -1 : -1
+            let lines = output.split(whereSeparator: \.isNewline).map(String.init)
+            let hashes = lines.dropFirst().map { $0.lowercased() }
+            #expect(hashes == digests, "\(folder): \(hashes.count) hashes, \(lines.first ?? "no output")")
+            return lines.first.flatMap { Int($0) } ?? -1
         }
 
         let share = try (1...2).map { _ in try pass("\(root)work\\small", throughTheShare: true) }
