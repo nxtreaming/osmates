@@ -43,6 +43,7 @@ fn a_desktop_in_pixels_takes_a_whole_factor() {
         "Pick",
         area(246.0, 134.0, 800.0, 600.0),
         None,
+        true,
     )]);
     let offset = places
         .offset(4321, "Pick", rect(0, 0, 400, 300), false)
@@ -63,9 +64,9 @@ fn a_window_matches_by_process_title_and_size_or_not_at_all() {
     let frame = area(10.0, 10.0, 400.0, 300.0);
     let other = area(500.0, 10.0, 200.0, 100.0);
     let places = pixels(vec![
-        Placed::new(7, "Pick", frame, None),
-        Placed::new(7, "Pick", other, None),
-        Placed::new(8, "Pick", area(0.0, 0.0, 400.0, 300.0), None),
+        Placed::new(7, "Pick", frame, None, true),
+        Placed::new(7, "Pick", other, None, true),
+        Placed::new(8, "Pick", area(0.0, 0.0, 400.0, 300.0), None, true),
     ]);
     let offset = places
         .offset(7, "Pick", rect(0, 0, 200, 100), false)
@@ -79,8 +80,8 @@ fn a_window_matches_by_process_title_and_size_or_not_at_all() {
     assert_eq!(places.offset(9, "Pick", rect(0, 0, 400, 300), false), None);
 
     let twins = pixels(vec![
-        Placed::new(7, "Pick", frame, None),
-        Placed::new(7, "Pick", frame, None),
+        Placed::new(7, "Pick", frame, None, true),
+        Placed::new(7, "Pick", frame, None, true),
     ]);
     assert_eq!(
         twins.offset(7, "Pick", rect(0, 0, 400, 300), false),
@@ -92,6 +93,30 @@ fn a_window_matches_by_process_title_and_size_or_not_at_all() {
         None,
         "an empty window"
     );
+
+    // A toolkit lists a window on another workspace, minimized or behind a group's tab as it lists a shown one.
+    let away = pixels(vec![
+        Placed::new(7, "Pick", frame, None, true),
+        Placed::new(7, "Pick", other, None, false),
+    ]);
+    assert!(
+        away.offset(7, "Pick", rect(0, 0, 400, 300), false)
+            .is_some()
+    );
+    assert_eq!(
+        away.offset(7, "Pick", rect(0, 0, 200, 100), false),
+        None,
+        "a window the desktop does not show"
+    );
+    let hidden_twin = pixels(vec![
+        Placed::new(7, "Pick", frame, None, true),
+        Placed::new(7, "Pick", area(900.0, 10.0, 400.0, 300.0), None, false),
+    ]);
+    assert_eq!(
+        hidden_twin.offset(7, "Pick", rect(0, 0, 400, 300), false),
+        None,
+        "a twin the desktop does not show"
+    );
 }
 
 #[test]
@@ -101,6 +126,7 @@ fn titles_compare_as_kwin_keeps_them() {
         "  Two   words ",
         area(0.0, 0.0, 40.0, 30.0),
         None,
+        true,
     )]);
     assert!(
         places
@@ -113,6 +139,7 @@ fn titles_compare_as_kwin_keeps_them() {
         &long,
         area(0.0, 0.0, 40.0, 30.0),
         None,
+        true,
     )]);
     assert!(
         places
@@ -124,7 +151,7 @@ fn titles_compare_as_kwin_keeps_them() {
 #[test]
 fn a_logical_desktop_scales_to_the_display_and_needs_equal_sizes() {
     // Omarchy at 2880 x 1800, scale 2: a window at 100, 60 of the layout, the display's corner at 0, 0.
-    let window = Placed::new(55, "Pick", area(100.0, 60.0, 400.0, 300.0), None);
+    let window = Placed::new(55, "Pick", area(100.0, 60.0, 400.0, 300.0), None, true);
     let places = logical(vec![window], (0.0, 0.0), 2.0);
     let offset = places
         .offset(55, "Pick", rect(0, 0, 400, 300), false)
@@ -139,7 +166,7 @@ fn a_logical_desktop_scales_to_the_display_and_needs_equal_sizes() {
         "a logical desktop takes no factor"
     );
 
-    let second = Placed::new(55, "Pick", area(1540.0, 60.0, 400.0, 300.0), None);
+    let second = Placed::new(55, "Pick", area(1540.0, 60.0, 400.0, 300.0), None, true);
     let places = logical(vec![second], (1440.0, 0.0), 1.5);
     let offset = places
         .offset(55, "Pick", rect(0, 0, 400, 300), false)
@@ -155,7 +182,7 @@ fn gtk_3_starts_at_the_surface_where_the_desktop_names_it() {
     let frame = area(110.0, 80.0, 400.0, 300.0);
     let surface = area(100.0, 70.0, 420.0, 330.0);
     let places = logical(
-        vec![Placed::new(9, "Files", frame, Some(surface))],
+        vec![Placed::new(9, "Files", frame, Some(surface), true)],
         (0.0, 0.0),
         1.0,
     );
@@ -168,7 +195,11 @@ fn gtk_3_starts_at_the_surface_where_the_desktop_names_it() {
     );
     assert_eq!(places.offset(9, "Files", rect(0, 0, 420, 330), false), None);
 
-    let hyprland = logical(vec![Placed::new(9, "Files", frame, None)], (0.0, 0.0), 1.0);
+    let hyprland = logical(
+        vec![Placed::new(9, "Files", frame, None, true)],
+        (0.0, 0.0),
+        1.0,
+    );
     assert_eq!(
         hyprland.offset(9, "Files", rect(0, 0, 420, 330), true),
         None,
@@ -189,6 +220,7 @@ fn a_window_that_starts_past_its_own_corner_keeps_its_children_in_place() {
         "Win",
         area(50.0, 50.0, 100.0, 80.0),
         None,
+        true,
     )]);
     let offset = places
         .offset(3, "Win", rect(-6, -6, 100, 80), false)
@@ -203,7 +235,13 @@ fn a_window_that_starts_past_its_own_corner_keeps_its_children_in_place() {
 #[test]
 fn offsets_past_i32_give_no_box() {
     let places = logical(
-        vec![Placed::new(3, "Win", area(65000.0, 0.0, 10.0, 10.0), None)],
+        vec![Placed::new(
+            3,
+            "Win",
+            area(65000.0, 0.0, 10.0, 10.0),
+            None,
+            true,
+        )],
         (-65000.0, 0.0),
         8.0,
     );
@@ -221,7 +259,7 @@ const MONITORS: &str = r#"[{"id":0,"name":"Virtual-1","width":2880,"height":1800
     "activeWorkspace":{"id":3,"name":"3"},"specialWorkspace":{"id":-98,"name":"special:scratch"}}]"#;
 
 #[test]
-fn hyprland_shows_the_windows_of_each_monitors_open_workspaces() {
+fn hyprland_shows_the_windows_of_each_monitors_open_workspaces_and_lists_the_rest() {
     let clients = r#"[
         {"address":"0x1","mapped":true,"hidden":false,"at":[10,40],"size":[400,300],"workspace":{"id":1,"name":"1"},
          "monitor":0,"pid":101,"title":"Pick","class":"zenity","xwayland":false},
@@ -239,8 +277,20 @@ fn hyprland_shows_the_windows_of_each_monitors_open_workspaces() {
          "monitor":1,"pid":107,"title":"Far"}
     ]"#;
     let windows = hyprland(clients, MONITORS).unwrap();
-    let titles: Vec<&str> = windows.iter().map(|window| window.title.as_str()).collect();
-    assert_eq!(titles, ["Pick", "Scratch"]);
+    let titles: Vec<(&str, bool)> = windows
+        .iter()
+        .map(|window| (window.title.as_str(), window.shown))
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            ("Pick", true),
+            ("Away", false),
+            ("Grouped", false),
+            ("Unmapped", false),
+            ("Scratch", true)
+        ]
+    );
     assert!(hyprland("{}", MONITORS).is_err());
     assert!(hyprland("[]", "nope").is_err());
 }
@@ -284,14 +334,15 @@ fn hyprland_places_display_0_by_its_port_and_else_its_only_monitor() {
 }
 
 #[test]
-fn kwin_reports_shown_windows_and_its_outputs() {
+fn kwin_reports_its_windows_and_outputs() {
     let report = r#"{"windows":[
         {"pid":300,"title":"Dolphin","frame":[100,80,800,600],"surface":[100,80,800,600],"shown":true},
         {"pid":301,"title":"Other desktop","frame":[100,80,800,600],"surface":[100,80,800,600],"shown":false},
         {"pid":302,"title":"Bad","frame":[100,80,0,600],"shown":true}
     ],"outputs":[{"name":"Virtual-1","frame":[0,0,1280,800],"scale":1.25}]}"#;
     let (windows, read) = kwin(report).unwrap();
-    assert_eq!(windows.len(), 1);
+    let shown: Vec<bool> = windows.iter().map(|window| window.shown).collect();
+    assert_eq!(shown, [true, false]);
     assert_eq!(windows[0].surface, Some(area(100.0, 80.0, 800.0, 600.0)));
     let places = Places::on(&read, &BTreeMap::new(), windows);
     assert_eq!(

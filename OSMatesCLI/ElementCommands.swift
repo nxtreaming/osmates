@@ -20,7 +20,7 @@ extension VirtualMachineCommand {
                 changed, - removed. The guest's text is printed with its control characters escaped. Windows reads \
                 them through UI Automation, macOS through AX once a person at the machine allows OSMates Agent in its \
                 Privacy & Security settings, which clones of the machine keep, and a Linux desktop through AT-SPI, \
-                without boxes in GTK 4 apps or on a Wayland desktop other than Hyprland, KDE Plasma or the GNOME of \
+                without boxes in GTK 4 apps or on a Wayland desktop other than Hyprland, KDE Plasma 6 or the GNOME of \
                 image ubuntu-26.04-desktop.
                 """)
 

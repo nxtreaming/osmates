@@ -239,8 +239,8 @@ extension VirtualMachineToolbox {
         - Read the controls first. In Windows, macOS and a Linux desktop, `screen_elements` lists the window with the \
         focus as controls with roles, names, values, refs and boxes, which is exacter than pixels for buttons, \
         fields, lists and menus; `element_action` invokes, toggles, expands, selects, sets a value or focuses one by \
-        its ref, without keys or clicks. A Linux element without a box, as in a GTK 4 app or on a Wayland desktop \
-        other than Hyprland, KDE Plasma or the GNOME of image `ubuntu-26.04-desktop`, acts by ref, or click what \
+        its ref, without keys or clicks. A Linux element has no box in a GTK 4 app or on a Wayland desktop other \
+        than Hyprland, KDE Plasma 6 or the GNOME of image `ubuntu-26.04-desktop`: act on it by ref, or click what \
         `screen_text` finds. Refs are new at every read; read again after the window changes, with `since` the last \
         `readId` to list only what was added, removed or changed, whose unchanged elements keep their refs. A ref \
         also lapses when the guest agent connects again, after 10 minutes with no element request, or once 4096 \

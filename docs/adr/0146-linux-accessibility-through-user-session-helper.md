@@ -30,7 +30,9 @@ What AT-SPI and its implementations do:
   to GetAll. GetAll of Application failed on every app measured, GTK 3 and Gecko alike.
 - `Component.GetExtents` gives screen, window or parent coordinates. On Wayland no client knows where its windows are:
   GTK 3 puts every toplevel at a fake (0, 0), and Qt and Gecko count from it too, so their window positions are their
-  screen ones. GTK 3's start at the window's whole surface, the invisible margins it draws a shadow in included.
+  screen ones. GTK 3's start at the window's whole surface, the invisible margins it draws a shadow in included. GTK 3
+  places a popup, as an open menu or combo box list, in that fake space where it shows next to its toplevel, but its
+  window positions count from the popup's own corner (`gtk_widget_accessible_get_extents`).
 - GTK 4, on every display server, answers (0, 0) for a screen position. For a window position
   (`gtk_at_spi_translate_coordinates_from_accessible`) it adds up each widget's corner within its parent
   (`gtk_widget_accessible_get_bounds`), but GTK places a child from its parent's content box, inside the parent's
@@ -182,12 +184,13 @@ What OSMates had:
    - On X11 it is the screen extents, clipped to the X screen, whose size `xrandr --current` gives at each read and
      action: the screenshot's pixels at scale 1, also after a resize. In measurements the boxes held the screenshot's
      OCR lines and window boxes included the window manager's frame.
-   - On Wayland it is the extents within the element's window (`ATSPI_COORD_TYPE_WINDOW`) from where the desktop shows
-     that window, read once a request through the desktop's own interface. On Hyprland: `j/clients` and
-     `j/monitors` on its request socket, each window mapped, not hidden and on its monitor's active or open special
-     workspace. On KDE Plasma 6: a script written to a file only the user reads, loaded under a name of its own, run
-     once and unloaded, reports each window's client and buffer geometry, whether it shows on the current virtual
-     desktop, and each output, through `callDBus` to the helper, which answers only KWin's own connection. On GNOME:
+   - On Wayland it is the screen extents, which count from the toplevel's fake (0, 0) and keep its popups in place,
+     from where the desktop shows that toplevel, read once a request through the desktop's own interface. On Hyprland:
+     `j/clients` and `j/monitors` on its request socket, a window shown when mapped, not hidden in a group and on its
+     monitor's active or open special workspace. On KDE Plasma 6: a script written to a file only the user reads,
+     loaded under a name of its own, run once and unloaded, reports each window's title without KWin's additions
+     (`captionNormal`, from Plasma 6.2), client and buffer geometry, whether it shows on the current virtual desktop and
+     activity, and each output, through `callDBus` to the helper, which answers only KWin's own connection. On GNOME:
      the Shell extension of OSMates' Ubuntu desktop ([ADR-0234](0234-ubuntu-desktop-from-the-cloud-image.md)) answers
      `com.osmates.WindowPlaces.Windows` with each window's client and buffer rectangles and whether it shows on the
      active workspace, and `GetCurrentState` gives mutter's outputs and units. Another Wayland desktop, or a GNOME
@@ -196,9 +199,10 @@ What OSMates had:
      the toplevel's own: equal on a desktop that counts logical pixels, as toolkits do, and 1, 2 or 3 times it on one
      that counts the display's pixels, as mutter's physical mode does, within a pixel either way.
      GTK 3's positions start at the window's whole surface, so its window is the buffer rectangle where the desktop
-     gives one; Hyprland gives none, and a GTK 3 window with a shadow there matches nothing. No match, or two, is no
-     box. A toplevel read in the same batch places itself; an element read by ref reads its toplevel's name and extents
-     first.
+     gives one; Hyprland gives none, and a GTK 3 window with a shadow there matches nothing. The match runs over every
+     window the desktop has, shown or not, since a toolkit lists a window on another workspace or minimized as a shown
+     one: no match, two, or one the desktop does not show is no box. A toplevel read in the same batch places itself;
+     an element read by ref reads its toplevel's name and extents first.
    - On Wayland the tree's `display` is display 0: the output whose EDID names port 0
      ([ADR-0226](0226-displays-extend-one-desktop.md)), else the desktop's only output, in its own pixels. A desktop
      that names no windows or no such output gives a tree without `display`, its elements without boxes, and no
@@ -281,8 +285,8 @@ What OSMates had:
 - Elements have boxes on X11, on Hyprland, on KDE Plasma 6 and on the GNOME of OSMates' Ubuntu desktop, outside GTK 4.
   GTK 4 apps, which are most of GNOME's, give none until GTK counts its window positions from each container's
   content box. Another Wayland desktop, a GNOME without OSMates' extension, as one made before it or by another app, a
-  window whose title another window of its program shares and a GTK 3 window with a shadow on Hyprland give none
-  either; agents act on those by ref or click what `screen_text` finds. A known issue says so.
+  window that another window of its program matches in title and size, shown or not, and a GTK 3 window with a shadow
+  on Hyprland give none either; agents act on those by ref or click what `screen_text` finds. A known issue says so.
 - A read on KDE Plasma loads, runs and unloads a script in KWin, and a read on GNOME asks OSMates' extension in the
   Shell; any program of the user can ask that extension where the user's windows are.
 - The extension names GNOME 50, Ubuntu 26.04's: a later GNOME takes it once it is checked there and named.
@@ -325,8 +329,12 @@ What OSMates had:
   press, which this decision does not synthesize.
 - X11's `_NET_CLIENT_LIST_STACKING` for the window order: AT-SPI has no window id to match, and Wayland has no such
   list. The default scope needs only the active window.
-- Boxes within their window as toolkits give them on Wayland: `input_actions` would click the wrong place, and a
+- Positions from the toplevel's corner taken as boxes on Wayland: `input_actions` would click the wrong place, and a
   Wayland client in the helper would still learn no window position.
+- Window positions (`ATSPI_COORD_TYPE_WINDOW`) on Wayland: GTK 3 counts those in a popup from the popup's corner,
+  which no desktop names, so an open menu's items would land on the toplevel's corner.
+- A match among the shown windows only: a window on another workspace, minimized or behind a group's tab would take
+  the place of a shown one of its program with its title and size.
 - A window's place guessed from the screenshot, its controls' names matched to OCR lines: wrong where windows overlap or
   names repeat, and nothing a desktop says.
 - mutter's `QueryPointer`: it names only the window under the pointer, and mutter answers only Orca's connection.

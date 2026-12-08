@@ -346,7 +346,8 @@ pub trait Source {
     fn names_rows(&self) -> bool {
         false
     }
-    // None for a desktop that gives no screen positions, as Wayland's: then no element has a box.
+    // None for a desktop that gives no screen positions, as a Wayland one that does not say where its windows are: then
+    // no element has a box.
     fn display(&mut self) -> Result<Option<Bounds>, Fault>;
     // Before every read and action. Windows' agent answers a locked screen before it asks its helper; AX sees the lock
     // screen itself.
