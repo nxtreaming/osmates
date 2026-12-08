@@ -145,9 +145,7 @@ import Testing
         await networks.settled()
     }
 
-    // A shared network that names no interface is made again for a new uplink, on its subnet, once the old one was let
-    // go: vmnet refuses a subnet while an interface runs on another network. Its leases stay and name the new one; a
-    // host-only network and one that names its interface stay (ADR-0078, amended 2026-12-08).
+    // A host-only network and one that names its interface stay (ADR-0078, amended 2026-12-08).
     @Test func aSharedNetworkIsMadeAgainForANewUplinkOnItsSubnet() async throws {
         let networks = StandInNetworks()
         let uplink = Mutex(NetworkUplink.default)
@@ -222,8 +220,7 @@ import Testing
         await networks.settled()
     }
 
-    // A remake vmnet does not answer leaves the name to its leases without a network, until a remake or a request
-    // makes one.
+    // Its leases keep the name without a network until a remake or a request makes one.
     @Test func aNetworkThatWasNotMadeAgainIsMadeByTheNextRemake() async throws {
         let networks = StandInNetworks()
         let fails = Mutex(false)

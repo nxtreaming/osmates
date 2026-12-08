@@ -1,8 +1,6 @@
 import OSMatesDomain
 
-// When to read what the Mac's network paths decide: at once, `settle` after each change Network.framework reports, as a
-// VPN adds its routes and domains after its interface, and every `poll` besides (ADR-0078 point 12, amended). `read`
-// runs once at a time and returns false to stop.
+// A VPN adds its routes and domains after its interface, so a read waits `settle` after a path change (ADR-0078).
 enum HostPathReads {
     static func run(
         hostNetwork: any HostNetwork, settle: Duration, poll: Duration, clock: any Clock<Duration>,

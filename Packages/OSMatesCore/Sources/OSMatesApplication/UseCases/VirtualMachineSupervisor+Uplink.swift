@@ -1,10 +1,8 @@
 import Foundation
 import OSMatesDomain
 
-// osmatesd's shared networks follow the Mac's internet route as a run's own network does: one that names no interface
-// is made again for a new uplink, on its subnet, so its machines keep their addresses (ADR-0078, amended 2026-12-08).
+// A shared network naming no interface is made again for a new uplink, on its subnet (ADR-0078, amended 2026-12-08).
 extension VirtualMachineSupervisor {
-    // Until the task ends. `uplink` is read when the runner reads it; one move runs at a time.
     public func followUplink(
         reading uplink: @escaping @Sendable () -> NetworkUplink, log: @escaping @Sendable (String) -> Void = { _ in }
     ) async {
@@ -22,9 +20,7 @@ extension VirtualMachineSupervisor {
         }
     }
 
-    // The machines on it leave it, vmnet makes it again, and each joins the new network under a new lease, as after a
-    // restart of osmatesd (ADR-0010) but on the same subnet. A machine whose worker does not answer within
-    // `quickAnswer` keeps its interface, and vmnet then picks another subnet.
+    // A worker that doesn't leave within `quickAnswer` keeps its interface, and vmnet then picks another subnet.
     private func move(_ name: String, to uplink: NetworkUplink, log: @escaping @Sendable (String) -> Void) async {
         let holders = self.holders(of: name)
         let bound = timing.quickAnswer

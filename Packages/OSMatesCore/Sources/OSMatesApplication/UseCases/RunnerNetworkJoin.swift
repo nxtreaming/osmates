@@ -101,9 +101,7 @@ extension VirtualMachineRunner {
         }
     }
 
-    // osmatesd makes the shared network again for the Mac's new uplink once every machine on it left: vmnet keeps a
-    // subnet while an interface runs on it (ADR-0078, amended 2026-12-08). A machine not made yet takes the new lease
-    // from run().
+    // vmnet keeps a subnet while any interface runs on it, so osmatesd remakes the network only after this (ADR-0078).
     public func leaveSharedNetwork() async throws {
         guard let machine, !hasLetGo else { return }
         try await withNetworkTurn {
@@ -115,6 +113,8 @@ extension VirtualMachineRunner {
     public func joinSharedNetwork(_ join: SharedNetworkJoin) async throws {
         guard let lease = join.lease else {
             let reason = join.failure ?? "osmatesd could not make \(join.network) again."
+            // osmatesd tries again at each read of the route and sends the same failure each time.
+            guard readiness.network != .lost(reason: reason) else { return }
             log("The machine has no network: \(reason)")
             await reportNetworkJoin("Network connection lost: \(reason)")
             await setNetwork(.lost(reason: reason))

@@ -7,9 +7,8 @@ import XPC
 // `NetworkProvider` backed by vmnet. `osmatesd` uses it to own the shared and host-only networks that VMs in different
 // workers join (ADR-0008, ADR-0148). A create runs through `VmnetCalls` outside the lock, and requests for one name
 // while it runs share it (ADR-0078). A request takes its lease in the lock section that finds or stores the network,
-// and a network goes once no lease or waiting request holds it. A shared network that names no interface is made for
-// the Mac's uplink and made again for a new one, on its subnet, once its machines left it (ADR-0078, amended
-// 2026-12-08).
+// and a network goes once no lease or waiting request holds it. A shared network that names no interface is made again
+// for a new uplink, on its subnet (ADR-0078, amended 2026-12-08).
 public final class VmnetNetworkProvider: NetworkProvider {
     typealias Create = @Sendable (NetworkSpec) async throws -> VmnetNetwork
     typealias Subnet = @Sendable (VmnetNetwork) -> IPv4Subnet
@@ -123,9 +122,7 @@ public final class VmnetNetworkProvider: NetworkProvider {
         }
     }
 
-    // vmnet refuses a second network on a subnet while an interface of the first runs, and takes it once the last
-    // went, so the old network goes first: its machines left it, and its release has run or `releaseWait` passed.
-    // Without the subnet, vmnet picks one.
+    // vmnet refuses a second network on a subnet while an interface of the first runs, so the old one goes first.
     public func remake(_ name: String, for uplink: NetworkUplink) async throws -> NetworkRemake? {
         let (create, subnetOf, clock) = (create, subnet, clock)
         let tookAnother = Flag()

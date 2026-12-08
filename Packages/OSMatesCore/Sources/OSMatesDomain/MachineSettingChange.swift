@@ -496,8 +496,7 @@ public enum NetworkChoice: Codable, Hashable, Sendable, CustomStringConvertible 
     }
 }
 
-// The Mac's interface a library machine's shared network sends through: the one its internet route takes at each
-// moment, into a VPN too, or one named, as for a machine that serves the Mac's own VPN (ADR-0078, amended 2026-12-08).
+// A network that serves the Mac's own VPN names its interface, or it would follow that tunnel (ADR-0078).
 public enum NetworkInterfaceChoice: Codable, Hashable, Sendable, CustomStringConvertible {
     case route
     case named(String)

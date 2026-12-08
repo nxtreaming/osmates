@@ -11,8 +11,6 @@ public struct NetworkRecord: Codable, Hashable, Sendable {
     // Nil while the network has no fixed address.
     public var subnet: IPv4Subnet?
     public var addresses: [FixedAddress]
-    // A shared network that names it sends through it whatever the Mac's internet route is, as a network a machine that
-    // serves the Mac's own VPN is on must.
     public var externalInterface: String?
 
     public init(
@@ -123,8 +121,7 @@ public struct NetworkRecords: Codable, Hashable, Sendable {
             })
     }
 
-    // The shared network `network` sends through `interface`, or follows the Mac's internet route when it is nil
-    // (ADR-0078, amended 2026-12-08).
+    // A nil `interface` follows the Mac's internet route.
     public func sending(_ network: NetworkSpec, through interface: String?) throws(NetworkInterfaceRefusal)
         -> NetworkRecords
     {

@@ -92,9 +92,7 @@ public protocol MachineControl: Sendable {
     // osmatesd's answer to a program's request, which the agent hands to the program; false once it had gone or no
     // agent answers (ADR-0131).
     func answerGuest(_ id: GuestHostCallID, _ answer: GuestHostAnswer) async throws -> Bool
-    // osmatesd makes the machine's shared network again for the Mac's new uplink: the machine leaves it first, and
-    // returns once its link is down and the run holds nothing of the network, then joins the new one (ADR-0078, amended
-    // 2026-12-08).
+    // Returns once the run holds nothing of the network, so that vmnet takes its subnet again (ADR-0078).
     func leaveSharedNetwork() async throws
     func joinSharedNetwork(_ join: SharedNetworkJoin) async throws
     // Where the filter hands the TLS flows of the machine's grants, as osmatesd serves them; nil: nowhere (ADR-0160).

@@ -54,9 +54,7 @@ final class NetworkLink<Attachment: AnyObject> {
         takeOff()
     }
 
-    // osmatesd makes the run's shared network again: the link goes down, nothing waiting puts an attachment back, and
-    // the binding goes with what it keeps of the old network, until a rejoin brings the new one (ADR-0078, amended
-    // 2026-12-08). A detached run stays detached.
+    // The binding goes too, as it holds the old network, which vmnet must release before osmatesd makes it again.
     func leave() {
         generation += 1
         pending?.cancel()

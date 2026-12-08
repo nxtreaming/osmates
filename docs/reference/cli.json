@@ -2145,8 +2145,8 @@
                 "valueName": "address"
               },
               {
-                "abstract": "The interface of this Mac's that the shared network --network names sends through, such as en0, or auto.",
-                "discussion": "A shared network follows the route this Mac takes to the internet, into a VPN when one turns on, and its machines lose their connection for a few seconds when the route changes. A network that names an interface sends through it whatever the route is. Name one for a machine that runs a VPN server this Mac connects to, so that its traffic doesn't go back into its own tunnel. auto follows the route again. It's the network's setting, so it applies to every machine on it, and it changes only while no machine runs on it.",
+                "abstract": "The Mac interface the shared network --network names sends through, such as en0, or auto.",
+                "discussion": "By default a shared network follows the route this Mac takes to the internet, into a VPN when one turns on, and its machines lose their connection for a few seconds each time the route changes. A network that names an interface always sends through it. Name one for a machine that runs a VPN server this Mac connects to, so its traffic doesn't loop back into its own tunnel. auto follows the route again. The setting belongs to the network, so it applies to every machine on it, and it can change only while none of them runs.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",

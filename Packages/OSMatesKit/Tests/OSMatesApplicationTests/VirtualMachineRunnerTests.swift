@@ -165,8 +165,7 @@ import Testing
         await run.value
     }
 
-    // osmatesd makes the shared network again for the Mac's new uplink: the machine leaves it, then joins the new
-    // network under the lease osmatesd sends (ADR-0078, amended 2026-12-08).
+    // ADR-0078, amended 2026-12-08.
     @Test func aSharedNetworkMadeAgainIsLeftThenJoinedUnderItsNewLease() async throws {
         let lease = NetworkLease(networkName: "lab")
         let replacement = NetworkLease(networkName: "lab")
@@ -196,8 +195,8 @@ import Testing
         await run.value
     }
 
-    // A network osmatesd could not make again leaves the machine without one, which it reports.
-    @Test func aSharedNetworkThatWasNotMadeAgainIsReportedLost() async throws {
+    // osmatesd sends the same failure at each read of the route until vmnet makes the network.
+    @Test func aSharedNetworkThatWasNotMadeAgainIsReportedLostOnce() async throws {
         let assignment = MachineAssignment(spec: spec, sharedNetwork: NetworkLease(networkName: "lab"))
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         let runner = makeRunner(coordinator)
@@ -205,9 +204,9 @@ import Testing
         try await eventually { coordinator.reportedStates == [.running] }
         let machine = try #require(engine.machines.first)
 
+        let failed = SharedNetworkJoin(network: "lab", uplink: .default, lease: nil, failure: "vmnet did not answer.")
         try await runner.leaveSharedNetwork()
-        try await runner.joinSharedNetwork(
-            SharedNetworkJoin(network: "lab", uplink: .default, lease: nil, failure: "vmnet did not answer."))
+        try await runner.joinSharedNetwork(failed)
 
         #expect(machine.reconnections.isEmpty)
         #expect(coordinator.reports.last?.detail == "Network connection lost: vmnet did not answer.")
@@ -215,6 +214,10 @@ import Testing
             coordinator.events.contains {
                 if case .networkChanged(.lost(let reason)) = $0 { reason == "vmnet did not answer." } else { false }
             })
+        let reported = coordinator.reports.count
+        try await runner.leaveSharedNetwork()
+        try await runner.joinSharedNetwork(failed)
+        #expect(coordinator.reports.count == reported)
         machine.finish(with: .stopped)
         await run.value
     }
