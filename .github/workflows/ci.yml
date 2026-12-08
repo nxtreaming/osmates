@@ -282,7 +282,8 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # The SDKs' and integrations' suites on the toolchains they need, so none of them skips.
+  # The SDKs' and integrations' suites on the toolchains they need, so none of them skips; Ruby and rake are the
+  # image's.
   sdk:
     name: SDKs
     runs-on: ubuntu-24.04
@@ -300,13 +301,16 @@ jobs:
         with:
           node-version: "22.18.0"
 
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
-        with:
-          ruby-version: "3.3"
-          bundler: none
-
       - name: SDK tests
-        run: make test-sdk
+        shell: bash
+        run: |
+          ruby --version
+          set -o pipefail
+          make test-sdk 2>&1 | tee "$RUNNER_TEMP/sdk.log"
+          if grep -E '^test-[a-z-]+: skipped' "$RUNNER_TEMP/sdk.log"; then
+            echo "::error::a suite skipped for a missing tool"
+            exit 1
+          fi
 
   # The agent's tests that run on Linux alone, the clipboard's and Hyprland's among them, on an arm64 Linux like the
   # guests'.

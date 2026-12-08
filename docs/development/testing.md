@@ -444,8 +444,8 @@ package's folder.
 | `integrations/hermes` | `python3 -m unittest discover -s tests` | Python 3.11; the provider and environment tests need `HERMES_AGENT_REPO` naming a Hermes Agent v0.23.1 checkout, and skip otherwise |
 
 `make test-sdk` runs all four through the scripts in [Unit tests](#unit-tests). The TypeScript, Vagrant and Hermes
-scripts say they skipped when their tool is missing; CI's SDKs job installs Python 3.12, Node 22.18 and Ruby 3.3 so
-that none does. The TypeScript script runs `npm test` without `typecheck` or `lint`. The Python SDK's Anthropic, OpenAI
+scripts say they skipped when their tool is missing; CI's SDKs job installs Python 3.12 and Node 22.18 beside the
+image's Ruby, and fails when one skips. The TypeScript script runs `npm test` without `typecheck` or `lint`. The Python SDK's Anthropic, OpenAI
 and Harbor tests run when those SDKs are installed at the versions `pyproject.toml` pins, and skip otherwise, on CI too.
 The TypeScript suite type-checks against the vendor SDKs that `package-lock.json` pins.
 
@@ -573,7 +573,7 @@ Frameworks, so a run takes about as long as its longest job. The macOS ones run 
 | Lint | `make lint`. |
 | Unit tests | `make api-baseline`, then on one build `make test-swift` with `APIBaselineTests`, `make test-repository` with `ReferenceTests`, `make test-timing` and `make test-fuzz-corpus`, each step also after another failed. |
 | Agent and scripts | `make test-agent` and `make test-scripts`, without the package's build. |
-| SDKs | `make test-sdk` on Ubuntu, with Python 3.12, Node 22.18 and Ruby 3.3, so that no suite skips for a missing tool. |
+| SDKs | `make test-sdk` on Ubuntu, with Python 3.12, Node 22.18 and the image's Ruby; a suite that skips for a missing tool fails the job. |
 | Agent on Linux | The agent's `cargo test --locked` on arm64 Ubuntu, where its Linux-only tests run too. |
 | Integration build | `swift build --build-tests` of `Packages/OSMatesIntegration`; the suites themselves run locally, as they need a signed build and real VMs. |
 | App | An unsigned `make build`, `make docs-reference` and that `docs/reference` is committed, and `make build-tests`. |
