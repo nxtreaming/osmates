@@ -59,11 +59,16 @@ public struct SystemHostNetwork: HostNetwork {
             .min { $0.destination.prefixLength < $1.destination.prefixLength }?.interface
     }
 
-    // Its lines, trimmed, or none when it fails or does not end within the limit.
+    // Its lines, trimmed, or the one line of how its run failed, which names no state of the firewall (ADR-0244).
     public func firewallState() async -> [String] {
-        guard let ran = try? await ChildProcess.run(firewallTool, firewallArguments, within: firewallLimit),
-            ran.status == 0, !ran.timedOut
-        else { return [] }
+        let ran: ChildProcess.Ran
+        do {
+            ran = try await ChildProcess.succeeding(firewallTool, firewallArguments, within: firewallLimit)
+        } catch let failure as ToolFailure {
+            return [failure.description]
+        } catch {
+            return []
+        }
         return String(decoding: ran.output, as: UTF8.self).split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }

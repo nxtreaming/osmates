@@ -24,18 +24,29 @@ public struct TailscaleCommand: TailnetSource {
         candidates.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(filePath: $0) }
     }
 
+    // What the command says when it cannot reach Tailscale's daemon, which then connects this Mac to no tailnet
+    // (`doLocalRequestNiceError` in Tailscale's client/local).
+    static let daemonUnreachable = "failed to connect to local tailscale"
+
     public func status() async throws(TailnetProblem) -> TailnetSelf {
         let output = try await run(["status", "--json"])
-        guard output.status == 0 else { throw .notConnected }
+        if let failure = output.failure {
+            if case .exited = failure.end, failure.said.lowercased().contains(Self.daemonUnreachable) {
+                throw .notConnected
+            }
+            throw .commandFailed(Self.words(failure))
+        }
         return try Self.parseStatus(output.standardOutput)
     }
 
     // Standard output keeps the key out of any file: the sandboxed Tailscale app writes files into its own container.
     public func certificate(for name: TailnetName) async throws(TailnetProblem) -> String {
         let output = try await run(["cert", "--cert-file", "-", "--key-file", "-", name.rawValue])
-        guard output.status == 0, let pem = String(data: output.standardOutput, encoding: .utf8) else {
-            let said = GuestText.printable(String(decoding: output.standardError.prefix(512), as: UTF8.self))
-            throw .certificate(said.isEmpty ? "it exited with status \(output.status)" : said)
+        if let failure = output.failure {
+            throw .certificate(Self.words(failure))
+        }
+        guard let pem = String(data: output.standardOutput, encoding: .utf8) else {
+            throw .certificate("it printed no text")
         }
         return pem
     }
@@ -89,17 +100,20 @@ public struct TailscaleCommand: TailnetSource {
     }
 
     struct Output: Sendable {
-        var status: Int32
         var standardOutput: Data
-        var standardError: Data
+        // Nil when the command exited with 0 in time. What it said is standard error only: `cert` prints the key.
+        var failure: ToolFailure?
     }
 
+    // Only a command missing from where Tailscale installs it is no Tailscale.
     private func run(_ arguments: [String]) async throws(TailnetProblem) -> Output {
         guard let executable = executable() else { throw .noTailscale }
         do {
             return try await Self.run(executable, arguments)
+        } catch let failure as ToolFailure {
+            throw .commandFailed(Self.words(failure))
         } catch {
-            throw .noTailscale
+            throw .commandFailed(String(describing: error))
         }
     }
 
@@ -109,12 +123,22 @@ public struct TailscaleCommand: TailnetSource {
         let environment = ProcessInfo.processInfo.environment.filter { ["HOME", "USER", "TMPDIR"].contains($0.key) }
         let ran = try await ChildProcess.run(
             executable, arguments, environment: environment, keeping: outputLimit + 1, within: timeout)
+        let command = ToolFailure.command(executable, arguments)
         guard ran.output.count <= outputLimit, ran.errors.count <= outputLimit else {
             return Output(
-                status: EXIT_FAILURE, standardOutput: Data(),
-                standardError: Data("it printed more than \(outputLimit >> 20) MiB".utf8))
+                standardOutput: Data(),
+                failure: ToolFailure(
+                    command: command, end: .exited(ran.status),
+                    said: "it printed more than \(outputLimit >> 20) MiB, which OSMates does not read"))
         }
-        return Output(status: ran.status, standardOutput: ran.output, standardError: ran.errors)
+        return Output(
+            standardOutput: ran.output,
+            failure: ToolFailure(command: command, ran: ran, within: timeout, quotesOutput: false))
+    }
+
+    // The command's words, which may hold anything Tailscale printed, as text a person can read.
+    static func words(_ failure: ToolFailure) -> String {
+        GuestText.printable(failure.description)
     }
 }
 
@@ -132,36 +156,29 @@ extension TailscaleCommand: FunnelControl {
 
     public func port(_ port: UInt16, of name: TailnetName) async throws(CloudProblem) -> FunnelPort? {
         let output = try await funnelRun(["funnel", "status", "--json"])
-        guard output.status == 0 else { throw .funnel(Self.said(output)) }
         return Self.parsePort(output.standardOutput, port: port, name: name)
     }
 
     public func add(_ record: FunnelRecord) async throws(CloudProblem) {
-        let output = try await funnelRun(
-            ["funnel", "--bg", "--yes", "--tcp=\(record.port)", "tcp://\(record.forward)"])
-        guard output.status == 0 else { throw .funnel(Self.said(output)) }
+        _ = try await funnelRun(["funnel", "--bg", "--yes", "--tcp=\(record.port)", "tcp://\(record.forward)"])
     }
 
     public func remove(_ record: FunnelRecord) async throws(CloudProblem) {
-        let tailnetOnly = try await funnelRun(
-            ["serve", "--bg", "--yes", "--tcp=\(record.port)", "tcp://\(record.forward)"])
-        guard tailnetOnly.status == 0 else { throw .funnel(Self.said(tailnetOnly)) }
-        let off = try await funnelRun(["serve", "--tcp=\(record.port)", "off"])
-        guard off.status == 0 else { throw .funnel(Self.said(off)) }
+        _ = try await funnelRun(["serve", "--bg", "--yes", "--tcp=\(record.port)", "tcp://\(record.forward)"])
+        _ = try await funnelRun(["serve", "--tcp=\(record.port)", "off"])
     }
 
     private func funnelRun(_ arguments: [String]) async throws(CloudProblem) -> Output {
+        let output: Output
         do {
-            return try await run(arguments)
+            output = try await run(arguments)
         } catch {
             throw .tailnet(error)
         }
-    }
-
-    static func said(_ output: Output) -> String {
-        let said = GuestText.printable(String(decoding: output.standardError.prefix(512), as: UTF8.self))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return said.isEmpty ? "it exited with status \(output.status)" : said
+        if let failure = output.failure {
+            throw .funnel(Self.words(failure))
+        }
+        return output
     }
 
     // The serve config `tailscale funnel status --json` prints (ipn.ServeConfig): TCP handlers by port, web servers by

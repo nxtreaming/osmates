@@ -2,6 +2,7 @@ import Foundation
 import OSLog
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 
 // The trail's heads in the unified log: logged at notice level, and read back with log(1), whose ndjson names each
 // entry's process, image path and user. OSLogStore.local() would need an entitlement Apple does not publish
@@ -12,17 +13,19 @@ public struct SystemLogAuditHeads: AuditHeads {
     private let imagePathSuffix: String
     private let userID: UInt32
     private let bound: Duration
+    private let tool: URL
     private let logger: Logger
 
     public init(
         imagePathSuffix: String, subsystem: String = "com.osmates.OSMates", category: String = "audit",
-        userID: UInt32 = getuid(), bound: Duration = .seconds(120)
+        userID: UInt32 = getuid(), bound: Duration = .seconds(120), tool: URL = LogShow.tool
     ) {
         self.subsystem = subsystem
         self.category = category
         self.imagePathSuffix = imagePathSuffix
         self.userID = userID
         self.bound = bound
+        self.tool = tool
         logger = Logger(subsystem: subsystem, category: category)
     }
 
@@ -31,11 +34,13 @@ public struct SystemLogAuditHeads: AuditHeads {
     }
 
     public func published(from start: Date, to end: Date) async throws -> [AuditHead] {
-        let run = try await LogShow.run(arguments(from: start, to: end), within: bound)
-        guard run.status == 0 else {
-            throw AuditHeadsError.unreadable("log show exited \(run.status): \(run.errors)")
+        let output: Data
+        do {
+            output = try await LogShow.run(arguments(from: start, to: end), within: bound, tool: tool)
+        } catch let failure as ToolFailure {
+            throw AuditHeadsError.unreadable(failure.description)
         }
-        return try heads(in: run.output)
+        return try heads(in: output)
     }
 
     func arguments(from start: Date, to end: Date) -> [String] {

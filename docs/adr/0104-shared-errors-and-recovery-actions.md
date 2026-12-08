@@ -336,3 +336,6 @@ What the platforms give:
 - [ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) (2026-12-05) adds the action `insertDisc`: the command line
   writes it as `osmates vm disc insert <machine> <iso>`, the library and the window run it as Insert Disc…, and MCP
   asks the person, as a disc is theirs.
+- Point 12 is amended by [ADR-0244](0244-system-tool-failures-keep-their-words.md) on 2026-12-08: only what
+  `diskutil` and `hdiutil` say of the file makes a copy one macOS mounts no volume from, and any other failure of a
+  tool of the Mac keeps its command, exit status and words.

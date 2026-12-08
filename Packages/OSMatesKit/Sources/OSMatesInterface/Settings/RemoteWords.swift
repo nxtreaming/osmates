@@ -108,6 +108,8 @@ enum RemoteWords {
         case .failed(.certificate(let said)):
             String(localized: "Tailscale didn’t give a certificate: \(said)", bundle: .module)
         case .failed(.cannotListen(let said)): String(localized: "Can’t listen: \(said)", bundle: .module)
+        case .failed(.commandFailed(let failure)):
+            String(localized: "Tailscale’s command failed: \(failure)", bundle: .module)
         }
     }
 

@@ -70,6 +70,22 @@ import Testing
         )
     }
 
+    // A log that cannot be read says log's command, status and words, which verify reports (ADR-0244).
+    @Test(.timeLimit(.minutes(1))) func aLogShowThatFailsSaysHowInItsWords() async throws {
+        let tool = FileManager.default.temporaryDirectory.appending(path: "fake-log-\(UUID().uuidString).sh")
+        try Data("#!/bin/sh\necho 'log: Must be admin to run show command' >&2\nexit 64\n".utf8).write(to: tool)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        defer { try? FileManager.default.removeItem(at: tool) }
+        let heads = SystemLogAuditHeads(imagePathSuffix: Self.osmatesd, tool: tool)
+        await #expect {
+            _ = try await heads.published(from: .now - 60, to: .now)
+        } throws: { error in
+            guard case AuditHeadsError.unreadable(let reason) = error else { return false }
+            return reason.hasPrefix("\(tool.path) show --style ndjson ")
+                && reason.hasSuffix(" exited with status 64: log: Must be admin to run show command")
+        }
+    }
+
     // An administrator reads the log; the runner logs a head of its own category and finds it with its own path.
     static var isAdministrator: Bool {
         var groups = [gid_t](repeating: 0, count: 64)

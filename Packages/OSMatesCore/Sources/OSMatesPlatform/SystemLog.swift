@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 
 // The unified log through log(1), which takes administrators only (ADR-0100 point 4).
 public struct SystemLog: SystemLogReader {
@@ -18,21 +19,22 @@ public struct SystemLog: SystemLogReader {
     public func entries(in interval: DateInterval, predicate: String, within limit: Duration) async throws
         -> [SystemLogEntry]
     {
-        let run = try await LogShow.run(
-            LogShow.arguments(start: interval.start, end: interval.end, predicate: predicate), within: limit,
-            tool: tool)
-        if run.timedOut {
-            throw SystemLogProblem.timedOut
-        }
-        guard run.status == 0 else {
-            if run.errors.contains("Must be admin") || run.errors.contains("Must be root") {
-                throw SystemLogProblem.notAdministrator(run.errors)
+        let output: Data
+        do {
+            output = try await LogShow.run(
+                LogShow.arguments(start: interval.start, end: interval.end, predicate: predicate), within: limit,
+                tool: tool)
+        } catch let failure as ToolFailure {
+            switch failure.end {
+            case .timedOut: throw SystemLogProblem.timedOut
+            case .exited where failure.said.contains("Must be admin") || failure.said.contains("Must be root"):
+                throw SystemLogProblem.notAdministrator(failure.said)
+            default: throw SystemLogProblem.failed(failure.description)
             }
-            throw SystemLogProblem.failed("log show exited \(run.status): \(run.errors)")
         }
         let entries: [LogShow.Entry]
         do {
-            entries = try LogShow.entries(in: run.output)
+            entries = try LogShow.entries(in: output)
         } catch {
             throw SystemLogProblem.keysChanged(String(describing: error))
         }

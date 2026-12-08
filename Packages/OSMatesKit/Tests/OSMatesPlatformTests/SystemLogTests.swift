@@ -99,6 +99,20 @@ import Testing
         }
     }
 
+    // Any other failure keeps log's words, its command and its status (ADR-0244).
+    @Test func anotherFailureSaysTheCommandItsStatusAndWords() async throws {
+        let tool = try Self.tool("echo 'log: Could not open local log store' >&2\nexit 70")
+        defer { try? FileManager.default.removeItem(at: tool) }
+        await #expect {
+            try await SystemLog(app: Self.app, tool: tool).entries(
+                in: Self.window, predicate: "x", within: .seconds(10))
+        } throws: { error in
+            guard case SystemLogProblem.failed(let reason) = error else { return false }
+            return reason.hasPrefix("\(tool.path) show --style ndjson --start ")
+                && reason.hasSuffix(" exited with status 70: log: Could not open local log store")
+        }
+    }
+
     @Test func endsTheToolWhenItsTaskIsCancelled() async throws {
         let marker = FileManager.default.temporaryDirectory.appending(path: "fake-log-\(UUID().uuidString).pid")
         let tool = try Self.tool("echo $$ > '\(marker.path)'\nsleep 30")

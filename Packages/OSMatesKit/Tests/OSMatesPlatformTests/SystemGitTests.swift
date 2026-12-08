@@ -16,7 +16,7 @@ import Testing
     // The test's own git calls, with neither the person's nor the system's configuration.
     @discardableResult
     static func git(_ arguments: [String], in folder: URL) async throws -> String {
-        let developer = try #require(await SystemGit.activeDeveloperFolder())
+        let developer = try #require(try await SystemGit.activeDeveloperFolder())
         var environment = ProcessInfo.processInfo.environment
         environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
         environment["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -133,6 +133,57 @@ import Testing
     @Test func reportsAMissingGit() async {
         let git = SystemGit(developerFolder: { "/nonexistent" })
         await #expect(throws: ServiceError.gitUnavailable) { _ = try await git.workTree(at: "/tmp") }
+    }
+
+    // xcode-select's 2 is no developer folder; any other failure is its own, in its words (ADR-0244).
+    @Test func onlyXcodeSelectsNoFolderIsNoGit() async throws {
+        let root = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        func tool(_ body: String) throws -> URL {
+            let url = root.appending(path: "xcode-select-\(UUID().uuidString)")
+            try Self.write("#!/bin/sh\n\(body)\n", to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            return url
+        }
+        let none = try tool("echo 'xcode-select: error: unable to get active developer directory' >&2\nexit 2")
+        #expect(try await SystemGit.activeDeveloperFolder(tool: none) == nil)
+        let broken = try tool("echo 'xcode-select: error: tool crashed' >&2\nexit 1")
+        await #expect(
+            throws: ServiceError.workspaceRefused(
+                "\(broken.path) -p exited with status 1: xcode-select: error: tool crashed")
+        ) {
+            _ = try await SystemGit.activeDeveloperFolder(tool: broken)
+        }
+    }
+
+    // Only git's "not a git repository" is no work tree; a repository git refuses is refused with git's words, never
+    // copied as a plain folder.
+    @Test func aRepositoryGitRefusesIsRefusedInGitsWords() async throws {
+        let root = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let top = root.appending(path: "broken")
+        try FileManager.default.createDirectory(at: top, withIntermediateDirectories: true)
+        try await Self.git(["init", "-q", "-b", "main"], in: top)
+        try Self.write("[core\n", to: top.appending(path: ".git/config"))
+
+        await #expect {
+            _ = try await SystemGit().workTree(at: top.path(percentEncoded: false))
+        } throws: { error in
+            guard case ServiceError.workspaceRefused(let reason) = error else { return false }
+            return reason.hasPrefix("git rev-parse --is-inside-work-tree exited with status 128: fatal: bad config")
+        }
+    }
+
+    // An unborn HEAD and an unset key exit with 1, which is no commit and no hooks folder.
+    @Test func aTreeWithoutACommitHasNone() async throws {
+        let root = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let top = root.appending(path: "new")
+        try FileManager.default.createDirectory(at: top, withIntermediateDirectories: true)
+        try await Self.git(["init", "-q", "-b", "main"], in: top)
+
+        let tree = try #require(try await SystemGit().workTree(at: top.path(percentEncoded: false)))
+        #expect(tree.commit == nil && tree.hooksPath == nil)
     }
 
     @Test func namesBlobsAsGitDoes() throws {

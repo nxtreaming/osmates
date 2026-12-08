@@ -49,7 +49,7 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
 
     public var step: Step
     public var cause: Cause
-    // What socketfilterfw printed of the firewall's state, as printed; empty when it could not be read.
+    // What socketfilterfw printed of the firewall's state, as printed, or how its run failed.
     public var firewall: [String]
     // Nil until the host looked it up.
     public var internet: InternetRoute?
@@ -102,7 +102,8 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
     public func explanation(machine: String?) -> Explanation {
         var sentences = [what]
         if !firewall.isEmpty {
-            sentences.append("The Mac's firewall: \(firewall.joined(separator: "; ")).")
+            let lines = firewall.joined(separator: "; ")
+            sentences.append("The Mac's firewall: \(lines)" + (lines.hasSuffix(".") ? "" : "."))
         }
         switch internet {
         case .through(let route)?: sentences.append("The Mac reaches the internet through \(route).")

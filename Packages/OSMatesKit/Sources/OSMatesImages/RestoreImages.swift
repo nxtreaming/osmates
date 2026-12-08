@@ -17,23 +17,18 @@ public struct RestoreImages: RestoreImageCatalog {
     // Apple's catalog answers in seconds; past this the lookup is ended.
     static let lookupLimit = Duration.seconds(2 * 60)
 
+    // The lookup says why it failed and exits with EXIT_FAILURE (`answerLatest`); any other end is the process's, and
+    // says how it ended (ADR-0244).
     public func latest() async throws -> RestoreImage {
         let ran: ChildProcess.Ran
         do {
-            ran = try await ChildProcess.run(executable, [Self.argument], within: Self.lookupLimit)
-        } catch let error as CancellationError {
-            throw error
-        } catch {
-            throw ImageError.restoreImageLookupFailed(error.localizedDescription)
-        }
-        if ran.timedOut {
-            throw ImageError.restoreImageLookupFailed("The lookup did not finish within 2 minutes.")
-        }
-        // A signal's number, which `status` then is, is never 0.
-        guard ran.status == EXIT_SUCCESS else {
-            let said = String(decoding: ran.errors, as: UTF8.self)
-            throw ImageError.restoreImageLookupFailed(
-                said.isEmpty ? "The lookup ended with status \(ran.status)." : said)
+            ran = try await ChildProcess.succeeding(
+                executable, [Self.argument], quotesOutput: false, within: Self.lookupLimit)
+        } catch let failure as ToolFailure {
+            if failure.end == .exited(EXIT_FAILURE), !failure.said.isEmpty {
+                throw ImageError.restoreImageLookupFailed(failure.said)
+            }
+            throw ImageError.restoreImageLookupFailed(failure.description)
         }
         do {
             return try JSONDecoder().decode(RestoreImage.self, from: ran.output)

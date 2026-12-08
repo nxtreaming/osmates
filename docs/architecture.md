@@ -520,8 +520,11 @@ its state and each team's key as the person's files, 0600 in a 0700 folder
 Process holds `ChildProcess`, the one runner of a program of the Mac that host code waits for. `ChildProcess.run` holds
 no Swift concurrency thread while the program runs, writes its output and errors to files without a name, which never
 fill as a pipe would, and ends a program past its limit, or one whose caller was cancelled, with SIGTERM and then
-SIGKILL 2 seconds later. It has no target dependencies. Platform, Storage, Images, Clients and Remote depend on it;
-[Where code goes](development/conventions.md#where-code-goes) has the rule.
+SIGKILL 2 seconds later. `ToolFailure` is a program that could not start, ran past its limit, exited with a status other
+than 0 or was ended by a signal, with its command and what it said; `ChildProcess.succeeding` throws one for any of
+these, and callers map only the failures their rules recognize
+([ADR-0244](adr/0244-system-tool-failures-keep-their-words.md)). It has no target dependencies. Platform, Storage,
+Images, Clients and Remote depend on it; [Where code goes](development/conventions.md#where-code-goes) has the rule.
 
 ### `OSMatesStorage`
 

@@ -73,6 +73,8 @@ service was killed, every lookup in the process failed, also lookups 2 seconds a
     of the cache is one no share or disc may be in or hold.
 - Points 1 and 2 are amended on 2026-12-01: `RestoreImages.latest()` runs the lookup through `ChildProcess` in
   `OSMatesProcess`, with a limit of 2 minutes where it had none. A lookup past it, like a cancelled one, gets SIGTERM
-  and then SIGKILL 2 seconds later, and fails with "The lookup did not finish within 2 minutes."
+  and then SIGKILL 2 seconds later. Amended by [ADR-0244](0244-system-tool-failures-keep-their-words.md) on 2026-12-08:
+  a lookup that exits with 1 fails with the words it printed, and any other end with the command, how it ended and
+  what it printed on standard error.
 - The image cache's folder is amended by [ADR-0217](0217-settings-sidebar-and-search.md) on 2026-12-03: the person
   chooses it in Settings > Storage > Downloaded Images.

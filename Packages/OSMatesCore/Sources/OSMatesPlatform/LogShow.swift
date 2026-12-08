@@ -6,13 +6,6 @@ import OSMatesProcess
 public enum LogShow {
     public static let tool = URL(filePath: "/usr/bin/log")
 
-    public struct Run: Sendable {
-        public var status: Int32
-        public var output: Data
-        public var errors: String
-        public var timedOut: Bool
-    }
-
     // log(1) takes whole seconds in local time: the end is the second after it.
     public static func arguments(start: Date, end: Date, predicate: String) -> [String] {
         let format = Date.VerbatimFormatStyle(
@@ -25,12 +18,9 @@ public enum LogShow {
         ]
     }
 
-    public static func run(_ arguments: [String], within limit: Duration, tool: URL = tool) async throws -> Run {
-        let ran = try await ChildProcess.run(tool, arguments, within: limit)
-        return Run(
-            status: ran.status, output: ran.output,
-            errors: String(decoding: ran.errors, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
-            timedOut: ran.timedOut)
+    // What it printed; a run that does not exit with 0 within the limit throws a ToolFailure.
+    public static func run(_ arguments: [String], within limit: Duration, tool: URL = tool) async throws -> Data {
+        try await ChildProcess.succeeding(tool, arguments, quotesOutput: false, within: limit).output
     }
 
     // What ends log(1)'s ndjson: {"count":0,"finished":1}.
