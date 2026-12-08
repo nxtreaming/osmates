@@ -179,8 +179,7 @@ extension VirtualMachineToolbox {
         Firefox ESR, set up in a few minutes, signed in by itself at each start, never asleep and locked only by the \
         person; a clone of one takes seconds. Image `ubuntu-26.04-desktop` is Ubuntu's GNOME on Wayland with Firefox, \
         set up in about 20 minutes, and image `omarchy` is Arch Linux with Hyprland on Wayland, installed from its 6 GB \
-        ISO in a minute or two after the download; both sign in the same way, and their controls have no screen \
-        positions.
+        ISO in a minute or two after the download; both sign in the same way.
         - Image `freebsd-15.1` is FreeBSD on the OSMates engine, without a guest agent: `vm_exec`, files and the \
         clipboard refuse it, so drive its console with the screen and input tools.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
@@ -240,7 +239,8 @@ extension VirtualMachineToolbox {
         - Read the controls first. In Windows, macOS and a Linux desktop, `screen_elements` lists the window with the \
         focus as controls with roles, names, values, refs and boxes, which is exacter than pixels for buttons, \
         fields, lists and menus; `element_action` invokes, toggles, expands, selects, sets a value or focuses one by \
-        its ref, without keys or clicks. A Linux Wayland desktop gives no boxes: act by ref, or click what \
+        its ref, without keys or clicks. A Linux element without a box, as in a GTK 4 app or on a Wayland desktop \
+        other than Hyprland, KDE Plasma or the GNOME of image `ubuntu-26.04-desktop`, acts by ref, or click what \
         `screen_text` finds. Refs are new at every read; read again after the window changes, with `since` the last \
         `readId` to list only what was added, removed or changed, whose unchanged elements keep their refs. A ref \
         also lapses when the guest agent connects again, after 10 minutes with no element request, or once 4096 \

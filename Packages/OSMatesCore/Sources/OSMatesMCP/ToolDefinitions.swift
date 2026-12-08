@@ -845,8 +845,8 @@ extension VirtualMachineToolbox {
                 until their element changes or goes or they expire; boxes go to input_actions as they are. A User \
                 Account Control prompt or a locked screen fails the call. macOS asks a person once to allow OSMates \
                 Agent, and clones of the machine keep it; until then the call fails saying so while macOS shows its \
-                request on the machine's screen, which you leave to the person: do not click or type into it. A Linux \
-                Wayland desktop gives no boxes.
+                request on the machine's screen, which you leave to the person: do not click or type into it. GTK 4 \
+                and some Wayland apps give no boxes.
                 """,
             inputSchema: object(
                 [

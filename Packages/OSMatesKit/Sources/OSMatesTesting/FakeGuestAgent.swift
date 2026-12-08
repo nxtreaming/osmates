@@ -2097,8 +2097,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.accessibility.results = newValue } }
     }
 
-    // A Linux Wayland desktop, which gives no screen positions: the tree comes without a display or boxes, and takes the
-    // size the worker shows (ADR-0146).
+    // A Linux Wayland desktop that does not say where its windows are: the tree comes without a display or boxes, and
+    // takes the size the worker shows (ADR-0146).
     public var accessibilityWithoutPositions: Bool {
         get { state.withLock { $0.accessibility.withoutPositions } }
         set { state.withLock { $0.accessibility.withoutPositions = newValue } }

@@ -857,8 +857,8 @@ public final class GuestAgentClient: GuestAgent {
                 }
                 return truncation
             }
-            // A Wayland desktop gives no screen positions: no box, and the size shown, which a machine without a
-            // display does not have.
+            // A desktop that gives no positions, as a Wayland one that does not say where its windows are: no box, and
+            // the size shown, which a machine without a display does not have.
             if message.display == nil, message.elements.contains(where: { $0.box != nil }) {
                 throw AccessibilityError.invalidTree("a box without a display")
             }

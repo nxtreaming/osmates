@@ -1,22 +1,24 @@
 // AT-SPI's source for the walk (ADR-0146): the registry's apps and their windows as roots, each element from one batch
 // of calls, its children in chunks of up to 64 within the element budget, every call of a chunk sent before any reply
-// is awaited, and the calls of its actions, over a Bus whose replies are D-Bus bodies or error names.
+// is awaited, and the calls of its actions, over a Bus whose replies are D-Bus bodies or error names. On Wayland a box
+// within its window is put on the display where the desktop says that window is, read once a request.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use super::places::{Offset, Places};
 use super::replies::{self, Body, Ref, signature};
 use super::{
-    ACTIONS, Call, Detail, Interfaces, Place, Raw, States, Toolkit, choose, closes_on_focus,
-    content, counts_focused, enabled, has_boxes, holds_cells, holds_items, interface, is_password,
-    marks, name, native, reads_text, role, state, takes,
+    ACTIONS, Call, Detail, Interfaces, Place, Raw, SCREEN, States, Toolkit, WINDOW, choose,
+    closes_on_focus, content, counts_focused, enabled, from_surface, has_boxes, holds_cells,
+    holds_items, interface, is_password, marks, name, native, reads_text, role, state, takes,
 };
 use serde_json::Value;
 
 use crate::protocol::RpcError;
 use crate::tree::walk::{
-    Accessibility, Bounds, Check, Fault, Job, Next, Pattern, Props, Refusal, Root, Source,
+    Accessibility, Bounds, Check, Fault, Job, Next, Pattern, Props, Rect, Refusal, Root, Source,
 };
 use crate::tree::{Action, Scope};
 
@@ -111,6 +113,8 @@ pub trait Bus {
     fn executable(&mut self, pid: u32) -> Option<String>;
     // The X screen's size in pixels.
     fn screen(&mut self) -> Result<(u32, u32), String>;
+    // Where a Wayland desktop shows its windows, and display 0; an error where it does not say.
+    fn places(&mut self) -> Result<Places, String>;
     // The connection to the accessibility bus closed, as when at-spi-bus-launcher ended.
     fn closed(&mut self) -> bool;
 }
@@ -194,6 +198,7 @@ impl Listing {
 // A parent's children, and one chunk of them read.
 struct Chunk {
     parent: Rc<Ref>,
+    window: Rc<Ref>,
     inner: Inner,
     listing: Rc<Listing>,
     found: Vec<Result<(Node, Props<Detail>), Fault>>,
@@ -210,6 +215,8 @@ pub struct Node {
     place: Place,
     inner: Inner,
     parent: Option<Rc<Ref>>,
+    // The window it is in, none for a window.
+    window: Option<Rc<Ref>>,
     at: Option<(Rc<Chunk>, usize)>,
 }
 
@@ -220,6 +227,11 @@ impl Node {
             path: self.path.to_string(),
         }
     }
+
+    // The window its children are in.
+    fn home(&self) -> Rc<Ref> {
+        self.window.clone().unwrap_or_else(|| Rc::new(self.of()))
+    }
 }
 
 // An element to read and what its parent tells it.
@@ -227,6 +239,7 @@ struct Wanted {
     found: Ref,
     place: Place,
     parent: Option<Rc<Ref>>,
+    window: Option<Rc<Ref>>,
 }
 
 type Read = Result<Option<(Node, Props<Detail>, Raw)>, Fault>;
@@ -316,6 +329,10 @@ fn accessible(to: &Rc<str>, path: &Rc<str>, method: &'static str, reply: &'stati
 pub struct AtspiSource<B: Bus> {
     bus: B,
     wayland: bool,
+    // Where the desktop shows its windows, read at the request's first need: none when it does not say.
+    places: Option<Option<Rc<Places>>>,
+    // Each window's offset in this request.
+    offsets: HashMap<Ref, Option<Offset>>,
     deadline: Instant,
     // The elements this request may still read.
     left: u32,
@@ -332,6 +349,8 @@ impl<B: Bus> AtspiSource<B> {
         AtspiSource {
             bus,
             wayland,
+            places: None,
+            offsets: HashMap::new(),
             deadline,
             left: u32::MAX,
             offscreen: false,
@@ -365,6 +384,25 @@ impl<B: Bus> AtspiSource<B> {
 
     fn app_of(&self, to: &str) -> App {
         self.apps.get(to).copied().unwrap_or_default()
+    }
+
+    fn read_places(&mut self) -> Option<Rc<Places>> {
+        if self.places.is_none() {
+            self.places = Some(self.bus.places().ok().map(Rc::new));
+        }
+        self.places.clone().flatten()
+    }
+
+    // Whether a position within a window can become a box in this request: the desktop says where its windows are and
+    // where display 0 is.
+    fn places_known(&mut self) -> bool {
+        self.read_places()
+            .is_some_and(|places| places.display.is_some())
+    }
+
+    fn offset_of(&mut self, app: App, title: &str, own: Option<Rect>) -> Option<Offset> {
+        let places = self.read_places()?;
+        places.offset(app.pid, title, own?, from_surface(app.toolkit))
     }
 
     fn remember(&mut self, to: Rc<str>, app: App) {
@@ -545,6 +583,8 @@ impl<B: Bus> AtspiSource<B> {
         }
         let cells = self.read_cells(&names, &raws)?;
         self.read_second(&names, &mut raws)?;
+        let homes: Vec<Option<Rc<Ref>>> = wanted.iter().map(|item| item.window.clone()).collect();
+        self.place(&names, &homes, &mut raws)?;
         Ok(wanted
             .into_iter()
             .zip(names)
@@ -628,6 +668,86 @@ impl<B: Bus> AtspiSource<B> {
         Ok(cells)
     }
 
+    // Positions within a window onto the display, on Wayland: each window's offset from its own read in this batch,
+    // else from its name and its extents within itself, read in one batch.
+    fn place(
+        &mut self,
+        names: &[(Rc<str>, Rc<str>)],
+        homes: &[Option<Rc<Ref>>],
+        raws: &mut [Result<Option<Raw>, Fault>],
+    ) -> Result<(), Fault> {
+        if !self.wayland {
+            return Ok(());
+        }
+        for (index, (to, path)) in names.iter().enumerate() {
+            let Ok(Some(raw)) = &raws[index] else {
+                continue;
+            };
+            if homes[index].is_some() || raw.extents.is_none() {
+                continue;
+            }
+            let app = self.app_of(to);
+            let (title, own) = (raw.name.clone(), raw.extents);
+            let offset = self.offset_of(app, &title, own);
+            self.offsets.insert(
+                Ref {
+                    to: to.to_string(),
+                    path: path.to_string(),
+                },
+                offset,
+            );
+        }
+        let mut missing: Vec<Rc<Ref>> = Vec::new();
+        for index in 0..names.len() {
+            if let (Ok(Some(raw)), Some(home)) = (&raws[index], &homes[index])
+                && raw.extents.is_some()
+                && !self.offsets.contains_key(home.as_ref())
+                && !missing.contains(home)
+            {
+                missing.push(Rc::clone(home));
+            }
+        }
+        if !missing.is_empty() {
+            let mut asks = Vec::new();
+            for window in &missing {
+                let (to, path): (Rc<str>, Rc<str>) =
+                    (window.to.as_str().into(), window.path.as_str().into());
+                asks.push(get(&to, &path, interface::ACCESSIBLE, "Name"));
+                asks.push(with(
+                    call(&to, &path, interface::COMPONENT, "GetExtents"),
+                    Args::Coords(WINDOW),
+                    signature::EXTENTS,
+                ));
+            }
+            let answers = self.ask(&asks, LONGEST)?;
+            for (window, answers) in missing.iter().zip(answers.chunks(2)) {
+                let title = decoded(&answers[0], |body| {
+                    replies::text_property(body, replies::NAME_CHARS)
+                })
+                .unwrap_or_default();
+                let own = decoded(&answers[1], replies::extents).flatten();
+                let app = self.app_of(&window.to);
+                let offset = self.offset_of(app, &title, own);
+                self.offsets.insert(window.as_ref().clone(), offset);
+            }
+        }
+        for (index, (to, path)) in names.iter().enumerate() {
+            let key = match &homes[index] {
+                Some(home) => home.as_ref().clone(),
+                None => Ref {
+                    to: to.to_string(),
+                    path: path.to_string(),
+                },
+            };
+            let offset = self.offsets.get(&key).copied().flatten();
+            if let Ok(Some(raw)) = &mut raws[index] {
+                raw.extents =
+                    offset.and_then(|offset| raw.extents.and_then(|rect| offset.apply(rect)));
+            }
+        }
+        Ok(())
+    }
+
     // The box, the number of actions, the value and the text, then the names of the first actions.
     fn read_second(
         &mut self,
@@ -651,11 +771,12 @@ impl<B: Bus> AtspiSource<B> {
             let app = self.app_of(to);
             if raw.interfaces.component
                 && raw.role != role::APPLICATION
-                && has_boxes(app.toolkit, self.wayland)
+                && has_boxes(app.toolkit)
+                && (!self.wayland || self.places_known())
             {
                 asks.push(with(
                     call(to, path, interface::COMPONENT, "GetExtents"),
-                    Args::Coords(0),
+                    Args::Coords(if self.wayland { WINDOW } else { SCREEN }),
                     signature::EXTENTS,
                 ));
                 parts.push((index, Part::Extents));
@@ -747,7 +868,7 @@ impl<B: Bus> AtspiSource<B> {
         raw: &Raw,
         cells: Cells,
     ) -> (Node, Props<Detail>) {
-        let (place, parent) = (wanted.place, wanted.parent);
+        let (place, parent, window) = (wanted.place, wanted.parent, wanted.window);
         let app = self.app_of(&to);
         let detail = Detail::new(raw, place, app.toolkit);
         let row_cell = cells.is_some();
@@ -795,6 +916,7 @@ impl<B: Bus> AtspiSource<B> {
                 row_cell,
             },
             parent,
+            window,
             at: None,
         };
         (node, props)
@@ -805,6 +927,7 @@ impl<B: Bus> AtspiSource<B> {
     fn chunk(
         &mut self,
         parent: Rc<Ref>,
+        window: Rc<Ref>,
         inner: Inner,
         listing: Rc<Listing>,
         mut start: usize,
@@ -831,6 +954,7 @@ impl<B: Bus> AtspiSource<B> {
                     found,
                     place: inner.place,
                     parent: Some(Rc::clone(&parent)),
+                    window: Some(Rc::clone(&window)),
                 })
                 .collect();
             let reads = self.read_many(wanted)?;
@@ -864,6 +988,7 @@ impl<B: Bus> AtspiSource<B> {
             }
             return Ok(Some(Rc::new(Chunk {
                 parent,
+                window,
                 inner,
                 listing,
                 found,
@@ -908,6 +1033,7 @@ impl<B: Bus> AtspiSource<B> {
         }
         match self.chunk(
             Rc::clone(&chunk.parent),
+            Rc::clone(&chunk.window),
             chunk.inner,
             Rc::clone(&chunk.listing),
             chunk.end,
@@ -1071,6 +1197,7 @@ impl<B: Bus> AtspiSource<B> {
                         ..Place::default()
                     },
                     parent: Some(Rc::clone(&app_ref)),
+                    window: None,
                 });
                 owners.push(index);
             }
@@ -1229,6 +1356,7 @@ impl<B: Bus> AtspiSource<B> {
             found: node.of(),
             place: node.place,
             parent: node.parent.clone(),
+            window: node.window.clone(),
         }];
         match self.read_many(wanted)?.pop() {
             Some(Ok(Some(read))) => Ok(read),
@@ -1251,16 +1379,18 @@ impl<B: Bus> Source for AtspiSource<B> {
         self.deadline = deadline;
         self.left = u32::MAX;
         self.focus_app = None;
+        self.places = None;
+        self.offsets.clear();
     }
 
     fn set_budget(&mut self, elements: u32) {
         self.left = elements;
     }
 
-    // X11's screen, which is the screenshot; Wayland gives no positions.
+    // X11's screen, which is the screenshot; on Wayland display 0 where the desktop says where its windows are.
     fn display(&mut self) -> Result<Option<Bounds>, Fault> {
         if self.wayland {
-            return Ok(None);
+            return Ok(self.read_places().and_then(|places| places.display));
         }
         let (width, height) = self
             .bus
@@ -1320,7 +1450,7 @@ impl<B: Bus> Source for AtspiSource<B> {
                 Err(failure) => return Err(fault_of(failure)),
             }
         };
-        match self.chunk(parent, node.inner, Rc::new(listing), 0, false)? {
+        match self.chunk(parent, node.home(), node.inner, Rc::new(listing), 0, false)? {
             Some(chunk) => self.child(chunk, 0),
             None => Ok(None),
         }
