@@ -5,6 +5,8 @@
 Run Windows, Linux and macOS virtual machines on your Mac. Let an AI agent drive them.
 
 OSMates is open source under the [MIT License](LICENSE).
+[Why OSMates](https://osmates.com/docs/why-osmates) lists what it's built on and what's free, with a link to check each
+fact.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/images/showcase-dark.png">
@@ -110,9 +112,11 @@ The [command-line guide](https://osmates.com/docs/cli) covers scripting.
 The [architecture overview](docs/architecture.md) explains how the parts fit together.
 See the [threat model](docs/threat-model.md) for trust boundaries and limits.
 
-## Report a problem
+## Ask a question or report a problem
 
-Report a bug or ask for a feature in [GitHub issues](https://github.com/osmates/osmates/issues/new/choose).
+Ask how to do something in [Q&A on GitHub Discussions](https://github.com/osmates/osmates/discussions/categories/q-a).
+Search it first, since someone may have asked already.
+Report a bug or request a feature in [GitHub issues](https://github.com/osmates/osmates/issues/new/choose).
 Beta testers can also [post in the feedback forum](https://osmates.com/docs/report-a-problem).
 
 Report a vulnerability privately, as [SECURITY.md](SECURITY.md) explains. Never in a public issue.

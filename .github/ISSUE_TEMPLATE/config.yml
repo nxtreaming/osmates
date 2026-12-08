@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Question
+    url: https://github.com/osmates/osmates/discussions/categories/q-a
+    about: Ask how to do something in Q&A. Search there first.
   - name: Security report
     url: https://github.com/osmates/osmates/security/policy
     about: Report it privately from the Security tab, or email security@osmates.com. Don't open an issue for it.
