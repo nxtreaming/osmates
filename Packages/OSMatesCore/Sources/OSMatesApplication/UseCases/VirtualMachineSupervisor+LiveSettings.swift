@@ -520,9 +520,12 @@ extension VirtualMachineSupervisor {
     private func applyEgress(
         _ edit: EgressEdit, current: VirtualMachineSpec, configuration: MachineConfiguration?, record: Record?
     ) async throws -> EgressApplied {
-        let policy = edit.applied(to: configuration?.egressPolicy ?? current.egressPolicy)
+        let before = configuration?.egressPolicy ?? current.egressPolicy
+        let policy = edit.applied(to: before)
         // Its next start would be direct, and the services would get the placeholders (ADR-0160 point 4).
-        if let configuration, !configuration.grants.isEmpty, !policy.filtersRuns(on: configuration.engine) {
+        if let configuration, !configuration.grants.isEmpty, before.filtersRuns(on: configuration.engine),
+            !policy.filtersRuns(on: configuration.engine)
+        {
             throw ServiceError.openAccessWithCredentials(
                 machine: configuration.name, credentials: await grantedNames(of: configuration))
         }

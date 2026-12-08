@@ -156,10 +156,10 @@ struct CredentialCommand: AsyncParsableCommand {
             abstract: "Grant a credential to a machine, whose programs see only its placeholder.",
             discussion: """
                 The machine's network access must allow each of the credential's hosts, and a machine on \
-                Apple Virtualization needs Allowed Destinations Only. A grant lasts 24 hours unless --for, \
-                --until-stop or --always says otherwise; granting again renews it with the same placeholder. Programs \
-                OSMates starts in the machine find the placeholder in the credential's variable, and Node the \
-                authority's file in NODE_EXTRA_CA_CERTS.
+                Apple Virtualization needs Allowed Destinations Only and can't go Open until the grant is revoked. \
+                A grant lasts 24 hours unless --for, --until-stop or --always says otherwise; granting again renews \
+                it with the same placeholder. Programs OSMates starts in the machine find the placeholder in the \
+                credential's variable, and Node the authority's file in NODE_EXTRA_CA_CERTS.
                 """)
 
         @Argument(help: "The credential's name.")
@@ -179,7 +179,10 @@ struct CredentialCommand: AsyncParsableCommand {
         @Flag(help: "Until it is revoked.")
         var always = false
 
-        @Flag(help: "Clones of the machine keep the grant, whoever makes them; an agent sandbox never does.")
+        @Flag(
+            help: ArgumentHelp(
+                "Clones of the machine keep the grant, whoever makes them; an agent sandbox or an Open clone on "
+                    + "Apple Virtualization never does."))
         var withClones = false
 
         @OptionGroup var output: OutputOptions<CredentialSummary>

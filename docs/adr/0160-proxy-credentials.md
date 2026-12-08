@@ -79,10 +79,10 @@ grants doesn't become open.
      allowlist. On an open Virtualization.framework machine it is refused with `credentialNeedsAllowlist`. Each host
      must pass the policy by a name rule for TCP to its port, or the Open mode of an engine machine; otherwise
      `credentialHostNotAllowed` names the host. Granting never changes the policy.
-   - A grant also keeps its machine filtered: a change to Open of a Virtualization.framework machine with a grant,
-     active or ended, is refused with `openAccessWithCredentials`, which names its credentials, since its next start
-     would be direct and the services would get the placeholders. The command line adds each one's revoke. Revoking
-     them lets the change through; a narrower policy only takes away the routes of hosts it no longer allows.
+   - A grant also keeps its machine filtered: moving a Virtualization.framework machine with a grant, active or
+     ended, from a limit to Open is refused with `openAccessWithCredentials`, which names its credentials, since its
+     next start would be direct and the services would get the placeholders. The command line adds each one's revoke.
+     Revoking them lets the change through; a narrower policy only takes away the routes of hosts it no longer allows.
    - A grant ends at a time (24 hours unless asked, 1 minute to 30 days), when the machine stops (a suspension keeps
      it), or never. Granting again renews it in its place with its placeholder. An ended grant stays, inactive, until
      it is revoked, so the proxy can say why it refuses its placeholder.
@@ -93,7 +93,8 @@ grants doesn't become open.
      stops once its run ends.
    - A clone keeps the grants made for clones, with their placeholders and ends, whoever makes it; a throwaway run's
      clone too ([ADR-0033](0033-clones-and-runs.md)). A clone with the agent sandbox preset keeps none, even one made
-     for clones ([ADR-0082](0082-workspaces-and-shares-on-virtualization.md) point 12).
+     for clones ([ADR-0082](0082-workspaces-and-shares-on-virtualization.md) point 12), and neither does a
+     Virtualization.framework clone made with Open access, whose runs are direct.
    - Each grant has a placeholder, `osm_` and 32 lower-case base32 characters (RFC 4648 6) of 160 random bits. It is
      not secret. Remote's tokens share the prefix and have 52 characters
      ([ADR-0150](0150-local-mcp-over-authenticated-http.md)).
@@ -115,7 +116,8 @@ grants doesn't become open.
      the hello's name without case or one trailing dot.
    - UDP to such an address on a granted host's port is refused in every mode, an allowlist's UDP rule for it too,
      with ICMP port unreachable and the reason `credential`, so that HTTP/3 falls back to TCP and its SYN comes to the
-     relay. A UDP flow there that began before the routes ends when they come.
+     relay. The filter doesn't read QUIC's hello, so another name at that address loses HTTP/3 as well. A UDP flow
+     there that began before the routes ends when they come.
    - The worker's DNS answers HTTPS and SVCB queries (RFC 9460) for a granted host empty in every mode, since ECH
      would hide the name the relay reads.
    - The worker asks `osmatesd` for the machine's routes on each network its filter takes, naming the address its

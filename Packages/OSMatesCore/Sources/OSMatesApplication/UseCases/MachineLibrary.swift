@@ -897,8 +897,10 @@ public actor MachineLibrary {
         clone.securityKey = nil
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
-        // Only the grants made for clones too, whoever clones, with their placeholders and ends (ADR-0160).
-        let grants = preset?.keepsCredentialGrants == false ? [] : source.grants.filter(\.includesClones)
+        // Only the grants made for clones too, whoever clones, with their placeholders and ends; none where the clone's
+        // runs would be direct (ADR-0160 point 4).
+        let keepsGrants = preset?.keepsCredentialGrants != false && clone.egressPolicy.filtersRuns(on: clone.engine)
+        let grants = keepsGrants ? source.grants.filter(\.includesClones) : []
         clone.credentials = grants.isEmpty ? nil : grants
         // A clone is a new PC, without the import's disc (ADR-0117); a Linux one gets a seed, whose account needs a
         // name (ADR-0147 point 2). Its origin makes a clone of Linux installed by hand a plain machine too (ADR-0204).

@@ -148,6 +148,20 @@ import Testing
         #expect(try await library.machine(named: "dev").egressPolicy.mode == .open)
     }
 
+    // Only a change to Open is refused: a machine that was Open with grants before still takes a rule for later.
+    @Test func aMachineAlreadyOpenWithGrantsKeepsTakingChanges() async throws {
+        let supervisor = makeSupervisor()
+        try await machine(supervisor)
+        _ = try await add(supervisor)
+        _ = try await supervisor.grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev"))
+        var dev = try await library.machine(named: "dev")
+        dev.egress = nil
+        try await store.update(dev)
+        let rule = try EgressRule("api.github.com")
+        _ = try await supervisor.change(.egress(.allow([rule])), of: "dev")
+        #expect(try await library.machine(named: "dev").egressPolicy == EgressPolicy(mode: .open, rules: [rule]))
+    }
+
     // Every engine run is filtered, so an engine machine with grants goes Open.
     @Test func anEngineMachineWithGrantsGoesOpen() async throws {
         let supervisor = makeSupervisor()
@@ -306,6 +320,9 @@ import Testing
         #expect(!(clone.credentials ?? []).contains { $0.credential == other.id })
         let agents = try await supervisor.clone(CloneRequest(source: "dev", name: "agents", creator: "codex"))
         #expect(agents.credentials == [kept])
+        // An Open clone on Virtualization.framework runs direct, where no grant works.
+        let open = try await supervisor.clone(CloneRequest(source: "dev", name: "open", egress: .open))
+        #expect(open.credentials == nil && open.egressPolicy == .open)
     }
 
     // A grant until the machine stops ends with its run, which a `credential` event says; a suspension keeps it.
