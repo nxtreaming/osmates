@@ -221,6 +221,11 @@ import Testing
         await service.report(fingerprint: fingerprint)
         await model.reload()
         #expect(model.isNetworkListening && model.fingerprint == fingerprint && !model.isLocalOn)
+        #expect(!model.isLocalNetworkDenied)
+
+        await service.reportLocalNetworkDenied()
+        await model.reload()
+        #expect(model.isNetworkListening && model.isLocalNetworkDenied)
 
         await service.report(fingerprint: fingerprint, problem: "port 7331 is held")
         await model.reload()
@@ -232,7 +237,7 @@ import Testing
         await model.unpair(laptop.id)
         #expect(model.failure?.action == .unpair)
         await model.setNetwork(false)
-        #expect(!model.isNetworkOn && !model.isNetworkListening)
+        #expect(!model.isNetworkOn && !model.isNetworkListening && !model.isLocalNetworkDenied)
     }
 
     // After an update the key needs the person: Allow… is offered, and New Device Key… too once the keychain was told
