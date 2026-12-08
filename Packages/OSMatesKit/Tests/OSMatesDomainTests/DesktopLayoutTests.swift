@@ -87,7 +87,6 @@ import Testing
         #expect(Self.mixed.overlapping.isEmpty)
     }
 
-    // Hyprland lists the firmware's framebuffer beside the GPU's outputs and spreads the tablet over it too.
     @Test func anotherOutputWidensTheBoundingBox() throws {
         var layout = DesktopLayout(
             desktop: "hyprland", units: .logical,

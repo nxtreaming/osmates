@@ -159,7 +159,7 @@ typealias V = VirglRequests
         defer { harness.device.stop() }
         let device = harness.device
         #expect(device.readConfiguration(at: 0x00, width: 4) == 0x1050_1AF4)
-        #expect(device.readConfiguration(at: 0x08, width: 4) == 0x03_8000_02, "display, other: no VGA; revision 2")
+        #expect(device.readConfiguration(at: 0x08, width: 4) == 0x03_0000_02, "VGA for Linux; revision 2")
         #expect(device.readConfiguration(at: 0x2C, width: 4) == 0x1101_1AF4)
         // VIRGL, EDID, RESOURCE_BLOB, CONTEXT_INIT and BLOB_ALIGNMENT, beside the transport's; no RESOURCE_UUID.
         #expect(
@@ -228,12 +228,12 @@ typealias V = VirglRequests
     // The accelerated GPU is the 2D GPU's model, VIRTIO's 1af4:1050 with OSMates' subsystem, at a revision of its own,
     // for every guest; the 2D GPU stays at revision 1 (ADR-0057, amendment of 2026-11-14).
     @Test func hasARevisionOfItsOwnForEveryGuest() throws {
-        for system in [GuestOperatingSystem.linux, .windows] {
+        for (system, classCode) in [(GuestOperatingSystem.linux, UInt64(0x03_0000)), (.windows, 0x03_8000)] {
             let harness = try AcceleratedGPUHarness(system: system)
             defer { harness.device.stop() }
             let device = harness.device
             #expect(device.readConfiguration(at: 0x00, width: 4) == 0x1050_1AF4, "\(system)")
-            #expect(device.readConfiguration(at: 0x08, width: 1) == 2, "\(system)")
+            #expect(device.readConfiguration(at: 0x08, width: 4) == classCode << 8 | 2, "\(system)")
             #expect(device.readConfiguration(at: 0x2C, width: 4) == 0x1101_1AF4, "\(system)")
         }
         let driver = VirtioDriver()

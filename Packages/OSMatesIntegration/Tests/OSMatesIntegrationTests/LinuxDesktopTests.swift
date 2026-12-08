@@ -182,6 +182,18 @@ extension IntegrationTests {
             try environment.guestOutput(name, options: ["--desktop"], "sh", "-c", script)
         }
 
+        // ADR-0057's one output per display; with `scale`, ADR-0226's scale from the first sign-in.
+        func checkTheOutputs(of name: String, scale: Int?, in environment: IntegrationEnvironment) async throws {
+            let others = try guest(
+                name, "ls -d /sys/class/drm/card*-* | grep -v -- -Virtual- | xargs -r -n 1 basename", in: environment)
+            #expect(others.isEmpty, "outputs beside the GPU's: \(others)")
+            guard let scale else { return }
+            let placed = try await environment.eventually(timeout: .seconds(60)) {
+                try environment.info(of: name).displays?.displays.first?.place?.scale == Double(scale)
+            }
+            #expect(placed, "\(String(describing: try? environment.info(of: name).displays))")
+        }
+
         // MARK: - Xfce on X11
 
         @Test(.timeLimit(.minutes(60))) func xfce() async throws {
@@ -221,6 +233,7 @@ extension IntegrationTests {
                 "Linux desktop Xfce start to the account's session: \((ContinuousClock.now - started).components.seconds) s"
             )
             try checkTheSession(of: name, in: environment)
+            try await checkTheOutputs(of: name, scale: nil, in: environment)
             try checkThePassword(of: name, in: environment)
             #expect(
                 try guest(name, "dpkg-query -W -f='${Status}' light-locker", in: environment) == "install ok installed")
@@ -580,6 +593,7 @@ extension IntegrationTests {
             let seat = try guest(name, "\(Self.activeSession) -p Type -p Name", in: environment)
             #expect(seat.contains("Type=wayland") && seat.contains("Name=\(Self.account)"), "\(seat)")
             #expect(try desktop(name, "hyprctl version >/dev/null && echo Hyprland", in: environment) == "Hyprland")
+            try await checkTheOutputs(of: name, scale: 2, in: environment)
             try await checkSound(of: name, in: environment)
             #expect(try guest(name, "passwd -S root | cut -d' ' -f2", in: environment) == "L")
             try checkThePassword(of: name, in: environment)
@@ -721,6 +735,7 @@ extension IntegrationTests {
             print("Linux desktop \(row.rawValue) session: \(seat)")
             print("Linux desktop \(row.rawValue) first screen: \(try environment.screenText(of: name))")
             #expect(try desktop(name, "echo $WAYLAND_DISPLAY", in: environment).isEmpty == false)
+            try await checkTheOutputs(of: name, scale: created.machine.display?.scale, in: environment)
             if row == .gnome {
                 try checkUbuntusDesktop(name, in: environment)
             }

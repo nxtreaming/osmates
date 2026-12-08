@@ -46,6 +46,16 @@ What reads the IDs:
     for `1b36:0008`, `000d` or `0010`, none for `1af4`, and its subsystem checks are all in fixups for other vendors'
     devices. On master of 2026-10-16 the users of `1af4:1100` (`PCI_SUBDEVICE_ID_QEMU`) are bochs, cirrus-qemu,
     ohci-pci, intel8x0 and i915's PCH check, for devices the engine does not have.
+- Linux's `virtio_gpu` reads the GPU's class for one thing: whether the function is VGA, class `0300`
+  (`pci_is_vga`). Only then does `virtio_gpu_pci_quirk` (`drivers/gpu/drm/virtio/virtgpu_drv.c`, the same in 6.12 and
+  7.0) remove the firmware's framebuffer: `aperture_remove_conflicting_pci_devices` calls `sysfb_disable` with the
+  GPU, which unregisters the framebuffer's platform device when no PCI device's BAR holds it
+  (`drivers/firmware/sysfb.c`). QEMU's `virtio-vga` is VGA for that reason. The engine's firmware framebuffer is the
+  ramfb in guest RAM ([ADR-0020](0020-hypervisor-devices.md)), which the kernel takes from the firmware's GOP. With
+  the GPU at `038000`, simpledrm keeps it as a card of its own, whose output `Unknown-1` GNOME, Plasma and Hyprland
+  place beside the GPU's and spread the tablet over, so a click at a sign-in screen, where no agent reports the
+  layout, lands off by that output's share. Windows' viogpudo takes a VGA function's BAR 0 as the firmware's
+  framebuffer ([ADR-0030](0030-virtio-gpu.md)).
 - The Windows agent found its serial port by `vid_1209&pid_0005` in the COM port interface's path, and ADR-0040
   froze those IDs as part of the bootstrap. Windows reports the string a USB device's bus gave it as the device's
   `DEVPKEY_Device_BusReportedDeviceDesc`, which `CM_Get_DevNode_PropertyW` and `SetupDiGetDeviceProperty` read.
@@ -66,11 +76,14 @@ What reads the IDs:
    or a model; the devices take theirs from it. Free text, such as the model names, and IDs that a specification
    gives an interface stay with their devices. Of the registers Hypervisor.framework gives the vCPUs and the GIC, the
    table lists those that name a maker or a part. Nothing refuses an unregistered ID: the table says which are.
-2. **PCI subsystem.** Every function, the host bridge included, has the subsystem `1af4:1101` that Red Hat assigned
-   to OSMates, written by `PCIFunction` for every type 0 header. The device IDs stay: QEMU's `1b36:0008`, `000d` and
-   `0010` for the host bridge, the xHCI and the NVMe controllers, a recorded deviation, and VIRTIO's `1af4:1040` plus
-   the type for virtio devices, which VIRTIO 1.3 (4.1.2.1) requires; `0x1101` is at least the `0x40` it asks of a
-   non-transitional device's subsystem ID.
+2. **PCI subsystem and class.** Every function, the host bridge included, has the subsystem `1af4:1101` that Red Hat
+   assigned to OSMates, written by `PCIFunction` for every type 0 header. The device IDs stay: QEMU's `1b36:0008`,
+   `000d` and `0010` for the host bridge, the xHCI and the NVMe controllers, a recorded deviation, and VIRTIO's
+   `1af4:1040` plus the type for virtio devices, which VIRTIO 1.3 (4.1.2.1) requires; `0x1101` is at least the `0x40`
+   it asks of a non-transitional device's subsystem ID. The engine's virtio GPU, 2D or accelerated, is VGA (`030000`)
+   for a Linux guest, as QEMU's `virtio-vga`, and display, other (`038000`) for Windows and FreeBSD
+   (`VirtioGPU.classCode(for:)`). Its BARs stay as they are, with no legacy VGA memory or I/O ports. The accelerated
+   GPU on Virtualization.framework has no ramfb beside it and keeps `038000`.
 3. **NVMe.** Identify Controller's VID and SSVID are the function's vendor and subsystem vendor, read from its
    configuration header: `0x1B36` and `0x1AF4`. The IEEE OUI stays 0, a recorded deviation: OSMates has no OUI.
    The subsystem NQN is `nqn.2014-08.org.nvmexpress:uuid:` and the lowercase version 5 UUID of
@@ -124,7 +137,7 @@ What reads the IDs:
 | `1014:0001` | TPM's `TPM_DID_VID`, or a CRB's `TPM_CRB_INTF_ID` | IBM's PCI vendor ID | borrowed: libtpms reports IBM as the TPM's maker ([ADR-0022](0022-hypervisor-tpm.md)) | TCG PC Client Platform TPM Profile, `TPM_DID_VID` and `TPM_CRB_INTF_ID` | `DeviceIdentifiers.tpmDeviceAndVendor`, `TPMInterface`, `TPMCommandResponseBuffer` |
 | `OSMates`, `Virtual Machine Arm64`, … | SMBIOS strings | OSMates | free text, no registry ([ADR-0039](0039-hypervisor-smbios.md)) | SMBIOS 3.1 | `SMBIOSTables` |
 | random, locally administered | MAC address | OSMates | needs no OUI | IEEE 802, the locally administered bit | `MACAddress` |
-| `060000`, `060400`, `0C0330`, `010802`, `038000`, `020000`, `018000`, `078000` | PCI class codes | PCI-SIG | defined, not registered | PCI Code and ID Assignment | each device's `classCode` |
+| `060000`, `060400`, `0C0330`, `010802`, `030000`, `038000`, `020000`, `018000`, `078000` | PCI class codes; `030000` is a Linux guest's GPU on the engine | PCI-SIG | defined, not registered | PCI Code and ID Assignment | each device's `classCode` |
 | `03/01/01`, `03/00/00`, `08/06/50`, `EF/02/01`, `02/02/00`, `0A/00/00` | USB classes: keyboard, tablet and mouse, drive, the serial port's association and interfaces | USB-IF | defined, not registered | USB class codes; HID 1.11; CDC 1.2 | `USBHIDDevice`, `USBMassStorage`, `USBSerialPort` |
 | `ACPI0007`, `ARMH0011`, `PNP0C0F`, `MSFT0101`, `PNP0C0C`, `ACPI0013`, `PNP0C0A`, `ACPI0003`, `PNP0C02`, `PNP0A08`, `PNP0A03` | ACPI `_HID`s and `_CID` | UEFI Forum's ACPI and PNP lists, Arm, Microsoft | defined, not OSMates' | ACPI 6.5; Arm's and Microsoft's ACPI device IDs | `ACPITables` |
 | `OSMT0001` | the VM generation counter's ACPI `_HID`, which Microsoft's paper asks to be the vendor's own | OSMates | unregistered with the UEFI Forum: recorded deviation ([ADR-0064](0064-hypervisor-memory-and-suspend.md)) | ACPI 6.5, 6.1.5; Microsoft's "Virtual Machine Generation ID" | `DeviceIdentifiers.generationCounter`, `ACPITables` |
@@ -173,6 +186,13 @@ What reads the IDs:
   - see each disk's `subsysnqn` change from `nqn.2014-08.org.nvmexpress:1b361b36OSMATES1…` to the UUID form, which
     the next start keeps. `nvme-subsys0` and `nvme-subsys1` keep their names and one controller each; nothing on
     either install reads the NQN.
+- A Linux guest on the engine has one card and one output per display from its next start; nothing is migrated.
+  With the GPU at `030000`, Debian 13 (6.12), Ubuntu 26.04 (7.0), Fedora 44 (6.19) and Omarchy (7.3) log
+  `virtio-vga detected`, the firmware framebuffer's driver, efifb on Debian and simpledrm on the others, goes as
+  `virtio_gpu` starts, and `/sys/class/drm` lists the GPU's `Virtual-1` to `Virtual-4` alone, with the 2D GPU and the
+  accelerated one. GNOME, Plasma, Hyprland and X.Org list one output. At Ubuntu's GDM, before any agent layout, the
+  pointer lands where the host puts it: on the same machine with `038000`, a move to x 200, 800 and 1400 of 1600 drew
+  the cursor at 300, 1200 and 1599, spread over `Unknown-1` too.
 - The Windows suite's base lists other devices once this change runs, so the first base run after it marks
   the Windows base and `make windows-base` makes a new one ([ADR-0055](0055-windows-suite-on-a-base-install.md)).
 - The serial port's IDs can change in a later build without cutting off an agent, which finds the port by its name.

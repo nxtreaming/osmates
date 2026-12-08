@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import OSMatesDomain
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -156,6 +157,17 @@ import Testing
         #expect(types[5] != nil, "configuration access")
         #expect(common(0x12, width: 2) == 2, "two queues")
         #expect(gpu.readBAR(0, at: 0x2008, width: 4) == 1, "one scanout")
+    }
+
+    // ADR-0057: VGA for Linux alone.
+    @Test(arguments: [
+        (GuestOperatingSystem?.some(.linux), UInt32(0x0300_0001)), (.windows, 0x0380_0001), (.freeBSD, 0x0380_0001),
+        (nil, 0x0380_0001),
+    ])
+    func isVGAForALinuxGuestAlone(system: GuestOperatingSystem?, classAndRevision: UInt32) {
+        let gpu = VirtioGPU(
+            memory: memory, width: 1280, height: 800, system: system, interruptLine: { _ in }, sendMessage: { _, _ in })
+        #expect(gpu.readConfiguration(at: 0x08, width: 4) == UInt64(classAndRevision), "\(String(describing: system))")
     }
 
     @Test func negotiatesVersion1AndRefusesWhatItDidNotOffer() {

@@ -1,9 +1,9 @@
 // The desktop's layout as display/layout, display/watch and display/arrange carry it (ADR-0226): each output of the
 // desktop that shows one of the machine's displays, matched to its port by the serial number OSMates writes in the
 // port's EDID, at its place in the space the desktop spreads an unmapped absolute pointer over: logical pixels on
-// Wayland, root pixels on X11. That space takes in the desktop's other outputs too, such as the firmware's framebuffer
-// that Hyprland lists, so their rectangles come along. The parsers here read what each desktop's tool says, which comes
-// from the guest's own programs, so they take nothing on trust.
+// Wayland, root pixels on X11. That space takes in the desktop's other outputs too, so their rectangles come along. The
+// parsers here read what each desktop's tool says, which comes from the guest's own programs, so they take nothing on
+// trust.
 
 use std::collections::{BTreeMap, BTreeSet};
 

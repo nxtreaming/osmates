@@ -91,8 +91,7 @@ public struct DesktopLayout: Codable, Hashable, Sendable {
         }
     }
 
-    // An output of the desktop on none of the machine's displays, which it spreads the pointer over all the same, such
-    // as the firmware's framebuffer that Hyprland lists beside the GPU's outputs.
+    // An output of the desktop on none of the machine's displays, which it spreads the pointer over all the same.
     public struct Area: Codable, Hashable, Sendable {
         public var x: Int
         public var y: Int

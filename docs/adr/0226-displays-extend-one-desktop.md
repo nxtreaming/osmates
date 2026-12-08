@@ -55,19 +55,19 @@ date: 2026-12-05
    number in place of a dummy descriptor.
 4. **A cursor per port.** Each port keeps its cursor's shape, position and hot spot; resource 0 hides that port's
    alone, and a move changes that port's alone.
-5. **The guest's layout.** The agent answers `display/layout`, `display/watch` (`after`, `waitMs` up to 10 seconds)
-   and `display/arrange`. A layout lists each output matched to a port, by the EDID serial the agent reads from
+5. **The guest's layout.** The agent answers `display/layout`, `display/watch` (`after`, `waitMs` up to 10 seconds) and
+   `display/arrange`. A layout lists each output matched to a port, by the EDID serial the agent reads from
    `/sys/class/drm` and the connector name, with its rectangle in the space the desktop spreads the pointer over
    (`logical` on Wayland, `pixels` on X11), its scale, its transform and whether it is primary. It also lists the
-   rectangles of up to 8 outputs on no port, which that space takes in too: GNOME, Plasma and Hyprland keep the
-   firmware's framebuffer as one. All rectangles are moved so that their top left is the origin. X.Org is read through
-   RandR and GNOME through `org.gnome.Mutter.DisplayConfig`, in `session display` as the desktop's user, each waiting
-   for its own change notices; Plasma through `kscreen-doctor`, read again each second while a watch waits; Hyprland
-   through `hyprctl` and its event socket. A greeter or a desktop still starting is -32008; another desktop, and
-   Windows and macOS guests, answer -32007 with the four it reads. The runner's `DisplayLayoutWatch` keeps one watch
-   per agent connection, checks each report against the connected ports, keeps the last good one, falls back to the
-   engine's guess at a greeter, gives a new connection's first answer to the machine, and stops at -32007 with its
-   words, which `vm info` shows.
+   rectangles of up to 8 outputs on no port, which that space takes in too. All rectangles are moved so that their top
+   left is the origin. X.Org is read through RandR and GNOME through `org.gnome.Mutter.DisplayConfig`, in
+   `session display` as the desktop's user, each waiting for its own change notices; Plasma through `kscreen-doctor`,
+   read again each second while a watch waits; Hyprland through `hyprctl` and its event socket. A greeter or a desktop
+   still starting is -32008, a Wayland session among them until its compositor puts its socket in the session, as
+   right after a sign-in; another desktop, and Windows and macOS guests, answer -32007 with the four it reads. The
+   runner's `DisplayLayoutWatch` keeps one watch per agent connection, checks each report against the connected ports,
+   keeps the last good one, falls back to the engine's guess at a greeter, gives a new connection's first answer to the
+   machine, and stops at -32007 with its words, which `vm info` shows.
 6. **Who arranges.** In window mode, the guest: the host only reads, except that a display it connected in this run
    whose first rectangle overlaps another is placed once to the right of the rightmost, top-aligned
    (`FirstSightPlacement`). X.Org's one screen holds every output and Linux's `virtio_gpu` allows it 8192 pixels each
@@ -190,17 +190,19 @@ date: 2026-12-05
 - A display window after the first with a frame of its own asks the guest for that size at each start, since the
   machine keeps no size but display 0's. A size the guest's settings or `vm resize` give such a display lasts for the
   run.
-- GNOME and KDE Plasma take the machine's scale from the agent at each change of a display, with or without 3D
-  acceleration; before this decision GNOME without it and Plasma kept scales of their own.
+- GNOME and KDE Plasma take the machine's scale from the agent at each sign-in and each change of a display, with or
+  without 3D acceleration, also when the sign-in comes before the compositor's socket (point 5); before this decision
+  GNOME without it and Plasma kept scales of their own. Mutter before 50.2 offers a scale only where the display keeps
+  at least 800 x 480 logical pixels of area at it (`MINIMUM_LOGICAL_AREA`; 600 x 600 from 50.2), so a window of 800 x
+  450 points with Retina on stayed at 100% on Ubuntu 26.04 in December 2026.
 - The guest's cursor moves with the Mac pointer at once; a guest that warps its cursor doesn't move the Mac pointer
   unless Capture Pointer holds it.
 - The GPU's saved state, `DisplayPoint`, `ElementBox` and the agent's display methods change format, which nothing
   released reads.
 - A Linux guest on either engine lists 4 connectors, of which the unconnected show as disconnected.
-- GNOME, Plasma and Hyprland on the engine keep the firmware's framebuffer as an output no window shows, since the
-  GPU's PCI class is not VGA and Linux's `virtio_gpu` leaves that framebuffer's device in place. Once the agent
-  reports, the pointer maps past it; before, at GDM, display 1's clicks land off by its share of the width, as with one
-  display before this decision.
+- A Linux guest on the engine has one output per display: its GPU is VGA, so `virtio_gpu` takes the firmware's
+  framebuffer over as it starts ([ADR-0057](0057-device-ids.md)), and a click at a sign-in screen, before the agent
+  reports, lands under the pointer on every display.
 - Mirroring one display on two screens, syncing Spaces, a subset of screens in full screen, and remote views of
   displays after the first are not done.
 
