@@ -1,0 +1,19 @@
+say() {
+    tries=1
+    until { printf '\nOSMATES-DESKTOP %s\n' "$1" > /dev/hvc0; } 2> /dev/null; do
+        [ "$tries" -lt 10 ] || return 1
+        tries=$((tries + 1))
+        sleep 1
+    done
+}
+state=$(systemctl is-system-running --wait 2> /dev/null)
+case $state in
+running | degraded) ;;
+*)
+    say "failed boot: ${state:-unknown}"
+    exit 1
+    ;;
+esac
+say "progress 100"
+say installed
+systemctl --no-block poweroff

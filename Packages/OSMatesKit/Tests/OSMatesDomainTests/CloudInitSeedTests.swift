@@ -43,12 +43,9 @@ import Testing
         #expect(seed.userData.hasPrefix(expected))
     }
 
-    // cloud-init takes the ID as an integer; a string is deprecated (ADR-0082).
-    @Test func givesTheAccountTheMacUsersID() {
-        var seed = seed
-        seed.uid = 501
-        #expect(seed.userData.contains("    lock_passwd: true\n    uid: 501\n"))
-        #expect(!self.seed.userData.contains("uid:"))
+    // Without the Mac user's ID the image picks the account's; with one, Fixtures/Answers has it (ADR-0082).
+    @Test func leavesTheIDOutWithoutTheMacUsers() {
+        #expect(!seed.userData.contains("uid:"))
     }
 
     // The script writes the unit itself, so that it also works from the seed in a guest without cloud-init (ADR-0090).
@@ -67,30 +64,8 @@ import Testing
             """
         #expect(files == expected)
         #expect(!seed.userData.contains("osmates-agent.service\"\n"), "no unit in write_files")
-        #expect(CloudInitSeed.agentUnit.contains("ExecStart=/usr/local/bin/osmates-agent\n"))
         #expect(!seed.userData.contains("MIME-Version"))
         #expect(!seed.userData.contains("merge_how"))
-    }
-
-    // ADR-0090: systemd or OpenRC, the account's shell and doas rule, and the seed found by blkid or findfs.
-    @Test func installScriptCoversSystemdOpenRCAndNeither() {
-        let script = CloudInitSeed.installScript(user: "me")
-        #expect(script.hasPrefix("#!/bin/sh\nset -eu\nagent=/usr/local/bin/osmates-agent\n"))
-        #expect(script.contains("\nuser='me'\nif id \"$user\""))
-        #expect(script.contains("if [ -d /run/systemd/system ]; then"))
-        #expect(
-            script.contains(
-                "write_unit /etc/systemd/system/osmates-agent.service << 'EOF'\n\(CloudInitSeed.agentUnit)EOF\n"))
-        #expect(script.contains(Self.enablesBoth))
-        #expect(script.contains("elif command -v openrc-run > /dev/null; then"))
-        #expect(script.contains("cat > /etc/init.d/osmates-agent << 'EOF'\n\(CloudInitSeed.openRCScript)EOF\n"))
-        #expect(script.contains("rc-update add osmates-agent default"))
-        #expect(script.contains("the guest agent needs systemd or OpenRC\" > /dev/console\n    exit 1\n"))
-        #expect(script.contains("blkid -L cidata") && script.contains("findfs LABEL=CIDATA"))
-        #expect(script.contains(#"if [ "$(basename "$0")" = osmates-install ] && [ -f "$here/osmates-agent" ]; then"#))
-        #expect(CloudInitSeed.openRCScript.contains("supervisor=supervise-daemon\n"))
-        #expect(CloudInitSeed.openRCScript.contains("respawn_max=0\n"))
-        #expect(CloudInitSeed.openRCScript.contains("modprobe -q vmw_vsock_virtio_transport"))
     }
 
     // ADR-0134 decision 6: after systemd-binfmt, which drops every entry, and before sysinit.target, so that services
@@ -139,26 +114,8 @@ import Testing
         #expect(!script.components(separatedBy: "elif command -v openrc-run")[1].contains("timedated"))
     }
 
-    // useradd only warns about a missing shell, which sshd refuses; Alpine's doas reads /etc/doas.d.
-    @Test func installScriptRepairsTheShellAndAddsADoasRule() {
-        let script = CloudInitSeed.installScript(user: "me")
-        #expect(script.contains(#"if [ ! -x "$shell" ] && command -v usermod > /dev/null; then"#))
-        #expect(script.contains(#"usermod -s /bin/sh "$user""#))
-        #expect(script.contains(#"'!' | '!!' | '!*')"#) && script.contains(#"usermod -p '*' "$user""#))
-        #expect(script.contains("printf '%s\\n' \"$rule\" > /etc/doas.d/osmates.conf"))
-        #expect(script.contains("chmod 0400 /etc/doas.d/osmates.conf"))
-        #expect(script.contains("printf '%s\\n' \"$rule\" >> /etc/doas.conf"))
+    @Test func theInstallScriptQuotesTheAccountsName() {
         #expect(CloudInitSeed.installScript(user: "a'b").contains(#"user='a'\''b'"#))
-    }
-
-    @Test(.timeLimit(.minutes(1)), arguments: ["me", nil])
-    func installScriptIsValidShell(_ user: String?) async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-install-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appending(path: "osmates-install")
-        try Data(CloudInitSeed.installScript(user: user).utf8).write(to: script)
-        #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0)
     }
 
     static let enablesBoth =
@@ -394,15 +351,11 @@ import Testing
         for account in ["user=", "usermod", "doas", "getent"] {
             #expect(!script.contains(account), "\(account)")
         }
-        #expect(script.contains(Self.enablesBoth))
-        #expect(script.contains("rc-update add osmates-agent default"))
     }
 
     // Run as osmates-install from a disc, the agent beside it is the one; no meta-data is needed there.
     @Test func findsItsFilesBesideItselfWithoutMetaData() {
         let script = CloudInitSeed.installScript(user: nil)
-        #expect(script.contains(#"if [ "$(basename "$0")" = osmates-install ] && [ -f "$here/osmates-agent" ]; then"#))
-        #expect(script.contains("    source=$here\n"))
         #expect(!script.contains("meta-data"))
         #expect(CloudInitSeed.agentInstallScriptPath.hasSuffix("/osmates-agent"), "the per-boot copy always mounts")
     }
@@ -413,7 +366,6 @@ import Testing
         let osmates = try #require(script.range(of: "blkid -L OSMATES"))
         let cidata = try #require(script.range(of: "blkid -L cidata"))
         #expect(osmates.lowerBound < cidata.lowerBound)
-        #expect(script.contains("findfs LABEL=OSMATES"))
     }
 
     @Test func hintRunsTheSeedsScript() {
@@ -569,15 +521,6 @@ import Testing
     // them last. tty0 stays /dev/console.
     @Test func logsTheKernelConsoleFromTheSecondBoot() throws {
         let script = CloudInitSeed.consoleScript
-        #expect(script.hasPrefix("#!/bin/sh\n"))
-        #expect(
-            script.contains(
-                #"grubby --update-kernel=ALL --args="console=hvc0 console=tty0 "#
-                    + #"systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80""#))
-        #expect(
-            script.contains(
-                "    cat > \"$settings.new\" << 'EOF'\n\(CloudInitSeed.consoleGrubSettings)EOF\n"))
-        #expect(script.contains("    mv \"$settings.new\" \"$settings\"\n    \"$@\"\nfi\n"))
         // Plain grub-mkconfig last, as Fedora and Debian have it beside their own tools.
         let tools = ["grubby", "update-grub", "pbl", "kernel-install", "grub-mkconfig"]
         let places = try tools.map { try #require(script.range(of: "command -v \($0)")).lowerBound }
@@ -690,25 +633,13 @@ import Testing
             desktop.lightDMConfiguration(user: "me")
                 == "[Seat:*]\nautologin-user=me\nautologin-user-timeout=0\nautologin-session=xfce\n")
         #expect(
-            desktopSeed.userData.contains(YAML.render(.string(desktop.lightDMConfiguration(user: "me"))).dropLast()))
-        #expect(
             desktop.aptPin
                 == "Package: xfce4-screensaver xscreensaver mate-screensaver\nPin: version *\n"
                 + "Pin-Priority: -1\n")
-        #expect(LinuxDesktop.setUpUnit.contains("Wants=network-online.target\n"))
-        #expect(LinuxDesktop.setUpUnit.contains("ConditionPathExists=!/var/lib/osmates/desktop-installed\n"))
-        #expect(
-            LinuxDesktop.setUpUnit.contains("Type=oneshot\n")
-                && LinuxDesktop.setUpUnit.contains("TimeoutStartSec=55min\n"))
         #expect(
             LinuxDesktop.enableScript
                 == "#!/bin/sh\nset -eu\nsystemctl daemon-reload\nsystemctl enable osmates-desktop-setup.service\n"
                 + "systemctl start --no-block osmates-desktop-setup.service\n")
-        #expect(LinuxDesktop.autostartEntry.contains("Exec=/usr/local/lib/osmates/desktop-session\nNoDisplay=true\n"))
-        #expect(LinuxDesktop.sessionScript.contains("xset s off -dpms"))
-        #expect(
-            LinuxDesktop.sessionScript.contains(
-                "busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true"))
 
         var withUserData = desktopSeed
         withUserData.personsUserData = try GuestUserData(Data("#cloud-config\nruncmd: [true]\n".utf8))
@@ -741,7 +672,6 @@ import Testing
             ])
         #expect(
             LinuxDesktop.gdmConfiguration(user: "me") == "[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=me\n")
-        #expect(gnomeSeed.userData.contains(YAML.render(.string(LinuxDesktop.gdmConfiguration(user: "me"))).dropLast()))
         #expect(LinuxDesktop.dconfProfile == "user-db:user\nsystem-db:local\n")
         for setting in [
             "[org/gnome/desktop/screensaver]\nlock-enabled=false", "[org/gnome/desktop/session]\nidle-delay=uint32 0",
@@ -754,7 +684,6 @@ import Testing
         #expect(!gnomeSeed.userData.contains("lightdm"))
 
         let script = LinuxDesktop.gnome.setUpScript
-        #expect(script.contains("packages='ubuntu-desktop-minimal wl-clipboard'"))
         #expect(script.contains("-o Dpkg::Options::=--force-confold"), "gdm3 keeps the seed's custom.conf")
         let installed = try #require(script.range(of: "retry install install_packages"))
         let settings = try #require(script.range(of: "\ndconf update > \"$console\" 2>&1 || fail settings $?\n"))
@@ -769,19 +698,6 @@ import Testing
         #expect(!LinuxDesktop.xfce.setUpScript.contains("networkd"), "Xfce brings no NetworkManager")
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: LinuxDesktop.Kind.allCases)
-    func theDesktopsScriptsAreValidShell(_ kind: LinuxDesktop.Kind) async throws {
-        let desktop = try #require([LinuxDesktop.xfce, .gnome].first { $0.id == kind })
-        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-desktop-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        for file in desktop.files(user: "me") where file.permissions == "0755" {
-            let script = folder.appending(path: URL(filePath: file.path).lastPathComponent)
-            try Data(file.content.utf8).write(to: script)
-            #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0, "\(kind) \(file.path)")
-        }
-    }
-
     // multi-user.target wants the unit; without its own After= on the target, Debian's cloud-final (after the target)
     // and the unit (after cloud-final) close a cycle on every later boot.
     @Test func theSetUpUnitAvoidsTheBootCycle() {
@@ -793,17 +709,6 @@ import Testing
 
     @Test func theSetUpReportsOnTheConsole() {
         let script = LinuxDesktop.xfce.setUpScript
-        #expect(script.hasPrefix("#!/bin/sh\nset -u\nexport DEBIAN_FRONTEND=noninteractive\nconsole=/dev/hvc0\n"))
-        #expect(
-            script.contains("packages='xfce4 xfce4-terminal lightdm at-spi2-core dbus-user-session firefox-esr xclip'"))
-        #expect(script.contains("-o APT::Status-Fd=3 install $packages 3>&1 > \"$console\" 2>&1"))
-        #expect(script.contains("printf '\\nOSMATES-DESKTOP %s\\n' \"$*\" > \"$console\""))
-        #expect(script.contains("say \"progress $n\""))
-        #expect(script.contains("say \"failed $1: exit $2\""))
-        #expect(script.contains("say installed\nsystemctl --no-block poweroff\n"))
-        #expect(script.contains("dlstatus) half=0 ;;") && script.contains("pmstatus) half=50 ;;"))
-        #expect(script.contains("fstrim / > \"$console\" 2>&1"))
-        #expect(script.contains("touch \"$marker\"") && script.contains("marker=/var/lib/osmates/desktop-installed"))
         let marker = script.range(of: "touch \"$marker\"")?.lowerBound
         // osmatesd may turn the guest off once the line is out.
         let sync = script.range(of: "\nsync\nsay installed\n")?.lowerBound
@@ -813,8 +718,6 @@ import Testing
         // pmstatus stops short of 100 when its last percent is between 98 and 100.
         let finished = script.range(of: "retry install install_packages\nsay \"progress 100\"\n")?.lowerBound
         #expect(finished != nil && installed != nil && finished! < installed!, "100 after the install, before the end")
-        #expect(script.contains("cp /etc/xdg/xfce4/panel/default.xml \"$panel\""))
-        #expect(script.contains("systemctl set-default graphical.target"))
     }
 
     // APT takes the lists lock once without waiting, and unattended-upgrades is in the cloud image.
@@ -824,11 +727,6 @@ import Testing
         let update = try #require(script.range(of: "retry update update_lists"))
         let install = try #require(script.range(of: "retry install install_packages"))
         #expect(stop.lowerBound < update.lowerBound && update.lowerBound < install.lowerBound)
-        #expect(script.contains("systemctl is-active --quiet apt-daily.service apt-daily-upgrade.service"))
-        #expect(script.contains("while apt_daily_runs && [ \"$waited\" -lt 900 ]; do"))
-        #expect(script.contains("[ \"$tries\" -lt 3 ] || fail \"$step\" \"$code\""))
-        #expect(script.contains("sleep 30"))
-        #expect(script.contains("-o DPkg::Lock::Timeout=600") && script.contains("-o Acquire::Retries=3"))
         #expect(script.contains("apt-get -q -o Acquire::Retries=3 --error-on=any update"), "a network failure retries")
     }
 

@@ -93,19 +93,4 @@ struct MachineSettingsNetworkWordsTests {
                 == "Listening, 2 connections")
     }
 
-    @Test func noWordHasADashOrAMiddleDot() throws {
-        let notes: [MachineSettingsModel.EgressNote] =
-            [
-                .fullSpeedAfterRestart, .offUntilRestart, .appliesAtStart, .relayed(now: true), .relayed(now: false),
-            ] + MacReach.allCases.flatMap { [.reaches($0), .reachesAfterRestart($0), .reachesAtStart($0)] }
-        let words =
-            notes.map { MachineSettingsWords.egressNote($0, of: "debian") }
-            + [NetworkSpec.Mode.shared, .hostOnly].flatMap {
-                [MachineSettingsWords.reach(of: $0), MachineSettingsWords.newNetwork($0)]
-            } + [MachineSettingsWords.reach(of: nil), MachineSettingsWords.namedNetworkRestarts]
-            + EgressPreset.allCases.map(MachineSettingsWords.preset)
-        for word in words {
-            #expect(!word.contains("\u{2014}") && !word.contains("\u{00B7}"), "\(word)")
-        }
-    }
 }

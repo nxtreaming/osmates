@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesApplication
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -81,10 +82,7 @@ private func assertions() throws -> String {
 @Suite(.timeLimit(.minutes(1))) struct PathMonitorInternetPathTests {
     @Test func readsThisMacsPath() async throws {
         let path = PathMonitorInternetPath()
-        let deadline = ContinuousClock.now + .seconds(2)
-        while path.steadiness() == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        try await eventually(timeout: .seconds(2), every: .milliseconds(50)) { path.steadiness() != nil }
         let steady = try #require(path.steadiness(), "a Mac with a network")
         try await Task.sleep(for: .milliseconds(100))
         #expect(try #require(path.steadiness()) > steady)

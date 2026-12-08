@@ -2,6 +2,7 @@ import Foundation
 import OSMatesAPI
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -461,10 +462,7 @@ extension GatedHarness {
                 arguments: ["vm": "alpine", "actions": [["action": "hold_key", "text": "shift", "duration": 60]]],
                 json: true)
         }
-        let deadline = ContinuousClock.now + .seconds(30)
-        while clock.sleepers == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(timeout: .seconds(30), every: .milliseconds(5)) { clock.sleepers != 0 }
         #expect(clock.sleepers == 1 && control.performed == [.keyDown(.shift)], "the key is down and held")
 
         task.cancel()

@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -20,10 +21,7 @@ import Testing
             into: try logs.open(url) { line in lines.withLock { $0.append(line) } })
         let log = try #require(logs.log(at: url))
         try pipe.fileHandleForWriting.write(contentsOf: Data("[    1.0] Linux\nlogin: ".utf8))
-        let deadline = ContinuousClock.now + .seconds(10)
-        while log.bytes.count < 23, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(10)) { log.bytes.count >= 23 }
         #expect(String(decoding: log.bytes, as: UTF8.self) == "[    1.0] Linux\nlogin: ")
         #expect(lines.withLock { $0 } == ["[    1.0] Linux"])
         _ = drain

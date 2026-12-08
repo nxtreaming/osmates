@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -122,9 +123,7 @@ import Testing
         let gh = try await add()
         _ = try await broker().serve(
             machine([CredentialGrant(credential: gh.id, expiry: .never)]), gateway: Self.gateway)
-        for _ in 0..<100 where waits.withLock({ $0.isEmpty }) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { !waits.withLock({ $0.isEmpty }) }
         let wait = try #require(waits.withLock { $0.first })
         let expected = Duration.seconds(23 * 24 * 60 * 60)
         #expect(abs((wait - expected).timeInterval) < 60)

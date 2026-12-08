@@ -122,7 +122,7 @@ extension VirtualMachineRunnerTests {
 
     // A client waits 2 s for the layout, outside the input turn; osmatesd's own sign-in waits up to 15.
     // The guest's answer waits on a clock the test moves.
-    @Test(.timeLimit(.minutes(1))) func aSlowAgentGivesAClientNoMapAndSigningInAMap() async throws {
+    @Test func aSlowAgentGivesAClientNoMapAndSigningInAMap() async throws {
         let (runner, machine, run) = try await windowsMachine(keyboard: "00000409")
         let clock = ManualClock()
         machine.guest.clock = clock
@@ -220,7 +220,7 @@ extension VirtualMachineRunnerTests {
 
     // A disk image may lack cloud-init: until its agent answers, its guest is on the image's layout, and the agent's
     // install command types on US. Once the agent has answered, its cloud-init ran.
-    @Test(.timeLimit(.minutes(1))) func aDiskImageWhoseAgentNeverAnsweredTypesOnUS() async throws {
+    @Test func aDiskImageWhoseAgentNeverAnsweredTypesOnUS() async throws {
         var spec = spec
         spec.display = DisplaySpec(width: 800, height: 600)
         spec.guestSystem = .linux

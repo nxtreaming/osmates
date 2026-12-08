@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesMCP
 import OSMatesTesting
 import Testing
@@ -139,9 +140,7 @@ extension VirtualMachineToolboxTests {
                 "installation_media": .string(media.path), "wait_seconds": 0,
             ])
         let staged = { await store.staged.values.first { $0.name == "win" } }
-        for _ in 0..<200 where await staged() == nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { await staged() != nil }
         let windows = try #require(await staged())
         #expect(windows.operatingSystem == .windows && windows.clipboard == .off)
     }

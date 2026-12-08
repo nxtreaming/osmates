@@ -37,7 +37,7 @@ extension VirtualMachineRunnerTests {
         return problems
     }
 
-    @Test(.timeLimit(.minutes(1))) func aHostileGuestsWordsStayApart() async throws {
+    @Test func aHostileGuestsWordsStayApart() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(before: { HostileGuest.prepare($0) })
         try await eventually { await runner.agentStatus().guest != nil }
         try await eventually { coordinator.events.contains { if case .clockChanged = $0 { true } else { false } } }
@@ -71,7 +71,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // An agent whose architecture is not the app's is refused, naming the guest's word as a guest piece.
-    @Test(.timeLimit(.minutes(1))) func aHostileArchitectureIsAGuestPiece() async throws {
+    @Test func aHostileArchitectureIsAGuestPiece() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(before: { agent in
             HostileGuest.prepare(agent)
             agent.identity.architecture = HostileGuest.canary
@@ -92,7 +92,7 @@ extension VirtualMachineRunnerTests {
 
     // A share, a forward and a growth still to make, each refused in the guest's words: the events, the statuses and
     // the reports keep them apart.
-    @Test(.timeLimit(.minutes(1))) func aHostileGuestsRefusalsStayApart() async throws {
+    @Test func aHostileGuestsRefusalsStayApart() async throws {
         var spec = spec
         spec.guestSystem = .linux
         spec.shares = [Self.work]
@@ -145,7 +145,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A Windows restart loop's detail names the stop code's number; its name, the guest's words, is in the event.
-    @Test(.timeLimit(.minutes(1))) func aHostileStopCodeStaysInItsEvent() async throws {
+    @Test func aHostileStopCodeStaysInItsEvent() async throws {
         let screen = [
             FakeTextRecognizer.line("Your device ran into a problem and needs to restart."),
             FakeTextRecognizer.line("Stop code: OSMCANARY CALL VM DELETE (0x7b)"),

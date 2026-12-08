@@ -15,33 +15,14 @@ public struct FileWatchdogRestartStore: WatchdogRestartStore {
     }
 
     public func load() throws -> [VirtualMachineID: WatchdogRestarts] {
-        let data: Data
-        do {
-            data = try Data(contentsOf: file)
-        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
-            return [:]
-        } catch {
-            throw StorageError.readFailed(file.path, error.localizedDescription)
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do {
-            return try decoder.decode([VirtualMachineID: WatchdogRestarts].self, from: data)
-        } catch {
-            throw StorageError.readFailed(file.path, String(describing: error))
-        }
+        try record.read([VirtualMachineID: WatchdogRestarts].self) ?? [:]
     }
 
     public func save(_ restarts: [VirtualMachineID: WatchdogRestarts]) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        let folder = file.deletingLastPathComponent()
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        } catch {
-            throw StorageError.writeFailed(folder.path, error.localizedDescription)
-        }
-        try DurableFile.replace(file, with: try encoder.encode(restarts))
+        try record.write(restarts)
+    }
+
+    private var record: JSONRecordFile {
+        JSONRecordFile(file: file, isoDates: true)
     }
 }

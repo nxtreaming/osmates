@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -546,7 +547,7 @@ import Testing
     }
 
     // Torn down while a pass reads the link: nothing reaches guest memory, and no interrupt is raised.
-    @Test func writesNothingOnceStopped() {
+    @Test func writesNothingOnceStopped() throws {
         start(Self.netkvm, vectors: true)
         let buffers = post(2, buffersOf: 1526)
         network.state.withLock { $0.blocksNextRead = true }
@@ -560,9 +561,8 @@ import Testing
             stopped.signal()
         }.start()
         // `stop` marks the device before it waits for the pass.
-        let deadline = ContinuousClock.now + .seconds(5)
-        while device.deviceLock.withLock({ device.isDriverReady }), ContinuousClock.now < deadline {
-            Thread.sleep(forTimeInterval: 0.001)
+        try eventuallyOnThisThread(timeout: .seconds(5), every: .milliseconds(1)) {
+            !device.deviceLock.withLock({ device.isDriverReady })
         }
         network.gate.signal()
         #expect(stopped.wait(timeout: .now() + 10) == .success)
@@ -772,10 +772,7 @@ import Testing
         #expect(!next.isListened)
 
         // The frame that waited comes once the link is up.
-        let deadline = ContinuousClock.now + .seconds(5)
-        while driver.usedIndex(on: 0) == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await eventually(timeout: .seconds(5), every: .milliseconds(20)) { driver.usedIndex(on: 0) != 0 }
         #expect(received().map { Array($0[12...]) } == [arriving])
         #expect(next.isListened)
         let later = TestFrames.udp(TestFrames.payload(22))

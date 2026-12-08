@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -44,14 +45,6 @@ import Testing
         response.count >= 4 ? response.le(UInt32.self, at: 0) : 0
     }
 
-    static func header(_ type: UInt32) -> [UInt8] {
-        VirtioGPUTests.header(type)
-    }
-
-    static func words(_ values: UInt32...) -> [UInt8] {
-        values.flatMap { AML.bytes($0) }
-    }
-
     // A resource of `width` by `height` B8G8R8X8 pixels, backed by fresh memory filled with `fill`, its pixels
     // transferred; returns where its backing is.
     @discardableResult
@@ -59,20 +52,31 @@ import Testing
         let length = width * height * 4
         let backing = driver.allocate(length)
         driver.memory.write(Data((0..<width * height).flatMap { _ in fill }), at: backing)
-        #expect(type(of: command(Self.header(0x0101) + Self.words(id, 2, UInt32(width), UInt32(height)))) == 0x1100)
+        #expect(
+            type(
+                of: command(
+                    VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(id, 2, UInt32(width), UInt32(height))))
+                == 0x1100)
         let entry = AML.bytes(backing) + AML.bytes(UInt32(length)) + AML.bytes(UInt32(0))
-        #expect(type(of: command(Self.header(0x0106) + Self.words(id, 1) + entry)) == 0x1100)
-        let transfer = Self.header(0x0105) + Self.words(0, 0, UInt32(width), UInt32(height), 0, 0, id, 0)
+        #expect(type(of: command(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(id, 1) + entry)) == 0x1100)
+        let transfer =
+            VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, UInt32(width), UInt32(height), 0, 0, id, 0)
         #expect(type(of: command(transfer)) == 0x1100)
         return backing
     }
 
     func setScanout(_ scanout: UInt32, x: UInt32 = 0, width: UInt32, height: UInt32, resource: UInt32) -> UInt32 {
-        type(of: command(Self.header(0x0103) + Self.words(x, 0, width, height, scanout, resource)))
+        type(
+            of: command(
+                VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(x, 0, width, height, scanout, resource)))
     }
 
     func flush(x: UInt32 = 0, width: UInt32, height: UInt32, resource: UInt32) {
-        #expect(type(of: command(Self.header(0x0104) + Self.words(x, 0, width, height, resource, 0))) == 0x1100)
+        #expect(
+            type(
+                of: command(
+                    VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(x, 0, width, height, resource, 0)))
+                == 0x1100)
     }
 
     // The red, green and blue of an image's top left pixel.
@@ -89,7 +93,7 @@ import Testing
 
     @Test func displayInfoEnablesEveryScanoutSideBySide() {
         _ = gpu.setPreferredSize(width: 1280, height: 800, scanout: 1)
-        let info = command(Self.header(0x0100), responseLength: 408)
+        let info = command(VirtioGPURequests.header(0x0100), responseLength: 408)
         #expect(type(of: info) == 0x1101)
         func mode(_ index: Int) -> [UInt32] {
             (0..<6).map { info.le(UInt32.self, at: 24 + index * 24 + $0 * 4) }
@@ -102,13 +106,16 @@ import Testing
     @Test func eachScanoutHasItsOwnEDID() {
         _ = gpu.setPreferredSize(width: 1280, height: 800, scanout: 1)
         func preferredWidth(_ scanout: UInt32) -> Int? {
-            let reply = command(Self.header(0x010A) + Self.words(scanout, 0), responseLength: 1056)
+            let reply = command(
+                VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(scanout, 0), responseLength: 1056)
             guard type(of: reply) == 0x1104 else { return nil }
             let edid = [UInt8](reply.dropFirst(32).prefix(128))
             return Int(edid[56]) | Int(edid[58] >> 4) << 8
         }
         #expect(preferredWidth(0) == 1920 && preferredWidth(1) == 1280)
-        #expect(type(of: command(Self.header(0x010A) + Self.words(2, 0), responseLength: 1056)) == 0x1202)
+        #expect(
+            type(of: command(VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(2, 0), responseLength: 1056))
+                == 0x1202)
     }
 
     @Test func setsUpEachScanoutOnItsOwnResource() throws {
@@ -129,7 +136,7 @@ import Testing
         // Off again: resource 0, and an unref of the resource it shows.
         #expect(setScanout(1, width: 0, height: 0, resource: 0) == 0x1100)
         #expect(gpu.size(of: 1) == nil && gpu.size(of: 0)?.width == 4)
-        #expect(type(of: command(Self.header(0x0102) + Self.words(1, 0))) == 0x1100)
+        #expect(type(of: command(VirtioGPURequests.header(0x0102) + VirtioGPURequests.words(1, 0))) == 0x1100)
         #expect(gpu.size(of: 0) == nil)
     }
 
@@ -172,7 +179,7 @@ import Testing
         resource(3, width: 64, height: 64, fill: [0, 0, 255, 255])
         seen.changes.withLock { $0 = [] }
 
-        let update = Self.header(0x0300) + Self.words(1, 0, 0, 0, 3, 0, 0, 0)
+        let update = VirtioGPURequests.header(0x0300) + VirtioGPURequests.words(1, 0, 0, 0, 3, 0, 0, 0)
         #expect(type(of: command(update)) == 0x1100)
 
         #expect(Self.firstPixel(gpu.image(of: 1)) == [255, 0, 0], "drawn on scanout 1")
@@ -180,15 +187,15 @@ import Testing
         #expect(gpu.pointer == nil && gpu.pointer(onScanout: 1).map { [$0.x, $0.y] } == [0, 0])
         #expect(seen.changes.withLock { $0 } == [1])
 
-        let moveWithoutCursor = Self.header(0x0301) + Self.words(0, 5, 5, 0, 0, 0, 0, 0)
+        let moveWithoutCursor = VirtioGPURequests.header(0x0301) + VirtioGPURequests.words(0, 5, 5, 0, 0, 0, 0, 0)
         #expect(type(of: command(moveWithoutCursor)) == 0x1100)
         #expect(gpu.pointer == nil, "scanout 0 has no cursor to move")
 
-        let move = Self.header(0x0301) + Self.words(1, 7, 9, 0, 0, 0, 0, 0)
+        let move = VirtioGPURequests.header(0x0301) + VirtioGPURequests.words(1, 7, 9, 0, 0, 0, 0, 0)
         #expect(type(of: command(move)) == 0x1100)
         #expect(gpu.pointer(onScanout: 1).map { [$0.x, $0.y] } == [7, 9])
 
-        let elsewhere = Self.header(0x0301) + Self.words(2, 5, 5, 0, 0, 0, 0, 0)
+        let elsewhere = VirtioGPURequests.header(0x0301) + VirtioGPURequests.words(2, 5, 5, 0, 0, 0, 0, 0)
         #expect(type(of: command(elsewhere)) == 0x1100)
         #expect(gpu.pointer(onScanout: 1).map { [$0.x, $0.y] } == [7, 9], "a scanout the device lacks moves nothing")
     }
@@ -199,8 +206,12 @@ import Testing
         #expect(setScanout(0, width: 64, height: 64, resource: 1) == 0x1100)
         #expect(setScanout(1, width: 64, height: 64, resource: 1) == 0x1100)
         resource(3, width: 64, height: 64, fill: [0, 0, 255, 255])
-        #expect(type(of: command(Self.header(0x0300) + Self.words(0, 10, 10, 0, 3, 0, 0, 0))) == 0x1100)
-        #expect(type(of: command(Self.header(0x0300) + Self.words(1, 0, 0, 0, 0, 0, 0, 0))) == 0x1100)
+        #expect(
+            type(of: command(VirtioGPURequests.header(0x0300) + VirtioGPURequests.words(0, 10, 10, 0, 3, 0, 0, 0)))
+                == 0x1100)
+        #expect(
+            type(of: command(VirtioGPURequests.header(0x0300) + VirtioGPURequests.words(1, 0, 0, 0, 0, 0, 0, 0)))
+                == 0x1100)
         #expect(gpu.pointer.map { [$0.x, $0.y] } == [10, 10], "scanout 0's cursor stays")
         #expect(gpu.pointer(onScanout: 1) == nil)
     }
@@ -246,7 +257,7 @@ import Testing
         #expect(gpu.size(of: 0) == nil && gpu.size(of: 1) == nil)
         #expect(seen.changes.withLock { $0 } == [0, 1])
         driver.start(features: VirtioPCIFunction.version1 | VirtioGPU.edidFeature, queueSizes: [16, 16], vectors: true)
-        let info = command(Self.header(0x0100), responseLength: 408)
+        let info = command(VirtioGPURequests.header(0x0100), responseLength: 408)
         #expect(info.le(UInt32.self, at: 24 + 24 + 8) == 1280, "scanout 1 kept its size")
     }
 
@@ -257,7 +268,7 @@ import Testing
         #expect(setScanout(1, width: 4, height: 2, resource: 2) == 0x1100)
         flush(width: 4, height: 2, resource: 2)
         _ = gpu.setPreferredSize(width: 1280, height: 800, scanout: 1)
-        let cursor = Self.header(0x0300) + Self.words(1, 1, 1, 0, 1, 0, 0, 0)
+        let cursor = VirtioGPURequests.header(0x0300) + VirtioGPURequests.words(1, 1, 1, 0, 1, 0, 0, 0)
         #expect(type(of: command(cursor)) == 0x1100)
         gpu.quiesce()
         let saved = gpu.capture()
@@ -308,7 +319,7 @@ import Testing
     // Each of `pmodes`' entries: x, y, width, height and enabled.
     static func modes(on driver: VirtioDriver, _ gpu: VirtioGPU) -> [[UInt32]] {
         let info = Data(
-            VirtioGPUTests.commands([header(0x0100)], responseLength: 408, on: driver, gpu)[0])
+            VirtioGPUTests.commands([VirtioGPURequests.header(0x0100)], responseLength: 408, on: driver, gpu)[0])
         return (0..<4).map { index in (0..<5).map { info.le(UInt32.self, at: 24 + index * 24 + $0 * 4) } }
     }
 
@@ -347,7 +358,8 @@ import Testing
         for port in 0..<4 {
             let reply = Data(
                 VirtioGPUTests.commands(
-                    [Self.header(0x010A) + Self.words(UInt32(port), 0)], responseLength: 24 + 8 + 1024, on: driver,
+                    [VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(UInt32(port), 0)],
+                    responseLength: 24 + 8 + 1024, on: driver,
                     gpu)[0])
             let edid = Array(reply.dropFirst(32))
             #expect(edid[12] == UInt8(port + 1) && edid[13...15] == [0, 0, 0])

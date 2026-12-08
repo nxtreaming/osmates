@@ -1,0 +1,27 @@
+#!/bin/sh
+set -u
+console=/dev/hvc0
+here=$(dirname "$0")
+target=${TARGET_MOUNT_POINT:-/target}
+staged=/var/lib/osmates/install
+agent=osmates-agent
+installer=osmates-install
+
+say() {
+    printf '\nOSMATES-DESKTOP %s\n' "$*" > "$console"
+}
+
+fail() {
+    : > /run/osmates-setup-failed
+    say "failed $1: exit $2"
+    exit "$2"
+}
+
+[ -d "$target/etc" ] || fail target 1
+say "progress 80"
+mkdir -p "$target$staged" || fail copy $?
+cp "$here/$agent" "$here/$installer" "$target$staged/" || fail copy $?
+curtin in-target -t "$target" -- sh "$staged/$installer" > "$console" 2>&1 || fail agent $?
+rm -rf "$target$staged"
+[ -x "$target/usr/local/bin/osmates-agent" ] || fail agent 1
+say "progress 90"

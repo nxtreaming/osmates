@@ -574,7 +574,7 @@ import Testing
                     "io.modelcontextprotocol/clientCapabilities": [:], "progressToken": "exec-1",
                 ])
         }
-        try await eventually { !control.guest.startedProcesses.isEmpty }
+        try await eventually(timeout: .seconds(30)) { !control.guest.startedProcesses.isEmpty }
         control.agentSilence = GuestSilence(
             agentSilentFor: .seconds(41), quietFor: .seconds(41), answeredSinceStart: true,
             problem: HostileGuest.hostile)

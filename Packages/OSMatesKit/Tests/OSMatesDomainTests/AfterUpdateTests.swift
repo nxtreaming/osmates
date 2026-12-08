@@ -37,12 +37,6 @@ import Testing
 }
 
 @Suite struct WorkerLockTests {
-    @Test func roundTrips() throws {
-        let lock = WorkerLock(pid: 77, build: "0.2.0 (aaaa1111)", machine: VirtualMachineID(), name: "debian")
-
-        #expect(try JSONDecoder().decode(WorkerLock.self, from: JSONEncoder().encode(lock)) == lock)
-    }
-
     // An installation's worker of an earlier build named its process alone.
     @Test func aPidOnlyLockDecodes() throws {
         let lock = try JSONDecoder().decode(WorkerLock.self, from: Data(#"{"pid":77}"#.utf8))

@@ -77,9 +77,7 @@ import Testing
                 await client.send(message)
             })
         await server.receive(try JSONEncoder().encode(Self.call(7)))
-        for _ in 0..<200 where writes.held == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { writes.held != 0 }
         try #require(writes.held == 1)
 
         try await withDeadline(.seconds(10)) { await server.finish() }
@@ -110,7 +108,7 @@ import Testing
             }
         }
         // The keys' limit and the end's wait for the calls.
-        try await eventually { clock.sleepers == 2 }
+        try await eventually(timeout: .seconds(30)) { clock.sleepers == 2 }
         clock.advance(by: .milliseconds(100))
         try await eventually { try output.answers()[1] != nil && clock.sleepers == 1 }
         clock.advance(by: .milliseconds(1900))

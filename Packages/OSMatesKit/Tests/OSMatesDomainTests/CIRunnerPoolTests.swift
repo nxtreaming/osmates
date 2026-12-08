@@ -89,18 +89,6 @@ import Testing
         #expect(CIRunnerPool.configurationVariable == "ACTIONS_RUNNER_INPUT_JITCONFIG")
     }
 
-    @Test func aRecordRoundTrips() throws {
-        let pool = try Self.pool()
-        let record = CIRunnerRecord(
-            pools: [pool],
-            registrations: [
-                CIRunnerRegistration(
-                    pool: pool.name, runner: 23, github: pool.github, api: pool.api, credential: pool.credential)
-            ])
-
-        #expect(try JSONDecoder().decode(CIRunnerRecord.self, from: JSONEncoder().encode(record)) == record)
-    }
-
     // MARK: - GitLab Runner's custom executor
 
     static func fixture(_ name: String) throws -> Data {

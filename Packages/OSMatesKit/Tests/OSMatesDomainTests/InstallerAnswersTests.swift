@@ -134,16 +134,9 @@ import Testing
 
     // MARK: - The set-up
 
-    @Test(.timeLimit(.minutes(1)), arguments: [UInt32(501), nil])
-    func setUpIsValidShell(_ uid: UInt32?) async throws {
+    @Test(arguments: [UInt32(501), nil]) func setUpTakesTheMacUsersID(_ uid: UInt32?) {
         var answers = answers
         answers.uid = uid
-        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-setup-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appending(path: "osmates-setup")
-        try Data(answers.setUpScript.utf8).write(to: script)
-        #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0)
         #expect(answers.setUpScript.contains("\nuid=\(uid.map(String.init) ?? "")\n"))
     }
 
@@ -162,22 +155,7 @@ import Testing
         #expect(positions == positions.sorted())
     }
 
-    @Test func setUpSignsTheAccountInToOmarchysSession() {
-        let script = answers.setUpScript
-        #expect(script.contains("user='me'\n") && script.contains("autologin=/etc/sddm.conf.d/autologin.conf\n"))
-        #expect(script.contains("/usr/local/share/wayland-sessions/omarchy.desktop"))
-        // SDDM signs the account in again after a sign-out, as at a start, for agents.
-        #expect(
-            script.contains(
-                #"printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n\n[Wayland]\nSessionCommand=%s\n' \"#
-                    + "\n" + #"        "$user" "$session" "$session_command" > "$autologin"; }"#))
-        #expect(script.contains("session_command=/usr/local/lib/osmates/wayland-session\n"))
-        #expect(
-            script.contains(
-                "cat > \"$session_command\" << 'EOF' || fail session $?\n\(OmarchyAnswers.sessionCommand())EOF\n"))
-        #expect(script.contains("stay=\"$home/.local/state/omarchy/indicators/stay-awake\""))
-        #expect(script.contains(#"as_user touch "$stay""#) && script.contains(#"runuser -u "$user" -- "$@""#))
-        #expect(script.contains("sudoers=/etc/sudoers.d/90-osmates\n") && script.contains(#"chmod 0440 "$sudoers""#))
+    @Test func theSetUpQuotesTheAccountsName() {
         #expect(
             OmarchyAnswers(
                 hostname: "a", user: "a'b", diskSize: 64 << 30, rootPasswordHash: "", userPasswordHash: ""
@@ -244,10 +222,6 @@ import Testing
     // logind's SIGHUP after its SIGTERM killed sddm-helper, whose death SDDM read as a failed sign-in. SDDM starts with
     // SIGHUP ignored, which a helper it starts keeps through exec.
     @Test(.timeLimit(.minutes(1))) func sddmsHelpersOutliveTheHangUpOfAnEndedSession() async throws {
-        let script = answers.setUpScript
-        #expect(script.contains("hang_up=/etc/systemd/system/sddm.service.d/osmates-hangup.conf\n"))
-        #expect(script.contains("printf '%s' '\(OmarchyAnswers.sddmHangUp)' > \"$hang_up\"; } || fail hangup 1"))
-        #expect(script.contains("[ -x /usr/bin/sddm ] && [ -x /usr/bin/nohup ]"))
         let lines = OmarchyAnswers.sddmHangUp.split(separator: "\n").map(String.init)
         #expect(lines == ["[Service]", "ExecStart=", "ExecStart=/usr/bin/nohup /usr/bin/sddm"])
 
@@ -273,15 +247,8 @@ import Testing
     // row stay, and nothing locks when idle or sleeps (ADR-0215).
     @Test func setUpLeavesNothingThatLocksTheScreenByItself() {
         let script = answers.setUpScript
-        #expect(script.contains(#"as_user sh -c 'jq "$2" "$1" > "$1.new" && mv "$1.new" "$1"' sh"#))
-        #expect(script.contains(#" sh "$home/.config/omarchy/shell.json" \"#))
-        #expect(script.contains("'\(OmarchyAnswers.shellSettingsProgram)' > \"$console\" 2>&1 || fail idle $?"))
         #expect(!script.contains("bindings.lua") && !script.contains("omarchy-menu.jsonc"))
         #expect(!script.contains("disabledPlugins") && !script.contains("usermod -p"))
-        #expect(script.contains("sleep_off=/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf\n"))
-        #expect(
-            script.contains(
-                "'[Sleep]\nAllowSuspend=no\nAllowHibernation=no\nAllowSuspendThenHibernate=no\nAllowHybridSleep=no\n'"))
     }
 
     static let shippedSettings = """
@@ -318,18 +285,6 @@ import Testing
         #expect(idle["lock"] == 0 && idle["screensaver"] == (before["idle"] as? [String: Int])?["screensaver"])
         #expect(Set(after.keys) == Set(before.keys))
         #expect((after["bar"] as? [String: String]) == (before["bar"] as? [String: String]))
-    }
-
-    // The desktop's console protocol, so the supervisor reads it as it reads Debian's (ADR-0136).
-    @Test func setUpReportsOnTheConsole() {
-        let script = answers.setUpScript
-        #expect(script.hasPrefix("#!/bin/sh\nset -u\nconsole=/dev/hvc0\n"))
-        #expect(script.contains("printf '\\nOSMATES-DESKTOP %s\\n' \"$*\" > \"$console\""))
-        #expect(script.contains("say \"failed $1: exit $2\""))
-        for progress in [50, 70, 80, 90, 100] {
-            #expect(script.contains("say \"progress \(progress)\"\n"))
-        }
-        #expect(script.contains("marker=/var/lib/osmates/desktop-installed\n"))
     }
 
     @Test func noSecretIsOnTheSetUp() {

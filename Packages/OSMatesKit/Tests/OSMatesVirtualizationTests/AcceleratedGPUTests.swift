@@ -45,19 +45,6 @@ import Virtualization
         }
     }
 
-    static func words(_ values: UInt32...) -> [UInt8] {
-        values.flatMap { withUnsafeBytes(of: $0.littleEndian, Array.init) }
-    }
-
-    static func header(_ type: UInt32, fence: UInt64? = nil, context: UInt32 = 0) -> [UInt8] {
-        words(type, fence == nil ? 0 : 1) + withUnsafeBytes(of: (fence ?? 0).littleEndian, Array.init)
-            + words(context, 0)
-    }
-
-    static func type(of reply: Data) -> UInt32 {
-        reply.count >= 4 ? reply.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self)) } : 0
-    }
-
     let renderer = FakeGPURenderer()
     let transport: GPUTransport
 
@@ -88,7 +75,9 @@ import Virtualization
         #expect(configuration.optionalFeatures.subset0 & 0xFF_FFFF == 0b11_1011)
         #expect(configuration.mandatoryFeatures.subset0 & 0xFF_FFFF == 0)
         // Two capsets, and blobs on the Mac's 16 KiB pages.
-        #expect(configuration.deviceSpecificConfiguration?.configurationData == Data(Self.words(0, 0, 1, 2, 16384)))
+        #expect(
+            configuration.deviceSpecificConfiguration?.configurationData
+                == Data(VirtioGPURequests.words(0, 0, 1, 2, 16384)))
         #expect(!configuration.supportsSaveRestore, "the renderer's state is not saved")
         #expect(configuration.provider is VZCustomVirtioDeviceDelegateProvider)
         if VZCustomVirtioDeviceConfiguration.maximumAllowedSharedMemoryRegionCount > 0 {
@@ -113,7 +102,7 @@ import Virtualization
         let region = VZCustomVirtioDeviceConfiguration.maximumAllowedSharedMemoryRegionCount > 0
         #expect(gpu.gpu.capsets == (region ? [1, 2, 4] : [1, 2]))
         let space = gpu.configuration().deviceSpecificConfiguration?.configurationData
-        #expect(space == Data(Self.words(0, 0, 1, region ? 3 : 2, 16384)))
+        #expect(space == Data(VirtioGPURequests.words(0, 0, 1, region ? 3 : 2, 16384)))
     }
 
     // ADR-0193 point 7: Apple Virtualization's region keeps the Mac's 16 KiB pages, which no record of a machine's driver
@@ -131,9 +120,11 @@ import Virtualization
         gpu.gpu.attach(sharedMemory: FakeGPUSharedMemory(size: GPULimits.hostVisibleSize, page: 16384))
         func createVenusContext(_ id: UInt32) -> UInt32? {
             let name = Array("test".utf8) + [UInt8](repeating: 0, count: 60)
-            let element = Element(Self.header(0x0200, context: id) + Self.words(4, GPUProtocol.Capset.venus) + name)
+            let element = Element(
+                VirtioGPURequests.header(0x0200, context: id) + VirtioGPURequests.words(4, GPUProtocol.Capset.venus)
+                    + name)
             gpu.transport.queue.sync { gpu.transport.receive(element, from: 0) { _, _ in nil } }
-            return element.waitForReply() ? Self.type(of: element.written) : nil
+            return element.waitForReply() ? VirtioGPURequests.type(of: element.written) : nil
         }
 
         gpu.driverStarted(features: [.virgl, .edid, .resourceBlob, .contextInit])
@@ -144,11 +135,14 @@ import Virtualization
 
     @Test func answersWithinTheRoomTheDriverGave() {
         defer { transport.gpu.stop() }
-        let element = Element(Self.header(0x0100), room: 24)
+        let element = Element(VirtioGPURequests.header(0x0100), room: 24)
         receive(element)
         #expect(element.waitForReply())
-        #expect(element.givenBack == 1 && element.written.count == 24 && Self.type(of: element.written) == 0x1101)
-        let cursor = Element(Self.header(0x0301) + Self.words(0, 1, 1, 0, 0, 0, 0, 0), room: 0)
+        #expect(
+            element.givenBack == 1 && element.written.count == 24
+                && VirtioGPURequests.type(of: element.written) == 0x1101)
+        let cursor = Element(
+            VirtioGPURequests.header(0x0301) + VirtioGPURequests.words(0, 1, 1, 0, 0, 0, 0, 0), room: 0)
         receive(cursor, from: 1)
         #expect(cursor.waitForReply())
         #expect(cursor.givenBack == 1 && cursor.written.isEmpty, "Linux gives cursor requests no room")
@@ -159,18 +153,18 @@ import Virtualization
         defer { transport.gpu.stop() }
         renderer.update { $0.signalsOnPoll = true }
         for (element, index) in [
-            (Element(Array(Self.header(0x0100, fence: 3).prefix(23))), 0),
-            (Element(Self.header(0x0100, fence: 3), readable: transport.gpu.requestLimit + 1), 0),
-            (Element(Self.header(0x0100, fence: 3)), 2),
+            (Element(Array(VirtioGPURequests.header(0x0100, fence: 3).prefix(23))), 0),
+            (Element(VirtioGPURequests.header(0x0100, fence: 3), readable: transport.gpu.requestLimit + 1), 0),
+            (Element(VirtioGPURequests.header(0x0100, fence: 3)), 2),
         ] {
             receive(element, from: index)
             #expect(element.waitForReply())
-            #expect(element.written == Data(Self.words(0x1200, 0, 0, 0, 0, 0)))
+            #expect(element.written == Data(VirtioGPURequests.words(0x1200, 0, 0, 0, 0, 0)))
         }
-        let unknown = Element(Self.header(0x010B, fence: 5))
+        let unknown = Element(VirtioGPURequests.header(0x010B, fence: 5))
         receive(unknown)
         #expect(unknown.waitForReply())
-        #expect(Self.type(of: unknown.written) == 0x1200 && unknown.written[4] == 1, "its fence, in order")
+        #expect(VirtioGPURequests.type(of: unknown.written) == 0x1200 && unknown.written[4] == 1, "its fence, in order")
     }
 
     // A guest blob's entries are guest memory the transport maps, as a backing's.
@@ -186,17 +180,19 @@ import Virtualization
         transport.gpu.driverReady(features: .offered)
         func blob(_ id: UInt32, _ entries: [(UInt64, UInt32)]) -> Element {
             Element(
-                Self.header(0x010C) + Self.words(id, 1, 0, UInt32(entries.count))
+                VirtioGPURequests.header(0x010C) + VirtioGPURequests.words(id, 1, 0, UInt32(entries.count))
                     + withUnsafeBytes(of: UInt64(0).littleEndian, Array.init)
                     + withUnsafeBytes(of: UInt64(16384).littleEndian, Array.init)
-                    + entries.flatMap { withUnsafeBytes(of: $0.0.littleEndian, Array.init) + Self.words($0.1, 0) })
+                    + entries.flatMap {
+                        withUnsafeBytes(of: $0.0.littleEndian, Array.init) + VirtioGPURequests.words($0.1, 0)
+                    })
         }
         let outside = blob(1, [(0x4000, 8192), (0xA000, 16384)])
         receive(outside, map: ram)
-        #expect(outside.waitForReply() && Self.type(of: outside.written) == 0x1205)
+        #expect(outside.waitForReply() && VirtioGPURequests.type(of: outside.written) == 0x1205)
         let inside = blob(1, [(0x4000, 8192), (0x8000, 8192)])
         receive(inside, map: ram)
-        #expect(inside.waitForReply() && Self.type(of: inside.written) == 0x1100)
+        #expect(inside.waitForReply() && VirtioGPURequests.type(of: inside.written) == 0x1100)
         #expect(renderer.current.backings[1] == [8192, 8192])
     }
 
@@ -209,20 +205,22 @@ import Virtualization
             address >= 0x1000 && address + UInt64(length) <= 0x3000
                 ? GPUMemoryRegion(bytes: memory + Int(address - 0x1000), length: length, owner: owner) : nil
         }
-        let create = Element(Self.header(0x0101) + Self.words(1, 2, 32, 32))
+        let create = Element(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 32, 32))
         receive(create)
-        #expect(create.waitForReply() && Self.type(of: create.written) == 0x1100)
+        #expect(create.waitForReply() && VirtioGPURequests.type(of: create.written) == 0x1100)
         func attach(_ entries: [(UInt64, UInt32)]) -> Element {
             Element(
-                Self.header(0x0106) + Self.words(1, UInt32(entries.count))
-                    + entries.flatMap { withUnsafeBytes(of: $0.0.littleEndian, Array.init) + Self.words($0.1, 0) })
+                VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(1, UInt32(entries.count))
+                    + entries.flatMap {
+                        withUnsafeBytes(of: $0.0.littleEndian, Array.init) + VirtioGPURequests.words($0.1, 0)
+                    })
         }
         let outside = attach([(0x1000, 4096), (0x2800, 4096)])
         receive(outside, map: ram)
-        #expect(outside.waitForReply() && Self.type(of: outside.written) == 0x1205)
+        #expect(outside.waitForReply() && VirtioGPURequests.type(of: outside.written) == 0x1205)
         let inside = attach([(0x1000, 4096), (0x9999, 0), (0x2000, 4096)])
         receive(inside, map: ram)
-        #expect(inside.waitForReply() && Self.type(of: inside.written) == 0x1100)
+        #expect(inside.waitForReply() && VirtioGPURequests.type(of: inside.written) == 0x1100)
         #expect(renderer.current.backings[1] == [4096, 4096])
     }
 
@@ -230,7 +228,7 @@ import Virtualization
     @available(macOS 27.0, *)
     @Test func dropsAReplyThatComesAfterAReset() {
         defer { transport.gpu.stop() }
-        let element = Element(Self.header(0x0100))
+        let element = Element(VirtioGPURequests.header(0x0100))
         transport.queue.sync {
             transport.receive(element, from: 0) { _, _ in nil }
             // The GPU's thread has answered once this returns; its reply waits behind this block.
@@ -240,7 +238,7 @@ import Virtualization
         transport.queue.sync {}
         #expect(element.givenBack == 0 && element.written.isEmpty)
         #expect(renderer.current.resets == 1)
-        let next = Element(Self.header(0x0100))
+        let next = Element(VirtioGPURequests.header(0x0100))
         receive(next)
         #expect(next.waitForReply() && next.givenBack == 1)
     }
@@ -312,13 +310,13 @@ import Virtualization
             seen.configurations.withLock { $0 } == [
                 AcceleratedGPU.configurationSpace(events: 1, scanouts: 1, capsets: 2)
             ])
-        #expect(seen.configurations.withLock { $0.first?.prefix(4) } == Data(Self.words(1)), "events_read")
-        let edid = ask(gpu, Self.header(0x010A) + Self.words(0, 0))
-        #expect(Self.type(of: edid) == 0x1104)
+        #expect(seen.configurations.withLock { $0.first?.prefix(4) } == Data(VirtioGPURequests.words(1)), "events_read")
+        let edid = ask(gpu, VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(0, 0))
+        #expect(VirtioGPURequests.type(of: edid) == 0x1104)
         #expect(Array(edid[32..<160]) == AcceleratedGPU.edid(of: DisplaySpec(width: 1920, height: 1200))?.bytes)
         #expect(seen.reads.withLock { $0 } == 0, "the EDID alone is not the read")
-        let info = ask(gpu, Self.header(0x0100))
-        #expect(Array(info[24..<48]) == Self.words(0, 0, 1920, 1200, 1, 0))
+        let info = ask(gpu, VirtioGPURequests.header(0x0100))
+        #expect(Array(info[24..<48]) == VirtioGPURequests.words(0, 0, 1920, 1200, 1, 0))
         #expect(seen.waitForRead())
         #expect(
             seen.configurations.withLock { $0 }
@@ -326,7 +324,7 @@ import Virtualization
                     AcceleratedGPU.configurationSpace(events: 1, scanouts: 1, capsets: 2),
                     AcceleratedGPU.configurationSpace(scanouts: 1, capsets: 2),
                 ])
-        _ = ask(gpu, Self.header(0x0100))
+        _ = ask(gpu, VirtioGPURequests.header(0x0100))
         gpu.transport.queue.sync {}
         #expect(seen.reads.withLock { $0 } == 1 && seen.configurations.withLock { $0.count } == 2)
     }
@@ -341,8 +339,10 @@ import Virtualization
         let retina = DisplaySpec(width: 2880, height: 1800, scale: 2)
         #expect(gpu.resize(display: 0, to: retina) { seen.wasRead() })
         #expect(seen.waitForRead())
-        #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 2880, 1800, 1, 0))
-        let edid = [UInt8](ask(gpu, Self.header(0x010A) + Self.words(0, 0))[32..<160])
+        #expect(
+            Array(ask(gpu, VirtioGPURequests.header(0x0100))[24..<48])
+                == VirtioGPURequests.words(0, 0, 2880, 1800, 1, 0))
+        let edid = [UInt8](ask(gpu, VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(0, 0))[32..<160])
         #expect(edid == AcceleratedGPU.edid(of: retina)?.bytes)
         #expect(edid[21] == 29 && edid[22] == 18 && Array(edid[66..<69]) == [0x20, 0xB4, 0x10], "288 x 180 mm")
         let points = try #require(AcceleratedGPU.edid(of: DisplaySpec(width: 1440, height: 900))?.bytes)
@@ -358,7 +358,9 @@ import Virtualization
         #expect(gpu.resize(display: 0, to: DisplaySpec(width: 2560, height: 1600)) { seen.wasRead() })
         #expect(seen.waitForRead())
         #expect(seen.configurations.withLock { $0 }.isEmpty)
-        #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 2560, 1600, 1, 0))
+        #expect(
+            Array(ask(gpu, VirtioGPURequests.header(0x0100))[24..<48])
+                == VirtioGPURequests.words(0, 0, 2560, 1600, 1, 0))
     }
 
     @available(macOS 27.0, *)
@@ -373,7 +375,9 @@ import Virtualization
         ] {
             #expect(!gpu.resize(display: 0, to: display) { seen.wasRead() }, "\(display)")
         }
-        #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 1280, 800, 1, 0))
+        #expect(
+            Array(ask(gpu, VirtioGPURequests.header(0x0100))[24..<48]) == VirtioGPURequests.words(0, 0, 1280, 800, 1, 0)
+        )
         #expect(seen.reads.withLock { $0 } == 0 && seen.configurations.withLock { $0 }.isEmpty)
     }
 
@@ -411,17 +415,21 @@ import Virtualization
         let gpu = try display(seen, driver: false, scanouts: 4, connected: 2)
         defer { gpu.stop() }
         #expect(
-            gpu.configuration().deviceSpecificConfiguration?.configurationData == Data(Self.words(0, 0, 4, 2, 16384)))
+            gpu.configuration().deviceSpecificConfiguration?.configurationData
+                == Data(VirtioGPURequests.words(0, 0, 4, 2, 16384)))
         #expect(
             AcceleratedGPU.configurationSpace(events: 1, scanouts: 4, capsets: 2).count
                 == AcceleratedGPU.configurationSpace(scanouts: 1, capsets: 2).count)
-        let info = ask(gpu, Self.header(0x0100))
-        #expect(Self.mode(info, 0) == Self.words(0, 0, 1280, 800, 1, 0))
-        #expect(Self.mode(info, 1) == Self.words(1280, 0, 1280, 800, 1, 0), "side by side")
-        #expect(Self.mode(info, 2) == Self.words(0, 0, 1280, 800, 0, 0) && Self.mode(info, 3)[16..<20] == [0, 0, 0, 0])
+        let info = ask(gpu, VirtioGPURequests.header(0x0100))
+        #expect(Self.mode(info, 0) == VirtioGPURequests.words(0, 0, 1280, 800, 1, 0))
+        #expect(Self.mode(info, 1) == VirtioGPURequests.words(1280, 0, 1280, 800, 1, 0), "side by side")
+        #expect(
+            Self.mode(info, 2) == VirtioGPURequests.words(0, 0, 1280, 800, 0, 0)
+                && Self.mode(info, 3)[16..<20] == [0, 0, 0, 0])
         for port in 0..<4 {
-            let edid = [UInt8](ask(gpu, Self.header(0x010A) + Self.words(UInt32(port), 0))[32..<160])
-            #expect(Array(edid[12..<16]) == Self.words(UInt32(port + 1)), "serial number of port \(port)")
+            let edid = [UInt8](
+                ask(gpu, VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(UInt32(port), 0))[32..<160])
+            #expect(Array(edid[12..<16]) == VirtioGPURequests.words(UInt32(port + 1)), "serial number of port \(port)")
         }
         #expect(!gpu.resize(display: 4, to: DisplaySpec(width: 1920, height: 1200)) { seen.wasRead() })
     }
@@ -440,14 +448,14 @@ import Virtualization
             seen.configurations.withLock { $0 } == [
                 AcceleratedGPU.configurationSpace(events: 1, scanouts: 4, capsets: 2)
             ])
-        let info = ask(gpu, Self.header(0x0100))
+        let info = ask(gpu, VirtioGPURequests.header(0x0100))
         #expect((0..<4).allSatisfy { Self.mode(info, $0)[16] == 1 }, "every port connected")
         #expect(seen.waitForRead())
         #expect(seen.configurations.withLock { $0.last } == AcceleratedGPU.configurationSpace(scanouts: 4, capsets: 2))
 
         gpu.setConnections([0, 1]) { seen.wasRead() }
         #expect(seen.waitForWrites(3))
-        let fewer = ask(gpu, Self.header(0x0100))
+        let fewer = ask(gpu, VirtioGPURequests.header(0x0100))
         #expect(
             [0, 1].allSatisfy { Self.mode(fewer, $0)[16] == 1 } && [2, 3].allSatisfy { Self.mode(fewer, $0)[16] == 0 })
         #expect(seen.waitForRead())
@@ -465,10 +473,10 @@ import Virtualization
         let retina = DisplaySpec(width: 2880, height: 1800, scale: 2)
         #expect(gpu.resize(display: 1, to: retina) { seen.wasRead() })
         #expect(seen.waitForRead())
-        let info = ask(gpu, Self.header(0x0100))
-        #expect(Self.mode(info, 0) == Self.words(0, 0, 1280, 800, 1, 0))
-        #expect(Self.mode(info, 1) == Self.words(1280, 0, 2880, 1800, 1, 0))
-        let edid = [UInt8](ask(gpu, Self.header(0x010A) + Self.words(1, 0))[32..<160])
+        let info = ask(gpu, VirtioGPURequests.header(0x0100))
+        #expect(Self.mode(info, 0) == VirtioGPURequests.words(0, 0, 1280, 800, 1, 0))
+        #expect(Self.mode(info, 1) == VirtioGPURequests.words(1280, 0, 2880, 1800, 1, 0))
+        let edid = [UInt8](ask(gpu, VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(1, 0))[32..<160])
         #expect(edid == AcceleratedGPU.edid(of: retina, serial: 2)?.bytes)
     }
 }

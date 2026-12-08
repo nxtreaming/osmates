@@ -393,27 +393,17 @@ final class ScriptedFrames: Sendable {
         try await eventually { scripted.starts == 2 }
     }
 
-    // A capture that never returns: a screenshot fails at its deadline with the reason.
-    @Test func aScreenshotEndsAtTheCapturesDeadline() async throws {
+    // A capture that never returns: a screenshot or a thumbnail fails at its deadline with the reason.
+    @Test(arguments: [false, true]) func aPictureEndsAtTheCapturesDeadline(thumbnail: Bool) async throws {
         let stream = stream(onScreen: false)
 
         let started = ContinuousClock.now
         await #expect {
-            _ = try await stream.latest()
-        } throws: { error in
-            guard case .displayNotDrawn(let reason) = error as? ServiceError else { return false }
-            return reason.contains("the Mac's displays are asleep")
-        }
-        let took = ContinuousClock.now - started
-        #expect(took >= Self.timing.captureDeadline && took < .seconds(2), "\(took)")
-    }
-
-    @Test func aThumbnailEndsAtTheCapturesDeadline() async throws {
-        let stream = stream(onScreen: false)
-
-        let started = ContinuousClock.now
-        await #expect {
-            _ = try await stream.thumbnail(maxPixelSize: 64)
+            if thumbnail {
+                _ = try await stream.thumbnail(maxPixelSize: 64)
+            } else {
+                _ = try await stream.latest()
+            }
         } throws: { error in
             guard case .displayNotDrawn(let reason) = error as? ServiceError else { return false }
             return reason.contains("the Mac's displays are asleep")

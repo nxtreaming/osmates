@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+description="OSMates guest agent"
+command=/usr/local/bin/osmates-agent
+supervisor=supervise-daemon
+respawn_delay=2
+respawn_max=0
+
+depend() {
+    need localmount
+}
+
+start_pre() {
+    modprobe -q vmw_vsock_virtio_transport || true
+}

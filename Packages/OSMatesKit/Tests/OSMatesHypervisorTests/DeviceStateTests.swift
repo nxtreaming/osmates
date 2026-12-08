@@ -1,5 +1,7 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -201,10 +203,7 @@ extension VirtioNetTests {
         #expect(driver.common(0x15, width: 1) == generation + 1)
         let arriving = TestFrames.udp(TestFrames.payload(21))
         next.arrive([arriving])
-        let deadline = ContinuousClock.now + .seconds(5)
-        while driver.usedIndex(on: 0) == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await eventually(timeout: .seconds(5), every: .milliseconds(20)) { driver.usedIndex(on: 0) != 0 }
         // The frame went into a buffer the saved device held.
         #expect(received().map { Array($0[12...]) } == [arriving])
         #expect(driver.configuration(6, width: 2) == 1, "up again")
@@ -296,8 +295,10 @@ extension VirtioGPUTests {
         start()
         makeScanout()
         memory.write(Data([255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 255, 255, 255, 0]), at: Self.framebuffer)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 1, 0))) == 0x1100)
-        #expect(type(of: send(Self.header(0x0104) + Self.words(0, 0, 4, 2, 1, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 4, 2, 0, 0, 1, 0))) == 0x1100
+        )
+        #expect(type(of: send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 4, 2, 1, 0))) == 0x1100)
         _ = gpu.setPreferredSize(width: 2560, height: 1600)
         gpu.quiesce()
         let saved = gpu.capture()

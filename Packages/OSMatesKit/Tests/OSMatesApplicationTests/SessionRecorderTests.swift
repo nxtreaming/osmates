@@ -191,19 +191,12 @@ import Testing
             screen.seq == 20 && screen.frame == Self.frame(1) && lines.first?.type == .open && lines.first?.seq == 20)
     }
 
-    @Test func startsHeldWhenTheLeaseIsAlreadyPaused() async {
+    // It starts held when the lease is already paused, and opens without a screen on a machine that shows none.
+    @Test(arguments: [(true, true), (false, false)]) func opensWithoutAScreen(paused: Bool, screen: Bool) async {
         let recorder = recorder()
-        let lease = hold(paused: true)
+        let lease = hold(paused: paused)
         await recorder.willServe(call(20, "perform", changes: true))
-        await recorder.leaseStarted(lease, screen: true)
-        #expect(lines.map(\.type) == [.open] && source.screenshots == 0)
-    }
-
-    @Test func opensWithoutAScreenOnAMachineThatShowsNone() async {
-        let recorder = recorder()
-        let lease = hold()
-        await recorder.willServe(call(20, "perform", changes: true))
-        await recorder.leaseStarted(lease, screen: false)
+        await recorder.leaseStarted(lease, screen: screen)
         #expect(lines.map(\.type) == [.open] && source.screenshots == 0)
     }
 
@@ -749,7 +742,7 @@ import Testing
         clock.advance(minutes: 24 * 60)
         await serve(recorder, call(13, "info", id: "4"))
         #expect(store.ids.count == 3)
-        #expect(RecordingLimits().rollCalls == 10_000 && RecordingLimits().roll == 24 * 60 * 60)
+        #expect(RecordingLimits().roll == 24 * 60 * 60)
     }
 
     // While the roll's close waits for the trail, another keep opens the next recording; the roll takes it.

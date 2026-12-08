@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesMCP
 import OSMatesTesting
 import Testing
@@ -85,9 +86,7 @@ import Testing
                 "wait_seconds": 0,
             ])
 
-        for _ in 0..<200 where await store.received.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { await !store.received.isEmpty }
         #expect(await store.received.values.first == Data("ISO".utf8))
         let creation = try #require(await store.records.values.first)
         #expect(creation.installationFile?.name == media.lastPathComponent)
@@ -110,9 +109,7 @@ import Testing
                 "time_zone": "Europe/Berlin", "wait_seconds": 0,
             ])
 
-        for _ in 0..<200 where await store.records.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { await !store.records.isEmpty }
         let setup = try #require(await store.records.values.first?.windowsSetup)
         #expect(setup.edition == "Education" && setup.upgradeKey == "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2")
         #expect(setup.region == "en-DE" && setup.keyboards == ["0409:0000040C", "0409:00000409"])
@@ -129,9 +126,7 @@ import Testing
                 "name": "mac", "image": "macos", "password": "secret", "language": "en-US,en-GB", "region": "GB",
                 "keyboard": "Dvorak", "wait_seconds": 0,
             ])
-        for _ in 0..<200 where await store.records.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { await !store.records.isEmpty }
         let creation = try #require(await store.records.values.first)
         #expect(
             creation.request.locale

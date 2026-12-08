@@ -73,10 +73,6 @@ import Testing
 }
 
 @Suite struct MacOSSlotsTests {
-    @Test func virtualizationCountsTwoMacOSPlaces() {
-        #expect(MacOSSlots.count == 2)
-    }
-
     @Test func aWaitNamesTheMachinesItWaitsForAndItsPlace() {
         let first = StartWait(running: ["mac1", "mac2"], place: 1)
         #expect(

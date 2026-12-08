@@ -307,8 +307,8 @@ extension VirtualMachineSupervisorTests {
         let before = control.performed.count
         let waits = control.displayWaits.count
         let signingIn = Task {
-            for _ in 0..<300 where !control.performed.contains(.type("secret")) {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(every: .milliseconds(10)) {
+                control.performed.contains(.type("secret"))
             }
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }

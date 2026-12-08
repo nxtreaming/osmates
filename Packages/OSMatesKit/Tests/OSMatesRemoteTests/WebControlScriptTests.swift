@@ -2,6 +2,7 @@ import Foundation
 import JavaScriptCore
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesInterface
 import OSMatesPresentation
 import OSMatesTesting
@@ -262,10 +263,7 @@ import Testing
                     await model.open()
                     if let lease {
                         channel.workerSends(.lease(lease))
-                        let deadline = ContinuousClock.now + .seconds(5)
-                        while model.lease != lease, ContinuousClock.now < deadline {
-                            try await Task.sleep(for: .milliseconds(2))
-                        }
+                        try await eventually(timeout: .seconds(5), every: .milliseconds(2)) { model.lease == lease }
                     }
                     var expected = [
                         "\(model.startAction.rawValue)=\(model.canStart)", "suspend=\(model.canSuspend)",

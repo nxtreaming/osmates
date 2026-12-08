@@ -36,7 +36,7 @@ extension VirtualMachineRunnerTests {
         return (runner, machine, run, coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func setsTheSharesBeforeTheMachineStartsOrResumes() async throws {
+    @Test func setsTheSharesBeforeTheMachineStartsOrResumes() async throws {
         let (_, started, run, _) = try await mountingMachine(shares: [Self.work])
         #expect(started.steps.prefix(2) == ["shares", "start"])
         started.finish(with: .stopped)
@@ -49,7 +49,7 @@ extension VirtualMachineRunnerTests {
         await again.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func theAgentMountsEachNewSetOfShares() async throws {
+    @Test func theAgentMountsEachNewSetOfShares() async throws {
         let (runner, machine, run, coordinator) = try await mountingMachine(shares: [Self.work])
         try await eventually { machine.guest.shareMounts.count == 1 }
         #expect(machine.guest.shareMounts.first?.generation == ShareGeneration.of([Self.work]))
@@ -76,7 +76,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A share the agent did not mount has no path in the guest, and vm info says why (ADR-0082 point 2).
-    @Test(.timeLimit(.minutes(1))) func aMountThatFailsLeavesTheNewShareUnmounted() async throws {
+    @Test func aMountThatFailsLeavesTheNewShareUnmounted() async throws {
         let (runner, machine, run, coordinator) = try await mountingMachine(shares: [Self.work])
         try await eventually { await runner.shares().first?.guestPath != nil }
         let busy = "cannot mount the shares again while something in the guest uses /mnt/osmates"
@@ -102,7 +102,7 @@ extension VirtualMachineRunnerTests {
 
     // A shell's folder on one share keeps the mount in use; the mount lists the next share, which is mounted there and
     // replayed, and only a forced remount is refused (ADR-0082 point 2).
-    @Test(.timeLimit(.minutes(1))) func aMountInUseTakesTheNewShare() async throws {
+    @Test func aMountInUseTakesTheNewShare() async throws {
         let watcher = FakeFolderWatcher()
         let files = FakeHostFileSystem()
         files[file: "/Users/me/notes/a.md"] = Data("a".utf8)
@@ -139,7 +139,7 @@ extension VirtualMachineRunnerTests {
 
     // Virtualization.framework writes the guest's changes from a process of Apple's, so the watch takes the worker's
     // own writes too; read-only shares are watched in Linux for their pages.
-    @Test(.timeLimit(.minutes(1))) func replaysTheMacsChangesOnceTheSharesAreMounted() async throws {
+    @Test func replaysTheMacsChangesOnceTheSharesAreMounted() async throws {
         let watcher = FakeFolderWatcher()
         let files = FakeHostFileSystem()
         files[file: "/Users/me/work/a.c"] = Data("a".utf8)

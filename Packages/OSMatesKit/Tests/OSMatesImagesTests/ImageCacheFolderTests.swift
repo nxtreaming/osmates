@@ -81,9 +81,9 @@ extension ImageDownloadTests {
 
         download.cancel()
         await #expect(throws: CancellationError.self) { try await download.value }
-        for _ in 0..<500 where cache.directory.path != folder("Drive Images").path {
+        try await eventually {
             _ = await cache.isCached(image)
-            try await Task.sleep(for: .milliseconds(10))
+            return cache.directory.path == folder("Drive Images").path
         }
         #expect(cache.directory.path == folder("Drive Images").path)
     }

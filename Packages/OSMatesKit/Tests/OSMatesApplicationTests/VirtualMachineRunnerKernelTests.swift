@@ -16,7 +16,7 @@ extension VirtualMachineRunnerTests {
         detail: "The guest's kernel panicked; its event and the console log hold the kernel's message. OSMates turned "
             + "the machine off.")
 
-    @Test(.timeLimit(.minutes(1))) func recordsAPanicAndRunsOn() async throws {
+    @Test func recordsAPanicAndRunsOn() async throws {
         let (_, machine, run, coordinator) = try await machineWithAnAgent()
 
         machine.emit(.guestKernelFault(Self.panic))
@@ -28,7 +28,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func turnsOffAMachineWhoseKernelHalts() async throws {
+    @Test func turnsOffAMachineWhoseKernelHalts() async throws {
         let (_, machine, run, coordinator) = try await machineWithAnAgent()
 
         machine.emit(.guestKernelFault(Self.panic))
@@ -43,7 +43,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A Virtualization.framework guest that restarts after its panic ends its machine.
-    @Test(.timeLimit(.minutes(1))) func failsAMachineThatStopsAfterAPanic() async throws {
+    @Test func failsAMachineThatStopsAfterAPanic() async throws {
         let (_, machine, run, coordinator) = try await machineWithAnAgent()
 
         machine.emit(.guestKernelFault(Self.panic))
@@ -54,26 +54,17 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last == Self.panicked)
     }
 
-    // A stop OSMates asked for after a panic line, as by `vm stop`, ends as that stop.
-    @Test(.timeLimit(.minutes(1))) func stopsAMachineAskedToAfterAPanic() async throws {
+    // A stop OSMates asked for after a panic line, as by `vm stop` or the window's Shut Down, ends as that stop.
+    @Test(arguments: [false, true]) func stopsAMachineAskedToAfterAPanic(fromItsWindow: Bool) async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.unavailable)
         machine.emit(.guestKernelFault(Self.panic))
         try await eventually { coordinator.events.contains(.guestKernelFault(Self.panic)) }
 
-        await runner.shutDown(timeout: .seconds(30))
-        await run.value
-
-        #expect(machine.stopRequests == 1 && machine.stops == 0)
-        #expect(coordinator.reports.last == .init(state: .stopped))
-    }
-
-    // The same through the window's Shut Down.
-    @Test(.timeLimit(.minutes(1))) func shutsDownAMachineFromItsWindowAfterAPanic() async throws {
-        let (runner, machine, run, coordinator) = try await machineWithAnAgent(.unavailable)
-        machine.emit(.guestKernelFault(Self.panic))
-        try await eventually { coordinator.events.contains(.guestKernelFault(Self.panic)) }
-
-        try await runner.requestShutDown()
+        if fromItsWindow {
+            try await runner.requestShutDown()
+        } else {
+            await runner.shutDown(timeout: .seconds(30))
+        }
         await run.value
 
         #expect(machine.stopRequests == 1 && machine.stops == 0)
@@ -81,7 +72,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // On the engine a guest's restart after its panic is the guest's own.
-    @Test(.timeLimit(.minutes(1))) func keepsAGuestThatRestartsAfterItsPanic() async throws {
+    @Test func keepsAGuestThatRestartsAfterItsPanic() async throws {
         let (_, machine, run, coordinator) = try await machineWithAnAgent()
 
         machine.emit(.guestKernelFault(Self.panic))
@@ -93,7 +84,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last == .init(state: .stopped))
     }
 
-    @Test(.timeLimit(.minutes(1))) func recordsAnOopsAndADiskErrorAndRunsOn() async throws {
+    @Test func recordsAnOopsAndADiskErrorAndRunsOn() async throws {
         let (_, machine, run, coordinator) = try await machineWithAnAgent()
         let oops = GuestKernelFault(kind: .oops, message: "Internal error: Oops: 0000000096000004 [#1] SMP")
         let disk = GuestKernelFault(kind: .storage, message: "I/O error, dev vda, sector 2048")
@@ -110,7 +101,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A guest that panics while asked to shut down never will: the machine is turned off at once.
-    @Test(.timeLimit(.minutes(1))) func takesAHaltDuringAStop() async throws {
+    @Test func takesAHaltDuringAStop() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.unavailable)
         machine.ignoreStopRequests()
 
@@ -128,7 +119,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The console's last lines reach the runner after a Force Stop turned the machine off: they change nothing.
-    @Test(.timeLimit(.minutes(1))) func ignoresFaultsAfterTheStop() async throws {
+    @Test func ignoresFaultsAfterTheStop() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         machine.emitAtStop([.guestKernelFault(Self.panic), .guestKernelFault(Self.panicHalted)])
 

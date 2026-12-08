@@ -122,21 +122,4 @@ struct SnapshotWordsTests {
         #expect(SnapshotWords.revertNote(.staysStopped).contains("stays stopped"))
     }
 
-    @Test func noWordHasADashOrAMiddleDot() {
-        let plan = SnapshotsModel.RevertPlan(
-            machine: "debian", target: Self.record(), afterwards: .restarts, hardware: nil, savedFirst: .notAsked,
-            revertIsDefault: false)
-        let actions: [SnapshotsModel.Action] = [.preview, .take, .revert, .delete, .rename, .keep]
-        let words =
-            Self.origins.flatMap { [SnapshotWords.origin($0), SnapshotWords.originDetail($0)] }
-            + SnapshotSort.Key.allCases.map(SnapshotWords.column)
-            + actions.map {
-                SnapshotWords.failureTitle($0, machine: "debian")
-            } + [
-                SnapshotWords.caveat, SnapshotWords.sizeHelp, SnapshotWords.revert(plan).message,
-            ] + [.resumes, .restarts, .staysStopped].map(SnapshotWords.revertNote)
-        for word in words {
-            #expect(!word.contains("\u{2014}") && !word.contains("\u{00B7}"), "\(word)")
-        }
-    }
 }

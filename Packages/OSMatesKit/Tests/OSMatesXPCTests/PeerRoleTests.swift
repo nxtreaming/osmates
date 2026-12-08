@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -88,9 +89,15 @@ import Testing
             .record(.personTookControl, machine: VirtualMachineID()), .reportProgress(0.5, machine: VirtualMachineID()),
             .reportStep(.installingGuestAgent, worker: 7, machine: VirtualMachineID()),
             .reportSetUp(MacOSLocale.NotSet(timeZone: "Europe/London"), worker: 7, machine: VirtualMachineID()),
+            .credentialRoutes(gateway: try #require(IPAddress("fd00::1")), worker: 7, machine: VirtualMachineID()),
+            .admitCredentialFlow(
+                sourcePort: 1, host: CredentialHost(name: "api.github.com"), worker: 7, machine: VirtualMachineID()),
         ] {
             #expect(request.allowedCallers == [.worker], "\(request)")
         }
+        #expect(DaemonRequest.restartMachine(named: "dev").allowedCallers == [.app, .person, .worker])
+        #expect(
+            DaemonRequest.trustCredentialAuthority(machine: "dev", remove: false).allowedCallers == [.app, .person])
         #expect(DaemonRequest.personControl(.pause, machine: "dev").allowedCallers.contains(.worker))
         #expect(DaemonRequest.undoAgentSession(machine: "dev", expecting: UUID()).allowedCallers.contains(.worker))
         #expect(!DaemonRequest.answerApproval(ApprovalID(), .deny).allowedCallers.contains(.worker))
@@ -767,10 +774,7 @@ import Testing
         #expect(exits.withLock { $0 } == 0, "the session still runs")
         peer.end()
 
-        let deadline = ContinuousClock.now + .seconds(1)
-        while exits.withLock({ $0 }) == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(timeout: .seconds(1), every: .milliseconds(10)) { exits.withLock({ $0 }) != 0 }
         #expect(exits.withLock { $0 } == 1)
     }
 
@@ -781,10 +785,7 @@ import Testing
 
         restart.begin(after: Peer(role: .commandLine, sessions: FakeClientSessions()))
 
-        let deadline = ContinuousClock.now + .seconds(10)
-        while exits.withLock({ $0 }) == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(50)) { exits.withLock({ $0 }) != nil }
         let exited = try #require(exits.withLock { $0 })
         #expect(exited - began >= Restart.sessionWait)
     }

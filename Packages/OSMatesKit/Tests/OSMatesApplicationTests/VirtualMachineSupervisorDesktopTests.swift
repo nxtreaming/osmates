@@ -311,7 +311,7 @@ extension VirtualMachineSupervisorTests {
         case .installedAndRunning:
             let powerOffs = control.powerOffCount
             store.setConsole(Self.desktopConsole("progress 40", "progress 100", "installed"), of: id)
-            try await eventually { try await events(of: id, in: restarted).last == .created }
+            try await eventually(timeout: .seconds(30)) { try await events(of: id, in: restarted).last == .created }
             #expect(control.powerOffCount == powerOffs + 1)
             #expect(try await events(of: id, in: restarted).contains(Self.turnedOff(after: "1 second")))
             #expect(await store.configurations[id] != nil)

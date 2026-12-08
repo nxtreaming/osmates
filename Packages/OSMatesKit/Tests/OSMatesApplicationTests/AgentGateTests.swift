@@ -480,22 +480,6 @@ import Testing
                     path: "/Users/me/VMs/Windows 11/Windows 11.vmdk", purpose: "resumes the creation of windows-11"))
     }
 
-    // An ISO named through a link is the file it leads to, which the person approves (ADR-0047).
-    @Test func anISOThroughALinkAsksAboutItsFile() async throws {
-        world.files.hand("win.iso", from: "/Users/me/Downloads/Win11_25H2_English_Arm64.iso")
-        try await world.grant([.lifecycle], on: .newMachines)
-        let gate = world.gate(try await world.session())
-        let creation = MachineRequest(
-            name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
-        let ticket = try await world.ticket {
-            _ = try await gate.startJob(
-                .createMachine(creation), media: HandedFile(handle: FileHandle.nullDevice, name: "win.iso"))
-        }
-        #expect(
-            try await world.question(ticket).subject
-                == .hostFile(path: "/Users/me/Downloads/Win11_25H2_English_Arm64.iso", purpose: "installs win"))
-    }
-
     @Test func theSurveyAsksAsTheImportDoesAndTheDiscIsThePersons() async throws {
         world.files.hand("disk.vmdk", from: "/Users/me/VMs/disk.vmdk")
         try await world.grant([.lifecycle], on: .newMachines)

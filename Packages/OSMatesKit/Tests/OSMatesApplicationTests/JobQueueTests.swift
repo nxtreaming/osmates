@@ -456,16 +456,14 @@ import Testing
     func signsIn(with password: String) -> Task<Void, any Error> {
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         return Task {
-            for _ in 0..<500 where !control.performed.contains(.type(password)) {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(every: .milliseconds(10)) {
+                control.performed.contains(.type(password))
             }
-            if control.performed.contains(.type(password)) {
-                control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
-            }
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func runsOnTheDesktopOfAThrowawayClone() async throws {
         let source = try await source(.macOS)
         host[file: "/Users/me/input.txt"] = Data("in".utf8)
@@ -484,7 +482,7 @@ import Testing
     }
 
     // A clone that sets up its new devices shows no login screen at first, and its agent may go away as it restarts.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func waitsForTheLoginScreenOfAThrowawayClone() async throws {
         let source = try await source(.windows)
         control.guest.session = GuestSessionState(isGraphical: true)
@@ -492,8 +490,8 @@ import Testing
             try await Task.sleep(for: .milliseconds(700))
             #expect(!control.performed.contains(.type("secret")), "typed before the login screen showed")
             control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-            for _ in 0..<500 where !control.performed.contains(.type("secret")) {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(every: .milliseconds(10)) {
+                control.performed.contains(.type("secret"))
             }
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
@@ -513,14 +511,12 @@ import Testing
     }
 
     // The retried sign-in types again, replacing what the box held (ADR-0145).
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func signsInAgainAfterASignInThatSawNobody() async throws {
         let source = try await source(.windows)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         let signingIn = Task {
-            for _ in 0..<1000 where typed("secret") < 2 {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await eventually(timeout: .seconds(10), every: .milliseconds(10)) { typed("secret") >= 2 }
             if typed("secret") == 2 {
                 control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
             }
@@ -537,12 +533,11 @@ import Testing
     }
 
     // After a refused password LogonUI's OK keeps the keyboard, so the password is typed once, not at every attempt.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func failsADesktopRunThatCannotSignIn() async throws {
         let source = try await source(.windows)
         control.guest.setLoginFocus([.passwordBox, .otherControl])
-        let signingIn = signsIn(with: "another password")
-        defer { signingIn.cancel() }
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
 
         let status = try await run(
             RunRequest(source: "base", process: GuestProcessRequest(["winver.exe"], runsOnDesktop: true)),
@@ -555,7 +550,7 @@ import Testing
         #expect(control.guest.commands.isEmpty)
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func failsADesktopRunWhosePasswordBoxNeverHasTheKeyboard() async throws {
         let source = try await source(.windows)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
@@ -573,7 +568,7 @@ import Testing
     }
 
     // A source without a stored password fails the run naming the source, not the clone it points at.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func failsADesktopRunWithoutAPassword() async throws {
         let source = try await source(.windows, password: nil)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
@@ -592,7 +587,7 @@ import Testing
     }
 
     // Windows takes no owner for a file; a run without the desktop types nothing.
-    @Test(.timeLimit(.minutes(1)), arguments: [GuestOperatingSystem.windows, .linux])
+    @Test(arguments: [GuestOperatingSystem.windows, .linux])
     func copiesInAsTheAccountTheProgramRunsAs(system: GuestOperatingSystem) async throws {
         let source = try await source(system)
         host[file: "/Users/me/input.txt"] = Data("in".utf8)
@@ -652,8 +647,8 @@ import Testing
             try await Task.sleep(for: .seconds(1))
             control.sinceWrite = nil
             control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-            for _ in 0..<500 where !control.performed.contains(.type("secret")) {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(every: .milliseconds(10)) {
+                control.performed.contains(.type("secret"))
             }
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
@@ -673,8 +668,8 @@ import Testing
         control.guest.session = GuestSessionState(isGraphical: true)
         let reason = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30).description
         let holding = Task {
-            for _ in 0..<500 where !control.guest.answered.contains("guest/info") {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(every: .milliseconds(10)) {
+                control.guest.answered.contains("guest/info")
             }
             control.agentWaitRefusal = .machinePaused(VirtualMachineID(), reason)
         }

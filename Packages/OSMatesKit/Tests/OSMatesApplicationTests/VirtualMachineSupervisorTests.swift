@@ -523,10 +523,7 @@ import Testing
     // A wait looked at the clock twice more, so it has seen where the clock last moved to.
     static func looksAgain(at clock: ManualClock) async throws {
         let before = clock.looks
-        let deadline = ContinuousClock.now + .seconds(30)
-        while clock.looks < before + 2, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(timeout: .seconds(30), every: .milliseconds(5)) { clock.looks >= before + 2 }
         try #require(clock.looks >= before + 2)
     }
 
@@ -793,10 +790,7 @@ extension VirtualMachineSupervisorTests {
 extension VirtualMachineSupervisorTests {
     func launchedWorker(by launcher: FakeWorkerLauncher? = nil) async throws -> VirtualMachineID {
         let launcher = launcher ?? self.launcher
-        let deadline = ContinuousClock.now + .seconds(30)
-        while launcher.launched.isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(timeout: .seconds(30), every: .milliseconds(10)) { !launcher.launched.isEmpty }
         return try #require(launcher.launched.last)
     }
 
@@ -1003,7 +997,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(assignment.spec.provisioning == nil)
         #expect(assignment.installation == nil)
-        #expect(secrets.keys == [machine.id.description], "the password stays for signing in")
+        #expect(try secrets.secret(for: machine.id.description) == "secret", "the password stays for signing in")
     }
 }
 
@@ -1148,8 +1142,8 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
 
-        for _ in 0..<100 where await store.configurations[clone.id] != nil {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually(every: .milliseconds(10)) {
+            await store.configurations[clone.id] == nil
         }
         #expect(await store.configurations[clone.id] == nil)
     }
@@ -1267,9 +1261,7 @@ extension VirtualMachineSupervisorTests {
 
         processes.exit(4242)
 
-        for _ in 0..<100 where control.stopCount == 0 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { control.stopCount != 0 }
         #expect(control.stopCount > 0)
     }
 
@@ -1284,9 +1276,7 @@ extension VirtualMachineSupervisorTests {
         #expect(control.stopCount == 0, "no worker has checked in yet")
         _ = try await supervisor.checkIn(clone.id, worker: 8, control: control)
 
-        for _ in 0..<100 where control.stopCount == 0 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { control.stopCount != 0 }
         #expect(control.stopCount > 0)
     }
 
@@ -1307,8 +1297,8 @@ extension VirtualMachineSupervisorTests {
         let restarted = makeSupervisor()
         await restarted.resume()
 
-        for _ in 0..<100 where await store.configurations[clone.id] != nil {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually(every: .milliseconds(10)) {
+            await store.configurations[clone.id] == nil
         }
         #expect(await store.configurations[clone.id] == nil)
     }
@@ -1362,9 +1352,8 @@ extension VirtualMachineSupervisorTests {
         control.guest.setLoginFocus([.nothing, .nothing, .passwordBox])
         let before = control.performed.count
         let signingIn = Task {
-            let deadline = ContinuousClock.now + .seconds(30)
-            while !control.performed.contains(.type("secret")), ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(10))
+            try await eventually(timeout: .seconds(30), every: .milliseconds(10)) {
+                control.performed.contains(.type("secret"))
             }
             control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
@@ -1435,7 +1424,18 @@ extension VirtualMachineSupervisorTests {
         #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
     }
 
-    @Test func stopsWaitingOnceSomeoneSignsIn() async throws {
+    // Someone signs in, or the login screen goes.
+    @Test(arguments: [
+        (
+            GuestSessionState(isGraphical: true, user: "me", isLocked: false),
+            Verification(.verified, "me is already signed in.")
+        ),
+        (
+            GuestSessionState(isGraphical: true),
+            Verification(.unverified, "Nothing was typed: the guest shows no login screen yet; try again soon.")
+        ),
+    ])
+    func stopsWaitingOnceTheLoginScreenGoes(to session: GuestSessionState, _ expected: Verification) async throws {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor, worker: 11)
@@ -1444,32 +1444,12 @@ extension VirtualMachineSupervisorTests {
         let before = control.performed.count
         Task {
             try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
+            control.guest.session = session
         }
 
         let verification = try await supervisor.signIn("win", assumingLocked: false)
 
-        #expect(verification == Verification(.verified, "me is already signed in."))
-        #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
-    }
-
-    @Test func stopsWaitingOnceTheLoginScreenGoes() async throws {
-        let supervisor = makeSupervisor()
-        let machine = try await windowsMachine(supervisor)
-        try await run(machine, in: supervisor, worker: 11)
-        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-        control.guest.setLoginFocus([.nothing])
-        let before = control.performed.count
-        Task {
-            try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true)
-        }
-
-        let verification = try await supervisor.signIn("win", assumingLocked: false)
-
-        #expect(
-            verification
-                == Verification(.unverified, "Nothing was typed: the guest shows no login screen yet; try again soon."))
+        #expect(verification == expected)
         #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
     }
 

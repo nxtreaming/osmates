@@ -1,0 +1,116 @@
+#!/bin/sh
+set -eu
+agent=/usr/local/bin/osmates-agent
+here=$(dirname "$0")
+mounted=
+if [ "$(basename "$0")" = osmates-install ] && [ -f "$here/osmates-agent" ]; then
+    source=$here
+else
+    volume=$(blkid -L OSMATES 2> /dev/null || findfs LABEL=OSMATES 2> /dev/null \
+        || blkid -L cidata 2> /dev/null || blkid -L CIDATA 2> /dev/null || findfs LABEL=cidata 2> /dev/null \
+        || findfs LABEL=CIDATA 2> /dev/null || true)
+    [ -n "$volume" ] || exit 0
+    source=$(mktemp -d)
+    mount -o ro "$volume" "$source"
+    mounted=1
+fi
+status=unchanged
+new="$source/osmates-agent"
+if [ -f "$new" ] && { [ ! -f "$agent" ] || [ "$(sha256sum < "$new")" != "$(sha256sum < "$agent")" ]; }; then
+    install -m 0755 "$new" "$agent.new"
+    mv "$agent.new" "$agent"
+    status=changed
+fi
+if [ -n "$mounted" ]; then
+    umount "$source"
+    rmdir "$source"
+fi
+[ -f "$agent" ] || exit 0
+if [ -d /run/systemd/system ]; then
+    # A boot that finds the units as they are reloads nothing: a reload holds systemd's other requests, the
+    # agent's among them.
+    units=
+    write_unit() {
+        cat > "$1.new"
+        if cmp -s "$1.new" "$1"; then
+            rm -f "$1.new"
+        else
+            mv "$1.new" "$1"
+            units=changed
+        fi
+    }
+    write_unit /etc/systemd/system/osmates-agent.service << 'EOF'
+[Unit]
+Description=OSMates guest agent
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/osmates-agent
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    write_unit /etc/systemd/system/osmates-rosetta.service << 'EOF'
+[Unit]
+Description=OSMates Rosetta for x86_64 programs
+DefaultDependencies=no
+After=local-fs.target systemd-binfmt.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/local/bin/osmates-agent rosetta
+TimeoutStartSec=10s
+
+[Install]
+WantedBy=sysinit.target
+EOF
+    # Changed units get their links afresh, so a changed [Install] section takes.
+    if [ -n "$units" ]; then
+        systemctl reenable --no-reload osmates-agent.service osmates-rosetta.service
+        systemctl daemon-reload
+    else
+        for unit in osmates-agent.service osmates-rosetta.service; do
+            systemctl is-enabled -q "$unit" || systemctl enable --no-reload "$unit"
+        done
+    fi
+    # cloud-init's timezone module links /etc/localtime behind systemd-timedated, which keeps the zone it read
+    # at its start while asked within 30 s, as the agent is (ADR-0165).
+    systemctl try-restart systemd-timedated.service 2> /dev/null || true
+    if [ "$status" = changed ]; then
+        systemctl restart osmates-agent.service
+    else
+        systemctl start osmates-agent.service
+    fi
+elif command -v openrc-run > /dev/null; then
+    cat > /etc/init.d/osmates-agent << 'EOF'
+#!/sbin/openrc-run
+description="OSMates guest agent"
+command=/usr/local/bin/osmates-agent
+supervisor=supervise-daemon
+respawn_delay=2
+respawn_max=0
+
+depend() {
+    need localmount
+}
+
+start_pre() {
+    modprobe -q vmw_vsock_virtio_transport || true
+}
+EOF
+    chmod 0755 /etc/init.d/osmates-agent
+    rc-update add osmates-agent default > /dev/null
+    if rc-service osmates-agent status > /dev/null 2>&1; then
+        [ "$status" = unchanged ] || rc-service osmates-agent restart
+    else
+        rc-service osmates-agent start
+    fi
+else
+    echo "osmates: the guest agent needs systemd or OpenRC" > /dev/console
+    exit 1
+fi

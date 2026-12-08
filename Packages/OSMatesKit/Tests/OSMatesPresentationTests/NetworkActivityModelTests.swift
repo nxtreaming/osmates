@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesPresentation
 import Testing
 
@@ -194,9 +195,7 @@ import Testing
         model.askToAllow(3)
 
         let first = Task { await model.allow() }
-        for _ in 0..<200 where source.release == nil {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { source.release != nil }
         #expect(model.isAllowing)
         await model.allow()
         model.cancelAllow()

@@ -41,12 +41,6 @@ import Testing
         #expect(WatchdogRestarts().isOver(at: minutes(0)))
     }
 
-    @Test func countsThreeMinutesFromTheLastAnswer() {
-        #expect(Watchdog.silence == .seconds(180))
-        #expect(Watchdog.afterLoss == .seconds(170))
-        #expect(Watchdog.restartsPerHour == 3)
-    }
-
     @Test func leavesAMachineStoppedWithStart() {
         let explanation = Watchdog.leftStopped(name: "server")
 

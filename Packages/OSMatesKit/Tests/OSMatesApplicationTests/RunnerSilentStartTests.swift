@@ -52,10 +52,7 @@ import Testing
 
     @Test func aGuestThatNeverWritesNorAnswersIsLoggedOnceWithItsSecureBoot() async throws {
         let (task, _) = run(Self.spec(secureBoot: true))
-        let deadline = ContinuousClock.now + .seconds(20)
-        while silentLines.isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await eventually(timeout: .seconds(20), every: .milliseconds(20)) { !silentLines.isEmpty }
         try await Task.sleep(for: .milliseconds(300))
         #expect(
             silentLines == [
@@ -90,9 +87,8 @@ import Testing
     // A wait well over a loaded host's gap between the start and the first write.
     @Test func aGuestThatWritesIsNotLogged() async throws {
         let (task, coordinator) = run(Self.spec(secureBoot: nil), guestAgentWait: .seconds(2))
-        let deadline = ContinuousClock.now + .seconds(20)
-        while coordinator.reportedStates != [.running], ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually(timeout: .seconds(20), every: .milliseconds(10)) {
+            coordinator.reportedStates == [.running]
         }
         let machine = try #require(engine.machines.first)
         for count in 1...75 {

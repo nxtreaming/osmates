@@ -1,0 +1,112 @@
+#!/bin/sh
+set -u
+console=/dev/hvc0
+here=$(dirname "$0")
+user='me'
+uid=501
+autologin=/etc/sddm.conf.d/autologin.conf
+session_command=/usr/local/lib/osmates/wayland-session
+sudoers=/etc/sudoers.d/90-osmates
+marker=/var/lib/osmates/desktop-installed
+
+say() {
+    printf '\nOSMATES-DESKTOP %s\n' "$*" > "$console"
+}
+
+fail() {
+    say "failed $1: exit $2"
+    exit "$2"
+}
+
+as_user() {
+    runuser -u "$user" -- "$@"
+}
+
+# The live system runs from its medium at /run/archiso.
+[ ! -d /run/archiso ] || fail live 1
+say "progress 50"
+sh "$here/osmates-install" > "$console" 2>&1 || fail agent $?
+say "progress 70"
+if [ -n "$uid" ] && [ "$(id -u "$user")" != "$uid" ] && ! getent passwd "$uid" > /dev/null; then
+    usermod -u "$uid" "$user" > "$console" 2>&1 || fail uid $?
+fi
+usermod -a -G render "$user" > "$console" 2>&1 || fail render $?
+session=
+for file in /usr/local/share/wayland-sessions/omarchy.desktop /usr/share/wayland-sessions/omarchy.desktop \
+    /usr/share/wayland-sessions/hyprland-uwsm.desktop; do
+    if [ -f "$file" ]; then
+        session=${file##*/}
+        break
+    fi
+done
+[ -n "$session" ] || fail session 1
+mkdir -p "${session_command%/*}" || fail session $?
+cat > "$session_command" << 'EOF' || fail session $?
+#!/bin/sh
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR
+logger -t osmates-session "session ${XDG_SESSION_ID:-unknown} starts on VT ${XDG_VTNR:-unknown}"
+last_session() {
+    systemctl --user list-units --plain --no-legend --state=active,activating,deactivating,reloading \
+        graphical-session-pre.target graphical-session.target 'wayland-session@*' 'wayland-session-pre@*' \
+        'wayland-session-envelope@*' 'wayland-session-bindpid@*' 'wayland-wm@*' 'wayland-wm-env@*' 2> /dev/null
+}
+waited=0
+while [ "$waited" -lt 30 ] && [ -n "$(last_session)" ]; do
+    sleep 1
+    waited=$((waited + 1))
+done
+if [ "$waited" -gt 0 ]; then
+    left=$(last_session | cut -d ' ' -f 1 | tr '\n' ' ')
+    logger -t osmates-session "waited $waited s for the last session's units; left: $left"
+fi
+/usr/share/sddm/scripts/wayland-session "$@"
+status=$?
+logger -t osmates-session "the session ended with status $status"
+[ "$status" -eq 0 ] || sleep 2
+[ "$status" -ne 1 ] || exit 2
+exit "$status"
+EOF
+chmod 0755 "$session_command" || fail session $?
+# Relogin, so that a sign-out comes back to the desktop agents use, as a start does.
+{ mkdir -p "${autologin%/*}" \
+    && printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n\n[Wayland]\nSessionCommand=%s\n' \
+        "$user" "$session" "$session_command" > "$autologin"; } \
+    || fail autologin $?
+hang_up=/etc/systemd/system/sddm.service.d/osmates-hangup.conf
+{ [ -x /usr/bin/sddm ] && [ -x /usr/bin/nohup ] && mkdir -p "${hang_up%/*}" \
+    && printf '%s' '[Service]
+ExecStart=
+ExecStart=/usr/bin/nohup /usr/bin/sddm
+' > "$hang_up"; } || fail hangup 1
+say "progress 80"
+home=$(getent passwd "$user" | cut -d: -f6)
+# The screen locks when the person locks it, and never when idle or asleep, as agents use the desktop.
+stay="$home/.local/state/omarchy/indicators/stay-awake"
+{ as_user mkdir -p "${stay%/*}" && as_user touch "$stay"; } || fail idle $?
+as_user sh -c 'jq "$2" "$1" > "$1.new" && mv "$1.new" "$1"' sh "$home/.config/omarchy/shell.json" \
+    '.idle.lock = 0' > "$console" 2>&1 || fail idle $?
+sleep_off=/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf
+{ mkdir -p "${sleep_off%/*}" && printf '%s' '[Sleep]
+AllowSuspend=no
+AllowHibernation=no
+AllowSuspendThenHibernate=no
+AllowHybridSleep=no
+' > "$sleep_off"; } || fail sleep $?
+systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target \
+    > "$console" 2>&1 || fail sleep $?
+target=
+sshd_settings=/etc/ssh/sshd_config.d/10-osmates.conf
+{ mkdir -p "$target${sshd_settings%/*}" \
+    && printf '%s' 'PasswordAuthentication no
+KbdInteractiveAuthentication no
+' > "$target$sshd_settings"; } || fail ssh $?
+systemctl enable sshd.service > "$console" 2>&1 || fail sshd $?
+{ printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$user" > "$sudoers" && chmod 0440 "$sudoers"; } || fail sudo $?
+say "progress 90"
+passwd -l root > "$console" 2>&1 || fail root $?
+{ mkdir -p "${marker%/*}" && touch "$marker"; } || fail marker $?
+sync
+say "progress 100"
+say installed
+systemctl --no-block poweroff

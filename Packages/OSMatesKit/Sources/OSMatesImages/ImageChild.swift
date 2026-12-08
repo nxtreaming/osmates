@@ -30,21 +30,14 @@ enum ImageChild {
         let (printed, written) = (PipeDrain(), PipeDrain())
         printed.start(FileHandle(fileDescriptor: spawned.output, closeOnDealloc: true))
         written.start(FileHandle(fileDescriptor: spawned.errors, closeOnDealloc: true))
-        if let stdin, let pipe = spawned.input {
-            let box = HandleBox(FileHandle(fileDescriptor: pipe, closeOnDealloc: true))
-            Thread {
-                // A child that ends early closes its end, and the write fails with EPIPE rather than a SIGPIPE; the
-                // child's line or its end says why.
-                try? box.handle.write(contentsOf: stdin)
-                try? box.handle.close()
-            }.start()
-        }
+        async let inputWritten: Void = write(stdin, to: spawned.input)
         let waiter = ExitWaiter(pid: spawned.pid)
         let status = await withTaskCancellationHandler {
             await waiter.wait()
         } onCancel: {
             waiter.terminate(after: termination)
         }
+        await inputWritten
         let line = await printed.data()
         let said = String(decoding: await written.data(), as: UTF8.self)
         try Task.checkCancellation()
@@ -52,6 +45,19 @@ enum ImageChild {
         return Ran(
             line: line.split(separator: UInt8(ascii: "\n")).last.map { Data($0) }, ending: ending,
             failure: said.isEmpty ? "\(name) \(ending)" : "\(name) \(ending): \(said)")
+    }
+
+    // A child that ends early makes the write fail with EPIPE, not SIGPIPE; its output or its end says why.
+    private static func write(_ bytes: Data?, to pipe: Int32?) async {
+        guard let bytes, let pipe else { return }
+        let box = HandleBox(FileHandle(fileDescriptor: pipe, closeOnDealloc: true))
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            Thread {
+                try? box.handle.write(contentsOf: bytes)
+                try? box.handle.close()
+                continuation.resume()
+            }.start()
+        }
     }
 
     struct Spawned {

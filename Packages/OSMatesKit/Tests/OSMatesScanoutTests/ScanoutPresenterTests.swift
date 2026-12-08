@@ -14,14 +14,6 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct ScanoutPresenterTests {
     typealias Shown = PresentPacer.Shown
 
-    static func words(_ values: UInt32...) -> [UInt8] {
-        values.flatMap { withUnsafeBytes(of: $0.littleEndian, Array.init) }
-    }
-
-    static func header(_ type: UInt32) -> [UInt8] {
-        words(type, 0, 0, 0, 0, 0)
-    }
-
     func started(_ renderer: FakeGPURenderer) throws -> VirglGPU {
         let gpu = VirglGPU(width: 64, height: 48, edid: nil)
         try gpu.start { renderer }
@@ -37,12 +29,12 @@ import Testing
 
     // A 64 by 48 resource on the scanout.
     func show(_ gpu: VirglGPU) async throws {
-        try await send(gpu, Self.header(0x0101) + Self.words(1, 2, 64, 48))
-        try await send(gpu, Self.header(0x0103) + Self.words(0, 0, 64, 48, 0, 1))
+        try await send(gpu, VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 64, 48))
+        try await send(gpu, VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 64, 48, 0, 1))
     }
 
     func flush(_ gpu: VirglGPU) async throws {
-        try await send(gpu, Self.header(0x0104) + Self.words(0, 0, 64, 48, 1, 0))
+        try await send(gpu, VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 64, 48, 1, 0))
     }
 
     // Once the GPU's thread has done what was asked of it before, presents included.

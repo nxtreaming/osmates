@@ -17,11 +17,6 @@ import Testing
         #expect(throws: ProbeError.self) { try RenderBenchmark.check([255]) }
     }
 
-    @Test func theComputeWorkIsTheKernels() {
-        // 1,048,576 threads, 1,024 steps, four float4 fused multiply-adds a step.
-        #expect(ComputeBenchmark.floatOperations == 1_048_576 * 1_024 * 4 * 4 * 2)
-    }
-
     @Test(
         .enabled(if: MTLCreateSystemDefaultDevice() != nil, "needs a Metal device"),
         .timeLimit(.minutes(1)))

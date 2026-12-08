@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -99,11 +100,11 @@ import Testing
                 input, into: folder, options: ImageUnpacker.Options(format: nil, limit: .max, check: false))
         }
         var pid: Int32?
-        for _ in 0..<100 where pid == nil {
-            try await Task.sleep(for: .milliseconds(50))
+        try await eventually(every: .milliseconds(50)) {
             pid = (try? String(contentsOf: marker, encoding: .utf8)).flatMap {
                 Int32($0.trimmingCharacters(in: .whitespacesAndNewlines))
             }
+            return pid != nil
         }
         let started = try #require(pid)
         run.cancel()

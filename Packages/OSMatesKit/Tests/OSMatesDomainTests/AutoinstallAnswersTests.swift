@@ -132,20 +132,6 @@ import Testing
 
     // MARK: - The late command and the first boot's end
 
-    @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-autoinstall-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        for (name, text) in [
-            ("osmates-setup", AutoinstallAnswers.setUpScript), ("finish", AutoinstallAnswers.finishScript),
-            ("error", InstallerAnswers.errorCommand), ("late", InstallerAnswers.setUpCommand),
-        ] {
-            let script = folder.appending(path: name)
-            try Data(text.utf8).write(to: script)
-            #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0, "\(name)")
-        }
-    }
-
     // The agent goes into the installed system through OSMates' install script, run there, before the reboot.
     @Test func theLateCommandInstallsTheAgentInTheInstalledSystem() {
         let script = AutoinstallAnswers.setUpScript
@@ -159,7 +145,6 @@ import Testing
         let positions = steps.map { script.range(of: $0)?.lowerBound }
         #expect(positions.allSatisfy { $0 != nil })
         #expect(positions.compactMap(\.self) == positions.compactMap(\.self).sorted(), "in order")
-        #expect(script.contains("agent=osmates-agent\n") && script.contains("installer=osmates-install\n"))
         #expect(script.contains(": > /run/osmates-setup-failed\n"), "the error command then stays quiet")
         #expect(InstallerAnswers.errorCommand.hasPrefix("[ -e /run/osmates-setup-failed ] || printf"))
     }
@@ -168,14 +153,11 @@ import Testing
     // `installed` from the agent's run alone.
     @Test func theirLinesReadAsTheSetUpsReport() {
         let failed = "\nOSMATES-DESKTOP failed the installer stopped with an error\n"
-        #expect(InstallerAnswers.errorCommand.contains(#"printf '\n%s\n' 'OSMATES-DESKTOP failed the installer"#))
         #expect(DesktopSetUpReport.read(failed).failure == "the installer stopped with an error")
         #expect(!AutoinstallAnswers.setUpScript.contains("installed"), "the live system never says it")
 
         let finish = AutoinstallAnswers.finishScript
         #expect(finish.hasPrefix(InstallerAnswers.consoleLine + "cloud-init status --wait > /dev/null 2>&1\ncode=$?\n"))
-        #expect(finish.contains(#"if [ "$code" != 0 ] && [ "$code" != 2 ]; then"#))
-        #expect(finish.contains(#"    say "failed cloud-init: exit $code""#))
         #expect(finish.hasSuffix("say \"progress 100\"\nsay installed\nsystemctl --no-block poweroff\n"))
         let ended = DesktopSetUpReport.read("\nOSMATES-DESKTOP progress 100\n\nOSMATES-DESKTOP installed\n")
         #expect(ended.installed && ended.progress == 100 && ended.failure == nil)

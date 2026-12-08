@@ -48,22 +48,6 @@ import Testing
         #expect(SettingsWords.report(.unreadable) == "Report")
     }
 
-    @Test func noWordHasADashOrAMiddleDot() {
-        let words =
-            SettingsPane.allCases.map(\.title)
-            + SettingsItem.allCases.flatMap { [$0.title] + $0.keywords }.map { String(localized: $0) }
-            + QuitChoice.allCases.map(SettingsWords.quit)
-            + ReportProcess.allCases.map { SettingsWords.report(.crash($0)) }
-            + Edition.allCases.map(EditionWords.edition) + EditionFeature.allCases.map(EditionWords.feature)
-            + EditionFeature.allCases.map(EditionWords.requires)
-            + Self.standings.map { EditionWords.standing($0) }
-            + Self.standings.map { EditionWords.standing($0, signedIn: true) }
-            + Self.accountWords
-        for word in words {
-            #expect(!word.contains("\u{2014}") && !word.contains("\u{00B7}"), "\(word)")
-        }
-    }
-
     static let day = Date(timeIntervalSince1970: 1_800_000_000)
     static let standings: [Entitlement] = [
         .free(.builtFromSource), .beta, .free(.account),

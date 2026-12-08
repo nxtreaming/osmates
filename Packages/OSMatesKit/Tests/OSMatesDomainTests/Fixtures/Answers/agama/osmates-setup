@@ -1,0 +1,54 @@
+#!/bin/sh
+set -u
+console=/dev/hvc0
+here=$(dirname "$0")
+target=/mnt
+staged=/var/lib/osmates/install
+agent=osmates-agent
+installer=osmates-install
+user='me'
+uid='501'
+keys='ssh-ed25519 AAAA me@mac
+'
+sudoers=/etc/sudoers.d/90-osmates
+
+say() {
+    printf '\nOSMATES-DESKTOP %s\n' "$*" > "$console"
+}
+
+fail() {
+    say "failed $1: exit $2"
+    exit "$2"
+}
+
+[ -d "$target/etc" ] || fail target 1
+say "progress 80"
+if [ -n "$uid" ]; then
+    chroot "$target" usermod -u "$uid" "$user" > "$console" 2>&1 || fail account $?
+fi
+home=$(chroot "$target" sh -c 'getent passwd "$1" | cut -d: -f6' sh "$user")
+[ -n "$home" ] || fail account 1
+if [ -n "$keys" ]; then
+    { mkdir -p "$target$home/.ssh" && printf '%s' "$keys" > "$target$home/.ssh/authorized_keys" \
+        && chmod 0700 "$target$home/.ssh" && chmod 0600 "$target$home/.ssh/authorized_keys" \
+        && chroot "$target" chown -R "$user:" "$home/.ssh"; } || fail keys $?
+fi
+mkdir -p "$target$staged" || fail copy $?
+cp "$here/$agent" "$here/$installer" "$target$staged/" || fail copy $?
+chroot "$target" sh "$staged/$installer" > "$console" 2>&1 || fail agent $?
+rm -rf "$target$staged"
+[ -x "$target/usr/local/bin/osmates-agent" ] || fail agent 1
+{ printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$user" > "$target$sudoers" && chmod 0440 "$target$sudoers"; } \
+    || fail sudo $?
+chroot "$target" systemctl enable sshd.service > "$console" 2>&1 || fail ssh $?
+if [ -e "$target/etc/selinux/config" ]; then
+    chroot "$target" restorecon -F /usr/local/bin/osmates-agent /etc/systemd/system/osmates-agent.service \
+        /etc/systemd/system/osmates-rosetta.service "$sudoers" > "$console" 2>&1 || fail selinux $?
+    if [ -n "${sshd_settings:-}" ]; then
+        chroot "$target" restorecon -F "$sshd_settings" > "$console" 2>&1 || fail selinux $?
+    fi
+    if [ -n "$keys" ]; then
+        chroot "$target" restorecon -RF "$home/.ssh" > "$console" 2>&1 || fail selinux $?
+    fi
+fi
+say "progress 90"

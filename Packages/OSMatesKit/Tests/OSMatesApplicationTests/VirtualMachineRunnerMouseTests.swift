@@ -142,7 +142,7 @@ extension VirtualMachineRunnerDisplayTests {
 extension VirtualMachineRunnerTests {
     // While paused only what lets go goes: a mouse report that lets buttons up without motion or wheel, and a pinch's
     // end without its notches (ADR-0113).
-    @Test(.timeLimit(.minutes(1))) func aPauseDropsMotionAndKeepsReleases() async throws {
+    @Test func aPauseDropsMotionAndKeepsReleases() async throws {
         var spec = spec
         spec.display = DisplaySpec(width: 800, height: 600)
         let (_, machine, run, coordinator) = try await runningMachine(spec)

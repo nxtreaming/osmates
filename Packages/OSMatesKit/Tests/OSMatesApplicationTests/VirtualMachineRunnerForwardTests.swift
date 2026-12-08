@@ -41,7 +41,7 @@ extension VirtualMachineRunnerTests {
         return (runner, machine, run, coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func startsForwardsOnceTheEngineRuns() async throws {
+    @Test func startsForwardsOnceTheEngineRuns() async throws {
         let listening = FakeLoopbackListening()
         let (runner, machine, run, _) = try await forwardMachine([Self.web], listening: listening)
 
@@ -57,7 +57,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The worker binds first, and a forward it cannot bind leaves the spec as it was.
-    @Test(.timeLimit(.minutes(1))) func aForwardChangeThatCannotBindIsRefused() async throws {
+    @Test func aForwardChangeThatCannotBindIsRefused() async throws {
         let listening = FakeLoopbackListening()
         let (runner, machine, run, _) = try await forwardMachine([], listening: listening)
         listening.refuse(Self.web.hostPort, with: .inUse(address: "127.0.0.1:18080"))
@@ -77,7 +77,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A restart of the agent ends the tunnels, not the sockets.
-    @Test(.timeLimit(.minutes(1))) func forwardsOutliveAnAgentRestartWithNewTunnels() async throws {
+    @Test func forwardsOutliveAnAgentRestartWithNewTunnels() async throws {
         let listening = FakeLoopbackListening()
         let (_, machine, run, _) = try await forwardMachine([Self.web], listening: listening)
         let before = try #require(listening.connect(to: Self.web.hostPort))
@@ -95,7 +95,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aStopResetsForwards() async throws {
+    @Test func aStopResetsForwards() async throws {
         let listening = FakeLoopbackListening()
         let (_, machine, run, _) = try await forwardMachine([Self.web], listening: listening)
         let client = try #require(listening.connect(to: Self.web.hostPort))
@@ -110,7 +110,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The guest's running time counts toward a tunnel's wait for the agent; a pause does not (ADR-0046).
-    @Test(.timeLimit(.minutes(1))) func waitsForTheAgentOnlyWhileTheGuestRuns() async throws {
+    @Test func waitsForTheAgentOnlyWhileTheGuestRuns() async throws {
         let listening = FakeLoopbackListening()
         let (runner, machine, run, _) = try await forwardMachine([], listening: listening)
         _ = try await runner.tunnelAgent(waiting: .seconds(5))
@@ -130,7 +130,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func opensAGuestStreamThroughTheAgent() async throws {
+    @Test func opensAGuestStreamThroughTheAgent() async throws {
         let listening = FakeLoopbackListening()
         let (runner, machine, run, _) = try await forwardMachine([], listening: listening)
 

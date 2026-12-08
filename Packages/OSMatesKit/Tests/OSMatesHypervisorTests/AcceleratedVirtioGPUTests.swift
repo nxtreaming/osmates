@@ -7,20 +7,10 @@ import Testing
 
 @testable import OSMatesHypervisor
 
-// Requests as Linux's virtio_gpu writes them (VIRTIO 1.4, 5.7.6).
-enum VirglRequests {
-    static func header(_ type: UInt32, fence: UInt64? = nil, context: UInt32 = 0) -> [UInt8] {
-        words(type, fence == nil ? 0 : 1) + bytes(fence ?? 0) + words(context, 0)
-    }
+typealias VirglRequests = VirtioGPURequests
 
-    static func words(_ values: UInt32...) -> [UInt8] {
-        values.flatMap { bytes($0) }
-    }
-
-    static func bytes<T: FixedWidthInteger>(_ value: T) -> [UInt8] {
-        withUnsafeBytes(of: value.littleEndian, Array.init)
-    }
-
+// Requests as Linux's virtio_gpu writes them.
+extension VirtioGPURequests {
     static func contextCreate(_ id: UInt32, capset: UInt32) -> [UInt8] {
         let name = Array("test".utf8)
         return header(0x0200, context: id) + words(UInt32(name.count), capset) + name

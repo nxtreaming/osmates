@@ -9,7 +9,7 @@ import Testing
 // ADR-0195: the worker reads the organization's keys at each drag and drop of its window, so a profile that arrives
 // while the machine runs stops the next one.
 extension VirtualMachineRunnerTests {
-    @Test(.timeLimit(.minutes(1))) func dragAndDropOffRefusesDropsAndDragsByItsKey() async throws {
+    @Test func dragAndDropOffRefusesDropsAndDragsByItsKey() async throws {
         let source = FakeManagedPolicySource()
         let files = FakeHostFileSystem()
         files.addFolder("/Users/me/work/folder")

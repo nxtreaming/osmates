@@ -52,7 +52,7 @@ extension VirtualMachineRunnerDisplayTests {
         try machine.guest.powerOffOutcome = .ignored
 
         Task { await runner.shutDown() }
-        try await eventually { try machine.guest.powerOffs > 0 }
+        try await eventually(timeout: .seconds(30)) { try machine.guest.powerOffs > 0 }
         try machine.show(.firmware)
         try await Task.sleep(for: .milliseconds(300))
 

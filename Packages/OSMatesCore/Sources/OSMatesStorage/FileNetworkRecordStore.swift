@@ -15,30 +15,10 @@ public struct FileNetworkRecordStore: NetworkRecordStore {
     }
 
     public func load() throws -> NetworkRecords {
-        let data: Data
-        do {
-            data = try Data(contentsOf: file)
-        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
-            return NetworkRecords()
-        } catch {
-            throw StorageError.readFailed(file.path, error.localizedDescription)
-        }
-        do {
-            return try JSONDecoder().decode(NetworkRecords.self, from: data)
-        } catch {
-            throw StorageError.readFailed(file.path, String(describing: error))
-        }
+        try JSONRecordFile(file: file).read(NetworkRecords.self) ?? NetworkRecords()
     }
 
     public func save(_ records: NetworkRecords) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let folder = file.deletingLastPathComponent()
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        } catch {
-            throw StorageError.writeFailed(folder.path, error.localizedDescription)
-        }
-        try DurableFile.replace(file, with: try encoder.encode(records))
+        try JSONRecordFile(file: file).write(records)
     }
 }

@@ -128,35 +128,47 @@ extension MachineLibraryTests {
         return try await library.stageLinuxInstall(creation) { _ in }
     }
 
-    @Test func anUbuntuServerMachineInstallsFromTheCachedISOWithItsSeedsValues() async throws {
-        var request = request("srv", image: MachineTemplate.ubuntuServerISOID)
+    // Ubuntu's installer is confirmed on the console and writes /dev/vda; Anaconda asks nothing there and writes vda.
+    @Test(arguments: [
+        (MachineTemplate.ubuntuServerISOID, ConsoleInput.answer(AutoinstallAnswers.confirmation), "/dev/vda"),
+        (MachineTemplate.fedoraServerISOID, nil, "vda"),
+    ])
+    func aServerMachineInstallsFromTheCachedISOWithItsSeedsValues(image: String, console: ConsoleInput?, disk: String)
+        async throws
+    {
+        var request = request("srv", image: image)
         request.display = nil
         request.locale = LocaleChoices(languages: ["de"], keyboards: ["de"], timeZone: "Europe/Berlin")
-        let (creation, machine, install) = try await stageUbuntuServer(request)
+        let creation = try await library.beginCreation(request, file: nil)
+        let (_, machine, install) = try await library.stageLinuxInstall(creation) { _ in }
         let bundle = store.stagingBundle(for: machine.id)
         let given = LinuxLocale(locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["de"])
 
-        #expect(await images.requests == [MachineTemplate.ubuntuServerISOID])
-        #expect(machine.source?.image == MachineTemplate.ubuntuServerISOID)
+        #expect(await images.requests == [image])
+        #expect(machine.source?.image == image)
         #expect(creation.linuxLocale == given && machine.source?.linuxLocale == given)
         #expect(machine.secureBoot == nil, "the installer's system takes no setting")
-        #expect(install.disks.map(\.image) == [bundle.rootDisk], "the installer writes /dev/vda")
+        #expect(install.disks.map(\.image) == [bundle.rootDisk], "the installer writes the first disk")
         #expect(
             install.discDrives == [
                 DiscDrive(disc: bundle.installationMedia, isRequired: true),
                 DiscDrive(disc: bundle.answerFile, isRequired: true),
             ])
         #expect(install.display == nil && install.serialConsoleLog == bundle.serialLog, "headless as asked")
-        #expect(install.consoleInput == .answer(AutoinstallAnswers.confirmation))
+        #expect(install.consoleInput == console)
         #expect(throws: Never.self) { try install.validate() }
-        guard case .subiquity(let answers) = try #require(await store.installerAnswers[machine.id]) else {
-            Issue.record("Ubuntu's answers")
+        let answers: (seed: CloudInitSeed, disk: String)
+        switch try #require(await store.installerAnswers[machine.id]) {
+        case .subiquity(let ubuntu): answers = (ubuntu.seed, ubuntu.disk)
+        case .anaconda(let fedora): answers = (fedora.seed, fedora.disk)
+        case let other:
+            Issue.record("A server's answers, not \(other)")
             return
         }
         let seed = try #require(await store.seeds[machine.id])
         #expect(answers.seed == seed, "one set of values for the installer and the machine's seed")
         #expect(seed.hostname == "srv" && seed.user == "me" && seed.authorizedKeys == ["ssh-ed25519 AAAA me@mac"])
-        #expect(seed.locale == given && answers.disk == "/dev/vda")
+        #expect(seed.locale == given && answers.disk == disk)
         #expect(machine.spec(in: bundle).disks.map(\.image) == [bundle.rootDisk, bundle.seed])
     }
 
@@ -167,45 +179,9 @@ extension MachineLibraryTests {
     }
 
     // A server takes no user-data: the installed system's cloud-init runs the installer's, once.
-    @Test func anUbuntuServerMachineRefusesUserData() async throws {
-        var request = request("srv", image: MachineTemplate.ubuntuServerISOID)
-        request.userData = try GuestUserData(Data("#cloud-config\npackages: [htop]\n".utf8))
-        await #expect(throws: ServiceError.self) { try await library.beginCreation(request, file: nil) }
-    }
-
-    @Test func aFedoraServerMachineInstallsFromTheCachedISOWithItsSeedsValues() async throws {
-        var request = request("srv", image: MachineTemplate.fedoraServerISOID)
-        request.display = nil
-        request.locale = LocaleChoices(languages: ["de"], keyboards: ["de"], timeZone: "Europe/Berlin")
-        let creation = try await library.beginCreation(request, file: nil)
-        let (_, machine, install) = try await library.stageLinuxInstall(creation) { _ in }
-        let bundle = store.stagingBundle(for: machine.id)
-        let given = LinuxLocale(locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["de"])
-
-        #expect(await images.requests == [MachineTemplate.fedoraServerISOID])
-        #expect(machine.source?.image == MachineTemplate.fedoraServerISOID && machine.source?.linuxLocale == given)
-        #expect(machine.secureBoot == nil, "the installer's system takes no setting")
-        #expect(install.disks.map(\.image) == [bundle.rootDisk], "Anaconda writes vda")
-        #expect(
-            install.discDrives == [
-                DiscDrive(disc: bundle.installationMedia, isRequired: true),
-                DiscDrive(disc: bundle.answerFile, isRequired: true),
-            ])
-        #expect(install.display == nil && install.serialConsoleLog == bundle.serialLog, "headless as asked")
-        #expect(install.consoleInput == nil, "Anaconda asks nothing on the console")
-        #expect(throws: Never.self) { try install.validate() }
-        guard case .anaconda(let answers) = try #require(await store.installerAnswers[machine.id]) else {
-            Issue.record("Fedora's answers")
-            return
-        }
-        let seed = try #require(await store.seeds[machine.id])
-        #expect(answers.seed == seed, "one set of values for the installer and the machine's seed")
-        #expect(seed.hostname == "srv" && seed.user == "me" && seed.locale == given && answers.disk == "vda")
-        #expect(machine.spec(in: bundle).disks.map(\.image) == [bundle.rootDisk, bundle.seed])
-    }
-
-    @Test func aFedoraServerMachineRefusesUserData() async throws {
-        var request = request("srv", image: MachineTemplate.fedoraServerISOID)
+    @Test(arguments: [MachineTemplate.ubuntuServerISOID, MachineTemplate.fedoraServerISOID])
+    func aServerMachineRefusesUserData(image: String) async throws {
+        var request = request("srv", image: image)
         request.userData = try GuestUserData(Data("#cloud-config\npackages: [htop]\n".utf8))
         await #expect(throws: ServiceError.self) { try await library.beginCreation(request, file: nil) }
     }

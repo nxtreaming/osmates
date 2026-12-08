@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -93,9 +94,7 @@ import Testing
     }
 
     func waitForLaunch() async throws -> VirtualMachineID {
-        for _ in 0..<200 where launcher.launched.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { !launcher.launched.isEmpty }
         return try #require(launcher.launched.last)
     }
 }

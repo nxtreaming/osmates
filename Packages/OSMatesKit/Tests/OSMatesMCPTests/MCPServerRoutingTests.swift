@@ -144,10 +144,7 @@ import Testing
         await stdio.receive(request)
         await routing.receive(request)
         try await routed.waitFor(1)
-        let deadline = ContinuousClock.now + .seconds(10)
-        while lines.withLock({ $0.isEmpty }), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !lines.withLock({ $0.isEmpty }) }
         #expect(lines.withLock { $0 } == routed.messages.withLock { $0.map(\.0) })
     }
 }

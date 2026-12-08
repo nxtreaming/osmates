@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesMCP
 import OSMatesTesting
 import Testing
@@ -319,10 +320,7 @@ extension VirtualMachineToolboxTests {
         let call = Task {
             try await harness.callTool("element_action", ["vm": "alpine", "ref": "kqzxw3", "action": "invoke"])
         }
-        let deadline = ContinuousClock.now + .seconds(30)
-        while control.guest.heldActs == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(timeout: .seconds(30), every: .milliseconds(10)) { control.guest.heldActs != 0 }
         let before = control.frame
         control.startEpoch()
         control.guest.holdsActs = false

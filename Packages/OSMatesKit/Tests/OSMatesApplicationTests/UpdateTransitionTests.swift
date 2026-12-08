@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -188,9 +189,7 @@ import Testing
         let transition = transition()
 
         let finishing = Task { try await transition.finish(choices: [:]) { _ in } }
-        for _ in 0..<500 where service.drains.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { !service.drains.isEmpty }
         service.set(identity: Self.identity(Self.b, phase: .serving))
 
         #expect(try await finishing.value == .current)

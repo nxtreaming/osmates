@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesStorage
@@ -74,10 +75,7 @@ import Testing
     }
 
     @Test func copiesFromTheVolumeMacOSMountsAndDetachesIt() async throws {
-        let media = root.appending(path: "media", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: media.appending(path: "sources"), withIntermediateDirectories: true)
-        try Data("Windows PE".utf8).write(to: media.appending(path: "sources/boot.wim"))
-        _ = try await Tool.run("/usr/bin/hdiutil", ["makehybrid", "-quiet", "-udf", "-o", iso.path, media.path])
+        let iso = try await HybridImage.make(["sources/boot.wim": Data("Windows PE".utf8)], format: ["-udf"])
         let copy = root.appending(path: "copy", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
 
@@ -87,7 +85,7 @@ import Testing
         let info = try await Tool.run("/usr/bin/hdiutil", ["info", "-plist"])
         let images = (try PropertyListSerialization.propertyList(from: info, format: nil) as? [String: Any])?["images"]
         let paths = (images as? [[String: Any]] ?? []).compactMap { $0["image-path"] as? String }
-        #expect(!paths.contains { $0.contains(root.lastPathComponent) }, "\(paths)")
+        #expect(!paths.contains(iso.path), "\(paths)")
     }
 
     @Test func keepsAMountPointUntilNothingIsMountedOnIt() async throws {

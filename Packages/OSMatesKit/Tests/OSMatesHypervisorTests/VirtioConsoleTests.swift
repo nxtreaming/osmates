@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
@@ -197,10 +198,7 @@ import Testing
         let (merge, log, _) = try merged()
         append("archlinux login: ", to: merge, from: .virtio)
         #expect(text(log) == "")
-        let deadline = ContinuousClock.now + .seconds(5)
-        while text(log).isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await eventually(timeout: .seconds(5), every: .milliseconds(20)) { !text(log).isEmpty }
         #expect(text(log) == "archlinux login: ")
         merge.close()
     }

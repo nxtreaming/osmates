@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -33,18 +34,16 @@ actor Client {
 
     // A tool's result, of tools/call or tasks/result, is checked as every test reads it (ADR-0130).
     func response(to id: Int, sourceLocation: SourceLocation = #_sourceLocation) async throws -> JSONValue {
-        // Up to 30 seconds, so that a loaded host passes too.
-        let deadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < deadline {
-            if let response = sent.first(where: { $0["id"] == .number(Double(id)) && $0["method"] == nil }) {
-                if let result = response["result"], result["content"] != nil {
-                    ToolResultCheck.check(result, tool: tools[id], sourceLocation: sourceLocation)
-                }
-                return response
-            }
-            try await Task.sleep(for: .milliseconds(5))
+        var response: JSONValue?
+        try await eventually(timeout: .seconds(30), every: .milliseconds(5), sourceLocation: sourceLocation) {
+            response = sent.first { $0["id"] == .number(Double(id)) && $0["method"] == nil }
+            return response != nil
         }
-        throw TimedOut()
+        let answered = try #require(response)
+        if let result = answered["result"], result["content"] != nil {
+            ToolResultCheck.check(result, tool: tools[id], sourceLocation: sourceLocation)
+        }
+        return answered
     }
 
     func notifications(_ method: String) -> [JSONValue] {
@@ -338,8 +337,8 @@ struct Harness {
         try await Task.sleep(for: .milliseconds(200))
 
         _ = try await harness.supervisor.startMachine(named: "dev")
-        for _ in 0..<200 where await harness.client.notifications("notifications/resources/updated").isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually(every: .milliseconds(10)) {
+            await !harness.client.notifications("notifications/resources/updated").isEmpty
         }
 
         let acknowledged = try #require(
@@ -591,9 +590,7 @@ final class HeldToolbox: MCPToolbox {
         let toolbox = HeldToolbox()
         let (server, client) = try await Self.initialized(toolbox)
         await server.receive(Self.call)
-        for _ in 0..<200 where toolbox.calls == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { toolbox.calls != 0 }
         await server.receive(Self.call)
         let refused = try await client.response(to: 7)
         #expect(refused["error"]?["code"] == -32600)
@@ -601,9 +598,7 @@ final class HeldToolbox: MCPToolbox {
         #expect(toolbox.calls == 1)
 
         await server.receive(Self.cancel)
-        for _ in 0..<200 where toolbox.endings.isEmpty {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { !toolbox.endings.isEmpty }
         #expect(toolbox.endings == ["cancelled"])
         await server.finish()
         #expect(await client.sent.filter { $0["id"] == 7 }.count == 1)
@@ -614,13 +609,9 @@ final class HeldToolbox: MCPToolbox {
         let toolbox = HeldToolbox(holdingCancelled: true)
         let (server, client) = try await Self.initialized(toolbox)
         await server.receive(Self.call)
-        for _ in 0..<200 where toolbox.calls == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { toolbox.calls != 0 }
         await server.receive(Self.cancel)
-        for _ in 0..<200 where toolbox.endings.isEmpty {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { !toolbox.endings.isEmpty }
         await server.receive(Self.call)
         let refused = try await client.response(to: 7)
         #expect(refused["error"]?["code"] == -32600)
@@ -638,9 +629,7 @@ final class HeldToolbox: MCPToolbox {
         #expect(toolbox.calls == 2)
 
         await server.receive(Self.cancel)
-        for _ in 0..<200 where toolbox.endings.count < 2 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await eventually(every: .milliseconds(5)) { toolbox.endings.count >= 2 }
         #expect(toolbox.endings == ["cancelled", "cancelled"], "the cancel reached the second call")
         await server.finish()
         #expect(await client.sent.filter { $0["id"] == 7 }.allSatisfy { $0["error"]?["code"] == -32600 })

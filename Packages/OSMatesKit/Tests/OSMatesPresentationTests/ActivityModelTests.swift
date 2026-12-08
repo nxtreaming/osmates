@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Observation
 import Synchronization
@@ -283,18 +284,7 @@ import Testing
 
     // Until the trail holds `records`: a machine's event is written on a task of its own.
     func written(_ records: UInt64) async throws {
-        try await waitUntilAsync { (await trail.snapshot().head?.seq ?? 0) >= records }
-    }
-
-    func waitUntilAsync(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !(await condition()) {
-            guard ContinuousClock.now < deadline else {
-                Issue.record("the condition never held")
-                return
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(timeout: .seconds(20)) { (await trail.snapshot().head?.seq ?? 0) >= records }
     }
 
     func request(_ name: String) -> MachineRequest {
@@ -436,11 +426,13 @@ import Testing
         #expect(model.machines.choices.count == 2)
         let tail = Task { await model.tail() }
         defer { tail.cancel() }
-        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await eventually(timeout: .seconds(20)) { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         let second = try await recorded.createMachine(request("second"))
         // The picker can count the library's read before the tail took the record, which would read again below.
-        try await waitUntil { model.rows.contains { $0.op == "created" && $0.machine?.id == second.id } }
-        try await waitUntil { model.machines.choices.count == 3 }
+        try await eventually(timeout: .seconds(20)) {
+            model.rows.contains { $0.op == "created" && $0.machine?.id == second.id }
+        }
+        try await eventually(timeout: .seconds(20)) { model.machines.choices.count == 3 }
         #expect(spy.machinesAsked.withLock { $0 } == 0)
 
         await model.readOtherMachines()
@@ -450,19 +442,19 @@ import Testing
         try await call("vm_info", "last-in-file", op: "info")
         store.appendElsewhere(Data("not a record\n".utf8))
         try await call("vm_info", "next-file", op: "info")
-        try await waitUntil { model.rows.contains { $0.tool?.call == "next-file" } }
+        try await eventually(timeout: .seconds(20)) { model.rows.contains { $0.tool?.call == "next-file" } }
         #expect(model.rows.filter { $0.kind == .file }.count == 2)
         #expect(spy.machinesAsked.withLock { $0 } == 1, "a file's start is no machine change")
         _ = try await recorded.createMachine(request("third"))
-        try await waitUntil {
+        try await eventually(timeout: .seconds(20)) {
             if case .read(let machines)? = model.otherMachines { machines.count == 3 } else { false }
         }
-        try await waitUntil { model.machines.choices.count == 4 }
+        try await eventually(timeout: .seconds(20)) { model.machines.choices.count == 4 }
         #expect(spy.machinesAsked.withLock { $0 } == 2)
 
         model.endOtherMachines()
         _ = try await recorded.createMachine(request("fourth"))
-        try await waitUntil { model.machines.choices.count == 5 }
+        try await eventually(timeout: .seconds(20)) { model.machines.choices.count == 5 }
         #expect(spy.machinesAsked.withLock { $0 } == 2)
     }
 
@@ -498,7 +490,7 @@ import Testing
         let model = await model()
         spy.holdsMachines.withLock { $0 = true }
         let reading = Task { await model.readOtherMachines() }
-        try await waitUntil { spy.isMachinesHeld }
+        try await eventually(timeout: .seconds(20)) { spy.isMachinesHeld }
         model.endOtherMachines()
         spy.releaseMachines()
         await reading.value
@@ -756,9 +748,11 @@ import Testing
         try await calls(2)
         let model = await model()
         let tail = Task { await model.tail() }
-        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await eventually(timeout: .seconds(20)) { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         try await call("input_actions", "live", op: "perform")
-        try await waitUntil { model.rows.first?.tool?.call == "live" && model.rows.first?.outcome == .ok }
+        try await eventually(timeout: .seconds(20)) {
+            model.rows.first?.tool?.call == "live" && model.rows.first?.outcome == .ok
+        }
         tail.cancel()
         let waiting = try #require(spy.queries.withLock { $0.first { $0.wait > .zero } })
         #expect(waiting.after != nil && waiting.newestFirst == false && waiting.wait == .milliseconds(200))
@@ -770,9 +764,9 @@ import Testing
         let model = await model()
         spy.failures.withLock { $0 = 2 }
         let tail = Task { await model.tail() }
-        try await waitUntil { model.problem == nil && spy.failures.withLock { $0 } == 0 }
+        try await eventually(timeout: .seconds(20)) { model.problem == nil && spy.failures.withLock { $0 } == 0 }
         try await call("input_actions", "after", op: "perform")
-        try await waitUntil { model.rows.first?.tool?.call == "after" }
+        try await eventually(timeout: .seconds(20)) { model.rows.first?.tool?.call == "after" }
         tail.cancel()
         #expect(model.isLoaded)
     }
@@ -783,15 +777,15 @@ import Testing
         let model = await model(paging: ActivityModel.Paging(pageSize: 10, maximumRecords: 8))
         let read = model.records
         let tail = Task { await model.tail() }
-        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await eventually(timeout: .seconds(20)) { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         try await call("vm_info", "tail-1", op: "info")
-        try await waitUntil { model.rows.first?.tool?.call == "tail-1" }
+        try await eventually(timeout: .seconds(20)) { model.rows.first?.tool?.call == "tail-1" }
         #expect(model.records == read && !model.isCapped)
         for index in 2...8 {
             try await call("vm_info", "tail-\(index)", op: "info")
         }
-        try await waitUntil { spy.queries.withLock { $0.filter(\.newestFirst).count } >= 2 }
-        try await waitUntil { model.rows.first?.tool?.call == "tail-8" && !model.isLoading }
+        try await eventually(timeout: .seconds(20)) { spy.queries.withLock { $0.filter(\.newestFirst).count } >= 2 }
+        try await eventually(timeout: .seconds(20)) { model.rows.first?.tool?.call == "tail-8" && !model.isLoading }
         tail.cancel()
         #expect(model.isCapped && model.rows.filter { $0.tool?.call == "tail-8" }.count == 1)
     }
@@ -823,9 +817,9 @@ import Testing
         let model = await model(range: .lastHour)
         #expect(model.rows.isEmpty)
         let tail = Task { await model.tail() }
-        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await eventually(timeout: .seconds(20)) { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         try await call("vm_info", "new", op: "info")
-        try await waitUntil { model.rows.contains { $0.tool?.call == "new" } }
+        try await eventually(timeout: .seconds(20)) { model.rows.contains { $0.tool?.call == "new" } }
         tail.cancel()
     }
 
@@ -888,15 +882,15 @@ import Testing
         try await calls(3)
         let model = await model()
         let tail = Task { await model.tail() }
-        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await eventually(timeout: .seconds(20)) { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         let ticket = try await trail.begin(
             AuditCall(op: "perform", machine: AuditMachine(name: "dev")), by: Self.agent,
             tool: AuditToolCall(name: "input_actions", call: "live"))
-        try await waitUntil { model.rows.first?.tool?.call == "live" }
+        try await eventually(timeout: .seconds(20)) { model.rows.first?.tool?.call == "live" }
         #expect(model.rows.first?.outcome == .pending)
         let before = model.listing
         await trail.end(ticket, AuditOutcome(.refused, reason: "profile"), detail: [:])
-        try await waitUntil { model.rows.first?.outcome == .refused }
+        try await eventually(timeout: .seconds(20)) { model.rows.first?.outcome == .refused }
         tail.cancel()
         #expect(model.listing.change == .contents(IndexSet(integer: 0)))
         #expect(model.listing.after == before.generation && model.rows.count == before.rows.count)
@@ -916,17 +910,17 @@ import Testing
         let changes = Changes()
         changes.follow(model)
         let tail = Task { await model.tail() }
-        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await eventually(timeout: .seconds(20)) { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         try await call("input_actions", "first", op: "perform")
-        try await waitUntil { model.shows("first", passing: interval, every: .seconds(3)) }
+        try await eventually(timeout: .seconds(20)) { model.shows("first", passing: interval, every: .seconds(3)) }
         let before = changes.count
         for index in 1...5 {
             try await call("input_actions", "burst-\(index)", op: "perform")
         }
-        try await waitUntil { interval.sleepers == 1 }
+        try await eventually(timeout: .seconds(20)) { interval.sleepers == 1 }
         #expect(model.rows.first?.tool?.call == "first", "the burst waits for the interval")
         interval.advance(by: .seconds(3))
-        try await waitUntil { model.rows.first?.tool?.call == "burst-5" }
+        try await eventually(timeout: .seconds(20)) { model.rows.first?.tool?.call == "burst-5" }
         tail.cancel()
         #expect(changes.count - before == 1, "\(changes.count - before) changes")
         #expect(model.rows.prefix(5).compactMap(\.tool?.call) == (1...5).reversed().map { "burst-\($0)" })
@@ -945,16 +939,16 @@ import Testing
         await model.load()
         #expect(model.records == 10 && model.hasMore)
         let tail = Task { await model.tail() }
-        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await eventually(timeout: .seconds(20)) { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         try await call("input_actions", "first", op: "perform")
-        try await waitUntil { model.shows("first", passing: interval, every: .seconds(2)) }
+        try await eventually(timeout: .seconds(20)) { model.shows("first", passing: interval, every: .seconds(2)) }
         try await call("input_actions", "second", op: "perform")
-        try await waitUntil { interval.sleepers == 1 }
+        try await eventually(timeout: .seconds(20)) { interval.sleepers == 1 }
         await model.loadMore()
         #expect(model.records == 20 && model.rows.first?.tool?.call == "second")
         interval.advance(by: .seconds(2))
         // The tail asked for what came while it waited, showed its rows, and waits again.
-        try await waitUntil {
+        try await eventually(timeout: .seconds(20)) {
             spy.queries.withLock { queries in
                 guard let drained = queries.lastIndex(where: { $0.after != nil && $0.wait == .zero }) else {
                     return false
@@ -976,7 +970,7 @@ import Testing
             model.filter.search = text
         }
         await model.waitForRows()
-        try await waitUntil { changes.shown.last?.generation == model.newestListing }
+        try await eventually(timeout: .seconds(20)) { changes.shown.last?.generation == model.newestListing }
         #expect(
             Set(model.rows.compactMap(\.tool?.call)) == Set((0..<2_000).map(String.init).filter { $0.contains("123") }))
         let generations = changes.shown.map(\.generation)
@@ -1095,7 +1089,7 @@ import Testing
         let model = await model()
         spy.holdsVerify.withLock { $0 = true }
         let checking = Task { await model.verify() }
-        try await waitUntil { spy.isVerifyHeld }
+        try await eventually(timeout: .seconds(20)) { spy.isVerifyHeld }
         guard case .checking? = model.verification else {
             Issue.record("not checking")
             return
@@ -1107,17 +1101,6 @@ import Testing
         await checking.value
 
         #expect(model.verification == nil)
-    }
-
-    func waitUntil(_ condition: @MainActor () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !condition() {
-            guard ContinuousClock.now < deadline else {
-                Issue.record("the condition never held")
-                return
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
     }
 }
 

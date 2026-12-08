@@ -165,7 +165,7 @@ let package = Package(
             name: "OSMatesPlatformTests",
             dependencies: [core, "OSMatesExpectations", "OSMatesSignatureProbe", "OSMatesTesting"],
             resources: [.copy("Fixtures")]),
-        .testTarget(name: "OSMatesProcessTests", dependencies: [core]),
+        .testTarget(name: "OSMatesProcessTests", dependencies: [core, "OSMatesExpectations"]),
         .testTarget(
             name: "OSMatesImagesTests",
             dependencies: [core, "OSMatesImages", "OSMatesExpectations", "OSMatesTesting", "OSMatesUnpackerProbe"],

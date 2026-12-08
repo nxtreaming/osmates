@@ -54,32 +54,16 @@ public struct FileRemoteStore: RemoteStore {
     }
 
     private func read<Value: Decodable>(_ file: URL) throws -> Value? {
-        let data: Data
-        do {
-            data = try Data(contentsOf: file)
-        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
-            return nil
-        } catch {
-            throw StorageError.readFailed(file.path, error.localizedDescription)
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do {
-            return try decoder.decode(Value.self, from: data)
-        } catch {
-            throw StorageError.readFailed(file.path, String(describing: error))
-        }
+        try record(file).read(Value.self)
     }
 
     private func write(_ value: some Encodable, to file: URL) throws {
-        let encoder = JSONEncoder.sortedPretty()
-        encoder.dateEncodingStrategy = .iso8601
-        do {
-            try FileManager.default.createDirectory(
-                at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        } catch {
-            throw StorageError.writeFailed(folder.path, error.localizedDescription)
-        }
-        try DurableFile.replace(file, with: try encoder.encode(value))
+        try record(file).write(value)
+    }
+
+    private func record(_ file: URL) -> JSONRecordFile {
+        JSONRecordFile(
+            file: file, formatting: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes], isoDates: true,
+            folderPermissions: 0o700)
     }
 }

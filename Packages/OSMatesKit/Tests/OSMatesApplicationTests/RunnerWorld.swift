@@ -105,7 +105,7 @@ extension VirtualMachineRunner {
 func drive(
     _ clock: ManualClock, by step: Duration = .milliseconds(20), until condition: @escaping () async throws -> Bool
 ) async throws {
-    try await eventually {
+    try await eventually(timeout: .seconds(30)) {
         if try await condition() { return true }
         if clock.sleepers > 0 {
             clock.advance(by: step)

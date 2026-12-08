@@ -138,6 +138,8 @@ extension VirtualMachineSupervisorTests {
         #expect(try await installerStep(in: restarted) == .finishing)
         // The guest says nothing more, so the adopted installation keeps the installer's limit.
         let late = ServiceError.installationFailed("Ubuntu was not installed in time.").explanation
-        try await eventually { try await state(of: "srv", in: restarted) == .interrupted(.failed(late)) }
+        try await eventually(timeout: .seconds(30)) {
+            try await state(of: "srv", in: restarted) == .interrupted(.failed(late))
+        }
     }
 }

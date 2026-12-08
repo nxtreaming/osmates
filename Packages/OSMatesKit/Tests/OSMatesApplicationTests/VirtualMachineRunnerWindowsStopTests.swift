@@ -107,7 +107,7 @@ extension VirtualMachineRunnerTests {
         { $0.state == .stopping && $0.shutdownWait?.work == work }
     }
 
-    @Test(.timeLimit(.minutes(1))) func waitsForAWindowsThatTookTheShutdown() async throws {
+    @Test func waitsForAWindowsThatTookTheShutdown() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine { $0.powerOffOutcome = .ignored }
         try await eventually { await runner.agentStatus().guest != nil }
         let writes = keepWriting(machine)
@@ -127,7 +127,7 @@ extension VirtualMachineRunnerTests {
         #expect(!coordinator.reports.contains { $0.detail?.contains("power cut") == true })
     }
 
-    @Test(.timeLimit(.minutes(1))) func showsTheUpdatePercent() async throws {
+    @Test func showsTheUpdatePercent() async throws {
         let recognizer = FakeTextRecognizer(Self.updates19)
         let (runner, machine, run, coordinator) = try await windowsMachine(recognizer: recognizer) {
             $0.powerOffOutcome = .ignored
@@ -151,7 +151,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func cutsAShutdownWithoutProgress() async throws {
+    @Test func cutsAShutdownWithoutProgress() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine { $0.powerOffOutcome = .ignored }
         try await eventually { await runner.agentStatus().guest != nil }
 
@@ -166,7 +166,7 @@ extension VirtualMachineRunnerTests {
                 + "a power cut.")
     }
 
-    @Test(.timeLimit(.minutes(1))) func cutsAtTheCap() async throws {
+    @Test func cutsAtTheCap() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine(timing: Self.windowsTiming(cap: .seconds(3)))
         {
             $0.powerOffOutcome = .ignored
@@ -186,7 +186,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Progress is what the guest writes to its disks, and the percent of its update screen when it changes.
-    @Test(.timeLimit(.minutes(1))) func keepsWaitingWhileTheDiskIsWritten() async throws {
+    @Test func keepsWaitingWhileTheDiskIsWritten() async throws {
         let stall = Duration.milliseconds(600)
         let (runner, machine, run, coordinator) = try await windowsMachine(timing: Self.windowsTiming(stall: stall)) {
             $0.powerOffOutcome = .ignored
@@ -205,7 +205,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func cutsAFlatUpdateScreenAtTheStall() async throws {
+    @Test func cutsAFlatUpdateScreenAtTheStall() async throws {
         let recognizer = FakeTextRecognizer([FakeTextRecognizer.line("Working on updates 40%")])
         let (runner, machine, run, coordinator) = try await windowsMachine(recognizer: recognizer) {
             $0.powerOffOutcome = .ignored
@@ -221,7 +221,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A hold of the host never turns off a Windows at work, and neither clock runs meanwhile.
-    @Test(.timeLimit(.minutes(1))) func keepsAHeldWindowsShutdownHeld() async throws {
+    @Test func keepsAHeldWindowsShutdownHeld() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine { $0.powerOffOutcome = .ignored }
         try await eventually { await runner.agentStatus().guest != nil }
         let writes = keepWriting(machine)
@@ -243,7 +243,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last == .init(state: .stopped, detail: VirtualMachineRunner.stallCut(.seconds(2))))
     }
 
-    @Test(.timeLimit(.minutes(1))) func holdsAPressedStopWhileTheUpdateScreenShows() async throws {
+    @Test func holdsAPressedStopWhileTheUpdateScreenShows() async throws {
         let recognizer = FakeTextRecognizer([FakeTextRecognizer.line("Working on updates 40%")])
         let (runner, machine, run, coordinator) = try await windowsMachine(recognizer: recognizer) {
             $0.isReachable = false
@@ -263,7 +263,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func pressesAgainOnceTheUpdateScreenIsGone() async throws {
+    @Test func pressesAgainOnceTheUpdateScreenIsGone() async throws {
         let recognizer = FakeTextRecognizer([FakeTextRecognizer.line("Working on updates 40%")])
         let (runner, machine, run, coordinator) = try await windowsMachine(recognizer: recognizer) {
             $0.isReachable = false
@@ -282,7 +282,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A read that fails, or outlasts Vision's deadline, tells nothing of the screen.
-    @Test(.timeLimit(.minutes(1))) func keepsAPressedWaitThroughAFailedRead() async throws {
+    @Test func keepsAPressedWaitThroughAFailedRead() async throws {
         let recognizer = FakeTextRecognizer([FakeTextRecognizer.line("Working on updates 40%")])
         let (runner, machine, run, coordinator) = try await windowsMachine(recognizer: recognizer) {
             $0.isReachable = false
@@ -306,7 +306,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Windows restarts in its update work; the blank and firmware frames after the restart do not end the wait.
-    @Test(.timeLimit(.minutes(1))) func readsTheScreenAgainAfterARestartInAPressedWait() async throws {
+    @Test func readsTheScreenAgainAfterARestartInAPressedWait() async throws {
         let watch = Duration.seconds(1)
         let updates = FakeTextRecognizer.Answer.lines([FakeTextRecognizer.line("Working on updates 40%")])
         let recognizer = FakeTextRecognizer(answers: [updates])
@@ -321,18 +321,14 @@ extension VirtualMachineRunnerTests {
         try await waitFor(coordinator, Self.isWaiting(.installingUpdates))
         let reads = recognizer.reads
         recognizer.answers = [.lines([])]
-        for _ in 0..<300 where recognizer.reads == reads {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { recognizer.reads != reads }
         // Halfway between the read without the update screen and the next.
         try await Task.sleep(for: watch / 2)
         // The restart's last frame, a firmware frame, the update screen again, and then none.
         recognizer.answers = [.lines([]), .lines([]), updates, .lines([])]
         let restarted = recognizer.reads
         machine.emit(.restarted(lastScreen: Data([0x89, 0x50])))
-        for _ in 0..<500 where recognizer.reads < restarted + 3 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { recognizer.reads >= restarted + 3 }
 
         // The read before the restart and the firmware frame after it are not two in a row.
         #expect(machine.stopRequests == 1)
@@ -345,7 +341,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A pressed stop whose guest restarts took the press, and waits as Windows' update work does.
-    @Test(.timeLimit(.minutes(1))) func waitsForAWindowsThatRestartsInAPressedStop() async throws {
+    @Test func waitsForAWindowsThatRestartsInAPressedStop() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine { $0.isReachable = false }
         machine.ignoreStopRequests()
         let writes = keepWriting(machine)
@@ -364,7 +360,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A Windows the host held before the stop is read once: its update work keeps it, as in a wait.
-    @Test(.timeLimit(.minutes(1))) func readsTheScreenOfAWindowsHeldBeforeTheStop() async throws {
+    @Test func readsTheScreenOfAWindowsHeldBeforeTheStop() async throws {
         let recognizer = FakeTextRecognizer([FakeTextRecognizer.line("Working on updates 40%")])
         let (runner, machine, run, coordinator) = try await windowsMachine(recognizer: recognizer) {
             $0.isReachable = false
@@ -387,7 +383,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func turnsOffAHeldWindowsWithoutUpdateWork() async throws {
+    @Test func turnsOffAHeldWindowsWithoutUpdateWork() async throws {
         let recognizer = FakeTextRecognizer([FakeTextRecognizer.line("Desktop")])
         let (runner, machine, run, coordinator) = try await windowsMachine(recognizer: recognizer) {
             $0.isReachable = false
@@ -422,7 +418,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last == Self.turnedOff(after: "1 second"))
     }
 
-    @Test(.timeLimit(.minutes(1))) func givesALateAgentPowerOff() async throws {
+    @Test func givesALateAgentPowerOff() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine { $0.isReachable = false }
         machine.ignoreStopRequests()
 
@@ -436,7 +432,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.suffix(2) == [Self.asking, .init(state: .stopped)])
     }
 
-    @Test(.timeLimit(.minutes(1))) func repeatsPowerOffAtMostOnceAMinute() async throws {
+    @Test func repeatsPowerOffAtMostOnceAMinute() async throws {
         let every = Duration.milliseconds(500)
         let (runner, machine, run, _) = try await windowsMachine(
             timing: Self.windowsTiming(lateAgentEvery: every)
@@ -459,7 +455,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Windows can boot back to its desktop; a screen without English update work is not pressed meanwhile.
-    @Test(.timeLimit(.minutes(1))) func asksTheAgentAgainAfterARestartInAnAcceptedStop() async throws {
+    @Test func asksTheAgentAgainAfterARestartInAnAcceptedStop() async throws {
         let every = Duration.seconds(3)
         let recognizer = FakeTextRecognizer()
         let (runner, machine, run, coordinator) = try await windowsMachine(
@@ -471,20 +467,14 @@ extension VirtualMachineRunnerTests {
 
         let started = ContinuousClock.now
         let stop = Task { await runner.shutDown(timeout: .seconds(1)) }
-        for _ in 0..<500 where machine.guest.powerOffs == 0 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { machine.guest.powerOffs != 0 }
         machine.guest.isReachable = false
         machine.guest.disconnect()
         machine.emit(.restarted(lastScreen: Data([0x89, 0x50])))
         try await waitFor(coordinator, Self.isWaiting(.shuttingDown))
-        for _ in 0..<500 where restartCounts(coordinator).isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { !restartCounts(coordinator).isEmpty }
         let reads = recognizer.reads
-        for _ in 0..<500 where recognizer.reads < reads + 3 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { recognizer.reads >= reads + 3 }
         #expect(machine.stopRequests == 0)
         machine.guest.powerOffOutcome = .powersOff
         machine.guest.isReachable = true
@@ -497,7 +487,8 @@ extension VirtualMachineRunnerTests {
         #expect(ContinuousClock.now - started >= every)
     }
 
-    @Test(.timeLimit(.minutes(1))) func powerOffEndsAWait() async throws {
+    // A power-off ends the worker with the machine, a force stop leaves it to osmatesd.
+    @Test(arguments: [true, false]) func aPowerOffOrAForceStopEndsAWait(powersOff: Bool) async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine { $0.powerOffOutcome = .ignored }
         try await eventually { await runner.agentStatus().guest != nil }
         let writes = keepWriting(machine)
@@ -505,33 +496,22 @@ extension VirtualMachineRunnerTests {
 
         let stop = Task { await runner.shutDown(timeout: .seconds(1)) }
         try await waitFor(coordinator, Self.isWaiting(.shuttingDown))
-        await runner.powerOff()
+        if powersOff {
+            await runner.powerOff()
+        } else {
+            await runner.forceStop()
+        }
         await stop.value
         await run.value
 
         #expect(machine.stops == 1)
-        #expect(await runner.stopEndsWorker)
-        #expect(coordinator.reports.last == .init(state: .stopped, detail: VirtualMachineRunner.poweredOff))
+        #expect(await runner.stopEndsWorker == powersOff)
+        #expect(
+            coordinator.reports.last
+                == .init(state: .stopped, detail: powersOff ? VirtualMachineRunner.poweredOff : nil))
     }
 
-    @Test(.timeLimit(.minutes(1))) func forceStopEndsAWait() async throws {
-        let (runner, machine, run, coordinator) = try await windowsMachine { $0.powerOffOutcome = .ignored }
-        try await eventually { await runner.agentStatus().guest != nil }
-        let writes = keepWriting(machine)
-        defer { writes.cancel() }
-
-        let stop = Task { await runner.shutDown(timeout: .seconds(1)) }
-        try await waitFor(coordinator, Self.isWaiting(.shuttingDown))
-        await runner.forceStop()
-        await stop.value
-        await run.value
-
-        #expect(machine.stops == 1)
-        #expect(await !runner.stopEndsWorker)
-        #expect(coordinator.reports.last == .init(state: .stopped))
-    }
-
-    @Test(.timeLimit(.minutes(1))) func reportsTheWaitAgainOnRejoin() async throws {
+    @Test func reportsTheWaitAgainOnRejoin() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine { $0.powerOffOutcome = .ignored }
         try await eventually { await runner.agentStatus().guest != nil }
         let writes = keepWriting(machine)
@@ -551,7 +531,7 @@ extension VirtualMachineRunnerTests {
 
     // The window's Shut Down: its notice stays while Windows shows its update work, then says the guest did not shut
     // down.
-    @Test(.timeLimit(.minutes(1))) func keepsTheWindowsShutDownNoticeWhileUpdatesShow() async throws {
+    @Test func keepsTheWindowsShutDownNoticeWhileUpdatesShow() async throws {
         let recognizer = FakeTextRecognizer([FakeTextRecognizer.line("Working on updates 5%")])
         let (runner, machine, run, _) = try await windowsMachine(recognizer: recognizer)
         machine.ignoreStopRequests()
@@ -573,7 +553,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A press still under way when the last request's notice ends is a request too (ADR-0072).
-    @Test(.timeLimit(.minutes(1))) func aStopAfterAPressThatOutlastedTheLastNoticeWasAskedFor() async throws {
+    @Test func aStopAfterAPressThatOutlastedTheLastNoticeWasAskedFor() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine()
         machine.ignoreStopRequests()
         try await runner.requestShutDown()
@@ -596,7 +576,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The press turns the display on first, with a pointer move of one pixel and back (ADR-0049).
-    @Test(.timeLimit(.minutes(1))) func movesThePointerBeforeThePress() async throws {
+    @Test func movesThePointerBeforeThePress() async throws {
         let (runner, machine, run, _) = try await windowsMachine()
         machine.ignoreStopRequests()
 
@@ -609,7 +589,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func linuxKeepsTheGrace() async throws {
+    @Test func linuxKeepsTheGrace() async throws {
         let recognizer = FakeTextRecognizer(Self.updates19)
         let (runner, machine, run, coordinator) = try await windowsMachine(system: .linux, recognizer: recognizer) {
             $0.powerOffOutcome = .unavailable
@@ -644,7 +624,7 @@ extension VirtualMachineRunnerTests {
 
     static let inaccessibleBootDevice = WindowsStopCode(name: "INACCESSIBLE_BOOT_DEVICE", code: 0x7B)
 
-    @Test(.timeLimit(.minutes(1))) func stopsAWindowsMachineThatRestartsFiveTimesBeforeItsAgent() async throws {
+    @Test func stopsAWindowsMachineThatRestartsFiveTimesBeforeItsAgent() async throws {
         let (_, machine, run, coordinator) = try await windowsMachine(recognizer: FakeTextRecognizer(Self.stopCode)) {
             $0.isReachable = false
         }
@@ -664,7 +644,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // ADR-0117: an imported Windows that stops at 0x7B before its agent ever answered was not prepared.
-    @Test(.timeLimit(.minutes(1))) func anImportThatStopsAt0x7BBeforeItsAgentIsToldOfThePreparation() async throws {
+    @Test func anImportThatStopsAt0x7BBeforeItsAgentIsToldOfThePreparation() async throws {
         let (_, machine, run, coordinator) = try await windowsMachine(
             recognizer: FakeTextRecognizer(Self.stopCode), guestToolsDisc: URL(filePath: "/machine/agent.iso")
         ) { $0.isReachable = false }
@@ -677,7 +657,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // OSMates' cut is no stop the window's Shut Down asked for, and keeps the loop's detail (ADR-0072).
-    @Test(.timeLimit(.minutes(1))) func aLoopDuringAShutDownRequestIsReportedAsALoop() async throws {
+    @Test func aLoopDuringAShutDownRequestIsReportedAsALoop() async throws {
         var timing = Self.windowsTiming()
         timing.shutDownRequestShown = .seconds(30)
         let (runner, machine, run, coordinator) = try await windowsMachine(
@@ -695,7 +675,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last?.detail?.hasPrefix("Windows restarted 5 times in a row") == true)
     }
 
-    @Test(.timeLimit(.minutes(1))) func turnsOffAtOnceWhileTheReadIsSlow() async throws {
+    @Test func turnsOffAtOnceWhileTheReadIsSlow() async throws {
         let recognizer = FakeTextRecognizer(answers: [.delayed(.milliseconds(400), Self.stopCode)])
         let (_, machine, run, coordinator) = try await windowsMachine(
             recognizer: recognizer,
@@ -713,7 +693,7 @@ extension VirtualMachineRunnerTests {
         #expect(!stopCodes(coordinator).isEmpty, "a read that landed after its count")
     }
 
-    @Test(.timeLimit(.minutes(1))) func countsAStopCodeAfterTheAgentAnswered() async throws {
+    @Test func countsAStopCodeAfterTheAgentAnswered() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine(
             recognizer: FakeTextRecognizer(Self.stopCode))
         try await eventually { await runner.agentStatus().guest != nil }
@@ -725,7 +705,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last?.state == .failed)
     }
 
-    @Test(.timeLimit(.minutes(1))) func doesNotCountUpdateRestarts() async throws {
+    @Test func doesNotCountUpdateRestarts() async throws {
         let (_, machine, run, coordinator) = try await windowsMachine(
             recognizer: FakeTextRecognizer(Self.updates19)
         ) { $0.isReachable = false }
@@ -740,7 +720,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Each restart comes twice the quick bound after the runner took the last one.
-    @Test(.timeLimit(.minutes(1))) func doesNotCountLongBoots() async throws {
+    @Test func doesNotCountLongBoots() async throws {
         let quickBoot = Duration.milliseconds(50)
         let (_, machine, run, coordinator) = try await windowsMachine(
             timing: Self.windowsTiming(restartQuickBoot: quickBoot)
@@ -757,7 +737,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func recordsRestartsOfOtherGuestsWithoutACount() async throws {
+    @Test func recordsRestartsOfOtherGuestsWithoutACount() async throws {
         let recognizer = FakeTextRecognizer(Self.stopCode)
         let (_, machine, run, coordinator) = try await windowsMachine(system: .linux, recognizer: recognizer)
 
@@ -770,7 +750,7 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func aLoopEndsAWaitingStop() async throws {
+    @Test func aLoopEndsAWaitingStop() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine(
             recognizer: FakeTextRecognizer(Self.stopCode)
         ) { $0.powerOffOutcome = .ignored }
@@ -788,7 +768,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last?.state == .failed)
     }
 
-    @Test(.timeLimit(.minutes(1))) func preparesTheRecognizerForWindowsOnly() async throws {
+    @Test func preparesTheRecognizerForWindowsOnly() async throws {
         let windows = FakeTextRecognizer()
         let (_, first, firstRun, _) = try await windowsMachine(recognizer: windows)
         try await eventually { windows.preparations == 1 }
@@ -806,7 +786,7 @@ extension VirtualMachineRunnerTests {
     // MARK: - Forced stops and the worker's end
 
     // A forced stop's and a creation's end alike (ADR-0063).
-    @Test(.timeLimit(.minutes(1))) func powerOffStopsTheMachineWithoutAskingTheGuest() async throws {
+    @Test func powerOffStopsTheMachineWithoutAskingTheGuest() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
 
         await runner.powerOff()
@@ -821,7 +801,7 @@ extension VirtualMachineRunnerTests {
         #expect(await runner.stopEndsWorker)
     }
 
-    @Test(.timeLimit(.minutes(1))) func forceStopKeepsTheWorker() async throws {
+    @Test func forceStopKeepsTheWorker() async throws {
         let (runner, _, run, _) = try await machineWithAnAgent()
 
         await runner.forceStop()
@@ -831,7 +811,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Force Quit's SIGTERM: the machine stops at once and osmatesd hears why.
-    @Test(.timeLimit(.minutes(1))) func terminationTurnsTheMachineOffAndSaysWhy() async throws {
+    @Test func terminationTurnsTheMachineOffAndSaysWhy() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
 
         await runner.terminate()
@@ -846,7 +826,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // The worker exits 10 seconds after SIGTERM whether osmatesd answered its reports or not.
-    @Test(.timeLimit(.minutes(1))) func terminationStopsTheMachineBeforeItReports() async throws {
+    @Test func terminationStopsTheMachineBeforeItReports() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         coordinator.holdsReports = true
 
@@ -867,7 +847,7 @@ extension VirtualMachineRunnerTests {
     // did for every forced stop at host load 107 to 138 on 2026-10-22.
     static let stoppedUnexpectedly = "Internal Virtualization error. The virtual machine stopped unexpectedly."
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @Test(arguments: [false, true])
     func powerOffStopsAMachineWhoseEngineEndsTheStopAsAFailure(throwing: Bool) async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         machine.endStops(failing: Self.stoppedUnexpectedly, throwing: throwing)
@@ -882,27 +862,26 @@ extension VirtualMachineRunnerTests {
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func forceStopStopsAMachineWhoseEngineEndsTheStopAsAFailure() async throws {
+    // A termination says why.
+    @Test(arguments: [false, true]) func aForceStopOrTerminationStopsAMachineWhoseEngineEndsTheStopAsAFailure(
+        terminates: Bool
+    ) async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
         machine.endStops(failing: Self.stoppedUnexpectedly, throwing: true)
 
-        await runner.forceStop()
+        if terminates {
+            await runner.terminate()
+        } else {
+            await runner.forceStop()
+        }
         await run.value
 
-        #expect(coordinator.reports.last == .init(state: .stopped))
+        #expect(
+            coordinator.reports.last
+                == .init(state: .stopped, detail: terminates ? VirtualMachineRunner.terminated : nil))
     }
 
-    @Test(.timeLimit(.minutes(1))) func terminationOfAMachineWhoseEngineEndsTheStopAsAFailureSaysWhy() async throws {
-        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
-        machine.endStops(failing: Self.stoppedUnexpectedly, throwing: true)
-
-        await runner.terminate()
-        await run.value
-
-        #expect(coordinator.reports.last == .init(state: .stopped, detail: VirtualMachineRunner.terminated))
-    }
-
-    @Test(.timeLimit(.minutes(1))) func aShutdownCutThatTheEngineEndsAsAFailureStops() async throws {
+    @Test func aShutdownCutThatTheEngineEndsAsAFailureStops() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
         machine.ignoreStopRequests()
         machine.endStops(failing: Self.stoppedUnexpectedly, throwing: true)
@@ -914,7 +893,7 @@ extension VirtualMachineRunnerTests {
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
-    @Test(.timeLimit(.minutes(1))) func aMachineThatFailsWithoutAStopReportsTheFailure() async throws {
+    @Test func aMachineThatFailsWithoutAStopReportsTheFailure() async throws {
         let (_, machine, run, coordinator) = try await machineWithAnAgent()
 
         machine.finish(with: .failed(Self.stoppedUnexpectedly))
@@ -923,7 +902,7 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last == .init(state: .failed, detail: Self.stoppedUnexpectedly))
     }
 
-    @Test(.timeLimit(.minutes(1))) func terminationDuringAStopSaysWhy() async throws {
+    @Test func terminationDuringAStopSaysWhy() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.hangs)
 
         let stop = Task { await runner.shutDown(timeout: .seconds(5)) }

@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesPresentation
 import OSMatesTesting
 import Observation
@@ -574,9 +575,7 @@ import Testing
     }
 
     func waitForHeldReads(_ count: Int) async throws {
-        for _ in 0..<500 where access.heldReads < count {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { access.heldReads >= count }
         try #require(access.heldReads == count)
     }
 
@@ -883,13 +882,9 @@ import Testing
             access: access, now: { now }, timing: PermissionsModel.Timing(refresh: .milliseconds(10)))
         let following = Task { await model.follow() }
         defer { following.cancel() }
-        for _ in 0..<500 where !model.isLoaded {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { model.isLoaded }
         access.permissionsShown.grants.append(Self.grant(Self.helper, .machine(Self.dev), [.snapshots]))
-        for _ in 0..<500 where model.rows(on: Self.dev).count < 2 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(every: .milliseconds(10)) { model.rows(on: Self.dev).count >= 2 }
         #expect(model.rows(on: Self.dev).map(\.client) == [Self.claude.key, Self.helper.key])
         following.cancel()
         await following.value

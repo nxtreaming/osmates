@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import OSMatesGPU
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesHypervisor
@@ -23,7 +24,8 @@ import Testing
 
     func edid(of gpu: VirtioGPU) -> [UInt8] {
         let reply = VirtioGPUTests.commands(
-            [VirtioGPUTests.header(0x010A) + VirtioGPUTests.words(0, 0)], responseLength: 1056, on: driver, gpu)[0]
+            [VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(0, 0)], responseLength: 1056, on: driver, gpu)[
+                0]
         let size = Int(reply[24]) | Int(reply[25]) << 8
         return Array(reply[32..<(32 + size)])
     }

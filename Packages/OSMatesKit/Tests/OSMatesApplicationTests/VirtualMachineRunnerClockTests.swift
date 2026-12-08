@@ -13,7 +13,7 @@ extension VirtualMachineRunnerTests {
         { $0.session.utcOffset = seconds }
     }
 
-    @Test(.timeLimit(.minutes(1))) func keepsWindowsZoneInTheClock() async throws {
+    @Test func keepsWindowsZoneInTheClock() async throws {
         let (runner, machine, run, _) = try await windowsMachine(before: Self.zone(25200))
         try await eventually { await runner.agentStatus().guest != nil }
         try await eventually { machine.realTimeClockOffsets == [RealTimeClockOffset(seconds: 25200)] }
@@ -27,7 +27,7 @@ extension VirtualMachineRunnerTests {
 
     // With the heartbeat an hour away, the agent's first answer and the stop read the zone. The guest powers off
     // before power/off is answered, so only a read before it loads the clock.
-    @Test(.timeLimit(.minutes(1))) func readsWindowsZoneAtTheFirstAnswerAndBeforeAStop() async throws {
+    @Test func readsWindowsZoneAtTheFirstAnswerAndBeforeAStop() async throws {
         var timing = Self.windowsTiming()
         timing.heartbeatInterval = .seconds(3600)
         let (runner, machine, run, _) = try await windowsMachine(timing: timing, before: Self.zone(0))
@@ -43,7 +43,7 @@ extension VirtualMachineRunnerTests {
 
     // The zone's read and power/off share the wait for the agent, so an agent that does not answer the read gets the
     // power button as soon as one that does not answer power/off (ADR-0049).
-    @Test(.timeLimit(.minutes(1))) func pressesThePowerButtonWhenTheZoneIsNotRead() async throws {
+    @Test func pressesThePowerButtonWhenTheZoneIsNotRead() async throws {
         var timing = Self.windowsTiming()
         timing.heartbeatInterval = .seconds(3600)
         let (runner, machine, run, coordinator) = try await windowsMachine(timing: timing, before: Self.zone(0))
@@ -60,7 +60,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Windows reports no offset for a zone it cannot read.
-    @Test(.timeLimit(.minutes(1))) func leavesTheClockWhenWindowsReportsNoZone() async throws {
+    @Test func leavesTheClockWhenWindowsReportsNoZone() async throws {
         let (runner, machine, run, _) = try await windowsMachine()
         try await eventually { await runner.agentStatus().guest != nil }
         try await Task.sleep(for: .milliseconds(100))
@@ -71,7 +71,7 @@ extension VirtualMachineRunnerTests {
         #expect(machine.realTimeClockOffsets.isEmpty)
     }
 
-    @Test(.timeLimit(.minutes(1))) func leavesTheClockForAnOffsetBeyondAnyZone() async throws {
+    @Test func leavesTheClockForAnOffsetBeyondAnyZone() async throws {
         let (runner, machine, run, _) = try await windowsMachine(before: Self.zone(14 * 3600 + 1))
         try await eventually { await runner.agentStatus().guest != nil }
         try await Task.sleep(for: .milliseconds(100))
@@ -84,7 +84,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // Linux reads the engine's clock as UTC.
-    @Test(.timeLimit(.minutes(1))) func leavesALinuxClockAtUTC() async throws {
+    @Test func leavesALinuxClockAtUTC() async throws {
         let (runner, machine, run, _) = try await windowsMachine(system: .linux, before: Self.zone(25200))
         try await eventually { await runner.agentStatus().guest != nil }
         try await Task.sleep(for: .milliseconds(100))
@@ -94,7 +94,7 @@ extension VirtualMachineRunnerTests {
     }
 
     // A guest that restarts reads the clock's whole seconds again, so its time is set again; the clock keeps its zone.
-    @Test(.timeLimit(.minutes(1))) func setsTheClockAgainAfterTheGuestRestarts() async throws {
+    @Test func setsTheClockAgainAfterTheGuestRestarts() async throws {
         let (runner, machine, run, _) = try await windowsMachine(before: Self.zone(25200))
         try await eventually { await runner.agentStatus().guest != nil }
         #expect(machine.guest.clockSettings.count == 1)

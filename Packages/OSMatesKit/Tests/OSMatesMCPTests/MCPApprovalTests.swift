@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesMCP
 import OSMatesTesting
 import Synchronization
@@ -346,8 +347,8 @@ struct GatedHarness {
         #expect(elicitation["url"] == .string(question.id.url.absoluteString))
 
         try await harness.access.answer(question.id, with: .allow(duration: .session, scopes: [.observe]))
-        for _ in 0..<200 where await harness.client.notifications("notifications/elicitation/complete").isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually(every: .milliseconds(10)) {
+            await !harness.client.notifications("notifications/elicitation/complete").isEmpty
         }
         let complete = await harness.client.notifications("notifications/elicitation/complete")
         #expect(complete.first?["params"]?["elicitationId"] == .string(question.id.description))

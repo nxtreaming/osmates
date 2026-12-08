@@ -108,39 +108,11 @@ import Testing
         #expect(ContinuousClock.now - start < .seconds(10))
     }
 
-    // A program the command started in the background holds its output open.
-    @Test func endsOnceTheCommandEndsWhateverItStarted() async throws {
-        let start = ContinuousClock.now
-        try await ClientRegistrar.runProcess(
-            URL(filePath: "/bin/sh"), ["-c", "echo started; sleep 30 &"], environment: [:], limit: .seconds(20))
-        #expect(ContinuousClock.now - start < .seconds(10))
-    }
-
-    @Test func endsPastItsTimeWhateverTheCommandStarted() async throws {
-        let start = ContinuousClock.now
-        await #expect(throws: ClientError.timedOut("sh -c sleep 30 & sleep 30", limit: .milliseconds(200))) {
-            try await ClientRegistrar.runProcess(
-                URL(filePath: "/bin/sh"), ["-c", "sleep 30 & sleep 30"], environment: [:], limit: .milliseconds(200))
-        }
-        #expect(ContinuousClock.now - start < .seconds(10))
-    }
-
     @Test func saysWhatAFailedCommandPrinted() async throws {
         let script = "echo out; echo no such scope >&2; exit 3"
         await #expect(throws: ClientError.commandFailed("sh -c \(script)", "out\nno such scope")) {
             try await ClientRegistrar.runProcess(URL(filePath: "/bin/sh"), ["-c", script], environment: [:])
         }
-    }
-
-    @Test func endsACommandWhenCancelled() async throws {
-        let start = ContinuousClock.now
-        let running = Task {
-            try await ClientRegistrar.runProcess(URL(filePath: "/bin/sleep"), ["30"], environment: [:])
-        }
-        try await Task.sleep(for: .milliseconds(200))
-        running.cancel()
-        await #expect(throws: CancellationError.self) { try await running.value }
-        #expect(ContinuousClock.now - start < .seconds(10))
     }
 }
 

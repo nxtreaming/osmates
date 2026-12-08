@@ -1,0 +1,67 @@
+{
+  "bootloader" : {
+    "extraKernelParams" : "console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80"
+  },
+  "hostname" : {
+    "static" : "srv"
+  },
+  "localization" : {
+    "keyboard" : "us",
+    "language" : "de_DE.UTF-8",
+    "timezone" : "Europe/Berlin"
+  },
+  "network" : {
+    "connections" : [
+      {
+        "autoconnect" : true,
+        "id" : "osmates",
+        "method4" : "auto",
+        "method6" : "auto",
+        "nameservers" : [
+          "192.168.50.1"
+        ]
+      }
+    ]
+  },
+  "product" : {
+    "id" : "openSUSE_Leap"
+  },
+  "scripts" : {
+    "post" : [
+      {
+        "chroot" : false,
+        "content" : "#!/bin/sh\nd=$(findfs LABEL=OEMDRV) && mkdir -p /run/osmates && mount -o ro \"$d\" /run/osmates && sh /run/osmates/osmates-setup\n",
+        "name" : "osmates-setup"
+      }
+    ],
+    "pre" : [
+      {
+        "content" : "#!/bin/sh\ncat > /run/osmates-profile-watch << 'WATCH'\n#!/bin/sh\nconsole=/dev/hvc0\nwhile systemctl -q is-active agama-autoinstall.service; do\n    sleep 2\ndone\nskipped=$(journalctl -u agama-autoinstall.service -o cat --no-pager \\\n    | grep -F 'Skipping the auto-installation' | tail -n 1)\n[ -n \"$skipped\" ] || exit 0\nwhy=$(journalctl -u agama-web-server.service -o cat --no-pager \\\n    | sed -n 's/^Server return error //p' | tail -n 1)\n[ -n \"$why\" ] || why=$skipped\nwhy=$(printf '%s' \"$why\" | tr -cd ' -~' | cut -c 1-150)\nprintf '\\nOSMATES-DESKTOP failed Agama did not take the profile: %s\\n' \"$why\" > \"$console\"\nWATCH\nsystemd-run --unit=osmates-profile-watch --collect sh /run/osmates-profile-watch > /dev/null 2>&1\nexit 0\n",
+        "name" : "osmates-profile-watch"
+      }
+    ]
+  },
+  "storage" : {
+    "drives" : [
+      {
+        "partitions" : [
+          {
+            "filesystem" : {
+              "path" : "/"
+            },
+            "size" : {
+              "min" : "5 GiB"
+            }
+          }
+        ],
+        "search" : "/dev/vda"
+      }
+    ]
+  },
+  "user" : {
+    "fullName" : "me",
+    "hashedPassword" : true,
+    "password" : "!",
+    "userName" : "me"
+  }
+}

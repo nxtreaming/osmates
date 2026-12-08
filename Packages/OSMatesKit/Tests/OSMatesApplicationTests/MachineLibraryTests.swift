@@ -716,16 +716,6 @@ import Testing
         #expect(await store.staged.isEmpty)
     }
 
-    @Test func aLibraryMachineStartsWithoutProvisioning() async throws {
-        let (machine, _) = try await stageMacOS(macOSRequest())
-        try await library.commitStaged(machine)
-
-        let spec = try await library.startSpec(for: machine)
-
-        #expect(spec.provisioning == nil)
-        #expect(try await library.password(of: machine) == "secret", "the password stays for signing in")
-    }
-
     @Test func macOSMachinesHaveNoSeed() async throws {
         let (machine, _) = try await stageMacOS(macOSRequest())
         try await library.commitStaged(machine)

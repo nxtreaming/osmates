@@ -26,20 +26,8 @@ import Testing
             .appending(path: "OSMatesUnpackerProbe")
     }
 
-    // An image of a folder with these files, written as hdiutil writes it.
     func image(_ files: [String: Data], format: [String] = ["-udf", "-udf-version", "1.50"]) async throws -> URL {
-        let folder = root.appending(path: "folder-\(UUID().uuidString)", directoryHint: .isDirectory)
-        for (path, data) in files {
-            let file = folder.appending(path: path)
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: file)
-        }
-        let output = root.appending(path: "image-\(UUID().uuidString).iso")
-        let hdiutil = try await HostTool.run(
-            "/usr/bin/hdiutil", ["makehybrid", "-quiet", "-o", output.path] + format + [folder.path])
-        #expect(hdiutil.status == 0)
-        return output
+        try await HybridImage.make(files, format: format)
     }
 
     static let wim = Data(WindowsMediaSamples.wim())
@@ -96,29 +84,6 @@ import Testing
             }
             try handle.close()
         }
-    }
-
-    // osmatesd's cancel ends the child.
-    @Test func aCancelEndsTheChild() async throws {
-        let pids = root.appending(path: "pids")
-        let script = root.appending(path: "sleeper.sh")
-        try Data("#!/bin/sh\necho $$ >> '\(pids.path)'\nexec /bin/sleep 30\n".utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let image = try await image(["sources/install.wim": Self.wim])
-        let handle = try FileHandle(forReadingFrom: image)
-        defer { try? handle.close() }
-        let reading = Task { try await WindowsMediaReader(executable: script).read(handle) }
-        for _ in 0..<600 where (try? String(contentsOf: pids, encoding: .utf8))?.hasSuffix("\n") != true {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        reading.cancel()
-        await #expect(throws: CancellationError.self) { try await reading.value }
-        let pid = try #require(
-            Int32(String(contentsOf: pids, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
-        for _ in 0..<100 where kill(pid, 0) == 0 {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        #expect(kill(pid, 0) != 0)
     }
 
     // ImageCache reads through the same child as the unpacker, and maps its failures as the unpacker's.

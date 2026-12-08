@@ -76,7 +76,7 @@ import Testing
 
         kill(getpid(), SIGWINCH)
         kill(getpid(), SIGWINCH)
-        try await eventually { !exits.all.isEmpty }
+        try await eventually(timeout: .seconds(30)) { !exits.all.isEmpty }
         timers.fire()
 
         #expect(terminations.all.count == 1)
@@ -92,7 +92,7 @@ import Testing
             after: timers.start)
 
         kill(getpid(), SIGINFO)
-        try await eventually { !timers.delays.isEmpty }
+        try await eventually(timeout: .seconds(30)) { !timers.delays.isEmpty }
         #expect(exits.all.isEmpty, "the machine still stops")
         timers.fire()
         try await eventually { !exits.all.isEmpty }

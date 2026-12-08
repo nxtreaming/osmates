@@ -248,8 +248,11 @@ import Testing
         #expect(reason?.contains("did not answer") == false)
     }
 
-    @Test func aListThatSendsNothingKeepsTheMachine() async throws {
-        let machine = try await sandbox()
+    // Nothing sent, or records that keep coming past the bound of a stop's diff, keep the machine.
+    @Test(arguments: [(Duration.seconds(60), "sent nothing"), (.milliseconds(500), "took longer than")])
+    func aStopsDiffThatSendsNoEndKeepsTheMachine(bound: Duration, says outstanding: String) async throws {
+        let supervisor = makeSupervisor(diffAtStop: bound)
+        let machine = try await sandbox(on: supervisor)
         control.guest.endless = [Self.agent]
         _ = try await supervisor.stop(machine.id, force: false, workspace: .take)
         try await eventually(timeout: .seconds(20)) { control.stopCount > 0 }
@@ -257,7 +260,7 @@ import Testing
         try await eventually(timeout: .seconds(20)) {
             try await library.machine(named: "sbx").workspace?.outstanding != nil
         }
-        #expect(try await library.machine(named: "sbx").workspace?.outstanding?.contains("sent nothing") == true)
+        #expect(try await library.machine(named: "sbx").workspace?.outstanding?.contains(outstanding) == true)
     }
 
     // ADR-0060's bound starts once the diff has ended.
@@ -270,20 +273,6 @@ import Testing
         #expect(control.powerOffCount == 0 && launcher.forceTerminated.isEmpty && control.stopCount == 0)
         try await eventually(timeout: .seconds(20)) { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
-    }
-
-    // A guest that keeps the list coming, as progress records do, holds a stop no longer than its bound.
-    @Test func aStopsDiffHasABound() async throws {
-        let supervisor = makeSupervisor(diffAtStop: .milliseconds(500))
-        let machine = try await sandbox(on: supervisor)
-        control.guest.endless = [Self.agent]
-        _ = try await supervisor.stop(machine.id, force: false, workspace: .take)
-        try await eventually(timeout: .seconds(20)) { control.stopCount > 0 }
-        try await supervisor.report(.stopped, detail: nil, for: machine.id)
-        try await eventually(timeout: .seconds(20)) {
-            try await library.machine(named: "sbx").workspace?.outstanding != nil
-        }
-        #expect(try await library.machine(named: "sbx").workspace?.outstanding?.contains("took longer than") == true)
     }
 
     // A push, a diff and a stop's diff share the bundle's workspace folder and the record.

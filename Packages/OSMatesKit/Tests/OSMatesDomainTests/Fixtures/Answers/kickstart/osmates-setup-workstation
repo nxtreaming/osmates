@@ -1,0 +1,60 @@
+#!/bin/sh
+set -u
+console=/dev/hvc0
+here=$(dirname "$0")
+target=${ANA_INSTALL_PATH:-/mnt/sysimage}
+staged=/var/lib/osmates/install
+agent=osmates-agent
+installer=osmates-install
+user='me'
+sudoers=/etc/sudoers.d/90-osmates
+
+say() {
+    printf '\nOSMATES-DESKTOP %s\n' "$*" > "$console"
+}
+
+fail() {
+    : > /run/osmates-setup-failed
+    say "failed $1: exit $2"
+    exit "$2"
+}
+
+[ -d "$target/etc" ] || fail target 1
+say "progress 80"
+mkdir -p "$target$staged" || fail copy $?
+cp "$here/$agent" "$here/$installer" "$target$staged/" || fail copy $?
+chroot "$target" sh "$staged/$installer" > "$console" 2>&1 || fail agent $?
+rm -rf "$target$staged"
+[ -x "$target/usr/local/bin/osmates-agent" ] || fail agent 1
+{ printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$user" > "$target$sudoers" && chmod 0440 "$target$sudoers"; } \
+    || fail sudo $?
+chroot "$target" restorecon -F /usr/local/bin/osmates-agent /etc/systemd/system/osmates-agent.service \
+    /etc/systemd/system/osmates-rosetta.service "$sudoers" > "$console" 2>&1 || fail selinux $?
+gdm=/etc/gdm/custom.conf
+dconf=/etc/dconf/db/local.d/00-osmates
+printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=%s\n' "$user" > "$target$gdm" || fail autologin $?
+{ mkdir -p "$target${dconf%/*}" && cat > "$target$dconf" << 'EOF'
+[org/gnome/desktop/screensaver]
+lock-enabled=false
+
+[org/gnome/desktop/session]
+idle-delay=uint32 0
+
+[org/gnome/settings-daemon/plugins/power]
+sleep-inactive-ac-type='nothing'
+sleep-inactive-battery-type='nothing'
+
+[org/gnome/desktop/interface]
+toolkit-accessibility=true
+EOF
+} || fail settings $?
+profile=$target/etc/dconf/profile/user
+if [ ! -e "$profile" ]; then
+    { mkdir -p "${profile%/*}" && printf 'user-db:user\nsystem-db:local\n' > "$profile"; } || fail settings $?
+fi
+chroot "$target" dconf update > "$console" 2>&1 || fail settings $?
+chroot "$target" systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target \
+    suspend-then-hibernate.target > "$console" 2>&1 || fail sleep $?
+chroot "$target" systemctl set-default graphical.target > "$console" 2>&1 || fail target $?
+chroot "$target" restorecon -RF "$gdm" /etc/dconf > "$console" 2>&1 || fail selinux $?
+say "progress 90"

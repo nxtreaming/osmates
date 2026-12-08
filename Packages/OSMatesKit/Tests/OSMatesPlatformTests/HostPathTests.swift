@@ -100,4 +100,15 @@ import Testing
         #expect(files.path(of: HandedFile(handle: handle, name: "media.iso")) == file.path)
         try? FileManager.default.removeItem(at: root)
     }
+
+    // An ISO opened through a link is the file it leads to, which the person approves (ADR-0047).
+    @Test func aFileHandedThroughALinkIsTheFileItLeadsTo() throws {
+        let file = root.appending(path: "outside/Win11_25H2_English_Arm64.iso")
+        try Data("iso".utf8).write(to: file)
+        let link = root.appending(path: "allowed/win.iso")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        let handle = try FileHandle(forReadingFrom: link)
+        #expect(files.path(of: HandedFile(handle: handle, name: "win.iso")) == file.path)
+        try? FileManager.default.removeItem(at: root)
+    }
 }

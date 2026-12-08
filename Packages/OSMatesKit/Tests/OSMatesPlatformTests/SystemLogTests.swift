@@ -3,6 +3,7 @@ import Foundation
 import OSLog
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import Testing
 
 @testable import OSMatesPlatform
@@ -110,11 +111,10 @@ import Testing
                 in: Self.window, predicate: "x", within: .seconds(60))
         }
         // Up to 30 seconds, so that a loaded host passes too.
-        let deadline = ContinuousClock.now + .seconds(30)
-        var pid = ToolWatchdog.pid(in: marker)
-        while pid == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(100))
+        var pid: Int32?
+        try await eventually(timeout: .seconds(30), every: .milliseconds(100)) {
             pid = ToolWatchdog.pid(in: marker)
+            return pid != nil
         }
         let running = try #require(pid)
         task.cancel()

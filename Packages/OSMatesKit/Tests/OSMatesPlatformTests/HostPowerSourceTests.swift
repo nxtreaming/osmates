@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -88,10 +89,7 @@ import Testing
         let source = HostPowerSource()
         let calls = Calls()
         source.onChange { calls.count.withLock { $0 += 1 } }
-        let deadline = ContinuousClock.now + .seconds(2)
-        while calls.count.withLock({ $0 }) == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually(timeout: .seconds(2), every: .milliseconds(10)) { calls.count.withLock({ $0 }) != 0 }
         #expect(calls.count.withLock { $0 } >= 1)
 
         source.onChange {

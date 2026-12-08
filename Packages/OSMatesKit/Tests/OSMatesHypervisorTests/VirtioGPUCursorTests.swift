@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -10,15 +11,20 @@ extension VirtioGPUTests {
     // A 64 by 48 scanout and a 64 by 64 cursor resource, id 2.
     func cursorScanout() {
         start()
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 64, 48))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 64, 48))) == 0x1100)
         let screen = Data(AML.bytes(Self.framebuffer) + AML.bytes(UInt32(64 * 48 * 4)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0106) + Self.words(1, 1), extra: screen)) == 0x1100)
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 64, 48, 0, 1))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(1, 1), extra: screen)) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 64, 48, 0, 1))) == 0x1100)
         let shape = Self.framebuffer + 0x10000
-        #expect(type(of: send(Self.header(0x0101) + Self.words(2, 1, 64, 64))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(2, 1, 64, 64))) == 0x1100)
         let entry = Data(AML.bytes(shape) + AML.bytes(UInt32(64 * 64 * 4)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0106) + Self.words(2, 1), extra: entry)) == 0x1100)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 64, 64, 0, 0, 2, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(2, 1), extra: entry)) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 64, 64, 0, 0, 2, 0)))
+                == 0x1100)
     }
 
     // Linux sends the hot spot with UPDATE_CURSOR only; MOVE_CURSOR moves the shape's top left.
@@ -67,7 +73,9 @@ extension VirtioGPUTests {
     @Test func eachShapeGoesToTheMacsPointerAndTheWindowCanLeaveItOut() throws {
         cursorScanout()
         memory.write(Data(repeating: 0xFF, count: 64 * 64 * 4), at: Self.framebuffer + 0x10000)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 64, 64, 0, 0, 2, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 64, 64, 0, 0, 2, 0)))
+                == 0x1100)
         cursor(0x0300, x: 0, y: 0, resource: 2, hotX: 3, hotY: 4)
         cursor(0x0301, x: 8, y: 8, resource: 0, hotX: 0, hotY: 0)
         let shapes = signals.cursors.withLock { $0 }
@@ -100,21 +108,28 @@ extension VirtioGPUTests {
     // Linux makes a cursor's buffer B8G8R8X8, its fourth byte the cursor's alpha: a clear pixel shows the frame.
     @Test func aCursorWithoutAlphaInItsFormatKeepsItsAlpha() throws {
         start()
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 64, 48))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 64, 48))) == 0x1100)
         let screen = Data(AML.bytes(Self.framebuffer) + AML.bytes(UInt32(64 * 48 * 4)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0106) + Self.words(1, 1), extra: screen)) == 0x1100)
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 64, 48, 0, 1))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(1, 1), extra: screen)) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 64, 48, 0, 1))) == 0x1100)
         let shape = Self.framebuffer + 0x10000
         var pixels = Data(count: 64 * 64 * 4)
         pixels[0] = 0xFF
         pixels[3] = 0xFF
         memory.write(pixels, at: shape)
-        #expect(type(of: send(Self.header(0x0101) + Self.words(2, 2, 64, 64))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(2, 2, 64, 64))) == 0x1100)
         let entry = Data(AML.bytes(shape) + AML.bytes(UInt32(64 * 64 * 4)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0106) + Self.words(2, 1), extra: entry)) == 0x1100)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 64, 64, 0, 0, 2, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(2, 1), extra: entry)) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 64, 64, 0, 0, 2, 0)))
+                == 0x1100)
         memory.write(Data(repeating: 0xFF, count: 64 * 48 * 4), at: Self.framebuffer)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 64, 48, 0, 0, 1, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 64, 48, 0, 0, 1, 0)))
+                == 0x1100)
         cursor(0x0300, x: 0, y: 0, resource: 2, hotX: 0, hotY: 0)
         let drawn = Self.pixels(of: try #require(gpu.image(of: 0)))
         #expect(Array(drawn[0..<3]) == [0, 0, 255], "the cursor's one opaque pixel, blue")

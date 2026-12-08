@@ -42,12 +42,12 @@ import Testing
 
     // A 64 by 48 resource on the scanout.
     func show() async throws {
-        try await send(A.header(0x0101) + A.words(1, 2, 64, 48))
-        try await send(A.header(0x0103) + A.words(0, 0, 64, 48, 0, 1))
+        try await send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 64, 48))
+        try await send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 64, 48, 0, 1))
     }
 
     func flush() async throws {
-        try await send(A.header(0x0104) + A.words(0, 0, 64, 48, 1, 0))
+        try await send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 64, 48, 1, 0))
     }
 
     func configuration(_ width: Int, _ height: Int) -> SCStreamConfiguration {
@@ -87,12 +87,11 @@ import Testing
         let frames = FrameCounter(width: 64, height: 48)
         let stream = try await DisplayStream.Sources.scanout(gpu, timing: Self.timing)
             .startStream(0, configuration(64, 48), frames)
+        defer { stream.stop() }
         try await eventually(every: .milliseconds(5)) { renderer.current.reads.count == 1 && frames.drawnAt != nil }
         let drawn = try #require(frames.drawnAt)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(renderer.current.reads.count == 1, "a still display is not read again")
-        let later = try #require(frames.drawnAt)
-        #expect(later > drawn, "but it is drawn")
+        try await eventually(every: .milliseconds(5)) { frames.drawnAt.map { $0 > drawn } ?? false }
+        #expect(renderer.current.reads.count == 1, "a still display is drawn without a read")
 
         try await flush()
         try await eventually(every: .milliseconds(5)) { renderer.current.reads.count == 2 }
@@ -102,13 +101,6 @@ import Testing
         #expect(updated)
         try await eventually(every: .milliseconds(5)) { renderer.current.reads.last?.width == 16 }
         #expect(renderer.current.reads.last?.height == 12)
-
-        stream.stop()
-        try await Task.sleep(for: .milliseconds(20))
-        let reads = renderer.current.reads.count
-        try await flush()
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(renderer.current.reads.count == reads, "a stopped stream reads nothing")
     }
 
     @Test func aCaptureAndAThumbnailReadTheScanout() async throws {

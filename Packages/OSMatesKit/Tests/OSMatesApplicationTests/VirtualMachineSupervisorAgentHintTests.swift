@@ -42,7 +42,7 @@ extension VirtualMachineSupervisorTests {
         control.reportedAgentStatus = GuestAgentStatus(problem: "The guest agent has not answered.")
         try await run(machine, in: supervisor)
         #expect(try await !supervisor.info(of: "dev").agentNeverAnswered)
-        try await eventually { try await supervisor.info(of: "dev").agentNeverAnswered }
+        try await eventually(timeout: .seconds(30)) { try await supervisor.info(of: "dev").agentNeverAnswered }
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
         #expect(try await !supervisor.info(of: "dev").agentNeverAnswered)

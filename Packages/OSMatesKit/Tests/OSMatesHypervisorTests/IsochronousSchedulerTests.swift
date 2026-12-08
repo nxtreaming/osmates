@@ -145,7 +145,7 @@ import Testing
     }
 
     // `stop` returns once the wake in progress ended, and nothing runs after.
-    @Test func stopWaitsForTheThread() {
+    @Test func stopWaitsForTheThread() throws {
         let inWake = Mutex(false)
         let service = Service { _ in
             inWake.withLock { $0 = true }
@@ -155,10 +155,7 @@ import Testing
         }
         let scheduler = scheduler(service)
         scheduler.wake()
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !inWake.withLock({ $0 }), ContinuousClock.now < deadline {
-            Thread.sleep(forTimeInterval: 0.001)
-        }
+        try eventuallyOnThisThread(timeout: .seconds(10), every: .milliseconds(1)) { inWake.withLock({ $0 }) }
         #expect(inWake.withLock { $0 })
         scheduler.stop()
         #expect(!inWake.withLock { $0 })

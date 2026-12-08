@@ -1,0 +1,12 @@
+#cloud-config
+users:
+  - name: "me"
+    shell: "/bin/sh"
+    groups: ["wheel"]
+    passwd: "*"
+    ssh_authorized_keys: ["ssh-ed25519 AAAAC3Nza me@mac", "ssh-ed25519 AAAAC3Nzb work"]
+ssh_pwauth: false
+write_files:
+  - path: "/etc/resolvconf.conf"
+    content: "name_servers=\"192.168.50.1 1.1.1.1\"\n"
+    permissions: "0644"

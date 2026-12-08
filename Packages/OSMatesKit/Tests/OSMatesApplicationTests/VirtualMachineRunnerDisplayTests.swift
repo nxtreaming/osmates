@@ -475,7 +475,7 @@ import Testing
         guest.desktopRefusals = 2
 
         guest.signIn("me")
-        try await eventually { coordinator.events.contains(.signedIn(user: "me")) }
+        try await eventually(timeout: .seconds(30)) { coordinator.events.contains(.signedIn(user: "me")) }
         try await eventually { !guest.displays.isEmpty }
 
         #expect(guest.displays == [DisplaySpec(width: 1920, height: 1200)])

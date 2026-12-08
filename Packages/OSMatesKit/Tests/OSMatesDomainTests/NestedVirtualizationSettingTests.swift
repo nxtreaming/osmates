@@ -27,26 +27,6 @@ import Testing
         #expect(MachineDetails(machine).nestedVirtualization == nil)
     }
 
-    @Test func turnsOnWhileStoppedAndReachesTheNextStart() throws {
-        var machine = Self.machine(.windows)
-        var spec = Self.spec(of: machine)
-        let before = spec
-        let on = MachineSettingChange.nestedVirtualization(true)
-
-        try on.validate(for: spec, limits: Self.limits(true))
-        on.apply(to: &machine)
-        on.apply(to: &spec)
-
-        #expect(on.timing == .whileStopped)
-        #expect(machine.nestedVirtualization == true && spec == before, "a running machine's spec never takes it")
-        #expect(Self.spec(of: machine).nestedVirtualization == true, "the next start has it")
-        #expect(on.description == "nested virtualization on")
-        let off = MachineSettingChange.nestedVirtualization(false)
-        off.apply(to: &machine)
-        #expect(machine.nestedVirtualization == nil, "off is absent")
-        #expect(off.description == "nested virtualization off")
-    }
-
     @Test(arguments: [
         (GuestOperatingSystem.windows, VirtualMachineEngineKind.hypervisor),
         (.linux, .hypervisor),

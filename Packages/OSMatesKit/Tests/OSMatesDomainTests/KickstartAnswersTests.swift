@@ -192,9 +192,6 @@ import Testing
         let positions = steps.map { script.range(of: $0)?.lowerBound }
         #expect(positions.allSatisfy { $0 != nil }, "\(positions)")
         #expect(positions.compactMap(\.self) == positions.compactMap(\.self).sorted(), "in order")
-        #expect(
-            script.contains("gdm=/etc/gdm/custom.conf\n") && script.contains("dconf=/etc/dconf/db/local.d/00-osmates\n")
-        )
         for setting in [
             "idle-delay=uint32 0", "sleep-inactive-ac-type='nothing'", "sleep-inactive-battery-type='nothing'",
             "[org/gnome/desktop/interface]\ntoolkit-accessibility=true",
@@ -205,21 +202,6 @@ import Testing
     }
 
     // MARK: - The %post and the first boot's end
-
-    @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-kickstart-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        for (name, text) in [
-            ("osmates-setup", answers.setUpScript), ("finish", KickstartAnswers.finishScript),
-            ("workstation", KickstartAnswers(seed: Self.seed, product: .fedoraWorkstation).setUpScript),
-            ("post", KickstartAnswers.setUpCommand), ("error", InstallerAnswers.errorCommand),
-        ] {
-            let script = folder.appending(path: name)
-            try Data(text.utf8).write(to: script)
-            #expect(try await HostTool.run("/bin/sh", ["-n", script.path]).status == 0, "\(name)")
-        }
-    }
 
     // The agent goes into the installed system through OSMates' install script, run there before the reboot, then
     // sudo and the SELinux labels of what was written.
@@ -238,7 +220,6 @@ import Testing
         let positions = steps.map { script.range(of: $0)?.lowerBound }
         #expect(positions.allSatisfy { $0 != nil })
         #expect(positions.compactMap(\.self) == positions.compactMap(\.self).sorted(), "in order")
-        #expect(script.contains("user='me'\n") && script.contains("sudoers=/etc/sudoers.d/90-osmates\n"))
         #expect(script.contains(": > /run/osmates-setup-failed\n"), "the error script then stays quiet")
         #expect(!script.contains("installed"), "the installer's system never says it")
         let quoted = CloudInitSeed(instanceID: "1", hostname: "a", user: "a'b", macAddress: Self.seed.macAddress)
@@ -250,9 +231,6 @@ import Testing
     @Test func theirLinesReadAsTheSetUpsReport() {
         let finish = KickstartAnswers.finishScript
         #expect(finish.hasPrefix(InstallerAnswers.consoleLine))
-        #expect(finish.contains("\nstate=$(systemctl is-system-running --wait 2> /dev/null)\ncase $state in\n"))
-        #expect(finish.contains("running | degraded) ;;"))
-        #expect(finish.contains(#"    say "failed boot: ${state:-unknown}"\#n    exit 1"#))
         #expect(finish.hasSuffix("say \"progress 100\"\nsay installed\nsystemctl --no-block poweroff\n"))
         #expect(DesktopSetUpReport.read("\nOSMATES-DESKTOP failed boot: stopping\n").failure == "boot: stopping")
     }

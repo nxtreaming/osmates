@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -114,24 +115,17 @@ import Testing
         return memory.read(Self.response, count: written) ?? Data()
     }
 
-    static func header(_ type: UInt32, flags: UInt32 = 0, fence: UInt64 = 0) -> [UInt8] {
-        AML.bytes(type) + AML.bytes(flags) + AML.bytes(fence) + [UInt8](repeating: 0, count: 8)
-    }
-
-    static func words(_ values: UInt32...) -> [UInt8] {
-        values.flatMap { AML.bytes($0) }
-    }
-
     func type(of response: Data) -> UInt32 {
         response.count >= 4 ? response.le(UInt32.self, at: 0) : 0
     }
 
     // A resource of 4 by 2 pixels with the framebuffer as its backing, on the scanout.
     func makeScanout(format: UInt32 = 2) {
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, format, 4, 2))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, format, 4, 2))) == 0x1100)
         let entry = Data(AML.bytes(Self.framebuffer) + AML.bytes(UInt32(32)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0106) + Self.words(1, 1), extra: entry)) == 0x1100)
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 1))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(1, 1), extra: entry)) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 4, 2, 0, 1))) == 0x1100)
     }
 
     // MARK: - Transport
@@ -193,7 +187,7 @@ import Testing
 
     @Test func interruptsThroughINTxUntilMSIXIsOn() {
         start()
-        send(Self.header(0x0100), responseLength: 408)
+        send(VirtioGPURequests.header(0x0100), responseLength: 408)
         #expect(signals.line.withLock { $0 })
         #expect(gpu.readBAR(0, at: 0x1000, width: 1) == 1, "a queue interrupt")
         #expect(!signals.line.withLock { $0 }, "reading the ISR status deasserts it")
@@ -210,13 +204,13 @@ import Testing
         gpu.writeBAR(0, 99, at: 0x4018, width: 4)
         gpu.writeBAR(0, 0, at: 0x401C, width: 4)
         gpu.writeConfiguration(0x8000, at: 0x42, width: 2)
-        send(Self.header(0x0100), responseLength: 408)
+        send(VirtioGPURequests.header(0x0100), responseLength: 408)
         #expect(signals.messages.withLock { $0.map(\.1) } == [99])
         #expect(!signals.line.withLock { $0 })
 
         // The driver asks for no interrupt while it polls (2.7.7).
         memory.store(UInt16(1), at: Self.driverArea)
-        send(Self.header(0x0100), responseLength: 408)
+        send(VirtioGPURequests.header(0x0100), responseLength: 408)
         #expect(signals.messages.withLock { $0.count } == 1)
     }
 
@@ -257,14 +251,14 @@ import Testing
 
     @Test func tellsItsDisplayAndEDID() throws {
         start()
-        let info = send(Self.header(0x0100, flags: 1, fence: 77), responseLength: 408)
+        let info = send(VirtioGPURequests.header(0x0100, fence: 77), responseLength: 408)
         #expect(info.count == 408)
         #expect(type(of: info) == 0x1101)
         #expect(info.le(UInt32.self, at: 4) == 1 && info.le(UInt64.self, at: 8) == 77, "the fence comes back")
         #expect((0..<6).map { info.le(UInt32.self, at: 24 + $0 * 4) } == [0, 0, 1920, 1200, 1, 0])
         #expect(info.le(UInt32.self, at: 48 + 16) == 0, "the second scanout is not enabled")
 
-        let reply = send(Self.header(0x010A) + Self.words(0, 0), responseLength: 1056)
+        let reply = send(VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(0, 0), responseLength: 1056)
         #expect(type(of: reply) == 0x1104)
         #expect(reply.le(UInt32.self, at: 24) == 256, "the base block and a CTA-861 extension (ADR-0189)")
         let edid = [UInt8](reply.dropFirst(32).prefix(128))
@@ -281,7 +275,9 @@ import Testing
         #expect(Int(edid[59]) | Int(edid[61] >> 4) << 8 == 1200 && Int(edid[60]) | Int(edid[61] & 0xF) << 8 == 35)
         #expect(Array(edid[38..<40]) == [129, 0xC0], "1280 by 720, 16:9, 60 Hz")
         #expect(String(decoding: edid[77..<84], as: UTF8.self) == "OSMates" && edid[75] == 0xFC, "the display's name")
-        #expect(type(of: send(Self.header(0x010A) + Self.words(1, 0), responseLength: 1056)) == 0x1202)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(1, 0), responseLength: 1056))
+                == 0x1202)
     }
 
     @Test func showsWhatTheGuestTransfersAndFlushes() throws {
@@ -291,9 +287,11 @@ import Testing
         #expect(signals.presents.withLock { $0 } == 1)
         // Blue, green, red and white in the first row, as B8G8R8X8.
         memory.write(Data([255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 255, 255, 255, 0]), at: Self.framebuffer)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 1, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 4, 2, 0, 0, 1, 0))) == 0x1100
+        )
         let frames = gpu.frameCount
-        #expect(type(of: send(Self.header(0x0104) + Self.words(0, 0, 4, 2, 1, 0))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 4, 2, 1, 0))) == 0x1100)
         #expect(gpu.frameCount == frames + 1 && signals.presents.withLock { $0 } == 2)
         #expect(gpu.size?.width == 4 && gpu.size?.height == 2)
         let image = try #require(gpu.image())
@@ -302,12 +300,14 @@ import Testing
 
         // A part of the second row, from where it is in the backing.
         memory.write(Data([1, 2, 3, 0, 4, 5, 6, 0]), at: Self.framebuffer + 16 + 8)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(2, 1, 2, 1, 24, 0, 1, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(2, 1, 2, 1, 24, 0, 1, 0)))
+                == 0x1100)
         let updated = Self.pixels(of: try #require(gpu.image()))
         #expect(Array(updated[16..<32]) == [0, 0, 0, 255, 0, 0, 0, 255, 3, 2, 1, 255, 6, 5, 4, 255])
 
         // Disabling the scanout, or a reset, leaves nothing to show.
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 0, 0, 0, 0))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 0, 0, 0, 0))) == 0x1100)
         #expect(gpu.image() == nil)
     }
 
@@ -315,8 +315,8 @@ import Testing
     // Windows' first present is black too. The scanout is drawn once a flush shows a colour.
     @Test func aScanoutIsDrawnOnceAFlushShowsAColour() {
         start()
-        let transfer = Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 1, 0)
-        let flush = Self.header(0x0104) + Self.words(0, 0, 4, 2, 1, 0)
+        let transfer = VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 4, 2, 0, 0, 1, 0)
+        let flush = VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 4, 2, 1, 0)
         makeScanout()
         send(transfer)
         send(flush)
@@ -333,27 +333,28 @@ import Testing
         send(transfer)
         send(flush)
         #expect(gpu.isDrawn, "a black frame of a drawn scanout is the guest's")
-        send(Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 1))
+        send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 4, 2, 0, 1))
         #expect(gpu.isDrawn, "the same resource again")
 
-        #expect(type(of: send(Self.header(0x0101) + Self.words(2, 2, 4, 2))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(2, 2, 4, 2))) == 0x1100)
         let entry = Data(AML.bytes(Self.framebuffer) + AML.bytes(UInt32(32)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0106) + Self.words(2, 1), extra: entry)) == 0x1100)
-        send(Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 2))
-        send(Self.header(0x0104) + Self.words(0, 0, 4, 2, 2, 0))
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(2, 1), extra: entry)) == 0x1100)
+        send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 4, 2, 0, 2))
+        send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 4, 2, 2, 0))
         #expect(!gpu.isDrawn, "a new mode's framebuffer")
         memory.write(Data([9, 0, 0, 0]), at: Self.framebuffer)
-        send(Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 2, 0))
-        send(Self.header(0x0104) + Self.words(0, 0, 4, 2, 2, 0))
+        send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 4, 2, 0, 0, 2, 0))
+        send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 4, 2, 2, 0))
         #expect(gpu.isDrawn)
-        send(Self.header(0x0103) + Self.words(0, 0, 0, 0, 0, 0))
+        send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 0, 0, 0, 0))
         #expect(!gpu.isDrawn)
     }
 
     // Backing entries of any order and length, as a driver's pages are; a row may cross from one into the next.
     @Test func transfersRowsFromScatteredBacking() throws {
         start()
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 4, 2))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 4, 2))) == 0x1100)
         // The resource's 32 bytes, as (where in the framebuffer, how many), with an empty entry among them.
         let pieces: [(UInt64, UInt32)] = [(24, 8), (0, 0), (16, 8), (4, 12), (0, 4)]
         var entries = Data()
@@ -364,11 +365,13 @@ import Testing
             memory.write(Data(values), at: Self.framebuffer + start)
             position += Int(length)
         }
-        let attach = Self.header(0x0106) + Self.words(1, UInt32(pieces.count))
+        let attach = VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(1, UInt32(pieces.count))
         #expect(type(of: send(attach, extra: entries)) == 0x1100)
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 1))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 4, 2, 0, 1))) == 0x1100)
 
-        #expect(type(of: send(Self.header(0x0105) + Self.words(1, 0, 2, 2, 4, 0, 1, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(1, 0, 2, 2, 4, 0, 1, 0))) == 0x1100
+        )
 
         let pixels = Self.pixels(of: try #require(gpu.image()))
         #expect(Array(pixels[4..<12]) == [7, 6, 5, 255, 11, 10, 9, 255], "the first row, across two entries")
@@ -379,56 +382,93 @@ import Testing
     @Test func refusesWhatDoesNotFit() {
         start()
         makeScanout()
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 4, 2))) == 0x1203, "the resource exists")
-        #expect(type(of: send(Self.header(0x0101) + Self.words(0, 2, 4, 2))) == 0x1203, "resource 0")
-        #expect(type(of: send(Self.header(0x0101) + Self.words(2, 9, 4, 2))) == 0x1205, "an unknown format")
-        #expect(type(of: send(Self.header(0x0101) + Self.words(2, 2, 16384, 16384))) == 0x1201, "1 GiB")
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 5, 2, 0, 1))) == 0x1205, "wider than the resource")
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 4, 2, 1, 1))) == 0x1202, "the second scanout")
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 9))) == 0x1203)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 4, 3, 0, 0, 1, 0))) == 0x1205, "taller")
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 9, 0))) == 0x1203)
-        #expect(type(of: send(Self.header(0x0104) + Self.words(0, 0, 4, 2, 9, 0))) == 0x1203)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 4, 2))) == 0x1203,
+            "the resource exists")
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(0, 2, 4, 2))) == 0x1203,
+            "resource 0")
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(2, 9, 4, 2))) == 0x1205,
+            "an unknown format")
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(2, 2, 16384, 16384))) == 0x1201,
+            "1 GiB")
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 5, 2, 0, 1))) == 0x1205,
+            "wider than the resource")
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 4, 2, 1, 1))) == 0x1202,
+            "the second scanout")
+        #expect(type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 4, 2, 0, 9))) == 0x1203)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 4, 3, 0, 0, 1, 0)))
+                == 0x1205, "taller")
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 4, 2, 0, 0, 9, 0))) == 0x1203
+        )
+        #expect(type(of: send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 4, 2, 9, 0))) == 0x1203)
         let outside = Data(AML.bytes(UInt64(0x9000_0000)) + AML.bytes(UInt32(32)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0101) + Self.words(3, 2, 4, 2))) == 0x1100)
-        #expect(type(of: send(Self.header(0x0106) + Self.words(3, 1), extra: outside)) == 0x1205, "not in memory")
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 3, 0))) == 0x1200, "no backing")
-        #expect(type(of: send(Self.header(0x0208) + Self.words(1, 0, 0, 0))) == 0x1200, "a 3D command")
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(3, 2, 4, 2))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(3, 1), extra: outside)) == 0x1205,
+            "not in memory")
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 4, 2, 0, 0, 3, 0)))
+                == 0x1200, "no backing")
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0208) + VirtioGPURequests.words(1, 0, 0, 0))) == 0x1200,
+            "a 3D command")
         #expect(type(of: send([1, 2, 3])) == 0x1200, "less than a header")
 
         // Unreferencing the resource on the scanout disables it.
-        #expect(type(of: send(Self.header(0x0107) + Self.words(1, 0))) == 0x1100)
-        #expect(type(of: send(Self.header(0x0102) + Self.words(1, 0))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0107) + VirtioGPURequests.words(1, 0))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0102) + VirtioGPURequests.words(1, 0))) == 0x1100)
         #expect(gpu.image() == nil)
-        #expect(type(of: send(Self.header(0x0102) + Self.words(1, 0))) == 0x1203)
+        #expect(type(of: send(VirtioGPURequests.header(0x0102) + VirtioGPURequests.words(1, 0))) == 0x1203)
     }
 
     // Each side is bounded before their product, which a guest's 32-bit sizes would overflow; a restore keeps the same
     // bounds.
     @Test func refusesAResourceTooLargeToHold() {
         start()
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 0xFFFF_FFFF, 0xFFFF_FFFF))) == 0x1205)
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 0x8000_0000, 0x8000_0000))) == 0x1205)
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 16385, 1))) == 0x1205, "wider than 16,384")
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 1, 16385))) == 0x1205, "taller than 16,384")
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 16384, 1))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 0xFFFF_FFFF, 0xFFFF_FFFF)))
+                == 0x1205)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 0x8000_0000, 0x8000_0000)))
+                == 0x1205)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 16385, 1))) == 0x1205,
+            "wider than 16,384")
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 1, 16385))) == 0x1205,
+            "taller than 16,384")
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 16384, 1))) == 0x1100)
     }
 
     @Test func drawsTheCursorTheGuestSets() throws {
         start()
         // A 64 by 48 scanout, grey, and a 64 by 64 cursor resource with one opaque red pixel at its hot spot.
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 64, 48))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 64, 48))) == 0x1100)
         let screen = Data(AML.bytes(Self.framebuffer) + AML.bytes(UInt32(64 * 48 * 4)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0106) + Self.words(1, 1), extra: screen)) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(1, 1), extra: screen)) == 0x1100)
         memory.write(Data(repeating: 0x80, count: 64 * 48 * 4), at: Self.framebuffer)
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 64, 48, 0, 0, 1, 0))) == 0x1100)
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 64, 48, 0, 1))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 64, 48, 0, 0, 1, 0)))
+                == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 64, 48, 0, 1))) == 0x1100)
         let shape = Self.framebuffer + 0x10000
-        #expect(type(of: send(Self.header(0x0101) + Self.words(2, 1, 64, 64))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(2, 1, 64, 64))) == 0x1100)
         let entry = Data(AML.bytes(shape) + AML.bytes(UInt32(64 * 64 * 4)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0106) + Self.words(2, 1), extra: entry)) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(2, 1), extra: entry)) == 0x1100)
         memory.write(Data([0, 0, 255, 255]), at: shape + UInt64((3 * 64 + 2) * 4))
-        #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 64, 64, 0, 0, 2, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0105) + VirtioGPURequests.words(0, 0, 64, 64, 0, 0, 2, 0)))
+                == 0x1100)
 
         func pixel(_ x: Int, _ y: Int) throws -> [UInt8] {
             let pixels = Self.pixels(of: try #require(gpu.image()))
@@ -448,13 +488,16 @@ import Testing
     // A flush and a cursor move each wake the window's view, which draws nothing otherwise.
     @Test func tellsOfEachFlushAndCursorMove() {
         start()
-        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 64, 48))) == 0x1100)
+        #expect(type(of: send(VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 64, 48))) == 0x1100)
         let screen = Data(AML.bytes(Self.framebuffer) + AML.bytes(UInt32(64 * 48 * 4)) + AML.bytes(UInt32(0)))
-        #expect(type(of: send(Self.header(0x0106) + Self.words(1, 1), extra: screen)) == 0x1100)
-        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 64, 48, 0, 1))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0106) + VirtioGPURequests.words(1, 1), extra: screen)) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 64, 48, 0, 1))) == 0x1100)
         let afterScanout = signals.changes.withLock { $0 }
 
-        #expect(type(of: send(Self.header(0x0104) + Self.words(0, 0, 64, 48, 1, 0))) == 0x1100)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 64, 48, 1, 0))) == 0x1100)
         let afterFlush = signals.changes.withLock { $0 }
         cursor(0x0301, x: 28, y: 37, resource: 0, hotX: 0, hotY: 0)
 
@@ -465,7 +508,9 @@ import Testing
     // The device takes cursor commands on either queue; the test sends them on the control queue.
     func cursor(_ type: UInt32, x: UInt32, y: UInt32, resource: UInt32, hotX: UInt32, hotY: UInt32) {
         #expect(
-            self.type(of: send(Self.header(type) + Self.words(0, x, y, 0, resource, hotX, hotY, 0))) == 0x1100)
+            self.type(
+                of: send(VirtioGPURequests.header(type) + VirtioGPURequests.words(0, x, y, 0, resource, hotX, hotY, 0)))
+                == 0x1100)
     }
 
     // An image's pixels as red, green, blue and alpha, top row first.
@@ -517,7 +562,7 @@ extension VirtioGPUTests {
     }
 
     static func displayInfo(on driver: VirtioDriver, _ gpu: VirtioGPU) -> [Int] {
-        let info = Data(commands([header(0x0100)], responseLength: 408, on: driver, gpu)[0])
+        let info = Data(commands([VirtioGPURequests.header(0x0100)], responseLength: 408, on: driver, gpu)[0])
         return [Int(info.le(UInt32.self, at: 32)), Int(info.le(UInt32.self, at: 36))]
     }
 
@@ -556,7 +601,9 @@ extension VirtioGPUTests {
         _ = gpu.setPreferredSize(width: 1600, height: 1000)
 
         #expect(Self.displayInfo(on: driver, gpu) == [1600, 1000])
-        let reply = Self.commands([Self.header(0x010A) + Self.words(0, 0)], responseLength: 1056, on: driver, gpu)[0]
+        let reply = Self.commands(
+            [VirtioGPURequests.header(0x010A) + VirtioGPURequests.words(0, 0)], responseLength: 1056, on: driver, gpu)[
+                0]
         let edid = Array(reply[32..<160])
         #expect(Int(edid[56]) | Int(edid[58] >> 4) << 8 == 1600)
         #expect(Int(edid[59]) | Int(edid[61] >> 4) << 8 == 1000)
@@ -579,7 +626,7 @@ extension VirtioGPUTests {
         let (driver, gpu) = Self.driven()
         let change = gpu.setPreferredSize(width: 1600, height: 1000)
         let room = driver.room(408)
-        driver.post(on: 0, readable: [driver.buffer(Self.header(0x0100))], writable: [room])
+        driver.post(on: 0, readable: [driver.buffer(VirtioGPURequests.header(0x0100))], writable: [room])
 
         driver.notify(0)
         Self.clearEvents(1, on: driver)
@@ -685,7 +732,7 @@ extension VirtioGPUTests {
 
     @Test func answersControlCommandsInOrder() {
         let (driver, gpu) = Self.driven()
-        let requests = (1...5).map { Self.header(0x0100, flags: 1, fence: UInt64($0)) }
+        let requests = (1...5).map { VirtioGPURequests.header(0x0100, fence: UInt64($0)) }
 
         let replies = Self.commands(requests, responseLength: 408, on: driver, gpu)
 
@@ -705,7 +752,10 @@ extension VirtioGPUTests {
         driver.start(features: VirtioPCIFunction.version1, queueSizes: [16, 16], vectors: true)
 
         _ = Self.commands(
-            [Self.header(0x0101) + Self.words(1, 2, 4, 2), Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 1)],
+            [
+                VirtioGPURequests.header(0x0101) + VirtioGPURequests.words(1, 2, 4, 2),
+                VirtioGPURequests.header(0x0103) + VirtioGPURequests.words(0, 0, 4, 2, 0, 1),
+            ],
             responseLength: 24, on: driver, gpu)
 
         let ringing = pthread_mach_thread_np(pthread_self())
