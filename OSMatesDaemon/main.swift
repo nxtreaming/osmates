@@ -144,8 +144,7 @@ let reader = AuditReader(
 let recordingStore = FileRecordingStore()
 let recordingReader = RecordingReader(store: recordingStore)
 let hostNetwork = SystemHostNetwork()
-// A Debug osmatesd takes the interface a suite names in TestUplinkInterface as a tunnel the Mac's internet route enters,
-// so that its shared networks follow a new uplink without a VPN (ADR-0078, amended 2026-12-08).
+// Debug only: TestUplinkInterface stands in for a VPN's tunnel, so shared networks move on real guests (ADR-0078).
 #if DEBUG
     let uplink: @Sendable () -> NetworkUplink = {
         UserDefaults.standard.string(forKey: "TestUplinkInterface").map { .tunnel(interface: $0) }

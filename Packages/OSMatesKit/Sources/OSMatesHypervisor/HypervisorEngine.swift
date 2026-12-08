@@ -42,8 +42,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
             self.stop = stop
         }
 
-        // Carries nothing, for a device whose run left its network until it joins the next (ADR-0078, amended
-        // 2026-12-08).
+        // For a device whose run left its network, until it joins the next one.
         public static func unlinked(maximumFrameSize: Int) -> NetworkLink {
             NetworkLink(
                 maximumFrameSize: maximumFrameSize, write: { _ in }, read: { _ in [] }, onReadable: { _ in },

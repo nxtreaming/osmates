@@ -359,6 +359,10 @@ extension VirtualMachineSupervisor {
                 {
                     throw ServiceError.networkNameTaken(taken.spec, machines: taken.machines)
                 }
+                // Checked first, so that a refused interface leaves the addresses as they were.
+                if let interface, let target = choice.network {
+                    try recordNetworkInterface(interface, of: target, running: running, saving: false)
+                }
                 try recordFixedAddress(
                     address, of: configuration, on: choice, library: machines, running: running)
                 if let interface, let target = choice.network {

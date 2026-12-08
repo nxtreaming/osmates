@@ -1273,8 +1273,7 @@ public final class FakeMachineControl: MachineControl {
         notedEgress.withLock { $0.append(records) }
     }
 
-    // What osmatesd sent of a move of the machine's shared network, in order: "leave", then "join <lease or none>"
-    // (ADR-0078, amended 2026-12-08); a refusal the next leaves meet.
+    // "leave" and "join", in the order osmatesd sent them.
     public let networkMoves = Mutex<[String]>([])
     public let joins = Mutex<[SharedNetworkJoin]>([])
     public let leaveRefusal = Mutex<ServiceError?>(nil)

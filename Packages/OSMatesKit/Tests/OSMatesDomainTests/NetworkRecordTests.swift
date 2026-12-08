@@ -180,8 +180,7 @@ import Testing
         #expect(String(decoding: data, as: UTF8.self).contains("\"192.168.70.0\\/24\""))
     }
 
-    // A shared network that names the Mac's interface keeps it through fixed addresses that come and go, and the
-    // record goes once neither is left or no machine names the network (ADR-0078, amended 2026-12-08).
+    // The record goes once neither is left or no machine names the network (ADR-0078, amended 2026-12-08).
     @Test func aSharedNetworksInterfaceIsItsRecordsBesideItsAddresses() throws {
         let shared = NetworkSpec(name: "vpn")
         let server = Self.machine("server", .shared(name: "vpn"))

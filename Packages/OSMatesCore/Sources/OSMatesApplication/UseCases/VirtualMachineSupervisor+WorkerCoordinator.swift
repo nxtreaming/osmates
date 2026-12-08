@@ -271,11 +271,10 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
     }
 
-    // A shared network's interface is its record's, which changes only while the network does not run (ADR-0078,
-    // amended 2026-12-08).
-    func recordNetworkInterface(_ interface: NetworkInterfaceChoice, of network: NetworkSpec, running: [NetworkSpec])
-        throws
-    {
+    // Changes only while the network doesn't run, as vmnet takes the interface only as it makes a network (ADR-0078).
+    func recordNetworkInterface(
+        _ interface: NetworkInterfaceChoice, of network: NetworkSpec, running: [NetworkSpec], saving: Bool = true
+    ) throws {
         guard networkRecords != nil else {
             throw ServiceError.invalidInput("This osmatesd keeps no records of networks, so it sets no interface.")
         }
@@ -293,7 +292,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 .map(\.status.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             throw ServiceError.fixedAddressRefused(.networkRuns(network: network.name, machines: holders))
         }
-        try saveNetworkRecords(next)
+        if saving {
+            try saveNetworkRecords(next)
+        }
     }
 
     // The networks that run or are being made: a start's record names its network before vmnet lists it.

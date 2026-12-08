@@ -101,8 +101,7 @@ struct NetworkLinkTests {
         #expect(device.current?.network == "second")
     }
 
-    // A run that left osmatesd's network for it to be made again keeps nothing of it and puts no attachment back,
-    // until the rejoin with the new network's binding (ADR-0078, amended 2026-12-08).
+    // Nothing puts an attachment of the old network back (ADR-0078, amended 2026-12-08).
     @Test func aLeftLinkTakesOnlyTheNextRejoinsNetwork() async throws {
         let device = Device()
         let link = link(device)

@@ -135,8 +135,7 @@ private struct Released: @unchecked Sendable {
     let reference: vmnet_network_ref
 }
 
-// Lets a caller wait for a network's release, which runs on the calls' queue once its last reference went: vmnet takes
-// a subnet again only after it (ADR-0078, amended 2026-12-08).
+// vmnet takes a subnet again only after the network's release has run (ADR-0078, amended 2026-12-08).
 final class ReleaseSignal: Sendable {
     private struct State {
         var done = false

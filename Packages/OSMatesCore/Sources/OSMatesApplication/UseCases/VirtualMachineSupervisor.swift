@@ -183,8 +183,7 @@ public actor VirtualMachineSupervisor {
         public var agentHintDelay: Duration
         // How often a Windows creation reads its first logon's record once the agent answers (ADR-0072).
         public var firstLogonRead: Duration
-        // When osmatesd reads the Mac's internet route for its shared networks, as the runner does (ADR-0078, amended
-        // 2026-12-08).
+        // When osmatesd reads the Mac's internet route for its shared networks, as the runner does (ADR-0078).
         public var uplinkSettle: Duration
         public var uplinkPoll: Duration
         // The clock osmatesd's waits on its workers, their answers and its sweeps count on: the suspending clock, which

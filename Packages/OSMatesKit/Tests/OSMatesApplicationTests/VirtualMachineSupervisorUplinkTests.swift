@@ -1,16 +1,16 @@
 import Foundation
 import OSMatesDomain
 import OSMatesTesting
+import Synchronization
 import Testing
 
 @testable import OSMatesApplication
 
-// osmatesd's shared networks follow the Mac's internet route: the machines on one leave it, it is made again for the
-// new uplink, and each joins it under a new lease; one that names its interface stays (ADR-0078, amended 2026-12-08).
+// Shared networks follow the Mac's internet route; one that names its interface stays (ADR-0078, amended 2026-12-08).
 extension VirtualMachineSupervisorTests {
     static let utun = NetworkUplink.tunnel(interface: "utun4")
 
-    // On `network`, started and checked in with `control`, so that it holds a lease of its network.
+    // Checked in with `control`, so that it holds a lease of its network.
     func runs(
         _ name: String, on network: NetworkChoice, with control: FakeMachineControl,
         in supervisor: VirtualMachineSupervisor, worker: Int32
@@ -47,6 +47,28 @@ extension VirtualMachineSupervisorTests {
         await supervisor.moveNetworks(to: Self.utun)
         #expect(networks.remakes.count == 1, "a network made for the uplink stays")
         #expect(dev.networkMoves.withLock { $0 }.count == 2)
+    }
+
+    // Its interface keeps the old subnet, so vmnet picks another and every guest on the network takes a new address.
+    @Test func aMachineThatDoesNotLeaveCostsTheNetworkItsSubnet() async throws {
+        let supervisor = makeSupervisor()
+        let (dev, web) = (FakeMachineControl(), FakeMachineControl())
+        _ = try await runs("dev", on: .shared(name: "lab"), with: dev, in: supervisor, worker: 4242)
+        _ = try await runs("web", on: .shared(name: "lab"), with: web, in: supervisor, worker: 4243)
+        dev.leaveRefusal.withLock { $0 = .controlFailed("The worker is busy.") }
+        networks.keepsSubnet = false
+        let logged = Mutex<[String]>([])
+
+        await supervisor.moveNetworks(to: Self.utun) { line in logged.withLock { $0.append(line) } }
+
+        #expect(networks.remakes == ["lab for utun4, a tunnel"])
+        #expect(dev.networkMoves.withLock { $0 } == ["join"])
+        #expect(web.networkMoves.withLock { $0 } == ["leave", "join"])
+        for control in [dev, web] {
+            let join = try #require(control.joins.withLock { $0.last })
+            #expect(join.lease != nil && !join.keptSubnet)
+        }
+        #expect(logged.withLock { $0 }.contains { $0.hasPrefix("dev did not leave lab") })
     }
 
     @Test func aHostOnlyNetworkAndOneThatNamesItsInterfaceStay() async throws {
@@ -92,17 +114,21 @@ extension VirtualMachineSupervisorTests {
         #expect(dev.joins.withLock { $0.last?.lease } != nil)
     }
 
-    // The interface is the network's record's, which changes only while the network does not run.
+    // A refused interface leaves the machine's fixed address elsewhere as it was.
     @Test func aNetworksInterfaceChangesOnlyWhileItDoesNotRun() async throws {
         let records = FakeNetworkRecordStore()
         let supervisor = makeSupervisor(networkRecords: records)
         _ = try await runs("dev", on: .shared(name: "lab"), with: FakeMachineControl(), in: supervisor, worker: 4242)
         _ = try await createMachine("web", in: supervisor)
+        _ = try await supervisor.change(
+            .network(.hostOnly(name: "office"), address: try Self.address("192.168.70.10")), of: "web")
+        let addressed = records.records
 
         await #expect(throws: ServiceError.fixedAddressRefused(.networkRuns(network: "lab", machines: ["dev"]))) {
             _ = try await supervisor.change(.network(.shared(name: "lab"), interface: .named("en0")), of: "web")
         }
-        #expect(records.records.records.isEmpty)
+        #expect(records.records == addressed)
+        #expect(records.records.record(named: "lab") == nil)
         await #expect(throws: ServiceError.self) {
             _ = try await supervisor.change(.network(.hostOnly(name: "office"), interface: .named("en0")), of: "web")
         }
