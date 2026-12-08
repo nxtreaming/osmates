@@ -87,6 +87,43 @@ import Testing
         #expect(said.contains("Disk 2 takes 32 MiB of 64 MiB on the Mac, from Debian-1.vmdk."))
     }
 
+    // The check and the result say why a macOS machine gets more CPUs than its app gave it (ADR-0147 point 5).
+    @Test func aMacOSImportBelowFourCPUsSaysItGetsFour() async throws {
+        var mac = ImportSurvey.macOSSample()
+        mac.cpuCount = 2
+        importer.setSurvey(mac)
+        let raised = try #require(mac.raisedCPUCountLine)
+        let check = text(try await harness.callTool("vm_import", ["path": .string(disk.path), "check": true]))
+        #expect(check.contains("Its settings give 2 CPUs and 8 GiB of memory.\n" + raised), "\(check)")
+        let result = try await harness.callTool("vm_import", ["path": .string(disk.path), "wait_seconds": 10])
+        #expect(result["isError"] != true, "\(text(result))")
+        #expect(text(result).contains("is ready: 4 CPUs") && text(result).contains(raised), "\(text(result))")
+        let info = text(try await harness.callTool("vm_info", ["vm": "vm"]))
+        #expect(info.contains("macOS, 4 CPUs") && !info.contains(raised), "\(info)")
+    }
+
+    // vm_info points an imported Linux machine without an address at each distribution's commands (ADR-0147 point 3).
+    @Test func vmInfoPointsAnImportedLinuxWithoutAnAddressAtTheGuide() async throws {
+        importer.setSurvey(.linuxSample())
+        let imported = try await harness.callTool("vm_import", ["path": .string(disk.path), "wait_seconds": 10])
+        #expect(imported["isError"] != true, "\(text(imported))")
+        let machine = try #require(await store.configurations.values.first)
+        let status = VirtualMachineStatus(id: machine.id, name: machine.name, state: .running)
+        let clock = GuestClock.synced(offset: .milliseconds(3))
+        let hint = try #require(machine.imported?.networkHint(for: .noAddress))
+        let none = MachineInfo(
+            status: status, configuration: machine,
+            agent: GuestAgentStatus(
+                guest: FakeGuestAgent.info, readiness: GuestReadiness(network: .noAddress, clock: clock)))
+        let said = VirtualMachineToolbox.describe(none).description
+        #expect(said.contains("Network: no address: the guest has no IPv4 address from the network.\n" + hint))
+        let connected = MachineInfo(
+            status: status, configuration: machine,
+            agent: GuestAgentStatus(
+                guest: FakeGuestAgent.info, readiness: GuestReadiness(network: .connected, clock: clock)))
+        #expect(!VirtualMachineToolbox.describe(connected).description.contains(ImportRecord.networkGuide))
+    }
+
     @Test func refusesBothIdentitiesAndARelativePath() async throws {
         let both = try await harness.callTool(
             "vm_import",

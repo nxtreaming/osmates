@@ -8,7 +8,7 @@
       "type": "boolean"
     },
     "cpus": {
-      "description": "Default: its settings', within this Mac's.",
+      "description": "Default: its settings', at least 4 for macOS, within this Mac's.",
       "maximum": 32,
       "minimum": 1,
       "type": "integer"

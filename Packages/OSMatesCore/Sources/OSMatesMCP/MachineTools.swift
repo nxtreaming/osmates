@@ -406,7 +406,8 @@ extension VirtualMachineToolbox {
             lines.append(HostText(host: hint))
         }
         if let agent = info.agent {
-            lines += describe(agent, system: info.configuration?.operatingSystem)
+            let hint = info.configuration?.imported?.networkHint(for: agent.readiness?.network)
+            lines += describe(agent, system: info.configuration?.operatingSystem, networkHint: hint)
         }
         if let activity = info.activity {
             lines.append(HostText(host: describe(activity)))
@@ -857,7 +858,9 @@ extension VirtualMachineToolbox {
     }
 
     // The agent's identity, its answer, its problem and the screen, whose words are the guest's.
-    private static func describe(_ agent: GuestAgentStatus, system: GuestOperatingSystem?) -> [HostText] {
+    private static func describe(_ agent: GuestAgentStatus, system: GuestOperatingSystem?, networkHint: String?)
+        -> [HostText]
+    {
         var lines: [HostText] = []
         if let guest = agent.guest {
             let named: HostText = agent.identity.map { "Guest agent \($0)" } ?? "Guest agent"
@@ -873,6 +876,9 @@ extension VirtualMachineToolbox {
         }
         if let readiness = agent.readiness {
             lines.append("Network: \(host: readiness.network.description).")
+            if let networkHint {
+                lines.append(HostText(host: networkHint))
+            }
             lines.append("Clock: \(readiness.clock).")
         }
         if let session = agent.session, session.isGraphical {
@@ -1535,6 +1541,9 @@ extension VirtualMachineToolbox {
         var lines = [survey.sourceLine + ".", survey.identityLine]
         if let cpus = survey.cpuCount, let memory = survey.memorySize {
             lines.append("Its settings give \(cpus) CPUs and \(memory >> 30) GiB of memory.")
+        }
+        if let raised = survey.raisedCPUCountLine {
+            lines.append(raised)
         }
         // BitLocker's note is among what stays behind.
         lines += survey.preparationNotes.filter { $0 != .bitLocker }.map(\.text)

@@ -542,7 +542,8 @@ extension VirtualMachineCommand {
                 "Leave its other disks behind.", discussion: "Without it, they come in as disk 2 and on."))
         var withoutOtherDisks = false
 
-        @Option(help: "The number of virtual CPUs. Default: its settings, within this Mac's limits.")
+        @Option(
+            help: "The number of virtual CPUs. Default: its settings, at least 4 for macOS, within this Mac's limits.")
         var cpus: Int?
 
         @Option(help: "Memory, such as 8G. Default: its settings, within this Mac's limits.")
@@ -641,8 +642,8 @@ extension VirtualMachineCommand {
                     + "`osmates vm start \(machine.hostName)`.")
             if let imported = machine.imported {
                 let lines =
-                    [imported.convertedLine] + (imported.identityWarning.map { [$0] } ?? [])
-                    + LeftBehind.listed(imported.leftBehindLines)
+                    [imported.convertedLine] + (imported.raisedCPUCountLine.map { [$0] } ?? [])
+                    + (imported.identityWarning.map { [$0] } ?? []) + LeftBehind.listed(imported.leftBehindLines)
                 print(lines.joined(separator: "\n"))
             }
         }

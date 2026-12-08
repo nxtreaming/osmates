@@ -88,7 +88,8 @@ extension VirtualMachineToolbox {
             "\(configuration.name) is ready: \(configuration.cpuCount) CPUs, "
             + "\(configuration.memorySize >> 30) GiB memory, \(configuration.diskSize >> 30) GiB disk"
             + (configuration.tookTheImageSize ? ", the size of its disk image" : "") + "."
-            + (imported.map { " " + $0.convertedLine } ?? "") + next
+            + (imported.map { " " + $0.convertedLine } ?? "")
+            + (imported?.raisedCPUCountLine.map { " " + $0 } ?? "") + next
         let staysBehind = imported.map { LeftBehind.listed($0.leftBehindLines) } ?? []
         return MCPToolResult(
             content: [.text(([ready] + staysBehind).joined(separator: "\n"))],

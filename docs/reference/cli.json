@@ -930,7 +930,7 @@
                 "valueName": "without-other-disks"
               },
               {
-                "abstract": "The number of virtual CPUs. Default: its settings, within this Mac's limits.",
+                "abstract": "The number of virtual CPUs. Default: its settings, at least 4 for macOS, within this Mac's limits.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",

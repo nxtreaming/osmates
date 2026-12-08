@@ -552,6 +552,23 @@ extension MachineCreatorModelTests {
         #expect(model.request?.password == "abc")
     }
 
+    // The form starts a macOS machine its app gave 2 CPUs at 4 and says why while it stays there (ADR-0147 point 5).
+    @Test func aMacOSImportBelowFourCPUsStartsAtFour() async throws {
+        var mac = ImportSurvey.macOSSample()
+        mac.cpuCount = 2
+        let (model, _) = try await importModel(mac)
+        try choose(MachineTemplate.importID, in: model)
+        await model.chooseImport(try source(), at: nil)
+        #expect(model.cpuCount == 4 && model.request?.cpuCount == 4)
+        #expect(model.importCPUCountNote == mac.raisedCPUCountLine && model.importCPUCountNote != nil)
+        model.cpuCount = 2
+        #expect(model.importCPUCountNote == nil && model.request?.cpuCount == 2 && model.canCreate)
+        let (linux, _) = try await importModel(.linuxSample())
+        try choose(MachineTemplate.importID, in: linux)
+        await linux.chooseImport(try source(), at: nil)
+        #expect(linux.cpuCount == 2 && linux.importCPUCountNote == nil)
+    }
+
     // A Linux disk handed alone may also become a Linux machine set up anew (ADR-0147 point 1).
     @Test func aLoneLinuxDiskOffersLinuxFromADiskImage() async throws {
         var lone = ImportSurvey.linuxSample(otherDisks: 0)

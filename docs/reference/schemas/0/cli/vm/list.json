@@ -952,6 +952,9 @@
         "bitLocker": {
           "type": "boolean"
         },
+        "cpuCountInApp": {
+          "type": "integer"
+        },
         "format": {
           "$ref": "#/$defs/ImportFormat"
         },

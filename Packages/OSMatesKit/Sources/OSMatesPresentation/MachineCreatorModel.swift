@@ -992,9 +992,7 @@ public final class MachineCreatorModel {
             suggest(taken.suggestion(for: survey.suggestedName, system: survey.system))
             if let template = formTemplate {
                 let limits = ResourceLimits(of: template, host: host)
-                cpuCount = min(
-                    max(survey.cpuCount ?? template.defaults.cpuCount, limits.cpuCounts.lowerBound),
-                    limits.cpuCounts.upperBound)
+                cpuCount = survey.importedCPUCount(default: template.defaults.cpuCount, within: limits.cpuCounts)
                 let memory =
                     (survey.memorySize ?? template.defaults.memorySize) / ResourceLimits.mebibyte
                     * ResourceLimits.mebibyte
@@ -1027,6 +1025,12 @@ public final class MachineCreatorModel {
     // What the preparation does for the machine read beyond its steps, as every surface words it.
     public var importPreparationNotes: [ImportSurvey.PreparationNote] {
         importSurvey?.preparationNotes ?? []
+    }
+
+    // Why the CPUs are more than its app gave it, while they are what the import raised them to (ADR-0147 point 5).
+    public var importCPUCountNote: String? {
+        guard cpuCount == ImportSurvey.leastMacOSCPUCount else { return nil }
+        return importSurvey?.raisedCPUCountLine
     }
 
     private func forgetImport() {

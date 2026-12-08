@@ -523,6 +523,28 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
         let lower = entry.lowercased()
         return lower.hasSuffix(".vmss") || lower.hasSuffix(".vzvmsave")
     }
+
+    // Web pages stay blank in macOS 27 with fewer (WebKit bug 323881); the survey can't tell the macOS version.
+    public static let leastMacOSCPUCount = 4
+
+    public var raisesCPUCount: Bool {
+        system == .macOS && cpuCount.map { $0 < Self.leastMacOSCPUCount } == true
+    }
+
+    public func importedCPUCount(default count: Int, within limits: ClosedRange<Int>) -> Int {
+        let wanted = raisesCPUCount ? Self.leastMacOSCPUCount : cpuCount ?? count
+        return min(max(wanted, limits.lowerBound), limits.upperBound)
+    }
+
+    public var raisedCPUCountLine: String? {
+        guard raisesCPUCount, let cpuCount else { return nil }
+        return Self.raisedCPUCountText(from: cpuCount)
+    }
+
+    static func raisedCPUCountText(from count: Int) -> String {
+        "Its app gave it \(count) \(count == 1 ? "CPU" : "CPUs") and OSMates gives it \(leastMacOSCPUCount): web pages "
+            + "stay blank in macOS 27 with fewer."
+    }
 }
 
 // What the import's result, `vm info` and the library say of an imported machine, kept from its survey.
@@ -540,6 +562,8 @@ public struct ImportRecord: Codable, Hashable, Sendable {
     // The survey's, within its bounds.
     public var leftBehind: [LeftBehind]
     public var bitLocker: Bool
+    // The CPUs its app gave a macOS machine whose import raised them (ADR-0147 point 5).
+    public var cpuCountInApp: Int?
 
     public init(
         from: String, system: GuestOperatingSystem = .windows, format: ImportFormat, identity: Identity,
@@ -566,6 +590,20 @@ public struct ImportRecord: Codable, Hashable, Sendable {
     // The import's result.
     public var convertedLine: String {
         "Its disk was converted from \(ImportProblem.shown(from)) (\(format.spoken)); \(kept)."
+    }
+
+    // The import's result, not `vm info`.
+    public var raisedCPUCountLine: String? {
+        cpuCountInApp.map(ImportSurvey.raisedCPUCountText(from:))
+    }
+
+    // OSMates never edits the guest's network settings, so it links each distribution's commands (ADR-0147 point 3).
+    public static let networkGuide = "https://osmates.com/docs/known-issues#imported-linux-machine-has-no-network"
+
+    public func networkHint(for network: GuestNetwork?) -> String? {
+        guard system == .linux, network == .noAddress else { return nil }
+        return "Its network settings may still name the network card it had in its old app. Commands for each "
+            + "distribution that set them up for the new card: \(Self.networkGuide)"
     }
 
     public var leftBehindLines: [String] {

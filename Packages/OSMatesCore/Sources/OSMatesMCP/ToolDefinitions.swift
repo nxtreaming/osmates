@@ -279,7 +279,7 @@ extension VirtualMachineToolbox {
                         "Windows: the UUID Prepare for OSMates printed, when its settings do not give it."),
                     "user": string("Linux and macOS: its account in the guest. Default: the first one signed in."),
                     "other_disks": boolean("Its other disks come along as disk 2 and on. Default true."),
-                    "cpus": integer("Default: its settings', within this Mac's.", 1...32),
+                    "cpus": integer("Default: its settings', at least 4 for macOS, within this Mac's.", 1...32),
                     "memory_gib": integer("Default: its settings', within this Mac's.", 1...256),
                     "password": string(
                         "The Windows or macOS account's password, kept in the Keychain for vm_sign_in."),
