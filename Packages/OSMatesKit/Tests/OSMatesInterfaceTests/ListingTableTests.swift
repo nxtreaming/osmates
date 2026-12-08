@@ -104,6 +104,44 @@ import Testing
         #expect(text(row: below, column: 1) == "failed")
     }
 
+    // Other rows take the views the table has: no row view or cell is made again, and each shows its new row.
+    @Test func otherRowsKeepTheViewsOnScreen() throws {
+        show((0..<50).map { "a-\($0)" }, generation: 1)
+        let cell = try #require(view(row: 0, column: 0))
+        let rowView = try #require(table.tableView.rowView(atRow: 0, makeIfNecessary: false))
+
+        show((0..<60).map { "b-\($0)" }, generation: 2, state: "failed")
+
+        #expect(view(row: 0, column: 0) === cell)
+        #expect(table.tableView.rowView(atRow: 0, makeIfNecessary: false) === rowView)
+        #expect(text(row: 0, column: 0) == "b-0" && text(row: 0, column: 1) == "failed")
+        #expect(rowView.accessibilityLabel() == "b-0, failed")
+    }
+
+    @Test func fewerRowsDropTheViewsPastThem() {
+        show((0..<50).map { "a-\($0)" }, generation: 1)
+
+        show(["x", "y"], generation: 2)
+
+        var rows: [Int] = []
+        table.tableView.enumerateAvailableRowViews { _, row in rows.append(row) }
+        #expect(table.tableView.numberOfRows == 2 && rows.sorted() == [0, 1])
+        #expect(text(row: 1, column: 0) == "y")
+    }
+
+    // Each row on screen is shown again with other rows, as a row made again would be, so a page loads under it.
+    @Test func eachRowOnScreenIsShownAgainWithOtherRows() {
+        show((0..<50).map { "a-\($0)" }, generation: 1)
+        var shown: Set<Int> = []
+        table.rowShown = { shown.insert($0) }
+
+        show((0..<50).map { "b-\($0)" }, generation: 2)
+
+        let onScreen = table.tableView.rows(in: table.tableView.visibleRect)
+        #expect(onScreen.length > 0)
+        #expect(shown.isSuperset(of: onScreen.location..<NSMaxRange(onScreen)))
+    }
+
     @Test func aListingShownAlreadyChangesNothing() {
         show(["a"], generation: 1)
         show(["a", "b"], generation: 1)
@@ -154,6 +192,42 @@ import Testing
         #expect(problem?.imageView?.contentTintColor == nil)
         #expect(problem?.textField?.textColor == .labelColor)
         #expect(ok?.imageView?.contentTintColor == .labelColor)
+    }
+
+    // Once drawn: the text's alignment rect 2 points in, or 4 after a 16-point symbol 2 points in, each centered in the
+    // row, the text as wide as its string or as the cell allows.
+    @Test func cellsPlaceTheirSymbolAndText() throws {
+        let long = String(repeating: "a long name ", count: 40)
+        table.show(
+            ListingTable.Rows(
+                generation: 1, count: 2, changed: nil, id: { "\($0)" }, index: { Int($0) },
+                cell: { index, column in
+                    column == "name"
+                        ? .text(index == 0 ? "short" : long)
+                        : .symbol("checkmark.circle", text: "OK", isProblem: false)
+                },
+                label: { "\($0)" }))
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+
+        func alignment(_ view: NSView) -> NSRect { view.alignmentRect(forFrame: view.frame) }
+        let short = try #require(view(row: 0, column: 0) as? NSTableCellView)
+        let shortText = try #require(short.textField)
+        #expect(abs(alignment(shortText).minX - 2) <= 0.5)
+        #expect(abs(alignment(shortText).midY - short.bounds.midY) <= 0.5)
+        #expect(abs(alignment(shortText).width - shortText.intrinsicContentSize.width) <= 0.5)
+
+        let wide = try #require(view(row: 1, column: 0) as? NSTableCellView)
+        let wideText = try #require(wide.textField)
+        #expect(abs(alignment(wideText).maxX - (wide.bounds.maxX - 2)) <= 0.5)
+
+        let symbol = try #require(view(row: 0, column: 1) as? NSTableCellView)
+        let image = try #require(symbol.imageView)
+        let symbolText = try #require(symbol.textField)
+        #expect(abs(alignment(image).minX - 2) <= 0.5 && abs(alignment(image).width - 16) <= 0.5)
+        #expect(abs(alignment(image).midY - symbol.bounds.midY) <= 0.5)
+        #expect(abs(alignment(symbolText).minX - 22) <= 0.5)
+        #expect(abs(alignment(symbolText).midY - symbol.bounds.midY) <= 0.5)
     }
 
     // #187's narrow window kept 800 points of columns and hid the last behind the scroller.

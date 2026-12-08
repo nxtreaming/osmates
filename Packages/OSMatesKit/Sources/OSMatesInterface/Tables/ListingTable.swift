@@ -188,19 +188,30 @@ public final class ListingTable: NSObject {
             return
         }
         let anchor = topRow(of: previous)
-        // The row views the table has, those off screen too, and their cells show the new rows: reloadData would
-        // drop them all with the cells it keeps for reuse, and make each again. Fewer rows drop a selection past them,
-        // which is not the person's.
-        adjusting = true
-        tableView.noteNumberOfRowsChanged()
-        adjusting = false
+        // The row views the table has, off screen too, and their cells show the new rows: reloadData drops them all
+        // with the cells it keeps for reuse. Rows removed at the end keep their cells for reuse, which
+        // noteNumberOfRowsChanged does not; a selection they drop is not the person's.
+        let shown = tableView.numberOfRows
         var kept = IndexSet()
-        tableView.enumerateAvailableRowViews { _, row in
-            if row < rows.count {
-                kept.insert(row)
+        // A change of the row count resizes the table through its animator, whose animation would start a display
+        // link, a wait on the window server each time.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            adjusting = true
+            if rows.count < shown {
+                tableView.removeRows(at: IndexSet(rows.count..<shown), withAnimation: [])
+            } else if rows.count > shown {
+                tableView.insertRows(at: IndexSet(shown..<rows.count), withAnimation: [])
             }
+            adjusting = false
+            tableView.enumerateAvailableRowViews { _, row in
+                if row < rows.count {
+                    kept.insert(row)
+                }
+            }
+            tableView.reloadData(forRowIndexes: kept, columnIndexes: IndexSet(tableView.tableColumns.indices))
         }
-        tableView.reloadData(forRowIndexes: kept, columnIndexes: IndexSet(tableView.tableColumns.indices))
         tableView.enumerateAvailableRowViews { rowView, row in
             if kept.contains(row) {
                 describe(rowView, row: row)
