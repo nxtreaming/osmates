@@ -105,7 +105,7 @@ built on it.
 6. **For every system.**
    - A file another process holds a lock on is still open, as Virtualization.framework holds a running machine's disks
      (ADR-0124) and QEMU the images it opened. The child asks `fcntl(F_GETLK)` whether a write lock over each handed
-     file would conflict, which any other owner's lock does: `flock`'s, `fcntl`'s or an open file description's,
+     file would conflict, which any other process's lock does: `flock`'s, `fcntl`'s or an open file description's,
      shared or exclusive. It takes no lock. A file system that answers no `F_GETLK` gets `flock(LOCK_SH | LOCK_NB)`,
      which only an exclusive lock refuses. QEMU's lock is a read lock on single bytes from byte 100 on, which a shared
      `flock` never meets. An app whose running machine holds no lock is not seen.
