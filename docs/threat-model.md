@@ -1265,13 +1265,13 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   each context's streams make it hold, and fails a context whose stream would pass its half of the guest's limits or
   the guest's total, or declare a shader longer than Mesa writes, 16 MiB of text or 2^24 tokens; those limits are a
   commit on OSMates' fork of virglrenderer until upstream takes them
-  ([ADR-0183](adr/0183-third-party-changes-in-forks.md)). The fork also lets vrend read and write the shared memory
-  of a Venus blob the guest gave a format with `PIPE_RESOURCE_SET_TYPE`: one linear plane, checked to lie inside the
-  blob, copied through a buffer of vrend's own at each copy or blit (ADR-0193, the Windows amendment). In a Debug
-  build's run of a developer's own Windows 3D driver alone, vrend keeps the guest's shareable textures in shared
-  memory of their own, which Metal draws in place and the render server maps when the guest attaches the texture to a
-  Venus context: memory of that guest's own surfaces, of the size vrend made, which Venus imports no larger than the
-  file is (ADR-0193 point 11).
+  ([ADR-0183](adr/0183-third-party-changes-in-forks.md)). In a Debug build's run of a developer's own Windows 3D
+  driver alone, the fork's shared images give vrend more of the guest's memory (ADR-0193 point 11): it reads and
+  writes the shared memory of a Venus blob the guest gave a format with `PIPE_RESOURCE_SET_TYPE`, one linear plane
+  checked to lie inside the blob, through a buffer of its own at each copy or blit (the Windows amendment), and it
+  keeps the guest's shareable textures in shared memory of their own, which Metal draws in place and the render
+  server maps when the guest attaches the texture to a Venus context: memory of that guest's own surfaces, of the size
+  vrend made, which Venus imports no larger than the file is. Any other run does neither, as before.
 - Venus' render server runs a guest's Vulkan commands through virglrenderer's decoder and KosmicKrisp's shader
   compiler, C and C++ that read what the guest sends, in processes of their own, without the worker's entitlements but
   without App Sandbox: a fault there reads and writes the person's files and reaches the network. App Sandbox needs a
