@@ -189,7 +189,9 @@ date: 2026-11-12
     and says so in the worker's log. The same runs share images between the guest's virgl and Venus contexts in
     shared memory, as a 3D driver whose Direct3D driver renders through Venus needs on a host without dma-buf:
     `HypervisorEngine`'s renderer closure takes `sharesImages`, true for such a run alone, and the renderer then
-    starts virglrenderer with `VIRGL_RENDERER_SHM_IMAGES`, a flag of OSMates' fork.
+    starts virglrenderer with `VIRGL_RENDERER_SHM_IMAGES`, a flag of OSMates' fork. Every other run, the signed
+    package's, a Linux guest's and any Release build's, starts it without the flag and sees vrend and Venus as
+    before, which a test on the real renderer and render server checks.
     - vrend puts a texture with the shared bind, 2D, of one level, layer and sample, in a format that a linear Metal
       texture takes (B8G8R8A8, B8G8R8X8, R8G8B8A8, R8G8B8X8, their sRGB forms, R10G10B10A2, R16G16B16A16 unorm or
       float), in shared memory of its own, rows 256 bytes apart, and draws it through an EGL image of a linear Metal
@@ -199,12 +201,15 @@ date: 2026-11-12
       resource to a Venus context, and `GET_PIPE_RESOURCE_LAYOUT` answers its one plane: the linear modifier, offset
       0, its rows' stride and their size. Any other texture's answer has no plane. Without the flag the command is
       refused, as it always was on macOS.
+    - `PIPE_RESOURCE_SET_TYPE` gives a Venus blob a texture over its memory, as the Windows amendment's Venus memory
+      in vrend describes. Without the flag a blob of shared memory is refused, as it always was on macOS.
     - Venus offers the guest `VK_EXT_external_memory_dma_buf`, whose handle type means memory shared through a
       virtio-gpu resource, here shared memory the Mac's Vulkan driver imports as host memory: vkr gives that driver
       host allocations where the guest names dma-buf, in its queries and in image, buffer and memory creation, and
       enables neither that extension nor `VK_KHR_external_memory_fd` on the driver's device. It also passes the
-      driver's `VK_EXT_image_drm_format_modifier`, whose one modifier is linear. Without the flag the guest gets
-      neither, as before.
+      driver's `VK_EXT_image_drm_format_modifier`, whose one modifier is linear. KosmicKrisp has that extension in
+      every build; without the flag vkr leaves it out of the guest's list, and the guest gets neither extension, as
+      before.
 
 ## Consequences
 
@@ -427,13 +432,15 @@ date: 2026-11-12
   - Venus memory in vrend: another Windows 3D kernel driver presents by copying between Venus' blobs and vrend's
     resources in a VIRGL context of its own, with `RESOURCE_COPY_REGION`, after `PIPE_RESOURCE_SET_TYPE` gives a blob
     a format, a size and one plane's stride and offset. Venus' memory here is shared memory, not dma-buf, which vrend
-    took alone, so the context failed there. OSMates' fork of virglrenderer gives such a blob a texture of that format
-    whose one linear plane lies inside the blob: a modifier other than linear or none, more than one plane, a
-    compressed or depth format, a stride shorter than a row or a plane past the blob's end is refused. Before a copy
-    or a blit reads the texture, the box it reads comes from the blob's memory, and after one writes it the box goes
-    back, each through a buffer of vrend's own, so the guest's writes meanwhile change nothing vrend already read. The
-    blob keeps its own map and scanout, which never go through the texture. Each copy moves the rectangle through
-    the Mac's processor too, where a host with dma-buf shares the memory with the texture.
+    took alone, so the context failed there. In a run with point 11's shared images, OSMates' fork of virglrenderer
+    gives such a blob a texture of that format whose one linear plane lies inside the blob: a modifier other than
+    linear or none, more than one plane, a compressed or depth format, a stride shorter than a row or a plane past the
+    blob's end is refused. Before a copy or a blit reads the texture, the box it reads comes from the blob's memory,
+    and after one writes it the box goes back, each through a buffer of vrend's own, so the guest's writes meanwhile
+    change nothing vrend already read. The blob keeps its own map and scanout, which never go through the texture.
+    Each copy moves the rectangle through the Mac's processor too, where a host with dma-buf shares the memory with
+    the texture. A shader that samples the texture reads what the last copy left, not the blob, so any other run
+    refuses the command as before: a Linux guest's OpenGL driver types the Venus memory it imports with it too.
 - Point 2's renderer is amended again on 2026-11-14: the fork draws polygon modes too, so KosmicKrisp has
   `fillModeNonSolid` and meets every device requirement of DXVK for Direct3D 11 and 9. Lines are Metal's lines fill
   mode; points are drawn by a geometry shader, the application's or a passthrough one, as the vertices of each triangle

@@ -555,10 +555,11 @@ start the boot's 3D driver step leaves the clone's GPU drivers alone: it install
 installed the signed package already, so remove it with `pnputil /delete-driver <oemN.inf> /uninstall` before you
 install yours. `bcdedit /set testsigning on` and a restart let the driver load; install it with
 `pnputil /add-driver <inf> /install` once the agent serves, and it stays across restarts. `--secure-boot` gives the
-clone the signed package again at its next start. While Secure Boot is off, the clone's renderer also keeps the
-textures the guest shares in shared memory and offers Venus external memory and the linear DRM format modifier over
-them, which a Direct3D driver that renders through Venus imports its surfaces with; the worker's log says it "keeps the
-images its 3D driver shares in shared memory".
+clone the signed package again at its next start. While Secure Boot is off, the clone's renderer also shares images
+between the guest's virgl and Venus contexts: it keeps the textures the guest shares in shared memory, gives Venus
+memory a texture for a kernel driver's copies, and offers Venus external memory and the linear DRM format modifier,
+which a Direct3D driver that renders through Venus imports its surfaces with. The worker's log says the clone "keeps
+the images its 3D driver shares in shared memory"; any other run has none of it.
 
 ### Agent interruptions
 
