@@ -215,7 +215,7 @@ enum ElementReadRules {
         }
         #expect(read.description.contains("macOS asks a person once to allow OSMates Agent"))
         #expect(read.description.contains("do not click or type into it"))
-        #expect(read.description.contains("GTK 4 and some Wayland apps give no boxes"))
+        #expect(read.description.contains("GTK 4 and some Wayland desktops lack boxes"))
         #expect(!read.description.contains("do not have it"))
         #expect(
             VirtualMachineToolbox.instructions.contains(
