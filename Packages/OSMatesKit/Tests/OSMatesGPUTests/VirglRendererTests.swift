@@ -230,6 +230,45 @@ struct VirglRendererTests {
         #expect(word(688) & 1 << 6 == 0, "capability_bits_v2 \(String(word(688), radix: 2))")
     }
 
+    // Mesa's virgl driver waits for a query's result until the host writes it, so a timer query the caps offer has to
+    // be answered. ANGLE on Metal counts timestamps in 0 bits, and KWin waited for one with the screen black.
+    @Test func answersTheTimerQueriesItOffers() throws {
+        let folder = try #require(ANGLELibraries.folder)
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil)
+        try gpu.start { try VirglRenderer(libraries: folder) }
+        defer { gpu.stop() }
+        let ram = TestRAM()
+        typealias S = VirglStream
+
+        let info = try send(gpu, R.request(R.header(0x0108) + R.words(1, 0)), ram: ram)
+        let version = info.withUnsafeBytes {
+            UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 28, as: UInt32.self))
+        }
+        let caps = try send(gpu, R.request(R.header(0x0109) + R.words(2, version)), ram: ram)
+        try #require(R.type(of: caps) == 0x1103 && caps.count >= 24 + 264)
+        let bset = caps.withUnsafeBytes {
+            UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 24 + 260, as: UInt32.self))
+        }
+        guard bset & 1 << 12 != 0 else { return }
+
+        // The query's state as Mesa's driver keeps it: 16 bytes of a buffer of custom bind, in guest memory.
+        #expect(R.type(of: try send(gpu, R.contextCreate(1, name: "osmates-queries"), ram: ram)) == 0x1100)
+        let state = R.create3D(5, target: 0, format: 64, bind: 1 << 17, width: 16, height: 1)
+        #expect(R.type(of: try send(gpu, state, ram: ram)) == 0x1100)
+        #expect(R.type(of: try send(gpu, R.attach(5, [(TestRAM.base, 16)]), ram: ram)) == 0x1100)
+        #expect(R.type(of: try send(gpu, R.request(R.header(0x0202, context: 1) + R.words(5, 0)), ram: ram)) == 0x1100)
+        ram.bytes.storeBytes(of: UInt32(2), as: UInt32.self)
+        // A timestamp query, ended and asked for as glQueryCounter and glGetQueryObject send them.
+        let query = S.command(1, 9, [1, 2, 0, 5]) + S.command(20, 0, [1]) + S.command(21, 0, [1, 0])
+        #expect(R.type(of: try send(gpu, R.submit(1, query), ram: ram)) == 0x1100)
+        // vrend looks at waiting queries as fences retire.
+        for fence in UInt64(1)...200 where ram.bytes.load(as: UInt32.self) != 1 {
+            #expect(R.type(of: try send(gpu, R.submit(1, S.command(0, 0, []), fence: fence), ram: ram)) == 0x1100)
+        }
+        #expect(ram.bytes.load(as: UInt32.self) == 1, "the query's state is \(ram.bytes.load(as: UInt32.self))")
+        #expect(gpu.counters.rendererErrors == 0 && gpu.counters.lostContexts == 0)
+    }
+
     // A 4-sample 32 by 16 target: the left half white through the sample mask 0b0101, the right half a triangle.
     @Test func drawsAndResolvesMultisampledTargets() throws {
         let folder = try #require(ANGLELibraries.folder)

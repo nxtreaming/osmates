@@ -22,9 +22,9 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
   contexts as shm imported as host memory (!1696, Venus' maintainer's, which replaced the four vkr commits OSMates
   carried for it until 2026-12-06). It builds on macOS as it is.
 - Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `7b0f9d6ad3a8` plus OSMates' commits, one
-  or a series for each merge request, in this order, each signed. The seven vrend commits sent upstream each carry
-  their test in virglrenderer's `tests/`. `7ee7299f`, the three vkr commits and the shared image series have none
-  there; OSMates' tests cover them, as their entries say. The Direct3D series is not for upstream:
+  or a series for each merge request, in this order, each signed. The seven vrend commits sent upstream and `122b36e1`
+  each carry their test in virglrenderer's `tests/`. `7ee7299f`, the three vkr commits and the shared image series
+  have none there; OSMates' tests cover them, as their entries say. The Direct3D series is not for upstream:
   - `70c107cb` vrend/blitter: build GLSL ES 3.00 shaders on ES 3.0 hosts,
     [!1713](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1713). The blitter's shaders asked
     for GLSL ES 3.10, which an OpenGL ES 3.0 host such as ANGLE on Metal does not compile, so blits that need a shader
@@ -153,6 +153,16 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
     each row, and vrend's readback and the display find those rows. Without the flag,
     `keepsVenusAndVrendAsTheyWereWithoutSharedImages` finds neither extension in the list and the typing of Venus
     memory refused, and `refusesTheLayoutQueryWithoutSharedImages` the layout query refused.
+  - `122b36e1` vrend: report timer queries only where the host counts time, not yet sent.
+    `GL_EXT_disjoint_timer_query` lets an OpenGL ES host count a timer query in 0 bits, and ANGLE on Metal counts
+    timestamps in none, so a guest's timestamp query never became available. vrend offered timer queries all the same,
+    and Mesa's virgl driver waits for a query's result until the host writes it: KWin, which reads one after each frame
+    it presents, stopped at its first frame and Plasma's screen stayed black. vrend now asks the host for both
+    counters' bits and offers no timer queries where either has none. Its test in `tests/` makes a timestamp query on a
+    host that offers timer queries and waits for the result; upstream's tests start no renderer on macOS, so
+    `VirglRendererTests.answersTheTimerQueriesItOffers`
+    (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererTests.swift`) does the same through the worker's renderer
+    on the Mac.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) is superseded by upstream's
   eventfd emulation (!1727), which only a renderer started with `VIRGL_RENDERER_THREAD_SYNC` uses; the worker starts
   none, so virglrenderer keeps no fence thread on macOS and the worker's polling retires Venus' fences from the shared

@@ -626,13 +626,13 @@ extension IntegrationTests {
             case gnome, kde
 
             // GNOME is the catalog's Ubuntu desktop, set up in its creation; KDE Plasma's fixture installs it at the
-            // first start.
+            // first start, with 3D on as the catalog's desktops have it.
             var arguments: [String] {
                 switch self {
                 case .gnome: ["--image", MachineTemplate.ubuntuDesktopID]
                 case .kde:
                     [
-                        "--image", "fedora-44", "--memory", "6G", "--user-data",
+                        "--image", "fedora-44", "--memory", "6G", "--3d", "--user-data",
                         LinuxDesktop.fixtures.appending(path: "desktop-kde.yaml").path,
                     ]
                 }
@@ -700,7 +700,7 @@ extension IntegrationTests {
             defer { release(name, row: row.rawValue, in: environment) }
             let created = try await create(
                 row.arguments + ["--user", Self.account, "--display", "1280x800"]
-                    + (row == .gnome ? IntegrationEnvironment.linuxDesktopEngineArguments : []), name: name,
+                    + IntegrationEnvironment.linuxDesktopEngineArguments, name: name,
                 password: row.password, timeout: .seconds(2700), in: environment)
             print(
                 "Linux desktop \(row.rawValue) creation: \(created.seconds) s, steps \(created.steps.map(\.description))"

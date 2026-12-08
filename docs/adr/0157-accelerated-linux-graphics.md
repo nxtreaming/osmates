@@ -271,3 +271,15 @@ date: 2026-11-09
   through the configuration update until the driver reads the display information. Displays 2 to 4 show in windows of
   their own, and screenshots, `wait` and display states read each from its own scanout; recordings and views stay on
   display 0.
+- Point 4 is amended on 2026-12-08: vrend offers timer queries only where the host counts both.
+  `GL_EXT_disjoint_timer_query` lets an OpenGL ES host count a timer query in 0 bits, and ANGLE on Metal counts
+  timestamps in none: its `glQueryCounterEXT` does nothing, and the query never becomes available. vrend offered timer
+  queries all the same, so Mesa's driver gave the guest `GL_EXT_disjoint_timer_query`, and a guest that read a
+  timestamp's result waited for good, as Mesa's driver transfers the query's state again until the host marks it done.
+  KWin reads one after each frame it presents, so Plasma's compositor stopped after its first frame and its screen
+  stayed black with 3D on, on the engine at either page size and, through the same renderer, on Apple Virtualization.
+  Now vrend asks the host for both counters' bits and offers no timer queries where either has none, so on ANGLE the
+  guest has none, and KWin times its frames on the processor. The change is the fork's commit `122b36e1` on its
+  `osmates` branch, after `b2c72c72`; its test in virglrenderer's suite makes a timestamp query on a host that offers
+  timer queries and waits for the result, and `VirglRendererTests.answersTheTimerQueriesItOffers` does the same through
+  the worker's renderer.
