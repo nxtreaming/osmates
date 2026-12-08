@@ -4,3 +4,6 @@ if [ "${XDG_SESSION_TYPE:-x11}" = x11 ] && [ -n "${DISPLAY:-}" ]; then
     xset s off -dpms
 fi
 busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true
+if command -v gnome-extensions > /dev/null 2>&1; then
+    gnome-extensions enable window-places@osmates.com
+fi

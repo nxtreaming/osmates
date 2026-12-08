@@ -697,7 +697,8 @@ import Testing
 
     // GDM signs the account in from gdm3's own file, which --force-confold keeps; dconf's system database keeps GNOME
     // from locking by itself or sleeping, and the set-up compiles it once dconf's command is installed, then leaves the
-    // network to NetworkManager from the next start (ADR-0234).
+    // network to NetworkManager from the next start (ADR-0234). OSMates' Shell extension tells the agent where windows
+    // are, and the session script enables it at each login (ADR-0146).
     @Test func aGNOMESeedSetsUpUbuntusDesktop() throws {
         var gnomeSeed = seed
         gnomeSeed.desktop = .gnome
@@ -707,13 +708,16 @@ import Testing
                 "/var/lib/cloud/scripts/per-boot/osmates-agent", "/var/lib/cloud/scripts/per-instance/osmates-console",
                 "/etc/udev/rules.d/61-osmates-seed.rules", "/etc/apt/preferences.d/osmates-desktop",
                 "/etc/gdm3/custom.conf", "/etc/dconf/profile/user", "/etc/dconf/db/local.d/00-osmates",
+                "/usr/share/gnome-shell/extensions/window-places@osmates.com/metadata.json",
+                "/usr/share/gnome-shell/extensions/window-places@osmates.com/extension.js",
                 "/etc/xdg/autostart/osmates-desktop-session.desktop", "/usr/local/lib/osmates/desktop-session",
                 "/usr/local/lib/osmates/desktop-setup", "/etc/systemd/system/osmates-desktop-setup.service",
                 "/var/lib/cloud/scripts/per-instance/osmates-desktop",
             ])
         #expect(
             files.map(\.permissions) == [
-                "0755", "0755", "0644", "0644", "0644", "0644", "0644", "0644", "0755", "0755", "0644", "0755",
+                "0755", "0755", "0644", "0644", "0644", "0644", "0644", "0644", "0644", "0644", "0755", "0755", "0644",
+                "0755",
             ])
         #expect(
             LinuxDesktop.gdmConfiguration(user: "me") == "[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=me\n")
@@ -727,6 +731,23 @@ import Testing
         }
         #expect(LinuxDesktop.gnome.aptPin == "Package: gnome-initial-setup\nPin: version *\nPin-Priority: -1\n")
         #expect(!gnomeSeed.userData.contains("lightdm"))
+
+        let metadata =
+            try JSONSerialization.jsonObject(with: Data(LinuxDesktop.extensionMetadata.utf8)) as? [String: Any]
+        #expect(metadata?["uuid"] as? String == LinuxDesktop.extensionUUID)
+        #expect(metadata?["shell-version"] as? [String] == ["50"], "Ubuntu 26.04's GNOME")
+        for part in [
+            "Gio.DBusExportedObject.wrapJSObject(INTERFACE, this)", "'com.osmates.WindowPlaces'",
+            "window.frame_rect_to_client_rect(window.get_frame_rect())", "window.get_buffer_rect()",
+            "window.located_on_workspace(workspace)", "Gio.bus_unown_name(this._name)",
+        ] {
+            #expect(LinuxDesktop.extensionScript.contains(part), "\(part)")
+        }
+        #expect(
+            LinuxDesktop.sessionScript.hasSuffix(
+                "if command -v gnome-extensions > /dev/null 2>&1; then\n"
+                    + "    gnome-extensions enable window-places@osmates.com\nfi\n"))
+        #expect(!LinuxDesktop.xfce.files(user: "me").contains { $0.path.contains("gnome-shell") })
 
         let script = LinuxDesktop.gnome.setUpScript
         #expect(script.contains("-o Dpkg::Options::=--force-confold"), "gdm3 keeps the seed's custom.conf")
