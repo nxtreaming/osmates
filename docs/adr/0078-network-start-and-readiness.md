@@ -189,10 +189,11 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     reason well within 30 seconds of the request, which is what a start whose network does not come must do, and
     point 7 still starts it once without a network. The matrix's `stealth-off`, `sharing-killed` and `sharing-hung`
     rows check it on real guests.
-  - A machine that carries the Mac's own tunnel, as a VPN server the Mac connects to, must not be on NAT: its network
-    would follow the tunnel it carries, take a new /24, which leaves the Mac's endpoint stale, and send its own
-    traffic into that tunnel. It goes on a shared network, which keeps its uplink while it runs; the WireGuard bed of
-    `scripts/test/network-matrix.sh` does, at a fixed address.
+  - A machine that carries the Mac's own tunnel, as a VPN server the Mac connects to, must not be on a network that
+    follows the uplink: its network would follow the tunnel it carries, and send its own traffic into that tunnel; on
+    NAT it would also take a new /24, which leaves the Mac's endpoint stale. It goes on a shared network that names the
+    Mac's interface, at a fixed address, as the WireGuard bed of `scripts/test/network-matrix.sh` does (amended
+    2026-12-08).
 
   How it works:
   - The uplink is the interface of point 5's route lookup when it is point-to-point, else the routing table's default
@@ -217,9 +218,8 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     is the worker's alone and never encoded: a spec file, a lease and a listing carry no MTU.
   - DNS: the guest asks the network's DNS proxy, which answers through the Mac's resolver and so takes the VPN's
     name servers and split DNS.
-  - osmatesd makes its shared networks with the uplink's tunnel too, while their spec names no interface; the spec it
-    compares leases with stays the one asked. One that runs as the uplink changes keeps its own until its machines
-    stop: moving it would move every worker on it, which is not built.
+  - osmatesd makes its shared networks with the uplink's tunnel too, while their spec names no interface, and makes
+    them again when the uplink changes (amended 2026-12-08); the spec it compares leases with stays the one asked.
   - Point 8's `tunnelUnchecked` now says the Mac has no name server behind the tunnel to check.
   - Measured on 2026-12-08, on a Mac whose Wi-Fi route has MTU 1492: a Debian 13 guest and a macOS 27.2.1 guest on
     Virtualization.framework, Open, start with their links at 1492, and Debian's cannot be raised past it. Each
@@ -229,6 +229,44 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     that a macOS guest passes `IntegrationTests.MacOS` on the worker's network, and a restore onto a route whose MTU
     differs from the one the guest's link was saved with. If vmnet does not translate into `utun`, filtered runs take
     the divert way and open runs keep the known issue.
+
+- 2026-12-08: The 2026-11-11 amendment's shared networks. osmatesd's shared networks follow the Mac's uplink as a
+  run's own network does, and keep their subnet, so their machines keep their addresses.
+  - osmatesd reads the uplink when the runner does, 1 s after each path change and every 10 s (`HostPathReads`, which
+    the runner's watch and the guest DNS's search domains take too).
+  - A running shared network whose spec names no interface, made for another uplink, is made again for the new one.
+    osmatesd asks the worker of each machine on it to leave it (`leaveSharedNetwork`), each within `quickAnswer`: the
+    device's link goes down and the run lets go of the network, Virtualization.framework's attachment with the link's
+    binding, the engine's interface with the network it joined. osmatesd then lets its network go, waits up to 2 s for
+    vmnet's release of it, and makes the network again with the new uplink's interface, the subnet the old one had and
+    the record's reservations. Each machine gets a lease of the new network, which the worker request
+    `joinSharedNetwork` carries with the network's serialisation, and joins it as after a restart of osmatesd
+    ([ADR-0010](0010-workers-rejoin-a-restarted-daemon.md)): down 2 s, then the new attachment, and the guest renews
+    its lease on the same subnet. The machine's detail and event say "Joined lab again, which now goes out through
+    utun4, a tunnel."
+  - Why the machines leave first, measured on macOS 27.0.1 without a guest: vmnet refuses a second network on a subnet
+    (`VMNET_FAILURE`) while an interface runs on the first, also after the process that made the first let it go; a
+    network rebuilt from a serialisation without an interface holds nothing; once the last interface stopped, the
+    subnet is taken at once.
+  - A worker that does not leave keeps its interface and the subnet with it. vmnet then refuses the subnet once more
+    after `VmnetCalls`' second, and osmatesd lets vmnet pick one: the detail adds that the guest takes a new address. A
+    network vmnet does not make again at all leaves its machines `lost` with the reason, and osmatesd makes it at its
+    next read of the route.
+  - A shared network that names an interface keeps it. A library network names one in its record, which
+    [ADR-0148](0148-named-host-only-and-shared-networks.md)'s fixed addresses already have:
+    `vm set <machine> --network shared:<name> --interface en0`, and `--interface auto` follows the route again. It is
+    the network's, so it applies to every machine on it, and changes only while no machine runs on it, with
+    `fixedAddressRefused`'s `networkRuns` otherwise. `vm info`, `vm_info` (`networkInterface`) and `vm list` show it.
+    A record keeps a subnet only while it has a fixed address. A host-only network has no uplink and stays.
+  - A Debug osmatesd takes the interface its default `TestUplinkInterface` names as a tunnel the Mac's internet route
+    enters, so the move runs on real guests without a VPN; a release build reads the route only.
+  - Measured on 2026-12-08 with that default naming the Wi-Fi interface, on macOS 27.0.1, a Debian 13 guest on each
+    engine on a shared network, there and back: each kept its IPv4 and IPv6 addresses, and one HTTPS request a move
+    failed, with requests every 6 s. The engine's link was down about 2.3 s. Virtualization.framework's was down about
+    3 s: vmnet refused the subnet 1 ms after that worker left, as the framework stops the old interface on its own
+    time, and took it at `VmnetCalls`' retry a second later. A network that names the interface did not move.
+  - Not measured yet: that vmnet translates into a `utun` named as the external interface, which the WireGuard bed's
+    `tunnel-full` row and a turn of the tunnel on and off check with the person's password.
 
 - 2026-11-11: IPv6 on NAT. A network of the worker's own keeps vmnet's defaults: NAT66 on, router advertisements of
   the network's ULA prefix, M 0, O 1 and A 1 as [ADR-0153](0153-guest-isolation-from-host-loopback.md) measured, so

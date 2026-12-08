@@ -357,12 +357,20 @@ split, split-DNS and full variants, then a full-tunnel VPN you already use, if a
 `scripts/probes/network-start` instead, `--row` one row, such as `stealth-off-after-restart` right after a restart, and
 `--windows <machine>` adds a Windows clone. It asks for your password once, uses root only for `socketfilterfw`,
 `kill`, `killall` and `wg-quick`, and its trap puts the firewall, InternetSharing and the tunnel back however it ends.
-In the sharing-hung row it asks you to press Start Without Network in the library. Once macOS's network sharing
+The bed is a library Ubuntu machine on `shared:nw-bed` at 10.97.0.10, whose network names the interface of the Mac's
+default route, so that it doesn't follow the tunnel it serves. In the sharing-hung row it asks you to press Start
+Without Network in the library. Once macOS's network sharing
 service stops answering, `sudo pfctl -E` brings it back until the Mac restarts, but the matrix asks for a restart
 instead: pf held on would hide the bug in the rows after. The script asks the service for a network after each row,
 and stops and says so when it does not answer, so a run can leave the Mac to restart. In the full bed row the Mac may
 have no internet for a few minutes. Run it with no other machine running; it writes its table and the Mac's routes to
 `.build/network-matrix` ([ADR-0078](../adr/0078-network-start-and-readiness.md)).
+
+A Debug osmatesd takes the interface `defaults write com.osmates.OSMates.Daemon TestUplinkInterface en1` names as a tunnel the
+Mac's internet route enters, so shared networks that follow the route are made again for it within 10 seconds, and
+`defaults delete com.osmates.OSMates.Daemon TestUplinkInterface` moves them back. Name the interface of the Mac's default route,
+so the guests keep the internet; the machines' events show each move
+([ADR-0078](../adr/0078-network-start-and-readiness.md), amended 2026-12-08).
 
 `OSMATES_NETWORK_TIMING=1 INTEGRATION_FILTER=IntegrationTests/NetworkStart/timesStartsAndRestores make integration`
 needs no password: it times 20 starts on each engine and 3 restores each of a 1 GiB and a 4 GiB memory snapshot from

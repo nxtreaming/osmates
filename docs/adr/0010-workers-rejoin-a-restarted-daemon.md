@@ -65,3 +65,6 @@ Daemon restart checks established three facts:
   ([ADR-0109](0109-machine-sleep-and-wake-behavior.md)).
 - Point 4 covers host-only networks too
   ([ADR-0148](0148-named-host-only-and-shared-networks.md)).
+- Point 3's move also takes a machine to its shared network made again for the Mac's new uplink, without a restart:
+  the worker leaves the network first and joins under a new lease, on the same subnet
+  ([ADR-0078](0078-network-start-and-readiness.md), amended 2026-12-08).

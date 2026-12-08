@@ -173,7 +173,9 @@ date: 2026-11-02
 - 2026-11-11: Points 3, 8 and 10. Library machines get fixed addresses through vmnet's DHCP reservations, which point
   8 found lease in both modes.
   - **Record.** A network with fixed addresses has a record of its own, `NetworkRecord` in `networks.json` in
-    OSMates' Application Support folder: its name, kind, subnet and each address by machine and MAC address.
+    OSMates' Application Support folder: its name, kind, subnet and each address by machine and MAC address. Since
+    2026-12-08 a shared network that names the Mac's interface it sends through has one too, and a record keeps a
+    subnet only while it has a fixed address ([ADR-0078](0078-network-start-and-readiness.md), amended 2026-12-08).
     `config.json` still names only the network and its kind, so no machine's file holds another's address.
   - **Surfaces.** `vm set --network host-only:<name> --address <ip>`, or `shared:<name>`, is one change
     (`MachineSettingChange.network(_:address:)`) while the machine is shut down. `--network` without `--address` takes
