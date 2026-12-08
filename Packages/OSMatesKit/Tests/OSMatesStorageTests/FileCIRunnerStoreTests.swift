@@ -30,5 +30,4 @@ import Testing
         let text = try String(contentsOf: store.file, encoding: .utf8)
         #expect(!text.contains("github_pat"), "a credential by its name only")
     }
-
 }

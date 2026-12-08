@@ -85,6 +85,16 @@ import Testing
                 #expect(try store.loadTokens() == RemoteTokenBook())
             }, load: { _ = try FileRemoteStore(folder: $0.deletingLastPathComponent()).loadTokens() }),
         Store(
+            name: "Remote's settings", path: "Remote/settings.json",
+            keepsItsRecord: { file in
+                let store = FileRemoteStore(folder: file.deletingLastPathComponent())
+                #expect(try store.loadSettings() == RemoteSettings(), "off until the person turns it on")
+                try store.saveSettings(RemoteSettings(local: true, network: true))
+                #expect(try store.loadSettings() == RemoteSettings(local: true, network: true))
+                try store.saveSettings(RemoteSettings())
+                #expect(try store.loadSettings() == RemoteSettings())
+            }, load: { _ = try FileRemoteStore(folder: $0.deletingLastPathComponent()).loadSettings() }),
+        Store(
             name: "share baselines", path: "Shares/\(machine.rawValue.uuidString).json",
             keepsItsRecord: { file in
                 let store = FileShareWatchStore(folder: file.deletingLastPathComponent())

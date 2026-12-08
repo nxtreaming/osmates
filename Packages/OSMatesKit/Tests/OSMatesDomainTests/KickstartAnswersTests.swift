@@ -231,6 +231,9 @@ import Testing
     @Test func theirLinesReadAsTheSetUpsReport() {
         let finish = KickstartAnswers.finishScript
         #expect(finish.hasPrefix(InstallerAnswers.consoleLine))
+        #expect(finish.contains("\nstate=$(systemctl is-system-running --wait 2> /dev/null)\ncase $state in\n"))
+        #expect(finish.contains("running | degraded) ;;"))
+        #expect(finish.contains(#"    say "failed boot: ${state:-unknown}"\#n    exit 1"#))
         #expect(finish.hasSuffix("say \"progress 100\"\nsay installed\nsystemctl --no-block poweroff\n"))
         #expect(DesktopSetUpReport.read("\nOSMATES-DESKTOP failed boot: stopping\n").failure == "boot: stopping")
     }

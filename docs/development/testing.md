@@ -38,10 +38,11 @@ For other targets, see [Building](building.md#make-targets) or run `make help`.
 `make test-build` builds the package's tests once with `swift build --build-tests`, and four goals run on that build,
 each in `swift test` runs of its own:
 
-1. `make test-swift`: the unit tests, without the fuzz suites, `RepositoryChecks` and `OSMatesApplicationTests`, then
-   `OSMatesApplicationTests` at most 24 tests at a time (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`). Started all
-   at once, its 3,300 tests queue behind each other, and the suites that still count the Mac's clock ([Time in
-   tests](#time-in-tests)) run out of their 3 to 10 second bounds. Both runs go before either fails the goal.
+1. `make test-swift`: the unit tests, without the fuzz suites, `RepositoryChecks`, `OSMatesApplicationTests` and
+   `OSMatesHypervisorTests`, then those two targets at most 24 tests at a time
+   (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`). Started all at once on CI's 3 cores, their tests queue behind
+   each other past the bounds of their waits ([Time in tests](#time-in-tests)). Both runs go before either fails the
+   goal.
 2. `make test-repository`: `RepositoryChecks`, which tests no module of its own. It checks the scripts, the docs, the
    release files and what each module imports, such as `ReferenceTests`, `ReleaseNotesTests`, `ThreatModelTests` and
    `SharedModuleImportsTests`, so a change to a script or a doc is checked with this goal alone.
@@ -83,17 +84,17 @@ A `test-scripts` or `test-sdk` check that fails doesn't stop the others; the goa
 ### Deadlines and hung tests
 
 Each `swift test` runs under `scripts/test/with-deadline.sh` with a deadline: 20 minutes for the unit tests, 8 for
-`OSMatesApplicationTests`, 5 for the repository checks, 10 for the timing tests, 20 for the fuzz corpus, and 15 each
-for the capture and Metal packages, whose builds count in theirs. The two runs of `make test-swift` fit CI's 30 minutes
-for the step together. Past its deadline the script samples every test process of the run with `/usr/bin/sample`,
-prints the samples and keeps them in `.build/test-results`, ends the run and exits 124. For a run whose test process
-crashes, its events show the tests that were running.
+`OSMatesApplicationTests` and `OSMatesHypervisorTests`, 5 for the repository checks, 10 for the timing tests, 20 for the
+fuzz corpus, and 15 each for the capture and Metal packages, whose builds count in theirs. The two runs of
+`make test-swift` fit CI's 30 minutes for the step together. Past its deadline the script samples every test process of
+the run with `/usr/bin/sample`, prints the samples and keeps them in `.build/test-results`, ends the run and exits 124.
+For a run whose test process crashes, its events show the tests that were running.
 
 Only the fuzz corpus run sets `SWIFT_BACKTRACE=enable=yes`, so that a child that traps prints its file and line. In the
 other runs the backtracer makes the slow-input exit tests of `FuzzRunnerTests` end with success, and makes macOS tools
 such as `tar` and `ssh-keygen` print a warning into the output their tests read.
 
-Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `application`,
+Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `application-hypervisor`,
 `repository`, `timing`, `fuzz`, `capture`, `metal`), one JSON line per event as it happens, so the file is whole up to
 the moment a run is ended. A goal replaces only its own runs' files. The tests a run started and never ended:
 
@@ -148,8 +149,10 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
   default clock's wiring still runs.
 
 Remote sessions, the update transition, job queue creations and a guest's revert and restart requests still wait on
-the Mac's clock, and with every `OSMatesApplicationTests` test started at once their bounds run out, which is why that
-target runs 24 tests at a time. `DisplayStream` and `VolumeMonitor` still wait on the Mac's clock too.
+the Mac's clock, and with every `OSMatesApplicationTests` test started at once their bounds run out. The USB input tests
+of `OSMatesHypervisorTests` wait for a guest's thread to take keyboard reports, and with the target's 1,100 tests
+started at once on CI's 3 cores they waited 12 to 13 seconds for a turn, past `eventually`'s 10. Both targets run 24
+tests at a time. `DisplayStream` and `VolumeMonitor` still wait on the Mac's clock too.
 
 ### Other unit test settings
 
@@ -181,9 +184,10 @@ test checks its generator against its file byte for byte:
 - `Answers`, every seed, answer file and set-up script a Linux or FreeBSD guest is given (cloud-init, Subiquity,
   Kickstart, Agama, Omarchy, nuageinit and the desktops' set-ups), which `OSMATES_WRITE_ANSWER_FIXTURES=1` rewrites from
   the generators. A change to a generator shows in review as its files' diff: read every changed line before you commit
-  a rewritten file. The tests beside them keep what a whole file cannot say, such as what a script must never hold, how
-  a value is quoted, and the scripts run against fake commands. `AnswerFileFixtureTests.isValidShell` reads every
-  script with `/bin/sh -n` and `/bin/dash -n`, the `/bin/sh` of Debian and Ubuntu guests.
+  a rewritten file. The tests beside them keep what a rewritten file could lose in a long diff: what a script must never
+  hold, the lines an ADR or a stated reason asks for, how a value is quoted, and the scripts run against fake commands.
+  `AnswerFileFixtureTests.isValidShell` reads every script with `/bin/sh -n` and `/bin/dash -n`, the `/bin/sh` of Debian
+  and Ubuntu guests.
 
 In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
 unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a

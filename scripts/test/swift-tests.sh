@@ -23,13 +23,14 @@ run() {
 
 case ${1:-} in
 unit)
-    # Both runs go before either fails. Started all at once, OSMatesApplicationTests' 3,300 tests queue behind each
-    # other, and the suites still on the Mac's clock run out of their bounds (testing.md).
+    # Both runs go before either fails. Started all at once on CI's 3 cores, the tests of these two targets queue
+    # behind each other past the bounds of their waits (testing.md).
     failed=0
-    run 1200 unit --package-path "$package" --skip-build --skip OSMatesApplicationTests --skip FuzzTests \
-        --skip RepositoryChecks || failed=$?
+    run 1200 unit --package-path "$package" --skip-build --skip OSMatesApplicationTests --skip OSMatesHypervisorTests \
+        --skip FuzzTests --skip RepositoryChecks || failed=$?
     export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=24
-    run 480 application --package-path "$package" --skip-build --filter OSMatesApplicationTests || failed=$?
+    run 480 application-hypervisor --package-path "$package" --skip-build \
+        --filter 'OSMatesApplicationTests|OSMatesHypervisorTests' --skip FuzzTests || failed=$?
     exit "$failed"
     ;;
 repository)

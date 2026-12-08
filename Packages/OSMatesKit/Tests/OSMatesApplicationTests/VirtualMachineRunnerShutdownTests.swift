@@ -71,18 +71,18 @@ extension VirtualMachineRunnerTests {
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
-    // A Linux agent without systemd declines, which leaves the shutdown to the power button and is no failure.
+    // A refusal and no answer say why; a Linux agent without systemd declines, which is no failure.
     @Test(arguments: [
-        (FakeGuestAgent.PowerOffOutcome.refused("Access is denied."), Self.couldNot + "Access is denied."),
-        (.hangs, Self.couldNot + "The agent did not answer within 200 milliseconds."),
-        (.unavailable, "Pressing the power button."),
+        (FakeGuestAgent.PowerOffOutcome.refused("Access is denied."), Self.couldNot + "Access is denied.", 1),
+        (.hangs, Self.couldNot + "The agent did not answer within 200 milliseconds.", 5),
+        (.unavailable, "Pressing the power button.", 1),
     ])
-    func pressesThePowerButtonWhenTheAgentDoesNotPowerOff(_ outcome: FakeGuestAgent.PowerOffOutcome, said: String)
-        async throws
-    {
+    func pressesThePowerButtonWhenTheAgentDoesNotPowerOff(
+        _ outcome: FakeGuestAgent.PowerOffOutcome, said: String, within seconds: Int
+    ) async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(outcome)
 
-        await runner.shutDown(timeout: .seconds(5))
+        await runner.shutDown(timeout: .seconds(seconds))
         await run.value
 
         #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 1)
