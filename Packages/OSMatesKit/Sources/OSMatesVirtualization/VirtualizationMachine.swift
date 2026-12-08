@@ -761,6 +761,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         link?.detach()
     }
 
+    func leaveNetwork() async {
+        link?.leave()
+    }
+
     func attachNetwork() async {
         await link?.attach()
     }

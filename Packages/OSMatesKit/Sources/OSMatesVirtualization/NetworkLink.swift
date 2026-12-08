@@ -54,6 +54,17 @@ final class NetworkLink<Attachment: AnyObject> {
         takeOff()
     }
 
+    // osmatesd makes the run's shared network again: the link goes down, nothing waiting puts an attachment back, and
+    // the binding goes with what it keeps of the old network, until a rejoin brings the new one (ADR-0078, amended
+    // 2026-12-08). A detached run stays detached.
+    func leave() {
+        generation += 1
+        pending?.cancel()
+        pending = nil
+        binding = Binding(make: { nil }, cyclesOnRestore: false)
+        takeOff()
+    }
+
     // A join or a cycle that waits would otherwise activate its filter port after the filter stopped.
     func end() {
         hasEnded = true

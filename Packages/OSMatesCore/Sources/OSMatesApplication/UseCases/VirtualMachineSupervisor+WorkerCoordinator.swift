@@ -177,7 +177,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
 
     // Throws NetworkSetupError when the network does not start (ADR-0078). A lease gives back the one it replaces, and
     // goes back itself once its run ended or another run took the record meanwhile, which it leaves alone (ADR-0148).
-    private func leaseNetwork(of spec: VirtualMachineSpec, in run: UUID) async throws -> MachineAssignment {
+    func leaseNetwork(of spec: VirtualMachineSpec, in run: UUID) async throws -> MachineAssignment {
         guard case .vmnet(let named, .daemon, _) = spec.network else { return try assignment(of: spec.id) }
         let lease: NetworkLease
         do {
@@ -269,6 +269,31 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if next != stored {
             try saveNetworkRecords(next)
         }
+    }
+
+    // A shared network's interface is its record's, which changes only while the network does not run (ADR-0078,
+    // amended 2026-12-08).
+    func recordNetworkInterface(_ interface: NetworkInterfaceChoice, of network: NetworkSpec, running: [NetworkSpec])
+        throws
+    {
+        guard networkRecords != nil else {
+            throw ServiceError.invalidInput("This osmatesd keeps no records of networks, so it sets no interface.")
+        }
+        let stored = try loadNetworkRecords()
+        let next: NetworkRecords
+        do {
+            next = try stored.sending(network, through: interface.name)
+        } catch {
+            throw ServiceError.settingOutOfRange(error.description)
+        }
+        guard next != stored else { return }
+        if activeNetworks(made: running).contains(network.name) {
+            let holders = records.values
+                .filter { !$0.status.state.isFinal && Self.daemonNetworkName($0.spec) == network.name }
+                .map(\.status.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            throw ServiceError.fixedAddressRefused(.networkRuns(network: network.name, machines: holders))
+        }
+        try saveNetworkRecords(next)
     }
 
     // The networks that run or are being made: a start's record names its network before vmnet lists it.

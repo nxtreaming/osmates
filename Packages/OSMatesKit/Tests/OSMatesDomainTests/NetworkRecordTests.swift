@@ -180,6 +180,57 @@ import Testing
         #expect(String(decoding: data, as: UTF8.self).contains("\"192.168.70.0\\/24\""))
     }
 
+    // A shared network that names the Mac's interface keeps it through fixed addresses that come and go, and the
+    // record goes once neither is left or no machine names the network (ADR-0078, amended 2026-12-08).
+    @Test func aSharedNetworksInterfaceIsItsRecordsBesideItsAddresses() throws {
+        let shared = NetworkSpec(name: "vpn")
+        let server = Self.machine("server", .shared(name: "vpn"))
+        let pinned = try NetworkRecords().sending(shared, through: "en0")
+
+        #expect(pinned.records == [NetworkRecord(name: "vpn", mode: .shared, externalInterface: "en0")])
+        #expect(pinned.spec(for: shared) == NetworkSpec(name: "vpn", externalInterface: "en0"))
+        #expect(!pinned.spec(for: shared).followsUplink)
+        #expect(pinned.kept(by: [server]) == pinned)
+        #expect(pinned.kept(by: []).records.isEmpty)
+
+        let fixed = try Self.assign("10.97.0.10", to: server, on: shared, in: pinned, library: [server])
+        #expect(
+            fixed.spec(for: shared)
+                == NetworkSpec(
+                    name: "vpn", subnet: IPv4Subnet("10.97.0.0/24"),
+                    dhcpReservations: [
+                        DHCPReservation(macAddress: try Self.mac(of: server), ipAddress: try Self.address("10.97.0.10"))
+                    ], externalInterface: "en0"))
+        let cleared = try fixed.assigning(
+            nil, to: server.id, macAddress: try Self.mac(of: server), on: shared, library: [server])
+        #expect(cleared == pinned, "the subnet goes with the last address, the interface stays")
+        #expect(try cleared.sending(shared, through: nil).records.isEmpty)
+        #expect(try fixed.sending(shared, through: nil).spec(for: shared).externalInterface == nil)
+        #expect(fixed.changed(from: try fixed.sending(shared, through: "en1")) == ["vpn"])
+    }
+
+    @Test func onlyASharedNetworkTakesAnInterfaceByItsName() throws {
+        #expect(throws: NetworkInterfaceRefusal.needsSharedNetwork) {
+            try NetworkRecords().sending(Self.lab, through: "en0")
+        }
+        #expect(throws: NetworkInterfaceRefusal.needsSharedNetwork) {
+            try NetworkRecords().sending(NetworkSpec(name: "vpn", externalInterface: "en0"), through: "en1")
+        }
+        #expect(throws: NetworkInterfaceRefusal.invalidInterface("en 0")) {
+            try NetworkRecords().sending(NetworkSpec(name: "vpn"), through: "en 0")
+        }
+        #expect(NetworkInterfaceChoice("auto") == .route && NetworkInterfaceChoice("en0") == .named("en0"))
+    }
+
+    // A file written before records named an interface reads as it did.
+    @Test func aRecordWithoutAnInterfaceDecodes() throws {
+        let json = Data(
+            #"{"records":[{"name":"lab","mode":"hostOnly","subnet":"192.168.70.0\/24","addresses":[]}]}"#.utf8)
+        let records = try JSONDecoder().decode(NetworkRecords.self, from: json)
+        #expect(records.record(named: "lab")?.externalInterface == nil)
+        #expect(records.record(named: "lab")?.subnet == IPv4Subnet("192.168.70.0/24"))
+    }
+
     @Test func refusalsSayWhatToDo() throws {
         let running = FixedAddressRefusal.networkRuns(network: "lab", machines: ["web", "db"]).explanation
         #expect(running.kind == .temporary)

@@ -270,6 +270,8 @@ extension VirtualMachineSupervisor {
             throw ServiceError.invalidCredential(error.description)
         } catch let refusal as FixedAddressRefusal {
             throw ServiceError.fixedAddressRefused(refusal)
+        } catch let refusal as NetworkInterfaceRefusal {
+            throw ServiceError.settingOutOfRange(refusal.description)
         } catch DiscDriveError.noSuchDrive(let drive) {
             throw ServiceError.noDiscDrive(machine: current.name, drive: drive, required: false)
         } catch DiscDriveError.required(let drive) {
@@ -347,7 +349,7 @@ extension VirtualMachineSupervisor {
             // One name, one kind: the machine's next start would be refused by a network of that name with another
             // spec (ADR-0148). A fixed address is the network's record's, written before the configuration: a record
             // whose machine does not name its network keeps nothing.
-            if case .network(let choice, let address) = change {
+            if case .network(let choice, let address, let interface) = change {
                 let machines = try await library.machines()
                 let running = await networks.networks()
                 if let wanted = choice.network,
@@ -359,6 +361,9 @@ extension VirtualMachineSupervisor {
                 }
                 try recordFixedAddress(
                     address, of: configuration, on: choice, library: machines, running: running)
+                if let interface, let target = choice.network {
+                    try recordNetworkInterface(interface, of: target, running: running)
+                }
             }
             #if DEBUG
                 if isDeveloperSwitch, case .secureBoot(let on) = change {

@@ -215,6 +215,13 @@ import Testing
                 frame: FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 1287)),
             .callerEnded(client), .callerEnded(.window), .callerEnded(.osmatesd),
             .setTrust(.install(authority: Data([0x30, 3]), approve: true)), .setCredentialRoutes(routes),
+            .leaveSharedNetwork,
+            .joinSharedNetwork(
+                SharedNetworkJoin(
+                    network: "lab", uplink: .tunnel(interface: "utun4"), lease: NetworkLease(networkName: "lab"),
+                    keptSubnet: false)),
+            .joinSharedNetwork(
+                SharedNetworkJoin(network: "lab", uplink: .default, lease: nil, failure: "vmnet did not answer.")),
             .noteEgress([
                 .credential(
                     host: use.host, method: "GET", target: "/user?access_token=x", status: 200, credentials: ["gh"],

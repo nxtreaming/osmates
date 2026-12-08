@@ -242,6 +242,15 @@ public enum AuditDetail {
         ]
     }
 
+    private static func network(_ choice: NetworkChoice, address: IPv4Address?, interface: NetworkInterfaceChoice?)
+        -> Detail
+    {
+        var detail: Detail = ["network": AuditValue(choice.description)]
+        if let address { detail["address"] = AuditValue(address.description) }
+        if let interface { detail["interface"] = AuditValue(interface.description) }
+        return detail
+    }
+
     public static func settingChange(_ change: MachineSettingChange) -> Detail {
         switch change {
         case .rename(let name, let hostName): ["rename": .object(renamed(name: name, hostName: hostName))]
@@ -254,9 +263,8 @@ public enum AuditDetail {
         case .shortcuts(let profile): ["shortcuts": AuditValue(profile.rawValue)]
         case .cpuCount(let count): ["cpu": AuditValue(count)]
         case .memorySize(let size): ["memory": AuditValue(size)]
-        case .network(let choice, nil): ["network": AuditValue(choice.description)]
-        case .network(let choice, let address?):
-            ["network": AuditValue(choice.description), "address": AuditValue(address.description)]
+        case .network(let choice, let address, let interface):
+            network(choice, address: address, interface: interface)
         case .processorName(let name): ["processorName": AuditValue(name)]
         case .snapshotPolicy(let edit): ["snapshotPolicy": AuditValue(edit.description)]
         case .forward(let added): ["forward": .object(forward(added))]

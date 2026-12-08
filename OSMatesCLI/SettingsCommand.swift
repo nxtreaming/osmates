@@ -233,7 +233,9 @@ extension VirtualMachineCommand {
                     Machines on a shared network reach each other, this Mac and the internet. On a host-only \
                     network, they reach each other and this Mac only. A name is one kind, and a name another machine \
                     uses with the other kind is refused. The machine keeps its MAC address. When osmatesd restarts, \
-                    machines on either kind lose their connection for a few seconds and get new addresses.
+                    machines on either kind lose their connection for a few seconds and get new addresses. When the \
+                    route this Mac takes to the internet changes, as a VPN turns on or off, machines on a shared \
+                    network lose their connection for a few seconds and keep their addresses.
                     """,
                 valueName: "network"))
         var network: NetworkArgument?
@@ -249,6 +251,21 @@ extension VirtualMachineCommand {
                     """,
                 valueName: "address"))
         var address: AddressArgument?
+
+        @Option(
+            help: ArgumentHelp(
+                "The interface of this Mac's that the shared network --network names sends through, such as en0, or "
+                    + "auto.",
+                discussion: """
+                    A shared network follows the route this Mac takes to the internet, into a VPN when one turns on, \
+                    and its machines lose their connection for a few seconds when the route changes. A network that \
+                    names an interface sends through it whatever the route is. Name one for a machine that runs a VPN \
+                    server this Mac connects to, so that its traffic doesn't go back into its own tunnel. auto follows \
+                    the route again. It's the network's setting, so it applies to every machine on it, and it \
+                    changes only while no machine runs on it.
+                    """,
+                valueName: "interface"))
+        var interface: String?
 
         @Option(
             help: ArgumentHelp(
@@ -457,6 +474,9 @@ extension VirtualMachineCommand {
             if address != nil, network?.choice.network == nil {
                 throw ValidationError("--address goes with --network shared:<name> or host-only:<name>.")
             }
+            if interface != nil, network?.choice.network?.mode != .shared {
+                throw ValidationError("--interface goes with --network shared:<name>.")
+            }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
         }
 
@@ -472,7 +492,10 @@ extension VirtualMachineCommand {
                     shortcuts.map { MachineSettingChange.shortcuts($0.profile) },
                     cpus.map { MachineSettingChange.cpuCount($0) },
                     memory.map { MachineSettingChange.memorySize($0.bytes) },
-                    network.map { MachineSettingChange.network($0.choice, address: address?.address) },
+                    network.map {
+                        MachineSettingChange.network(
+                            $0.choice, address: address?.address, interface: interface.map(NetworkInterfaceChoice.init))
+                    },
                     processorName.map { MachineSettingChange.processorName($0) },
                     record.map { MachineSettingChange.recording($0.setting) },
                     mute.map { MachineSettingChange.mute($0) },
@@ -555,7 +578,8 @@ extension VirtualMachineCommand {
             if let machine = info.configuration, cpus != nil || memory != nil || network != nil {
                 lines.append(
                     "\(machine.cpuCount) processors, \(ByteCount(machine.memorySize)) of memory, network "
-                        + "\(NetworkChoice(machine.network))" + (info.fixedAddress.map { " at \($0)" } ?? "") + ".")
+                        + "\(NetworkChoice(machine.network))" + (info.fixedAddress.map { " at \($0)" } ?? "")
+                        + (info.networkInterface.map { " through \($0)" } ?? "") + ".")
             }
             if processorName != nil, let processor = info.configuration?.processor {
                 lines.append(VirtualMachineToolbox.describe(processor))

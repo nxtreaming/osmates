@@ -233,24 +233,39 @@ probe_row() {
 }
 
 # The bed's server: a library Ubuntu machine with WireGuard on 10.99.0.1, dnsmasq answering bed.test and a TCP
-# listener on 10.99.0.1:5300. The Mac's end has Table = off, so that the row's routes are its own. On NAT the bed's
-# network would follow the tunnel it carries, take a new /24 and send its own traffic into it (ADR-0078, amended
-# 2026-11-11), so it is on a shared network of its own, which keeps its uplink while it runs, at a fixed address.
+# listener on 10.99.0.1:5300. The Mac's end has Table = off, so that the row's routes are its own. A network that
+# follows the Mac's route would follow the tunnel the bed carries and send the bed's own traffic into it (ADR-0078,
+# amended 2026-12-08), so the bed is on a shared network of its own that names the interface of the Mac's default
+# route, at a fixed address.
 start_bed() {
     local variant=$1
     if ! command -v wg-quick > /dev/null || ! command -v wireguard-go > /dev/null; then
         say "wg-quick or wireguard-go is missing: brew install wireguard-tools wireguard-go. The row is not run."
         return 1
     fi
+    local interface
+    interface=$(route -n get default | awk '/interface:/ { print $2 }')
+    case "$interface" in
+    en*) ;;
+    *)
+        say "The Mac's default route goes through '$interface', not Ethernet or Wi-Fi; turn the VPN off first."
+        return 1
+        ;;
+    esac
     "$cli" vm info "$bed" > /dev/null 2>&1 || "$cli" vm create "$bed" --image ubuntu-26.04 --memory 2G --disk 8G
-    if ! "$cli" vm info "$bed" --json | grep -q "\"fixedAddress\" *: *\"$bed_address\""; then
+    local info
+    info=$("$cli" vm info "$bed" --json)
+    if ! printf '%s' "$info" | grep -q "\"fixedAddress\" *: *\"$bed_address\"" \
+        || ! printf '%s' "$info" | grep -q "\"networkInterface\" *: *\"$interface\""; then
         # vm stop returns at once; the change waits for the shutdown.
         "$cli" vm stop "$bed" > /dev/null 2>&1 || true
         local tries=0
-        until "$cli" vm set "$bed" --network "shared:$bed" --address "$bed_address" > /dev/null 2>&1; do
+        until "$cli" vm set "$bed" --network "shared:$bed" --address "$bed_address" --interface "$interface" \
+            > /dev/null 2>&1; do
             tries=$((tries + 1))
             if [ "$tries" -ge 45 ]; then
-                say "The bed is not on shared:$bed at $bed_address: $cli vm set $bed --network shared:$bed --address $bed_address"
+                say "The bed is not on shared:$bed at $bed_address through $interface: $cli vm set $bed" \
+                    "--network shared:$bed --address $bed_address --interface $interface"
                 return 1
             fi
             sleep 2

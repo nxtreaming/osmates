@@ -86,37 +86,17 @@ extension VirtualMachineRunner {
         on channel: any GuestDNSChannel, hostNetwork: any HostNetwork, settle: Duration, poll: Duration,
         clock: any Clock<Duration>
     ) async {
-        let (reads, reader) = AsyncStream.makeStream(of: Duration.self, bufferingPolicy: .bufferingNewest(1))
-        let changes = hostNetwork.pathChanges()
-        let forwarding = Task {
-            for await _ in changes { reader.yield(settle) }
-        }
-        let ticking = Task {
-            reader.yield(.zero)
-            while !Task.isCancelled {
-                try? await clock.sleep(for: poll)
-                reader.yield(.zero)
-            }
-        }
-        defer {
-            forwarding.cancel()
-            ticking.cancel()
-            reader.finish()
-        }
         var sent: [String]?
-        for await wait in reads {
-            if wait > .zero {
-                try? await clock.sleep(for: wait)
-            }
-            guard !Task.isCancelled else { return }
+        await HostPathReads.run(hostNetwork: hostNetwork, settle: settle, poll: poll, clock: clock) {
             let domains = hostNetwork.searchDomains()
-            guard domains != sent else { continue }
+            guard domains != sent else { return true }
             do {
                 try channel.setSearchDomains(domains)
             } catch {
-                return
+                return false
             }
             sent = domains
+            return true
         }
     }
 }

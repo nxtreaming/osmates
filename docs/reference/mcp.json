@@ -21154,6 +21154,9 @@
           "move": {
             "$ref": "#/$defs/JobID"
           },
+          "networkInterface": {
+            "type": "string"
+          },
           "oneDisplay": {
             "$ref": "#/$defs/OneDisplayReason"
           },

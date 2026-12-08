@@ -330,8 +330,10 @@ final class Peer: Sendable {
         }
     }
 
-    func control(build: String) -> (any MachineControl)? {
-        session.withLock { $0 }.map { XPCMachineControl(session: $0, build: build) }
+    func control(build: String, networkObject: @escaping DaemonListener.NetworkObjectProvider)
+        -> (any MachineControl)?
+    {
+        session.withLock { $0 }.map { XPCMachineControl(session: $0, build: build, networkObject: networkObject) }
     }
 }
 
@@ -1397,7 +1399,7 @@ extension Router {
     }
 
     private func control(of peer: Peer) throws -> any MachineControl {
-        guard let control = peer.control(build: build) else {
+        guard let control = peer.control(build: build, networkObject: networkObject) else {
             throw XPCTransportError.malformedMessage("the worker has no session")
         }
         return control

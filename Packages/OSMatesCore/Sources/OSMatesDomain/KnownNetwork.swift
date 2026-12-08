@@ -57,10 +57,12 @@ public struct KnownNetwork: Codable, Hashable, Sendable {
 
 extension KnownNetwork: CustomStringConvertible {
     // "lab (host-only: dev, web; running)", as `vm list` ends.
-    // "lab (host-only on 192.168.70.0/24: dev, web; running)" when it has fixed addresses.
+    // "lab (host-only on 192.168.70.0/24: dev, web; running)" when it has fixed addresses, and "vpn (shared through
+    // en0: server)" when it names the interface it sends through.
     public var description: String {
         let machines = machines.isEmpty ? "" : ": " + machines.joined(separator: ", ")
         let subnet = spec.subnet.map { " on \($0)" } ?? ""
-        return "\(spec.name) (\(spec.mode.label)\(subnet)\(machines)\(running ? "; running" : ""))"
+        let interface = spec.externalInterface.map { " through \($0)" } ?? ""
+        return "\(spec.name) (\(spec.mode.label)\(subnet)\(interface)\(machines)\(running ? "; running" : ""))"
     }
 }

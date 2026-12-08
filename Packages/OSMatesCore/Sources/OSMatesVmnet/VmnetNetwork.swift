@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import Synchronization
 import XPC
 import vmnet
 
@@ -11,6 +12,8 @@ public final class VmnetNetwork: @unchecked Sendable {
     // (subnet, serialisation) and releases it exactly once, on `releaseQueue`.
     public let reference: vmnet_network_ref
     private let releaseQueue: DispatchQueue
+    // Signalled once vmnet's release of this network has run, after its last reference went.
+    let released = ReleaseSignal()
 
     // From a valid `spec`, on the calling thread, which waits for vmnet.
     convenience init(spec: NetworkSpec, releasingOn releaseQueue: DispatchQueue) throws(VmnetError) {
@@ -66,8 +69,11 @@ public final class VmnetNetwork: @unchecked Sendable {
 
     // vmnet's release may wait for its service, and the last reference may go on a Swift concurrency thread (ADR-0148).
     deinit {
-        let released = Released(reference: reference)
-        releaseQueue.async { Self.release(released.reference) }
+        let (reference, signal) = (Released(reference: reference), released)
+        releaseQueue.async {
+            Self.release(reference.reference)
+            signal.signal()
+        }
     }
 
     // What another process rebuilds the network from.
@@ -127,6 +133,62 @@ public final class VmnetNetwork: @unchecked Sendable {
 // Only the release queue uses it, once.
 private struct Released: @unchecked Sendable {
     let reference: vmnet_network_ref
+}
+
+// Lets a caller wait for a network's release, which runs on the calls' queue once its last reference went: vmnet takes
+// a subnet again only after it (ADR-0078, amended 2026-12-08).
+final class ReleaseSignal: Sendable {
+    private struct State {
+        var done = false
+        var waiting: [UUID: CheckedContinuation<Bool, Never>] = [:]
+    }
+
+    private let state = Mutex(State())
+
+    func signal() {
+        let waiting = state.withLock { state in
+            state.done = true
+            defer { state.waiting = [:] }
+            return state.waiting
+        }
+        for continuation in waiting.values {
+            continuation.resume(returning: true)
+        }
+    }
+
+    // True once released; false when the caller was cancelled first.
+    func wait() async -> Bool {
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let answer = state.withLock { state -> Bool? in
+                    if state.done { return true }
+                    if Task.isCancelled { return false }
+                    state.waiting[id] = continuation
+                    return nil
+                }
+                if let answer {
+                    continuation.resume(returning: answer)
+                }
+            }
+        } onCancel: {
+            state.withLock { $0.waiting.removeValue(forKey: id) }?.resume(returning: false)
+        }
+    }
+
+    // True once released within `limit` on `clock`.
+    func wait(upTo limit: Duration, on clock: any Clock<Duration>) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask { await self.wait() }
+            group.addTask {
+                try? await clock.sleep(for: limit)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+    }
 }
 
 private func check(_ operation: VmnetError.Operation, _ status: vmnet_return_t) throws(VmnetError) {

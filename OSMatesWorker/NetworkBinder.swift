@@ -79,7 +79,8 @@ struct NetworkBinder {
         let join: @Sendable (NetworkLease?) async throws -> HypervisorEngine.NetworkLink = { [self] lease in
             try await link(attachment, on: networks, lease: lease)
         }
-        return HypervisorEngine.NetworkBinding(link: try await join(lease), rejoin: join)
+        return HypervisorEngine.NetworkBinding(
+            link: try await join(lease), rejoin: join, leave: { await networks.leave() })
     }
 
     private func link(_ attachment: NetworkAttachment, on networks: JoinedNetwork<VmnetNetwork>, lease: NetworkLease?)

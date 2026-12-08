@@ -1,27 +1,44 @@
 import Foundation
 
-// A library network with fixed addresses: its subnet and each machine's address, by the machine and its MAC address.
-// osmatesd keeps it beside the library, outside every config.json, which names only the network and its kind. vmnet
-// takes reservations only as it makes a network, so a record changes only while its network does not run (ADR-0148
-// point 8, amended).
+// A library network with settings of its own: its fixed addresses, with the subnet the first one gave it, by the machine
+// and its MAC address, and for a shared network the Mac's interface it sends through. osmatesd keeps it beside the
+// library, outside every config.json, which names only the network and its kind. vmnet takes reservations and the
+// interface only as it makes a network, so a record changes only while its network does not run (ADR-0148 point 8,
+// amended; ADR-0078, amended 2026-12-08).
 public struct NetworkRecord: Codable, Hashable, Sendable {
     public var name: String
     public var mode: NetworkSpec.Mode
-    public var subnet: IPv4Subnet
+    // Nil while the network has no fixed address.
+    public var subnet: IPv4Subnet?
     public var addresses: [FixedAddress]
+    // A shared network that names it sends through it whatever the Mac's internet route is, as a network a machine that
+    // serves the Mac's own VPN is on must.
+    public var externalInterface: String?
 
-    public init(name: String, mode: NetworkSpec.Mode, subnet: IPv4Subnet, addresses: [FixedAddress] = []) {
+    public init(
+        name: String, mode: NetworkSpec.Mode, subnet: IPv4Subnet? = nil, addresses: [FixedAddress] = [],
+        externalInterface: String? = nil
+    ) {
         self.name = name
         self.mode = mode
         self.subnet = subnet
         self.addresses = addresses
+        self.externalInterface = externalInterface
     }
 
     // What osmatesd makes the network from.
     public var spec: NetworkSpec {
         NetworkSpec(
             name: name, mode: mode, subnet: subnet,
-            dhcpReservations: addresses.map { DHCPReservation(macAddress: $0.macAddress, ipAddress: $0.address) })
+            dhcpReservations: addresses.map { DHCPReservation(macAddress: $0.macAddress, ipAddress: $0.address) },
+            externalInterface: externalInterface)
+    }
+
+    // Without a fixed address the subnet goes, and a record with neither goes.
+    fileprivate var kept: NetworkRecord? {
+        var record = self
+        if record.addresses.isEmpty { record.subnet = nil }
+        return record.addresses.isEmpty && record.externalInterface == nil ? nil : record
     }
 }
 
@@ -83,8 +100,9 @@ public struct NetworkRecords: Codable, Hashable, Sendable {
             .first { $0.macAddress == macAddress }?.ipAddress
     }
 
-    // Only the addresses of machines that still name the network, with its kind and the MAC address recorded; a record
-    // left with none goes. A deleted machine's or one that moved keeps its address until its network next is made.
+    // Only the addresses of machines that still name the network, with its kind and the MAC address recorded, and the
+    // interface while a machine names it; a record left with neither goes. A deleted machine's or one that moved keeps
+    // its address until its network next is made.
     public func kept(by library: [MachineConfiguration]) -> NetworkRecords {
         let machines = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return NetworkRecords(
@@ -97,8 +115,38 @@ public struct NetworkRecords: Codable, Hashable, Sendable {
                     return network.name == record.name && network.mode == record.mode
                         && machine.network?.macAddress == fixed.macAddress
                 }
-                return record.addresses.isEmpty ? nil : record
+                let named = library.contains {
+                    $0.daemonNetwork.map { $0.name == record.name && $0.mode == record.mode } ?? false
+                }
+                if !named { record.externalInterface = nil }
+                return record.kept
             })
+    }
+
+    // The shared network `network` sends through `interface`, or follows the Mac's internet route when it is nil
+    // (ADR-0078, amended 2026-12-08).
+    public func sending(_ network: NetworkSpec, through interface: String?) throws(NetworkInterfaceRefusal)
+        -> NetworkRecords
+    {
+        guard network.isPlain, network.mode == .shared else { throw .needsSharedNetwork }
+        if let interface {
+            do {
+                try NetworkSpec(name: network.name, externalInterface: interface).validate()
+            } catch {
+                throw .invalidInterface(interface)
+            }
+        }
+        var result = self
+        var record =
+            result.records.first { $0.name == network.name && $0.mode == network.mode }
+            ?? NetworkRecord(name: network.name, mode: network.mode)
+        record.externalInterface = interface
+        result.records.removeAll { $0.name == network.name }
+        if let kept = record.kept {
+            result.records.append(kept)
+        }
+        result.records.sort { $0.name < $1.name }
+        return result
     }
 
     // `machine` on `network` with `address`, or without a fixed address when it is nil; its address on any other
@@ -111,7 +159,7 @@ public struct NetworkRecords: Codable, Hashable, Sendable {
             records.compactMap { record in
                 var record = record
                 record.addresses.removeAll { $0.machine == machine }
-                return record.addresses.isEmpty ? nil : record
+                return record.kept
             })
         guard let address else { return result }
         guard let network, network.isPlain else { throw .needsNamedNetwork }
@@ -120,21 +168,28 @@ public struct NetworkRecords: Codable, Hashable, Sendable {
         }
         let others = result.kept(by: library.filter { $0.id != machine })
         // The machines that left a network hold nothing there, so its subnet is free once no other address holds it.
-        var record: NetworkRecord
-        if let existing = others.record(named: network.name), existing.mode == network.mode {
-            record = existing
-            guard record.subnet.contains(address) else {
-                throw .outsideSubnet(address, network: network.name, subnet: record.subnet)
+        var record =
+            others.record(named: network.name).flatMap { $0.mode == network.mode ? $0 : nil }
+            ?? NetworkRecord(name: network.name, mode: network.mode)
+        record.externalInterface =
+            result.records.first { $0.name == network.name && $0.mode == network.mode }?.externalInterface
+        let subnet: IPv4Subnet
+        if let existing = record.subnet {
+            subnet = existing
+            guard subnet.contains(address) else {
+                throw .outsideSubnet(address, network: network.name, subnet: subnet)
             }
         } else {
-            let subnet = IPv4Subnet(containing: address, prefixLength: Self.prefixLength)
-            if let taken = others.records.first(where: { $0.name != network.name && $0.subnet.overlaps(subnet) }) {
+            subnet = IPv4Subnet(containing: address, prefixLength: Self.prefixLength)
+            if let taken = others.records.first(where: {
+                $0.name != network.name && $0.subnet.map { $0.overlaps(subnet) } == true
+            }) {
                 throw .subnetTaken(subnet, network: taken.name)
             }
-            record = NetworkRecord(name: network.name, mode: network.mode, subnet: subnet)
+            record.subnet = subnet
         }
-        guard record.subnet.assignable.contains(address) else {
-            throw .reservedAddress(address, subnet: record.subnet)
+        guard subnet.assignable.contains(address) else {
+            throw .reservedAddress(address, subnet: subnet)
         }
         if let holder = others.record(named: network.name)?.addresses.first(where: { $0.address == address }),
             let name = library.first(where: { $0.id == holder.machine })?.name
@@ -152,6 +207,31 @@ public struct NetworkRecords: Codable, Hashable, Sendable {
     public func changed(from earlier: NetworkRecords) -> Set<String> {
         let names = Set(records.map(\.name)).union(earlier.records.map(\.name))
         return names.filter { record(named: $0) != earlier.record(named: $0) }
+    }
+}
+
+// Why a network does not take the interface asked (ADR-0078, amended 2026-12-08).
+public enum NetworkInterfaceRefusal: Error, Codable, Hashable, Sendable, CustomStringConvertible {
+    case needsSharedNetwork
+    case invalidInterface(String)
+
+    public var explanation: Explanation {
+        switch self {
+        case .needsSharedNetwork:
+            Explanation(
+                problem: "Only a shared network sends through an interface of this Mac's.",
+                suggestion: "Put the machine on a shared network, and name the interface for that network.",
+                kind: .wrongInput)
+        case .invalidInterface(let interface):
+            Explanation(
+                problem: "\(interface) is not the name of a network interface.",
+                suggestion: "Use a name such as en0, from `route -n get default` or `ifconfig`, or auto.",
+                kind: .wrongInput)
+        }
+    }
+
+    public var description: String {
+        explanation.description
     }
 }
 
@@ -207,10 +287,10 @@ public enum FixedAddressRefusal: Error, Codable, Hashable, Sendable, CustomStrin
             Explanation(
                 problem: "\(network) runs"
                     + (machines.isEmpty ? " for a machine from a spec file" : " for \(Self.listed(machines))")
-                    + ", and its fixed addresses change only as it is made, once no machine is on it.",
+                    + ", and its fixed addresses and interface change only as it is made, once no machine is on it.",
                 suggestion: machines.isEmpty
-                    ? "Stop that machine, then change the address."
-                    : "Stop \(Self.listed(machines)), then change the address.",
+                    ? "Stop that machine, then change the network's setting."
+                    : "Stop \(Self.listed(machines)), then change the network's setting.",
                 actions: machines.map { .shutDown(machine: $0) }, kind: .temporary)
         }
     }

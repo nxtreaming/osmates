@@ -954,6 +954,10 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.linkSteps.append("detach") }
     }
 
+    public func leaveNetwork() async {
+        state.withLock { $0.linkSteps.append("leave") }
+    }
+
     // Recorded once it ends, as the device takes the attachment; it waits while held.
     public func attachNetwork() async {
         await pass(\.attachHold)

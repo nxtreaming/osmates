@@ -10,6 +10,8 @@ struct XPCMachineControl: MachineControl {
     let session: XPCSession
     // osmatesd's, which every request carries.
     let build: String
+    // The serialisation of the network a lease names, which a join carries.
+    var networkObject: DaemonListener.NetworkObjectProvider = { _ in nil }
 
     func screenshot(display: Int, maxPixelSize: Int?) async throws -> Screenshot {
         try await send(.screenshot(maxPixelSize: maxPixelSize, display: display)) {
@@ -204,6 +206,21 @@ struct XPCMachineControl: MachineControl {
         try await send(.answerGuest(id, answer)) { if case .delivered(let delivered) = $0 { delivered } else { nil } }
     }
 
+    func leaveSharedNetwork() async throws {
+        try await send(.leaveSharedNetwork) { if case .done = $0 { () } else { nil } }
+    }
+
+    func joinSharedNetwork(_ join: SharedNetworkJoin) async throws {
+        var attachment: XPCObject?
+        if let lease = join.lease {
+            guard let object = networkObject(lease) else {
+                throw ServiceError.controlFailed("osmatesd has no network for the lease of \(join.network).")
+            }
+            attachment = XPCObject(object)
+        }
+        try await send(.joinSharedNetwork(join), attachment: attachment) { if case .done = $0 { () } else { nil } }
+    }
+
     func setCredentialRoutes(_ routes: CredentialRoutes?) async throws {
         try await send(.setCredentialRoutes(routes)) { if case .done = $0 { () } else { nil } }
     }
@@ -276,13 +293,17 @@ struct XPCMachineControl: MachineControl {
         }
     }
 
-    private func send<Value>(_ request: WorkerRequest, _ extract: (WorkerReply) -> Value?) async throws -> Value {
+    private func send<Value>(
+        _ request: WorkerRequest, attachment: XPCObject? = nil, _ extract: (WorkerReply) -> Value?
+    ) async throws -> Value {
         let interval = inputPathSignposter.beginInterval(
             "worker", id: inputPathSignposter.makeSignpostID(), "\(request.caseName, privacy: .public)")
         defer { inputPathSignposter.endInterval("worker", interval) }
         let reply: WorkerReply
         do {
-            reply = try await session.request(request, replyType: WorkerReply.self, build: build).reply
+            reply = try await session.request(
+                request, replyType: WorkerReply.self, attachment: attachment, build: build
+            ).reply
         } catch {
             throw ServiceError.controlFailed(String(describing: error))
         }

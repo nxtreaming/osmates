@@ -609,6 +609,10 @@ public enum WorkerRequest: Codable, Equatable, Sendable {
     case openView(UUID, viewer: String)
     // osmatesd's answer to a program's request, for the agent to hand on (ADR-0131).
     case answerGuest(GuestHostCallID, GuestHostAnswer)
+    // osmatesd makes the machine's shared network again for the Mac's new uplink; a join with a lease carries the new
+    // network's serialisation (ADR-0078, amended 2026-12-08).
+    case leaveSharedNetwork
+    case joinSharedNetwork(SharedNetworkJoin)
     // Where the filter hands the TLS flows of the machine's grants, and the credential proxy's records (ADR-0160).
     case setCredentialRoutes(CredentialRoutes?)
     case noteEgress([EgressRecord])

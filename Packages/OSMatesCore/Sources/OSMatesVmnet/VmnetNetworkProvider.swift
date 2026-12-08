@@ -7,33 +7,61 @@ import XPC
 // `NetworkProvider` backed by vmnet. `osmatesd` uses it to own the shared and host-only networks that VMs in different
 // workers join (ADR-0008, ADR-0148). A create runs through `VmnetCalls` outside the lock, and requests for one name
 // while it runs share it (ADR-0078). A request takes its lease in the lock section that finds or stores the network,
-// and a network goes once no lease or waiting request holds it.
+// and a network goes once no lease or waiting request holds it. A shared network that names no interface is made for
+// the Mac's uplink and made again for a new one, on its subnet, once its machines left it (ADR-0078, amended
+// 2026-12-08).
 public final class VmnetNetworkProvider: NetworkProvider {
     typealias Create = @Sendable (NetworkSpec) async throws -> VmnetNetwork
+    typealias Subnet = @Sendable (VmnetNetwork) -> IPv4Subnet
+
+    // How long a remake waits for vmnet's release of the old network before it asks for its subnet anyway.
+    static let releaseWait = Duration.seconds(2)
 
     private struct Creating {
         var spec: NetworkSpec
+        var uplink: NetworkUplink
         var task: Task<VmnetNetwork, any Error>
     }
 
+    private struct Made {
+        // As asked, which every lease of the name compares with.
+        var spec: NetworkSpec
+        var network: VmnetNetwork
+        var uplink: NetworkUplink
+    }
+
+    // A network a remake let go and could not make again, while leases still name it.
+    private struct Lost {
+        var spec: NetworkSpec
+        var subnet: IPv4Subnet?
+    }
+
     private struct State {
-        var networks: [String: (spec: NetworkSpec, network: VmnetNetwork)] = [:]
+        var networks: [String: Made] = [:]
         var creating: [String: Creating] = [:]
+        var lost: [String: Lost] = [:]
         var book = NetworkLeaseBook()
     }
 
     private let state = Mutex(State())
     private let uplink: @Sendable () -> NetworkUplink
     private let create: Create
+    private let subnet: Subnet
+    private let clock: any Clock<Duration>
     private let admissions = NetworkAdmissions()
 
     public convenience init(uplink: @escaping @Sendable () -> NetworkUplink = { .default }) {
         self.init(uplink: uplink) { spec in try await VmnetCalls.process.network(spec) }
     }
 
-    init(uplink: @escaping @Sendable () -> NetworkUplink = { .default }, create: @escaping Create) {
+    init(
+        uplink: @escaping @Sendable () -> NetworkUplink = { .default }, subnet: @escaping Subnet = { $0.subnet },
+        clock: any Clock<Duration> = SuspendingClock(), create: @escaping Create
+    ) {
         self.uplink = uplink
         self.create = create
+        self.subnet = subnet
+        self.clock = clock
     }
 
     public func acquire(_ spec: NetworkSpec) async throws -> NetworkLease {
@@ -50,34 +78,31 @@ public final class VmnetNetworkProvider: NetworkProvider {
                 state.book.wait(for: spec.name)
                 return creating.task
             }
+            if let lost = state.lost[spec.name], lost.spec != spec {
+                throw NetworkNameTaken(running: lost.spec)
+            }
             // A shared network that names no external interface sends through the tunnel of the Mac's internet
             // route as it is made, at vmnet's MTU of 1500; its spec stays the one asked, which every lease of the name
             // compares with (ADR-0078 point 12, amended).
-            let (create, uplink) = (create, uplink)
-            let task = Task { try await create(spec.following(uplink())) }
-            state.creating[spec.name] = Creating(spec: spec, task: task)
+            let (create, uplink) = (create, uplink())
+            let task = Task { try await create(spec.following(uplink)) }
+            state.creating[spec.name] = Creating(spec: spec, uplink: uplink, task: task)
             state.book.wait(for: spec.name)
             return task
         }
         guard let task else { return try await admitted(lease) }
         let result = await task.result
         state.withLock { state in
-            if state.creating[spec.name]?.task == task {
-                state.creating[spec.name] = nil
-                if case .success(let network) = result {
-                    state.networks[spec.name] = (spec, network)
-                }
-            }
+            store(result, of: task, named: spec.name, in: &state)
             if case .success = result {
                 state.book.lease(lease.id, name: spec.name)
             }
             if let name = state.book.endWait(for: spec.name) {
-                state.networks[name] = nil
-                admissions.forget(name)
+                drop(name, in: &state)
             }
         }
         if case .failure(let error) = result {
-            throw (error as? VmnetError).map { NetworkSetupError($0.problem(at: .sharedNetwork)) } ?? error
+            throw Self.setupError(error)
         }
         return try await admitted(lease)
     }
@@ -85,10 +110,90 @@ public final class VmnetNetworkProvider: NetworkProvider {
     public func release(_ lease: NetworkLease) async {
         state.withLock { state in
             if let name = state.book.release(lease.id) {
-                state.networks[name] = nil
-                admissions.forget(name)
+                drop(name, in: &state)
             }
         }
+    }
+
+    public func networks(notMadeFor uplink: NetworkUplink) async -> [String] {
+        state.withLock { state in
+            let moved = state.networks.filter { $0.value.spec.followsUplink && $0.value.uplink != uplink }.keys
+            let lost = state.lost.keys.filter { state.creating[$0] == nil }
+            return Set(moved).union(lost).sorted()
+        }
+    }
+
+    // vmnet refuses a second network on a subnet while an interface of the first runs, and takes it once the last
+    // went, so the old network goes first: its machines left it, and its release has run or `releaseWait` passed.
+    // Without the subnet, vmnet picks one.
+    public func remake(_ name: String, for uplink: NetworkUplink) async throws -> NetworkRemake? {
+        let (create, subnetOf, clock) = (create, subnet, clock)
+        let tookAnother = Flag()
+        let started = state.withLock { state -> Task<VmnetNetwork, any Error>? in
+            guard state.creating[name] == nil, state.book.holds(name) else { return nil }
+            let spec: NetworkSpec
+            let old: IPv4Subnet?
+            let released: ReleaseSignal?
+            if let made = state.networks.removeValue(forKey: name) {
+                (spec, old, released) = (made.spec, subnetOf(made.network), made.network.released)
+            } else if let lost = state.lost[name] {
+                (spec, old, released) = (lost.spec, lost.subnet, nil)
+            } else {
+                return nil
+            }
+            admissions.forget(name)
+            var pinned = spec.following(uplink)
+            pinned.subnet = pinned.subnet ?? old
+            let task = Task {
+                if let released {
+                    _ = await released.wait(upTo: Self.releaseWait, on: clock)
+                }
+                do {
+                    return try await create(pinned)
+                } catch VmnetError.refused where pinned.subnet != spec.subnet {
+                    tookAnother.set()
+                    return try await create(spec.following(uplink))
+                }
+            }
+            state.creating[name] = Creating(spec: spec, uplink: uplink, task: task)
+            state.lost[name] = Lost(spec: spec, subnet: old)
+            return task
+        }
+        guard let started else { return nil }
+        let result = await started.result
+        state.withLock { state in
+            store(result, of: started, named: name, in: &state)
+            if !state.book.holds(name) {
+                drop(name, in: &state)
+            }
+        }
+        if case .failure(let error) = result {
+            throw Self.setupError(error)
+        }
+        return NetworkRemake(keptSubnet: !tookAnother.isSet)
+    }
+
+    // Only the task the name still waits on stores its network; a remake's failure leaves the name lost.
+    private func store(
+        _ result: Result<VmnetNetwork, any Error>, of task: Task<VmnetNetwork, any Error>, named name: String,
+        in state: inout State
+    ) {
+        guard let creating = state.creating[name], creating.task == task else { return }
+        state.creating[name] = nil
+        if case .success(let network) = result {
+            state.networks[name] = Made(spec: creating.spec, network: network, uplink: creating.uplink)
+            state.lost[name] = nil
+        }
+    }
+
+    private func drop(_ name: String, in state: inout State) {
+        state.networks[name] = nil
+        state.lost[name] = nil
+        admissions.forget(name)
+    }
+
+    private static func setupError(_ error: any Error) -> any Error {
+        (error as? VmnetError).map { NetworkSetupError($0.problem(at: .sharedNetwork)) } ?? error
     }
 
     private func admitted(_ lease: NetworkLease) async throws -> NetworkLease {
@@ -128,7 +233,9 @@ public final class VmnetNetworkProvider: NetworkProvider {
 
     // The serialised network behind `lease`, for the worker that holds it.
     public func serialization(for lease: NetworkLease) -> xpc_object_t? {
-        let network = state.withLock { state in state.book.name(of: lease.id).flatMap { state.networks[$0]?.network } }
+        let network = state.withLock { state in
+            state.book.name(of: lease.id).flatMap { state.networks[$0]?.network }
+        }
         return try? network?.serialization()
     }
 }
@@ -186,5 +293,18 @@ final class NetworkAdmissions: Sendable {
             }
             try result.get()
         }
+    }
+}
+
+// Set once, as by a remake that left the subnet to vmnet.
+private final class Flag: Sendable {
+    private let value = Mutex(false)
+
+    func set() {
+        value.withLock { $0 = true }
+    }
+
+    var isSet: Bool {
+        value.withLock { $0 }
     }
 }

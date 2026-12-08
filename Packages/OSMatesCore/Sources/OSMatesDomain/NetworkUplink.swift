@@ -3,7 +3,7 @@ import Foundation
 // Where a shared network's NAT sends the guests' traffic out of the Mac: the routing table's default interface, or the
 // tunnel the Mac's internet route enters, such as a VPN's utun. vmnet takes the external interface only as it makes a
 // network, so a network made for one uplink is made again for another (ADR-0078 point 12, amended).
-public enum NetworkUplink: Hashable, Sendable, CustomStringConvertible {
+public enum NetworkUplink: Codable, Hashable, Sendable, CustomStringConvertible {
     case `default`
     // No MTU: a link keeps its first, so a network made for a new MTU would only cost the guest its address.
     case tunnel(interface: String)

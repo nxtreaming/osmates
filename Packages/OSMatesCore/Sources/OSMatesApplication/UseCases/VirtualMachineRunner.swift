@@ -1030,6 +1030,11 @@ public actor VirtualMachineRunner {
 
     // The run keeps the policy it applied and the discs in its drives: osmatesd's answer can predate a change the
     // worker took while it came, and osmatesd takes the drives from the worker (ADR-0086 decision 13, ADR-0152).
+    // The lease of the shared network osmatesd made again, which the next join takes (ADR-0078, amended 2026-12-08).
+    func takeSharedNetwork(_ lease: NetworkLease) {
+        assignment?.sharedNetwork = lease
+    }
+
     private func takeRenewed(_ renewed: MachineAssignment) {
         var renewed = renewed
         renewed.spec.egress = assignment?.spec.egress

@@ -105,6 +105,10 @@ public protocol RunningMachine: Sendable {
     // The guest sees its link drop and come back, and renews its address. A detached run keeps the new network without
     // its link (ADR-0086).
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws
+    // The device's link goes down and the run lets go of osmatesd's network, its interface and every reference to it,
+    // as vmnet keeps a network's subnet while any interface runs on it; the next `reconnectNetwork` brings it up on the
+    // network its lease names (ADR-0078, amended 2026-12-08).
+    func leaveNetwork() async
     // Takes the network device's attachment off, as a cable pulled: the guest's link goes down, and no link cycle or
     // join that waited puts one back. Its disconnect is no lost network. Nothing on an engine, whose runs are always
     // filtered (ADR-0086).
