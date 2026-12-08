@@ -47,11 +47,12 @@ each in `swift test` runs of its own:
    release files and what each module imports, such as `ReferenceTests`, `ReleaseNotesTests`, `ThreatModelTests` and
    `SharedModuleImportsTests`, so a change to a script or a doc is checked with this goal alone.
 3. `make test-timing`: the timing tests alone, so that no other suite's work counts in their figures (`OSMATES_TIMING`
-   and `OSMATES_ACTIVITY_TIMING` turn them on):
+   and `OSMATES_ACTIVITY_TIMING` turn them on). CI runs them in the Timing job, on a runner of their own
+   ([CI checks](#ci-checks)):
    - `ActivityTableTimingTests`. Besides the table's steps, it opens Activity over 1,500 deleted clones, pages to the
      100,000-record cap with a filter that keeps nothing, and answers `auditMachines` over more than 100 files. Each
-     test writes its figures to `.build/test-results/activity-timing.txt` or a file beside it, which a failed CI job
-     uploads with the runs' events.
+     test writes its figures to `.build/test-results/activity-timing.txt` or a file beside it, which the Timing job
+     prints, and uploads with the runs' events when it fails.
    - `HostFilesFromGuestTests.marksFiveThousandFiles`, which copies 5,000 files from a guest's archive and prints how
      long marking them took, the figure ADR-0129 records. It adds 5,000 rows to your quarantine database. The unit run
      marks a tree of 50 files instead.
@@ -576,16 +577,17 @@ Actions tab. Its jobs read the repository and nothing else, and use no secrets
 maintainer to approve each run.
 
 SDKs, Schemas, Docs links, Sign-off and Changes start at once. Lint, Frameworks, Agent and scripts and Agent on Linux
-start after Changes, and the three jobs that link the frameworks after Frameworks, so a run takes about as long as its
+start after Changes, and the four jobs that link the frameworks after Frameworks, so a run takes about as long as its
 longest chain. A pull request whose files are all in `sdk/` and `integrations/` skips every job after Changes, and
 SDKs, Schemas, Docs links and Sign-off check it on Ubuntu. The macOS jobs run on the `xcode-27` runner:
 
 | Job | What it checks |
 | --- | --- |
 | Changes | Whether a pull request changes a file outside `sdk/` and `integrations/`, from the diff of its merge commit against the base, where a moved file counts at both paths; a push or a run by hand counts as one that does. |
-| Frameworks | That GitHub's cache holds libtpms, the GPU renderer and DXMT for their scripts and manifests; one it lacks is built and saved as soon as it is built, the renderer after ANGLE. Unit tests, Integration build and App start after it. |
+| Frameworks | That GitHub's cache holds libtpms, the GPU renderer and DXMT for their scripts and manifests; one it lacks is built and saved as soon as it is built, the renderer after ANGLE. Unit tests, Timing, Integration build and App start after it. |
 | Lint | `make lint`. |
-| Unit tests | `make api-baseline`, then on one build `make test-swift` with `APIBaselineTests`, `make test-repository` with `ReferenceTests`, `make test-timing` and `make test-fuzz-corpus`, each step also after another failed. |
+| Unit tests | `make api-baseline`, then on one build `make test-swift` with `APIBaselineTests`, `make test-repository` with `ReferenceTests` and `make test-fuzz-corpus`, each step also after another failed. |
+| Timing | `make test-timing` on a build of its own, with the bounds a Mac has, then its figures in the log. Not a required check. |
 | Agent and scripts | `make test-agent` and `make test-scripts`, without the package's build. |
 | SDKs | `make test-sdk` on Ubuntu, with Python 3.12, Node 22.18 and the image's Ruby; a suite that skips for a missing tool fails the job. |
 | Agent on Linux | The agent's `cargo test --locked` on arm64 Ubuntu, where its Linux-only tests run too. |
@@ -596,15 +598,22 @@ SDKs, Schemas, Docs links and Sign-off check it on Ubuntu. The macOS jobs run on
 | Sign-off | Pull requests only: every commit that isn't a merge has a `Signed-off-by:` line with its author's name and email. |
 | brew style, audit and livecheck | `make cask-check`, when the cask's files change. |
 
-Every job and step has a time limit: 60 minutes for the Unit tests and Integration build jobs, 30 or less for each test
-step, 120 for App and 240 for Frameworks, which builds ANGLE when the renderer's cache is gone. The jobs that link the
-frameworks restore them with `.github/actions/frameworks` and touch them, so make keeps them. A failed Unit tests job
-uploads `.build/test-results` as the `test-results` artifact, and a failed Agent and scripts job as
-`agent-test-results` ([Deadlines and hung tests](#deadlines-and-hung-tests)).
+Every job and step has a time limit: 60 minutes for the Unit tests, Timing and Integration build jobs, 30 or less for
+each test step, 120 for App and 240 for Frameworks, which builds ANGLE when the renderer's cache is gone. The jobs that
+link the frameworks restore them with `.github/actions/frameworks` and touch them, so make keeps them. A failed Unit
+tests job uploads `.build/test-results` as the `test-results` artifact, a failed Timing job as `timing-test-results`,
+and a failed Agent and scripts job as `agent-test-results` ([Deadlines and hung tests](#deadlines-and-hung-tests)).
+
+The timing tests bound how long the main thread is held, and a hosted runner's speed varies from run to run: the same
+build's steps read several times what they read on a Mac, more on a busy run than a quiet one. So they run in the Timing
+job, apart from the unit tests, and a pull request can merge with it red. The bounds are the same there as in
+`make test` on a Mac, where they still gate, and the job's log shows each step's figures
+([ADR-0107](../adr/0107-agent-window-and-machine-access-settings.md) point 7).
 
 The Unit tests job restores `Packages/OSMatesKit/.build` from GitHub's cache, keyed by the Swift toolchain and
-`Package.resolved`, and saves it after a build when the cache lacks the key. A checkout gives every source a new
-modification time, so the package's own modules build again; the cache keeps the dependencies' checkouts and builds.
+`Package.resolved`, and saves it after a build when the cache lacks the key; the Timing job restores it too. A checkout
+gives every source a new modification time, so the package's own modules build again; the cache keeps the
+dependencies' checkouts and builds.
 
 `make lint` checks the schemas with `scripts/check/check-schemas.sh`, which installs the `jsonschema` that
 `scripts/check/jsonschema-requirements.txt` pins into `.build/schemas`, and the links with
