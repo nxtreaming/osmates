@@ -1,0 +1,25 @@
+{
+  "name": "GNU C Library start files (Debian trixie's libc6-dev)",
+  "supplier": "Organization: Debian",
+  "version": "2.41-12+deb13u5",
+  "homepage": "https://www.gnu.org/software/libc/",
+  "source": {
+    "url": "https://snapshot.debian.org/file/dbb2e6e6523840424b304bd23d65c2560d73ad64",
+    "sha256": "ff13ef61799ef4a9526a9e9568a8b91311f25f4211ea2ab1dd63028c000b0451"
+  },
+  "packages": [
+    {
+      "url": "https://snapshot.debian.org/file/0211eeeed5b5ca90c8c47ed06e22e557a82795d2",
+      "sha256": "0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5"
+    }
+  ],
+  "files": {
+    "copyright": "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d"
+  },
+  "purl": "pkg:deb/debian/libc6-dev?arch=arm64&distro=debian-13",
+  "license": "LGPL-2.1-or-later WITH GCC-exception-2.0-note AND LGPL-2.1-or-later WITH GCC-exception-2.0",
+  "licenseComments": "Only the start files Scrt1.o, crti.o and crtn.o are linked, into osmates-agent-pipewire, which the Linux agent carries. Scrt1.o is sysdeps/aarch64/start.S, under GCC-exception-2.0-note, with csu/abi-note.c, under GCC-exception-2.0; crti.o and crtn.o are sysdeps/aarch64/crti.S and crtn.S, under GCC-exception-2.0-note. Both exceptions allow linking without restriction. The C library itself is the guest's, loaded at run time; libc6 is only linked against.",
+  "copyright": "Copyright (C) 1991-2025 Free Software Foundation, Inc.",
+  "notices": ["copyright"],
+  "usage": [{"linkedIntoAgent": ["linux"]}]
+}

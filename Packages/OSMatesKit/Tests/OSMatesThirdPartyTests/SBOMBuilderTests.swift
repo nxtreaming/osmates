@@ -114,7 +114,8 @@ import Testing
             Self.related(document, OSMatesElement.agent(.linux), .staticLink) == [
                 "SPDXRef-Component-rust-std", "SPDXRef-Component-musl", "SPDXRef-Component-llvm-libunwind-22.1.8",
                 "SPDXRef-Component-llvm-compiler-rt-22.1.8", "SPDXRef-Crate-memchr-2.8.3",
-                "SPDXRef-Crate-serde-1.0.229", "SPDXRef-Component-zmij",
+                "SPDXRef-Crate-serde-1.0.229", "SPDXRef-Component-zmij", "SPDXRef-Component-glibc",
+                "SPDXRef-Component-pipewire",
             ])
         #expect(
             Self.related(document, OSMatesElement.agent(.windows), .staticLink) == [

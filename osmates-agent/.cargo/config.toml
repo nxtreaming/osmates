@@ -15,3 +15,7 @@ rustflags = [
     "-C", "link-arg=-Wno-unused-command-line-argument",
     "-C", "link-arg=-Wl,--no-insert-timestamp",
 ]
+
+# The PipeWire helper the Linux agent carries, which scripts/build/build-pipewire-helper.sh builds (ADR-0246).
+[env]
+OSMATES_PIPEWIRE_HELPER = { value = "../.build/pipewire-helper/osmates-agent-pipewire", relative = true }

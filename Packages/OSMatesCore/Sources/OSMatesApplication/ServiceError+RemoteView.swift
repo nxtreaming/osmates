@@ -60,6 +60,14 @@ extension ServiceError {
         case .nobodySignedIn:
             Explanation(
                 problem: "Nobody is signed in to \(machine) yet.", suggestion: "It signs in by itself in a moment.")
+        case .consent:
+            Explanation(
+                problem: "\(machine) asks on its own screen whether OSMates Agent may share it.",
+                suggestion: "Allow it once in the machine's window on its own Mac, with the option to remember it on.")
+        case .consentRefused:
+            Explanation(
+                problem: "Sharing \(machine)'s screen was declined or stopped in the guest.",
+                suggestion: "Open the view again to ask again.")
         case .unsupportedFormat:
             Explanation(
                 problem: "\(machine)'s screen uses a pixel format OSMates can't send.",
@@ -73,8 +81,9 @@ extension ServiceError {
                 problem: "\(machine) stopped sending its screen.", suggestion: "It starts again by itself in a moment.")
         case .waylandUnsupported:
             Explanation(
-                problem: "\(machine) runs a Wayland desktop, whose screen OSMates can't capture yet.",
-                suggestion: "View it in its window on its own Mac, or use an X11 desktop such as Xfce.")
+                problem: "\(machine) runs a Wayland desktop without a screen sharing portal OSMates can use.",
+                suggestion: "Install xdg-desktop-portal with the desktop's back end in the guest, such as "
+                    + "xdg-desktop-portal-gnome or xdg-desktop-portal-kde, or view it in its window on its own Mac.")
         }
     }
 }

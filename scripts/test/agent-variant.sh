@@ -3,6 +3,7 @@
 set -e
 
 scripts/build/fetch-llvm-mingw.sh .build/llvm-mingw
+scripts/build/build-pipewire-helper.sh .build/pipewire-helper
 (cd $AGENT && for target in $AGENT_TARGETS; do \
 	MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --release --locked --features other-protocol --target $target \
 		--target-dir ../$AGENT_VARIANT/target || exit 1; \

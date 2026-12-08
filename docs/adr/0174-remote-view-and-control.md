@@ -546,3 +546,23 @@ date: 2026-11-10
 - Point 11 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 the viewing Mac
   decodes through `AVSampleBufferVideoRenderer.enqueue`, its readiness and its notifications, on the same synchronizer;
   `CMReadySampleBuffer` stays on macOS 27's path.
+- Point 5's Wayland source and the 2026-12-01 amendment's points 1 and 3 are amended by
+  [ADR-0246](0246-wayland-screens-through-the-screencast-portal.md) (2026-12-09): a Wayland session's view comes
+  through the ScreenCast portal, the person's grant kept by its restore token, and `osmates-agent-pipewire`, which the
+  Linux agent carries instead of the worker writing it. `consent` (13), `consentRefused` (14) and source 2 (Wayland)
+  come back, and `waylandUnsupported` now means a Wayland desktop without a portal that shares a monitor so.
+- 2026-12-09, a macOS screen before anyone signs in, which the 2026-11-12 amendment's point 3 left to a guest check:
+  1. **What macOS allows.** Apple's developer technical support says ScreenCaptureKit works in the pre-login context
+     from macOS 14.4 on (r. 121253782), from a LaunchAgent whose `LimitLoadToSessionType` includes `LoginWindow`
+     (Apple Developer Forums thread 814152, January 2026). No API page says so, and nothing Apple publishes says which
+     Screen & System Audio Recording grant covers that process or whether macOS asks at the login window. The older
+     `CGDisplayStream` and `CGDisplayCreateImage` are obsoleted in macOS 15, the `persistent-content-capture`
+     entitlement is Apple's to grant and still asks the person, and a profile can deny screen capture but not grant it.
+  2. **What the host shows.** Nothing of it: Virtualization.framework has no framebuffer interface
+     (`VZGraphicsDisplay` gives a size and reconfigures, `VZVirtualMachineView` draws), and the worker's own window,
+     which ScreenCaptureKit reads for screenshots, gives frames only while it is on screen and the Mac unlocked, which
+     decision 3 rules out as a view's source. The engine runs no macOS guest.
+  3. **Not built.** The way is public API, but the grant it needs is unknown, and the words a view says depend on it.
+     It is built once probe P2 shows, in a macOS guest, that a `LoginWindow` agent of OSMates Agent gets complete
+     frames of the login window with `CGPreflightScreenCaptureAccess` true, and which grant that takes. Until then
+     views hold as `loginWindow`.

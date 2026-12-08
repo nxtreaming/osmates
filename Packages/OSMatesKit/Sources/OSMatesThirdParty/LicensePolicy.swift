@@ -21,11 +21,14 @@ public struct LicensePolicy: Sendable {
         self.containedOnly = containedOnly
     }
 
+    // glibc's start files are LGPL with an exception that allows linking them without restriction, which the Linux
+    // agent's PipeWire helper does (ADR-0246).
     public static let osmates = LicensePolicy(
         linkable: [
             "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSD-2-Clause-Patent", "ISC", "Zlib", "Unicode-3.0",
             "NCSA", "Apache-2.0 WITH LLVM-exception", "Apache-2.0 WITH Swift-exception", "LicenseRef-libtpms-TCG",
             "LicenseRef-mingw-w64-runtime", "LicenseRef-Unicode-ConvertUTF", "BSL-1.0",
+            "LGPL-2.1-or-later WITH GCC-exception-2.0", "LGPL-2.1-or-later WITH GCC-exception-2.0-note",
         ],
         // A dynamic library apart, which OSMates loads and never links, with its notice and its fork's commit as its
         // source: DXMT (ADR-0087 point 5).

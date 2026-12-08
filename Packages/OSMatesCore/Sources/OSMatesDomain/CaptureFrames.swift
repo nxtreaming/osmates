@@ -31,6 +31,7 @@ public enum CapturePixelFormat: UInt32, Hashable, Sendable, CaseIterable {
 
 public enum CaptureSource: UInt8, Hashable, Sendable, CaseIterable {
     case x11 = 1
+    case wayland = 2
     case macos = 3
     case console = 4
 }

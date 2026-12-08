@@ -3,11 +3,32 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-// The Windows agent's version resource (ADR-0089), compiled by the windres of the llvm-mingw that
-// scripts/build/fetch-llvm-mingw.sh puts in the repository's .build folder.
+// The Linux agent carries the PipeWire helper scripts/build/build-pipewire-helper.sh builds (ADR-0246); the musl
+// build, which ships, needs it, and a test build on a Linux runner carries none. The Windows agent's version resource
+// (ADR-0089) is compiled by the windres of the llvm-mingw that scripts/build/fetch-llvm-mingw.sh puts in the
+// repository's .build folder.
 fn main() {
     println!("cargo::rerun-if-changed=windows/osmates-agent.rc");
     println!("cargo::rerun-if-changed=../Configs/Shared.xcconfig");
+    println!("cargo::rerun-if-env-changed=OSMATES_PIPEWIRE_HELPER");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        let helper = env::var("OSMATES_PIPEWIRE_HELPER")
+            .expect("the crate's Cargo configuration names OSMATES_PIPEWIRE_HELPER");
+        println!("cargo::rerun-if-changed={helper}");
+        let carried = if fs::metadata(&helper).is_ok_and(|file| file.is_file()) {
+            helper
+        } else {
+            assert!(
+                env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("musl"),
+                "{helper} is missing; run scripts/build/build-pipewire-helper.sh .build/pipewire-helper"
+            );
+            let none = PathBuf::from(variable_or_panic("OUT_DIR")).join("no-pipewire-helper");
+            fs::write(&none, []).expect("cannot write into OUT_DIR");
+            none.display().to_string()
+        };
+        println!("cargo::rustc-env=OSMATES_PIPEWIRE_HELPER_FILE={carried}");
+        return;
+    }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -71,4 +92,8 @@ fn main() {
         windres.display()
     );
     println!("cargo::rustc-link-arg-bins={}", object.display());
+}
+
+fn variable_or_panic(name: &str) -> String {
+    env::var(name).unwrap_or_else(|_| panic!("Cargo did not set {name}"))
 }
