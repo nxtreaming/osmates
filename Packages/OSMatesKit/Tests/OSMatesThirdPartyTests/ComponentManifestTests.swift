@@ -226,12 +226,11 @@ import Testing
         #expect(needed.subtracting(pinned) == [])
     }
 
-    // `swift test` resolves the package from its own Package.resolved.
-    @Test func thePackageAndTheProjectPinWhatTheyShareAlike() throws {
+    // `swift test` resolves each package from its own Package.resolved.
+    @Test(arguments: ["Packages/OSMatesKit/Package.resolved", "Packages/OSMatesIntegration/Package.resolved"])
+    func thePackagesAndTheProjectPinWhatTheyShareAlike(_ path: String) throws {
         let project = try Self.resolved(PackageResolved.path)
-        let shared = try Self.resolved("Packages/OSMatesKit/Package.resolved").pins.filter {
-            project.pin($0.identity) != nil
-        }
+        let shared = try Self.resolved(path).pins.filter { project.pin($0.identity) != nil }
 
         #expect(!shared.isEmpty)
         for pin in shared {

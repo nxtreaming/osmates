@@ -13,51 +13,45 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The Xcode 27 image runs macOS 27, the current macOS, on which every suite runs; the deployment target is 26.4. It is a
+# public preview as of 2026-10; see https://github.com/actions/runner-images/issues/14404.
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+
 jobs:
-  check:
-    name: Lint, unit tests and build
-    # The Xcode 27 image runs macOS 27, the current macOS, on which every suite runs; the deployment target is 26.4.
-    # It is a public preview as of 2026-10; see https://github.com/actions/runner-images/issues/14404.
+  # libtpms, the GPU renderer and DXMT, which the Swift and app jobs link, from GitHub's cache. A key the cache lacks is
+  # built here and saved as soon as it is built; without the renderer's cache this builds ANGLE first.
+  frameworks:
+    name: Frameworks
     runs-on: xcode-27
-    # A run whose GPU renderer is not cached builds ANGLE first.
     timeout-minutes: 240
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    outputs:
+      libtpms: ${{ steps.libtpms.outputs.cache-primary-key }}
+      virgl: ${{ steps.virgl.outputs.cache-primary-key }}
+      dxmt: ${{ steps.dxmt.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 10
         with:
           persist-credentials: false
 
-      # The toolchain, components and target that osmates-agent/rust-toolchain.toml pins, for the guest agent.
-      - name: Install Rust
-        timeout-minutes: 15
-        working-directory: osmates-agent
-        run: rustup toolchain install
-
       # libtpms and OpenSSL's libcrypto change only with the script that builds them and their manifests.
-      - name: Restore libtpms
+      - name: Look up libtpms
         id: libtpms
-        timeout-minutes: 10
+        timeout-minutes: 5
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
           key: libtpms-${{ hashFiles('scripts/build/build-libtpms.sh', 'ThirdParty/openssl/component.json', 'ThirdParty/libtpms/component.json') }}
+          lookup-only: true
 
-      # A restored framework is older than the checked-out script, which make would rebuild it for.
       - name: Build libtpms
+        if: steps.libtpms.outputs.cache-hit != 'true'
         timeout-minutes: 30
-        env:
-          CACHE_HIT: ${{ steps.libtpms.outputs.cache-hit }}
         run: |
-          if [ "$CACHE_HIT" = true ]; then
-            touch Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
-          else
-            brew install autoconf automake libtool
-            make libtpms
-          fi
+          brew install autoconf automake libtool
+          make libtpms
 
-      # Saved now, not when the job ends, so a run that fails later keeps it.
       - name: Save libtpms
         if: steps.libtpms.outputs.cache-hit != 'true'
         timeout-minutes: 10
@@ -66,11 +60,11 @@ jobs:
           path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
           key: ${{ steps.libtpms.outputs.cache-primary-key }}
 
-      # The renderer of accelerated Linux guests changes only with its script and manifests. Without the
-      # cache the build fetches and builds ANGLE, up to 30 GB and the longest step; CVirgl goes last, as make wants it.
-      - name: Restore the GPU renderer
+      # The renderer of accelerated Linux guests changes only with its script and manifests. Its build fetches and
+      # builds ANGLE, up to 30 GB and the longest step.
+      - name: Look up the GPU renderer
         id: virgl
-        timeout-minutes: 15
+        timeout-minutes: 5
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -81,22 +75,15 @@ jobs:
             Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework
             Packages/OSMatesKit/Frameworks/RenderServer
           key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'scripts/build/virgl-requirements.txt', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/venus-protocol/component.json', 'ThirdParty/directx-native/component.json', 'ThirdParty/mesa/component.json', 'ThirdParty/vulkan-loader/component.json') }}
+          lookup-only: true
 
       - name: Build the GPU renderer
+        if: steps.virgl.outputs.cache-hit != 'true'
         timeout-minutes: 180
-        env:
-          CACHE_HIT: ${{ steps.virgl.outputs.cache-hit }}
         run: |
-          if [ "$CACHE_HIT" = true ]; then
-            touch Packages/OSMatesKit/Frameworks/libEGL.xcframework Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
-            touch Packages/OSMatesKit/Frameworks/libvulkan.xcframework \
-              Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework Packages/OSMatesKit/Frameworks/RenderServer
-            touch Packages/OSMatesKit/Frameworks/CVirgl.xcframework
-          else
-            brew install meson ninja pkgconf cmake python@3.14 llvm spirv-llvm-translator spirv-tools
-            xcodebuild -downloadComponent MetalToolchain
-            make virgl
-          fi
+          brew install meson ninja pkgconf cmake python@3.14 llvm spirv-llvm-translator spirv-tools
+          xcodebuild -downloadComponent MetalToolchain
+          make virgl
 
       - name: Save the GPU renderer
         if: steps.virgl.outputs.cache-hit != 'true'
@@ -112,28 +99,24 @@ jobs:
             Packages/OSMatesKit/Frameworks/RenderServer
           key: ${{ steps.virgl.outputs.cache-primary-key }}
 
-      # DXMT and the LLVM libraries it links change only with its script and manifests; without the cache the script
-      # builds LLVM's libraries first.
-      - name: Restore DXMT
+      # DXMT and the LLVM libraries it links change only with its script and manifests; its build makes LLVM's
+      # libraries first.
+      - name: Look up DXMT
         id: dxmt
-        timeout-minutes: 10
+        timeout-minutes: 5
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Packages/OSMatesKit/Frameworks/libdxmt-native.xcframework
           key: dxmt-${{ hashFiles('scripts/build/build-dxmt.sh', 'ThirdParty/dxmt/component.json', 'ThirdParty/directx-native/component.json', 'ThirdParty/llvm/component.json') }}
+          lookup-only: true
 
       - name: Build DXMT
+        if: steps.dxmt.outputs.cache-hit != 'true'
         timeout-minutes: 60
-        env:
-          CACHE_HIT: ${{ steps.dxmt.outputs.cache-hit }}
         run: |
-          if [ "$CACHE_HIT" = true ]; then
-            touch Packages/OSMatesKit/Frameworks/libdxmt-native.xcframework
-          else
-            brew install meson ninja cmake
-            xcodebuild -downloadComponent MetalToolchain
-            make dxmt
-          fi
+          brew install meson ninja cmake
+          xcodebuild -downloadComponent MetalToolchain
+          make dxmt
 
       - name: Save DXMT
         if: steps.dxmt.outputs.cache-hit != 'true'
@@ -143,7 +126,23 @@ jobs:
           path: Packages/OSMatesKit/Frameworks/libdxmt-native.xcframework
           key: ${{ steps.dxmt.outputs.cache-primary-key }}
 
-      # llvm-mingw links the guest agent for Windows; the build fetches it unless the cache has it.
+  lint:
+    name: Lint
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      # The toolchain, components and targets that osmates-agent/rust-toolchain.toml pins, for clippy.
+      - name: Install Rust
+        timeout-minutes: 15
+        working-directory: osmates-agent
+        run: rustup toolchain install
+
+      # llvm-mingw's windres compiles the Windows agent's version resource; the lint fetches it unless the cache has it.
       - name: Cache llvm-mingw
         timeout-minutes: 10
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -151,34 +150,93 @@ jobs:
           path: .build/llvm-mingw
           key: llvm-mingw-${{ hashFiles('scripts/build/fetch-llvm-mingw.sh') }}
 
+      - name: Lint
+        timeout-minutes: 20
+        run: make lint
+
+  # The package's tests on one build: the unit tests, the repository checks, the timing tests alone and the fuzz corpus,
+  # each step after the others failed too.
+  swift-unit:
+    name: Unit tests
+    needs: frameworks
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Restore the frameworks
+        timeout-minutes: 15
+        uses: ./.github/actions/frameworks
+        with:
+          libtpms: ${{ needs.frameworks.outputs.libtpms }}
+          virgl: ${{ needs.frameworks.outputs.virgl }}
+          dxmt: ${{ needs.frameworks.outputs.dxmt }}
+
       # Swift concurrency's cooperative pool, which the tests share, has a thread per core.
       - name: Show toolchain
+        id: toolchain
         timeout-minutes: 5
         run: |
           sysctl hw.ncpu
           sw_vers
           xcodebuild -version
           swift --version
-          (cd osmates-agent && cargo --version)
+          echo "swift=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
-      - name: Lint
-        timeout-minutes: 20
-        run: make lint
+      # The dependencies' checkouts and builds. A checkout gives every source a new modification time, so the package's
+      # own modules build again.
+      - name: Restore the package build
+        id: swiftpm
+        timeout-minutes: 10
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Packages/OSMatesKit/.build
+          key: swiftpm-${{ steps.toolchain.outputs.swift }}-${{ hashFiles('Packages/OSMatesKit/Package.resolved') }}
 
-      # The last release's docs/reference, which APIBaselineTests in the unit tests compare with (ADR-0130).
+      # The last release's docs/reference, which APIBaselineTests compare with (ADR-0130).
       - name: Fetch the API baseline
         timeout-minutes: 10
         run: make api-baseline
 
-      # Each Swift run in it has a shorter deadline, past which its test process is sampled into the log and ended.
+      - name: Build the tests
+        id: build
+        timeout-minutes: 45
+        run: make test-build
+
+      - name: Save the package build
+        if: steps.swiftpm.outputs.cache-hit != 'true' && steps.build.outcome == 'success'
+        timeout-minutes: 15
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Packages/OSMatesKit/.build
+          key: ${{ steps.swiftpm.outputs.cache-primary-key }}
+
       - name: Unit tests
-        id: unit
-        timeout-minutes: 90
-        run: make test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 30
+        run: make test-swift
+
+      - name: Repository checks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: make test-repository
+
+      - name: Timing tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: make test-timing
+
+      - name: Fuzz corpus
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 30
+        run: make test-fuzz-corpus
 
       # Swift Testing's events of each run, which name the tests a run started and never ended, and any sample.
       - name: Upload the test results
-        if: failure() && steps.unit.outcome == 'failure'
+        if: failure()
         timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -187,16 +245,157 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      # Hosted runners have no signing identity. Integration tests need a signed build and real VMs, so they
-      # run locally with `make integration`.
+  # The guest agent's Rust tests, the tests of its capture package and of scripts/test/metal-probe, and the scripts'
+  # checks; nothing here builds the package.
+  agent:
+    name: Agent and scripts
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        timeout-minutes: 15
+        working-directory: osmates-agent
+        run: rustup toolchain install
+
+      - name: Agent tests
+        id: agent
+        timeout-minutes: 30
+        run: make test-agent
+
+      - name: Script checks
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: make test-scripts
+
+      - name: Upload the test results
+        if: failure()
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-test-results
+          path: .build/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # The SDKs' and integrations' suites on the toolchains they need, so none of them skips; Ruby and rake are the
+  # image's.
+  sdk:
+    name: SDKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.18.0"
+
+      - name: SDK tests
+        shell: bash
+        run: |
+          ruby --version
+          set -o pipefail
+          make test-sdk 2>&1 | tee "$RUNNER_TEMP/sdk.log"
+          if grep -E '^test-[a-z-]+: skipped' "$RUNNER_TEMP/sdk.log"; then
+            echo "::error::a suite skipped for a missing tool"
+            exit 1
+          fi
+
+  # The agent's tests that run on Linux alone, the clipboard's and Hyprland's among them, on an arm64 Linux like the
+  # guests'.
+  agent-linux:
+    name: Agent on Linux
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        working-directory: osmates-agent
+        run: rustup toolchain install
+
+      - name: Agent tests
+        working-directory: osmates-agent
+        run: cargo test --locked
+
+  # Hosted runners have no signing identity. The integration suites need a signed build and real VMs, so they run
+  # locally with `make integration`; here their package only builds.
+  integration:
+    name: Integration build
+    needs: frameworks
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Restore the frameworks
+        timeout-minutes: 15
+        uses: ./.github/actions/frameworks
+        with:
+          libtpms: ${{ needs.frameworks.outputs.libtpms }}
+          virgl: ${{ needs.frameworks.outputs.virgl }}
+          dxmt: ${{ needs.frameworks.outputs.dxmt }}
+
+      - name: Build the integration suites
+        timeout-minutes: 45
+        run: swift build --package-path Packages/OSMatesIntegration --build-tests
+
+  app:
+    name: App
+    needs: frameworks
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      # The build compiles the guest agents, with the toolchain osmates-agent/rust-toolchain.toml pins and llvm-mingw.
+      - name: Install Rust
+        timeout-minutes: 15
+        working-directory: osmates-agent
+        run: rustup toolchain install
+
+      - name: Cache llvm-mingw
+        timeout-minutes: 10
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/llvm-mingw
+          key: llvm-mingw-${{ hashFiles('scripts/build/fetch-llvm-mingw.sh') }}
+
+      - name: Restore the frameworks
+        timeout-minutes: 15
+        uses: ./.github/actions/frameworks
+        with:
+          libtpms: ${{ needs.frameworks.outputs.libtpms }}
+          virgl: ${{ needs.frameworks.outputs.virgl }}
+          dxmt: ${{ needs.frameworks.outputs.dxmt }}
+
       - name: Build
-        timeout-minutes: 90
+        timeout-minutes: 60
         run: make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
 
       # docs/reference is what this build's osmates prints, which osmates.com renders (ADR-0092). The linker signs
       # the unsigned build's osmates ad hoc, so it runs here.
       - name: Check the generated reference
-        timeout-minutes: 60
+        timeout-minutes: 30
         run: |
           make docs-reference XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
           if [ -n "$(git status --porcelain -- docs/reference)" ]; then
@@ -209,7 +408,8 @@ jobs:
       # Xcode and its MCP test tools reach the unit tests only through the OSMates scheme's test plan (ADR-0038).
       # The UI tests' plan is compiled too, and runs only with `make uitest` (ADR-0047).
       - name: Build tests for Xcode
-        timeout-minutes: 90
+        if: ${{ !cancelled() }}
+        timeout-minutes: 60
         run: make build-tests XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
 
   # Every published schema against JSON Schema 2020-12, with jsonschema's pinned wheels (ADR-0130).

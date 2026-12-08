@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesIntegrationSupport
 import OSMatesTesting
 import Testing
 

@@ -17,7 +17,8 @@ enum GPUFuzzTargets {
 
 // Each target in a child of its own, at most OSMATES_FUZZ_JOBS at once; `make test` runs it after the unit tests.
 @Suite struct GPUFuzzTests {
-    @Test(.timeLimit(.minutes(FuzzCampaign.timeLimitMinutes)), arguments: GPUFuzzTargets.names)
+    @Test(
+        .timeLimit(.minutes(FuzzCampaign.timeLimitMinutes(of: GPUFuzzTargets.names))), arguments: GPUFuzzTargets.names)
     func survives(_ name: String) async throws {
         guard let campaign = try FuzzCampaign.make(for: GPUFuzzTargets.named(name)) else { return }
         let survived = await FuzzCampaign.slots.run {

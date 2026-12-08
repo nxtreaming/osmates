@@ -6,14 +6,22 @@ Choose the unit, UI or fuzz checks for a change. Run `make check` before opening
 
 | Command | What it runs |
 |---|---|
-| `make check` | Run lint and unit tests before a push or pull request. |
-| `make test` | Unit tests, isolated timing tests, fuzz corpus, Rust tests and script checks. |
+| `make check` | Lint and every test goal but `test-timing` and `test-fuzz-corpus`, before a push or pull request. |
+| `make test` | Every `test-` goal below, one after another; a goal that fails doesn't stop the next, and `make test` fails at the end. |
+| `make test-swift` | The package's unit tests. |
+| `make test-repository` | `RepositoryChecks`, the checks of the repository's scripts, docs, release files and module imports. |
+| `make test-timing` | The timing tests, alone. |
+| `make test-fuzz-corpus` | Each fuzz target's committed corpus and seeded mutations. |
+| `make test-agent` | The guest agent's Rust tests and the tests of its capture package and of `scripts/test/metal-probe`. |
+| `make test-scripts` | The release, appcast, cask, announcement, interface check and benchmark scripts' checks. |
+| `make test-sdk` | The SDKs' and integrations' suites. |
 | `make build-tests` | Compile unit and UI test plans without running them. |
 | `make uitest` | Run the app's UI tests with Automation Mode enabled. |
 | `make fuzz` | Run each fuzz target for `FUZZ_SECONDS` (60), with libFuzzer and AddressSanitizer. |
 | `make fuzz-swift` | Run only Swift fuzz targets. |
 | `make fuzz-agent` | Run only guest agent fuzz targets. |
-| `make integration` | Build the app, agent variant, state probe and Linux test guest; run real-machine tests. |
+| `make hdr-look` | Show the HDR test pattern for `HDR_SECONDS` (20), for you to look at. |
+| `make integration` | Build the app, agent variant, `OSMatesStateProbe` and Linux test guest; run the real-machine suites of `Packages/OSMatesIntegration`. |
 | `make windows-base` | Install or find the Windows base from `OSMATES_WINDOWS_ISO`. |
 | `make macos-base` | Install or find the macOS base from `OSMATES_MACOS_IPSW`, `latest` or a file. |
 | `make contract` | Run real MCP clients that call models. |
@@ -27,25 +35,31 @@ For other targets, see [Building](building.md#make-targets) or run `make help`.
 
 ## Unit tests
 
-`make test` builds the package's tests once with `swift build --build-tests`, then runs on that build:
+`make test-build` builds the package's tests once with `swift build --build-tests`, and four goals run on that build,
+each in `swift test` runs of its own:
 
-1. The unit tests, without `OSMatesIntegrationTests`, the fuzz suites and `OSMatesApplicationTests`.
-2. `OSMatesApplicationTests`, at most 24 tests at a time (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`). Started all
+1. `make test-swift`: the unit tests, without the fuzz suites, `RepositoryChecks` and `OSMatesApplicationTests`, then
+   `OSMatesApplicationTests` at most 24 tests at a time (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`). Started all
    at once, its 3,300 tests queue behind each other, and the suites that still count the Mac's clock ([Time in
-   tests](#time-in-tests)) run out of their 3 to 10 second bounds. Both runs go before either fails `make test`.
-3. The timing tests alone, so that no other suite's work counts in their figures (`OSMATES_TIMING` and
-   `OSMATES_ACTIVITY_TIMING` turn them on):
+   tests](#time-in-tests)) run out of their 3 to 10 second bounds. Both runs go before either fails the goal.
+2. `make test-repository`: `RepositoryChecks`, which tests no module of its own. It checks the scripts, the docs, the
+   release files and what each module imports, such as `ReferenceTests`, `ReleaseNotesTests`, `ThreatModelTests` and
+   `SharedModuleImportsTests`, so a change to a script or a doc is checked with this goal alone.
+3. `make test-timing`: the timing tests alone, so that no other suite's work counts in their figures (`OSMATES_TIMING`
+   and `OSMATES_ACTIVITY_TIMING` turn them on):
    - `ActivityTableTimingTests`. Besides the table's steps, it opens Activity over 1,500 deleted clones, pages to the
      100,000-record cap with a filter that keeps nothing, and answers `auditMachines` over more than 100 files. Each
      test writes its figures beside `.build/activity-timing.txt`.
    - `HostFilesFromGuestTests.marksFiveThousandFiles`, which copies 5,000 files from a guest's archive and prints how
      long marking them took, the figure ADR-0129 records. It adds 5,000 rows to your quarantine database. The unit run
      marks a tree of 50 files instead.
-4. The fuzz targets' committed corpus and seeded mutations ([Swift targets](#swift-targets)).
+4. `make test-fuzz-corpus`: the fuzz targets' committed corpus and seeded mutations ([Swift targets](#swift-targets)).
 
-It then runs `cargo test --locked` for the guest agent, the tests of `osmates-agent/macos/capture` and of
-`scripts/test/metal-probe` (one of them runs on the Mac's GPU and skips without a Metal device), and these script
-checks:
+`make test-agent` needs no build of the package. It runs `cargo test --locked` for the guest agent, then the tests of
+`osmates-agent/macos/capture` and of `scripts/test/metal-probe`, one of whose tests runs on the Mac's GPU and skips
+without a Metal device.
+
+`make test-scripts` runs these checks, each against fakes of what it calls:
 
 - `scripts/test/test-appcast.sh`
 - `scripts/test/test-cask.sh`
@@ -53,6 +67,9 @@ checks:
 - `scripts/test/test-announce.sh`
 - `scripts/test/test-check-interface.sh`
 - `scripts/test/test-benchmark.sh`
+
+`make test-sdk` runs the suites of [SDKs and integrations](#sdks-and-integrations):
+
 - `scripts/test/test-sdk-python.sh`, the Python SDK's unittest suite against its fake transport
 - `scripts/test/test-sdk-typescript.sh`, the TypeScript SDK's `npm test`, after `npm ci` when `package-lock.json` is
   newer than `node_modules`; skipped without Node 22.18 or later
@@ -61,29 +78,32 @@ checks:
 - `scripts/test/test-hermes.sh`, the Hermes integration's unittest suite on the first Python 3.11 or later on your
   PATH; skipped without one
 
+A `test-scripts` or `test-sdk` check that fails doesn't stop the others; the goal names the ones that failed.
+
 ### Deadlines and hung tests
 
-Each `swift test` runs under `scripts/test/with-deadline.sh` with a deadline: 50 minutes for the unit tests, 20 for
-`OSMatesApplicationTests`, 10 for the timing tests, 20 for the fuzz corpus, and 15 each for the capture and Metal
-packages, whose builds count in theirs. Past its deadline the script samples every test process of the run with
-`/usr/bin/sample`, prints the samples and keeps them in `.build/test-results`, ends the run and exits 124. For a run
-whose test process crashes, its events show the tests that were running.
+Each `swift test` runs under `scripts/test/with-deadline.sh` with a deadline: 20 minutes for the unit tests, 8 for
+`OSMatesApplicationTests`, 5 for the repository checks, 10 for the timing tests, 20 for the fuzz corpus, and 15 each
+for the capture and Metal packages, whose builds count in theirs. The two runs of `make test-swift` fit CI's 30 minutes
+for the step together. Past its deadline the script samples every test process of the run with `/usr/bin/sample`,
+prints the samples and keeps them in `.build/test-results`, ends the run and exits 124. For a run whose test process
+crashes, its events show the tests that were running.
 
 Only the fuzz corpus run sets `SWIFT_BACKTRACE=enable=yes`, so that a child that traps prints its file and line. In the
 other runs the backtracer makes the slow-input exit tests of `FuzzRunnerTests` end with success, and makes macOS tools
 such as `tar` and `ssh-keygen` print a warning into the output their tests read.
 
-Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `application`, `timing`,
-`fuzz`, `capture`, `metal`), one JSON line per event as it happens, so the file is whole up to the moment a run is
-ended. The tests a run started and never ended:
+Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `application`,
+`repository`, `timing`, `fuzz`, `capture`, `metal`), one JSON line per event as it happens, so the file is whole up to
+the moment a run is ended. A goal replaces only its own runs' files. The tests a run started and never ended:
 
 ```sh
 jq -r 'select(.kind == "event") | .payload | select(.kind == "testStarted" or .kind == "testEnded")
   | "\(.kind) \(.testID)"' .build/test-results/unit.jsonl | sort -k 2 | uniq -u -f 1
 ```
 
-On CI the Unit tests step has a 90-minute limit, Show toolchain prints the runner's core count, and a failed step
-uploads these files ([CI checks](#ci-checks)).
+On CI each test step has its own limit, Show toolchain prints the runner's core count, and a failed job uploads these
+files ([CI checks](#ci-checks)).
 
 Work that blocks runs on a thread of its own, never on Swift's cooperative pool. That pool has one thread per core: on
 a runner with few cores, a handful of blocked threads stop every test in the process, and a `.timeLimit` trait, which
@@ -139,8 +159,19 @@ The tests of the shared modules in `Packages/OSMatesCore` are in `Packages/OSMat
 `OSMatesStateProbe` carry the library beside them, where they find it
 ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)).
 
-`ScanoutHDRLookTests` shows an HDR test pattern in EDR for you to look at, with `make virgl`'s libraries, and runs only
-with `OSMATES_HDR_LOOK` set to the seconds to show it ([ADR-0206](../adr/0206-retina-and-hdr-displays-for-windows.md)).
+The integration suites are in `Packages/OSMatesIntegration`, which no unit test build compiles
+([Guest tests](guest-tests.md)). Their plans and manifests, which decide without a machine, are in
+`OSMatesIntegrationSupport`, and `OSMatesIntegrationSupportTests` runs with the unit tests.
+
+Swift Testing runs a target's suites, and the tests of a suite, at once. A test that shares something with others takes
+a turn on it instead of serializing a suite for it: each `ImageDownloadTests` test serves its files from a host of its
+own on the stub `ImageServer`, the Images tests that run diskutil's conversions take `DiskUtility.turns`, and the
+`AttachedVolumes` suite shares one attached APFS volume through its `SharedVolume` trait, its tests one at a time. A
+test that changes the process's signal dispositions does it in an exit test's process of its own.
+
+`ScanoutHDRLookTests` shows an HDR test pattern in EDR for you to look at, with `make virgl`'s libraries.
+`make hdr-look` runs it for `HDR_SECONDS` (20); it runs only with `OSMATES_HDR_LOOK` set to the seconds to show it
+([ADR-0206](../adr/0206-retina-and-hdr-displays-for-windows.md)).
 
 Two sets of fixtures in `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures` hold generated files whole, and each
 test checks its generator against its file byte for byte:
@@ -412,10 +443,11 @@ package's folder.
 | `integrations/vagrant` | `rake test`, or `ruby -Ilib -Itest test/<name>_test.rb` for one file | Ruby 2.6, without Vagrant |
 | `integrations/hermes` | `python3 -m unittest discover -s tests` | Python 3.11; the provider and environment tests need `HERMES_AGENT_REPO` naming a Hermes Agent v0.23.1 checkout, and skip otherwise |
 
-`make test` runs all four through the scripts in [Unit tests](#unit-tests). The TypeScript, Vagrant and Hermes scripts
-say they skipped when their tool is missing, and the TypeScript one runs `npm test` without `typecheck` or `lint`.
-The Python SDK's Anthropic, OpenAI and Harbor tests run when those SDKs are installed at the versions `pyproject.toml`
-pins, and skip otherwise. The TypeScript suite type-checks against the vendor SDKs that `package-lock.json` pins.
+`make test-sdk` runs all four through the scripts in [Unit tests](#unit-tests). The TypeScript, Vagrant and Hermes
+scripts say they skipped when their tool is missing; CI's SDKs job installs Python 3.12 and Node 22.18 beside the
+image's Ruby, and fails when one skips. The TypeScript script runs `npm test` without `typecheck` or `lint`. The Python SDK's Anthropic, OpenAI
+and Harbor tests run when those SDKs are installed at the versions `pyproject.toml` pins, and skip otherwise, on CI too.
+The TypeScript suite type-checks against the vendor SDKs that `package-lock.json` pins.
 
 The examples in `sdk/python/examples` and `sdk/typescript/examples` run a task on a real clone. Run them by hand after a
 change to a driver, as each README says.
@@ -471,9 +503,10 @@ Use the [threat model](../threat-model.md#parsers) to find a parser's target and
 
 ### Swift targets
 
-`make test` runs each target's committed corpus in `Packages/OSMatesKit/Fuzz` and seeded mutations after the unit
-tests, in a second `swift test` on the same build. Each target runs in its own child process, at most
-`OSMATES_FUZZ_JOBS` (4) at once, with 400 mutations unless the target sets another count.
+`make test-fuzz-corpus` runs each target's committed corpus in `Packages/OSMatesKit/Fuzz` and seeded mutations, in a
+`swift test` of its own on the unit tests' build. A module's targets run in that module's test process, each in a child
+process of its own, at most `OSMATES_FUZZ_JOBS` (4) at once, with 400 mutations unless the target sets another count.
+A target's time limit counts the rounds of its module's targets, a slot at a time.
 
 `make fuzz` runs each target for `FUZZ_SECONDS` (60) with libFuzzer's coverage under AddressSanitizer.
 `FUZZ_TARGETS=xhci,nvme-prp` selects targets; `FUZZ_JOBS` sets how many run at once. Use `make fuzz-swift` for
@@ -531,20 +564,33 @@ then run `make fuzz FUZZ_TARGETS=<target>`.
 
 CI runs on GitHub-hosted runners for every pull request and every push to `main`, and by hand from the repository's
 Actions tab. Its jobs read the repository and nothing else, and use no secrets
-([ADR-0229](../adr/0229-public-repository-under-mit.md)):
+([ADR-0229](../adr/0229-public-repository-under-mit.md)). They run at once, the three that link the frameworks after
+Frameworks, so a run takes about as long as its longest job. The macOS ones run on the `xcode-27` runner:
 
 | Job | What it checks |
 | --- | --- |
-| Lint, unit tests and build | `make lint`, `make api-baseline`, `make test` with `ReferenceTests` and `APIBaselineTests`, an unsigned `make build`, `make docs-reference` and that `docs/reference` is committed, and `make build-tests`. |
+| Frameworks | That GitHub's cache holds libtpms, the GPU renderer and DXMT for their scripts and manifests; one it lacks is built and saved as soon as it is built, the renderer after ANGLE. Unit tests, Integration build and App start after it. |
+| Lint | `make lint`. |
+| Unit tests | `make api-baseline`, then on one build `make test-swift` with `APIBaselineTests`, `make test-repository` with `ReferenceTests`, `make test-timing` and `make test-fuzz-corpus`, each step also after another failed. |
+| Agent and scripts | `make test-agent` and `make test-scripts`, without the package's build. |
+| SDKs | `make test-sdk` on Ubuntu, with Python 3.12, Node 22.18 and the image's Ruby; a suite that skips for a missing tool fails the job. |
+| Agent on Linux | The agent's `cargo test --locked` on arm64 Ubuntu, where its Linux-only tests run too. |
+| Integration build | `swift build --build-tests` of `Packages/OSMatesIntegration`; the suites themselves run locally, as they need a signed build and real VMs. |
+| App | An unsigned `make build`, `make docs-reference` and that `docs/reference` is committed, and `make build-tests`. |
 | Schemas | The published schemas against JSON Schema 2020-12. |
 | Docs links | Local Markdown links and anchors, with lychee offline. |
 | Sign-off | Pull requests only: every commit that isn't a merge has a `Signed-off-by:` line with its author's name and email. |
 | brew style, audit and livecheck | `make cask-check`, when the cask's files change. |
 
-The first job restores libtpms and the GPU renderer from GitHub's cache, and saves each as soon as it's built when the
-cache doesn't have it. A run without them builds ANGLE first. Each of its steps has its own time limit inside the
-job's 240 minutes, and a failed Unit tests step uploads `.build/test-results` as the `test-results` artifact
-([Deadlines and hung tests](#deadlines-and-hung-tests)).
+Every job and step has a time limit: 60 minutes for the Unit tests and Integration build jobs, 30 or less for each test
+step, 120 for App and 240 for Frameworks, which builds ANGLE when the renderer's cache is gone. The jobs that link the
+frameworks restore them with `.github/actions/frameworks` and touch them, so make keeps them. A failed Unit tests job
+uploads `.build/test-results` as the `test-results` artifact, and a failed Agent and scripts job as
+`agent-test-results` ([Deadlines and hung tests](#deadlines-and-hung-tests)).
+
+The Unit tests job restores `Packages/OSMatesKit/.build` from GitHub's cache, keyed by the Swift toolchain and
+`Package.resolved`, and saves it after a build when the cache lacks the key. A checkout gives every source a new
+modification time, so the package's own modules build again; the cache keeps the dependencies' checkouts and builds.
 
 `make lint` checks the schemas with `scripts/check/check-schemas.sh`, which installs the `jsonschema` that
 `scripts/check/jsonschema-requirements.txt` pins into `.build/schemas`, and the links with

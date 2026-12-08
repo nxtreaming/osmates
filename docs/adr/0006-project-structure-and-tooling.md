@@ -33,12 +33,15 @@ Its multi-binary Swift projects (container, containerization) drive their builds
 - **Build settings.** Settings shared by every target live in `Configs/Shared.xcconfig`. Target settings live on
   the target, and Info.plist content comes from `INFOPLIST_KEY_*` settings.
 - **Formatting.** `swift format` with `.swift-format` at the root; `make lint` runs it in strict mode.
-- **Automation.** A `Makefile` is the single entry point: `build`, `test`, `integration`, `format`, `lint`,
-  `check`. Longer procedures live in `scripts/`.
+- **Automation.** A `Makefile` is the single entry point: `build`, `test` and its parts (`test-swift`,
+  `test-repository`, `test-timing`, `test-fuzz-corpus`, `test-agent`, `test-scripts`, `test-sdk`), `integration`,
+  `format`, `lint`, `check`. Longer procedures live in `scripts/`.
 - **Tests.** Unit tests use Swift Testing in the package. End-to-end tests against a signed build are the
-  `OSMatesIntegrationTests` target, run by `make integration`.
-- **CI.** GitHub Actions runs `make lint`, `make test` and an unsigned `make build` on the `xcode-27` runner,
-  which runs macOS 27. Integration tests stay local, because they need a signing identity and real VMs.
+  `OSMatesIntegrationTests` target of `Packages/OSMatesIntegration`, a package of their own that depends on
+  OSMatesKit by path, so the unit tests build without them; `make integration` runs them.
+- **CI.** GitHub Actions runs the lint, the package's tests, the agent's and the scripts' tests, the SDKs' suites, an
+  unsigned `make build` and a build of the integration suites as parallel jobs, the macOS ones on the `xcode-27`
+  runner, which runs macOS 27. Integration tests stay local, because they need a signing identity and real VMs.
 
 ## Consequences
 

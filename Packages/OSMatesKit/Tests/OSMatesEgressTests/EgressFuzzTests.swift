@@ -22,7 +22,9 @@ enum EgressFuzzTargets {
 }
 
 @Suite struct EgressFuzzTests {
-    @Test(.timeLimit(.minutes(FuzzCampaign.timeLimitMinutes)), arguments: EgressFuzzTargets.names)
+    @Test(
+        .timeLimit(.minutes(FuzzCampaign.timeLimitMinutes(of: EgressFuzzTargets.names))),
+        arguments: EgressFuzzTargets.names)
     func survives(_ name: String) async throws {
         guard let campaign = try FuzzCampaign.make(for: EgressFuzzTargets.named(name)) else { return }
         let survived = await FuzzCampaign.slots.run {

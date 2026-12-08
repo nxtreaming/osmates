@@ -41,6 +41,8 @@ let package = Package(
         .library(name: "OSMatesThirdParty", targets: ["OSMatesThirdParty"]),
         // The fakes, and what the integration and UI tests read of the system's logs.
         .library(name: "OSMatesTesting", targets: ["OSMatesTesting"]),
+        // The plans, bases and reports of the integration suites in Packages/OSMatesIntegration.
+        .library(name: "OSMatesIntegrationSupport", targets: ["OSMatesIntegrationSupport"]),
         // For osmates-remoted only: no other program links SwiftNIO (ADR-0150).
         .library(name: "OSMatesRemote", targets: ["OSMatesRemote"]),
     ],
@@ -133,6 +135,7 @@ let package = Package(
         // virglrenderer and libepoxy; a bundle embeds ANGLE, the render server, the Vulkan loader and KosmicKrisp.
         .binaryTarget(name: "CVirgl", path: "Frameworks/CVirgl.xcframework"),
         .target(name: "OSMatesTesting", dependencies: [core, "OSMatesGPU", "OSMatesScanout"]),
+        .target(name: "OSMatesIntegrationSupport", dependencies: [core]),
         // Helpers on Swift Testing, apart from OSMatesTesting: Xcode makes Testing unavailable to UI test bundles.
         .target(name: "OSMatesExpectations", dependencies: [core]),
         // Saves and restores a small machine's vCPUs and GIC across two processes with the engine's code (ADR-0064).
@@ -145,8 +148,9 @@ let package = Package(
         // A process in an app whose bundle AppSignatureTests replace (ADR-0093).
         .executableTarget(name: "OSMatesSignatureProbe", dependencies: [core]),
 
+        // JUnitReportTests reads the release soak's report too.
         .testTarget(
-            name: "OSMatesDomainTests", dependencies: [core, "OSMatesTesting"],
+            name: "OSMatesDomainTests", dependencies: [core, "OSMatesIntegrationSupport", "OSMatesTesting"],
             resources: [.copy("Fixtures")]),
         .testTarget(name: "OSMatesApplicationTests", dependencies: [core, "OSMatesExpectations", "OSMatesTesting"]),
         .testTarget(
@@ -242,14 +246,11 @@ let package = Package(
         .testTarget(
             name: "OSMatesThirdPartyTests", dependencies: [core, "OSMatesThirdParty", "OSMatesSBOM"],
             resources: [.copy("Fixtures")]),
-        // Skipped unless OSMATES_APP points at a signed build; `make integration` sets it.
-        // Fixtures are read by path so they can be edited between test executions.
         .testTarget(
-            name: "OSMatesIntegrationTests",
-            dependencies: [
-                core, "OSMatesAudio", "OSMatesImages", "OSMatesReports", "OSMatesSBOM", "OSMatesTesting",
-                "OSMatesThirdParty",
-            ],
-            exclude: ["Fixtures"]),
+            name: "OSMatesIntegrationSupportTests",
+            dependencies: [core, "OSMatesIntegrationSupport", "OSMatesTesting"]),
+        // The checks of the repository's scripts, docs, release files and module imports, which test no module of
+        // their own.
+        .testTarget(name: "RepositoryChecks", dependencies: [core, "OSMatesTesting"], resources: [.copy("Fixtures")]),
     ]
 )

@@ -10,11 +10,13 @@ Run `make agent` from the repository root to build the agents into `.build/agent
 `make agent-variant` builds a different protocol for the app's replacement tests
 ([ADR-0040](../adr/0040-guest-agent-updates-itself.md)).
 
-Run the Cargo commands below from `osmates-agent/`. `make test` runs `cargo test --locked` on the Mac.
+Run the Cargo commands below from `osmates-agent/`. `make test-agent`, which `make test` and `make check` run, runs
+`cargo test --locked` on the Mac. CI also runs it on arm64 Linux, where the tests of the Linux-only code, such as the
+clipboard's and Hyprland's, run too.
 
 `osmates-agent/macos/capture` is the Swift package of `osmates-capture`, the program a view of a macOS machine runs
 in the guest ([ADR-0174](../adr/0174-remote-view-and-control.md)). `make agent` builds it into OSMates Agent.app, and
-`make test` runs its tests.
+`make test-agent` runs its tests.
 
 ## Windows tests
 

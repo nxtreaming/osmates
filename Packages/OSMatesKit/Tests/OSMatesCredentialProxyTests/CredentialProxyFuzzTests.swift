@@ -18,7 +18,9 @@ enum CredentialProxyFuzzTargets {
 }
 
 @Suite struct CredentialProxyFuzzTests {
-    @Test(.timeLimit(.minutes(FuzzCampaign.timeLimitMinutes)), arguments: CredentialProxyFuzzTargets.names)
+    @Test(
+        .timeLimit(.minutes(FuzzCampaign.timeLimitMinutes(of: CredentialProxyFuzzTargets.names))),
+        arguments: CredentialProxyFuzzTargets.names)
     func survives(_ name: String) async throws {
         guard let campaign = try FuzzCampaign.make(for: CredentialProxyFuzzTargets.named(name)) else { return }
         let survived = await FuzzCampaign.slots.run {

@@ -8,12 +8,12 @@ import Testing
 @testable import OSMatesImages
 
 // The cache in the folder it is given, found again only while nothing uses it, and held while a move takes its images
-// (ADR-0068). In the serialized suite of the stub server.
+// (ADR-0068). In the suite of the stub server.
 extension ImageDownloadTests {
     var restoreImage: RestoreImage {
         RestoreImage(
-            url: URL(string: "https://images.test/restore.ipsw")!, build: "25A354", version: "27.0",
-            minimumCPUCount: 4, minimumMemorySize: 8 << 30)
+            url: server.url("/restore.ipsw"), build: "25A354", version: "27.0", minimumCPUCount: 4,
+            minimumMemorySize: 8 << 30)
     }
 
     func movableCache(_ folder: FolderChoice) -> ImageCache {
@@ -25,7 +25,7 @@ extension ImageDownloadTests {
     }
 
     @Test func downloadsARestoreImageIntoTheFolderItIsGiven() async throws {
-        ImageServer.reset(files: ["/restore.ipsw": disk])
+        server.reset(files: ["/restore.ipsw": disk])
         let place = FolderChoice(folder("Images"))
         let cache = movableCache(place)
         place.url = folder("Drive Images")
@@ -38,7 +38,7 @@ extension ImageDownloadTests {
     }
 
     @Test func aPartialRestoreImageMovedToAnotherFolderResumesWithARange() async throws {
-        ImageServer.reset(files: ["/restore.ipsw": disk])
+        server.reset(files: ["/restore.ipsw": disk])
         let drive = folder("Drive Images")
         try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
         try disk.prefix(3 << 20).write(to: drive.appending(path: "macos-25A354.download"))
@@ -47,12 +47,12 @@ extension ImageDownloadTests {
         #expect(await cache.downloadedPart(of: restoreImage) == 3 << 20)
         let file = try await cache.restoreImage(restoreImage) { _ in }
 
-        #expect(ImageServer.ranges(for: "/restore.ipsw") == ["bytes=\(3 << 20)-"])
+        #expect(server.ranges(for: "/restore.ipsw") == ["bytes=\(3 << 20)-"])
         #expect(try Data(contentsOf: file) == disk)
     }
 
     @Test func sharesOneRestoreImageDownloadBetweenCreationsOfABuild() async throws {
-        ImageServer.reset(files: ["/restore.ipsw": disk])
+        server.reset(files: ["/restore.ipsw": disk])
         let cache = movableCache(FolderChoice(folder("Drive Images")))
         let image = restoreImage
 
@@ -60,13 +60,13 @@ extension ImageDownloadTests {
         async let second = cache.restoreImage(image) { _ in }
         let (a, b) = try await (first, second)
 
-        #expect(a == b && ImageServer.requests(for: "/restore.ipsw") == 1)
+        #expect(a == b && server.requests(for: "/restore.ipsw") == 1)
     }
 
     // A download that runs keeps its folder, and holds the cache against a move.
     @Test func findsItsFolderAgainOnlyWhileNothingUsesIt() async throws {
-        ImageServer.reset(files: ["/restore.ipsw": disk])
-        ImageServer.stall("/restore.ipsw", after: 1 << 20)
+        server.reset(files: ["/restore.ipsw": disk])
+        server.stall("/restore.ipsw", after: 1 << 20)
         let place = FolderChoice(folder("Images"))
         let cache = movableCache(place)
         let image = restoreImage
@@ -89,7 +89,7 @@ extension ImageDownloadTests {
     }
 
     @Test func refusesEveryUseWhileAMoveHoldsIt() async throws {
-        ImageServer.reset(files: ["/restore.ipsw": disk])
+        server.reset(files: ["/restore.ipsw": disk])
         let cache = movableCache(FolderChoice(folder("Images")))
         let image = restoreImage
 
@@ -99,12 +99,12 @@ extension ImageDownloadTests {
             _ = try await cache.restoreImage(image) { _ in }
         }
         await #expect(throws: ServiceError.imageCacheRefused(.moving)) { _ = try await cache.firmware(.edk2) }
-        #expect(ImageServer.requests(for: "/restore.ipsw") == 0)
+        #expect(server.requests(for: "/restore.ipsw") == 0)
 
         await cache.endMove()
 
         _ = try await cache.restoreImage(image) { _ in }
-        #expect(ImageServer.requests(for: "/restore.ipsw") == 1)
+        #expect(server.requests(for: "/restore.ipsw") == 1)
     }
 }
 

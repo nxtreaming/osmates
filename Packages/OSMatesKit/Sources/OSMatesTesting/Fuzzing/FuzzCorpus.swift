@@ -68,16 +68,6 @@ public enum FuzzCorpus {
         }.sorted()
     }
 
-    // The targets with a folder, which `make test` and `make fuzz` run.
-    public static func targetCount() throws -> Int {
-        try FileManager.default.contentsOfDirectory(atPath: root.path).count { name in
-            var isFolder: ObjCBool = false
-            return !name.hasPrefix(".")
-                && FileManager.default.fileExists(atPath: root.appending(path: name).path, isDirectory: &isFolder)
-                && isFolder.boolValue
-        }
-    }
-
     // Replaces the target's `seed-*` files with its seeds; `crash-*` files stay.
     public static func write(_ seeds: [FuzzSeed], of name: String, in root: URL = root) throws {
         let folder = root.appending(path: name, directoryHint: .isDirectory)

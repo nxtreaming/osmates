@@ -1,0 +1,48 @@
+name: Restore the frameworks
+description: libtpms, the GPU renderer and DXMT from the caches the Frameworks job keeps, touched so make keeps them.
+inputs:
+  libtpms:
+    description: The libtpms cache's key.
+    required: true
+  virgl:
+    description: The GPU renderer cache's key.
+    required: true
+  dxmt:
+    description: The DXMT cache's key.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
+        key: ${{ inputs.libtpms }}
+        fail-on-cache-miss: true
+
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          Packages/OSMatesKit/Frameworks/CVirgl.xcframework
+          Packages/OSMatesKit/Frameworks/libEGL.xcframework
+          Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
+          Packages/OSMatesKit/Frameworks/libvulkan.xcframework
+          Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework
+          Packages/OSMatesKit/Frameworks/RenderServer
+        key: ${{ inputs.virgl }}
+        fail-on-cache-miss: true
+
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: Packages/OSMatesKit/Frameworks/libdxmt-native.xcframework
+        key: ${{ inputs.dxmt }}
+        fail-on-cache-miss: true
+
+    # A restored framework is older than the checked-out script, which make would rebuild it for; CVirgl goes last, as
+    # make wants it.
+    - shell: bash
+      run: |
+        frameworks=Packages/OSMatesKit/Frameworks
+        touch "$frameworks/CLibTPMS.xcframework" "$frameworks/libdxmt-native.xcframework"
+        touch "$frameworks/libEGL.xcframework" "$frameworks/libGLESv2.xcframework" "$frameworks/libvulkan.xcframework" \
+          "$frameworks/libvulkan_kosmickrisp.xcframework" "$frameworks/RenderServer"
+        touch "$frameworks/CVirgl.xcframework"
