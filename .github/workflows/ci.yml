@@ -315,8 +315,8 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # The SDKs' and integrations' suites on the toolchains they need, so none of them skips; Ruby and rake are the
-  # image's.
+  # The SDKs' and integrations' suites on the toolchains they need, so no suite skips for a missing tool; Ruby and
+  # rake are the image's. The tests that need the vendor SDKs or Hermes Agent still skip inside them (testing.md).
   sdk:
     name: SDKs
     runs-on: ubuntu-24.04
