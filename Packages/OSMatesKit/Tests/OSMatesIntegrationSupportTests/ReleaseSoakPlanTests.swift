@@ -13,7 +13,7 @@ struct ReleaseSoakPlanTests {
         #expect(
             Plan.phases.map { "\($0.id) \($0.count)" } == [
                 "restarts-1 50", "cold-boots-1 10", "feature-update 1", "restarts-2 50", "cumulative-update 1",
-                "cold-boots-2 10", "end 1",
+                "cold-boots-2 10", "displays 1", "end 1",
             ])
         #expect(Plan.phases.filter { $0.kind == .restarts }.reduce(0) { $0 + $1.count } == 100)
         #expect(Plan.phases.filter { $0.kind == .coldBoots }.reduce(0) { $0 + $1.count } == 20)
@@ -46,6 +46,7 @@ struct ReleaseSoakPlanTests {
             #expect((1...phase.count).filter { Plan.signsIn(kind: .coldBoots, index: $0) } == [5, 10])
         }
         #expect(!Plan.signsIn(kind: .featureUpdate, index: 10))
+        #expect(!Plan.signsIn(kind: .displays, index: 1))
     }
 
     @Test func plansDaemonRestarts() {
@@ -1081,6 +1082,19 @@ struct ReleaseSoakPlanTests {
             Plan.Resume(
                 phase: "restarts-1", cycle: 1, cause: .processEnded, at: Date(timeIntervalSince1970: 1_800_000_100))
         ]
+        report.displaySizes =
+            DisplaySizeCheck.judge(
+                DisplaySizeCheck.Reading(
+                    machine: .linuxVirtualization, step: .displayChange, scale: 2,
+                    asked: DisplaySizeCheck.Size(width: 2264, height: 1496),
+                    window: DisplayWindowReading(
+                        display: 0, width: 1132, height: 748, screenScale: 2,
+                        shown: DisplaySpec(width: 2264, height: 1496, scale: 2)),
+                    sizes: Dictionary(
+                        uniqueKeysWithValues: DisplaySizeCheck.Source.allCases.map {
+                            ($0, DisplaySizeCheck.Size(width: 2264, height: 1496))
+                        }))
+            ).pairs
         edit(&report)
         report.conclude(at: report.started.addingTimeInterval(5 * 3600))
         return report
@@ -1089,6 +1103,8 @@ struct ReleaseSoakPlanTests {
     @Test func recordsOnlyAFullCleanPass() throws {
         let record = Plan.Record(report: Self.passed())
         #expect(record.isRecordable(version: "0.2.0"))
+        #expect(record.displaySizes.count == DisplaySizeCheck.Source.allCases.count)
+        #expect(record.displaySizes.allSatisfy { $0.matches })
         #expect(record.resumes.map(\.cause) == [.processEnded])
         #expect(!record.isRecordable(version: "0.3.0"))
         #expect(
@@ -1116,6 +1132,7 @@ struct ReleaseSoakPlanTests {
         }
         let data = try Plan.Record(report: report).encoded()
         let text = String(decoding: data, as: UTF8.self)
+        #expect(text.contains("\"source\" : \"preferred-mode\""), "the displays phase's pairs: \(text)")
         for personal in ["someone", "Someones-Mac-mini", "/Users/", ".build/soak"] {
             #expect(!text.localizedCaseInsensitiveContains(personal), "\(personal) in \(text)")
         }
