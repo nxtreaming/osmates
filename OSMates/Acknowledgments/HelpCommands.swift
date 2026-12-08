@@ -19,8 +19,10 @@ struct HelpCommands: Commands {
             Button("OSMates Help") { openURL(HelpLinks.guide) }
             // Every page of this build in its live state (ADR-0236 point 14).
             Button("Welcome to OSMates") { welcome.open(.help, with: openWindow) }
+            Button("Why OSMates") { openURL(HelpLinks.whyOSMates) }
             Divider()
             Button("Known Issues") { openURL(Self.knownIssues) }
+            Button("Ask a Question…") { openURL(HelpLinks.questions) }
             Button("Report a Problem…") { openURL(HelpLinks.reportProblem) }
             Button("Collect Diagnostics…") {
                 openWindow(id: OSMatesApp.libraryWindow)

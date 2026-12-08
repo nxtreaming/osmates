@@ -80,6 +80,9 @@
     "Agent Question" : {
 
     },
+    "Ask a Question…" : {
+
+    },
     "Asks a machine to shut down, as OSMates does. A machine still running 30 seconds later is turned off, unless Windows is installing updates." : {
 
     },
@@ -354,6 +357,9 @@
 
     },
     "Welcome to OSMates" : {
+
+    },
+    "Why OSMates" : {
 
     },
     "Windows" : {
