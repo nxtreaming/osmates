@@ -606,6 +606,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(30)) {
                     try environment.info(of: name).clipboard?.channel == .ready(user: Self.account)
                 }, "\(String(describing: try? environment.info(of: name).clipboard))")
+            try await checkTheHyprlandBoxes(of: name, in: environment)
 
             let mark = try environment.lastEvent(of: name)
             try environment.run(environment.cli, "vm", "stop", name)
@@ -770,12 +771,13 @@ extension IntegrationTests {
             withKnownIssue("\(row.rawValue) keeps its mode after a resize: \(mode ?? "unread")", isIntermittent: true) {
                 #expect(follows)
             }
-            // A Wayland tree has no display of its own and takes the size shown, whatever mode the guest kept.
+            // The tree's display is the output the desktop shows, the screenshot's size whatever mode the guest kept.
             if let resized = try? environment.elements(of: name, ["--scope", "screen"]).tree {
+                let shot = try screenshot(of: name, in: environment)
+                let sizes = "\(resized.displayWidth)x\(resized.displayHeight), \(shot.width)x\(shot.height) shown"
                 #expect(
-                    resized.displayWidth == 1600 && resized.displayHeight == 900,
-                    "Desktop accessibility \(row.rawValue): \(resized.displayWidth)x\(resized.displayHeight) after 1600x900"
-                )
+                    resized.displayWidth == shot.width && resized.displayHeight == shot.height,
+                    "\(row.rawValue): \(sizes)")
             } else {
                 Issue.record("Desktop accessibility \(row.rawValue): a screen read after the resize")
             }

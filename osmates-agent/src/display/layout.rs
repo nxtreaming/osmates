@@ -120,8 +120,8 @@ fn noted(mut layout: Layout) -> Layout {
 }
 
 #[cfg(target_os = "linux")]
-// The connector of each port with OSMates' EDID, which the kernel lists under /sys/class/drm; as root.
-fn ports() -> BTreeMap<String, u32> {
+// The connector of each port with OSMates' EDID, which the kernel lists under /sys/class/drm for every account.
+pub fn ports() -> BTreeMap<String, u32> {
     let mut ports = BTreeMap::new();
     let Ok(entries) = std::fs::read_dir("/sys/class/drm") else {
         return ports;

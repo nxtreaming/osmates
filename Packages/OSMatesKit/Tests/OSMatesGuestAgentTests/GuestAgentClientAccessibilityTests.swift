@@ -113,7 +113,7 @@ import Testing
         #expect(!client.isConnected, "\(fault)")
     }
 
-    // A Linux Wayland desktop gives no screen positions: no display, no box, and the size the worker shows.
+    // A Linux Wayland desktop that does not say where its windows are: no display, no box, and the size shown.
     @Test func aTreeWithoutADisplayTakesTheShownSize() async throws {
         var answer = Self.tree([Self.element("kqzxw1", depth: 0, extra: ["box": NSNull()])])
         answer["display"] = nil

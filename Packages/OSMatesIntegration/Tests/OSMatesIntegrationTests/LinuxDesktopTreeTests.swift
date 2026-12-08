@@ -3,7 +3,8 @@ import OSMatesDomain
 import Testing
 
 // ADR-0146: Xfce's Thunar, Settings Manager, Session and Startup's autostart list and Firefox ESR over AT-SPI
-// on X11, and GNOME's and KDE's Wayland trees without boxes; one guest at a time, using the desktop test configurations.
+// on X11, a GTK 3 window's boxes on Omarchy's Hyprland, and GNOME's and KDE's Wayland trees with the boxes their
+// desktops place; one guest at a time, using the desktop test configurations.
 extension IntegrationTests.LinuxDesktop {
     static let reads = 10
     // OCR lines run up to 3 pixels wider than a label's own allocation.
@@ -59,6 +60,26 @@ extension IntegrationTests.LinuxDesktop {
             }
         }
         return (compared, outside)
+    }
+
+    // The same with each OCR line's centre in its element's box: OCR's box of a check button's line takes in the glyph
+    // it reads for the check mark, a few pixels past the button.
+    func namesOnTheirBoxes(of name: String, in environment: IntegrationEnvironment) throws -> (Int, [String]) {
+        let tree = try environment.elements(of: name).tree
+        guard let window = tree.elements.first?.box else { return (0, []) }
+        var compared = 0
+        var off: [String] = []
+        for line in try environment.screenLines(of: name) where Self.holds(window, line) {
+            let text = Self.words(of: line)
+            let named = tree.elements.compactMap { $0.name == text ? $0.box : nil }
+            guard !named.isEmpty else { continue }
+            compared += 1
+            let (x, y) = (line.x + line.width / 2, line.y + line.height / 2)
+            if !named.contains(where: { x >= $0.x && x <= $0.x + $0.width && y >= $0.y && y <= $0.y + $0.height }) {
+                off.append("\(text) at \(line.x),\(line.y) \(line.width)x\(line.height)")
+            }
+        }
+        return (compared, off)
     }
 
     func waitForWindow(
@@ -283,6 +304,7 @@ extension IntegrationTests.LinuxDesktop {
             let boxes = zenity.tree.elements.filter { $0.role == .checkbox }
             print("Desktop accessibility zenity's GTK 4 check boxes: \(boxes.map { "\($0.name) \($0.actions)" })")
             #expect(boxes.allSatisfy { !$0.actions.contains(.toggle) }, "\(boxes)")
+            #expect(zenity.tree.elements.allSatisfy { $0.box == nil }, "GTK 4 gives no box")
         }
         _ = try? guest(name, Self.pkill("zenity"), in: environment)
 
@@ -425,24 +447,83 @@ extension IntegrationTests.LinuxDesktop {
         _ = try? guest(name, Self.pkill("xfce4-settings-manager"), in: environment)
     }
 
+    // MARK: - Hyprland
+
+    // Omarchy's Hyprland says where each window is, so a GTK 3 window's controls have boxes on their OCR lines: one
+    // window alone on its workspace, both tiled windows once a second opens, and the second after the first closes and
+    // it moves into its place and after the display changes size; a click on a check button's box checks it. zenity's
+    // GTK 4 window has no box.
+    func checkTheHyprlandBoxes(of name: String, in environment: IntegrationEnvironment) async throws {
+        let script = "/home/\(Self.account)/gtk3-window.py"
+        try environment.run(
+            environment.cli, "vm", "copy", Self.fixtures.appending(path: "gtk3-window.py").path, "\(name):\(script)",
+            "--owner", Self.account)
+        defer { _ = try? guest(name, "pkill -u \(Self.account) -f '[g]tk3-window.py'", in: environment) }
+        func open(_ title: String) async throws {
+            _ = try environment.detach(name, ["python3", script, title], options: ["--desktop"])
+            let shown = try await environment.eventually(timeout: .seconds(20)) {
+                try environment.elements(of: name).tree.elements.first?.name == title
+            }
+            #expect(shown, "\(title) has the focus")
+        }
+        func check(_ step: String) throws {
+            let tree = try environment.elements(of: name).tree
+            #expect(tree.elements.first?.box != nil, "\(step): the window has a box")
+            let (compared, off) = try namesOnTheirBoxes(of: name, in: environment)
+            #expect(compared >= 3 && off.isEmpty, "\(step): \(compared) compared, off \(off)")
+        }
+        try await open("Fruit One")
+        try check("one window")
+        let pears = try #require(try element("Pears", in: try environment.elements(of: name)).box, "Pears' box")
+        try environment.run(
+            environment.cli, "vm", "click", name, String(pears.x + 20), String(pears.y + pears.height / 2))
+        #expect(
+            try await environment.eventually(timeout: .seconds(5)) {
+                try element("Pears", in: try environment.elements(of: name)).states.contains(.checked)
+            }, "a click on Pears' box checks it")
+        try await open("Fruit Two")
+        try check("two windows")
+        _ = try guest(name, "pkill -u \(Self.account) -f '[g]tk3-window.py Fruit One'", in: environment)
+        try await Task.sleep(for: .seconds(2))
+        try check("moved into the first one's place")
+        try environment.run(environment.cli, "vm", "resize", name, "2560x1600")
+        try await Task.sleep(for: .seconds(3))
+        try check("after a resize")
+        try environment.run(environment.cli, "vm", "resize", name, "2880x1800")
+
+        _ = try environment.detach(
+            name, ["zenity", "--list", "--checklist", "--column", "Pick", "--column", "Name", "FALSE", "one"],
+            options: ["--desktop"])
+        defer { _ = try? guest(name, Self.pkill("zenity"), in: environment) }
+        let zenity = try #require(
+            try await waitForWindow(of: "zenity", on: name, in: environment, timeout: .seconds(20)), "zenity")
+        #expect(zenity.tree.elements.allSatisfy { $0.box == nil }, "GTK 4 gives no box")
+    }
+
     // MARK: - Wayland
 
-    // The file manager and settings app read without boxes at the size shown; Qt's elements have names. What an
-    // invoke does is recorded.
+    // The file manager and settings app read at the screenshot's size, and their named elements lie inside their OCR
+    // lines where their toolkit gives boxes: KDE's Qt apps do, GNOME's GTK 4 apps don't, and Firefox on GNOME does
+    // through OSMates' Shell extension. Qt's elements have names. What an invoke does is recorded.
     func checkTheWaylandTree(_ row: WaylandRow, of name: String, in environment: IntegrationEnvironment)
         async throws
     {
-        let apps = row == .gnome ? ["nautilus", "gnome-control-center"] : ["dolphin", "systemsettings"]
+        let apps = row == .gnome ? ["nautilus", "gnome-control-center", "firefox"] : ["dolphin", "systemsettings"]
         for app in apps {
             _ = try environment.detach(name, [app], options: ["--desktop"])
             defer { _ = try? guest(name, Self.pkill(app), in: environment) }
-            let read = try await waitForWindow(of: app, on: name, in: environment, timeout: .seconds(20))
+            let read = try await waitForWindow(of: app, on: name, in: environment, timeout: .seconds(40))
             guard let read else {
                 Issue.record("\(row.rawValue): \(app)'s tree")
                 continue
             }
             print(read.summary("Desktop accessibility \(row.rawValue) \(app)"))
-            #expect(read.tree.elements.allSatisfy { $0.box == nil }, "\(app): no box on Wayland")
+            if ["nautilus", "gnome-control-center"].contains(app) {
+                #expect(read.tree.elements.allSatisfy { $0.box == nil }, "\(app): GTK 4 gives no box")
+            } else {
+                let (compared, outside) = try namesInsideTheirBoxes(of: name, in: environment)
+                #expect(compared > 0 && outside.isEmpty, "\(app): \(compared) compared, outside \(outside)")
+            }
             let shot = try screenshot(of: name, in: environment)
             #expect(
                 read.tree.displayWidth == shot.width && read.tree.displayHeight == shot.height,

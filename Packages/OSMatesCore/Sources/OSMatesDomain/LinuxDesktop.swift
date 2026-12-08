@@ -89,6 +89,8 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
                 (Self.gdmPath, "0644", Self.gdmConfiguration(user: user)),
                 (Self.dconfProfilePath, "0644", Self.dconfProfile),
                 (Self.gnomeDefaultsPath, "0644", Self.gnomeDefaults),
+                ("\(Self.extensionFolder)/metadata.json", "0644", Self.extensionMetadata),
+                ("\(Self.extensionFolder)/extension.js", "0644", Self.extensionScript),
             ]
         }
     }
@@ -150,6 +152,68 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
 
         """
 
+    // OSMates' GNOME Shell extension (ADR-0146): GNOME tells no program where a window is, so the agent asks the
+    // extension, which reads mutter's rectangles through the Meta API extensions are given. In every account's
+    // extensions; the session script enables it at each login.
+    static let extensionUUID = "window-places@osmates.com"
+    static let extensionFolder = "/usr/share/gnome-shell/extensions/\(extensionUUID)"
+    static let extensionMetadata = """
+        {
+          "uuid": "\(extensionUUID)",
+          "name": "OSMates Window Places",
+          "description": "Tells the OSMates agent where windows are, so the controls it lists come with their place.",
+          "shell-version": ["50"]
+        }
+
+        """
+
+    // Windows() answers each window's process, title, client and buffer rectangles in mutter's units, and whether it
+    // shows on the active workspace, as JSON.
+    static let extensionScript = """
+        import Gio from 'gi://Gio';
+        import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+        const INTERFACE = `<node>
+          <interface name="com.osmates.WindowPlaces">
+            <method name="Windows">
+              <arg type="s" direction="out" name="windows"/>
+            </method>
+          </interface>
+        </node>`;
+
+        const area = (rect) => [rect.x, rect.y, rect.width, rect.height];
+
+        export default class WindowPlaces extends Extension {
+            enable() {
+                this._object = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this);
+                this._object.export(Gio.DBus.session, '/com/osmates/WindowPlaces');
+                this._name = Gio.bus_own_name_on_connection(Gio.DBus.session, 'com.osmates.WindowPlaces',
+                    Gio.BusNameOwnerFlags.NONE, null, null);
+            }
+
+            disable() {
+                Gio.bus_unown_name(this._name);
+                this._object.unexport();
+                this._object = null;
+            }
+
+            Windows() {
+                const workspace = global.workspace_manager.get_active_workspace();
+                return JSON.stringify(global.get_window_actors().map((actor) => {
+                    const window = actor.get_meta_window();
+                    return {
+                        pid: window.get_pid(),
+                        title: window.get_title() ?? '',
+                        frame: area(window.frame_rect_to_client_rect(window.get_frame_rect())),
+                        surface: area(window.get_buffer_rect()),
+                        shown: !window.minimized && window.located_on_workspace(workspace),
+                    };
+                }));
+            }
+        }
+
+        """
+
     static let autostartEntry = """
         [Desktop Entry]
         Type=Application
@@ -160,6 +224,7 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
         """
 
     // At each login: toolkits read IsEnabled when an app starts, and D-Bus starts at-spi2-core's bus launcher by name.
+    // GNOME Shell found OSMates' extension at its start and loads it once it is enabled.
     static let sessionScript = """
         #!/bin/sh
         # The X server blanks the screen after 10 minutes by default, and light-locker locks when it does.
@@ -167,6 +232,9 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
             xset s off -dpms
         fi
         busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true
+        if command -v gnome-extensions > /dev/null 2>&1; then
+            gnome-extensions enable \(extensionUUID)
+        fi
 
         """
 

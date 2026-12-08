@@ -981,32 +981,90 @@ fn a_failed_grab_focus_does_not_stop_set_value() {
 }
 
 #[test]
-fn boxes_come_on_x11_only_and_never_for_gtk_4() {
-    assert!(has_boxes(Toolkit::Gtk, false));
-    assert!(has_boxes(Toolkit::Qt, false));
-    assert!(!has_boxes(Toolkit::Gtk4, false));
-    assert!(!has_boxes(Toolkit::Gtk, true));
+fn x11_gives_screen_positions_and_gtk_4_none() {
+    assert!(has_boxes(Toolkit::Gtk) && has_boxes(Toolkit::Qt) && has_boxes(Toolkit::Gecko));
+    assert!(!has_boxes(Toolkit::Gtk4));
+    assert!(from_surface(Toolkit::Gtk) && !from_surface(Toolkit::Qt));
     assert_eq!(Toolkit::named("GTK", "4.18.4"), Toolkit::Gtk4);
     assert_eq!(Toolkit::named("gtk", "3.24.49"), Toolkit::Gtk);
     assert_eq!(Toolkit::named("Gecko", "153.6.0"), Toolkit::Gecko);
+}
 
-    let desktop = || {
-        let mut bus = FakeBus::new(Instant::now());
-        let thunar = thunar(&mut bus);
-        let files = bus.app("nautilus", 1600, "GTK", "4.18.4");
-        let window = bus.window(files, "Files", (100, 100, 600, 400));
-        bus.add(window, button("Back"));
-        (bus, thunar)
-    };
-    let (bus, _) = desktop();
-    let mut on_x11 = x11(bus);
-    let tree = read(&mut on_x11, &mut Refs::new(1), &params(Scope::Screen));
+// GNOME Files on GTK 4 beside Thunar on GTK 3: a window at 100, 100 of 600 x 400 with a Back button at 120, 130.
+fn files_beside_thunar(wayland: bool) -> (FakeBus, usize) {
+    let mut bus = FakeBus::new(Instant::now());
+    bus.wayland = wayland;
+    thunar(&mut bus);
+    let files = bus.app("nautilus", 1600, "GTK", "4.18.4");
+    let window = bus.window(files, "Files", (100, 100, 600, 400));
+    let mut back = button("Back");
+    back.extents = (120, 130, 80, 24);
+    bus.add(window, back);
+    (bus, window)
+}
+
+fn placed(pid: u32, title: &str, frame: [f64; 4]) -> places::Placed {
+    places::Placed::new(pid, title, places::Area::of(frame).unwrap(), None)
+}
+
+// Omarchy's display, 2880 x 1800 at scale 2, with the windows at their places in the layout.
+fn omarchy(windows: Vec<places::Placed>) -> places::Places {
+    places::Places {
+        display: Some(walk::Bounds {
+            x: 0,
+            y: 0,
+            width: 2880,
+            height: 1800,
+        }),
+        units: crate::display_wire::Units::Logical,
+        origin: (0.0, 0.0),
+        scale: 2.0,
+        windows,
+    }
+}
+
+fn extents_asked_of(source: &mut AtspiSource<FakeBus>, to: &str) -> usize {
+    source
+        .bus()
+        .asked
+        .iter()
+        .filter(|asked| asked.method == "GetExtents" && &*asked.to == to)
+        .count()
+}
+
+#[test]
+fn gtk_4_gives_no_box_anywhere() {
+    let (bus, _) = files_beside_thunar(false);
+    let mut source = x11(bus);
+    let tree = read(&mut source, &mut Refs::new(1), &params(Scope::Screen));
     assert!(tree.display.is_some());
     assert!(named(&tree, "alpha").bounds.is_some());
     assert_eq!(named(&tree, "Back").bounds, None);
     assert_eq!(named(&tree, "Files").bounds, None);
+    assert_eq!(extents_asked_of(&mut source, ":1.101"), 0);
+    assert_eq!(source.bus().places_asked, 0, "X11 needs no window places");
 
-    let (bus, _) = desktop();
+    let (mut bus, _) = files_beside_thunar(true);
+    bus.places = Ok(omarchy(vec![placed(
+        1600,
+        "Files",
+        [50.0, 40.0, 600.0, 400.0],
+    )]));
+    let mut wayland = AtspiSource::new(bus, true);
+    let tree = read(&mut wayland, &mut Refs::new(1), &params(Scope::Screen));
+    assert!(tree.display.is_some());
+    assert_eq!(
+        named(&tree, "Back").bounds,
+        None,
+        "the desktop's place does not mend GTK 4's"
+    );
+    assert_eq!(named(&tree, "Files").bounds, None);
+    assert_eq!(extents_asked_of(&mut wayland, ":1.101"), 0);
+}
+
+#[test]
+fn a_wayland_desktop_that_says_where_its_windows_are_gives_boxes_on_its_display() {
+    let (bus, _) = files_beside_thunar(true);
     let mut wayland = AtspiSource::new(bus, true);
     let tree = read(&mut wayland, &mut Refs::new(1), &params(Scope::Screen));
     assert_eq!(tree.display, None);
@@ -1018,6 +1076,114 @@ fn boxes_come_on_x11_only_and_never_for_gtk_4() {
             .iter()
             .all(|asked| asked.method != "GetExtents")
     );
+
+    // Thunar's window, 650 x 514 at 0, 27 in the fake's screen, shows at 50, 40 of the layout.
+    let (mut bus, _) = files_beside_thunar(true);
+    bus.places = Ok(omarchy(vec![placed(
+        1200,
+        "work - Thunar",
+        [50.0, 40.0, 650.0, 514.0],
+    )]));
+    let mut wayland = AtspiSource::new(bus, true);
+    let tree = read(&mut wayland, &mut Refs::new(1), &params(Scope::Screen));
+    let display = tree
+        .display
+        .as_ref()
+        .map(|display| (display.width, display.height));
+    assert_eq!(display, Some((2880, 1800)));
+    assert_eq!(
+        named(&tree, "work - Thunar").bounds,
+        Some([100, 80, 1300, 1028])
+    );
+    assert_eq!(named(&tree, "alpha").bounds, Some([114, 226, 332, 48]));
+    assert!(
+        wayland
+            .bus()
+            .asked
+            .iter()
+            .filter(|asked| asked.method == "GetExtents")
+            .all(|asked| asked.args == source::Args::Coords(WINDOW))
+    );
+
+    let (mut bus, _) = files_beside_thunar(true);
+    let mut unknown = omarchy(vec![placed(
+        1200,
+        "work - Thunar",
+        [50.0, 40.0, 650.0, 514.0],
+    )]);
+    unknown.display = None;
+    bus.places = Ok(unknown);
+    let mut wayland = AtspiSource::new(bus, true);
+    let tree = read(&mut wayland, &mut Refs::new(1), &params(Scope::Screen));
+    assert_eq!(tree.display, None, "no display 0 known");
+    assert!(tree.elements.iter().all(|element| element.bounds.is_none()));
+}
+
+#[test]
+fn a_subtree_and_an_act_read_their_windows_place_again() {
+    let mut bus = FakeBus::new(Instant::now());
+    bus.wayland = true;
+    let app = bus.app("mousepad", 1700, "gtk", "3.24.49");
+    let window = bus.window(app, "Notes", (100, 100, 600, 400));
+    bus.objects[window].states = bus.objects[window].states.with(state::ACTIVE);
+    let mut pane = object(role::PANEL, "Pane");
+    pane.extents = (110, 120, 300, 200);
+    let pane = bus.add(window, pane);
+    let mut search = with(
+        object(role::ENTRY, "Search"),
+        &[state::EDITABLE, state::FOCUSABLE],
+    );
+    search
+        .interfaces
+        .extend([interface::EDITABLE_TEXT, interface::TEXT]);
+    search.text = Some(String::new());
+    search.extents = (130, 140, 100, 20);
+    bus.add(pane, search);
+    bus.places = Ok(omarchy(vec![placed(
+        1700,
+        "Notes",
+        [50.0, 40.0, 600.0, 400.0],
+    )]));
+    let mut source = AtspiSource::new(bus, true);
+    let mut refs = Refs::new(1);
+    let tree = read(&mut source, &mut refs, &params(Scope::Screen));
+    assert_eq!(named(&tree, "Search").bounds, Some([160, 160, 200, 40]));
+    let pane_ref = named(&tree, "Pane").reference.clone();
+    let search_ref = named(&tree, "Search").reference.clone();
+
+    source.bus().places = Ok(omarchy(vec![placed(
+        1700,
+        "Notes",
+        [150.0, 40.0, 600.0, 400.0],
+    )]));
+    let asked = source.bus().asked.len();
+    let subtree = read(
+        &mut source,
+        &mut refs,
+        &TreeParams {
+            reference: Some(pane_ref),
+            ..params(Scope::Element)
+        },
+    );
+    assert_eq!(named(&subtree, "Search").bounds, Some([360, 160, 200, 40]));
+    let window_read = source.bus().asked[asked..]
+        .iter()
+        .any(|asked| asked.method == "GetExtents" && asked.path.ends_with(&format!("/{window}")));
+    assert!(window_read, "the window's own extents, for its offset");
+
+    let result = act(
+        &mut source,
+        &mut refs,
+        &search_ref,
+        Action::SetValue,
+        Some("x"),
+    )
+    .unwrap();
+    assert_eq!(
+        result.element.and_then(|element| element.bounds),
+        Some([360, 160, 200, 40])
+    );
+    let _ = pane;
 }
 
 #[test]

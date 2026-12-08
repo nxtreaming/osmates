@@ -1,5 +1,8 @@
 // AT-SPI through zbus in the session helper (ADR-0146): a batch's calls all go out before any reply is awaited, and
-// tree/atspi/replies.rs decodes their bodies; atspi's proxies carry the calls that act.
+// tree/atspi/replies.rs decodes their bodies; atspi's proxies carry the calls that act. places.rs asks the desktop
+// where its windows are.
+
+mod places;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -14,6 +17,7 @@ use atspi::proxy::editable_text::EditableTextProxy;
 use atspi::proxy::selection::SelectionProxy;
 use atspi::proxy::table::TableProxy;
 use atspi::proxy::value::ValueProxy;
+use osmates_agent::tree::atspi::places::Places;
 use osmates_agent::tree::atspi::replies::Body;
 use osmates_agent::tree::atspi::source::{
     Act, Acted, Answer, Args, Ask, Bus, DISCONNECTED, Failure,
@@ -34,6 +38,9 @@ const FAILED: &str = "org.freedesktop.DBus.Error.Failed";
 
 pub struct ZbusBus {
     connection: Connection,
+    // The session bus, which KWin and GNOME Shell answer on.
+    session: Connection,
+    desktop: places::Desktop,
 }
 
 type Pending<'f, T> = Pin<Box<dyn Future<Output = T> + 'f>>;
@@ -213,7 +220,7 @@ fn unreachable_bus(step: &str, error: impl std::fmt::Display) -> RpcError {
 }
 
 // The session bus, which the helper's environment names, then the accessibility bus at the address it gives.
-pub fn connect() -> Result<ZbusBus, RpcError> {
+pub fn connect(wayland: bool) -> Result<ZbusBus, RpcError> {
     let connecting = async {
         let session = zbus::connection::Builder::session()
             .map_err(|error| unreachable_bus("find the session bus", error))?
@@ -242,7 +249,11 @@ pub fn connect() -> Result<ZbusBus, RpcError> {
             .build()
             .await
             .map_err(|error| unreachable_bus("connect to the accessibility bus", error))?;
-        Ok(ZbusBus { connection })
+        Ok(ZbusBus {
+            connection,
+            session,
+            desktop: places::Desktop::of(wayland),
+        })
     };
     async_io::block_on(futures_lite::future::or(connecting, async {
         async_io::Timer::after(CONNECT_WAIT).await;
@@ -290,6 +301,10 @@ impl Bus for ZbusBus {
                 .map_err(|error| error.message)?;
         crate::display::xrandr_screen(&output)
             .ok_or_else(|| "xrandr names no screen size".to_string())
+    }
+
+    fn places(&mut self) -> Result<Places, String> {
+        places::read(self.desktop, &self.session)
     }
 
     fn closed(&mut self) -> bool {

@@ -1,12 +1,14 @@
 // What AT-SPI decides, apart from its calls (ADR-0146): an element's role, name, value, states and actions from one
-// read, the calls an action makes and the pattern it reports, and which elements have boxes. replies.rs decodes the
-// replies, source.rs walks over a Bus: zbus in the executable's accessibility/linux.rs, fakes in the tests.
+// read, the calls an action makes and the pattern it reports, and where its box comes from. replies.rs decodes the
+// replies, places.rs reads where the desktop shows each window, and source.rs walks over a Bus: zbus in the
+// executable's accessibility/linux.rs, fakes in the tests.
 
 use super::Action;
 use super::walk::{Content, Expansion, Marks, Pattern, Rect, Refusal, Role, Toggled, in_range};
 
 #[cfg(any(test, fuzzing))]
 pub mod fake;
+pub mod places;
 pub mod replies;
 pub mod source;
 
@@ -399,7 +401,8 @@ pub struct Raw {
     pub child_count: i32,
     pub states: States,
     pub interfaces: Interfaces,
-    // Screen coordinates, already checked: no box for a size below zero.
+    // The box on the display, already checked: none for a size below zero, or on Wayland where the desktop does not say
+    // where the element's window is.
     pub extents: Option<Rect>,
     // Each action's GetName, the toolkit's own and not translated, of the first ACTIONS.
     pub actions: Vec<String>,
@@ -659,10 +662,22 @@ pub fn counts_focused(states: &States, place: &Place) -> bool {
     states.has(state::FOCUSED) && (!holds_items(place.parent) || place.parent_focused)
 }
 
-// Screen positions: an X11 session's, except a GTK 4 app's, which answers (0, 0) for every window.
-pub fn has_boxes(toolkit: Toolkit, wayland: bool) -> bool {
-    !wayland && toolkit != Toolkit::Gtk4
+// GTK 4 answers (0, 0) for a screen position, and adds up its containers' corners for one within its window, leaving
+// out the border and padding inside each (gtk_at_spi_translate_coordinates_from_accessible): its elements have no box.
+pub fn has_boxes(toolkit: Toolkit) -> bool {
+    toolkit != Toolkit::Gtk4
 }
+
+// On Wayland GTK 3 counts within its window's whole surface, the invisible margins it draws a shadow in included; Qt
+// and Gecko from the window's own corner.
+pub fn from_surface(toolkit: Toolkit) -> bool {
+    toolkit == Toolkit::Gtk
+}
+
+// GetExtents' coordinate types, atspi-constants.h's AtspiCoordType: X11's screen, else within the window, as on
+// Wayland no client knows where its windows are.
+pub const SCREEN: u32 = 0;
+pub const WINDOW: u32 = 1;
 
 // GetExtents' x, y, width and height: no box for a size below zero, and a sum that would pass i32 is cut at it.
 pub fn extents(x: i32, y: i32, width: i32, height: i32) -> Option<Rect> {

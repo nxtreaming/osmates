@@ -370,7 +370,8 @@ mod platform {
         let worker = move || {
             use std::hash::{BuildHasher, Hasher, RandomState};
             let seed = RandomState::new().build_hasher().finish();
-            let mut reads = Reads::new(crate::accessibility::linux::connect, wayland, seed);
+            let connect = move || crate::accessibility::linux::connect(wayland);
+            let mut reads = Reads::new(connect, wayland, seed);
             move |job: Job, arrived: Instant| reads.serve(job, arrived)
         };
         match serve(stream, worker, KEEP) {

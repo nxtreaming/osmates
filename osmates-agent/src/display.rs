@@ -191,7 +191,7 @@ mod layout;
 #[cfg(target_os = "linux")]
 pub mod session;
 #[cfg(target_os = "linux")]
-pub use layout::{arrange, layout, watch};
+pub use layout::{arrange, layout, ports, watch};
 
 #[cfg(not(target_os = "linux"))]
 pub fn layout() -> Result<osmates_agent::display_wire::Layout, RpcError> {

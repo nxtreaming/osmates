@@ -1,5 +1,6 @@
 // A desktop on a fake accessibility bus, for the tests and the fuzz target's seeds: apps whose objects answer as GTK 3,
-// GTK 4, Qt and Gecko do, with every reply a D-Bus body; and a bus that answers from a script, as the fuzz target does.
+// GTK 4, Qt and Gecko do, with every reply a D-Bus body, and the desktop's places of their windows; and a bus that
+// answers from a script, as the fuzz target does.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
@@ -11,11 +12,12 @@ use variant::{ObjectPath, Value};
 #[cfg(target_os = "linux")]
 use zbus::zvariant as variant;
 
+use super::places::Places;
 use super::replies::{Body, NULL_PATH, REGISTRY, signature};
 use super::source::{
     Act, Acted, Answer, Args, Ask, Bus, DBUS, DISCONNECTED, Failure, PROPERTIES, ROOT_PATH,
 };
-use super::{States, interface, state};
+use super::{SCREEN, States, interface, state};
 
 // The error names a script picks from, by index.
 pub const ERRORS: [&str; 8] = [
@@ -52,6 +54,7 @@ pub struct Object {
     pub id: String,
     pub states: States,
     pub interfaces: Vec<&'static str>,
+    // Where it is on the screen; on Wayland each toolkit answers from its window's corner.
     pub extents: (i32, i32, i32, i32),
     // GetName's names, the toolkit's own.
     pub actions: Vec<String>,
@@ -102,6 +105,11 @@ pub struct FakeBus {
     pub clock: Instant,
     pub per_round: Duration,
     pub screen: Result<(u32, u32), String>,
+    // Every toolkit counts within its window, as on Wayland.
+    pub wayland: bool,
+    // How many times the source asked where the windows are.
+    pub places_asked: usize,
+    pub places: Result<Places, String>,
     // How many calls each round sent before any reply.
     pub rounds: Vec<usize>,
     pub asked: Vec<Ask>,
@@ -128,6 +136,9 @@ impl FakeBus {
             clock: start,
             per_round: Duration::from_millis(1),
             screen: Ok((1280, 800)),
+            wayland: false,
+            places_asked: 0,
+            places: Err("the fake desktop does not say where its windows are".to_string()),
             rounds: Vec::new(),
             asked: Vec::new(),
             acts: Vec::new(),
@@ -330,8 +341,8 @@ impl FakeBus {
                 Some(value) => Ok(body(signature::PROPERTY, &value)),
                 None => Self::error("org.freedesktop.DBus.Error.UnknownProperty"),
             },
-            (interface::COMPONENT, "GetExtents", _) => {
-                Ok(body(signature::EXTENTS, &object.extents))
+            (interface::COMPONENT, "GetExtents", Args::Coords(kind)) => {
+                Ok(body(signature::EXTENTS, &self.extents_of(index, *kind)))
             }
             (interface::ACTION, "GetName", Args::Index(at)) => {
                 let name = usize::try_from(*at)
@@ -399,6 +410,25 @@ impl FakeBus {
             }
             Err(Failure::TimedOut) => script.push(4),
         }
+    }
+
+    // GTK 4 answers (0, 0) for a screen position; on Wayland every toolkit counts from its window's corner.
+    fn extents_of(&self, index: usize, kind: u32) -> (i32, i32, i32, i32) {
+        let (x, y, width, height) = self.objects[index].extents;
+        if kind == SCREEN && self.toolkit(index) == super::Toolkit::Gtk4 {
+            return (0, 0, width, height);
+        }
+        if !self.wayland {
+            return (x, y, width, height);
+        }
+        let mut window = index;
+        while let Some(parent) = self.objects[window].parent
+            && self.objects[parent].role != super::role::APPLICATION
+        {
+            window = parent;
+        }
+        let (left, top, _, _) = self.objects[window].extents;
+        (x - left, y - top, width, height)
     }
 
     fn toolkit(&self, index: usize) -> super::Toolkit {
@@ -610,6 +640,11 @@ impl Bus for FakeBus {
         self.screen.clone()
     }
 
+    fn places(&mut self) -> Result<Places, String> {
+        self.places_asked += 1;
+        self.places.clone()
+    }
+
     fn closed(&mut self) -> bool {
         self.closes.is_some_and(|after| self.asked.len() >= after)
     }
@@ -730,6 +765,10 @@ impl Bus for ScriptBus<'_> {
 
     fn screen(&mut self) -> Result<(u32, u32), String> {
         Ok(self.screen)
+    }
+
+    fn places(&mut self) -> Result<Places, String> {
+        Err("a script names no windows".to_string())
     }
 
     fn closed(&mut self) -> bool {

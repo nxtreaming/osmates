@@ -33,7 +33,7 @@ extension VirtualMachineToolbox {
         ## The screen
 
         1. Read the controls first. On Windows, macOS and a Linux desktop, `osmates agent elements dev --mode interactive`
-           lists them with refs, and `osmates agent act dev <ref> invoke` acts on one; a Linux Wayland desktop gives no boxes.
+           lists them with refs, and `osmates agent act dev <ref> invoke` acts on one; GTK 4 and some Wayland apps lack boxes.
            `--mode skeleton` then `--scope element --ref <ref>` finds a region; `--since <readId>` lists only what changed.
            `osmates agent text dev` reads the screen's text with boxes.
         2. `osmates agent screenshot dev` writes a JPEG and names it on standard error as `image: <path>`; read that file to

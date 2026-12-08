@@ -72,10 +72,13 @@ date: 2026-12-06
    guest agent's clipboard on Wayland, with Ubuntu's recommends. The APT pin keeps out `gnome-initial-setup`, which
    would ask for what the seed set.
 3. **Seed.** OSMates' part of the seed writes the pin, `/etc/gdm3/custom.conf` with `AutomaticLoginEnable=true` and
-   `AutomaticLogin` set to the account, `/etc/dconf/profile/user` (`user-db:user`, `system-db:local`) and
-   `/etc/dconf/db/local.d/00-osmates`, then the session script, the set-up script and its unit as ADR-0136 point 4 has
-   them. The dconf defaults are Fedora Workstation's: no lock when idle, an idle delay of 0, no sleep on power, and
-   toolkits' accessibility on. Fedora's kickstart takes them from the same constant.
+   `AutomaticLogin` set to the account, `/etc/dconf/profile/user` (`user-db:user`, `system-db:local`),
+   `/etc/dconf/db/local.d/00-osmates` and OSMates' GNOME Shell extension, `window-places@osmates.com`, in
+   `/usr/share/gnome-shell/extensions`, then the session script, the set-up script and its unit as ADR-0136 point 4
+   has them. The dconf defaults are Fedora Workstation's: no lock when idle, an idle delay of 0, no sleep on power, and
+   toolkits' accessibility on. Fedora's kickstart takes them from the same constant. The extension tells the guest
+   agent where windows are, for its controls' boxes ([ADR-0146](0146-linux-accessibility-through-user-session-helper.md)
+   point 8); it names GNOME 50, and the session script enables it at each login with `gnome-extensions enable`.
 4. **Set-up.** ADR-0136 point 5, the same script: the apt-daily hold, `apt-get update` and `install` with three tries,
    `--force-confold`, so `gdm3` keeps the seed's `custom.conf`, the console's progress, failure and `installed` lines,
    the masked sleep targets, `graphical.target`, `apt-get clean`, `fstrim`, the marker and the power-off. After the
@@ -97,9 +100,10 @@ date: 2026-12-06
    name it, or the catalog's desktops. In `vm images --json` a template's `desktop` has `id` `xfce` or `gnome` and
    `setUpTime` in milliseconds beside `packagesDownload`.
 9. **Tests.** Unit tests cover the template, the seed's files and their order, the pin, GDM's file, the dconf
-   defaults, the set-up script's steps after the packages and shell syntax of both desktops' scripts. The GNOME row of
-   `IntegrationTests.LinuxDesktop` creates the catalog's template instead of its user-data fixture, which goes, and
-   checks GDM's sign-in, no first-login set-up, the dconf values, the masked sleep, virgl and NetworkManager.
+   defaults, the extension's metadata and calls, the set-up script's steps after the packages and shell syntax of both
+   desktops' scripts. The GNOME row of `IntegrationTests.LinuxDesktop` creates the catalog's template instead of its
+   user-data fixture, which goes, and checks GDM's sign-in, no first-login set-up, the dconf values, the masked sleep,
+   virgl, NetworkManager and Firefox's boxes against the screen's text.
 
 ## Consequences
 
@@ -116,10 +120,11 @@ date: 2026-12-06
   so updates newer than the image show at the first sign-in.
 - The machine has IPv4 alone, as cloud-init's configuration asks DHCPv4 alone; IPv6 on the link is a change to the
   seed for every Linux machine.
-- GNOME on Wayland gives no screen positions to its controls' tree, and resizes through Mutter's `DisplayConfig`
-  ([ADR-0226](0226-displays-extend-one-desktop.md)); for agents, Debian 13 Desktop on X11 stays the desktop whose
-  controls have positions. On the OSMates engine GNOME lists the firmware's screen as one more display, as on Fedora
-  Workstation, which the guide names as a known issue.
+- Firefox's controls, and those of other apps outside GTK 4, have screen positions through OSMates' extension; GNOME's
+  own GTK 4 apps have none (ADR-0146 point 8). The extension shows in GNOME's Extensions app and comes back at the next
+  login when the person turns it off. A GNOME machine made before it has no positions. GNOME resizes through
+  Mutter's `DisplayConfig` ([ADR-0226](0226-displays-extend-one-desktop.md)). On the OSMates engine GNOME lists the
+  firmware's screen as one more display, as on Fedora Workstation, which the guide names as a known issue.
 - After the automatic sign-in, GNOME's login keyring stays locked until the password unlocks it, as on Fedora
   Workstation.
 - Usage statistics count the machine as `other`, as every desktop.

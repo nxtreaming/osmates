@@ -196,7 +196,7 @@ async fn bus() -> Result<Bus, String> {
         .map_err(|error| format!("cannot connect to the session bus: {error}"))
 }
 
-async fn current_state(bus: &Bus) -> Result<GnomeState, String> {
+pub(crate) async fn current_state(bus: &Bus) -> Result<GnomeState, String> {
     let reply = bus
         .call_method(
             Some(MUTTER),

@@ -210,7 +210,7 @@ extension VirtualMachineToolboxTests {
         #expect(alpha["box"] == [7, 100, 173, 124] && alpha["native"] == "table cell")
     }
 
-    // A Wayland desktop gives no screen positions: no element has a box, and the tree is of the display shown.
+    // A Wayland desktop that does not say where its windows are: no box, and the tree is of the display shown.
     @Test func aWaylandTreeHasNoBoxes() async throws {
         try await withElements(Self.linuxElements)
         control.guest.accessibilityWithoutPositions = true
