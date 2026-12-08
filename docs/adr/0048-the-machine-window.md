@@ -187,9 +187,9 @@ size, as the test guest's does.
     knows. It shows that the machine is shut down, or why it stopped, and Start; the display view goes and the runner
     lets the machine go, so its memory and the engine's objects go too: an engine vCPU does not keep its machine, and
     the agent's serial connection ends with the guest. Start asks `osmatesd`; once the machine runs in a new worker the
-    old one yields activation to it, activates it, and quits, and the new window opens in the saved frame. A start from
-    the CLI or the library closes the old window the same way without the hand-off. A stop through `osmatesd`, a hidden
-    window or a throwaway clone ends the worker as before.
+    old one yields activation to it, activates it, and quits, and the new window opens where the old one was, at its
+    display's size (point 10). A start from the CLI or the library closes the old window the same way without the
+    hand-off. A stop through `osmatesd`, a hidden window or a throwaway clone ends the worker as before.
 17. **Drawing.** `FramebufferView` draws from its `NSView.displayLink`. While the GPU shows, the link runs only
     when a frame waits: the GPU's flushes and cursor moves wake it once, and the ramfb is sampled twice a second for
     ADR-0030's fallback. While the ramfb shows, which tells of no change, the link runs at 30 frames a second. A hidden

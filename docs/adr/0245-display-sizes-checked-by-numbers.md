@@ -49,8 +49,8 @@ date: 2026-12-08
      scale 2, times the scale, inside the engine's rule for the system (`DisplaySizeCheck.size`), so that the window
      changes too. When that lands on a standard resolution, such as 1440 x 900 or 2880 x 1800, the next narrower width
      is taken.
-   - A display change: the machine is stopped and started again with its window, which opens at its saved frame and
-     takes the display back. Windows signs in again, and its agent sets the mode.
+   - A display change: the machine is stopped and started again with its window, which opens where it was at the
+     display's size (point 8). Windows signs in again, and its agent sets the mode.
 
    After each step the soak waits until the window's last line shows the asked size and nothing changed for 2 seconds,
    60 seconds at most, and then reads every source.

@@ -37,7 +37,7 @@ public enum DisplaySizeCheck {
     public enum Step: String, Codable, Hashable, Sendable, CaseIterable, CustomStringConvertible {
         // `vm resize` to a size off the standard list.
         case resize
-        // The display gone and back: the machine stopped and started again with its window, which opens at its frame.
+        // The display gone and back: the machine stopped and started again with its window, which opens where it was.
         case displayChange = "display-change"
 
         public var description: String {
