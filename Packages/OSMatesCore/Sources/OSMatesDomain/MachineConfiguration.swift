@@ -305,6 +305,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         // A Linux machine whose 3D acceleration went off keeps the setting for when it is back.
         spec.highDynamicRange = highDynamicRange == true && takesHighDynamicRange ? true : nil
         spec.fourKiBPages = fourKiBPages
+        #if DEBUG
+            spec.ownGraphicsDriver = DeveloperSecureBoot.keepsOwnGraphicsDriver(self) ? true : nil
+        #endif
         spec.egress = egress
         spec.usbDevices = usbDevices.flatMap { $0.isEmpty ? nil : $0 }
         spec.isSandbox = preset == .agentSandbox ? true : nil

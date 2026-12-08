@@ -1,7 +1,8 @@
 import Foundation
 import Testing
 
-// ADR-0193 point 11: a Release build compiles none of the Windows clones' Secure Boot switch.
+// ADR-0193 point 11: a Release build compiles none of the Windows clones' Secure Boot switch, nor the 3D driver it
+// leaves to the guest.
 @Suite(.timeLimit(.minutes(1))) struct DebugOnlySwitchTests {
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -9,6 +10,7 @@ import Testing
     // The names only the switches' code has.
     static let names = [
         "DeveloperSecureBoot", "setDeveloperSecureBoot", "setSecureBootEnable", "secureBootEnable",
+        "keepsOwnGraphicsDriver", "ownGraphicsDriver",
     ]
     // Every product's sources.
     static let folders = [

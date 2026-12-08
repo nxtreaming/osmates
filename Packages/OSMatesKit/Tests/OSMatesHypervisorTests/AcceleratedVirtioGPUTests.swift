@@ -134,6 +134,20 @@ final class AcceleratedGPUHarness {
         return nil
     }
 
+    // VIRTIO_PCI_CAP_PCI_CFG's window: its bar, offset, length and data fields, from the bar on.
+    var pciAccessWindow: Int? {
+        var offset = Int(device.readConfiguration(at: 0x34, width: 1))
+        while offset != 0 {
+            if device.readConfiguration(at: offset, width: 1) == 0x09,
+                device.readConfiguration(at: offset + 3, width: 1) == 5
+            {
+                return offset + 4
+            }
+            offset = Int(device.readConfiguration(at: offset + 1, width: 1))
+        }
+        return nil
+    }
+
     // The vendor capabilities' bytes, by cfg_type.
     var virtioCapabilities: [UInt8: [UInt8]] {
         var found: [UInt8: [UInt8]] = [:]
@@ -170,24 +184,44 @@ typealias V = VirglRequests
         #expect((0..<5).map { harness.driver.configuration(UInt64($0 * 4), width: 4) } == [0, 0, 1, 3, 16384])
     }
 
-    // The signed Windows 3D driver hands BAR 0's start to Windows' basic display as the framebuffer when it stops, so a
-    // Windows guest's BAR 0 is memory before the structures at its end, where the capabilities point.
-    @Test func givesAWindowsGuestBAR0sStartAsFramebufferMemory() throws {
+    // The signed Windows 3D driver hands BAR 0's start to Windows' basic display as the framebuffer when it stops, and
+    // another driver maps only BARs of 32 KiB or less, so a Windows guest's BAR 0 is all memory and the structures and
+    // the MSI-X table have BAR 4, 32 KiB at its start, where the capabilities point.
+    @Test func givesAWindowsGuestBAR0AsFramebufferMemoryAndTheStructuresABAROfTheirOwn() throws {
         let harness = try AcceleratedGPUHarness(system: .windows, framebuffer: true)
         defer { harness.device.stop() }
         let device = harness.device
-        let size = AcceleratedVirtioGPU.framebufferSize
-        #expect(size == (64 << 20) - 0x8000)
-        #expect(harness.driver.structures == size)
-        #expect(harness.messageTable == size + 0x4000, "the MSI-X table in BAR 0, after the structures")
+        let size = AcceleratedVirtioGPU.barSize
+        #expect(size == 64 << 20)
+        #expect(device.framebuffer?.size == size)
+        #expect(
+            device.barSizes.sorted { $0.index < $1.index }.map { [$0.index, Int($0.size)] } == [
+                [0, 64 << 20], [2, 4 << 30], [4, 0x8000],
+            ])
+        #expect(harness.driver.structuresBAR == 4 && harness.driver.structures == 0)
+        #expect(harness.virtioCapabilities.filter { (1...4).contains($0.key) }.allSatisfy { $0.value[4] == 4 })
+        #expect(harness.virtioCapabilities[8]?[4] == 2, "the region stays in BAR 2")
+        #expect(harness.messageTable == 0x4000 | 4, "the MSI-X table in BAR 4, after the structures")
         harness.start()
-        #expect(harness.driver.configuration(16, width: 4) == 4096, "blob_alignment, read at the structures' place")
-        // A store at BAR 0's start while its memory is not mapped there reaches no register.
-        device.writeBAR(0, 0, at: 0x14, width: 1)
-        #expect(device.readBAR(0, at: 0x14, width: 1) == 0)
+        #expect(harness.driver.configuration(16, width: 4) == 4096, "blob_alignment, read in BAR 4")
+        // A store anywhere in BAR 0 while its memory is not mapped there reaches no register.
+        for offset: UInt64 in [0, 0x14, size - 0x8000 + 0x14] {
+            device.writeBAR(0, 0, at: offset, width: 1)
+            #expect(device.readBAR(0, at: offset, width: 1) == 0)
+        }
         #expect(harness.driver.common(0x14, width: 1) == 15, "the device status keeps DRIVER_OK")
 
-        // BAR 0 in the high window gets the memory, which leaves when decoding stops; a stale access gets a scratch page.
+        // VIRTIO_PCI_CAP_PCI_CFG's window reaches the structures through BAR 4 alone.
+        let access = try #require(harness.pciAccessWindow)
+        device.writeConfiguration(0, at: access, width: 1)
+        device.writeConfiguration(0x14, at: access + 4, width: 4)
+        device.writeConfiguration(1, at: access + 8, width: 4)
+        #expect(device.readConfiguration(at: access + 12, width: 1) == 0, "BAR 0 through the window")
+        device.writeConfiguration(4, at: access, width: 1)
+        #expect(device.readConfiguration(at: access + 12, width: 1) == 15, "the device status through BAR 4")
+
+        // BAR 0 in the high window gets the memory, all 64 MiB, which leaves when decoding stops; a stale access gets a
+        // scratch page.
         let place = harness.window.lowerBound + (4 << 30)
         _ = harness.space.takeCalls()
         device.writeConfiguration(place & 0xFFFF_FFFF, at: 0x10, width: 4)
@@ -195,8 +229,8 @@ typealias V = VirglRequests
         #expect(harness.space.takeCalls() == [.map(address: place, length: size)])
         device.writeConfiguration(0b100, at: 0x04, width: 2)
         #expect(harness.space.takeCalls() == [.unmap(address: place, length: size)])
-        #expect(device.framebuffer?.fault(at: place + 0x3010) == .stale(isFirst: true))
-        #expect(harness.space.takeCalls() == [.map(address: place + 0x3000, length: 4096)])
+        #expect(device.framebuffer?.fault(at: place + size - 0x10) == .stale(isFirst: true))
+        #expect(harness.space.takeCalls() == [.map(address: place + size - 4096, length: 4096)])
         #expect(harness.space.current.violations.isEmpty)
     }
 
@@ -205,8 +239,9 @@ typealias V = VirglRequests
         let harness = try AcceleratedGPUHarness()
         defer { harness.device.stop() }
         #expect(harness.device.framebuffer == nil)
-        #expect(harness.driver.structures == 0)
+        #expect(harness.driver.structuresBAR == 0 && harness.driver.structures == 0)
         #expect(harness.messageTable == 0x4000)
+        #expect(harness.device.barSizes.map(\.index).sorted() == [0, 2])
     }
 
     // blob_alignment tells the VM's page where the GPU has the region: 4 KiB for Windows and for a Linux guest whose

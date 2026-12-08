@@ -239,7 +239,7 @@ import Testing
         let bar0: UInt64 = 0x5_0000_0000
         hostVisible.place(at: window.lowerBound)
         framebuffer.place(at: bar0)
-        #expect(space.takeCalls() == [.map(address: bar0, length: AcceleratedVirtioGPU.framebufferSize)])
+        #expect(space.takeCalls() == [.map(address: bar0, length: AcceleratedVirtioGPU.barSize)])
         let storePair: UInt64 = 0x9200_0045
         func route(_ syndrome: UInt64, _ address: UInt64) throws -> VirtualCPU.DataAbort {
             try VirtualCPU.route(dataAbort: syndrome, at: address, hostVisible: hostVisible, framebuffer: framebuffer)
@@ -252,11 +252,12 @@ import Testing
                 .unmap(address: bar0, length: framebuffer.size), .map(address: bar0 + 0x1000, length: 4096),
             ])
         framebuffer.place(at: bar0)
-        // The structures at BAR 0's end are the device's registers.
-        let structures = bar0 + AcceleratedVirtioGPU.framebufferSize
-        #expect(try route(storePair | 1 << 24, structures + 0x14) == .device)
-        #expect(throws: HypervisorError.unhandledException(syndrome: storePair, address: structures)) {
-            try route(storePair, structures)
+        // BAR 0's last page is memory too; the structures are another BAR's registers.
+        let end = bar0 + AcceleratedVirtioGPU.barSize
+        #expect(try route(storePair, end - 16) == .again(.mapped, bar: 0))
+        #expect(try route(storePair | 1 << 24, end + 0x14) == .device)
+        #expect(throws: HypervisorError.unhandledException(syndrome: storePair, address: end)) {
+            try route(storePair, end)
         }
         #expect(try route(storePair, window.lowerBound + 0x2000) == .again(.scratch(isFirst: true)))
         #expect(space.current.violations.isEmpty)

@@ -2,8 +2,8 @@
     import Foundation
 
     // A Debug build's switch, which a Release build compiles out: Secure Boot off on a clone of a Windows machine, so
-    // that a test-signed driver loads in it. `vm set --no-secure-boot` turns it off and `--secure-boot` on again; the
-    // app never offers it (ADR-0193 point 11).
+    // that a test-signed driver loads in it, and the boot's 3D driver step leaves the driver its developer installs.
+    // `vm set --no-secure-boot` turns it off and `--secure-boot` on again; the app never offers it (ADR-0193 point 11).
     public enum DeveloperSecureBoot {
         // EDK2's SecureBootEnable of gEfiSecureBootEnableDisableGuid, as its Secure Boot Configuration form writes it:
         // with a platform key enrolled, 0 turns Secure Boot off from the next start and keeps every key.
@@ -19,6 +19,12 @@
             guard case .secureBoot = change else { return false }
             return machine.operatingSystem == .windows && machine.engine == .hypervisor && machine.origin != nil
                 && !machine.isTemplate
+        }
+
+        // Only the switch records a Windows machine's Secure Boot as off: its GPU keeps whatever 3D driver it has, and
+        // TdrDebugMode stays as that driver wrote it.
+        public static func keepsOwnGraphicsDriver(_ machine: MachineConfiguration) -> Bool {
+            machine.operatingSystem == .windows && machine.secureBoot == false
         }
     }
 

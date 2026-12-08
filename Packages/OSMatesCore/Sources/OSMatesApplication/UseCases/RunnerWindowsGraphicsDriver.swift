@@ -17,6 +17,14 @@ extension VirtualMachineRunner {
 
     func checkGraphicsDriver(with agent: any GuestAgent, identity: GuestAgentIdentity) async {
         graphicsDriverBoot = guestRestarts
+        #if DEBUG
+            if assignment?.spec.ownGraphicsDriver == true {
+                log(
+                    "The Windows 3D driver step leaves the GPU's driver as it is: Secure Boot is off on this clone, "
+                        + "which runs its own test-signed driver (Debug build).")
+                return
+            }
+        #endif
         guard let gpu = await machine?.virtioGPU else { return }
         let package = graphicsDriver
         let devices: [GuestDeviceDriver]

@@ -84,8 +84,9 @@ enum AcceleratedGPUFuzz {
                 driving.post(on: queue, readable: [command], writable: room > 0 ? [room] : [], indirect: input.flag())
             case .bar:
                 let place = input.flag() ? places[input.choice(places.count)] : input.integer(UInt64.self)
-                // A Windows guest's BAR 0 is framebuffer memory too.
-                let register = framebuffer != nil && input.flag() ? 0x10 : 0x18
+                // A Windows guest's BAR 0 is framebuffer memory too, beside the structures' BAR 4.
+                let registers = framebuffer != nil ? [0x10, 0x18, 0x20] : [0x18]
+                let register = registers[input.choice(registers.count)]
                 device.writeConfiguration(place & 0xFFFF_FFFF, at: register, width: 4)
                 device.writeConfiguration(place >> 32, at: register + 4, width: 4)
             case .decoding:
@@ -94,7 +95,8 @@ enum AcceleratedGPUFuzz {
                 let size = sizes[input.choice(sizes.count)]
                 _ = device.setPreferredSize(DisplaySpec(width: size.0, height: size.1), scanout: input.choice(3))
             case .clear:
-                device.writeBAR(0, UInt64(input.byte()), at: driving.driver.structures + 0x2004, width: 4)
+                let driver = driving.driver
+                device.writeBAR(driver.structuresBAR, UInt64(input.byte()), at: driver.structures + 0x2004, width: 4)
             case .signal:
                 let signals = input.flag()
                 renderer.update { $0.signalsOnPoll = signals }

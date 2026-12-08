@@ -30,8 +30,9 @@ extension VirtioGPU: MachineGPU {
 
 // The virtio GPU of a machine with 3D acceleration on the engine (VIRTIO 1.4, 5.7): VIRGL, EDID, RESOURCE_BLOB,
 // CONTEXT_INIT and BLOB_ALIGNMENT, a scanout for each display, and the host-visible region, shared memory region 1,
-// behind BAR 2 (ADR-0193). For a Windows guest BAR 0 is memory up to the structures at its end, as a VGA device's
-// framebuffer BAR: the 3D driver hands its start to Windows' basic display when it stops. Its queues go to
+// behind BAR 2 (ADR-0193). For a Windows guest BAR 0 is all memory, as a VGA device's framebuffer BAR, which the 3D
+// driver hands to Windows' basic display when it stops, and the structures have BAR 4, 32 KiB of their own, as a
+// driver that maps only small BARs finds them. Its queues go to
 // `VirglGPU`, as GPUTransport's go on Virtualization.framework: a doorbell schedules the work, which copies each
 // request out of guest memory once, on the device's queue, with `deviceLock` held. Replies come back from the
 // renderer's thread through that queue, which returns their chains unless the driver reset the device since; the
@@ -39,12 +40,12 @@ extension VirtioGPU: MachineGPU {
 final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU, @unchecked Sendable {
     // `displays`, `events` and `changes` are guarded by `deviceLock`; `isScheduled` guards itself.
     static let hostVisibleBAR = 2
+    // A Windows guest's, beside BAR 0's framebuffer.
+    static let structuresBAR = 4
     // VIRTIO_GPU_EVENT_DISPLAY.
     static let displayEvent: UInt32 = 1
     // As the 2D GPU's: viogpudo gives its framebuffers as much memory as BAR 0 has.
     static let barSize = VirtioGPU.barSize
-    // BAR 0 before the structures, for a Windows guest.
-    static let framebufferSize = barSize - VirtioPCIFunction.structuresSize
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
@@ -119,7 +120,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             memory: memory, deviceType: GPUProtocol.deviceType,
             classCode: VirtioGPU.classCode(for: system),
             revision: DeviceIdentifiers.acceleratedGPURevision, features: UInt64(GPUFeatures.offered.rawValue),
-            queueSizes: [256, 256], barSize: Self.barSize, structuresOffset: backing == nil ? 0 : Self.framebufferSize,
+            queueSizes: [256, 256], barSize: Self.barSize, structuresBAR: backing == nil ? 0 : Self.structuresBAR,
             sharedMemory: regions ?? [], powerManaged: powerManaged, interruptLine: interruptLine,
             sendMessage: sendMessage)
         if let hostVisible {
@@ -239,7 +240,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         window: Range<UInt64>, page: UInt64, space: HostVisibleRegion.AddressSpace = .hypervisor
     ) -> HostVisibleRegion {
         HostVisibleRegion(
-            size: framebufferSize, window: window, page: page, bar: 0, name: "framebuffer memory", space: space)
+            size: barSize, window: window, page: page, bar: 0, name: "framebuffer memory", space: space)
     }
 
     // Withdrawn before the device's reset inside it, so the log names a conventional reset.
