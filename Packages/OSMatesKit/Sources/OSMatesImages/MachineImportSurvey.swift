@@ -55,13 +55,13 @@ final class NamedFiles {
         handed.first { name in inputs[name].map { Self.isLocked($0.descriptor) } == true }
     }
 
-    // F_GETLK meets any other owner's flock, fcntl or OFD lock, QEMU's shared byte locks too, and takes none.
+    // F_GETLK meets any other process's flock, fcntl or OFD lock, QEMU's shared byte locks too, and takes none.
     static func isLocked(_ descriptor: Int32) -> Bool {
-        var probe = Darwin.flock()
-        probe.l_type = Int16(F_WRLCK)
-        probe.l_whence = Int16(SEEK_SET)
-        if fcntl(descriptor, F_GETLK, &probe) == 0 {
-            return probe.l_type != Int16(F_UNLCK)
+        var asked = Darwin.flock()
+        asked.l_type = Int16(F_WRLCK)
+        asked.l_whence = Int16(SEEK_SET)
+        if fcntl(descriptor, F_GETLK, &asked) == 0 {
+            return asked.l_type != Int16(F_UNLCK)
         }
         // A file system without F_GETLK.
         guard flock(descriptor, LOCK_SH | LOCK_NB) == 0 else { return errno == EWOULDBLOCK }

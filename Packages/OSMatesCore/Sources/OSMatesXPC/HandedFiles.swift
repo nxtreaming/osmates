@@ -31,8 +31,9 @@ public enum HandedFiles {
         importedNames.contains(name) || importedSuffixes.contains { name.lowercased().hasSuffix($0) }
     }
 
-    // Another app's machine as the person chose it: a folder, walked to depth 2, or a file with the regular files of
-    // its folder. No link is followed: the walk skips them, and a file opens with O_NOFOLLOW_ANY (ADR-0117).
+    // Another app's machine as the person chose it: a folder, walked to depth 2 and to depth 4 for saved states, or a
+    // file with the regular files of its folder. No link is followed: the walk skips them, and a file opens with
+    // O_NOFOLLOW_ANY (ADR-0117).
     public static func openSource(_ url: URL) throws -> HandedSource {
         raiseOpenFileLimit()
         var status = stat()
@@ -73,7 +74,8 @@ public enum HandedFiles {
             folder: folder.path(percentEncoded: false), chosen: chosen, entries: walk.entries, files: files)
     }
 
-    // An entry for each name, files and folders, at most ImportProblem.maximumEntries.
+    // An entry for each name to `deepest`, files and folders, then saved states alone; ImportProblem.maximumEntries
+    // bounds each part.
     private struct Walk {
         var entries: [String] = []
         var files: [String] = []
@@ -114,7 +116,8 @@ public enum HandedFiles {
                 switch status.st_mode & S_IFMT {
                 case S_IFREG where listsAll:
                     files.append(entry)
-                case S_IFDIR where depth < max(deepest, savedStateDepth):
+                case S_IFDIR
+                where depth < deepest || depth < savedStateDepth && namesBelow < ImportProblem.maximumEntries:
                     let child = openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                     guard child >= 0 else { continue }
                     defer { close(child) }

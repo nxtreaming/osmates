@@ -97,6 +97,25 @@ import Testing
         #expect(!chosen.entries.contains { ImportSurvey.isSavedState($0) })
     }
 
+    // A folder chosen by mistake isn't read whole: past 4,096 names below depth 2 the walk goes no further down.
+    @Test func stopsGoingDownAfterItsBound() throws {
+        let crowded = root.appending(path: "Many/A", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: crowded, withIntermediateDirectories: true)
+        for index in 0...ImportProblem.maximumEntries {
+            try Data().write(to: crowded.appending(path: "\(index)"))
+        }
+        for name in ["Many/0/State.vzvmsave", "Many/B/State.vzvmsave"] {
+            let file = root.appending(path: name)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(name.utf8).write(to: file)
+        }
+        let source = try HandedFiles.openSource(root)
+        defer { source.closeAll() }
+        #expect(source.entries.contains("Many/0/State.vzvmsave") && source.entries.contains("Many/B"))
+        #expect(!source.entries.contains("Many/B/State.vzvmsave"))
+    }
+
     @Test func aLinkIsNotFollowed() throws {
         #expect(throws: (any Error).self) { try HandedFiles.openSource(root.appending(path: "linked.vmdk")) }
     }
