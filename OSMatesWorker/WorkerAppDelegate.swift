@@ -149,11 +149,11 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #else
             let rendererFails = false
         #endif
-        let makeGPURenderer: HypervisorEngine.GPURendererMaker = {
+        let makeGPURenderer: HypervisorEngine.GPURendererMaker = { sharesImages in
             if rendererFails {
                 throw VirglRendererError.failed("TestFailingGPURenderers names this machine")
             }
-            return try VirglRenderer(libraries: frameworks, renderServer: renderServer)
+            return try VirglRenderer(libraries: frameworks, renderServer: renderServer, sharesImages: sharesImages)
         }
         // Windows' and macOS's windows take files dropped on them and drags carried off them alike (ADR-0043).
         let dropFiles: FileDropHandler = { [weak self] files, point in self?.drop(files, at: point) }
@@ -203,7 +203,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, rootDiskImage: rootDiskImage,
             makeVideo: makeVideo, makeViewSource: makeGuestViews,
             sound: SoundHosts.framework(), discImages: discImages,
-            makeGPURenderer: makeGPURenderer,
+            makeGPURenderer: { try makeGPURenderer(false) },
             openGuestInput: { connection in try await GuestInputConnection.open(over: connection) },
             openGuestDNS: { connection in try await GuestDNSConnection.open(over: connection) },
             fileDrags: (drop: dropFiles, dragOut: dragOut),

@@ -13,9 +13,10 @@ typedef int (*osm_virgl_server_fn)(void *cookie);
 
 // On the renderer's thread, which every later call shares; 0 on success, else osm_virgl_failure says why.
 // Without `server`, or when the server it starts fails, the renderer runs OpenGL alone. `with_direct3d` has the server
-// run Direct3D contexts too, on the backend library its contexts' processes load.
+// run Direct3D contexts too, on the backend library its contexts' processes load. `shm_images` keeps the textures a
+// guest shares in shared memory, linear, which Venus imports, and offers Venus contexts external memory over them.
 int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fence_fn context_fence,
-                    osm_virgl_log_fn log, osm_virgl_server_fn server, bool with_direct3d);
+                    osm_virgl_log_fn log, osm_virgl_server_fn server, bool with_direct3d, bool shm_images);
 // Whether Venus runs, in the render server `server` started.
 bool osm_virgl_has_venus(void);
 // Whether that server runs Direct3D contexts too.

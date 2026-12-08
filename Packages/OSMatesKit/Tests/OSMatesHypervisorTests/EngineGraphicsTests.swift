@@ -4,6 +4,7 @@ import OSMatesDomain
 import OSMatesGPU
 import OSMatesTesting
 import Testing
+import os
 
 @testable import OSMatesHypervisor
 
@@ -22,14 +23,14 @@ import Testing
             display: DisplaySpec(width: 1280, height: 800), guestSystem: system, basicDisplay: basicDisplay)
     }
 
-    static let venus: HypervisorEngine.GPURendererMaker = {
+    static let venus: HypervisorEngine.GPURendererMaker = { _ in
         let renderer = FakeGPURenderer()
         renderer.update { $0.capsets[4] = (0, 160) }
         return renderer
     }
 
     // A render server whose bundle carries DXMT fills Direct3D's set too.
-    static let direct3D: HypervisorEngine.GPURendererMaker = {
+    static let direct3D: HypervisorEngine.GPURendererMaker = { _ in
         let renderer = FakeGPURenderer()
         renderer.update {
             $0.capsets[4] = (0, 160)
@@ -57,10 +58,36 @@ import Testing
         #expect(Self.graphics(Self.spec(basicDisplay: true)) == nil)
         #expect(Self.graphics(restoring: true) == nil, "saved memory is a 2D run's")
         #expect(Self.graphics(makeRenderer: nil) == nil)
-        #expect(Self.graphics(makeRenderer: { throw Failed() }) == nil, "a renderer that does not start")
+        #expect(Self.graphics(makeRenderer: { _ in throw Failed() }) == nil, "a renderer that does not start")
         var headless = Self.spec()
         headless.display = nil
         #expect(Self.graphics(headless) == nil)
+    }
+
+    // Only a Debug build's Windows clone with its developer's own 3D driver has the renderer keep the images that
+    // driver shares in shared memory; a run of the signed driver and a Linux guest keep the renderer as it was
+    // (ADR-0193 point 11).
+    @Test func sharesImagesForAWindowsCloneWithItsOwnDriverAlone() throws {
+        let asked = OSAllocatedUnfairLock<[Bool]>(initialState: [])
+        let recording: HypervisorEngine.GPURendererMaker = { sharesImages in
+            asked.withLock { $0.append(sharesImages) }
+            return try Self.direct3D(sharesImages)
+        }
+        var own = Self.spec(system: .windows)
+        var linux = Self.spec()
+        #if DEBUG
+            own.ownGraphicsDriver = true
+            linux.ownGraphicsDriver = true
+        #endif
+        for spec in [Self.spec(system: .windows), own, linux] {
+            let graphics = try #require(Self.graphics(spec, makeRenderer: recording))
+            graphics.gpu.stop()
+        }
+        #if DEBUG
+            #expect(asked.withLock { $0 } == [false, true, false])
+        #else
+            #expect(asked.withLock { $0 } == [false, false, false])
+        #endif
     }
 
     // The window after RAM, which the Mac's guest addresses hold, and Venus with it.
