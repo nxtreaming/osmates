@@ -94,8 +94,8 @@ machines and 17 clones; creating, first starting and stopping them took about 11
    - `Unattended` clones the base when `OSMATES_MACOS_BASE` is set and `OSMATES_MACOS_MACHINE` is not, then deletes
      the clone, as it does with the Windows base.
    - `ReleaseInstall` and the creator's UI test keep their own installs.
-9. **Where the code is.** `OSMatesTesting` has `IntegrationBase` (file stamps, the machine defaults and their
-   differences, the choice of a base, retention, what a library machine of a base's kind is, and the manifest
+9. **Where the code is.** `OSMatesIntegrationSupport` has `IntegrationBase` (file stamps, the machine defaults and
+   their differences, the choice of a base, retention, what a library machine of a base's kind is, and the manifest
    protocol), moved out of `WindowsBaseManifest`, and the times, sizes and dates both suites print, moved out of
    `WindowsSuitePlan`. It also has `MacOSBaseManifest` (inputs, fingerprint, the install code's list,
    `Restore.plist`'s reading, staleness, the choice without a lookup). Their tests run in `make test` and the Xcode

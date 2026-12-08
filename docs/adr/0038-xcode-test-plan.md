@@ -34,7 +34,8 @@ needs the app. The integration tests do: they need a signed app at `OSMATES_APP`
 1. **The package is part of the project.** `Packages/OSMatesKit` is a folder in the project's `Packages` group, and
    the `XCLocalSwiftPackageReference` goes. Targets link the package's products by name, as before.
 2. **One test plan.** `UnitTests.xctestplan`, at the root and in the project, is the `OSMates` scheme's default and
-   only plan. It lists every test target of the package but `OSMatesIntegrationTests`.
+   only plan. It lists every test target of the package; `OSMatesIntegrationTests` is in `Packages/OSMatesIntegration`,
+   which the project does not hold.
 3. **The plan picks targets and nothing else.** No target is disabled, no test is skipped or selected, and
    `parallelizable` stays unset. Code Coverage is off. A test is skipped or serialized in code, with a trait, so Xcode
    and `make test` run the same tests the same way.

@@ -4,10 +4,13 @@ Run integration tests against real machines, prepare reusable bases and check re
 
 ## Before you run
 
-`make integration` builds the app, agent variant, state probe and Linux test guest. It registers the
-`osmatesd` LaunchAgent, its login job and Remote helper, then unregisters them after the run.
-The first run downloads Alpine Linux into `.cache/` to build the test guest.
-Use `INTEGRATION_FILTER` to select a suite or test. See the [test target list](testing.md#test-targets).
+The suites are `OSMatesIntegrationTests` in `Packages/OSMatesIntegration`, a package of their own that depends on
+OSMatesKit by path, so no unit test build compiles them; their plans and manifests, which decide without a machine, are
+OSMatesKit's `OSMatesIntegrationSupport`, whose tests run with the unit tests. `make integration` builds the app, agent
+variant, `OSMatesStateProbe` and Linux test guest, then the suites in `Packages/OSMatesIntegration/.build`. It registers
+the `osmatesd` LaunchAgent, its login job and Remote helper, then unregisters them after the run. The first run
+downloads Alpine Linux into `.cache/` to build the test guest. Use `INTEGRATION_FILTER` to select a suite or test. See
+the [test target list](testing.md#test-targets).
 
 `make integration`, `make windows-base`, `make macos-base`, `make contract`, `make uitest`, `make soak`,
 `make soak-week`, `make benchmark` and `make mcp-conformance` share your
@@ -22,7 +25,7 @@ at Login on; turn it off for the run ([ADR-0123](../adr/0123-machine-start-at-lo
 `IntegrationTests.StartAtLogin` has launchd run the login job with `launchctl kickstart` after it removes the session
 record, which stands in for a new login. A registration or a kickstart only starts the job's run, so a test reads its
 exit code once launchd counts the run and holds no process for it (`loginJobEnded(after:)`). A test process you start
-without make, such as `swift test --package-path Packages/OSMatesKit --filter IntegrationTests/DisplayControl` with the variables `make integration` sets,
+without make, such as `swift test --package-path Packages/OSMatesIntegration --filter IntegrationTests/DisplayControl` with the variables `make integration` sets,
 takes the same lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped. A delete
 that a revert or restart in flight refuses is tried again, the machine forced off each time, for up to 2 minutes.
 
@@ -254,18 +257,18 @@ adds `ExportCrossCheckTests`, which export a 4,100 MiB disk as qcow2 and RAW and
 
 `IntegrationTests.LinuxDesktop` makes desktop machines one at a time and deletes each at its end. Two come from the
 catalog with no step by hand: `debian-13-desktop`, Xfce on X11, in about 25 minutes, and `ubuntu-26.04-desktop`, GNOME
-on Wayland, in about 35 minutes ([ADR-0234](../adr/0234-ubuntu-desktop-from-the-cloud-image.md)). KDE Plasma on
-Fedora 44, also on Wayland, comes from the plain image with the user-data fixture in
-`Packages/OSMatesKit/Tests/OSMatesIntegrationTests/Fixtures`, in about 45 minutes. The catalog's desktops, Xfce, GNOME
-and Omarchy, run on the OSMates engine; `OSMATES_LINUX_DESKTOP_ENGINE=virtualization` runs their rows on Apple
+on Wayland, in about 35 minutes ([ADR-0234](../adr/0234-ubuntu-desktop-from-the-cloud-image.md)). KDE Plasma on Fedora
+44, also on Wayland, comes from the plain image with the user-data fixture in
+`Packages/OSMatesIntegration/Tests/OSMatesIntegrationTests/Fixtures`, in about 45 minutes. The catalog's desktops, Xfce,
+GNOME and Omarchy, run on the OSMates engine; `OSMATES_LINUX_DESKTOP_ENGINE=virtualization` runs their rows on Apple
 Virtualization, so both engines stay covered ([ADR-0223](../adr/0223-linux-desktops-on-the-engine.md)). Each creation
 downloads its packages from Debian's, Ubuntu's or Fedora's mirror, and Ubuntu's Firefox from the Snap Store. Its MCP
 rows read the screen with text recognition and click and type in the guest only, never on the Mac
 ([ADR-0136](../adr/0136-debian-desktop-creation-with-xfce.md)). Its tree rows read and act on the desktops' controls
 over AT-SPI, about 10 minutes more on Xfce and 5 on each Wayland desktop
-([ADR-0146](../adr/0146-linux-accessibility-through-user-session-helper.md)).
-`OSMATES_LINUX_DESKTOP_ROWS=gnome` or `kde` runs one Wayland row, and `OSMATES_LINUX_DESKTOP_KEEP=1` keeps each row's
-machine, stopped, instead of deleting it, for runs that read it afterwards and then delete it.
+([ADR-0146](../adr/0146-linux-accessibility-through-user-session-helper.md)). `OSMATES_LINUX_DESKTOP_ROWS=gnome` or
+`kde` runs one Wayland row, and `OSMATES_LINUX_DESKTOP_KEEP=1` keeps each row's machine, stopped, instead of deleting
+it, for runs that read it afterwards and then delete it.
 
 ### Linux on OSMates' own engine
 

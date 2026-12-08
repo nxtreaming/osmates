@@ -71,15 +71,16 @@ implement the ports, and executable entry points connect them. Package targets m
 | Sound and video | | `OSMatesAudio`, `OSMatesAudioRealtime`, `OSMatesVideo` |
 | Remote access and reports | | `OSMatesRemote`, `OSMatesReports` |
 | Notices and build metadata | | `OSMatesSBOM`, `OSMatesThirdParty` |
-| Test support | | `OSMatesTesting`, `OSMatesExpectations` |
+| Test support | | `OSMatesTesting`, `OSMatesExpectations`, `OSMatesIntegrationSupport` |
 
 A module is in OSMatesCore when a helper and at least one other program link it and no ADR keeps it to fewer programs;
 the others stay in the programs that use them, so Reports stays in the app, SwiftNIO in the remote helper and the
 engines' modules in the worker. The [layers](#layers) section describes each module and its permitted dependencies.
 OSMatesKit also contains the `CLibTPMS` and `CVirgl` binary targets and three small test executables. A third local
 package, `Packages/OSMatesEdition`, holds the official app's edition, which only `osmatesd` links
-([OSMatesEdition](#osmatesedition)). The main app, daemon, worker, command line and remote helper are Xcode targets,
-each with its own composition root.
+([OSMatesEdition](#osmatesedition)). A fourth, `Packages/OSMatesIntegration`, holds only the integration suites, which
+depend on OSMatesKit by path, so that no unit test build compiles them. The main app, daemon, worker, command line and
+remote helper are Xcode targets, each with its own composition root.
 
 ## Request flow
 
@@ -765,6 +766,15 @@ without launching a VM, while integration tests compose real adapters. Shared ho
 strings stay bounded and marked through the same results a client receives
 ([ADR-0004](adr/0004-layered-architecture.md), [ADR-0038](adr/0038-xcode-test-plan.md),
 [ADR-0102](adr/0102-guest-content-is-marked-and-bounded.md)).
+
+### `OSMatesIntegrationSupport`
+
+IntegrationSupport holds what the integration suites decide without a machine: the Windows suite's plan and base
+manifest, the macOS base's manifest, `IntegrationBase`, which both bases share, the release and week soaks' plans,
+`WeekSoak` with `FakeWeekSoakMachine`, a disk step's bounds, where a macOS guest's settings switch is on its screen, and
+`RawTCPProbe`, the raw TCP packets a guest sends. It depends on Domain. Its tests run with the unit tests, and no
+program links it ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md),
+[ADR-0112](adr/0112-macos-tests-use-base-install-clones.md), [ADR-0211](adr/0211-week-long-soak-of-one-machine.md)).
 
 ### `OSMatesExpectations`
 

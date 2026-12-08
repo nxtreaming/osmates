@@ -67,8 +67,10 @@ Run this before every push:
 make check
 ```
 
-It runs `make lint` (formatting, interface rules, String Catalog keys, schemas, local links and clippy) and `make test`
-(unit, timing, fuzz corpus and script tests). A change to a view also needs a check on the real running window, as
+It runs `make lint` (formatting, interface rules, String Catalog keys, schemas, local links and clippy) and every test
+goal but the timing tests and the fuzz corpus: the unit tests, the repository checks, the guest agent's tests and the
+script and SDK checks. `make test` runs all of them, and CI runs each in a job of its own
+([Testing](docs/development/testing.md#ci-checks)). A change to a view also needs a check on the real running window, as
 [Interface checks](docs/development/testing.md#interface-checks) describes. Regenerate the
 [reference](docs/development/docs.md#generated-reference) with `make docs-reference` when a command or an MCP tool
 changes; CI fails if it differs from what the build prints.

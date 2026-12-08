@@ -98,7 +98,8 @@ date: 2026-11-21
     series; and the clone's `osmates diagnostics`. The clone is deleted, or kept stopped after a failure with
     `OSMATES_KEEP_FAILED_MACHINES=1`.
 13. **Code.** `WeekSoakPlan` (schedule, judgements, report, checkpoint and resumption) and `WeekSoak` (the loop over
-    the port `WeekSoakMachine` and a clock) live in `OSMatesTesting`, with `FakeWeekSoakMachine` for the unit tests.
+    the port `WeekSoakMachine` and a clock) live in `OSMatesIntegrationSupport`, with `FakeWeekSoakMachine` for the
+    unit tests.
     `WeekSoakRun` in the integration tests is the machine. It shares with the release soak's run its preflight, the
     clone's set-up, the clone check, the checkpoint lookup, the abandon, the Mac's reads and the tree's check, and with
     its plan the findings, the host, the resume and the JUnit result.

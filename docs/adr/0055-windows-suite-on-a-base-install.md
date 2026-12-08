@@ -222,12 +222,13 @@ disk-copy checks measure in `disk-clone-boot` and `disk-desktop-run`
    ([ADR-0053](0053-disk-image-cloning-and-compaction.md)). The suite never stops a base or its running
    clone: `make windows-base` asks for it to be stopped, and a running base is never cloned. Unfinished bases go, and
    so do bundles with a manifest that the tree cannot list.
-9. **Where the code is.** What decides is pure and lives in `OSMatesTesting`, beside `PrivacyLog`:
-   `WindowsSuitePlan` (the table of steps, the selection, the plan, the worker's restart, the sign-ins, the report's
-   lines, which of the run's machines are up beside another) and `WindowsBaseManifest` (the fingerprint, staleness,
-   the devices' difference, the choice of a base and retention). Its tests run with the other unit tests in
-   `make test` and the Xcode plan ([ADR-0038](0038-xcode-test-plan.md)). The steps' bodies and everything that touches
-   a machine stay in `OSMatesIntegrationTests`.
+9. **Where the code is.** What decides is pure and lives in `OSMatesIntegrationSupport`, OSMatesKit's library of
+   the integration suites' plans: `WindowsSuitePlan` (the table of steps, the selection, the plan, the worker's
+   restart, the sign-ins, the report's lines, which of the run's machines are up beside another) and
+   `WindowsBaseManifest` (the fingerprint, staleness, the devices' difference, the choice of a base and retention). Its
+   tests, `OSMatesIntegrationSupportTests`, run with the other unit tests in `make test` and the Xcode plan
+   ([ADR-0038](0038-xcode-test-plan.md)). The steps' bodies and everything that touches a machine stay in
+   `OSMatesIntegrationTests`.
 10. **Other suites.** `INTEGRATION_FILTER` picks the suites or tests `make integration` runs. `HypervisorEngine`
     installs nothing and needs no base. `MacOS` keeps its install, which takes minutes.
     - Runs share the user's `osmatesd`, its LaunchAgent and the library, and register, restart and kill the daemon. So
