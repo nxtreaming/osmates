@@ -681,10 +681,15 @@ mod tests {
         assert!(json.get("missing").is_none());
     }
 
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[test]
+    fn reads_nothing_off_macos_and_linux() {
+        assert_eq!(read().unwrap_err().code, RpcError::UNAVAILABLE);
+    }
+
     #[cfg(not(target_os = "macos"))]
     #[test]
-    fn unavailable_off_macos() {
-        assert_eq!(read().unwrap_err().code, RpcError::UNAVAILABLE);
+    fn sets_nothing_off_macos() {
         assert_eq!(write(params()).unwrap_err().code, RpcError::UNAVAILABLE);
     }
 

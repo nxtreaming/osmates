@@ -319,9 +319,12 @@ mod tests {
         let serving = thread::spawn(move || serve(host, server, Peer { uid: 0, pid: 1 }, Ok(true)));
         protocol::write_message(&mut client, br#"{"action":"status"}"#, b"x").unwrap();
         serving.join().unwrap();
+        // Linux resets a socket closed with bytes it did not read; macOS ends it.
+        let answer = protocol::read_message(&mut client);
         assert!(
-            protocol::read_message(&mut client).unwrap().is_none(),
-            "closed without an answer"
+            matches!(answer, Ok(None))
+                || matches!(&answer, Err(error) if error.kind() == io::ErrorKind::ConnectionReset),
+            "closed without an answer: {answer:?}"
         );
         assert!(
             host.next(1, Duration::ZERO).is_none(),
