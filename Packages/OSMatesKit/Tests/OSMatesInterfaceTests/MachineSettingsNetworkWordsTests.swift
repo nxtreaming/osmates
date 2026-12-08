@@ -73,6 +73,17 @@ struct MachineSettingsNetworkWordsTests {
         #expect(MachineSettingsWords.readOnly(of: "src") == "Read Only for “src”")
     }
 
+    // ADR-0243: the rule count reads as words, not as its markup.
+    @Test func theReachCountsAnAllowlistsRules() {
+        #expect(
+            MachineSettingsWords.network(MachineReach.Network(mode: .allowlist, rules: 1))
+                == "Allowed Destinations Only, 1 rule")
+        #expect(
+            MachineSettingsWords.network(MachineReach.Network(mode: .allowlist, rules: 3))
+                == "Allowed Destinations Only, 3 rules")
+        #expect(MachineSettingsWords.network(MachineReach.Network(mode: .blocked, rules: 0)) == "Blocked")
+    }
+
     @Test func forwardsSayBothEnds() {
         let forward = PortForward(hostPort: 8080, guestPort: 80)
         #expect(MachineSettingsWords.forwardFrom(forward) == "localhost:8080")

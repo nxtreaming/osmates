@@ -36,7 +36,9 @@ extension MachineSettingsWords {
         case .open: String(localized: "Open", bundle: .module)
         case .allowlist:
             String(
-                localized: "Allowed Destinations Only, ^[\(network.rules) rule](inflect: true)", bundle: .module)
+                AttributedString(
+                    localized: "Allowed Destinations Only, ^[\(network.rules) rule](inflect: true)", bundle: .module
+                ).characters)
         case .blocked: String(localized: "Blocked", bundle: .module)
         }
     }

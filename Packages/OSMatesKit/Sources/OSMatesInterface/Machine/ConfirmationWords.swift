@@ -122,7 +122,7 @@ public struct ConfirmationWords: Hashable, Sendable {
             mayKeepAllowlist
             ? String(
                 localized:
-                    "Its shared folders, clipboard, drag and drop, USB devices and port forwards turn off. Isolate also blocks its network, and Keep Allowed Destinations leaves the destinations it may reach. Credentials stay granted. You turn each part back on in the machine’s settings.",
+                    "Its shared folders, clipboard, drag and drop, USB devices and port forwards turn off. Isolate also blocks its network, and Keep Allowed Destinations leaves its network as it is. Credentials stay granted. You turn each part back on in the machine’s settings.",
                 bundle: .module)
             : String(
                 localized:
