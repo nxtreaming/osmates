@@ -570,14 +570,16 @@ then run `make fuzz FUZZ_TARGETS=<target>`.
 CI runs on GitHub-hosted runners for every pull request and every push to `main`, and by hand from the repository's
 Actions tab. Its jobs read the repository and nothing else, and use no secrets
 ([ADR-0229](../adr/0229-public-repository-under-mit.md)). CI on a pull request from outside the team waits for a
-maintainer to approve each run. The jobs run at once, Frameworks, Lint, Agent and scripts and Agent on Linux after
-Changes, and the three that link the frameworks after Frameworks, so a run takes about as long as its longest job. A
-pull request whose files are all in `sdk/` and `integrations/` skips every job after Changes: SDKs, Schemas, Docs links
-and Sign-off check it on Ubuntu, and no Mac runs. The macOS jobs run on the `xcode-27` runner:
+maintainer to approve each run.
+
+SDKs, Schemas, Docs links, Sign-off and Changes start at once. Lint, Frameworks, Agent and scripts and Agent on Linux
+start after Changes, and the three jobs that link the frameworks after Frameworks, so a run takes about as long as its
+longest chain. A pull request whose files are all in `sdk/` and `integrations/` skips every job after Changes, and
+SDKs, Schemas, Docs links and Sign-off check it on Ubuntu. The macOS jobs run on the `xcode-27` runner:
 
 | Job | What it checks |
 | --- | --- |
-| Changes | Whether a pull request changes a file outside `sdk/` and `integrations/`, from the diff of its merge commit against the base; a push or a run by hand counts as one that does. |
+| Changes | Whether a pull request changes a file outside `sdk/` and `integrations/`, from the diff of its merge commit against the base, where a moved file counts at both paths; a push or a run by hand counts as one that does. |
 | Frameworks | That GitHub's cache holds libtpms, the GPU renderer and DXMT for their scripts and manifests; one it lacks is built and saved as soon as it is built, the renderer after ANGLE. Unit tests, Integration build and App start after it. |
 | Lint | `make lint`. |
 | Unit tests | `make api-baseline`, then on one build `make test-swift` with `APIBaselineTests`, `make test-repository` with `ReferenceTests`, `make test-timing` and `make test-fuzz-corpus`, each step also after another failed. |
