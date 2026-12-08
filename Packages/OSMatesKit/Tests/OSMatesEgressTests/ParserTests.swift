@@ -396,12 +396,16 @@ struct SeededGenerator: RandomNumberGenerator {
         let udp = TestFrames.udp(
             from: ipv6 ? TestFrames.guest6 : TestFrames.guest4, to: destination, destinationPort: 9, payload: [1, 2, 3])
         let udpParsed = try #require(TestFrames.parsed(udp))
-        let unreachable = try #require(udp.withUnsafeBytes { ReplyFrames.prohibited(answering: $0, udpParsed) })
-        let unreachableParsed = try #require(TestFrames.parsed(unreachable))
-        #expect(unreachable.withUnsafeBytes { Checksum.isValid($0, unreachableParsed.ip!) })
-        // It quotes the offending header.
-        let quote = Array(unreachable[(unreachableParsed.ip!.transportOffset + 8)...])
-        #expect(Array(udp[14...].prefix(quote.count)) == quote)
+        for (kind, code) in [(ReplyFrames.Unreachable.prohibited, ipv6 ? 1 : 13), (.port, ipv6 ? 4 : 3)] {
+            let unreachable = try #require(
+                udp.withUnsafeBytes { ReplyFrames.unreachable(kind, answering: $0, udpParsed) })
+            let unreachableParsed = try #require(TestFrames.parsed(unreachable))
+            #expect(unreachable.withUnsafeBytes { Checksum.isValid($0, unreachableParsed.ip!) })
+            #expect(unreachableParsed.icmp?.type == (ipv6 ? 1 : 3) && unreachableParsed.icmp?.code == UInt8(code))
+            // It quotes the offending header.
+            let quote = Array(unreachable[(unreachableParsed.ip!.transportOffset + 8)...])
+            #expect(Array(udp[14...].prefix(quote.count)) == quote)
+        }
     }
 
     @Test func resetToASynFollowsRFC9293() throws {
@@ -423,7 +427,7 @@ struct SeededGenerator: RandomNumberGenerator {
         let later = TestFrames.tcp(to: EgressFilterTests.remote4, TestFrames.TCP(), fragment: 0x0010)
         for frame in [unreachable, multicast, later] {
             let parsed = try #require(TestFrames.parsed(frame))
-            #expect(frame.withUnsafeBytes { ReplyFrames.prohibited(answering: $0, parsed) } == nil)
+            #expect(frame.withUnsafeBytes { ReplyFrames.unreachable(.prohibited, answering: $0, parsed) } == nil)
         }
     }
 
