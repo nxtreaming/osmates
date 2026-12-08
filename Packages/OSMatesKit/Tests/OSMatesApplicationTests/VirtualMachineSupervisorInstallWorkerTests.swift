@@ -400,21 +400,22 @@ extension VirtualMachineSupervisorTests {
         }
     }
 
+    // The supervisor's clock, which Setup's start is awaited on, stands still and the installation has hours: only the
+    // worker's exit can end the creation.
     @Test(arguments: [false, true])
     func aWorkerThatDiesBeforeItChecksInFailsTheCreationAtOnce(installsMacOS: Bool) async throws {
-        let supervisor = makeSupervisor(setupBootTimeout: .seconds(10))
+        let clock = ManualClock()
+        let supervisor = makeSupervisor(setupBootTimeout: .seconds(10), clock: clock)
         let creation =
             installsMacOS
             ? Task { try await supervisor.createMachine(Self.macRequest) } : try createWindows(in: supervisor)
         let id = try await launchedWorker()
-        let died = ContinuousClock.now
 
         launcher.exit(9)
 
         await #expect(throws: ServiceError.installationFailed("The worker exited before it checked in.")) {
             try await creation.value
         }
-        #expect(ContinuousClock.now - died < .seconds(1))
         guard
             case .interrupted(.failed(let reason))? = try await supervisor.creations().first(where: { $0.id == id })?
                 .state

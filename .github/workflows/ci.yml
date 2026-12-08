@@ -183,8 +183,8 @@ jobs:
         timeout-minutes: 20
         run: make lint
 
-  # The package's tests on one build: the unit tests, the repository checks, the timing tests alone and the fuzz corpus,
-  # each step after the others failed too.
+  # The package's tests on one build: the unit tests, the repository checks and the fuzz corpus, each step after the
+  # others failed too.
   swift-unit:
     name: Unit tests
     needs: frameworks
@@ -253,11 +253,6 @@ jobs:
         timeout-minutes: 10
         run: make test-repository
 
-      - name: Timing tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 15
-        run: make test-timing
-
       - name: Fuzz corpus
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 30
@@ -270,6 +265,76 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
+          path: .build/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # The timing tests on a runner of their own, under the same bounds as make test-timing. A hosted runner's speed varies
+  # from run to run, so this job is not a required check (ADR-0107 point 7); its figures show in the log either way.
+  timing:
+    name: Timing
+    needs: frameworks
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Restore the frameworks
+        timeout-minutes: 15
+        uses: ./.github/actions/frameworks
+        with:
+          libtpms: ${{ needs.frameworks.outputs.libtpms }}
+          virgl: ${{ needs.frameworks.outputs.virgl }}
+          dxmt: ${{ needs.frameworks.outputs.dxmt }}
+
+      - name: Show toolchain
+        id: toolchain
+        timeout-minutes: 5
+        run: |
+          sysctl hw.ncpu
+          sw_vers
+          xcodebuild -version
+          swift --version
+          echo "swift=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # The Unit tests job saves this cache.
+      - name: Restore the package build
+        timeout-minutes: 10
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Packages/OSMatesKit/.build
+          key: swiftpm-${{ steps.toolchain.outputs.swift }}-${{ hashFiles('Packages/OSMatesKit/Package.resolved') }}
+
+      - name: Build the tests
+        id: build
+        timeout-minutes: 45
+        run: make test-build
+
+      - name: Timing tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: make test-timing
+
+      - name: Show the figures
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          for figures in .build/test-results/activity-timing*.txt; do
+            [ -f "$figures" ] || continue
+            echo "== $figures"
+            cat "$figures"
+            echo
+          done
+
+      - name: Upload the test results
+        if: failure()
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: timing-test-results
           path: .build/test-results/
           retention-days: 14
           if-no-files-found: ignore

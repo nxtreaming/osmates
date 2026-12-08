@@ -1171,7 +1171,7 @@ extension VirtualMachineSupervisor {
     // The firmware boots Windows Setup from the answer disc once, and says on its console when it starts it or why it
     // could not; nothing is sent to the machine (ADR-0051).
     private func waitForSetup(of spec: VirtualMachineSpec, creation: MachineCreation) async throws {
-        let deadline = SuspendingClock.now + timing.setupBootTimeout
+        let deadline = now + timing.setupBootTimeout
         while WindowsInstallation.setupStart(in: library.console(of: spec, last: Self.maximumLog)) != .started {
             reapExitedWorkers()
             if let stopped = stopOnRequest(of: spec.id) {
@@ -1184,7 +1184,7 @@ extension VirtualMachineSupervisor {
             if let status = records[spec.id]?.status, status.state.isFinal, let detail = status.detail {
                 throw ServiceError.installationFailed(HostText(host: detail))
             }
-            guard SuspendingClock.now < deadline, records[spec.id]?.status.state.isFinal == false else {
+            guard now < deadline, records[spec.id]?.status.state.isFinal == false else {
                 throw ServiceError.installationFailed("The firmware did not start Windows Setup.")
             }
             try await Task.sleep(for: .milliseconds(100))

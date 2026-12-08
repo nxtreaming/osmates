@@ -282,21 +282,24 @@ What the trail and recordings cost:
   with a few thousand rows; the tail changes the table at most every half second, with what came meanwhile,
   and rows read before the ones shown are dropped.
 
-- Point 7 is amended again (2026-11-06), and point 2 of
-  [ADR-0047](0047-library-window-and-machine-creator.md): the table is a standard `NSTableView`,
-  `ListingTable` in `OSMatesPlatform`, which imports no model, so package tests run it; `ActivityTable` hands
-  it the rows in the app. `ActivityModel` filters, searches and sorts every loaded row off the main actor into
-  an `ActivityListing`, shows only the newest one asked for, and says whether its rows are others or the same
-  with some changed; the table reloads without animation, keeps the selected row and the top row on screen by
-  identity, and reloads only the changed rows, those it made off screen too, when a result joins its call.
-  Rows load as their row views come on screen. Columns sort through sort descriptors, keep their widths, order
-  and visibility under an autosave name, and the header's menu hides any but Time; a row has a VoiceOver
-  label, type-select, Edit > Copy and a context menu (Copy Records, Show This Session, Show This Machine's
-  Records). The tail's changes come at most every 250 ms. Other Machine… lists the trail's machines newest
-  made first. Over 10,001 rows with an accessibility client reading, the SwiftUI `Table` held the main thread up
-  to 964 ms, and `ListingTable` under 70 ms for each step. A UI test run froze for minutes in the SwiftUI table's
-  animated row removal, which no in-process measure reproduces: SwiftUI's `Table` has no reload without that diff,
-  the remade table was the workaround that froze, and an `NSTableView` never animates a reload.
+- Point 7 is amended again (2026-11-06), and point 2 of [ADR-0047](0047-library-window-and-machine-creator.md): the
+  table is a standard `NSTableView`, `ListingTable` in `OSMatesPlatform`, which imports no model, so package tests run
+  it; `ActivityTable` hands it the rows in the app. `ActivityModel` filters, searches and sorts every loaded row off the
+  main actor into an `ActivityListing`, shows only the newest one asked for, and says whether its rows are others or the
+  same with some changed; the table reloads without animation, keeps the selected row and the top row on screen by
+  identity, and reloads only the changed rows, those it made off screen too, when a result joins its call. Since
+  2026-12-08 other rows take the row views the table has, off screen too, and their cells: `reloadData` dropped them all
+  with the cells it kept for reuse and made each again, most of each step's main-thread time. A new row count removes or
+  inserts rows at the end, so the cells of rows that go wait for the rows that come, and no animation resizes the table:
+  the animator's started a display link, which waits on the window server. Rows load as their row views come on screen.
+  Columns sort through sort descriptors, keep their widths, order and visibility under an autosave name, and the
+  header's menu hides any but Time; a row has a VoiceOver label, type-select, Edit > Copy and a context menu (Copy
+  Records, Show This Session, Show This Machine's Records). The tail's changes come at most every 250 ms. Other Machine…
+  lists the trail's machines newest made first. Over 10,001 rows with an accessibility client reading, the SwiftUI
+  `Table` held the main thread up to 964 ms, and `ListingTable` under 70 ms for each step. A UI test run froze for
+  minutes in the SwiftUI table's animated row removal, which no in-process measure reproduces: SwiftUI's `Table` has no
+  reload without that diff, the remade table was the workaround that froze, and an `NSTableView` never animates a
+  reload.
 
 - Amended by
   [ADR-0155](0155-library-window-and-shared-engine.md)
@@ -362,7 +365,12 @@ What the trail and recordings cost:
   every load caused, made the machine list twice and 1,504 menu items, and osmatesd read every line of the trail for
   `auditMachines` (5 to 12 seconds of a core), again at each file's start and each machine made or deleted.
   - The picker lists the library's machines and every machine of the loaded rows, grouped Temporary, Not in Library
-    and Deleted as the rows say, and ends with Other Machine…. The model keeps the list and makes it again only when
+    and Deleted as the rows say, and ends with Other Machine…. Since 2026-12-08 it is an `NSPopUpButton` whose menu
+    keeps each machine's item while it is listed, in the order and sections a SwiftUI `Picker` made, so a page that
+    names another machine adds one item. The `Picker` measured every choice and made them all again at each such
+    page: over 1,400 choices, 50 ms of the main thread beside the other pickers and 200 ms in a window's toolbar,
+    which also made them again for its overflow menu. The pop-up has no entry in that menu when a window is too
+    narrow for its toolbar. The model keeps the list and makes it again only when
     the library or the loaded rows' machines change, off the main actor with the listing whose rows name other
     machines; a choice is found by identifier and by name in dictionaries; the library is assigned only when it
     differs, read at each load and again when the tail reads a machine made or deleted. A file's start is no machine
@@ -388,18 +396,24 @@ What the trail and recordings cost:
     and a search a key at a time over that, each under the main thread's 250 ms. It also pages to the cap with a
     filter that keeps nothing, each row filtered once, and answers `auditMachines` over more than 100 files from the
     trail's index without reading a file ([ADR-0098](0098-persistent-audit-trail-with-hash-chains.md) point 10).
-- Point 7's measure is amended on 2026-11-25 and 2026-12-08. `ActivityTableTimingTests` bounds the main thread's own
-  time while a ping waits for it, and no longer how late it answers, which also counts time it waits for a core other
-  processes have. Own time is its CPU time and the time it waits on something else: a lock, a sleep, a poll, a
-  page-in. Uninterruptible waits, page-ins among them, are reported apart. A ping's wait counts from its sample, or
-  from the answer to the ping before it when that came later. The thread that samples the main thread every 5 ms runs
-  with a time constraint, as an audio thread does: at user-interactive QoS on a 3-core runner it took 7 samples in a
-  300 ms hold, which read as 241 ms. Each reading says how far apart its samples were. The suite's main thread runs
-  at user-interactive QoS, as an app's main thread does; a command line process's runs at default QoS, which builds
-  share. Each step and each tail call must still show within a second, counted less the time the main thread waited
-  for a core meanwhile. `theProbeReadsEachWayTheMainThreadIsHeld` holds the main thread 300 ms by computing, by one
-  sleep, by a lock another thread holds and by a 1 ms polling sleep: each must read 250 ms or more, an idle main
-  thread less, and the sampling thread must have its time constraint.
+- Point 7's measure is amended on 2026-11-25 and 2026-12-08. `make test` runs `ActivityTableTimingTests` alone in
+  `make test-timing`, and a step over the bound fails it. CI runs the same tests under the same bound in a Timing job of
+  its own, which is not a required check: a hosted runner's speed varies from run to run, and on GitHub's 3-core runner
+  a step read up to 7 times what it read on a Mac. The job's log shows every step's figures. With the table's views and
+  the picker's items kept (2026-12-08), the runner read each change of the table's rows at 36 ms or less, from up to
+  397, the rows that come after a search that kept one at 126 ms, opening Activity again at 197 ms, from 359, and Range
+  All with a search that keeps nothing at 46 ms, from 742. `ActivityTableTimingTests` bounds the main thread's own time
+  while a ping waits for it, and no longer how late it answers, which also counts time it waits for a core other
+  processes have. Own time is its CPU time and the time it waits on something else: a lock, a sleep, a poll, a page-in.
+  Uninterruptible waits, page-ins among them, are reported apart. A ping's wait counts from its sample, or from the
+  answer to the ping before it when that came later. The thread that samples the main thread every 5 ms runs with a time
+  constraint, as an audio thread does: at user-interactive QoS on a 3-core runner it took 7 samples in a 300 ms hold,
+  which read as 241 ms. Each reading says how far apart its samples were. The suite's main thread runs at
+  user-interactive QoS, as an app's main thread does; a command line process's runs at default QoS, which builds share.
+  Each step and each tail call must still show within a second, counted less the time the main thread waited for a core
+  meanwhile. `theProbeReadsEachWayTheMainThreadIsHeld` holds the main thread 300 ms by computing, by one sleep, by a
+  lock another thread holds and by a 1 ms polling sleep: each must read 250 ms or more, an idle main thread less, and
+  the sampling thread must have its time constraint.
 - The open test makes a plain text field the focus in a window of its own before its steps, and reports what that
   cost. AppKit loads its text input frameworks at the first text field that takes the focus in a process, and a
   profile of Other Machine…'s first opening put most of its extra main-thread time there, as its search field took
