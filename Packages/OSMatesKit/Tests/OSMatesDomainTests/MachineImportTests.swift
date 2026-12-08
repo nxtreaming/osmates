@@ -316,4 +316,13 @@ import Testing
         #expect(body(.installed(.windows)) == "Windows finished installing.")
         #expect(body(.downloaded) == "Its disk image finished downloading.")
     }
+
+    // MARK: - What an import adds (ADR-0147 points 3, 5 and 6)
+
+    @Test func aSavedStateIsTakenByItsNameAtAnyDepth() {
+        #expect(ImportSurvey.isSavedState("Windows 11-1.vmss"))
+        #expect(ImportSurvey.isSavedState("States/One/Saved/State.VZVMSAVE"))
+        #expect(!ImportSurvey.isSavedState("Windows 11-Snapshot1.vmsn"))
+        #expect(!ImportSurvey.isSavedState("Data/vmstate"))
+    }
 }

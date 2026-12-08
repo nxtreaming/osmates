@@ -517,6 +517,12 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
             []
         }
     }
+
+    // A suspended machine's memory as its app saves it, wherever it lies in the folder (ADR-0147 point 6).
+    public static func isSavedState(_ entry: String) -> Bool {
+        let lower = entry.lowercased()
+        return lower.hasSuffix(".vmss") || lower.hasSuffix(".vzvmsave")
+    }
 }
 
 // What the import's result, `vm info` and the library say of an imported machine, kept from its survey.

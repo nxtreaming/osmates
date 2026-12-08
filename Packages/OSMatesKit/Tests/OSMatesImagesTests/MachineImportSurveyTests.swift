@@ -444,6 +444,55 @@ import Testing
         #expect(try folder.refusal() == nil)
     }
 
+    // A process's fcntl locks never conflict with its own, so another process holds QEMU's kind of lock.
+    @Test func anotherProcesssReadLockOnAByteIsStillOpen() throws {
+        let folder = try ImportTestFolder()
+        try folder.write("disk.img", Self.linux)
+        let holder = Process()
+        holder.executableURL = Bundle(for: ProbeLocator.self).bundleURL.deletingLastPathComponent()
+            .appending(path: "OSMatesUnpackerProbe")
+        holder.arguments = ["--hold-read-lock", folder.root.appending(path: "disk.img").path, "100"]
+        let input = Pipe()
+        let output = Pipe()
+        holder.standardInput = input
+        holder.standardOutput = output
+        try holder.run()
+        defer { holder.terminate() }
+        let said = output.fileHandleForReading.availableData
+        try #require(String(decoding: said, as: UTF8.self) == "held\n")
+        #expect(try folder.refusal() == .stillOpen(file: "disk.img"))
+        try input.fileHandleForWriting.close()
+        holder.waitUntilExit()
+        #expect(holder.terminationStatus == EXIT_SUCCESS)
+        #expect(try folder.refusal() == nil)
+    }
+
+    // An open file description's lock is owned by that open, so this process's ask meets it as another's.
+    @Test func anOpenFileDescriptionsReadLockIsStillOpen() throws {
+        let folder = try ImportTestFolder()
+        try folder.write("disk.img", Self.linux)
+        let holder = open(folder.root.appending(path: "disk.img").path, O_RDONLY)
+        try #require(holder >= 0)
+        var lock = Darwin.flock()
+        lock.l_type = Int16(F_RDLCK)
+        lock.l_whence = Int16(SEEK_SET)
+        lock.l_start = 100
+        lock.l_len = 1
+        try #require(fcntl(holder, F_OFD_SETLK, &lock) == 0)
+        #expect(try folder.refusal() == .stillOpen(file: "disk.img"))
+        close(holder)
+        #expect(try folder.refusal() == nil)
+    }
+
+    // The walk lists a saved state folders down, where an app may keep it (ADR-0147 point 6).
+    @Test func aSavedStateFoldersDownIsSuspended() throws {
+        let folder = try ImportTestFolder()
+        try folder.write("disk.img", Self.linux)
+        try folder.write("States/2026-12-08/Saved/State.vzvmsave", Data(count: 512))
+        #expect(try folder.refusal() == nil, "the test folder's own listing stops at depth 2")
+        #expect(try folder.walkedRefusal() == .suspended)
+    }
+
     // MARK: - Other disks (ADR-0147 point 7)
 
     @Test func otherDisksComeInSettingsOrder() throws {

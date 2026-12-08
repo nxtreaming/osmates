@@ -52,15 +52,21 @@ final class NamedFiles {
     // The first handed file another process holds a lock on, as Virtualization.framework holds a running machine's
     // disk (ADR-0124's probe, ADR-0147 point 6).
     func lockedFile() -> String? {
-        for name in handed {
-            guard let descriptor = inputs[name]?.descriptor else { continue }
-            if flock(descriptor, LOCK_SH | LOCK_NB) != 0 {
-                if errno == EWOULDBLOCK { return name }
-                continue
-            }
-            flock(descriptor, LOCK_UN)
+        handed.first { name in inputs[name].map { Self.isLocked($0.descriptor) } == true }
+    }
+
+    // F_GETLK meets any other owner's flock, fcntl or OFD lock, QEMU's shared byte locks too, and takes none.
+    static func isLocked(_ descriptor: Int32) -> Bool {
+        var probe = Darwin.flock()
+        probe.l_type = Int16(F_WRLCK)
+        probe.l_whence = Int16(SEEK_SET)
+        if fcntl(descriptor, F_GETLK, &probe) == 0 {
+            return probe.l_type != Int16(F_UNLCK)
         }
-        return nil
+        // A file system without F_GETLK.
+        guard flock(descriptor, LOCK_SH | LOCK_NB) == 0 else { return errno == EWOULDBLOCK }
+        flock(descriptor, LOCK_UN)
+        return false
     }
 }
 
@@ -122,10 +128,7 @@ enum MachineImportSurveyor {
             }
         }
         // Virtualization.framework restores a saved state only on the Mac that wrote it.
-        let saved = entries.contains {
-            let lower = $0.lowercased()
-            return lower.hasSuffix(".vmss") || lower.hasSuffix(".vzvmsave")
-        }
+        let saved = entries.contains(where: ImportSurvey.isSavedState)
         if saved || plist?.isApple == true && entries.contains("Data/vmstate") { throw .suspended }
         if plist?.bootsKernel == true { throw .unsupported(.kernelBoot) }
 

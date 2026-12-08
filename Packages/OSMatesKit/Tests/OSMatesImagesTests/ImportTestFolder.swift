@@ -3,6 +3,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
+import OSMatesXPC
 
 @testable import OSMatesImages
 
@@ -87,6 +88,25 @@ final class ImportTestFolder {
     func refusal(chosen: String? = nil) throws -> ImportProblem? {
         do {
             _ = try survey(chosen: chosen)
+            return nil
+        } catch let problem as ImportProblem {
+            return problem
+        }
+    }
+
+    // The folder as the client walks and hands it, whose listing goes past depth 2 for saved states.
+    func walkedRefusal() throws -> ImportProblem? {
+        let source = try HandedFiles.openSource(root)
+        handles += source.files.map(\.handle)
+        var inputs: [String: ImageInput] = [:]
+        for file in source.files {
+            inputs[file.name] = try ImageInput(file.handle)
+        }
+        let named = NamedFiles(
+            folder: source.folder, sourceName: root.lastPathComponent, chosen: nil, entries: source.entries,
+            inputs: inputs)
+        do {
+            _ = try MachineImportSurveyor.survey(named, macPlatform: MacPlatformFiles.checkBounds)
             return nil
         } catch let problem as ImportProblem {
             return problem
