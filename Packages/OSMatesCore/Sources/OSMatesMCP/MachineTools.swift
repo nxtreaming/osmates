@@ -481,13 +481,7 @@ extension VirtualMachineToolbox {
             lines.append("- Network: \(describe(reaching: reach.network))")
             lines.append("- Credentials: " + listed(reach.credentials))
             lines.append("- USB devices: " + listed(reach.usbDevices.map(\.displayName)))
-            lines.append(
-                "- Port forwards: "
-                    + listed(
-                        reach.forwards.map { forward in
-                            "localhost:\(forward.hostPort)\(forward.transport == .udp ? "/udp" : "") to "
-                                + forward.guest.endpoint(forward.guestPort)
-                        }))
+            lines.append("- Port forwards: " + listed(reach.forwards.map(\.summary)))
         }
         if let agents = reach.agents {
             lines.append(

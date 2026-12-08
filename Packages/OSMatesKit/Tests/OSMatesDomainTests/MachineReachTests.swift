@@ -125,6 +125,19 @@ import Testing
         try EgressRequest(rule: rule, reason: "pip install needs it").validate()
     }
 
+    // A preset or a range is more than the one destination the person answers for.
+    @Test func aRequestNamesOneDestination() throws {
+        for text in ["*.example.com", "tcp example.com:22", "203.0.113.7", "[2001:db8::7]:443", "tcp host:8080"] {
+            try EgressRequest(rule: try EgressRule(text), reason: "the build needs it").validate()
+        }
+        for text in ["preset:packages", "203.0.113.0/24", "[2001:db8::/32]"] {
+            let rule = try EgressRule(text)
+            #expect(throws: EgressRequestError.notOneDestination(rule.description)) {
+                try EgressRequest(rule: rule, reason: "the build needs it").validate()
+            }
+        }
+    }
+
     // The model's words reach the person escaped, and the question is for that request alone.
     @Test func theQuestionShowsTheReasonEscaped() throws {
         let question = EgressQuestion(

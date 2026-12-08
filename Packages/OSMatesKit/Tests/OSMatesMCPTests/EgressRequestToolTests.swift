@@ -157,7 +157,7 @@ extension VirtualMachineToolboxTests {
         #expect(full.contains("- Network: open"))
         #expect(full.contains("- Credentials: github"))
         #expect(full.contains("- USB devices: Receiver"))
-        #expect(full.contains("- Port forwards: localhost:8080 to localhost:80"))
+        #expect(full.contains("- Port forwards: tcp 8080 to localhost:80 in the guest"))
         #expect(full.contains("- Agents that may act on it: claude-code (observe, network)"))
     }
 }

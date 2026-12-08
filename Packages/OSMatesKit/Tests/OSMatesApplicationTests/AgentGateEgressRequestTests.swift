@@ -69,6 +69,11 @@ extension AgentGateTests {
             _ = try await gate.change(
                 .egress(.request(EgressRequest(rule: try EgressRule("example.com"), reason: " "))), of: machine.name)
         }
+        await #expect(throws: ServiceError.self) {
+            _ = try await gate.change(
+                .egress(.request(EgressRequest(rule: try EgressRule("preset:github"), reason: "git clone"))),
+                of: machine.name)
+        }
 
         _ = try await world.supervisor.change(.egress(.mode(.blocked)), of: machine.name)
         await #expect {

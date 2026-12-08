@@ -415,7 +415,16 @@ public struct EgressRequest: Codable, Hashable, Sendable {
         self.reason = reason
     }
 
+    // The person answers one destination at a time: a preset or a range is theirs to add in Network settings.
     public func validate() throws(EgressRequestError) {
+        switch rule.destination {
+        case .preset:
+            throw .notOneDestination(rule.description)
+        case .addresses(let range) where range.prefixLength < range.address.bytes.count * 8:
+            throw .notOneDestination(rule.description)
+        case .name, .addresses, .host:
+            break
+        }
         let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw .noReason }
         guard trimmed.count <= Self.maximumReason else { throw .reasonTooLong(trimmed.count) }
@@ -423,11 +432,14 @@ public struct EgressRequest: Codable, Hashable, Sendable {
 }
 
 public enum EgressRequestError: Error, Hashable, Sendable, CustomStringConvertible {
+    case notOneDestination(String)
     case noReason
     case reasonTooLong(Int)
 
     public var description: String {
         switch self {
+        case .notOneDestination(let rule):
+            "A request names one destination, a name or an address; \(rule) covers more, which only the person adds."
         case .noReason: "A request says why the machine needs the destination."
         case .reasonTooLong(let count):
             "A request's reason is at most \(EgressRequest.maximumReason) characters; this one has \(count)."

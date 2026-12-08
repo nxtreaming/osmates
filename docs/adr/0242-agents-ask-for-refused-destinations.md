@@ -37,8 +37,10 @@ date: 2026-12-08
    the guest's (ADR-0102). The window is by time: a refusal of another program running then shows too. The result
    reads the events across machines, which leaves out a machine the session doesn't hold `observe` on, so a session
    with only `exec_user` or `exec_admin` gets no list and the person no question for `observe`.
-3. **`vm_egress` `request`.** `request` is one rule, `reason` why the task needs it, 1 to 500 characters, and it goes
-   alone, without `mode` or `remove`. It is `EgressEdit.request` on `changeSetting`. The agent's gate:
+3. **`vm_egress` `request`.** `request` is one rule for one destination: a name, a wildcard name, one address, or
+   `host` with its ports. A preset or a range of addresses is refused, since the person answers for one destination at
+   a time. `reason` says why the task needs it, 1 to 500 characters, and a request goes alone, without `mode` or
+   `remove`. It is `EgressEdit.request` on `changeSetting`. The agent's gate:
    - on an open machine, or an allowlist that has the rule, asks nothing and answers the access as it is, under
      scope `network` and the lease;
    - on a blocked machine refuses it as the person's: opening a blocked machine is theirs;
