@@ -19,7 +19,7 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
     public func checkIn(_ id: VirtualMachineID, worker: Int32, control: any MachineControl) async throws
         -> MachineAssignment
     {
-        await connection.handleRequests(with: Self.serving(control))
+        await connection.handleRequests(with: serving(control))
         return try await receiveAssignment(for: .checkIn(id, worker: worker), operation: "checkIn")
     }
 
@@ -29,7 +29,7 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         worker: Int32,
         control: any MachineControl
     ) async throws -> MachineAssignment {
-        await connection.handleRequests(with: Self.serving(control))
+        await connection.handleRequests(with: serving(control))
         return try await receiveAssignment(
             for: .rejoin(assignment, state: state, worker: worker), operation: "rejoin")
     }
@@ -130,9 +130,16 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             { XPCDictionaryBox(dictionary: BootstrapMessages.foreignWorker(worker)) }, BootstrapMessages.identityReply)
     }
 
-    private static func serving(_ control: any MachineControl) -> DaemonConnection.RequestHandler {
-        { request in
+    private func serving(_ control: any MachineControl) -> DaemonConnection.RequestHandler {
+        { [self] request, attachment in
             do {
+                // The new network's serialisation travels with the lease that names it (ADR-0078, amended 2026-12-08).
+                if case .joinSharedNetwork(let join) = request, let lease = join.lease {
+                    guard let attachment else {
+                        throw XPCTransportError.malformedMessage("the join names a lease but carries no network object")
+                    }
+                    networkObjects.withLock { $0 = [lease.id: attachment] }
+                }
                 if case .openGuestStream(let port) = request {
                     let socket = try await control.openGuestStream(port: port)
                     // XPC holds a duplicate; this end closes with the handle.
@@ -142,7 +149,7 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
                     let socket = try await control.openView(view, viewer: viewer)
                     return (.view, XPCObject(try MessageEnvelope.attachment(for: socket)))
                 }
-                return (try await reply(to: request, from: control), nil)
+                return (try await Self.reply(to: request, from: control), nil)
             } catch let error as ServiceError {
                 return (.failure(error), nil)
             } catch {
@@ -249,6 +256,12 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             throw ServiceError.controlFailed("A view goes with its socket.")
         case .answerGuest(let id, let answer):
             return .delivered(try await control.answerGuest(id, answer))
+        case .leaveSharedNetwork:
+            try await control.leaveSharedNetwork()
+            return .done
+        case .joinSharedNetwork(let join):
+            try await control.joinSharedNetwork(join)
+            return .done
         case .setCredentialRoutes(let routes):
             try await control.setCredentialRoutes(routes)
             return .done

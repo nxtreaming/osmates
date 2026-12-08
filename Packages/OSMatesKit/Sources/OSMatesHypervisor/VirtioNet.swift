@@ -149,6 +149,17 @@ final class VirtioNet: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         bringLinkUp(after: change)
     }
 
+    // Down at once on a link that carries nothing, until `replaceLink` (ADR-0078, amended 2026-12-08). The previous
+    // link may be stopped once this returns.
+    func dropLink(for unlinked: HypervisorEngine.NetworkLink) {
+        deviceLock.withLock {
+            link = unlinked
+            _ = takeLinkDown()
+        }
+        transmitQueue.sync {}
+        receiveQueue.sync { listening = false }
+    }
+
     // With `deviceLock` held.
     private func takeLinkDown() -> Int {
         isLinkUp = false

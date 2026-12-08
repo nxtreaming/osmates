@@ -133,6 +133,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     struct Network {
         var link: HypervisorEngine.NetworkLink
         var rebind: @Sendable (NetworkLease?) async throws -> HypervisorEngine.NetworkLink
+        var leave: @Sendable () async -> Void = {}
     }
 
     init(
@@ -1080,6 +1081,19 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             return network?.link
         }
         previous?.stop()
+    }
+
+    // The link's interface stops, and the run lets go of the network it joined (ADR-0078, amended 2026-12-08).
+    public func leaveNetwork() async {
+        guard let networkDevice, let current = running.withLock({ _ in network }) else { return }
+        let unlinked = HypervisorEngine.NetworkLink.unlinked(maximumFrameSize: current.link.maximumFrameSize)
+        networkDevice.dropLink(for: unlinked)
+        let previous = running.withLock { _ in
+            defer { network?.link = unlinked }
+            return network?.link
+        }
+        previous?.stop()
+        await current.leave()
     }
 
     // Displays count from 0; one the machine lacks throws (ADR-0188), as does a port without a monitor (ADR-0226).

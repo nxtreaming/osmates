@@ -10,11 +10,25 @@ enum NetworkJoin: Equatable, Sendable {
     case attachmentDropped
     // The Mac's internet route went into a tunnel, out of one or to another (ADR-0078 point 12, amended).
     case uplinkChanged(NetworkUplink)
+    // osmatesd made the machine's shared network again for the Mac's new uplink (ADR-0078, amended 2026-12-08).
+    case sharedNetworkMade(SharedNetworkJoin)
 }
 
 extension NetworkJoin {
     var uplink: NetworkUplink? {
         if case .uplinkChanged(let uplink) = self { uplink } else { nil }
+    }
+
+    var sharedNetwork: SharedNetworkJoin? {
+        if case .sharedNetworkMade(let join) = self { join } else { nil }
+    }
+
+    // A join onto the network of a new lease of osmatesd's, which a detached run takes too, staying detached.
+    var takesNewLease: Bool {
+        switch self {
+        case .daemonRestarted, .sharedNetworkMade: true
+        case .wake, .attachmentDropped, .uplinkChanged: false
+        }
     }
 }
 
@@ -75,35 +89,40 @@ extension VirtualMachineRunner {
     // `uplinkPoll` besides; each new uplink joins a network made for it.
     func watchUplink(from start: NetworkUplink) async {
         var last = start
-        let (reads, reader) = AsyncStream.makeStream(of: Duration.self, bufferingPolicy: .bufferingNewest(1))
-        let changes = hostNetwork.pathChanges()
-        let (settle, poll) = (timing.uplinkSettle, timing.uplinkPoll)
-        let forwarding = Task {
-            for await _ in changes { reader.yield(settle) }
-        }
-        let ticking = Task {
-            reader.yield(.zero)
-            while !Task.isCancelled {
-                try? await sleep(for: poll)
-                reader.yield(.zero)
-            }
-        }
-        defer {
-            forwarding.cancel()
-            ticking.cancel()
-            reader.finish()
-        }
-        for await wait in reads {
-            if wait > .zero {
-                try? await sleep(for: wait)
-            }
-            guard !Task.isCancelled else { return }
+        await HostPathReads.run(
+            hostNetwork: hostNetwork, settle: timing.uplinkSettle, poll: timing.uplinkPoll, clock: timing.clock
+        ) {
             let uplink = hostNetwork.uplink()
-            guard uplink != last else { continue }
+            guard uplink != last else { return true }
             last = uplink
             log("The Mac's internet route goes through \(uplink) now; joining a network made for it.")
             joinNetwork(because: .uplinkChanged(uplink))
+            return true
         }
+    }
+
+    // osmatesd makes the shared network again for the Mac's new uplink once every machine on it left: vmnet keeps a
+    // subnet while an interface runs on it (ADR-0078, amended 2026-12-08). A machine not made yet takes the new lease
+    // from run().
+    public func leaveSharedNetwork() async throws {
+        guard let machine, !hasLetGo else { return }
+        try await withNetworkTurn {
+            log("osmatesd makes the machine's shared network again for the Mac's new uplink; leaving it.")
+            await machine.leaveNetwork()
+        }
+    }
+
+    public func joinSharedNetwork(_ join: SharedNetworkJoin) async throws {
+        guard let lease = join.lease else {
+            let reason = join.failure ?? "osmatesd could not make \(join.network) again."
+            log("The machine has no network: \(reason)")
+            await reportNetworkJoin("Network connection lost: \(reason)")
+            await setNetwork(.lost(reason: reason))
+            return
+        }
+        takeSharedNetwork(lease)
+        guard machine != nil else { return }
+        try await joinNetwork(because: .sharedNetworkMade(join)).value
     }
 
     private func waitForLossJoin() async {
@@ -119,7 +138,7 @@ extension VirtualMachineRunner {
     // A detached run joins only a restarted osmatesd's new network, and stays detached on it (ADR-0086).
     private func join(because reasons: [NetworkJoin]) async throws {
         guard let machine, !hasLetGo, await machine.isRunning else { return }
-        guard !isEgressDetached || reasons.contains(.daemonRestarted) else { return }
+        guard !isEgressDetached || reasons.contains(where: \.takesNewLease) else { return }
         for case .wake(let network) in reasons {
             let detail = "The network did not come back after the Mac woke (\(network)); joining it again."
             log(detail)
@@ -134,6 +153,11 @@ extension VirtualMachineRunner {
         let detail =
             if reasons.contains(.daemonRestarted) {
                 "Joined a new shared network after osmatesd restarted."
+            } else if let made = reasons.lazy.compactMap(\.sharedNetwork).last {
+                made.keptSubnet
+                    ? "Joined \(made.network) again, which now goes out through \(made.uplink)."
+                    : "Joined \(made.network) again, which now goes out through \(made.uplink) on a new subnet, so the "
+                        + "guest takes a new address."
             } else if let uplink = reasons.lazy.compactMap(\.uplink).last {
                 "Joined a network that goes out through \(uplink)."
             } else {

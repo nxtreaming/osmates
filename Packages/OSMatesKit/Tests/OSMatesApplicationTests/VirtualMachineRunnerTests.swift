@@ -165,6 +165,60 @@ import Testing
         await run.value
     }
 
+    // osmatesd makes the shared network again for the Mac's new uplink: the machine leaves it, then joins the new
+    // network under the lease osmatesd sends (ADR-0078, amended 2026-12-08).
+    @Test func aSharedNetworkMadeAgainIsLeftThenJoinedUnderItsNewLease() async throws {
+        let lease = NetworkLease(networkName: "lab")
+        let replacement = NetworkLease(networkName: "lab")
+        let assignment = MachineAssignment(spec: spec, sharedNetwork: lease)
+        let coordinator = FakeWorkerCoordinator(assignment: assignment)
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(assignment) }
+        try await eventually { coordinator.reportedStates == [.running] }
+        let machine = try #require(engine.machines.first)
+
+        try await runner.leaveSharedNetwork()
+        #expect(machine.linkSteps == ["leave"])
+        #expect(machine.reconnections.isEmpty)
+        try await runner.joinSharedNetwork(
+            SharedNetworkJoin(network: "lab", uplink: .tunnel(interface: "utun4"), lease: replacement))
+
+        #expect(machine.reconnections == [replacement])
+        #expect(coordinator.reports.last?.detail == "Joined lab again, which now goes out through utun4, a tunnel.")
+        try await runner.joinSharedNetwork(
+            SharedNetworkJoin(network: "lab", uplink: .default, lease: lease, keptSubnet: false))
+        #expect(machine.reconnections == [replacement, lease])
+        #expect(
+            coordinator.reports.last?.detail
+                == "Joined lab again, which now goes out through the Mac's default route on a new subnet, so the "
+                + "guest takes a new address.")
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // A network osmatesd could not make again leaves the machine without one, which it reports.
+    @Test func aSharedNetworkThatWasNotMadeAgainIsReportedLost() async throws {
+        let assignment = MachineAssignment(spec: spec, sharedNetwork: NetworkLease(networkName: "lab"))
+        let coordinator = FakeWorkerCoordinator(assignment: assignment)
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(assignment) }
+        try await eventually { coordinator.reportedStates == [.running] }
+        let machine = try #require(engine.machines.first)
+
+        try await runner.leaveSharedNetwork()
+        try await runner.joinSharedNetwork(
+            SharedNetworkJoin(network: "lab", uplink: .default, lease: nil, failure: "vmnet did not answer."))
+
+        #expect(machine.reconnections.isEmpty)
+        #expect(coordinator.reports.last?.detail == "Network connection lost: vmnet did not answer.")
+        #expect(
+            coordinator.events.contains {
+                if case .networkChanged(.lost(let reason)) = $0 { reason == "vmnet did not answer." } else { false }
+            })
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func rejoinRetriesUntilTheSupervisorAnswers() async throws {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         coordinator.failNextRejoins(3)

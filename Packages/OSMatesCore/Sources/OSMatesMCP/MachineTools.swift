@@ -251,6 +251,11 @@ extension VirtualMachineToolbox {
             if let address = info.fixedAddress, let network = machine.daemonNetwork {
                 lines.append("Its address on \(host: network.name) is fixed: \(host: address.description).")
             }
+            if let interface = info.networkInterface, let network = machine.daemonNetwork {
+                lines.append(
+                    "\(host: network.name) sends through \(host: interface), whatever route the Mac takes to the "
+                        + "internet.")
+            }
             if let since = machine.templateSince {
                 lines.append(
                     HostText(

@@ -183,6 +183,10 @@ public actor VirtualMachineSupervisor {
         public var agentHintDelay: Duration
         // How often a Windows creation reads its first logon's record once the agent answers (ADR-0072).
         public var firstLogonRead: Duration
+        // When osmatesd reads the Mac's internet route for its shared networks, as the runner does (ADR-0078, amended
+        // 2026-12-08).
+        public var uplinkSettle: Duration
+        public var uplinkPoll: Duration
         // The clock osmatesd's waits on its workers, their answers and its sweeps count on: the suspending clock, which
         // stands still while the Mac sleeps (ADR-0109), or one a test moves.
         public var clock: any Clock<Duration>
@@ -213,10 +217,13 @@ public actor VirtualMachineSupervisor {
             signInFocus: Duration = .seconds(60), signInFocusRound: Duration = .seconds(3),
             endingWorkerWait: Duration = .seconds(5), workspaceAgentWait: Duration = .seconds(10),
             workspaceDiffAtStop: Duration = .seconds(30 * 60), agentHintDelay: Duration = .seconds(180),
-            firstLogonRead: Duration = .seconds(5), clock: any Clock<Duration> = SuspendingClock()
+            firstLogonRead: Duration = .seconds(5), uplinkSettle: Duration = .seconds(1),
+            uplinkPoll: Duration = .seconds(10), clock: any Clock<Duration> = SuspendingClock()
         ) {
             self.agentHintDelay = agentHintDelay
             self.firstLogonRead = firstLogonRead
+            self.uplinkSettle = uplinkSettle
+            self.uplinkPoll = uplinkPoll
             self.workspaceAgentWait = workspaceAgentWait
             self.workspaceDiffAtStop = workspaceDiffAtStop
             self.sshAddressWait = sshAddressWait
@@ -1618,8 +1625,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if configuration.daemonNetwork != nil, let records = try? loadNetworkRecords(),
                 let machines = try? await library.machines()
             {
-                info.fixedAddress = records.address(
-                    of: configuration, library: machines, running: await networks.networks())
+                let running = await networks.networks()
+                info.fixedAddress = records.address(of: configuration, library: machines, running: running)
+                info.networkInterface = configuration.daemonNetwork.flatMap {
+                    records.spec(for: $0, library: machines, running: running).externalInterface
+                }
             }
         }
         // The running machine's drives as its worker has them, else the configuration's (ADR-0152).

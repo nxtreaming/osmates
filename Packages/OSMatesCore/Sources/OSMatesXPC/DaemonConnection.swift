@@ -20,8 +20,8 @@ public actor DaemonConnection {
         var attachment: XPCObject?
     }
 
-    // A reply may carry an attachment, such as a stream's socket.
-    typealias RequestHandler = @Sendable (WorkerRequest) async -> (WorkerReply, XPCObject?)
+    // A request may carry an attachment, as a shared network's serialisation, and a reply one, as a stream's socket.
+    typealias RequestHandler = @Sendable (WorkerRequest, XPCObject?) async -> (WorkerReply, XPCObject?)
     // A worker of another build ends its machine this way when osmatesd asks (ADR-0093 point 14).
     typealias EndHandler = @Sendable (QuitWay) async throws -> Void
 
@@ -150,7 +150,11 @@ public actor DaemonConnection {
                     let pending = PendingReply(message: message)
                     switch MessageEnvelope.peek(message, build: build) {
                     case .ours:
-                        let request = Result { try MessageEnvelope.decode(WorkerRequest.self, from: message).body }
+                        let request = Result {
+                            let decoded = try MessageEnvelope.decode(WorkerRequest.self, from: message)
+                            return ReceivedRequest(
+                                request: decoded.body, attachment: decoded.attachment.map(XPCObject.init))
+                        }
                         let seq = MessageEnvelope.seq(of: message)
                         // At the vCPUs' QoS, or a guest that fills the Mac holds up its worker's answers (ADR-0070).
                         Task(priority: .userInitiated) {
@@ -303,16 +307,16 @@ public actor DaemonConnection {
         endHandler = handler
     }
 
-    private func respond(to request: Result<WorkerRequest, any Error>, replyingTo pending: PendingReply) async {
-        let name = (try? request.get().caseName) ?? "undecodable"
+    private func respond(to request: Result<ReceivedRequest, any Error>, replyingTo pending: PendingReply) async {
+        let name = (try? request.get().request.caseName) ?? "undecodable"
         let interval = inputPathSignposter.beginInterval(
             "request", id: inputPathSignposter.makeSignpostID(), "\(name, privacy: .public)")
         defer { inputPathSignposter.endInterval("request", interval) }
         let reply: WorkerReply
         var attachment: XPCObject?
         switch (request, requestHandler) {
-        case (.success(let request), let handler?):
-            (reply, attachment) = await handler(request)
+        case (.success(let received), let handler?):
+            (reply, attachment) = await handler(received.request, received.attachment)
         case (.success, nil):
             reply = .rejected("This process does not serve requests from osmatesd.")
         case (.failure(let error), _):
@@ -387,4 +391,10 @@ struct RetryRule {
             return nil
         }
     }
+}
+
+// A request of osmatesd's as the worker received it.
+struct ReceivedRequest: Sendable {
+    let request: WorkerRequest
+    let attachment: XPCObject?
 }

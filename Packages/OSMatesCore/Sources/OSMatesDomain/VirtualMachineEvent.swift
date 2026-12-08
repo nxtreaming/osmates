@@ -496,6 +496,9 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     // A library machine's address on its shared or host-only network, which the network's record fixes (ADR-0148
     // point 8, amended).
     public var fixedAddress: IPv4Address?
+    // The Mac's interface a library machine's shared network sends through whatever its internet route is, which the
+    // network's record names (ADR-0078, amended 2026-12-08).
+    public var networkInterface: String?
     // True while a library machine has more displays than its guest's display driver draws (ADR-0188).
     public var guestDrawsOneDisplay: Bool?
     // Why a library machine shows one display on this Mac, which `vm info` says; nil where it shows more or has no

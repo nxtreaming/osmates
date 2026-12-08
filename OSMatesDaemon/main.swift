@@ -144,7 +144,17 @@ let reader = AuditReader(
 let recordingStore = FileRecordingStore()
 let recordingReader = RecordingReader(store: recordingStore)
 let hostNetwork = SystemHostNetwork()
-let networks = VmnetNetworkProvider(uplink: { hostNetwork.uplink() })
+// A Debug osmatesd takes the interface a suite names in TestUplinkInterface as a tunnel the Mac's internet route enters,
+// so that its shared networks follow a new uplink without a VPN (ADR-0078, amended 2026-12-08).
+#if DEBUG
+    let uplink: @Sendable () -> NetworkUplink = {
+        UserDefaults.standard.string(forKey: "TestUplinkInterface").map { .tunnel(interface: $0) }
+            ?? hostNetwork.uplink()
+    }
+#else
+    let uplink: @Sendable () -> NetworkUplink = { hostNetwork.uplink() }
+#endif
+let networks = VmnetNetworkProvider(uplink: uplink)
 // ssh runs the CLI beside osmatesd as its ProxyCommand, with OSMates' file, which avoids the names the person's own
 // configuration and this Mac use (ADR-0056).
 let sshConfiguration = SSHConfigEditor.defaultIncludedFile
@@ -507,6 +517,10 @@ if installed.own != .replaced {
     }
     Task { await supervisor.keepEgressLogs(FileEgressLog(), in: egressFolder) }
     Task { await supervisor.serveCredentials(with: credentialBroker) }
+    Task {
+        let networkLogger = Logger(subsystem: "com.osmates.OSMates", category: "networks")
+        await supervisor.followUplink(reading: uplink) { networkLogger.notice("\($0, privacy: .public)") }
+    }
 }
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. The backup
 // setting and what an earlier osmatesd left to delete go first (ADR-0053, ADR-0124). Then the machines an update marked

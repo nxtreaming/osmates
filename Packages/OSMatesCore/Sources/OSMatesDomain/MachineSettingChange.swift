@@ -31,8 +31,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case cpuCount(Int)
     case memorySize(UInt64)
     // A fixed address on a shared or host-only network, which its record keeps (ADR-0148 point 8, amended); nil leaves
-    // the address to the network's DHCP.
-    case network(NetworkChoice, address: IPv4Address? = nil)
+    // the address to the network's DHCP. The interface a shared network sends through is its record's too, and nil
+    // keeps the one it has (ADR-0078, amended 2026-12-08).
+    case network(NetworkChoice, address: IPv4Address? = nil, interface: NetworkInterfaceChoice? = nil)
     case processorName(String)
     // Only the fields the edit gives (ADR-0079).
     case snapshotPolicy(SnapshotPolicyEdit)
@@ -132,9 +133,13 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             try limits?.check(cpuCount: count)
         case .memorySize(let size):
             try limits?.check(memorySize: size)
-        case .network(let choice, let address):
+        case .network(let choice, let address, let interface):
             try choice.validate()
             if address != nil, choice.network == nil { throw FixedAddressRefusal.needsNamedNetwork }
+            if let interface {
+                guard let network = choice.network else { throw NetworkInterfaceRefusal.needsSharedNetwork }
+                _ = try NetworkRecords().sending(network, through: interface.name)
+            }
         case .processorName(let name):
             guard case .firmware(let boot) = spec.boot else { throw ProcessorModelError.notOnThisEngine }
             guard var processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
@@ -218,7 +223,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .shortcuts(let profile): configuration.shortcuts = profile
         case .cpuCount(let count): configuration.cpuCount = count
         case .memorySize(let size): configuration.memorySize = size
-        case .network(let choice, _): configuration.network = choice.attachment(keeping: configuration.network)
+        case .network(let choice, _, _): configuration.network = choice.attachment(keeping: configuration.network)
         case .processorName(let name): configuration.processor?.name = name
         case .snapshotPolicy(let edit): configuration.snapshotPolicy = edit.applied(to: configuration.snapshotPolicy)
         case .forward, .unforward: configuration.forwards = Self.recorded(applied(to: configuration.forwards ?? []))
@@ -400,7 +405,8 @@ extension MachineSettingChange: CustomStringConvertible {
         case .shortcuts(let profile): "shortcuts \(profile.rawValue)"
         case .cpuCount(let count): "\(count) processors"
         case .memorySize(let size): "\(ResourceLimitsError.size(size)) of memory"
-        case .network(let choice, let address): "network \(choice)" + (address.map { " at \($0)" } ?? "")
+        case .network(let choice, let address, let interface):
+            "network \(choice)" + (address.map { " at \($0)" } ?? "") + (interface.map { " through \($0)" } ?? "")
         case .processorName(let name): "processor name \(name)"
         case .snapshotPolicy(let edit): "snapshot policy \(edit)"
         case .forward(let forward):
@@ -487,6 +493,27 @@ public enum NetworkChoice: Codable, Hashable, Sendable, CustomStringConvertible 
 
     public var description: String {
         network.map { "\($0.mode.label):\($0.name)" } ?? "nat"
+    }
+}
+
+// The Mac's interface a library machine's shared network sends through: the one its internet route takes at each
+// moment, into a VPN too, or one named, as for a machine that serves the Mac's own VPN (ADR-0078, amended 2026-12-08).
+public enum NetworkInterfaceChoice: Codable, Hashable, Sendable, CustomStringConvertible {
+    case route
+    case named(String)
+
+    // `auto` or an interface's name, as `description` prints it.
+    public init(_ text: String) {
+        self = text == "auto" ? .route : .named(text)
+    }
+
+    // Nil follows the route.
+    public var name: String? {
+        if case .named(let name) = self { name } else { nil }
+    }
+
+    public var description: String {
+        name ?? "auto"
     }
 }
 

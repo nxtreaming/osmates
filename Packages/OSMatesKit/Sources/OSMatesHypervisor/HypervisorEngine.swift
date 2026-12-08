@@ -41,17 +41,31 @@ public struct HypervisorEngine: VirtualMachineEngine {
             self.onReadable = onReadable
             self.stop = stop
         }
+
+        // Carries nothing, for a device whose run left its network until it joins the next (ADR-0078, amended
+        // 2026-12-08).
+        public static func unlinked(maximumFrameSize: Int) -> NetworkLink {
+            NetworkLink(
+                maximumFrameSize: maximumFrameSize, write: { _ in }, read: { _ in [] }, onReadable: { _ in },
+                stop: {})
+        }
     }
 
     // A machine's network for its run: the link its device starts on, and another for each join after the Mac woke
     // or osmatesd restarted, on the same network unless the lease names another (ADR-0086 point 2, ADR-0109 point 8).
+    // `leave` lets go of the network the run joined, so that the next join makes or rebuilds one.
     public struct NetworkBinding: Sendable {
         public var link: NetworkLink
         public var rejoin: @Sendable (NetworkLease?) async throws -> NetworkLink
+        public var leave: @Sendable () async -> Void
 
-        public init(link: NetworkLink, rejoin: @escaping @Sendable (NetworkLease?) async throws -> NetworkLink) {
+        public init(
+            link: NetworkLink, rejoin: @escaping @Sendable (NetworkLease?) async throws -> NetworkLink,
+            leave: @escaping @Sendable () async -> Void = {}
+        ) {
             self.link = link
             self.rejoin = rejoin
+            self.leave = leave
         }
     }
 
@@ -351,7 +365,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         var network: HypervisorMachine.Network?
         if let attachment = spec.network {
             let binding = try await bindNetwork(attachment, sharedNetwork)
-            network = HypervisorMachine.Network(link: binding.link, rebind: binding.rejoin)
+            network = HypervisorMachine.Network(link: binding.link, rebind: binding.rejoin, leave: binding.leave)
         }
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,

@@ -1273,6 +1273,22 @@ public final class FakeMachineControl: MachineControl {
         notedEgress.withLock { $0.append(records) }
     }
 
+    // What osmatesd sent of a move of the machine's shared network, in order: "leave", then "join <lease or none>"
+    // (ADR-0078, amended 2026-12-08); a refusal the next leaves meet.
+    public let networkMoves = Mutex<[String]>([])
+    public let joins = Mutex<[SharedNetworkJoin]>([])
+    public let leaveRefusal = Mutex<ServiceError?>(nil)
+
+    public func leaveSharedNetwork() async throws {
+        if let refusal = leaveRefusal.withLock({ $0 }) { throw refusal }
+        networkMoves.withLock { $0.append("leave") }
+    }
+
+    public func joinSharedNetwork(_ join: SharedNetworkJoin) async throws {
+        joins.withLock { $0.append(join) }
+        networkMoves.withLock { $0.append("join") }
+    }
+
     // As the worker forwards it: to the guest's agent.
     public func setTrust(_ request: GuestTrustRequest) async throws -> GuestTrustState {
         try await guest.setTrust(request)

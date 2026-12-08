@@ -30,7 +30,7 @@ import Testing
             ])
         #expect(
             networks.map(\.description) == [
-                "ci (shared: runner)", "lab (host-only: dev, web; running)", "x (shared; running)",
+                "ci (shared: runner)", "lab (host-only: dev, web; running)", "x (shared through utun4; running)",
             ])
     }
 

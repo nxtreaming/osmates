@@ -15,6 +15,13 @@ public final class FakeNetworkProvider: NetworkProvider {
         var delay: Duration = .zero
         var holdsNext = false
         var holding: [CheckedContinuation<Void, Never>] = []
+        // The uplink a network that follows the Mac's route is made for, as it is made and made again.
+        var uplink = NetworkUplink.default
+        var madeFor: [String: NetworkUplink] = [:]
+        var lost: Set<String> = []
+        var remakes: [String] = []
+        var remakeFailure: (any Error)?
+        var keepsSubnet = true
     }
 
     private let state = Mutex(State())
@@ -63,6 +70,28 @@ public final class FakeNetworkProvider: NetworkProvider {
         }
     }
 
+    // The Mac's uplink a network made from now on is made for.
+    public var uplink: NetworkUplink {
+        get { state.withLock { $0.uplink } }
+        set { state.withLock { $0.uplink = newValue } }
+    }
+
+    // Each remake, as "<name> for <uplink>".
+    public var remakes: [String] {
+        state.withLock { $0.remakes }
+    }
+
+    // Makes every later remake throw `error`, or nil to succeed; a remake that throws leaves its name lost.
+    public func failRemakes(with error: (any Error)?) {
+        state.withLock { $0.remakeFailure = error }
+    }
+
+    // Whether a remake keeps the network's subnet.
+    public var keepsSubnet: Bool {
+        get { state.withLock { $0.keepsSubnet } }
+        set { state.withLock { $0.keepsSubnet = newValue } }
+    }
+
     public var acquired: [NetworkSpec] {
         state.withLock { $0.acquired }
     }
@@ -98,6 +127,10 @@ public final class FakeNetworkProvider: NetworkProvider {
                 throw NetworkNameTaken(running: running)
             }
             state.acquired.append(spec)
+            if !state.leases.values.contains(where: { $0.name == spec.name }) || state.lost.contains(spec.name) {
+                state.madeFor[spec.name] = state.uplink
+                state.lost.remove(spec.name)
+            }
             let lease = NetworkLease(networkName: spec.name)
             state.leases[lease.id] = spec
             return lease
@@ -113,6 +146,28 @@ public final class FakeNetworkProvider: NetworkProvider {
 
     public func networks() async -> [NetworkSpec] {
         state.withLock { Self.running(in: $0) }
+    }
+
+    public func networks(notMadeFor uplink: NetworkUplink) async -> [String] {
+        state.withLock { state in
+            let held = Dictionary(state.leases.values.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+            let moved = held.filter { $0.value.followsUplink && state.madeFor[$0.key] != uplink }.keys
+            return Set(moved).union(state.lost.filter { held[$0] != nil }).sorted()
+        }
+    }
+
+    public func remake(_ name: String, for uplink: NetworkUplink) async throws -> NetworkRemake? {
+        try state.withLock { state in
+            guard state.leases.values.contains(where: { $0.name == name }) else { return nil }
+            state.remakes.append("\(name) for \(uplink)")
+            if let failure = state.remakeFailure {
+                state.lost.insert(name)
+                throw failure
+            }
+            state.madeFor[name] = uplink
+            state.lost.remove(name)
+            return NetworkRemake(keptSubnet: state.keepsSubnet)
+        }
     }
 
     private static func running(in state: State) -> [NetworkSpec] {

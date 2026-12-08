@@ -963,8 +963,10 @@ result from successful VM startup: host routes, VPNs and network services can pr
 ([ADR-0008](adr/0008-vmnet-network-ownership.md), [ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md),
 [ADR-0078](adr/0078-network-start-and-readiness.md), [ADR-0148](adr/0148-named-host-only-and-shared-networks.md)).
 A machine on NAT has a vmnet network of its worker's own on either engine. The worker makes it with the tunnel of the
-Mac's internet route as its NAT's way out, and makes a new one when that route changes. A library network with fixed
-addresses has a record of its own in the daemon, which it makes the network from.
+Mac's internet route as its NAT's way out, and makes a new one when that route changes. The daemon does the same for a
+shared network that names no interface: its machines leave it, the daemon makes it again on the same subnet, and they
+join it under new leases, keeping their addresses. A library network with fixed addresses or a named interface has a
+record of its own in the daemon, which it makes the network from.
 
 The worker enforces egress policy at the frame boundary. Hypervisor.framework runs pass through the filter; a
 Virtualization.framework run that starts with a limited policy uses the filtered attachment. Its attachment kind stays

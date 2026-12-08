@@ -2106,7 +2106,7 @@
               },
               {
                 "abstract": "nat, shared:<name> or host-only:<name>.",
-                "discussion": "Machines on a shared network reach each other, this Mac and the internet. On a host-only network, they reach each other and this Mac only. A name is one kind, and a name another machine uses with the other kind is refused. The machine keeps its MAC address. When osmatesd restarts, machines on either kind lose their connection for a few seconds and get new addresses.",
+                "discussion": "Machines on a shared network reach each other, this Mac and the internet. On a host-only network, they reach each other and this Mac only. A name is one kind, and a name another machine uses with the other kind is refused. The machine keeps its MAC address. When osmatesd restarts, machines on either kind lose their connection for a few seconds and get new addresses. When the route this Mac takes to the internet changes, as a VPN turns on or off, machines on a shared network lose their connection for a few seconds and keep their addresses.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2143,6 +2143,26 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "address"
+              },
+              {
+                "abstract": "The interface of this Mac's that the shared network --network names sends through, such as en0, or auto.",
+                "discussion": "A shared network follows the route this Mac takes to the internet, into a VPN when one turns on, and its machines lose their connection for a few seconds when the route changes. A network that names an interface sends through it whatever the route is. Name one for a machine that runs a VPN server this Mac connects to, so that its traffic doesn't go back into its own tunnel. auto follows the route again. It's the network's setting, so it applies to every machine on it, and it changes only while no machine runs on it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "interface"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "interface"
+                },
+                "shouldDisplay": true,
+                "valueName": "interface"
               },
               {
                 "abstract": "The processor name a guest on the OSMates engine sees, from its next start.",

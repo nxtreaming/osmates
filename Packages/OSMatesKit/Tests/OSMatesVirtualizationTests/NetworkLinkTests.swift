@@ -101,6 +101,43 @@ struct NetworkLinkTests {
         #expect(device.current?.network == "second")
     }
 
+    // A run that left osmatesd's network for it to be made again keeps nothing of it and puts no attachment back,
+    // until the rejoin with the new network's binding (ADR-0078, amended 2026-12-08).
+    @Test func aLeftLinkTakesOnlyTheNextRejoinsNetwork() async throws {
+        let device = Device()
+        let link = link(device)
+        link.cycle(after: Self.interval)
+        try await eventually { clock.sleepers == 1 }
+        link.leave()
+        #expect(clock.sleepers == 0, "the leave ended the cycle's wait")
+        #expect(device.current == nil)
+        link.cycle(after: Self.interval)
+        clock.advance(by: Self.interval * 4)
+        #expect(device.made == 0 && device.current == nil, "the old network's binding is gone")
+
+        let rejoin = Task {
+            await link.rejoin(
+                Self.binding("second"), attachment: (Attachment(network: "second", number: 0), nil),
+                after: Self.interval)
+        }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: Self.interval)
+        await rejoin.value
+        #expect(device.current?.network == "second")
+    }
+
+    @Test func aDetachedRunThatLeftStaysDetachedOnTheNewNetwork() async {
+        let device = Device()
+        let link = link(device)
+        link.detach()
+        link.leave()
+        await link.rejoin(
+            Self.binding("second"), attachment: (Attachment(network: "second", number: 0), nil), after: Self.interval)
+        #expect(device.current == nil)
+        await link.attach()
+        #expect(device.current?.network == "second")
+    }
+
     @Test func anOlderGenerationNeverAssigns() async throws {
         let device = Device()
         let link = link(device)

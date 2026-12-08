@@ -145,6 +145,113 @@ import Testing
         await networks.settled()
     }
 
+    // A shared network that names no interface is made again for a new uplink, on its subnet, once the old one was let
+    // go: vmnet refuses a subnet while an interface runs on another network. Its leases stay and name the new one; a
+    // host-only network and one that names its interface stay (ADR-0078, amended 2026-12-08).
+    @Test func aSharedNetworkIsMadeAgainForANewUplinkOnItsSubnet() async throws {
+        let networks = StandInNetworks()
+        let uplink = Mutex(NetworkUplink.default)
+        let made = Mutex<[(spec: NetworkSpec, released: [String])]>([])
+        let count = Mutex(0)
+        let subnet = try #require(IPv4Subnet("192.168.66.0/24"))
+        let provider = VmnetNetworkProvider(
+            uplink: { uplink.withLock { $0 } }, subnet: { _ in subnet },
+            create: { spec in
+                made.withLock { $0.append((spec, networks.released)) }
+                let number = count.withLock { count in
+                    count += 1
+                    return count
+                }
+                return networks.network("\(spec.name)#\(number)")
+            })
+        let lab = NetworkSpec(name: "lab")
+        let first = try await provider.acquire(lab)
+        let second = try await provider.acquire(lab)
+        let office = try await provider.acquire(NetworkSpec(name: "office", mode: .hostOnly))
+        let vpn = try await provider.acquire(NetworkSpec(name: "vpn", externalInterface: "en0"))
+        #expect(await provider.networks(notMadeFor: .default).isEmpty)
+
+        uplink.withLock { $0 = .tunnel(interface: "utun4") }
+        #expect(await provider.networks(notMadeFor: .tunnel(interface: "utun4")) == ["lab"])
+        let remade = try await provider.remake("lab", for: .tunnel(interface: "utun4"))
+
+        #expect(remade == NetworkRemake(keptSubnet: true))
+        let last = try #require(made.withLock { $0.last })
+        #expect(last.spec == NetworkSpec(name: "lab", subnet: subnet, externalInterface: "utun4"))
+        #expect(last.released == ["lab#1"], "the old network went before the new one was asked for")
+        #expect(await provider.networks(notMadeFor: .tunnel(interface: "utun4")).isEmpty)
+        #expect(await provider.networks(notMadeFor: .default) == ["lab"])
+        #expect(await provider.networks().map(\.name) == ["lab", "office", "vpn"])
+        #expect(await provider.networks().first == lab, "leases keep comparing with the spec asked")
+        let third = try await provider.acquire(lab)
+
+        await provider.release(office)
+        #expect(try await provider.remake("office", for: .default) == nil, "a network nobody holds is not made")
+        for lease in [first, second, third, vpn] {
+            await provider.release(lease)
+        }
+        await networks.settled()
+    }
+
+    // vmnet refuses the old subnet while a machine that did not leave keeps an interface on it, and then picks one.
+    @Test func aRefusedSubnetIsLeftToVmnet() async throws {
+        let networks = StandInNetworks()
+        let made = Mutex<[NetworkSpec]>([])
+        let provider = VmnetNetworkProvider(
+            subnet: { _ in IPv4Subnet("192.168.66.0/24")! },
+            create: { spec in
+                let count = made.withLock { made in
+                    made.append(spec)
+                    return made.count
+                }
+                if count == 2 {
+                    throw VmnetError.refused(.createNetwork, status: 1001)
+                }
+                return networks.network("lab#\(count)")
+            })
+        let lease = try await provider.acquire(NetworkSpec(name: "lab"))
+
+        let remade = try await provider.remake("lab", for: .tunnel(interface: "utun4"))
+
+        #expect(remade == NetworkRemake(keptSubnet: false))
+        #expect(
+            made.withLock { $0 }.map(\.subnet) == [nil, IPv4Subnet("192.168.66.0/24"), nil],
+            "the old subnet, then none")
+        #expect(made.withLock { $0 }.last?.externalInterface == "utun4")
+        await provider.release(lease)
+        await networks.settled()
+    }
+
+    // A remake vmnet does not answer leaves the name to its leases without a network, until a remake or a request
+    // makes one.
+    @Test func aNetworkThatWasNotMadeAgainIsMadeByTheNextRemake() async throws {
+        let networks = StandInNetworks()
+        let fails = Mutex(false)
+        let made = Mutex<[NetworkSpec]>([])
+        let provider = VmnetNetworkProvider(
+            subnet: { _ in IPv4Subnet("192.168.66.0/24")! },
+            create: { spec in
+                made.withLock { $0.append(spec) }
+                if fails.withLock({ $0 }) { throw VmnetError.noAnswer(.createNetwork, after: .seconds(8)) }
+                return networks.network("lab")
+            })
+        let lease = try await provider.acquire(NetworkSpec(name: "lab"))
+        fails.withLock { $0 = true }
+
+        await #expect(throws: NetworkSetupError.self) {
+            _ = try await provider.remake("lab", for: .tunnel(interface: "utun4"))
+        }
+        #expect(await provider.networks().isEmpty)
+        #expect(await provider.networks(notMadeFor: .tunnel(interface: "utun4")) == ["lab"])
+
+        fails.withLock { $0 = false }
+        #expect(try await provider.remake("lab", for: .default) == NetworkRemake(keptSubnet: true))
+        #expect(made.withLock { $0 }.last == NetworkSpec(name: "lab", subnet: IPv4Subnet("192.168.66.0/24")))
+        #expect(await provider.networks() == [NetworkSpec(name: "lab")])
+        await provider.release(lease)
+        await networks.settled()
+    }
+
     // Whichever request resumes first from the create they share, the first lease's release leaves the network to the
     // other.
     @Test func aRequestWaitingOnTheCreateKeepsTheNetwork() async throws {
