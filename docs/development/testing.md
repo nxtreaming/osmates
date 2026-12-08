@@ -145,7 +145,9 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
 - A test that waits for something to happen, not for time to pass, waits for the event: a scripted guest agent holds
   its reply until the test signals it, a download's cancel waits until the partial file has its bytes, a stop that
   waits for a snapshot is seen waiting by the runner's `agentWaiters`, and a machine's second setting change by the
-  supervisor's `turns`.
+  supervisor's `turns`. A model's observable state is waited for with `observing(until:)` from
+  `OSMatesExpectations`, which looks again at each change of what its condition read: a target's `@MainActor` suites
+  share one main thread, and on CI's 3 cores a library model's load waited more than 3 seconds for its turns.
 - Each module keeps a test or two on the real clock, with bounds that only tell one outcome from another, so that the
   default clock's wiring still runs.
 

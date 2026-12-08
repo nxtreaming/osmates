@@ -56,10 +56,10 @@ import Testing
         eventWait: .milliseconds(200), creationPoll: .milliseconds(20), thumbnailPoll: .milliseconds(20),
         retry: .milliseconds(20))
 
-    // Runs the model until the test ends.
+    // Runs the model until the test ends. Its load takes turns on the main actor, which the target's other suites share.
     func run(_ model: LibraryModel) async throws -> Task<Void, Never> {
         let running = Task { await model.run() }
-        try await eventually(timeout: .seconds(3)) { model.isLoaded }
+        try await observing { model.isLoaded }
         return running
     }
 
