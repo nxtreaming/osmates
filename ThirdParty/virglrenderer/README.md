@@ -23,8 +23,8 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
   carried for it until 2026-12-06). It builds on macOS as it is.
 - Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `7b0f9d6ad3a8` plus OSMates' commits, one
   or a series for each merge request, in this order, each signed. The seven vrend commits sent upstream each carry
-  their test in virglrenderer's `tests/`. `7ee7299f`, the three vkr commits and `f3aaa35b` have none there; OSMates'
-  tests cover them, as their entries say. The Direct3D series is not for upstream:
+  their test in virglrenderer's `tests/`. `7ee7299f`, the three vkr commits, `f3aaa35b` and the shared image
+  commits have none there; OSMates' tests cover them, as their entries say. The Direct3D series is not for upstream:
   - `70c107cb` vrend/blitter: build GLSL ES 3.00 shaders on ES 3.0 hosts,
     [!1713](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1713). The blitter's shaders asked
     for GLSL ES 3.10, which an OpenGL ES 3.0 host such as ANGLE on Metal does not compile, so blits that need a shader
@@ -125,6 +125,28 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
     server export a 64 x 32 surface with rows 512 bytes apart from 4 KiB on, and a VIRGL context type it, copy it into
     a 3D resource and read it back, copy the resource and a 16 x 8 rectangle of it into the blob, with every byte
     outside the plane kept, and refuse a plane past the blob, a short stride and a tiled modifier.
+  - Shared images, three commits behind `VIRGL_RENDERER_SHM_IMAGES`, a flag of the fork's that the worker sets only
+    for a Debug build's Windows clone with its developer's own 3D driver (ADR-0193 point 11); not for upstream as
+    they are, as the flag is OSMates' own. A Windows Direct3D driver that renders through Venus makes its primaries
+    and shared surfaces as vrend textures, asks their layout with `GET_PIPE_RESOURCE_LAYOUT`, and imports them into
+    Venus by resource with that linear layout, which a Linux host serves with GBM buffers and dma-buf.
+    - `fb1ea5e3` vrend: keep shareable textures in shm as linear Metal textures on macOS. A 2D texture with the
+      shared bind, of one level, layer and sample and a format a linear Metal texture takes, lies in shm of its own,
+      rows 256 bytes apart, and its GL texture is an EGL image of a Metal texture over that memory, so every vrend
+      path and the display use the memory itself. It exports as shm, and `GET_PIPE_RESOURCE_LAYOUT`, which a build
+      without GBM refused, answers its one linear plane, and no plane for any other texture.
+    - `28d9bc3c` proxy: import pipe resources that vrend exports as shm, with the size of the file.
+    - `3e55d33a` vkr: offer external memory and the linear modifier over shm resources. The guest gets
+      `VK_EXT_external_memory_dma_buf`, which its Venus driver needs before it offers external memory to its
+      applications, and the driver's `VK_EXT_image_drm_format_modifier`; vkr turns the dma-buf handle type into a
+      host allocation in queries and in image, buffer and memory creation, and enables neither dma-buf nor fd
+      external memory on the driver's device. Without the flag the guest gets neither extension, as before.
+
+    OSMates tests them on the Mac: `VirglRendererTests.sharesAPrimaryWithVenusInSharedMemory`
+    (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererSharedImageTests.swift`) has a VIRGL context make a 60 x
+    32 primary and read its layout, a Venus context with both extensions enabled import it as dma-buf memory and bind
+    an image of the linear modifier at that layout, Venus' GPU write each row, and vrend's readback and the display
+    find those rows; `refusesTheLayoutQueryWithoutSharedImages` keeps the old refusal without the flag.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) is superseded by upstream's
   eventfd emulation (!1727), which only a renderer started with `VIRGL_RENDERER_THREAD_SYNC` uses; the worker starts
   none, so virglrenderer keeps no fence thread on macOS and the worker's polling retires Venus' fences from the shared

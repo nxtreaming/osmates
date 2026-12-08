@@ -118,13 +118,28 @@ up, in the render server's rpath, the bundle's Frameworks.
       does not offer, and NIR then keeps `fcanonicalize`, which the driver printed as an op the Metal compiler
       refused, so vkd3d-proton's graphics pipelines failed. It is now a select that flushes a denormal to zero where
       the shader's float controls ask for its bit size, and the value itself otherwise.
+  - OSMates' commit for a Windows 3D driver's Direct3D driver that renders through Venus, not sent yet, on the fork's
+    branch `kk-drm-format-modifier`, after all of the above.
+    - `54c3431d` kk: Implement VK_EXT_image_drm_format_modifier for the linear modifier. The Direct3D driver imports
+      its primaries and shared surfaces into Venus at the linear layout of the host's texture of them, which needs the
+      extension. `DRM_FORMAT_MOD_LINEAR` is the one modifier, for single-plane formats that linear tiling takes, with
+      linear tiling's features: an image of it is a linear Metal texture, a modifier list must name it, and an
+      explicit layout gives the plane's offset and row pitch, refused unless both are multiples of the format's
+      linear alignment and the pitch holds a row. Host memory imports take such images as they take linear ones.
+      Mesa's runtime answers the image's modifier only on Linux, so the driver answers it. Venus passes the
+      extension to a guest only with the renderer's shared images
+      ([ADR-0193](../../docs/adr/0193-accelerated-gpu-on-the-engine.md) point 11).
 - Tests: Khronos' conformance tests run against the driver on a Mac, as Mesa keeps no tests of its own for
   KosmicKrisp. [Conformance](#conformance) compares the fork with 26.3.0, with `a08142c3`, the pin before polygon
   modes, with `db10c617`, the pin before texel buffer offsets, with `fa3c7b57`, the pin before sparse resources, with
   `81f3ba31`, the pin before tiled resources tier 2, with `50fedb44`, the pin before linear color attachments and
   `fcanonicalize`, and the 2026-12-06 rebase case by case against the pin before it, and names what no run reached.
-  `KosmicKrispFeatureTests` checks the bundled driver's features, and for the last two commits renders and blends into
-  a linear image and runs a shader that asks to flush denormals.
+  `KosmicKrispFeatureTests` checks the bundled driver's features, and for the linear color attachments and
+  `fcanonicalize` renders and blends into a linear image and runs a shader that asks to flush denormals. For the
+  modifier it reads the format's modifier lists and the image query with a modifier in host memory, refuses a tiled
+  modifier and three layouts Metal cannot take, and clears a 60 x 32 image at an offset of 4 KiB and rows of 256
+  bytes in memory of the host's, which leaves every byte outside its rows as it was. No conformance run covers the
+  modifier: most of `dEQP-VK.drm_format_modifiers.*` exports dma-buf, which macOS has none of.
 - License: the files `licenses/MIT`, `licenses/Apache-2.0` and `licenses/BSL-1.0` are the tree's own, unchanged.
   `LICENSE-softfloat` is lines 1 to 44 of `src/util/softfloat.c` and `LICENSE-xxhash` lines 1 to 34 of
   `src/util/xxhash.h`, unchanged, the notices of the BSD code the driver builds in. BLAKE3 in `src/util/blake3`, which
