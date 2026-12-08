@@ -16,10 +16,11 @@ enum ApplicationFuzzTargets {
     }
 }
 
-// Each target in a child of its own, at most OSMATES_FUZZ_JOBS at once beside the other modules' targets; `make test`
-// runs it after the unit tests.
+// Each target in a child of its own, at most OSMATES_FUZZ_JOBS at once; `make test` runs it after the unit tests.
 @Suite struct ApplicationFuzzTests {
-    @Test(.timeLimit(.minutes(FuzzCampaign.timeLimitMinutes)), arguments: ApplicationFuzzTargets.names)
+    @Test(
+        .timeLimit(.minutes(FuzzCampaign.timeLimitMinutes(of: ApplicationFuzzTargets.names))),
+        arguments: ApplicationFuzzTargets.names)
     func survives(_ name: String) async throws {
         guard let campaign = try FuzzCampaign.make(for: ApplicationFuzzTargets.named(name)) else { return }
         let survived = await FuzzCampaign.slots.run {

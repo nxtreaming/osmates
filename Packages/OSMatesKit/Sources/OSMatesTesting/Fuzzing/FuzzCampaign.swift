@@ -83,12 +83,13 @@ public struct FuzzCampaign: Codable, Sendable {
     public static let slots = FuzzSlots(
         permits: ProcessInfo.processInfo.environment["OSMATES_FUZZ_JOBS"].flatMap { Int($0) }.map { max(1, $0) } ?? 4)
 
-    // A watchdog over one target's test case, which waits for a slot behind the others: rounds of targets a slot at a
-    // time, each the budget and a margin.
-    public static var timeLimitMinutes: Int {
+    // A watchdog over the test case of one of a module's targets, which waits for a slot behind the module's others,
+    // as each module's tests run in a process of their own: rounds of its targets a slot at a time, each the budget and
+    // a margin.
+    public static func timeLimitMinutes(of names: [String]) -> Int {
         let environment = ProcessInfo.processInfo.environment
-        let named = (environment["OSMATES_FUZZ_TARGETS"] ?? "").split(separator: ",").count
-        let targets = named > 0 ? named : ((try? FuzzCorpus.targetCount()) ?? 64)
+        let named = Set((environment["OSMATES_FUZZ_TARGETS"] ?? "").split(separator: ",").map(String.init))
+        let targets = named.isEmpty ? names.count : names.count(where: named.contains)
         let jobs = environment["OSMATES_FUZZ_JOBS"].flatMap { Int($0) }.map { max(1, $0) } ?? 4
         let budget = environment["OSMATES_FUZZ_SECONDS"].flatMap { Int($0) }.map { $0 + 120 } ?? 180
         let rounds = (targets + jobs - 1) / jobs + 1

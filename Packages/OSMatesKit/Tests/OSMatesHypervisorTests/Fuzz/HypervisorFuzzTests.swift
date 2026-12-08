@@ -22,7 +22,9 @@ enum HypervisorFuzzTargets {
 
 // Each target in a child of its own, at most OSMATES_FUZZ_JOBS at once; `make test` runs it after the unit tests.
 @Suite struct HypervisorFuzzTests {
-    @Test(.timeLimit(.minutes(FuzzCampaign.timeLimitMinutes)), arguments: HypervisorFuzzTargets.names)
+    @Test(
+        .timeLimit(.minutes(FuzzCampaign.timeLimitMinutes(of: HypervisorFuzzTargets.names))),
+        arguments: HypervisorFuzzTargets.names)
     func survives(_ name: String) async throws {
         guard let campaign = try FuzzCampaign.make(for: HypervisorFuzzTargets.named(name)) else { return }
         let survived = await FuzzCampaign.slots.run {

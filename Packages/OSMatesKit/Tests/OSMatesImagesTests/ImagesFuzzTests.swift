@@ -23,7 +23,9 @@ enum ImagesFuzzTargets {
 }
 
 @Suite struct ImagesFuzzTests {
-    @Test(.timeLimit(.minutes(FuzzCampaign.timeLimitMinutes)), arguments: ImagesFuzzTargets.names)
+    @Test(
+        .timeLimit(.minutes(FuzzCampaign.timeLimitMinutes(of: ImagesFuzzTargets.names))),
+        arguments: ImagesFuzzTargets.names)
     func survives(_ name: String) async throws {
         guard let campaign = try FuzzCampaign.make(for: ImagesFuzzTargets.named(name)) else { return }
         let survived = await FuzzCampaign.slots.run {
