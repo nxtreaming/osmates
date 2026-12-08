@@ -1369,9 +1369,7 @@ final class ReleaseSoakRun {
 
     // MARK: - Displays
 
-    // The clone with its window, then a Debian Xfce desktop from the catalog on each engine, one at a time and each
-    // deleted after; the clone then starts again without its window for the end checks. A cut cycle's desktops go
-    // first (ADR-0245).
+    // A cut cycle's desktops go first; the clone ends running without its window for the end checks (ADR-0245).
     func checksTheDisplaySizes() async throws {
         let check = DisplaySizesRun(environment: environment)
         let desktops = [DisplaySizeCheck.Machine.linuxEngine, .linuxVirtualization].map {

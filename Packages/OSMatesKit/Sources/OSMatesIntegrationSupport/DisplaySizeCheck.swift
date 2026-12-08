@@ -1,9 +1,7 @@
 import Foundation
 import OSMatesDomain
 
-// The release soak's check of each display's size by numbers: the machine's window, in points, times the pixels a point
-// its display has, against the size the worker, osmatesd and the guest each say the display has. It compares no image
-// (ADR-0245).
+// The release soak's display check: each source's size against the window's points times the scale (ADR-0245).
 public enum DisplaySizeCheck {
     // The machines it runs, one at a time, each with its window on the Mac's screen.
     public enum Machine: String, Codable, Hashable, Sendable, CaseIterable, CustomStringConvertible {
@@ -28,8 +26,7 @@ public enum DisplaySizeCheck {
             self == .windowsEngine ? .windows : .linux
         }
 
-        // Linux lists its connector's modes, the first of which its EDID prefers; Windows' viogpudo reads no EDID
-        // after a change (ADR-0044).
+        // viogpudo reads no EDID after a live change, so Windows has no preferred mode to compare (ADR-0044).
         public var sources: [Source] {
             self == .windowsEngine ? [.worker, .info, .configuration, .guest] : Source.allCases
         }
@@ -158,9 +155,7 @@ public enum DisplaySizeCheck {
         public var findings: [ReleaseSoakPlan.Finding] = []
     }
 
-    // Each source must be the window's content times the scale, to under half a point, as window sizes are whole points
-    // of the backing store; so must the size asked for. A size the window does not make is named a standard
-    // resolution when it is one, which is what a guest or a host that rounds lands on.
+    // Half a point of slack, as window sizes are whole points of the backing store.
     public static func judge(_ reading: Reading) -> Judgement {
         var judgement = Judgement()
         let at = "\(reading.machine) at scale \(reading.scale) \(reading.step)"
@@ -233,15 +228,12 @@ public enum DisplaySizeCheck {
         standardSizes.contains(size)
     }
 
-    // The share of the smallest screen, in points, a step's window takes at each scale: room for the title bar, the
-    // toolbar, the menu bar and the Dock, under the 80% a new window opens fitted to (ADR-0044), and another window size
-    // at each scale, so that each resize moves the window too.
+    // Room for the title bar, toolbar, menu bar and Dock, and another window size at each scale.
     public static func screenShare(scale: Int) -> Double {
         scale == 1 ? 0.7 : 0.6
     }
 
-    // The size a step asks for at `scale`: the share of the screen in points, times the scale, within the engine's rule
-    // for the system and off the standard list, so that a guest or a host that rounds shows.
+    // Off the standard list, so that a guest or a host that rounds shows.
     public static func size(scale: Int, screen: (width: Double, height: Double), machine: Machine) -> Size {
         let share = screenShare(scale: scale) * Double(scale)
         let fitted = DisplaySpec.fitted(

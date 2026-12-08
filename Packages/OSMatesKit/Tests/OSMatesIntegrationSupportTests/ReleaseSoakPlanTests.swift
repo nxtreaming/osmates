@@ -1088,7 +1088,7 @@ struct ReleaseSoakPlanTests {
                     machine: .linuxVirtualization, step: .displayChange, scale: 2,
                     asked: DisplaySizeCheck.Size(width: 2264, height: 1496),
                     window: DisplayWindowReading(
-                        display: 0, width: 1132, height: 748, screenScale: 2,
+                        width: 1132, height: 748, screenScale: 2,
                         shown: DisplaySpec(width: 2264, height: 1496, scale: 2)),
                     sizes: Dictionary(
                         uniqueKeysWithValues: DisplaySizeCheck.Source.allCases.map {

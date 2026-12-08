@@ -3,9 +3,7 @@ import OSMatesDomain
 import OSMatesIntegrationSupport
 import Testing
 
-// The release soak's displays phase on its own, without the night (ADR-0245): a clone of each stopped machine that
-// OSMATES_DISPLAY_SIZES_MACHINES names, comma-separated, one at a time, each deleted after. A Debug build with
-// OSMATES_DISPLAY_SIZES_WINDOW_SCALE=1 sets each clone's TestWindowScale, which the check must fail on.
+// The release soak's displays phase alone, on clones of OSMATES_DISPLAY_SIZES_MACHINES (ADR-0245 point 7).
 extension IntegrationTests {
     @Suite(
         .serialized,

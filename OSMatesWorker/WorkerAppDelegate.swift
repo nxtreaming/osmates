@@ -1150,9 +1150,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // The pixels a point a check makes one machine's window give its display, whatever the display's scale, with
-    // `defaults write com.osmates.OSMates.Worker TestWindowScale -dict-add <machine id> -int 1`, read at each size the
-    // window takes; the release soak's display check fails on it (ADR-0245).
+    // `defaults write com.osmates.OSMates.Worker TestWindowScale -dict-add <machine id> -int 1` (ADR-0245 point 6).
     extension WorkerAppDelegate {
         nonisolated fileprivate static func testWindowScale(for machine: String) -> Int? {
             let value = UserDefaults.standard.dictionary(forKey: "TestWindowScale")?[machine]

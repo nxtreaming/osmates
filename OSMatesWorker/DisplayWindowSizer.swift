@@ -28,10 +28,7 @@ final class DisplayWindowSizer {
     var feignedFullScreen: (size: DisplayWindowSizing.Size, scale: Int)?
     // Requests the runner has yet to answer.
     private var asking = 0
-    // Which of the machine's displays the window shows, and each change of what it shows of it, which the worker logs
-    // for the release soak's display check (ADR-0245).
-    var display = 0
-    // Setting it reports what the window shows already, as the window may show its display before the worker sets it.
+    // Setting it reports at once, as the window may show its display before the worker sets it (ADR-0245).
     var readingChanged: (DisplayWindowReading) -> Void = { _ in } {
         didSet {
             lastReading = nil
@@ -39,8 +36,7 @@ final class DisplayWindowSizer {
         }
     }
     private var lastReading: DisplayWindowReading?
-    // A Debug worker's TestWindowScale: the pixels a point the window gives its display in place of the display's
-    // scale, a deliberate fault the display check fails on (ADR-0245).
+    // A Debug worker's TestWindowScale, a mis-scale the release soak's display check must fail on (ADR-0245).
     private let feignedPointScale: () -> Int?
 
     init(
@@ -218,8 +214,7 @@ final class DisplayWindowSizer {
     private func report() {
         let content = contentSize
         let reading = DisplayWindowReading(
-            display: display, width: content.width, height: content.height, screenScale: backingScale,
-            shown: sizing.shown)
+            width: content.width, height: content.height, screenScale: backingScale, shown: sizing.shown)
         guard reading != lastReading else { return }
         lastReading = reading
         readingChanged(reading)

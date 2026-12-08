@@ -3,9 +3,7 @@ import Foundation
 import OSMatesDomain
 import OSMatesIntegrationSupport
 
-// The display check of the release soak's displays phase (ADR-0245): one machine at a time with its window on the Mac's
-// screen, at scale 1 and 2, `vm resize` to a size off the standard list and then the display gone and back through a
-// stop and a start, each read as numbers and judged by DisplaySizeCheck.
+// The release soak's displays phase, one machine at a time with its window on the Mac's screen (ADR-0245).
 final class DisplaySizesRun {
     typealias Check = DisplaySizeCheck
 
@@ -49,8 +47,7 @@ final class DisplaySizesRun {
         notes.append("made \(name) from \(Self.image) on \(engine.rawValue) in \(seconds) s")
     }
 
-    // Each scale's resize and display change on a machine that may run; it ends stopped, at the display it had when it
-    // was not the run's own. A step that cannot go on is a finding of its machine, and the next machine still runs.
+    // A step that cannot go on is a finding of its machine, and the next machine still runs.
     func checks(_ machine: Check.Machine, named name: String, restoring: Bool) async {
         do {
             try await stops(name)
@@ -142,8 +139,7 @@ final class DisplaySizesRun {
                 + shown.joined(separator: ", ") + (judged.findings.isEmpty ? "; passed" : "; failed"))
     }
 
-    // The window's last line once it shows `asked` and nothing changed for 2 s, or the last line after 60 s: Windows
-    // takes the size again at its sign-in.
+    // Windows takes the size again at its sign-in, so the line must hold for 2 s.
     private func settles(_ name: String, at asked: Check.Size) async throws -> DisplayWindowReading? {
         var last: DisplayWindowReading?
         var since = ContinuousClock.now
@@ -159,7 +155,7 @@ final class DisplaySizesRun {
 
     private func windowReading(_ name: String) throws -> DisplayWindowReading? {
         try environment.run(environment.cli, "vm", "logs", name, "--source", "worker").split(separator: "\n")
-            .compactMap { DisplayWindowReading(line: $0) }.last { $0.display == 0 }
+            .compactMap { DisplayWindowReading(line: $0) }.last
     }
 
     // Windows' mode as its virtio GPU's video controller has it; X11's screen.

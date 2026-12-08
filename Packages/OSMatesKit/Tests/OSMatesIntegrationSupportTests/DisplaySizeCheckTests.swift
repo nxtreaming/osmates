@@ -3,8 +3,7 @@ import OSMatesDomain
 import OSMatesIntegrationSupport
 import Testing
 
-// The displays phase's comparison of each source's size with the window's points times the scale, apart from any
-// machine (ADR-0245).
+// The displays phase's comparison, apart from any machine (ADR-0245).
 struct DisplaySizeCheckTests {
     typealias Check = DisplaySizeCheck
 
@@ -17,7 +16,7 @@ struct DisplaySizeCheckTests {
             machine: machine, step: step, scale: scale, asked: asked,
             window: window.map {
                 DisplayWindowReading(
-                    display: 0, width: $0.width, height: $0.height, screenScale: 2,
+                    width: $0.width, height: $0.height, screenScale: 2,
                     shown: DisplaySpec(width: asked.width, height: asked.height, scale: shownScale ?? scale))
             }, sizes: sizes ?? all)
     }
@@ -113,8 +112,7 @@ struct DisplaySizeCheckTests {
         }
     }
 
-    // 70% of the screen in points at scale 1 and 60% at scale 2, times the scale, within the rule and off the standard
-    // list.
+    // 70% of the screen in points at scale 1 and 60% at scale 2, within the rule and off the standard list.
     @Test func picksASizeOffTheStandardListThatTheScreenHolds() {
         #expect(
             Check.size(scale: 1, screen: (2058, 1286), machine: .linuxEngine) == Check.Size(width: 1432, height: 900))
