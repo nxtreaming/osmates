@@ -59,13 +59,18 @@ import Testing
     }
 
     // The window's title, which VoiceOver reads and the Window menu lists, names the agent by its signature.
-    @Test func theQuestionIsTheWindowsTitle() {
+    @Test func theQuestionIsTheWindowsTitle() throws {
         let grant = ApprovalSubject.grant(
             GrantQuestion(target: .machine(Self.dev), machineName: "dev", needed: [.observe], offered: [.observe]))
         #expect(AgentWords.question(grant, client: Self.claude) == "Allow “claude-code” by Anthropic PBC to use “dev”?")
         let delete = ApprovalSubject.deleteMachine(machine: Self.dev, name: "dev", snapshots: 2)
         #expect(
             AgentWords.question(delete, client: Self.claude) == "Allow “claude-code” by Anthropic PBC to delete “dev”?")
+        let egress = ApprovalSubject.egress(
+            EgressQuestion(machine: Self.dev, machineName: "dev", rule: try EgressRule("pypi.org"), reason: "pip"))
+        #expect(
+            AgentWords.question(egress, client: Self.claude)
+                == "Allow “claude-code” by Anthropic PBC to let “dev” reach pypi.org?")
         #expect(AgentWords.moreWaiting(2) == "2 more waiting")
         #expect(AgentWords.revokeEverything(for: Self.claude) == "Revoke Everything for “claude-code”…")
     }

@@ -1021,6 +1021,16 @@
         }
       }
     },
+    "Allow %@ to let “%@” reach %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow %1$@ to let “%2$@” reach %3$@?"
+          }
+        }
+      }
+    },
     "Allow %@ to read a file on this Mac?" : {
 
     },
@@ -1085,16 +1095,6 @@
     },
     "Allow the selected row’s agent elsewhere, or revoke everything it may do" : {
 
-    },
-    "Allow “%@” to reach %@?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Allow “%1$@” to reach %2$@?"
-          }
-        }
-      }
     },
     "Allow “%@” to use OSMates?" : {
 

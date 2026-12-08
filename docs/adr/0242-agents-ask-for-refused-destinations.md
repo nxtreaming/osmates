@@ -50,10 +50,11 @@ date: 2026-12-08
      refusal does.
 
    osmatesd takes `request` from the command line or the app as `allow`; neither sends it.
-4. **The question.** The Agent Question window asks "Allow “dev” to reach example.com?", shows the rule, and the
-   reason under "The Agent Says", escaped by `GuestText` and cut at 1,024 bytes. Its footer says Allow adds the
-   destination, which the person removes in the machine's Network settings, and that the agent can't add one itself.
-   The notification and the waiting list say "Let “dev” reach example.com".
+4. **The question.** The Agent Question window asks whether to allow the client, named by its signature as every
+   question names it, to let “dev” reach example.com. It shows the rule, and the reason under "The Agent Says",
+   escaped by `GuestText` and cut at 1,024 bytes. Its footer says Allow adds the destination, which the person removes
+   in the machine's Network settings, and that the agent can't add one itself. The notification and the waiting list
+   say "Let “dev” reach example.com".
 5. **The trail.** The call that asked is a `changeSetting` line with outcome `asked` and the question's id, the
    person's answer an `answerApproval` line, and the call made again a `changeSetting` line with the rule and the
    reason, escaped. The rule then reaches the egress log's `policy` record and `egressChanged` as any change.

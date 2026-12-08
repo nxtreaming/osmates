@@ -131,7 +131,8 @@ public enum AgentWords {
                 localized: "Allow \(client) to forward this Mac's ports to “\(question.machineName)”?", bundle: .module)
         case .egress(let question):
             String(
-                localized: "Allow “\(question.machineName)” to reach \(question.rule.description)?", bundle: .module)
+                localized: "Allow \(client) to let “\(question.machineName)” reach \(question.rule.description)?",
+                bundle: .module)
         }
     }
 
