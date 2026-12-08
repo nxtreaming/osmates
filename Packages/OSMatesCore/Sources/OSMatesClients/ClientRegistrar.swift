@@ -98,11 +98,7 @@ public struct ClientRegistrar: Sendable {
         return environment
     }
 
-    // What the program printed, standard error among it in the order it came, up to 64 KiB.
-    static let outputKept = 64 << 10
-
-    // Ends the program, and says so, once it passes `limit` or the task is cancelled. The command is named by its
-    // first words: the rest is the server's entry, which the plan showed.
+    // Named by its first words: the rest is the server's entry, which the plan showed.
     public static func runProcess(
         _ executable: URL, _ arguments: [String], environment: [String: String], limit: Duration = commandLimit
     ) async throws {
@@ -110,7 +106,7 @@ public struct ClientRegistrar: Sendable {
         let ran: ChildProcess.Ran
         do {
             ran = try await ChildProcess.run(
-                executable, arguments, environment: environment, errorsInOutput: true, keeping: outputKept,
+                executable, arguments, environment: environment, errorsInOutput: true, keeping: ToolFailure.kept,
                 within: limit)
         } catch var failure as ToolFailure {
             failure.command = command

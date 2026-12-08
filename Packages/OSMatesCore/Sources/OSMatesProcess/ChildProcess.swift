@@ -5,8 +5,7 @@ import Synchronization
 // The one runner of a program of this Mac that host code waits for, holding no thread while it runs: Swift
 // concurrency has a thread a core, and one blocked in a pipe's read, a group's wait or waitUntilExit holds back the
 // tasks behind it. Output and errors go to files, which never fill as a pipe would, and input comes from one. A run past
-// its limit gets SIGTERM, and SIGKILL `killAfter` later; a cancel of the calling task ends it the same way. A program
-// that cannot start throws a ToolFailure.
+// its limit gets SIGTERM, and SIGKILL `killAfter` later; a cancel of the calling task ends it the same way.
 public enum ChildProcess {
     public static let killAfter = Duration.seconds(2)
 
@@ -79,8 +78,7 @@ public enum ChildProcess {
             signal: signalled ? status : nil)
     }
 
-    // A run of a tool for what it prints: one that does not exit with 0 within its limit throws a ToolFailure, which
-    // names it as `shown`, or by its program and arguments.
+    // `shown` names the command in a failure in place of the program's path and arguments.
     public static func succeeding(
         _ program: URL, _ arguments: [String] = [], shown: String? = nil, environment: [String: String]? = nil,
         in folder: URL? = nil, input: Data? = nil, keeping kept: Int = .max, quotesOutput: Bool = true,

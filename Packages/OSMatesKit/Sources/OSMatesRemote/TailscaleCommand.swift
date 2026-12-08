@@ -24,8 +24,7 @@ public struct TailscaleCommand: TailnetSource {
         candidates.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(filePath: $0) }
     }
 
-    // What the command says when it cannot reach Tailscale's daemon, which then connects this Mac to no tailnet
-    // (`doLocalRequestNiceError` in Tailscale's client/local).
+    // What `doLocalRequestNiceError` in Tailscale's client/local says of a daemon it cannot reach.
     static let daemonUnreachable = "failed to connect to local tailscale"
 
     public func status() async throws(TailnetProblem) -> TailnetSelf {

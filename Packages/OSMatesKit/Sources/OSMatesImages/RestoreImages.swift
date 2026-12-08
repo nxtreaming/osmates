@@ -17,8 +17,7 @@ public struct RestoreImages: RestoreImageCatalog {
     // Apple's catalog answers in seconds; past this the lookup is ended.
     static let lookupLimit = Duration.seconds(2 * 60)
 
-    // The lookup says why it failed and exits with EXIT_FAILURE (`answerLatest`); any other end is the process's, and
-    // says how it ended (ADR-0244).
+    // `answerLatest` says why it failed and exits with EXIT_FAILURE (ADR-0244).
     public func latest() async throws -> RestoreImage {
         let ran: ChildProcess.Ran
         do {

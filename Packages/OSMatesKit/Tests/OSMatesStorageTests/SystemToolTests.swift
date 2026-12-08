@@ -5,8 +5,7 @@ import Testing
 
 @testable import OSMatesStorage
 
-// ADR-0104: only diskutil's word that it cannot mount or recognize a handed file makes it the wrong file; any other
-// failure of a tool stays the tool's, with its command, how it ended and what it said (ADR-0244).
+// Only diskutil's word that it cannot mount or recognize a handed file makes it the wrong file (ADR-0104, ADR-0244).
 @Suite(.timeLimit(.minutes(1))) struct SystemToolTests {
     static func exited(saying said: String) -> ToolFailure {
         ToolFailure(command: "/usr/sbin/diskutil image attach", end: .exited(1), said: said)
@@ -68,10 +67,9 @@ import Testing
             try await SeedImage.write(seed, guestAgent: nil, to: iso)
         } throws: { error in
             guard case StorageError.seedFailed(let reason) = error else { return false }
+            // Any words at all, which -quiet left out; what they say is up to the system's hdiutil.
             return reason.hasPrefix("/usr/bin/hdiutil makehybrid ")
-                && reason.hasSuffix(
-                    " exited with status 1: hdiutil: makehybrid: error creating output file\n"
-                        + "hdiutil: makehybrid failed - No such file or directory")
+                && reason.contains(" exited with status 1: hdiutil: makehybrid")
         }
     }
 }

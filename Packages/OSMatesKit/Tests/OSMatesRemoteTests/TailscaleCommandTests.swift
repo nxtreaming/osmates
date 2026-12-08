@@ -4,9 +4,7 @@ import Testing
 
 @testable import OSMatesRemote
 
-// Tailscale's command, with a script in its place: only a command that isn't installed is no Tailscale, and only its
-// words for a daemon it can't reach are no tailnet; any other failure keeps the command, its status and its words
-// (ADR-0244).
+// A script in the place of Tailscale's command (ADR-0244).
 @Suite(.timeLimit(.minutes(1))) final class TailscaleCommandTests {
     let root: URL
     static let site = TailnetName("studio.tail1234.ts.net")!
