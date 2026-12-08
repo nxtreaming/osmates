@@ -188,7 +188,25 @@ public final class ListingTable: NSObject {
             return
         }
         let anchor = topRow(of: previous)
-        tableView.reloadData()
+        // The row views the table has, those off screen too, and their cells show the new rows: reloadData would
+        // drop them all with the cells it keeps for reuse, and make each again. Fewer rows drop a selection past them,
+        // which is not the person's.
+        adjusting = true
+        tableView.noteNumberOfRowsChanged()
+        adjusting = false
+        var kept = IndexSet()
+        tableView.enumerateAvailableRowViews { _, row in
+            if row < rows.count {
+                kept.insert(row)
+            }
+        }
+        tableView.reloadData(forRowIndexes: kept, columnIndexes: IndexSet(tableView.tableColumns.indices))
+        tableView.enumerateAvailableRowViews { rowView, row in
+            if kept.contains(row) {
+                describe(rowView, row: row)
+                rowShown(row)
+            }
+        }
         restoreSelection()
         if let anchor, let index = rows.index(anchor.id) {
             tableView.scroll(
@@ -294,17 +312,19 @@ public final class ListingTable: NSObject {
         switch cell {
         case .text(let text):
             let view = reused(Self.textCell) { Self.makeCell(Self.textCell, symbol: false) }
-            view.textField?.stringValue = text
-            view.textField?.textColor = .labelColor
+            Self.set(text, of: view)
             return view
         case .symbol(let symbol, let text, let isProblem):
             let view = reused(Self.symbolCell) { Self.makeCell(Self.symbolCell, symbol: true) }
-            view.textField?.stringValue = text
-            view.textField?.textColor = .labelColor
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            // A problem's symbol in the colors it defines, as a Label in .multicolor draws it; its word says it.
-            view.imageView?.image = isProblem ? image?.withSymbolConfiguration(.preferringMulticolor()) : image
-            view.imageView?.contentTintColor = isProblem ? nil : .labelColor
+            Self.set(text, of: view)
+            let image = Self.image(symbol, isProblem: isProblem)
+            if view.imageView?.image !== image {
+                view.imageView?.image = image
+            }
+            let tint: NSColor? = isProblem ? nil : .labelColor
+            if view.imageView?.contentTintColor != tint {
+                view.imageView?.contentTintColor = tint
+            }
             return view
         case .toggle(let isOn, let label):
             let view = reused(Self.toggleCell) { self.makeToggleCell() }
@@ -325,6 +345,31 @@ public final class ListingTable: NSObject {
     {
         tableView.makeView(withIdentifier: identifier, owner: nil) as? NSTableCellView ?? make()
     }
+
+    private static func set(_ text: String, of view: NSTableCellView) {
+        if let field = view.textField, field.stringValue != text {
+            field.stringValue = text
+        }
+    }
+
+    // A problem's symbol in the colors it defines, as a Label in .multicolor draws it; its word says it.
+    private static func image(_ symbol: String, isProblem: Bool) -> NSImage? {
+        let key = SymbolKey(name: symbol, isProblem: isProblem)
+        if let image = symbols[key] {
+            return image
+        }
+        let plain = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        let image = isProblem ? plain?.withSymbolConfiguration(.preferringMulticolor()) : plain
+        symbols[key] = image
+        return image
+    }
+
+    private struct SymbolKey: Hashable {
+        var name: String
+        var isProblem: Bool
+    }
+
+    private static var symbols: [SymbolKey: NSImage] = [:]
 
     private static func makeCell(_ identifier: NSUserInterfaceItemIdentifier, symbol: Bool) -> NSTableCellView {
         let view = NSTableCellView()
@@ -408,7 +453,10 @@ extension ListingTable: NSTableViewDataSource, NSTableViewDelegate {
         guard let tableColumn else { return nil }
         let column = tableColumn.identifier.rawValue
         let view = cellView(rows.cell(row, column))
-        view.toolTip = rows.help(row, column)
+        let help = rows.help(row, column)
+        if view.toolTip != help {
+            view.toolTip = help
+        }
         return view
     }
 
