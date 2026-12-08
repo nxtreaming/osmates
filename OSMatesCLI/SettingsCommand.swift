@@ -131,9 +131,9 @@ extension VirtualMachineCommand {
                 --disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply \
                 once the disk has grown.
 
-                A machine from a spec file changes only while it runs. Then only its clipboard, shortcuts, shares, \
-                forwards and --keep-awake change, and on the OSMates engine its mute, microphone and camera. A clone \
-                made with --preset agent-sandbox takes no clipboard and no share.
+                A machine from a spec file changes only while it runs. Then only its clipboard, drag and drop, \
+                shortcuts, shares, forwards and --keep-awake change, and on the OSMates engine its mute, microphone \
+                and camera. A clone made with --preset agent-sandbox takes no clipboard and no share.
 
                 Each setting in the app: https://osmates.com/docs/settings
 
@@ -154,6 +154,16 @@ extension VirtualMachineCommand {
                     the Mac what changes in the guest while its window is in front. Linux shares plain text only.
                     """))
         var clipboard: SharingArgument?
+
+        @Flag(
+            inversion: .prefixedNo,
+            help: ArgumentHelp(
+                "Drag files between this Mac and a Windows or macOS machine's window.",
+                discussion: """
+                    It's on for new machines. --no-drag-and-drop refuses a drop on the window and carries nothing \
+                    dragged out of it, at once. `osmates vm isolate` turns it off too.
+                    """))
+        var dragAndDrop: Bool?
 
         @Option(
             help: ArgumentHelp(
@@ -434,7 +444,8 @@ extension VirtualMachineCommand {
 
         func validate() throws {
             guard
-                clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
+                clipboard != nil || dragAndDrop != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty
+                    || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
                     || camera != nil || cameraDevice != nil
@@ -457,6 +468,7 @@ extension VirtualMachineCommand {
                 }
                 + [
                     clipboard.map { MachineSettingChange.clipboard($0.sharing) },
+                    dragAndDrop.map { MachineSettingChange.dragAndDrop($0) },
                     shortcuts.map { MachineSettingChange.shortcuts($0.profile) },
                     cpus.map { MachineSettingChange.cpuCount($0) },
                     memory.map { MachineSettingChange.memorySize($0.bytes) },
@@ -518,6 +530,10 @@ extension VirtualMachineCommand {
             var lines: [String] = []
             if clipboard != nil, let status = info.clipboard {
                 lines.append(VirtualMachineToolbox.describe(status).description)
+            }
+            if dragAndDrop != nil {
+                let on = info.configuration.map { $0.dragAndDrop != false } ?? (dragAndDrop == true)
+                lines.append("Drag and drop: \(on ? "on" : "off").")
             }
             if let shortcuts {
                 lines.append("Shortcuts: \(VirtualMachineToolbox.describe(shortcuts.profile)).")

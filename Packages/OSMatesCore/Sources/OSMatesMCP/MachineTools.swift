@@ -363,6 +363,9 @@ extension VirtualMachineToolbox {
                 lines.append(HostText(host: describe(credential, grant)))
             }
         }
+        if let reach = info.reach {
+            lines += describe(reach, of: info.status.name).map { HostText(host: $0) }
+        }
         if let trust = info.agent?.trust {
             lines.append(describe(trust))
         }
@@ -452,6 +455,57 @@ extension VirtualMachineToolbox {
             lines.append("Undo Agent Session returns its disks to \(host: session.name).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    // The agents line only for the person (ADR-0243).
+    public static func describe(_ reach: MachineReach, of machine: String) -> [String] {
+        func listed(_ items: [String]) -> String {
+            items.isEmpty ? "none" : items.joined(separator: ", ")
+        }
+        var lines: [String] = []
+        if reach.reachesNothing {
+            lines.append(
+                "\(machine) reaches nothing past its disks: no shared folder, clipboard, drag and drop, credential, "
+                    + "USB device, port forward or network.")
+        } else {
+            lines.append("What \(machine) reaches past its disks:")
+            lines.append(
+                "- Shared folders: "
+                    + listed(reach.shares.map { "\($0.name) (\($0.readOnly ? "reads only" : "reads and writes"))" }))
+            if let clipboard = reach.clipboard {
+                lines.append("- Clipboard: \(describe(reaching: clipboard))")
+            }
+            if let dragAndDrop = reach.dragAndDrop {
+                lines.append("- Drag and drop: \(dragAndDrop ? "on" : "off")")
+            }
+            lines.append("- Network: \(describe(reaching: reach.network))")
+            lines.append("- Credentials: " + listed(reach.credentials))
+            lines.append("- USB devices: " + listed(reach.usbDevices.map(\.displayName)))
+            lines.append("- Port forwards: " + listed(reach.forwards.map(\.summary)))
+        }
+        if let agents = reach.agents {
+            lines.append(
+                (reach.reachesNothing ? "Agents that may act on it: " : "- Agents that may act on it: ")
+                    + listed(agents.map { "\($0.client) (\($0.scopes.map(\.rawValue).joined(separator: ", ")))" }))
+        }
+        return lines
+    }
+
+    private static func describe(reaching clipboard: ClipboardSharing) -> String {
+        switch clipboard {
+        case .off: "off"
+        case .toGuest: "from this Mac to the machine"
+        case .toMac: "from the machine to this Mac"
+        case .both: "both ways"
+        }
+    }
+
+    private static func describe(reaching network: MachineReach.Network) -> String {
+        switch network.mode {
+        case .open: "open"
+        case .allowlist: "allowed destinations only, \(network.rules) rule\(network.rules == 1 ? "" : "s")"
+        case .blocked: "blocked"
+        }
     }
 
     // A grant as the configuration has it, joined with its credential's name, hosts and variable; never a value
@@ -1126,9 +1180,16 @@ extension VirtualMachineToolbox {
             structuredContent: ["forwards": try JSONValue(encoding: statuses)])
     }
 
-    // vm_egress narrows only: allowlist or blocked, and rules removed; the person widens (ADR-0086 decision 13).
+    // vm_egress narrows only: allowlist or blocked, and rules removed; the person widens (ADR-0086 decision 13). A
+    // request asks the person for one rule, which only their answer adds (ADR-0242).
     func egress(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try Self.string(arguments, "vm")
+        if let text = arguments["request"]?.stringValue {
+            return try await requestEgress(text, reason: arguments["reason"]?.stringValue, of: machine, arguments)
+        }
+        if arguments["reason"] != nil {
+            throw ToolError("reason goes with request.")
+        }
         var edits: [EgressEdit] = []
         let removing = try (arguments["remove"]?.arrayValue ?? []).map { value -> EgressRule in
             guard let text = value.stringValue else { throw ToolError("remove takes strings.") }
@@ -1154,6 +1215,35 @@ extension VirtualMachineToolbox {
                 .text(
                     GuestData.text(
                         Self.describe(status, machine: info.status.name, restart: .agent).joined(separator: " ")))
+            ],
+            structuredContent: ["egress": try GuestData.json(status, marking: GuestFields.egress)])
+    }
+
+    // The same arguments again, once the person answered, find the answer and add the rule.
+    private func requestEgress(_ text: String, reason: String?, of machine: String, _ arguments: [String: JSONValue])
+        async throws -> MCPToolResult
+    {
+        guard arguments["mode"] == nil, arguments["remove"] == nil else {
+            throw ToolError("request goes alone, without mode or remove.")
+        }
+        let request = EgressRequest(rule: try Self.rule(text), reason: reason ?? "")
+        do {
+            try request.validate()
+        } catch {
+            throw ToolError(error.description)
+        }
+        let info = try await service.change(.egress(.request(request)), of: machine)
+        guard let status = info.egress else { throw ToolError("\(machine) did not say its network access.") }
+        let lead: HostText =
+            status.policy.mode == .open
+            ? "\(host: info.status.name)'s network is open, so it reaches \(host: request.rule.description) already."
+            : "\(host: info.status.name)'s network access lets out \(host: request.rule.description) now."
+        return MCPToolResult(
+            content: [
+                .text(
+                    GuestData.text(
+                        ([lead] + Self.describe(status, machine: info.status.name, restart: .agent)).joined(
+                            separator: " ")))
             ],
             structuredContent: ["egress": try GuestData.json(status, marking: GuestFields.egress)])
     }
@@ -1707,6 +1797,11 @@ extension VirtualMachineToolbox {
     static let maximumLog = 32 << 10
     static let maximumEvents = 100
 
+    // What an agent reads beside a refusal of a machine's network access (ADR-0242).
+    public static let refusalWords =
+        "A refusal by a machine's network access is the person's choice, not a network fault: ask for the "
+        + "destination with vm_egress request and a reason, and don't look for a way around it."
+
     func events(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = arguments["vm"] == nil ? nil : try Self.string(arguments, "vm")
         let after = arguments["after"]?.intValue.map { UInt64(max(0, $0)) }
@@ -1730,10 +1825,12 @@ extension VirtualMachineToolbox {
         }
         let last = events.prefix(lines.count).last?.sequence ?? after ?? 0
         let more = lines.count < events.count ? " More events follow: ask again with after \(last)." : ""
+        let refused = events.prefix(lines.count).contains { if case .egressBlocked = $0.kind { true } else { false } }
         return MCPToolResult(
             content: [
                 .text(
                     (lines.isEmpty ? "No new events." : lines.joined(separator: "\n"))
+                        + (refused ? "\n" + Self.refusalWords : "")
                         + "\nAsk for later ones with after \(last).\(more)")
             ],
             structuredContent: ["events": .array(listed), "after": .number(Double(last))])

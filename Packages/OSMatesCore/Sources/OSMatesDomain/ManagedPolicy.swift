@@ -436,6 +436,7 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
         case .clipboard(let sharing) where sharing != .off && !allows(.allowClipboard): .allowClipboard
         case .share where !allows(.allowShares): .allowShares
         case .shareReadOnly(_, false) where !allows(.allowShares): .allowShares
+        case .dragAndDrop(true) where !allows(.allowDragAndDrop): .allowDragAndDrop
         case .egress(let edit):
             Self.changes(edit.applied(to: current), current) && edit.narrows(current)
                 ? nil : refusal(of: edit.applied(to: current))

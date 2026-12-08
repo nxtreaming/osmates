@@ -36,7 +36,7 @@ import Testing
             account: GuestAccount(user: "me"), createdAt: date, engine: .hypervisor, isEphemeral: true,
             owner: MachineOwner(processIdentifier: 42, startedAt: date), ownedByRun: true,
             origin: MachineOrigin(machine: VirtualMachineID(), name: "base"), clipboard: .both,
-            shares: [], shortcuts: .pc, generation: MachineGeneration(value: UUID(), volume: nil),
+            dragAndDrop: false, shares: [], shortcuts: .pc, generation: MachineGeneration(value: UUID(), volume: nil),
             processor: .standard, requirements: .linux, creator: "agent", forwards: [], preset: .agentSandbox,
             workspace: WorkspaceRecord(
                 folder: "/Users/me/app", guestPath: "/home/me/app", isGitWorkTree: false, files: 1, bytes: 1),

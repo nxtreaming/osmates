@@ -11,7 +11,8 @@ public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
         case name, hostName
-        case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
+        case processors, memory, processorName, display, network, clipboard, dragAndDrop, policy, recording, mute,
+            microphone, isolate
         case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, displayCount, secureBoot, egress
         case securityKey
         case camera, cameraDevice
@@ -108,6 +109,7 @@ public final class MachineSettingsModel {
             case restart
             case shutDown
             case growDisk(UInt64)
+            case isolate(IsolationNetwork)
         }
 
         let id: UInt64
@@ -262,7 +264,7 @@ public final class MachineSettingsModel {
             switch mutation.request {
             case .setting(let change): change.apply(to: &configuration)
             case .display(let display): configuration.display = display
-            case .restart, .shutDown, .growDisk: break
+            case .restart, .shutDown, .growDisk, .isolate: break
             }
         }
         return configuration
@@ -752,6 +754,37 @@ public final class MachineSettingsModel {
 
     public func setClipboard(_ sharing: ClipboardSharing) async {
         await enqueue(.setting(.clipboard(sharing)), field: .clipboard)
+    }
+
+    // Windows and macOS guests take files dragged across their window; absent is on (ADR-0043, ADR-0243).
+    public var offersDragAndDrop: Bool {
+        configuration.map { DragAndDrop.takesFiles($0.operatingSystem) } == true
+    }
+
+    public var dragAndDrop: Bool {
+        configuration?.dragAndDrop != false
+    }
+
+    public func setDragAndDrop(_ on: Bool) async {
+        await enqueue(.setting(.dragAndDrop(on)), field: .dragAndDrop)
+    }
+
+    // MARK: - What it reaches (ADR-0243)
+
+    // Credentials and agents as osmatesd said; the rest with the window's changes since.
+    public var reach: MachineReach? {
+        guard let reported = info?.reach, let configuration else { return info?.reach }
+        return MachineReach(
+            configuration, usbDevices: configuration.usbDevices, credentials: reported.credentials,
+            agents: reported.agents)
+    }
+
+    public var isIsolating: Bool {
+        applying.contains(.isolate)
+    }
+
+    public func isolate(_ network: IsolationNetwork) async {
+        await enqueue(.isolate(network), field: .isolate)
     }
 
     // Every library machine has a share device: the engine's, or Virtualization.framework's (ADR-0082).
@@ -1301,6 +1334,13 @@ public final class MachineSettingsModel {
             case .growDisk(let size):
                 await storage.start(size: size)
                 return (nil, true)
+            // A part that stayed on is the window's failure, which names it with why (ADR-0243).
+            case .isolate(let network):
+                let report = try await service.isolate(machine.description, network: network)
+                if !report.failed.isEmpty {
+                    failure = IsolationLeftOn(report: report)
+                }
+                answer = try await service.info(of: machine.description)
             }
             errors[mutation.field] = nil
             if tookIt { taken.append(mutation) }

@@ -105,6 +105,7 @@ struct LibraryPerformer {
             navigation.show(machine: entry.id, in: .snapshots)
         case .showSnapshots: navigation.show(machine: entry.id, in: .snapshots)
         case .openSettings: openWindow(id: MachineSettingsWindow.id, value: entry.id)
+        case .isolate: Confirmation.isolate(entry, in: model)
         case .insertDisc:
             DiscPanel.choose(for: entry.name, changing: entry.disc != nil) { file in
                 Task { await model.insertDisc(file, into: entry) }

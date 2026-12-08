@@ -460,6 +460,7 @@ public enum ToolOutputs {
                 [
                     "job": .string, "stdout": ToolOutputs.payload, "stderr": ToolOutputs.payload, "timedOut": .boolean,
                     "verification": try plain(Verification.self), "exitCode": .integer, "signal": .integer,
+                    "egressRefused": .array(try agents(EgressBlock.self, marking: GuestFields.egressBlock)),
                 ], required: ["job", "stdout", "stderr", "timedOut", "verification"])
         }
 

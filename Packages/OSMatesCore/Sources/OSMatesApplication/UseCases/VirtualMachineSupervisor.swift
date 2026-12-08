@@ -1614,6 +1614,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         info.egress = await egressStatus(of: configuration, record)
         if let configuration {
             info.credentials = await grantedCredentials(of: configuration)
+            info.reach = await reach(of: configuration, credentials: info.credentials)
             if configuration.daemonNetwork != nil, let records = try? loadNetworkRecords(),
                 let machines = try? await library.machines()
             {

@@ -10,8 +10,8 @@ struct SharedWordsTests {
     // An ellipsis only where the action asks for more before it acts.
     @Test func actionsThatAskEndInAnEllipsis() {
         let asking: Set<MachineAction> = [
-            .forceStop, .undoAgentSession, .takeSnapshot, .openSettings, .insertDisc, .compactDisk, .exportDisk,
-            .moveToVolume, .stopCreating, .delete, .newFromTemplate, .updateMacOS, .rename,
+            .forceStop, .undoAgentSession, .takeSnapshot, .openSettings, .isolate, .insertDisc, .compactDisk,
+            .exportDisk, .moveToVolume, .stopCreating, .delete, .newFromTemplate, .updateMacOS, .rename,
         ]
         for action in MachineAction.allCases {
             #expect(action.title.hasSuffix("…") == asking.contains(action), "\(action)")

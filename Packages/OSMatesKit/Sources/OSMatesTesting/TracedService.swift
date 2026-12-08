@@ -152,6 +152,9 @@ public final class TracedService: VirtualMachineService {
     public func remountShares(of machine: String) async throws -> ShareMount {
         try await current("remountShares").remountShares(of: machine)
     }
+    public func isolate(_ machine: String, network: IsolationNetwork) async throws -> IsolationReport {
+        try await current("isolate").isolate(machine, network: network)
+    }
     public func usbDevices(of machine: String) async throws -> USBDeviceListing {
         try await current("usbDevices").usbDevices(of: machine)
     }

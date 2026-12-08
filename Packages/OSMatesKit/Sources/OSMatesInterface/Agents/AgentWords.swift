@@ -104,6 +104,8 @@ public enum AgentWords {
             String(localized: "Use “\(name)” again", bundle: .module)
         case .forward(let question):
             String(localized: "Forward this Mac's ports to “\(question.machineName)”", bundle: .module)
+        case .egress(let question):
+            String(localized: "Let “\(question.machineName)” reach \(question.rule.description)", bundle: .module)
         }
     }
 
@@ -127,6 +129,10 @@ public enum AgentWords {
         case .forward(let question):
             String(
                 localized: "Allow \(client) to forward this Mac's ports to “\(question.machineName)”?", bundle: .module)
+        case .egress(let question):
+            String(
+                localized: "Allow \(client) to let “\(question.machineName)” reach \(question.rule.description)?",
+                bundle: .module)
         }
     }
 

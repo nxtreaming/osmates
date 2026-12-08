@@ -354,11 +354,14 @@ public enum EgressEdit: Codable, Hashable, Sendable, CustomStringConvertible {
     case allow([EgressRule])
     case remove([EgressRule])
     case replace(EgressPolicy)
+    // An agent's ask for one rule, which only the person's answer adds (ADR-0242).
+    case request(EgressRequest)
 
     public func applied(to policy: EgressPolicy) -> EgressPolicy {
         switch self {
         case .mode(let mode): EgressPolicy(mode: mode, rules: policy.rules)
         case .allow(let rules): EgressPolicy(mode: policy.mode, rules: policy.rules + rules)
+        case .request(let request): EgressPolicy(mode: policy.mode, rules: policy.rules + [request.rule])
         case .remove(let rules): EgressPolicy(mode: policy.mode, rules: policy.rules.filter { !rules.contains($0) })
         case .replace(let replacement): replacement
         }
@@ -379,13 +382,14 @@ public enum EgressEdit: Codable, Hashable, Sendable, CustomStringConvertible {
         case .allow(let rules): "egress allows " + rules.map(\.description).joined(separator: ", ")
         case .remove(let rules): "egress no longer allows " + rules.map(\.description).joined(separator: ", ")
         case .replace(let policy): "egress \(policy)"
+        case .request(let request): "egress request for \(request.rule): \(GuestText.inlineEscaped(request.reason))"
         }
     }
 }
 
 extension EgressEdit: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
-        case mode, allow, remove, replace
+        case mode, allow, remove, replace, request
     }
 
     public var encodedCase: EncodedCase {
@@ -394,6 +398,51 @@ extension EgressEdit: EncodedCases {
         case .allow: .allow
         case .remove: .remove
         case .replace: .replace
+        case .request: .request
+        }
+    }
+}
+
+// The reason is the agent's own words, shown escaped to the person (ADR-0242).
+public struct EgressRequest: Codable, Hashable, Sendable {
+    public static let maximumReason = 500
+
+    public var rule: EgressRule
+    public var reason: String
+
+    public init(rule: EgressRule, reason: String) {
+        self.rule = rule
+        self.reason = reason
+    }
+
+    // The person answers one destination at a time: a preset or a range is theirs to add in Network settings.
+    public func validate() throws(EgressRequestError) {
+        switch rule.destination {
+        case .preset:
+            throw .notOneDestination(rule.description)
+        case .addresses(let range) where range.prefixLength < range.address.bytes.count * 8:
+            throw .notOneDestination(rule.description)
+        case .name, .addresses, .host:
+            break
+        }
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw .noReason }
+        guard trimmed.count <= Self.maximumReason else { throw .reasonTooLong(trimmed.count) }
+    }
+}
+
+public enum EgressRequestError: Error, Hashable, Sendable, CustomStringConvertible {
+    case notOneDestination(String)
+    case noReason
+    case reasonTooLong(Int)
+
+    public var description: String {
+        switch self {
+        case .notOneDestination(let rule):
+            "A request names one destination, a name or an address; \(rule) covers more, which only the person adds."
+        case .noReason: "A request says why the machine needs the destination."
+        case .reasonTooLong(let count):
+            "A request's reason is at most \(EgressRequest.maximumReason) characters; this one has \(count)."
         }
     }
 }
@@ -487,9 +536,11 @@ public struct EgressBlock: Codable, Hashable, Sendable, CustomStringConvertible 
         text.description
     }
 
+    // The refusal is the machine's network access doing what it was set to, not a fault on the way (ADR-0242).
     public var text: HostText {
-        "refused \(host: transport.map { "\($0.rawValue) " } ?? "")\(guest: destination)\(host: port.map { ":\($0)" } ?? ""): "
-            + "\(host: reason.spoken)\(host: count > 1 ? " (\(count) times)" : "")"
+        "its network access refused \(host: transport.map { "\($0.rawValue) " } ?? "")\(guest: destination)"
+            + "\(host: port.map { ":\($0)" } ?? "") on purpose: \(host: reason.spoken)"
+            + "\(host: count > 1 ? " (\(count) times)" : "")"
     }
 }
 

@@ -30,7 +30,8 @@ import Testing
         .status, .start(spec), .stop(id, force: false, workspace: .take, discardingMemory: false),
         .suspendMachine(named: "dev"), .pause(id), .resume(id), .listVirtualMachines,
         .info(machine: "dev", includingSpace: false),
-        .changeSetting(.clipboard(.off), machine: "dev"), .remountShares(machine: "dev"), .usbDevices(machine: "dev"),
+        .changeSetting(.clipboard(.off), machine: "dev"), .remountShares(machine: "dev"),
+        .isolate(machine: "dev", network: .blocked), .usbDevices(machine: "dev"),
         .attachUSB(USBDeviceSelector(vendorID: 0x0781, productID: 0x5581), machine: "dev"),
         .detachUSB(USBDeviceSelector(vendorID: 0x0781, productID: 0x5581, serial: "4C530001"), machine: "dev"),
         .screenshot(id, display: 0),
@@ -182,8 +183,9 @@ import Testing
     // Exhaustive, so a new request decides here, and is given a sample above.
     static func expected(_ request: DaemonRequest) -> Expected {
         switch request {
-        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .attachUSB, .detachUSB,
-            .perform, .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards,
+        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .isolate, .attachUSB,
+            .detachUSB, .perform, .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream,
+            .changeForwards,
             .cloneMachine,
             .makeTemplate, .removeTemplate,
             .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .snapshotCodeSession, .revertSnapshot,
@@ -235,7 +237,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 169, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 170, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 

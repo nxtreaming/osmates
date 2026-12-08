@@ -249,3 +249,5 @@ and 0137 to 0140 were never used.
 | 0239 | [A Mac its team approved sends the team a daily report of its machines, which MIT code builds and shows](0239-macs-report-to-their-team.md) | proposed |
 | 0240 | [osmatesd finds a newer release and tells it once, and the app shows it without a window of its own](0240-osmatesd-finds-newer-releases.md) | accepted |
 | 0241 | [`osmates mcp` serves the agent skill through the MCP skills extension](0241-mcp-serves-the-agent-skill.md) | accepted |
+| 0242 | [A refusal of a machine's network access reaches the agent as the person's choice, and the agent asks the person for the destination](0242-agents-ask-for-refused-destinations.md) | accepted |
+| 0243 | [One place says what a machine reaches past its disks, and the person isolates it with one command](0243-machine-reach-and-isolation.md) | accepted |

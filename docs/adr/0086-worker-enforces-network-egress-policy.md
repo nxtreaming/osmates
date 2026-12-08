@@ -252,9 +252,11 @@ What the platforms give:
       policy.
     - New machines are `open`. Clones and throwaway runs keep their source's policy. Snapshots and reverts leave it.
     - The person widens: the CLI, the Network pane of Machine Settings and the worker's Machine menu.
-    - Agents only narrow, through `vm_egress`. Its operation kind is `egress`, which needs scope `network` and the
+    - Agents narrow through `vm_egress`. Its operation kind is `egress`, which needs scope `network` and the
       machine's lease, and `osmatesd` refuses a wider edit as the person's. A new rule is wider unless the edit also
       steps down from `open`: added under `blocked`, it would apply once the person picks an allowlist.
+    - An agent asks for one rule with `vm_egress` `request` and a reason; only the person's answer to that request
+      adds it ([ADR-0242](0242-agents-ask-for-refused-destinations.md)).
 14. **Readiness.** A filtered run in `allowlist` or `blocked` does not run `network/check`, whose probes the filter
     would answer. Its verdict is `restricted` with the mode, plus `noDNS` or `isolated` from what the filter saw. `blocked`
     warns, so a throwaway run says why its command found no network. A detached allowlist run is `detached` and warns.
@@ -274,6 +276,8 @@ What the platforms give:
       running machine's.
     - Events `egressBlocked` (coalesced: the first at once, one per destination per 30 s, 20 a minute a machine) and
       `egressChanged`. Both reach the audit trail (ADR-0098). Diagnostics never carry egress records (ADR-0100).
+      `egressBlocked` says the refusal is on purpose, and `vm_exec`'s result lists those of its run's time
+      ([ADR-0242](0242-agents-ask-for-refused-destinations.md)).
 17. **Other ways out.** The policy covers the machine's network device. USB passthrough on a machine whose policy is
     `allowlist` or `blocked`, or on a sandbox, refuses devices with a communications, CDC data, wireless controller or
     vendor-specific interface, since common USB Ethernet chips use the vendor class.

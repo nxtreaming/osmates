@@ -141,6 +141,7 @@ extension MachineAction {
         case .showSnapshots: "clock.arrow.circlepath"
         case .updateMacOS: "arrow.down.circle"
         case .openSettings: "gearshape"
+        case .isolate: "lock.shield"
         case .insertDisc: "opticaldisc"
         case .ejectDisc: "eject"
         case .compactDisk: "arrow.down.right.and.arrow.up.left"

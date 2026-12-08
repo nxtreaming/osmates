@@ -998,7 +998,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .start, .startWithBasicDisplay, .startInRecovery: return isStopped
         // A suspended machine's window starts it once it stopped; a paused one's resumes it.
         case .resume: return model.report.state == .suspended ? isStopped : true
-        case .forceStop, .takeSnapshot, .undoAgentSession, .insertDisc: return machineWindow.attachedSheet == nil
+        case .forceStop, .takeSnapshot, .undoAgentSession, .insertDisc, .isolate:
+            return machineWindow.attachedSheet == nil
         default: return true
         }
     }
@@ -1024,6 +1025,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .restart:
             run(failure: String(localized: "\(model.name) could not restart")) { try await $0.restart() }
         case .forceStop: confirmForceStop()
+        case .isolate: askIsolate()
         case .takeControl: takeControl(nil)
         case .resumeAgent: resumeAgent(nil)
         case .endAgentSession: endAgentSession(nil)
@@ -1084,6 +1086,17 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     @objc func showNetworkActivity(_ sender: Any?) {
         NetworkActivityWindow.show(for: model)
+    }
+
+    private func askIsolate() {
+        let model = model
+        show(activating: true)
+        IsolateQuestion.ask(machine: model.name, mode: model.egressMode, on: machineWindow) { [weak self] network in
+            guard let network else { return }
+            self?.run(failure: String(localized: "\(model.name) could not be fully isolated")) {
+                try await $0.isolate(network)
+            }
+        }
     }
 
     // An uncommon action that loses the guest's unsaved work, so it asks first: Return does not confirm it, and Escape

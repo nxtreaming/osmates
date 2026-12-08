@@ -23,6 +23,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var ownedByRun: Bool?
     public var origin: MachineOrigin?
     public var clipboard: ClipboardSharing
+    public var dragAndDrop: Bool?
     public var shares: [SharedFolder]
     public var shortcuts: ShortcutProfile?
     public var processor: ProcessorModel?
@@ -82,6 +83,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         ownedByRun = configuration.ownedByRun
         origin = configuration.origin
         clipboard = configuration.clipboard
+        dragAndDrop = configuration.dragAndDrop
         shares = configuration.shares
         shortcuts = configuration.shortcuts
         processor = configuration.processor

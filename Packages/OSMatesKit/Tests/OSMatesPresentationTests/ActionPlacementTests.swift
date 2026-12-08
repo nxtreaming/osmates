@@ -116,7 +116,8 @@ import Testing
                 [.takeControl, .endAgentSession, .undoAgentSession],
                 [.takeSnapshot, .updateMacOS, .insertDisc, .ejectDisc, .compactDisk, .exportDisk],
                 [.makeTemplate, .newFromTemplate],
-                [.openSettings, .showActivity, .showRecordings, .askAgent], [.rename, .showInFinder, .moveToVolume],
+                [.openSettings, .isolate, .showActivity, .showRecordings, .askAgent],
+                [.rename, .showInFinder, .moveToVolume],
                 [.delete],
             ])
         #expect(

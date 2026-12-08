@@ -2418,6 +2418,9 @@
         "displayCount": {
           "type": "integer"
         },
+        "dragAndDrop": {
+          "type": "boolean"
+        },
         "egress": {
           "$ref": "#/$defs/EgressPolicy"
         },
@@ -2809,6 +2812,105 @@
         "agent-sandbox"
       ],
       "type": "string"
+    },
+    "MachineReach": {
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/MachineReach.Agent"
+          },
+          "type": "array"
+        },
+        "clipboard": {
+          "$ref": "#/$defs/ClipboardSharing"
+        },
+        "credentials": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dragAndDrop": {
+          "type": "boolean"
+        },
+        "forwards": {
+          "items": {
+            "$ref": "#/$defs/PortForward"
+          },
+          "type": "array"
+        },
+        "network": {
+          "$ref": "#/$defs/MachineReach.Network"
+        },
+        "shares": {
+          "items": {
+            "$ref": "#/$defs/MachineReach.Share"
+          },
+          "type": "array"
+        },
+        "usbDevices": {
+          "items": {
+            "$ref": "#/$defs/USBDeviceKey"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "credentials",
+        "forwards",
+        "network",
+        "shares",
+        "usbDevices"
+      ],
+      "type": "object"
+    },
+    "MachineReach.Agent": {
+      "properties": {
+        "client": {
+          "type": "string"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/AgentScope"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "client",
+        "scopes"
+      ],
+      "type": "object"
+    },
+    "MachineReach.Network": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "rules": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mode",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "MachineReach.Share": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "readOnly"
+      ],
+      "type": "object"
     },
     "MachineRequirements": {
       "properties": {
@@ -4435,6 +4537,9 @@
     },
     "oneDisplay": {
       "$ref": "#/$defs/OneDisplayReason"
+    },
+    "reach": {
+      "$ref": "#/$defs/MachineReach"
     },
     "repositoryShares": {
       "items": {

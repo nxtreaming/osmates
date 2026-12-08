@@ -116,6 +116,24 @@ public struct ConfirmationWords: Hashable, Sendable {
             alternative: String(localized: "Restart Later", bundle: .module))
     }
 
+    // What goes off, and that each part comes back by hand; a machine with an allowlist may keep it (ADR-0243).
+    public static func isolate(machine: String, mayKeepAllowlist: Bool) -> ConfirmationWords {
+        let message =
+            mayKeepAllowlist
+            ? String(
+                localized:
+                    "Its shared folders, clipboard, drag and drop, USB devices and port forwards turn off. Isolate also blocks its network, and Keep Allowed Destinations leaves its network as it is. Credentials stay granted. You turn each part back on in the machine’s settings.",
+                bundle: .module)
+            : String(
+                localized:
+                    "Its shared folders, clipboard, drag and drop, USB devices and port forwards turn off, and its network is blocked. Credentials stay granted. You turn each part back on in the machine’s settings.",
+                bundle: .module)
+        return ConfirmationWords(
+            title: String(localized: "Isolate “\(machine)”?", bundle: .module), message: message,
+            action: String(localized: "Isolate", bundle: .module),
+            alternative: mayKeepAllowlist ? String(localized: "Keep Allowed Destinations", bundle: .module) : nil)
+    }
+
     public static func relaySpeed(machine: String) -> String {
         String(
             localized:

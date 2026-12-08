@@ -393,6 +393,12 @@ extension VirtualMachineToolbox {
         let output = try await page(.standardOutput, of: status, budget: &budget)
         let errors = try await page(.standardError, of: status, budget: &budget)
         var text = "\(status.summary): it \(Self.ending(of: exit)). Verified: the guest agent reported how it ended."
+        // Before the output, which a model reads as a network fault without it (ADR-0242).
+        let refusals = await refusals(during: status)
+        if !refusals.isEmpty {
+            let listed = refusals.map(\.text).joined(separator: "; ")
+            text += "\n" + GuestData.text("While it ran, " + listed + ". ") + Self.refusalWords
+        }
         for page in [output, errors] where !page.text.isEmpty {
             text += "\n" + page.text
         }
@@ -409,7 +415,26 @@ extension VirtualMachineToolbox {
         ]
         structured["exitCode"] = exit.exitCode.map { .number(Double($0)) }
         structured["signal"] = exit.signal.map { .number(Double($0)) }
+        if !refusals.isEmpty {
+            structured["egressRefused"] = .array(
+                try refusals.map { try GuestData.json($0, marking: GuestFields.egressBlock) })
+        }
         return MCPToolResult(content: [.text(text)], structuredContent: .object(structured))
+    }
+
+    // The filter records a destination's first refusal at once (ADR-0086 decision 16). Read across machines, which
+    // leaves out the ones a session doesn't observe rather than asking the person for the scope (ADR-0242).
+    private func refusals(during status: JobStatus) async -> [EgressBlock] {
+        guard status.kind == .execute,
+            let events = try? await service.events(after: nil, of: nil, waiting: .zero)
+        else { return [] }
+        let window = status.createdAt.addingTimeInterval(-1)...status.updatedAt.addingTimeInterval(1)
+        return events.compactMap { event in
+            guard event.name == status.machine || event.machine.description == status.machine,
+                case .egressBlocked(let block) = event.kind, window.contains(event.date)
+            else { return nil }
+            return block
+        }
     }
 
     private func page(_ stream: GuestOutputStream, of status: JobStatus, budget: inout GuestMarkup.Budget)

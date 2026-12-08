@@ -214,6 +214,7 @@ public final class PermissionsModel {
         case .hostFile: nil
         case .deleteMachine(_, let name, _), .useAgain(_, let name): name
         case .forward(let question): question.machineName
+        case .egress(let question): question.machineName
         }
     }
 

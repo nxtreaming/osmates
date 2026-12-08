@@ -267,6 +267,25 @@
             "forward"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "egress": {
+              "properties": {
+                "question": {
+                  "$ref": "#/$defs/EgressQuestion"
+                }
+              },
+              "required": [
+                "question"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "egress"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -332,6 +351,32 @@
         "scopes"
       ],
       "type": "object"
+    },
+    "EgressQuestion": {
+      "properties": {
+        "machine": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "machineName": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "rule": {
+          "$ref": "#/$defs/EgressRule"
+        }
+      },
+      "required": [
+        "machine",
+        "machineName",
+        "reason",
+        "rule"
+      ],
+      "type": "object"
+    },
+    "EgressRule": {
+      "type": "string"
     },
     "FolderAllowance": {
       "properties": {

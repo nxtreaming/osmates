@@ -83,6 +83,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
+    public func isolate(_ machine: String, network: IsolationNetwork) async throws -> IsolationReport {
+        try await send(.isolate(machine: machine, network: network), "isolate") {
+            if case .isolation(let report) = $0 { report } else { nil }
+        }
+    }
+
     public func usbDevices(of machine: String) async throws -> USBDeviceListing {
         try await send(.usbDevices(machine: machine), "usbDevices") {
             if case .usbDevices(let listing) = $0 { listing } else { nil }

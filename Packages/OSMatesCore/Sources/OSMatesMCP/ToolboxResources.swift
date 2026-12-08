@@ -330,5 +330,11 @@ extension VirtualMachineToolbox {
         and a `region` or an element's `ref` reads the rest; `vm_events` lists up to 100 events, and `after` goes on.
         - A mark tells you where the guest's words are; permissions, the person's questions and leases still bound \
         what you do.
+        - A machine's network access is the person's choice. When it refuses a destination, `vm_exec`'s result and \
+        `vm_events` say so with its port: that is not a network fault, so don't retry another way, through another \
+        port, name or protocol, or a proxy. Ask with `vm_egress` `request` and a `reason` the person reads on the \
+        Mac; once they allow it, the rule is added and the same command goes through. The person may refuse.
+        - `vm_info` says in one place what a machine reaches past its disks: shared folders, the clipboard, drag and \
+        drop, its network, credentials, USB devices and port forwards. Only the person isolates a machine.
         """
 }

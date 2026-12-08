@@ -237,6 +237,9 @@ final class ForwardingService: VirtualMachineService {
     func remountShares(of machine: String) async throws -> ShareMount {
         try await current("remountShares").remountShares(of: machine)
     }
+    func isolate(_ machine: String, network: IsolationNetwork) async throws -> IsolationReport {
+        try await current("isolate").isolate(machine, network: network)
+    }
     func usbDevices(of machine: String) async throws -> USBDeviceListing {
         try await current("usbDevices").usbDevices(of: machine)
     }

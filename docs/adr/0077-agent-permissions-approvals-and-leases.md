@@ -107,7 +107,7 @@ user cannot already do.
    | `host_transfer` | `vm_push`, `vm_pull`, `vm_run`'s copies, shared folders | copies to the guest | yes, unless the person allowed the folder |
    | `snapshots` | taking and reverting snapshots | yes | no |
    | `lifecycle` | start, stop, delete, growing the disk, a clone's source; on new machines: create, clone, `vm_run` | start, stop, delete and growing the disk | deleting a machine the client did not make |
-   | `network` | port forwarding, egress filtering | | |
+   | `network` | port forwarding, egress filtering, asking for an egress rule | forwards and egress | adding a forward, asking for an egress rule |
 
    A host file a request names, such as installation media, asks each time beside `lifecycle` on new machines. On a
    machine with shared folders, input, programs and guest files also need `host_transfer` with each shared folder
@@ -149,7 +149,9 @@ user cannot already do.
      after it may not be `.`, `..` or empty. A copy asks one question, which allows it once or allows its folder for a
      time;
    - host file a request names, such as installation media;
-   - deletion of a machine the client did not make.
+   - deletion of a machine the client did not make;
+   - destination an agent asks a machine's network access to let out, which the person's Allow adds as their own
+     rule ([ADR-0242](0242-agents-ask-for-refused-destinations.md)).
 
    Everything else an agent does to a machine's disks is undone by Undo Agent Session (point 10), and asks nothing.
    A question expires after 10 minutes. After Don't Allow, the same client and machine is refused for 10 minutes
@@ -166,8 +168,9 @@ user cannot already do.
 7. **The sheet.** The app asks in a sheet on its window, one question at a time, with how many more wait.
    - It names the client by its signature, with its program's icon and signer, and what it reports itself as. It says
      what the operation does in the app's own localized words, with the machine's name, the paths, whether the account
-     is an administrator and which shared folders Undo does not restore. Nothing the model wrote appears but paths,
-     whose control and bidi characters show escaped.
+     is an administrator and which shared folders Undo does not restore. Nothing the model wrote appears but paths
+     and an egress request's reason, which shows under "The Agent Says" (ADR-0242); their control and bidi characters
+     show escaped.
    - A grant lists the scopes the profile allows, the needed ones ticked, and a duration the client's signature
      allows, with why the others are missing. Scopes that join the question while it shows come to the sheet ticked,
      and an Allow of the question as it was before is refused. Allow is off while no scope is ticked. A copy offers

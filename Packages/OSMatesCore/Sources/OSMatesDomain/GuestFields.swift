@@ -32,6 +32,8 @@ public enum GuestFields {
 
     // A refused name came from the guest's query, ClientHello or request (ADR-0086).
     public static let egress: [GuestPath] = ["lastRefusal.destination"]
+    // A refusal a program's result lists (ADR-0242).
+    public static let egressBlock: [GuestPath] = ["destination"]
 
     // A macOS guest's locale/get (ADR-0125).
     public static let locale: [GuestPath] = [
