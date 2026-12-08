@@ -118,8 +118,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         window.contentView = container
         let frameName = "OSMates machine \(spec.id)"
         let fits = !window.setFrameUsingName(frameName)
-        sizer.open(fittingFirst: fits)
+        // Naming the frame sets it to the saved one again, so it comes before the window takes its display's size.
         window.setFrameAutosaveName(frameName)
+        sizer.open(fittingFirst: fits, keepingSavedSize: false)
         sizer.showsDisplay = { [weak self] in self?.container != nil }
         sizer.screensSettled = { [weak self] in self?.followAgentPointer() }
 

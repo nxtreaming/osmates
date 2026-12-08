@@ -71,11 +71,15 @@ final class DisplayWindowSizer {
     }
 
     // A window without a saved frame takes its opening size, centred; a saved one may be on a screen of another scale.
-    func open(fittingFirst fits: Bool) {
+    // Without `keepingSavedSize` a saved frame gives the place alone: a size the guest showed by itself as it shut down,
+    // or a resize of the stopped machine, left the saved size off the display's (ADR-0245).
+    func open(fittingFirst fits: Bool, keepingSavedSize: Bool = true) {
+        let size = sizing.openingContentSize(screen: screenSize)
         if fits {
-            let size = sizing.openingContentSize(screen: screenSize)
             window.setContentSize(NSSize(width: size.width, height: size.height))
             window.center()
+        } else if !keepingSavedSize {
+            resize(to: NSSize(width: size.width, height: size.height))
         }
         if let scale = window.screen?.backingScaleFactor {
             _ = sizing.screenScaleChanged(to: Int(scale), content: contentSize)
