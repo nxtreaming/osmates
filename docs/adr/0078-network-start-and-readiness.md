@@ -250,8 +250,8 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     subnet is taken at once.
   - A worker that does not leave keeps its interface and the subnet with it. vmnet then refuses the subnet once more
     after `VmnetCalls`' second, and osmatesd lets vmnet pick one: the detail adds that the guest takes a new address. A
-    network vmnet does not make again at all leaves its machines `lost` with the reason, and osmatesd makes it at its
-    next read of the route.
+    network vmnet does not make again at all leaves its machines `lost` with the reason, which each reports once, and
+    osmatesd tries again at each read of the route.
   - A shared network that names an interface keeps it. A library network names one in its record, which
     [ADR-0148](0148-named-host-only-and-shared-networks.md)'s fixed addresses already have:
     `vm set <machine> --network shared:<name> --interface en0`, and `--interface auto` follows the route again. It is
@@ -265,8 +265,9 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     failed, with requests every 6 s. The engine's link was down about 2.3 s. Virtualization.framework's was down about
     3 s: vmnet refused the subnet 1 ms after that worker left, as the framework stops the old interface on its own
     time, and took it at `VmnetCalls`' retry a second later. A network that names the interface did not move.
-  - Not measured yet: that vmnet translates into a `utun` named as the external interface, which the WireGuard bed's
-    `tunnel-full` row and a turn of the tunnel on and off check with the person's password.
+  - Not measured yet: that vmnet translates into a `utun` named as the external interface. The WireGuard bed's
+    `tunnel-full` row and a turn of its tunnel on and off with two machines on one shared network check it; both need
+    sudo.
 
 - 2026-11-11: IPv6 on NAT. A network of the worker's own keeps vmnet's defaults: NAT66 on, router advertisements of
   the network's ULA prefix, M 0, O 1 and A 1 as [ADR-0153](0153-guest-isolation-from-host-loopback.md) measured, so
