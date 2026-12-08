@@ -23,13 +23,14 @@ final class DisplaySizesRun {
         self.environment = environment
     }
 
-    // The smallest of the Mac's screens in points, so that a step's window fits whichever it opens on.
+    // The smallest of the Mac's screens in points, asleep ones too, as the soak comes to this phase hours in.
     static var screen: (width: Double, height: Double) {
         var count: UInt32 = 0
-        CGGetActiveDisplayList(0, nil, &count)
+        CGGetOnlineDisplayList(0, nil, &count)
         var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetActiveDisplayList(count, &displays, &count)
-        let sizes = displays.prefix(Int(count)).map { CGDisplayBounds($0).size }
+        CGGetOnlineDisplayList(count, &displays, &count)
+        let sizes = displays.prefix(Int(count)).filter { CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay }
+            .map { CGDisplayBounds($0).size }
         let smallest = sizes.min { $0.width * $0.height < $1.width * $1.height } ?? CGSize(width: 1440, height: 900)
         return (smallest.width, smallest.height)
     }

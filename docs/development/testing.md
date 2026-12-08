@@ -25,7 +25,7 @@ Choose the unit, UI or fuzz checks for a change. Run `make check` before opening
 | `make windows-base` | Install or find the Windows base from `OSMATES_WINDOWS_ISO`. |
 | `make macos-base` | Install or find the macOS base from `OSMATES_MACOS_IPSW`, `latest` or a file. |
 | `make contract` | Run real MCP clients that call models. |
-| `make soak` | Run Windows restarts, cold boots and updates overnight on a base clone. |
+| `make soak` | Run Windows restarts, cold boots and updates overnight on a base clone, then check display sizes. |
 | `make soak-week` | Run one base clone for `SOAK_HOURS` (a week) and judge its worker's memory. |
 | `make benchmark` | Measure one guest on clones of `BENCH_MACHINE` and write its samples, commands and summary. |
 | `make mcp-conformance` | Check `osmates mcp` with the official MCP TypeScript SDK's client. |
