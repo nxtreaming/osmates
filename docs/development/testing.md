@@ -433,8 +433,9 @@ build without the private package ignores the variable.
 ## SDKs and integrations
 
 Each package in `sdk/` and `integrations/` has its own tests. They run against a fake of `osmates`, with no machine
-and no build of the app ([ADR-0182](../adr/0182-outside-programs-drive-the-command-line.md)). Run each command in the
-package's folder.
+and no build of the app ([ADR-0182](../adr/0182-outside-programs-drive-the-command-line.md)), so they need no Mac.
+They run on Linux, and on Windows in WSL, since Windows itself can't run the stand-in `osmates` scripts they start. Run
+each command in the package's folder.
 
 | Folder | Command | Needs |
 |---|---|---|
