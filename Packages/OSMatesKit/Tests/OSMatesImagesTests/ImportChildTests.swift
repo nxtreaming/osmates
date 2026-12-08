@@ -10,7 +10,7 @@ import Virtualization
 
 // osmatesd's children start through posix_spawn with only their pipes and the handed descriptors, from 3 on, moved
 // clear of those numbers first (ADR-0117).
-@Suite(.timeLimit(.minutes(1))) struct ImageChildTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) struct ImageChildTests {
     var probe: URL {
         Bundle(for: ProbeLocator.self).bundleURL.deletingLastPathComponent().appending(path: "OSMatesUnpackerProbe")
     }
@@ -107,7 +107,7 @@ import Virtualization
 }
 
 // The import child as osmatesd runs it: the manifest, the descriptors and its one line (ADR-0117).
-@Suite(.timeLimit(.minutes(1))) struct ImportChildTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) struct ImportChildTests {
     var reader: MachineImportReader {
         MachineImportReader(
             executable: Bundle(for: ProbeLocator.self).bundleURL.deletingLastPathComponent()
@@ -327,8 +327,6 @@ extension ImportChildTests {
     }
 
     @Test func convertsAnASIFThroughDiskutilAndChecksItsSystem() async throws {
-        await DiskUtility.turns.take()
-        defer { DiskUtility.turns.pass() }
         let folder = try ImportTestFolder()
         try folder.write("config.plist", ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.asif")]))
         _ = try await asif(in: folder, loader: true)
@@ -355,8 +353,6 @@ extension ImportChildTests {
     // A RAW disk's writer stops at the limit as it goes; the ASIF disk beside it, its copy and its RAW, is checked
     // before anything is written.
     @Test func theASIFDiskOfAMixedSetIsCheckedUpFront() async throws {
-        await DiskUtility.turns.take()
-        defer { DiskUtility.turns.pass() }
         let folder = try ImportTestFolder()
         try folder.write(
             "config.plist",
@@ -375,8 +371,6 @@ extension ImportChildTests {
     }
 
     @Test func aConvertedASIFThatStartsNothingIsRefusedAndLeavesNoFile() async throws {
-        await DiskUtility.turns.take()
-        defer { DiskUtility.turns.pass() }
         let folder = try ImportTestFolder()
         try folder.write("config.plist", ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.asif")]))
         _ = try await asif(in: folder, loader: false)

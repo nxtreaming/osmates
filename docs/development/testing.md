@@ -163,11 +163,11 @@ The integration suites are in `Packages/OSMatesIntegration`, which no unit test 
 ([Guest tests](guest-tests.md)). Their plans and manifests, which decide without a machine, are in
 `OSMatesIntegrationSupport`, and `OSMatesIntegrationSupportTests` runs with the unit tests.
 
-Swift Testing runs a target's suites, and the tests of a suite, at once. A test that shares something with others takes
-a turn on it instead of serializing a suite for it: each `ImageDownloadTests` test serves its files from a host of its
-own on the stub `ImageServer`, the Images tests that run diskutil's conversions take `DiskUtility.turns`, and the
-`AttachedVolumes` suite shares one attached APFS volume through its `SharedVolume` trait, its tests one at a time. A
-test that changes the process's signal dispositions does it in an exit test's process of its own.
+Swift Testing runs a target's suites, and the tests of a suite, at once, unless `.serialized` puts a suite's tests in
+turn. The Images suites that download, unpack and convert disks stay in turn: run at once on CI's 3 cores, their waits
+for a partial download or a stub diskutil ran past their bounds. The `AttachedVolumes` suite shares one attached APFS
+volume through its `SharedVolume` trait, its tests one at a time, rather than attaching one for each test. A test that
+changes the process's signal dispositions does it in an exit test's process of its own.
 
 `ScanoutHDRLookTests` shows an HDR test pattern in EDR for you to look at, with `make virgl`'s libraries.
 `make hdr-look` runs it for `HDR_SECONDS` (20); it runs only with `OSMATES_HDR_LOOK` set to the seconds to show it
