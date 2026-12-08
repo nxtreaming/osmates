@@ -3,7 +3,6 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -203,16 +202,22 @@ extension FileMachineStoreTests {
         let (configuration, bundle, table) = try await macOSMachine()
         let plan = try await store.growthPlan(of: configuration.id, to: 80 * Self.gibibyte, system: .macOS)
         let progress = GrowthProgress()
+        let moving = FakeSignal()
         let proceed = DispatchSemaphore(value: 0)
         let store = self.store
+        // The move runs on a utility queue, which the other suites' work can keep from a core for seconds.
         let growth = Task {
             try await store.growDisk(of: configuration.id, plan) { fraction in
-                if progress.add(fraction) { proceed.wait() }
+                if progress.add(fraction) {
+                    moving.changed()
+                    proceed.wait()
+                }
             }
         }
-        try await eventually { !progress.fractions.isEmpty }
+        await moving.wait(after: 0)
         growth.cancel()
         proceed.signal()
+        try #require(!progress.fractions.isEmpty, "The recovery container never began to move.")
 
         await #expect(throws: CancellationError.self) { try await growth.value }
         #expect(try size(of: bundle.rootDisk) == Self.macOSDisk)
