@@ -225,9 +225,10 @@ public struct GuestSessionState: Codable, Hashable, Sendable {
     }
 }
 
-// What has the keyboard at Windows' login or lock screen, as the agent reads it from LogonUI (ADR-0145).
+// What has the keyboard at Windows' login or lock screen, as the agent reads it from LogonUI (ADR-0145). A text box is
+// an edit control other than the password box, as a user name box.
 public enum LoginFocus: String, Codable, Hashable, Sendable, CaseIterable {
-    case passwordBox, otherControl, nothing
+    case passwordBox, textBox, otherControl, nothing
 
     public static let maximumWait = Duration.seconds(10)
 }

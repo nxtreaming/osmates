@@ -36,6 +36,7 @@ impl Params {
 #[serde(rename_all = "camelCase")]
 pub enum Focus {
     PasswordBox,
+    TextBox,
     OtherControl,
     Nothing,
 }
@@ -316,6 +317,7 @@ mod tests {
     fn the_login_screens_answer_is_checked() {
         for (focus, expected) in [
             ("passwordBox", Focus::PasswordBox),
+            ("textBox", Focus::TextBox),
             ("otherControl", Focus::OtherControl),
             ("nothing", Focus::Nothing),
         ] {

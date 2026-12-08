@@ -6,8 +6,8 @@ import Testing
 
 @testable import OSMatesApplication
 
-// Text a client or an agent types at Windows' login or lock screen waits for its password box, as a sign-in does
-// (ADR-0145).
+// Text a client or an agent types at Windows' login or lock screen waits until a text box of the screen has the
+// keyboard, its password box or another as a user name box, after the Control a sign-in presses too (ADR-0145).
 extension VirtualMachineSupervisorTests {
     static let typed: [InputAction] = [.type("hello"), .press(Keystroke(.return))]
 
@@ -25,6 +25,36 @@ extension VirtualMachineSupervisorTests {
             Array(control.performed.dropFirst(before))
                 == [.press(Keystroke(.control)), .press(Keystroke(.control))] + Self.typed)
         #expect(control.guest.loginFocusWaits.count == 2)
+    }
+
+    @Test func typingAtWindowsLoginScreenGoesIntoAUserNameBox() async throws {
+        let supervisor = makeSupervisor(signInFocus: .seconds(3600))
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.textBox])
+        let before = control.performed.count
+
+        try await supervisor.perform(Self.typed, on: machine.id, by: .client(UUID()), origin: .person, frame: nil)
+
+        #expect(Array(control.performed.dropFirst(before)) == [.press(Keystroke(.control))] + Self.typed)
+        #expect(control.guest.loginFocusWaits.count == 1)
+    }
+
+    // OK after a refused password takes no text, so the text waits until a box has the keyboard.
+    @Test func typingWaitsPastAControlThatTakesNoText() async throws {
+        let supervisor = makeSupervisor(signInFocus: .seconds(3600))
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.otherControl, .textBox], atOnce: true)
+        let before = control.performed.count
+
+        try await supervisor.perform(Self.typed, on: machine.id, by: .client(UUID()), origin: .person, frame: nil)
+
+        #expect(
+            Array(control.performed.dropFirst(before))
+                == [.press(Keystroke(.control)), .press(Keystroke(.control))] + Self.typed)
     }
 
     @Test func typingAtALockedAccountWaitsForThePasswordBoxToo() async throws {
@@ -70,7 +100,7 @@ extension VirtualMachineSupervisorTests {
     }
 
     @Test(arguments: [LoginFocus.nothing, .otherControl])
-    func typesNothingWhileThePasswordBoxNeverGetsTheKeyboard(_ focus: LoginFocus) async throws {
+    func typesNothingWhileNoTextBoxGetsTheKeyboard(_ focus: LoginFocus) async throws {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor, worker: 11)

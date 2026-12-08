@@ -1441,7 +1441,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.loginFocusWaits }
     }
 
-    // As the agent, it answers a password box at once and anything else at the end of the wait.
+    // As the agent, it answers a password box or a text box at once and anything else at the end of the wait.
     public func loginFocus(waiting wait: Duration) async throws -> LoginFocus {
         try await answer("login/focus")
         let (focus, atOnce) = try state.withLock { state in
@@ -1453,7 +1453,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             }
             return (focus, state.loginFocusAtOnce)
         }
-        if focus != .passwordBox, !atOnce {
+        if focus != .passwordBox, focus != .textBox, !atOnce {
             try await Task.sleep(for: wait)
         }
         return focus

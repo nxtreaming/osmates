@@ -81,12 +81,15 @@ impl Drop for Turn {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Focused {
     pub password: bool,
+    // An edit control whose value is not read-only, as a user name box.
+    pub text: bool,
     pub enabled: bool,
     pub offscreen: bool,
     pub pid: u32,
 }
 
-// Only LogonUI's element counts, not consent.exe's on the same desktop; names and ids are localized, IsPassword is not.
+// Only LogonUI's element counts, not consent.exe's on the same desktop; names and ids are localized, IsPassword and
+// the control type are not.
 #[cfg(any(windows, test))]
 pub fn classify(input_desktop: Option<&str>, focused: Option<Focused>, logon_ui: &[u32]) -> Focus {
     if !input_desktop.is_some_and(|name| name.eq_ignore_ascii_case("Winlogon")) {
@@ -94,8 +97,12 @@ pub fn classify(input_desktop: Option<&str>, focused: Option<Focused>, logon_ui:
     }
     match focused {
         Some(focused) if logon_ui.contains(&focused.pid) => {
-            if focused.password && focused.enabled && !focused.offscreen {
+            if !focused.enabled || focused.offscreen {
+                Focus::OtherControl
+            } else if focused.password {
                 Focus::PasswordBox
+            } else if focused.text {
+                Focus::TextBox
             } else {
                 Focus::OtherControl
             }
@@ -110,7 +117,7 @@ const EVERY: Duration = Duration::from_millis(100);
 // In the login screen's helper, whose request checked the wait.
 #[cfg(windows)]
 pub fn watch(params: Params) -> Result<Focus, RpcError> {
-    use osmates_agent::tree::walk::Fault;
+    use osmates_agent::tree::walk::{Fault, Role};
     let until = Instant::now() + Duration::from_millis(u64::from(params.wait_ms));
     let mut uia = crate::accessibility::windows::Uia::new()
         .map_err(|error| RpcError::failed(format!("cannot start UI Automation: {error}")))?;
@@ -121,6 +128,7 @@ pub fn watch(params: Params) -> Result<Focus, RpcError> {
         let focused = match uia.focused() {
             Ok(props) => props.map(|props| Focused {
                 password: props.password,
+                text: props.role == Role::Textbox && !props.marks.read_only,
                 enabled: props.enabled,
                 offscreen: props.offscreen,
                 pid: props.process,
@@ -139,7 +147,8 @@ pub fn watch(params: Params) -> Result<Focus, RpcError> {
         }
         let focus = classify(desktop.as_deref(), focused, &logon_ui);
         let now = Instant::now();
-        if focus == Focus::PasswordBox || now >= until {
+        // The host decides whether a box other than the password box will do.
+        if matches!(focus, Focus::PasswordBox | Focus::TextBox) || now >= until {
             return Ok(focus);
         }
         std::thread::sleep(EVERY.min(until - now));
@@ -229,6 +238,17 @@ mod tests {
     fn element(password: bool, enabled: bool, offscreen: bool, pid: u32) -> Option<Focused> {
         Some(Focused {
             password,
+            text: password,
+            enabled,
+            offscreen,
+            pid,
+        })
+    }
+
+    fn text_box(enabled: bool, offscreen: bool, pid: u32) -> Option<Focused> {
+        Some(Focused {
+            password: false,
+            text: true,
             enabled,
             offscreen,
             pid,
@@ -252,10 +272,17 @@ mod tests {
             Focus::PasswordBox,
             "the desktop's name compares without case"
         );
+        assert_eq!(
+            classify(Some("Winlogon"), text_box(true, false, LOGON_UI), &logon_ui),
+            Focus::TextBox,
+            "a user name box"
+        );
         for (other, why) in [
             (element(true, false, false, LOGON_UI), "disabled"),
             (element(true, true, true, LOGON_UI), "offscreen"),
             (element(false, true, false, LOGON_UI), "a button"),
+            (text_box(false, false, LOGON_UI), "a disabled text box"),
+            (text_box(true, true, LOGON_UI), "an offscreen text box"),
         ] {
             assert_eq!(
                 classify(Some("Winlogon"), other, &logon_ui),
@@ -271,6 +298,11 @@ mod tests {
             ),
             Focus::Nothing,
             "consent.exe's password box"
+        );
+        assert_eq!(
+            classify(Some("Winlogon"), text_box(true, false, 3300), &logon_ui),
+            Focus::Nothing,
+            "consent.exe's user name box"
         );
         assert_eq!(classify(Some("Default"), box_, &logon_ui), Focus::Nothing);
         assert_eq!(classify(None, box_, &logon_ui), Focus::Nothing);

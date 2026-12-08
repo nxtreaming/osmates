@@ -45,13 +45,14 @@ What Microsoft documents, and which this decision relies on:
 1. **`login/focus`.** Params: `waitMs`, 0 to 10000. The answer's `focus` is:
    - `passwordBox`: UI Automation's focused element belongs to LogonUI, has `IsPassword` and `IsEnabled` and is not
      offscreen, and Winlogon is the input desktop;
+   - `textBox`: the same without `IsPassword`, an edit control whose value is not read-only, as a user name box;
    - `otherControl`: another element of LogonUI has the focus, as OK does after a refused password;
    - `nothing`: no element of LogonUI has it, Winlogon is not the input desktop, or no session has the console.
 
-   It answers as soon as it reads `passwordBox`, or at the end of the wait with the last reading; with no session at
-   the console it answers `nothing` at once, since no helper can start. Linux and macOS answer `-32007`. One read runs
-   at a time; another that comes meanwhile is answered `-32003`. It is a method of its own: `session/state` is the
-   heartbeat and part of the machine's events, and this read starts a process.
+   It answers as soon as it reads `passwordBox` or `textBox`, or at the end of the wait with the last reading; with no
+   session at the console it answers `nothing` at once, since no helper can start. Linux and macOS answer `-32007`.
+   One read runs at a time; another that comes meanwhile is answered `-32003`. It is a method of its own:
+   `session/state` is the heartbeat and part of the machine's events, and this read starts a process.
 2. **The login screen's helper.** The agent duplicates its own token as a primary token, with `TOKEN_ADJUST_DEFAULT`
    and `TOKEN_ADJUST_SESSIONID` beside the access `CreateProcessAsUserW` needs, sets its session to the console's, and
    starts its executable as `session <pipe> logon` with `CreateProcessAsUserW` on `winsta0\winlogon`, inheriting
@@ -64,10 +65,10 @@ What Microsoft documents, and which this decision relies on:
 3. **The read.** On its main thread the helper uses the agent's UI Automation client of ADR-0058, in the MTA. Every
    100 ms: the input desktop's name from `OpenInputDesktop` and `GetUserObjectInformationW`, then
    `GetFocusedElementBuildCache` within 1 second, then point 1's rule, where LogonUI is a `LogonUI.exe` in the helper's
-   session. The answer uses only `IsPassword`, `IsEnabled`, `IsOffscreen` and `ProcessId`; control type, `Name`,
-   `AutomationId` and `HasKeyboardFocus` come with ADR-0058's cache request but play no part in it, and `ClassName` is
-   not fetched. A reading that times out, or whose element is gone, is `nothing`; any other failure answers `-32000`
-   with the system's code.
+   session. The answer uses only `IsPassword`, the control type, the value pattern's `IsReadOnly`, `IsEnabled`,
+   `IsOffscreen` and `ProcessId`; `Name`, `AutomationId` and `HasKeyboardFocus` come with ADR-0058's cache request but
+   play no part in it, and `ClassName` is not fetched. A reading that times out, or whose element is gone, is
+   `nothing`; any other failure answers `-32000` with the system's code.
 4. **Host.** `GuestRequest.loginFocus(wait:)`, at most 10 seconds, and `GuestReply.loginFocus` with `LoginFocus`,
    an agent session's read as `session/state` is, audited with its wait and the answer. `GuestAgentClient` waits the
    wait and 20 seconds, and closes the connection on a value it does not know (ADR-0102). Failures keep their existing
@@ -78,8 +79,9 @@ What Microsoft documents, and which this decision relies on:
    guest's layout, so the password replaces what the box held, and types the password and Return in the same request
    ([ADR-0115](0115-windows-installation-media-and-regional-settings.md)).
    Otherwise it reads `session/state` and ends when someone is signed in or no login or lock screen shows. A round
-   lasts at least its 3 seconds, so a guest that answers early does not set the pace of the presses. After 60 seconds
-   without `passwordBox` nothing is typed, and the result is unverified, saying what kept the keyboard. A read that
+   lasts at least its 3 seconds, so a guest that answers early does not set the pace of the presses. A `textBox` does
+   not end the rounds: a password typed into a user name box would show as the name. After 60 seconds without
+   `passwordBox` nothing is typed, and the result is unverified, saying what kept the keyboard. A read that
    fails fails the sign-in, with nothing typed. The login screen and a signed-in user's lock screen take the same
    rounds.
 6. **Where the frames still decide.** macOS, and a Windows guest whose agent does not answer, as an imported one before
@@ -93,27 +95,28 @@ What Microsoft documents, and which this decision relies on:
    `vm password` the sign-in fails, the next types nothing and says another control has the keyboard, and after Return
    and the right password the step signs in. The right password is kept again also when the check throws.
 9. **Text typed at the login screen.** LogonUI takes its curtain back after about 35 seconds without a key, and the
-   keys that lift it never reach the password box, so a request of a client or an agent session that types text, as
-   `vm type`, `type_text` and `input_actions`, on a Windows machine whose agent reports the login screen, or a
-   signed-in user's locked screen, first takes point 5's rounds of Control and focus reads. At `passwordBox` it types
-   as asked; once someone is signed in or no login screen shows, it types as asked too. After 60 seconds without
-   `passwordBox` it types nothing and fails with `loginScreenKeptKeys`, which says whether another control kept the
-   keyboard. Keys without text, the window's own keys and OSMates' own typing go as before, and so does a machine
-   whose agent does not answer. The suite's `idle-keys` step types the password with plain `vm type` after 65
-   seconds without input, when the curtain is back, and it signs in.
+   keys that lift it never reach a box, so a request of a client or an agent session that types text, as `vm type`,
+   `type_text` and `input_actions`, on a Windows machine whose agent reports the login screen, or a signed-in user's
+   locked screen, first takes point 5's rounds of Control and focus reads. At `passwordBox` or `textBox` it types as
+   asked, into the box that has the keyboard, so a user name goes into a user name box; once someone is signed in or
+   no login screen shows, it types as asked too. After 60 seconds with neither it types nothing and fails with
+   `loginScreenKeptKeys`, which says whether another control kept the keyboard. Keys without text, the window's own
+   keys and OSMates' own typing go as before, and so does a machine whose agent does not answer. The suite's
+   `idle-keys` step types the password with plain `vm type` after 65 seconds without input, when the curtain is back,
+   and it signs in.
 
 ## Consequences
 
-- Keys reach Windows' login screen only once its password box has the keyboard, whatever the host's load, from a
-  sign-in and from typed text alike. A password box of another program, as the credential prompt of User Account
-  Control on the same desktop, never counts.
+- A sign-in's keys reach Windows' login screen only once its password box has the keyboard, and typed text only once
+  one of its text boxes has, whatever the host's load. A box of another program, as the credential prompt of User
+  Account Control on the same desktop, never counts.
 - Text typed at the login screen takes a Control and a focus read first, about a second, and each part `vm type
-  --method keys` sends takes one; text into another control of the login screen, as a user name, waits 60 seconds
-  and is refused.
+  --method keys` sends takes one. It goes into a user name box as into the password box; while a control that takes
+  no text, as OK after a refused password, keeps the keyboard, it waits 60 seconds and is refused.
 - A sign-in at a login screen that still draws itself takes up to 60 seconds more, and each round starts a process in
   the guest.
-- The box is found by `IsPassword`, so the read does not change with the display language. A Windows build that draws
-  its box another way answers `otherControl` or `nothing`, and nothing is typed.
+- The boxes are found by `IsPassword` and the control type, so the read does not change with the display language. A
+  Windows build that draws its boxes another way answers `otherControl` or `nothing`, and nothing is typed.
 - Once created, a LocalSystem process runs on the Winlogon desktop for at most its read's wait, 10 seconds at most,
   and 15 seconds more, one at a time; a sign-in's reads wait 3 seconds. A launch that hangs inside Windows holds the
   read, and the next reads answer `-32003`, until it returns (point 2). It has no window, starts nothing, and only
