@@ -251,5 +251,8 @@ let package = Package(
                 "OSMatesThirdParty",
             ],
             exclude: ["Fixtures"]),
+        // The checks of the repository's scripts, docs, release files and module imports, which test no module of
+        // their own.
+        .testTarget(name: "RepositoryChecks", dependencies: [core, "OSMatesTesting"], resources: [.copy("Fixtures")]),
     ]
 )

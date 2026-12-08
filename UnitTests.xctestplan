@@ -256,6 +256,13 @@
         "identifier" : "OSMatesXPCTests",
         "name" : "OSMatesXPCTests"
       }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "RepositoryChecks",
+        "name" : "RepositoryChecks"
+      }
     }
   ],
   "version" : 1
