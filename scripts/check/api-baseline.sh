@@ -14,8 +14,19 @@ FOLDER="$1"
 rm -rf "$FOLDER"
 mkdir -p "$FOLDER"
 
+# A runner's network can fail a name lookup for a while: each fetch gets three tries, 10 and then 20 s apart.
+with_retries() {
+    local attempt=1
+    until "$@"; do
+        ((attempt < 3)) || return 1
+        echo "$1 $2 failed; trying again in $((attempt * 10)) s" >&2
+        sleep $((attempt * 10))
+        attempt=$((attempt + 1))
+    done
+}
+
 # A failed ls-remote stops here rather than reading as no release.
-REFS="$(git ls-remote --tags --refs origin 'v*')"
+REFS="$(with_retries git ls-remote --tags --refs origin 'v*')"
 TAGS="$(sed 's|.*refs/tags/||' <<<"$REFS" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' || true)"
 # Stable tags and betas apart, so sort -V never weighs a beta against its release.
 TAG="$({ grep -v -- '-beta\.' || true; } <<<"$TAGS" | sort -V | tail -n 1)"
@@ -27,9 +38,9 @@ fi
 
 # --depth on a full clone would make it, and every worktree that shares its .git, shallow.
 if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
-    git fetch --quiet --no-tags --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+    with_retries git fetch --quiet --no-tags --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
 else
-    git fetch --quiet --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+    with_retries git fetch --quiet --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
 fi
 git archive "$TAG" docs/reference Configs/Shared.xcconfig | tar -x -C "$FOLDER"
 echo "$TAG" >"$FOLDER/tag"

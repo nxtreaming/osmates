@@ -169,26 +169,26 @@ import Testing
     @Test func fseventsdDeliversAnotherProcesssWriteAndLeavesOutThisOnesOwn() async throws {
         let (folder, _, container) = try Self.linkedFolder()
         defer { try? FileManager.default.removeItem(at: container) }
-        let heard = Mutex<[String]>([])
         let stream = FSEventsFolderWatcher().watch([folder], latency: .milliseconds(100), ignoringSelf: true)
-        let reading = Task {
-            for await batch in stream {
-                heard.withLock { $0 += batch.map(\.path) }
-            }
-        }
-        defer { reading.cancel() }
 
         let own = "\(folder)/own.txt"
         try Data("own".utf8).write(to: URL(filePath: own))
         let other = "\(folder)/other.txt"
-        let touch = try Process.run(URL(filePath: "/usr/bin/touch"), arguments: [other])
-        touch.waitUntilExit()
+        #expect(try await HostTool.run("/usr/bin/touch", [other]).status == 0)
 
-        // fseventsd, another process, took 4 s to hand on a write under load; the wait is for it.
-        #expect(
-            try await Waiting.until(on: ContinuousClock(), timeout: .seconds(60), every: .milliseconds(10)) {
-                heard.withLock { $0.contains(other) }
-            })
+        // fseventsd, another process, took 4 s to hand on a write under load; the wait is for it, batch by batch.
+        let heard = Mutex<[String]>([])
+        let came = try? await withDeadline(.seconds(60)) {
+            for await batch in stream {
+                let paths = heard.withLock { heard in
+                    heard += batch.map(\.path)
+                    return heard
+                }
+                if paths.contains(other) { return true }
+            }
+            return false
+        }
+        #expect(came == true, "fseventsd handed on \(heard.withLock { $0 }) in 60 s, not \(other)")
         // FSEvents hands events on in their order, so the earlier write would have come by now.
         #expect(!heard.withLock { $0.contains(own) })
     }

@@ -37,7 +37,7 @@ repository)
     run 300 repository --package-path "$package" --skip-build --filter RepositoryChecks
     ;;
 timing)
-    export OSMATES_TIMING=1 OSMATES_ACTIVITY_TIMING="$CURDIR/$package/.build/activity-timing.txt"
+    export OSMATES_TIMING=1 OSMATES_ACTIVITY_TIMING="$results/activity-timing.txt"
     run 600 timing --package-path "$package" --skip-build --filter 'ActivityTableTimingTests|marksFiveThousandFiles'
     ;;
 fuzz-corpus)

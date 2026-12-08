@@ -20,11 +20,15 @@ struct ActivityTableTimingTests {
     final class MainThreadProbe: Sendable {
         struct Ping {
             var asked: Double
+            // The ping's sample, or the answer to the ping before it when that came later, as when the sampling thread
+            // was preempted between its sample and its ping: the main thread was at its queue then.
+            var waitedFrom: Double
             var answered: Double
             var busy: Double
             var blocked: Double
             var uninterruptible: Double
             var starvedBefore: Double
+            var sampledAfter: Double
         }
 
         struct Held {
@@ -34,6 +38,7 @@ struct ActivityTableTimingTests {
             var uninterruptible: Double
             var own: Double
             var pings: Int
+            var sampledEvery: Double
         }
 
         struct Sample {
@@ -44,19 +49,31 @@ struct ActivityTableTimingTests {
             var isWaiting: Bool { state == TH_STATE_WAITING || state == TH_STATE_UNINTERRUPTIBLE }
         }
 
+        private struct Mark {
+            var sample: Sample
+            var blocked: UInt64
+            var uninterruptible: UInt64
+        }
+
         private let pings = Mutex<[Ping]>([])
+        private let lastAnswer = Mutex<Mark?>(nil)
         private let running = Atomic(true)
         private let answered = Atomic(-1)
+        private let constrained = Atomic(false)
         // Nanoseconds since the probe began, atomics as a lock the main thread waited for would count.
         private let blocked = Atomic<UInt64>(0)
         private let uninterruptible = Atomic<UInt64>(0)
 
         static var now: Double { ProcessInfo.processInfo.systemUptime }
 
+        // Whether the sampling thread got its time constraint.
+        var isTimeConstrained: Bool { constrained.load(ordering: .relaxed) }
+
         @MainActor
         init() {
             let main = mach_thread_self()
             let thread = Thread { [self] in
+                constrained.store(Self.constrainThisThread(), ordering: .relaxed)
                 var last = Self.sample(of: main)
                 var sent = -1
                 var starved: UInt64 = 0
@@ -84,21 +101,29 @@ struct ActivityTableTimingTests {
                             starved += gap
                         }
                     }
+                    let sampledAfter = sample.at - last.at
                     last = sample
                     sent += 1
                     let index = sent
-                    let blockedBefore = blocked.load(ordering: .relaxed)
-                    let uninterruptibleBefore = uninterruptible.load(ordering: .relaxed)
+                    let asked = Mark(
+                        sample: sample, blocked: blocked.load(ordering: .relaxed),
+                        uninterruptible: uninterruptible.load(ordering: .relaxed))
                     let starvedBefore = Double(starved) / 1e9
                     DispatchQueue.main.async {
-                        let answer = Self.sample(of: main)
+                        let answer = Mark(
+                            sample: Self.sample(of: main), blocked: self.blocked.load(ordering: .relaxed),
+                            uninterruptible: self.uninterruptible.load(ordering: .relaxed))
                         self.answered.store(index, ordering: .relaxed)
+                        let from = self.lastAnswer.withLock { previous in
+                            defer { previous = answer }
+                            return previous.map { $0.sample.at > asked.sample.at ? $0 : asked } ?? asked
+                        }
                         let ping = Ping(
-                            asked: sample.at, answered: answer.at, busy: answer.cpu - sample.cpu,
-                            blocked: Double(self.blocked.load(ordering: .relaxed) - blockedBefore) / 1e9,
-                            uninterruptible: Double(
-                                self.uninterruptible.load(ordering: .relaxed) - uninterruptibleBefore) / 1e9,
-                            starvedBefore: starvedBefore)
+                            asked: asked.sample.at, waitedFrom: from.sample.at, answered: answer.sample.at,
+                            busy: answer.sample.cpu - from.sample.cpu,
+                            blocked: Double(answer.blocked - from.blocked) / 1e9,
+                            uninterruptible: Double(answer.uninterruptible - from.uninterruptible) / 1e9,
+                            starvedBefore: starvedBefore, sampledAfter: sampledAfter)
                         self.pings.withLock { $0.append(ping) }
                     }
                     usleep(5000)
@@ -117,10 +142,11 @@ struct ActivityTableTimingTests {
             pings.withLock { pings in
                 let within = pings.filter { $0.answered >= start && $0.asked <= end }
                 return Held(
-                    late: within.map { $0.answered - $0.asked }.max() ?? .infinity, busy: within.map(\.busy).max() ?? 0,
-                    blocked: within.map(\.blocked).max() ?? 0,
+                    late: within.map { $0.answered - $0.waitedFrom }.max() ?? .infinity,
+                    busy: within.map(\.busy).max() ?? 0, blocked: within.map(\.blocked).max() ?? 0,
                     uninterruptible: within.map(\.uninterruptible).max() ?? 0,
-                    own: within.map { $0.busy + $0.blocked }.max() ?? .infinity, pings: within.count)
+                    own: within.map { $0.busy + $0.blocked }.max() ?? .infinity, pings: within.count,
+                    sampledEvery: within.map(\.sampledAfter).max() ?? .infinity)
             }
         }
 
@@ -138,6 +164,28 @@ struct ActivityTableTimingTests {
             while pings.withLock({ $0.last.map { $0.asked <= end } ?? true }), Self.now < deadline {
                 try await Task.sleep(for: .milliseconds(5))
             }
+        }
+
+        // A 5 ms period with up to 1 ms of work, as an audio thread asks for, ahead of every timeshare thread: on a
+        // 3-core runner a userInteractive sampling thread took 7 samples in 300 ms.
+        private static func constrainThisThread() -> Bool {
+            var timebase = mach_timebase_info_data_t()
+            guard mach_timebase_info(&timebase) == KERN_SUCCESS else { return false }
+            func ticks(_ nanoseconds: UInt64) -> UInt32 {
+                UInt32(nanoseconds * UInt64(timebase.denom) / UInt64(timebase.numer))
+            }
+            var policy = thread_time_constraint_policy_data_t(
+                period: ticks(5_000_000), computation: ticks(500_000), constraint: ticks(1_000_000), preemptible: 1)
+            let count = mach_msg_type_number_t(
+                MemoryLayout<thread_time_constraint_policy_data_t>.size / MemoryLayout<integer_t>.size)
+            let result = withUnsafeMutablePointer(to: &policy) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    thread_policy_set(
+                        pthread_mach_thread_np(pthread_self()), thread_policy_flavor_t(THREAD_TIME_CONSTRAINT_POLICY),
+                        $0, count)
+                }
+            }
+            return result == KERN_SUCCESS
         }
 
         private static func sample(of thread: thread_act_t) -> Sample {
@@ -177,7 +225,7 @@ struct ActivityTableTimingTests {
     static func words(_ held: MainThreadProbe.Held) -> String {
         "main thread held at most \(ms(held.own)) (busy \(ms(held.busy)), blocked \(ms(held.blocked)), "
             + "uninterruptible \(ms(held.uninterruptible))), late at most \(ms(held.late)), \(held.pings) pings, "
-            + load
+            + "sampled every \(ms(held.sampledEvery)) at most, " + load
     }
 
     // ADR-0107 point 7 bounds the main thread's own time; how late it answers also counts cores other processes had.
@@ -769,7 +817,7 @@ struct ActivityTableTimingTests {
             report.append(
                 "\(name): read as \(Self.ms(held.own)) (busy \(Self.ms(held.busy)), blocked \(Self.ms(held.blocked)), "
                     + "uninterruptible \(Self.ms(held.uninterruptible))), late at most \(Self.ms(held.late)), "
-                    + "\(held.pings) pings, \(Self.load)")
+                    + "\(held.pings) pings, sampled every \(Self.ms(held.sampledEvery)) at most, \(Self.load)")
             return held
         }
         for (name, hold) in ways {
@@ -779,6 +827,7 @@ struct ActivityTableTimingTests {
             let held = try await read(name, from: start, to: MainThreadProbe.now)
             #expect(held.own >= 0.25, "\(name) read as \(Self.ms(held.own)), \(Self.words(held))")
         }
+        #expect(probe.isTimeConstrained, "the sampling thread runs without its time constraint")
         let start = MainThreadProbe.now
         try await Task.sleep(for: .milliseconds(300))
         let idle = try await read("idle", from: start, to: MainThreadProbe.now)

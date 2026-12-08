@@ -1592,9 +1592,11 @@ extension VirtualMachineSupervisorTests {
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor, worker: 11)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-        Task {
-            try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: nil)
+        let guest = control.guest
+        control.onPerform = { actions in
+            if actions.contains(.press(Keystroke(.return))) {
+                guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: nil)
+            }
         }
 
         let verification = try await supervisor.signIn("win", assumingLocked: false)

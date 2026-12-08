@@ -50,7 +50,8 @@ each in `swift test` runs of its own:
    and `OSMATES_ACTIVITY_TIMING` turn them on):
    - `ActivityTableTimingTests`. Besides the table's steps, it opens Activity over 1,500 deleted clones, pages to the
      100,000-record cap with a filter that keeps nothing, and answers `auditMachines` over more than 100 files. Each
-     test writes its figures beside `.build/activity-timing.txt`.
+     test writes its figures to `.build/test-results/activity-timing.txt` or a file beside it, which a failed CI job
+     uploads with the runs' events.
    - `HostFilesFromGuestTests.marksFiveThousandFiles`, which copies 5,000 files from a guest's archive and prints how
      long marking them took, the figure ADR-0129 records. It adds 5,000 rows to your quarantine database. The unit run
      marks a tree of 50 files instead.
