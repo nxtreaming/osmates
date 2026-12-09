@@ -38,12 +38,11 @@ For other targets, see [Building](building.md#make-targets) or run `make help`.
 `make test-build` builds the package's tests once with `swift build --build-tests`, and four goals run on that build,
 each in `swift test` runs of its own:
 
-1. `make test-swift`: the unit tests, without the fuzz suites, `RepositoryChecks`, `OSMatesApplicationTests`,
-   `OSMatesHypervisorTests` and the hardware encoder's suites; then `LowLatencyEncoderTests` and `RendererFramesTests`
-   in a process of their own, and once more in a new one if that fails; then `OSMatesApplicationTests` and
-   `OSMatesHypervisorTests` at most 24 tests at a time (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`). Started all
-   at once on CI's 3 cores, the last two targets' tests queue behind each other past the bounds of their waits
-   ([Time in tests](#time-in-tests)). Every run goes before any fails the goal.
+1. `make test-swift`: the unit tests, without the fuzz suites, `RepositoryChecks`, `OSMatesApplicationTests` and
+   `OSMatesHypervisorTests`, then those two targets at most 24 tests at a time
+   (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`). Started all at once on CI's 3 cores, their tests queue behind
+   each other past the bounds of their waits ([Time in tests](#time-in-tests)). Both runs go before either fails the
+   goal.
 2. `make test-repository`: `RepositoryChecks`, which tests no module of its own. It checks the scripts, the docs, the
    release files and what each module imports, such as `ReferenceTests`, `ReleaseNotesTests`, `ThreatModelTests` and
    `SharedModuleImportsTests`, so a change to a script or a doc is checked with this goal alone.
@@ -97,9 +96,9 @@ Only the fuzz corpus run sets `SWIFT_BACKTRACE=enable=yes`, so that a child that
 other runs the backtracer makes the slow-input exit tests of `FuzzRunnerTests` end with success, and makes macOS tools
 such as `tar` and `ssh-keygen` print a warning into the output their tests read.
 
-Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `encoder`, `encoder-again`,
-`application-hypervisor`, `repository`, `timing`, `fuzz`, `capture`, `metal`), one JSON line per event as it happens,
-so the file is whole up to the moment a run is ended. A goal replaces only its own runs' files. The tests a run started and never ended:
+Each run also writes Swift Testing's events to `.build/test-results/<run>.jsonl` (`unit`, `application-hypervisor`,
+`repository`, `timing`, `fuzz`, `capture`, `metal`), one JSON line per event as it happens, so the file is whole up to
+the moment a run is ended. A goal replaces only its own runs' files. The tests a run started and never ended:
 
 ```sh
 jq -r 'select(.kind == "event") | .payload | select(.kind == "testStarted" or .kind == "testEnded")
@@ -116,15 +115,15 @@ socket whose reads and writes wait on a dispatch source, and `FakeGate` for a fa
 `OSMatesGuestAgentTests` plays the agent's end of a socket pair on a `Thread`, with a read limit (`SO_RCVTIMEO`). Every
 wait has a bound and passes a cancel on ([Code conventions](conventions.md#rules-every-change-follows)).
 
-A system call can block too. With low-latency rate control, VideoToolbox's first compression session lists the Mac's
-cameras through CoreMediaIO, and on hosted runners that list sometimes never comes: views waiting for it once held
-every thread of the pool until the unit run's deadline, and every later session of the process waits behind it.
-`ViewStream` makes each session on a thread of its own and holds its view as `encoderUnavailable` when none comes
-within 5 seconds ([ADR-0174](../adr/0174-remote-view-and-control.md)). It and the view sources take the encoder's
-factory, and `ViewStreamTests` and `ViewSourcesTests` give them one that answers each frame at once.
-`LowLatencyEncoderTests` and `RendererFramesTests`, which need the hardware encoder, make its session on a
-`TestThread` and run in a process of their own, which a second process follows when it fails, as CoreMediaIO's answer
-can come to a new process.
+A system call can block too. With low-latency rate control, VideoToolbox's first compression session makes a reaction
+observer that lists the Mac's cameras through CoreMediaIO, and on hosted runners that list sometimes never comes:
+views waiting for it once held every thread of the pool until the unit run's deadline, and every later session of the
+process waits behind it. `ViewStream` makes each session on a thread of its own and holds its view as
+`encoderUnavailable` when none comes within 5 seconds ([ADR-0174](../adr/0174-remote-view-and-control.md)). It and the
+view sources take the encoder's factory, and `ViewStreamTests` and `ViewSourcesTests` give them one that answers each
+frame at once. `LowLatencyEncoderTests` and `RendererFramesTests` make the hardware encoder's sessions with
+VideoToolbox's default rate control, which lists no camera, and `LowLatencyEncoderTests` checks that a view's encoder
+asks for low latency.
 
 `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` narrows the pool, so a test that blocks it hangs on any Mac. Use it to check
 that every run ends: tests that measure wall-clock time fail under it.
@@ -142,8 +141,8 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
   waits, the summary of a guest's refused requests, Activity's tail interval, a forward's UDP idle, retries and notices,
   and a diagnostics collection's bounds wait the same way. Leases and the agent pointer's pace stay on the Mac's time,
   and so do the runner's re-checks of its own state every 50 to 100 ms, whose deadlines count on its clock.
-- A test hands such code a `ManualClock` from `OSMatesTesting`, waits with `eventually` until `sleepers` says the code
-  waits on it, and moves it with `advance(by:)`. A limit is checked on that clock: moved to just short of it, the
+- A test hands such code a `ManualClock` from `OSMatesTesting`, waits until `sleepers` says the code waits on it, with
+  `untilSleepers(_:)` rather than a timed `eventually`, and moves it with `advance(by:)`. A limit is checked on that clock: moved to just short of it, the
   waiter still sleeps; moved the rest of the way, it answers. "Nothing happens meanwhile" moves the clock past the time
   and looks, rather than sleeping and looking.
 - A running machine's heartbeats and guest monitor wait on the runner's clock too, so on a `ManualClock` they go round
@@ -159,7 +158,10 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
   waits for a snapshot is seen waiting by the runner's `agentWaiters`, and a machine's second setting change by the
   supervisor's `turns`. A model's observable state is waited for with `observing(until:)` from
   `OSMatesExpectations`, which looks again at each change of what its condition read: a target's `@MainActor` suites
-  share one main thread, and on CI's 3 cores a library model's load waited more than 3 seconds for its turns.
+  share one main thread, and on CI's 3 cores a library model's load waited more than 3 seconds for its turns. A fake's
+  count is waited for the same way, through a `CountWatch` it keeps: the clock's sleepers, the Dock tile's pictures,
+  the calls a fake machine control holds, and the requests and held listings of the presentation tests'
+  `ForwardingService`.
 - Each module keeps a test or two on the real clock, with bounds that only tell one outcome from another, so that the
   default clock's wiring still runs.
 

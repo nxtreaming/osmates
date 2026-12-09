@@ -44,7 +44,8 @@ import Testing
         #expect(VirtualMachineToolbox.describe(startsAtLogin: false) == "Doesn't start at login.")
     }
 
-    // Only when it is on, with what it costs (ADR-0157).
+    // Only when it is on, with what it costs (ADR-0157); Vulkan on Apple Virtualization needs the guest's Linux 7.2 and
+    // Mesa 26.2.4 (ADR-0223).
     @Test func saysWhenAMachineHasAcceleration() {
         var machine = MachineConfiguration(
             name: "desk", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
@@ -58,13 +59,44 @@ import Testing
 
         machine.acceleratedGraphics = true
         let line =
-            "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU; the machine can't be suspended or keep its memory "
-            + "in a snapshot."
-        #expect(info().contains(line))
+            "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU, and Vulkan with Linux 7.2 and Mesa 26.2.4 or later; "
+            + "the machine can't be suspended or keep its memory in a snapshot."
+        #expect(info().contains(line), "\(info())")
         #expect(!info().contains("snapshots with memory and suspend"), "the 3D line says it has none")
-        #expect(VirtualMachineToolbox.describe(acceleratedGraphics: true) == line)
-        #expect(VirtualMachineToolbox.describe(acceleratedGraphics: false) == "3D acceleration: off.")
         #expect(VirtualMachineToolbox.describe(acceleratedGraphics: true, of: MachineDetails(machine)) == line)
+        #expect(VirtualMachineToolbox.describe(acceleratedGraphics: false) == "3D acceleration: off.")
+        #expect(
+            VirtualMachineToolbox.describe(acceleratedGraphics: true)
+                == "3D acceleration: on, OpenGL ES 3.0 and Vulkan on the Mac's GPU; the machine can't be suspended or "
+                + "keep its memory in a snapshot.")
+    }
+
+    // On the engine Venus runs with any kernel, except in a run on 16 KiB pages whose driver needs 4 KiB, until OSMates
+    // starts the machine again (ADR-0193 point 7).
+    @Test func saysWhetherAnEngineRunHasVulkan() {
+        var machine = MachineConfiguration(
+            name: "desk", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
+            network: nil, display: DisplaySpec(width: 1280, height: 800), account: GuestAccount(user: "me"),
+            engine: .hypervisor, acceleratedGraphics: true)
+        func info(_ state: VirtualMachineState = .stopped, thisRun: Bool? = nil) -> String {
+            var info = MachineInfo(
+                status: VirtualMachineStatus(id: machine.id, name: "desk", state: state), configuration: machine)
+            info.fourKiBPagesThisRun = thisRun
+            return VirtualMachineToolbox.describe(info).description
+        }
+        let both = VirtualMachineToolbox.linuxAcceleratedGraphics
+        #expect(info().contains(both), "\(info())")
+        #expect(info(.running, thisRun: false).contains(both), "a driver with blob alignment")
+
+        machine.fourKiBPages = true
+        #expect(info().contains(both), "the next start has its pages")
+        #expect(info(.running, thisRun: true).contains(both))
+        let stale = info(.running, thisRun: false)
+        #expect(
+            stale.contains(
+                "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU, and Vulkan once OSMates starts the machine "
+                    + "again; it can't be suspended or keep its memory in a snapshot."), "\(stale)")
+        #expect(!stale.contains(both))
     }
 
     // ADR-0193 point 7: a machine whose 3D runs on the engine says the pages its guest's addresses are mapped in; one on

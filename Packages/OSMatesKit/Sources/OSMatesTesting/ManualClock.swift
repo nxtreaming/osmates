@@ -30,6 +30,7 @@ public final class ManualClock: Clock {
     }
 
     private let state = Mutex(State())
+    private let sleeperCount = CountWatch()
 
     public init() {}
 
@@ -52,6 +53,12 @@ public final class ManualClock: Clock {
         state.withLock { $0.sleepers.count }
     }
 
+    // Returns once `count` sleeps wait for the clock, looked at as they come and go: false only when the test's time
+    // limit or its cancel ended the wait.
+    public func untilSleepers(_ count: Int) async -> Bool {
+        await sleeperCount.until { $0 == count }
+    }
+
     public func sleep(until deadline: Instant, tolerance: Duration? = nil) async throws {
         let id = UUID()
         try await withTaskCancellationHandler {
@@ -60,6 +67,7 @@ public final class ManualClock: Clock {
                     if Task.isCancelled { return nil }
                     if deadline <= state.now { return true }
                     state.sleepers[id] = (deadline, continuation)
+                    sleeperCount.set(state.sleepers.count)
                     return false
                 }
                 switch isDue {
@@ -69,7 +77,10 @@ public final class ManualClock: Clock {
                 }
             }
         } onCancel: {
-            state.withLock { $0.sleepers.removeValue(forKey: id) }?.continuation.resume(throwing: CancellationError())
+            state.withLock { state in
+                defer { sleeperCount.set(state.sleepers.count) }
+                return state.sleepers.removeValue(forKey: id)
+            }?.continuation.resume(throwing: CancellationError())
         }
     }
 
@@ -80,6 +91,7 @@ public final class ManualClock: Clock {
             for id in due.keys {
                 state.sleepers[id] = nil
             }
+            sleeperCount.set(state.sleepers.count)
             return due.values.map(\.continuation)
         }
         for continuation in due {

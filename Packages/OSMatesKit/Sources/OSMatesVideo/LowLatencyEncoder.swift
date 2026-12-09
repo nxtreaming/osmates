@@ -53,6 +53,23 @@ public final class LowLatencyEncoder: @unchecked Sendable {
 
     public typealias Handler = @Sendable (Encoded) -> Void
 
+    // With low-latency rate control VideoToolbox makes a reaction observer, whose first one in a process lists the
+    // Mac's cameras through CoreMediaIO; a hosted runner may never answer, and every later session waits behind it. A
+    // view's encoder takes it, and the tests of the encoder's own work take VideoToolbox's default.
+    enum RateControl {
+        case lowLatency, standard
+
+        var specification: [CFString: Any] {
+            var specification: [CFString: Any] = [
+                kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
+            ]
+            if self == .lowLatency {
+                specification[kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = true
+            }
+            return specification
+        }
+    }
+
     private final class Context: @unchecked Sendable {
         // Set once at creation and read by VideoToolbox's callback thread.
         let generation: UInt64
@@ -73,18 +90,24 @@ public final class LowLatencyEncoder: @unchecked Sendable {
     private let context: Context
     private let state = Mutex((frames: Int64(0), isInvalidated: false))
 
-    public init(
+    public convenience init(
         width: Int, height: Int, bitRate: Double, interval: Duration, generation: UInt64,
+        handler: @escaping Handler
+    ) throws(Failure) {
+        try self.init(
+            width: width, height: height, bitRate: bitRate, interval: interval, generation: generation,
+            rateControl: .lowLatency, handler: handler)
+    }
+
+    init(
+        width: Int, height: Int, bitRate: Double, interval: Duration, generation: UInt64, rateControl: RateControl,
         handler: @escaping Handler
     ) throws(Failure) {
         self.width = max(2, width & ~1)
         self.height = max(2, height & ~1)
         self.interval = interval
         context = Context(generation: generation, handler: handler)
-        let specification: [CFString: Any] = [
-            kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true,
-            kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true,
-        ]
+        let specification = rateControl.specification
         let attributes: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferWidthKey: self.width,
