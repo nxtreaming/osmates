@@ -445,10 +445,23 @@ import Testing
         try await stop(machine, run)
     }
 
-    // The bound ends the pass, and what it stopped and staged is put back past it.
+    // The bound ends the pass, and what it stopped and staged is put back past it. The runner's clock moves only as
+    // msiexec answers, 400 ms each, so the third try passes the 1 s bound however long the staging took.
     @Test func aPassPastItsBoundStartsTheServiceAgainAndCleansUp() async throws {
+        let clock = ManualClock()
+        let codes: [String: Int32] = ["msiexec.exe": 1618]
+        let exits = Self.exits(codes)
         let (_, machine, coordinator, run) = try await running(
-            codes: ["msiexec.exe": 1618], retryFor: .seconds(30), driverPassLimit: .seconds(1))
+            codes: codes, retryFor: .seconds(30), driverPassLimit: .seconds(1), installerRetryEvery: .zero,
+            clock: clock
+        ) {
+            $0.responder = { command in
+                if command.arguments.joined(separator: " ").contains("msiexec.exe") {
+                    clock.advance(by: .milliseconds(400))
+                }
+                return await exits(command)
+            }
+        }
         try await ended(coordinator)
 
         let reason = try #require(Self.notInstalled(coordinator.events))

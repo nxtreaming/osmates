@@ -134,7 +134,8 @@ extension LibraryModelTests {
         let caller = Task { await model.follow().value }
         #expect(model.follow() == following)
 
-        try await eventually(timeout: .seconds(3)) { model.isLoaded && service.calls("events") >= 2 }
+        try await observing { model.isLoaded }
+        try #require(await service.untilCalls("events", atLeast: 2))
         try await Task.sleep(for: .milliseconds(100))
         // The load's request, then one wait; a second stream would have asked twice more.
         #expect(service.calls("events") == 2)

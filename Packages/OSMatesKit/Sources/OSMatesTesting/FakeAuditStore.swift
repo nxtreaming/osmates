@@ -32,6 +32,7 @@ public final class FakeAuditStore: AuditStore, Sendable {
 
     private let state = Mutex(State())
     private let reads = BlockingGate()
+    private let waitingReadCount = CountWatch()
 
     public init(files: [String: Data] = [:]) {
         state.withLock { state in
@@ -99,6 +100,12 @@ public final class FakeAuditStore: AuditStore, Sendable {
 
     public var waitingReads: Int {
         state.withLock { $0.waitingReads }
+    }
+
+    // Returns once a read waits for the release, as it comes: false only when the test's time limit or its cancel ended
+    // the wait.
+    public func untilAReadWaits() async -> Bool {
+        await waitingReadCount.until { $0 > 0 }
     }
 
     // How many bytes reads took of each file since the last reset, and how often `list` opened every file.
@@ -178,10 +185,14 @@ public final class FakeAuditStore: AuditStore, Sendable {
     }
 
     public func read(_ file: String, from offset: UInt64, upTo end: UInt64?) throws -> Data {
-        state.withLock { $0.waitingReads += 1 }
+        state.withLock { state in
+            state.waitingReads += 1
+            waitingReadCount.set(state.waitingReads)
+        }
         let released = reads.pass()
         return try state.withLock { state in
             state.waitingReads -= 1
+            waitingReadCount.set(state.waitingReads)
             guard released else { throw AuditStoreError.failed(HeldPastLimit(call: "A read of \(file)").description) }
             if let failure = state.readFailure { throw AuditStoreError.failed(failure) }
             guard let data = state.files[file]?.data else { throw AuditStoreError.failed("\(file) is missing") }
