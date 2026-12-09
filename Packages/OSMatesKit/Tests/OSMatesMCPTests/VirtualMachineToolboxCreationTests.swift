@@ -43,6 +43,22 @@ import Testing
         #expect(result["isError"] != true, "\(text(result))")
     }
 
+    // macOS 27 opens no web page with fewer than 4 CPUs: the template's 4 without cpus, and the agent's fewer as given.
+    @Test func vmCreateGivesMacOSFourCPUsUnlessItNamesThem() async throws {
+        for (name, cpus, expected) in [("mac", nil, 4), ("small", 2, 2)] as [(String, Int?, Int)] {
+            var arguments: [String: JSONValue] = ["name": .string(name), "image": "macos", "password": "secret"]
+            arguments["wait_seconds"] = 0
+            arguments["cpus"] = cpus.map { .number(Double($0)) }
+            let result = try await harness.callTool("vm_create", .object(arguments))
+            #expect(result["isError"] != true, "\(text(result))")
+            try await eventually(every: .milliseconds(10)) {
+                await store.records.values.contains { $0.request.name == name }
+            }
+            let creation = try #require(await store.records.values.first { $0.request.name == name })
+            #expect(creation.request.cpuCount == expected, "\(name)")
+        }
+    }
+
     @Test func vmCreateRefusesTheRequestBeforeTheJob() async throws {
         let image = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).qcow2")
         try Data("qcow2".utf8).write(to: image)

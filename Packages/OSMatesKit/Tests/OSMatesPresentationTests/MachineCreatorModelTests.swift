@@ -222,6 +222,21 @@ import Testing
         #expect(model.problems(for: .password).isEmpty)
     }
 
+    // macOS 27 opens no web page with fewer than 4 CPUs: the form starts at the template's 4, from Apple or an IPSW,
+    // and takes the restore image's 2 from the person.
+    @Test func macOSStartsAtFourCPUsAndTakesFewerFromThePerson() async throws {
+        let model = try await makeModel()
+        await model.load()
+        for id in ["macos", "macos-file"] {
+            try choose(id, in: model)
+            #expect(model.cpuCount == 4 && model.request?.cpuCount == 4, "\(id)")
+            #expect(model.cpuRange.lowerBound == 2, "\(id)")
+        }
+        try choose("macos", in: model)
+        model.cpuCount = 2
+        #expect(model.request?.cpuCount == 2 && model.problems(for: .cpuCount).isEmpty)
+    }
+
     // A Linux desktop needs a password typed twice, a server takes one or none, and either goes in the request
     // (ADR-0215).
     @Test func linuxAsksForAPasswordOnlyForADesktop() async throws {
