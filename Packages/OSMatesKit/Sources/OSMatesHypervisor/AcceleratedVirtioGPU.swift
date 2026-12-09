@@ -519,7 +519,8 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         var bytes: Data
     }
 
-    // No renderer object: virglrenderer serializes none (ADR-0157 point 6), so only a device its driver reset saves.
+    // No renderer object: virglrenderer serializes none (ADR-0157 point 6), so only a device whose renderer holds
+    // nothing of the guest's saves.
     struct SavedState: Codable, Equatable, Sendable {
         var transport: TransportState
         var events: UInt32
@@ -532,10 +533,28 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     static let savedPage = 4096
     private static let name = "the virtio GPU with 3D acceleration"
 
+    // Its driver reset the device, or Windows stopped the driver, which ended every context, mapping and fence; the
+    // resources such a driver keeps are its own, and it resets the device before it starts again (ADR-0248).
+    var holdsNoContext: Bool {
+        deviceLock.withLock { holdsNoContextLocked }
+    }
+
+    // With `deviceLock` held: the renderer's thread never waits for it.
+    private var holdsNoContextLocked: Bool {
+        guard capturedTransport().status & Self.driverOK != 0 else { return true }
+        let counters = gpu.counters
+        return counters.contexts == 0 && counters.mappedBytes == 0 && counters.pendingFences == 0
+            && (hostVisible?.mapped.isEmpty ?? true)
+    }
+
     func capture() throws -> DeviceState {
         try deviceLock.withLock {
             let transport = capturedTransport()
-            guard transport.status & Self.driverOK == 0 else {
+            guard holdsNoContextLocked else {
+                let counters = gpu.counters
+                Self.logger.notice(
+                    "The accelerated GPU is not saved: its renderer holds \(counters.contexts) contexts, \(counters.resources) resources, \(counters.mappedBytes >> 10) KiB mapped and \(counters.pendingFences) fences of the guest's"
+                )
                 throw HypervisorError.snapshotFailed(AcceleratedGraphics.gpuInUse)
             }
             return .acceleratedGPU(
@@ -554,9 +573,6 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     // Into a device whose renderer started and holds nothing of a guest's; checked as if the guest had written it.
     func restore(_ saved: DeviceState) throws {
         guard case .acceleratedGPU(let saved) = saved else { throw DeviceState.mismatch(Self.name, saved) }
-        guard saved.transport.status & Self.driverOK == 0 else {
-            throw DeviceState.invalid(Self.name, "was saved while its driver held it")
-        }
         guard saved.displays.count == scanoutCount else {
             throw DeviceState.invalid(
                 Self.name, "has \(saved.displays.count) scanouts, and the machine \(scanoutCount)")
@@ -577,6 +593,12 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         try framebufferMemory.map { try Self.check(saved.framebufferPages, in: $0) }
         try deviceLock.withLock {
             try restoreTransport(saved.transport, device: Self.name)
+            // A stopped driver that stays set up finds the features it took; it resets the device before it starts.
+            if saved.transport.status & Self.driverOK != 0 {
+                gpu.driverReady(
+                    features: GPUFeatures(rawValue: UInt32(truncatingIfNeeded: negotiatedFeatures)).intersection(
+                        .offered))
+            }
             events = saved.events
             for (index, display) in saved.displays.enumerated() {
                 displays[index] = Display(

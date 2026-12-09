@@ -946,10 +946,24 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         if let stall = gate.read({ holds, _ in holds.stalls.first }) {
             throw HypervisorError.snapshotFailed(stall.reason.cause)
         }
+        await awaitGPULetGo()
         return try await withCheckedThrowingContinuation { continuation in
             snapshotQueue.async { [self] in
                 continuation.resume(with: Result { try holdAndSuspend(into: files, commit: commit) })
             }
+        }
+    }
+
+    static let gpuLetGoWait = Duration.seconds(10)
+
+    // A 3D driver that Windows stopped ends its contexts as the programs that used the GPU let go of it, which can come
+    // after the stop returned; the guest runs meanwhile (ADR-0248).
+    private func awaitGPULetGo() async {
+        guard let gpu = gpu as? AcceleratedVirtioGPU else { return }
+        let clock = ContinuousClock()
+        let end = clock.now + Self.gpuLetGoWait
+        while !gpu.holdsNoContext, clock.now < end {
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
@@ -1393,6 +1407,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     public func snapshot(into directory: URL, includingMemory: Bool) async throws {
         if let stall = gate.read({ holds, _ in holds.stalls.first }) {
             throw HypervisorError.snapshotFailed(stall.reason.cause)
+        }
+        if includingMemory {
+            await awaitGPULetGo()
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in

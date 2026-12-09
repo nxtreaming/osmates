@@ -2,9 +2,9 @@ import Foundation
 import OSMatesDomain
 
 // A Windows guest's GPU with 3D acceleration keeps state in the Mac's renderer that nothing saves, so its agent stops
-// the GPU in Windows before a save of memory, as a driver update does: Direct3D and Vulkan programs lose their device
-// and the desktop draws on the basic display. A snapshot starts it again after its save; a restored machine at its
-// agent's first hand-out (ADR-0248).
+// the GPU in Windows before a save of memory, as a driver update does: Direct3D and Vulkan programs lose their device,
+// and some quit. A snapshot starts it again after its save; a restored machine at its agent's first hand-out
+// (ADR-0248).
 extension VirtualMachineRunner {
     // Nil once the GPU stopped, or when this run's memory needs no stop.
     func stopGPUForSave() async -> SavedMemoryRefusal? {

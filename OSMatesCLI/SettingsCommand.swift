@@ -393,7 +393,7 @@ extension VirtualMachineCommand {
                 discussion: """
                     --no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep \
                     its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and \
-                    programs that draw with it lose their device. Windows machines have it unless it is turned off, \
+                    programs that draw with it can quit. Windows machines have it unless it is turned off, \
                     and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines \
                     from their creation. With it off, Windows draws Direct3D on its processors.
                     """))

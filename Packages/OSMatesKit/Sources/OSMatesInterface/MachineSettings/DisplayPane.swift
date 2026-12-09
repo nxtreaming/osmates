@@ -195,7 +195,7 @@ struct DisplayPane: View {
                 Group {
                     if model.isWindows {
                         Text(
-                            "Runs Direct3D 11 and Vulkan on the Mac’s GPU. Suspending the machine or taking a snapshot with memory restarts the GPU, and programs that draw with it lose their device. Turn it off if Windows shows a black or frozen screen; Windows then draws with its processors.",
+                            "Runs Direct3D 11 and Vulkan on the Mac’s GPU. Suspending the machine or taking a snapshot with memory restarts the GPU, and programs that draw with it can quit. Turn it off if Windows shows a black or frozen screen; Windows then draws with its processors.",
                             bundle: .module
                         )
                     } else {

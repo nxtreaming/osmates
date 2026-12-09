@@ -159,7 +159,7 @@ import Testing
         #expect(
             VirtualMachineToolbox.windowsAcceleratedGraphics
                 == "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; a suspend or a snapshot with memory "
-                + "restarts the GPU, and programs that draw with it lose their device.")
+                + "restarts the GPU, and programs that draw with it can quit.")
         #expect(!info.contains("OpenGL ES") && info.contains("snapshots with memory and suspend"), "\(info)")
 
         MachineSettingChange.acceleratedGraphics(false).apply(to: &machine)

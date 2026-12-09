@@ -499,10 +499,11 @@ typealias V = VirglRequests
         #expect(harness.device.pointer(onScanout: 1) == nil)
     }
 
-    // virglrenderer keeps the state a driver gave it, which nothing saves (ADR-0157 point 6). Once the driver reset the
-    // device, its transport, the displays, BAR 0's memory and the place BAR 0 stopped decoding at come back into a new
-    // device, whose BAR 0 gets the memory again where it decodes (ADR-0248).
-    @Test func savesOnceItsDriverResetIt() throws {
+    // virglrenderer keeps the state a driver gave it, which nothing saves (ADR-0157 point 6). A device whose renderer
+    // holds nothing of the guest's saves, set up or reset: its transport, the displays, BAR 0's memory and the place
+    // BAR 0 stopped decoding at come back into a new device, whose BAR 0 gets the memory again where it decodes
+    // (ADR-0248).
+    @Test func savesOnlyWhatTheRendererDoesNotHold() throws {
         let harness = try AcceleratedGPUHarness(system: .windows, framebuffer: true)
         defer { harness.device.stop() }
         let device = harness.device
@@ -513,7 +514,24 @@ typealias V = VirglRequests
         try #require(UnsafeMutableRawPointer(bitPattern: host)).storeBytes(
             of: 0x1122_3344, toByteOffset: 0x5004, as: UInt32.self)
         harness.start()
+        #expect(harness.type(V.contextCreate(1, capset: 1)) == 0x1100)
+        #expect(harness.type(V.header(0x0101) + V.words(1, 2, 640, 400)) == 0x1100)
+        #expect(!device.holdsNoContext)
         #expect(throws: HypervisorError.snapshotFailed(AcceleratedGraphics.gpuInUse)) { try device.capture() }
+        // A driver that Windows stopped destroyed its contexts and keeps its own resource; the device stays set up.
+        #expect(harness.type(V.header(0x0201, context: 1)) == 0x1100)
+        #expect(device.holdsNoContext)
+        let setUp = try device.capture()
+        guard case .acceleratedGPU(let setUpState) = setUp else {
+            Issue.record("\(setUp.kind)")
+            return
+        }
+        #expect(setUpState.transport.status == 15)
+        let other = try AcceleratedGPUHarness(system: .windows, framebuffer: true)
+        defer { other.device.stop() }
+        try other.device.restore(setUp)
+        #expect(other.device.holdsNoContext)
+        #expect(try other.device.capture() == setUp)
 
         let retina = DisplaySpec(width: 2880, height: 1800, scale: 2)
         _ = device.setPreferredSize(retina, scanout: 0)
@@ -556,13 +574,6 @@ typealias V = VirglRequests
             return
         }
         #expect(throws: HypervisorError.self) { try harness.device.restore(.stateless) }
-        var held = state
-        held.transport.status = 15
-        #expect(
-            throws: DeviceState.invalid("the virtio GPU with 3D acceleration", "was saved while its driver held it")
-        ) {
-            try harness.device.restore(.acceleratedGPU(held))
-        }
         var twice = state
         twice.framebufferPages = [
             .init(offset: 0, bytes: Data(count: 4096)), .init(offset: 0, bytes: Data(count: 4096)),
