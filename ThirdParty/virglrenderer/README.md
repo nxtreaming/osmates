@@ -92,13 +92,13 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
     - `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop` runs a Linux guest's Vulkan desktop on
       them, whose mappable allocations' blobs share their memory's shm.
   - `b93c6a42`, `60125c19`, `93ea8f9d`, `c226ce71`: the Direct3D renderer behind capability set 7, for the
-    Microsoft-signed Windows 3D driver package's user-mode driver, which a Debug build runs on the accelerated GPU.
+    Microsoft-signed Windows 3D driver package's user-mode driver, which every Windows machine with 3D runs.
     - `b93c6a42` adds the renderer and its generated protocol, unchanged with their copyright lines from the fork of
       virglrenderer of their authors at `dd0652b1`, wire format 2, the version the package's user-mode driver checks
       exactly. It builds behind an option, with directx-native's headers as a subproject.
     - `60125c19` answers the capability set with DXMT's capabilities on an arm64 Mac, without loading DXMT into the
       process that fills it, the worker. The render server's contexts there run its arm64 slice, whose backend is
-      DXMT whatever the environment names, and DXMT has no Direct3D 12.
+      DXMT whatever the environment names. `29366e70` gives the set its Direct3D 12 answer.
     - `93ea8f9d` has the render server run a capability set 7 context in a process of the Direct3D renderer, as it runs
       a Venus one in Venus', and gives such a context a second socket for the fences of its rings 32 to 63, which a
       thread of the context's process takes as they come: each waits for the guest's arm of a Windows event, which
@@ -163,6 +163,21 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
     `VirglRendererTests.answersTheTimerQueriesItOffers`
     (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererTests.swift`) does the same through the worker's renderer
     on the Mac.
+  - `29366e70` neptune: offer Direct3D 12 only with VIRGL_RENDERER_D3D12, from the backend's exports, for the
+    Direct3D series and not for upstream. `VIRGL_RENDERER_D3D12`, a flag of the fork's, which the worker sets only for
+    a machine a Debug build's switch names (ADR-0193's Windows amendment), has a Direct3D context's process bind the
+    backend's Direct3D 12 entry points, `D3D12CreateDevice`, the root signature serializers, `D3D11On12CreateDevice`
+    and the heap import, and the capability set report D3D12, and DXIL with DXMT, where the library
+    `virgl_renderer_set_d3d12_library` names exports `D3D12CreateDevice`. On macOS that is read from the library's
+    export trie, so the worker does not load DXMT to fill the set. Without the flag the set has neither bit,
+    whatever the library, `NPT_CAPSET_D3D12` or `NPT_CAPSET_CAPS` say, and the context's process binds none of them.
+    Its test, `tests/test_neptune_d3d12.c`, runs on the Mac against stand-in libraries with and without
+    `D3D12CreateDevice`, a universal one among them: the set with and without the flag and with the overrides, the
+    library slot, and the export lookup. On the real renderer and render server,
+    `VirglRendererTests.offersDirect3D12WhereTheSwitchAndTheBackendHaveIt` reads the set a Windows guest's device
+    offers for a library with and without `D3D12CreateDevice`, the switch on and off, and
+    `offersNoDirect3D12WithTodaysDXMT` the set for `make dxmt`'s library, which has no Direct3D 12 yet
+    (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererDirect3DTests.swift`).
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) is superseded by upstream's
   eventfd emulation (!1727), which only a renderer started with `VIRGL_RENDERER_THREAD_SYNC` uses; the worker starts
   none, so virglrenderer keeps no fence thread on macOS and the worker's polling retires Venus' fences from the shared
