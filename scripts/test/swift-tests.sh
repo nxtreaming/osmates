@@ -23,11 +23,18 @@ run() {
 
 case ${1:-} in
 unit)
-    # Both runs go before either fails. Started all at once on CI's 3 cores, the tests of these two targets queue
-    # behind each other past the bounds of their waits (testing.md).
+    # Every run goes before any fails. Started all at once on CI's 3 cores, the tests of the last two targets queue
+    # behind each other past the bounds of their waits. The hardware encoder's suites run in a process of their own:
+    # VideoToolbox's first low-latency session lists the cameras through CoreMediaIO, whose answer a hosted runner
+    # may never send, and every later session of that process waits behind it. A second process asks again
+    # (testing.md).
     failed=0
     run 1200 unit --package-path "$package" --skip-build --skip OSMatesApplicationTests --skip OSMatesHypervisorTests \
-        --skip FuzzTests --skip RepositoryChecks || failed=$?
+        --skip FuzzTests --skip RepositoryChecks --skip LowLatencyEncoderTests --skip RendererFramesTests || failed=$?
+    encoder() {
+        run 240 "$1" --package-path "$package" --skip-build --filter 'LowLatencyEncoderTests|RendererFramesTests'
+    }
+    encoder encoder || encoder encoder-again || failed=$?
     export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=24
     run 480 application-hypervisor --package-path "$package" --skip-build \
         --filter 'OSMatesApplicationTests|OSMatesHypervisorTests' --skip FuzzTests || failed=$?
