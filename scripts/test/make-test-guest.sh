@@ -96,7 +96,7 @@ tar -xzf "$DOWNLOADS/$ROOTFS" -C "$build/root"
 
 packages=()
 while IFS= read -r package; do packages+=("$package"); done < <(
-    xcrun swift "$REPO_ROOT/scripts/test/fetch-alpine-packages.swift" \
+    xcrun --sdk macosx swift "$REPO_ROOT/scripts/test/fetch-alpine-packages.swift" \
         --keys "$build/root/etc/apk/keys" --output "$DOWNLOADS" \
         --repository "$ALPINE_MIRROR/main/aarch64" --repository "$ALPINE_MIRROR/community/aarch64" \
         "${PACKAGES[@]}"

@@ -21,7 +21,7 @@ pack)
     bin=$(swift build --package-path "$package" --show-bin-path) || exit
     products=$(cd "$bin" && pwd -P) || exit
     products=${products#"$PWD"/}
-    platform=$(xcrun --show-sdk-platform-path)/Developer
+    platform=$(xcrun --sdk macosx --show-sdk-platform-path)/Developer
     rm -rf "$folder"
     mkdir -p "$folder/testing" || exit
     # Its overlays, such as _Testing_Foundation, load with it and have to match it.
