@@ -79,6 +79,25 @@ extension MachineCreatorModelTests {
         #expect(listing.machines.isEmpty && listing.creations.isEmpty)
     }
 
+    // The model's fewer CPUs for macOS become the template's 4, which the person can still lower in the form.
+    @Test func aMacOSDraftBelowFourCPUsFillsFour() async throws {
+        let model = try await makeModel()
+        await model.load()
+        let drafter = FakeMachineDrafter(
+            answer: .draft(
+                MachineDraft(
+                    system: .macOS, image: "macos", cpuCount: 2, memorySize: 8 << 30, diskSize: 64 << 30,
+                    note: "A light macOS machine for Safari.")))
+        let assistant = assistant(drafter)
+        assistant.words = "A light macOS machine to test my site in Safari"
+        await assistant.start(into: model)?.value
+
+        #expect(model.template?.id == "macos" && model.cpuCount == 4 && model.request?.cpuCount == 4)
+        #expect(model.draft?.adjustments == [.cpuCount(asked: 2, given: 4)])
+        model.cpuCount = 2
+        #expect(model.request?.cpuCount == 2 && model.problems(for: .cpuCount).isEmpty)
+    }
+
     // A Windows draft opens Windows' form, which still asks for Microsoft's ISO and a password.
     @Test func aWindowsDraftStillAsksForTheISO() async throws {
         let model = try await makeModel()

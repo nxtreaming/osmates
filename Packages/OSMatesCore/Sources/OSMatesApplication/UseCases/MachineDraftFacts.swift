@@ -68,9 +68,9 @@ public struct MachineDraftFacts: Sendable {
             }
         }
         let limits = ResourceLimits(of: onEngine, host: host)
+        let cpuCounts = MachineDraft.cpuCounts(of: onEngine, within: limits)
         let kept = HostCapacity.memoryKeptForTheMac
-        text += "\(image) on \(onEngine.engine.rawValue): CPUs \(limits.cpuCounts.lowerBound) to"
-        text += " \(limits.cpuCounts.upperBound)."
+        text += "\(image) on \(onEngine.engine.rawValue): CPUs \(cpuCounts.lowerBound) to \(cpuCounts.upperBound)."
         text += " Memory \(Self.size(limits.memorySizes.lowerBound)) to \(Self.size(limits.memorySizes.upperBound));"
         text += " this Mac has \(Self.size(host.memorySize)) and keeps \(Self.size(kept)) for itself."
         text += " Disk \(Self.size(onEngine.minimums.diskSize)) to \(Self.size(MachineConfiguration.maximumDiskSize))."

@@ -85,7 +85,8 @@ public struct MachineDraft: Codable, Hashable, Sendable {
         let onEngine = draft.engine.flatMap(template.on) ?? template
         let limits = ResourceLimits(of: onEngine, host: host)
 
-        let cpus = min(max(cpuCount, limits.cpuCounts.lowerBound), limits.cpuCounts.upperBound)
+        let cpuCounts = Self.cpuCounts(of: onEngine, within: limits)
+        let cpus = min(max(cpuCount, cpuCounts.lowerBound), cpuCounts.upperBound)
         if cpus != cpuCount {
             adjustments.append(.cpuCount(asked: cpuCount, given: cpus))
         }
@@ -137,6 +138,14 @@ public struct MachineDraft: Codable, Hashable, Sendable {
         draft.shares = kept
         draft.note = Self.shown(note, limit: Self.maximumNoteLength)
         return FittedDraft(draft: draft, template: template, adjustments: adjustments)
+    }
+
+    // A macOS draft gets no fewer than its template's CPUs, as web pages stay blank in macOS 27 with fewer (WebKit bug
+    // 323881); the person can still lower them in the form.
+    public static func cpuCounts(of template: MachineTemplate, within limits: ResourceLimits) -> ClosedRange<Int> {
+        guard template.system == .macOS else { return limits.cpuCounts }
+        let least = min(max(limits.cpuCounts.lowerBound, template.defaults.cpuCount), limits.cpuCounts.upperBound)
+        return least...limits.cpuCounts.upperBound
     }
 
     // On one line, without control or hidden characters, within `limit` characters.

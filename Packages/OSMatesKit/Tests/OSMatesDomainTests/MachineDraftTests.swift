@@ -56,6 +56,20 @@ struct MachineDraftTests {
         #expect(windows.draft.memorySize == WindowsInstallation.minimumMemorySize)
     }
 
+    // macOS 27 opens no web page with fewer than 4; the form still takes fewer from the person.
+    @Test func aMacOSDraftGetsAtLeastItsTemplatesFourCPUs() throws {
+        let small = try draft(.macOS, "macos", cpus: 2, memory: 8 << 30, disk: 64 << 30).fitted(to: catalog, host: host)
+        #expect(small.draft.cpuCount == 4 && small.adjustments == [.cpuCount(asked: 2, given: 4)])
+        let three = try draft(.macOS, "macos", cpus: 3, memory: 8 << 30, disk: 64 << 30).fitted(to: catalog, host: host)
+        #expect(three.draft.cpuCount == 4)
+        let six = try draft(.macOS, "macos", cpus: 6, memory: 8 << 30, disk: 64 << 30).fitted(to: catalog, host: host)
+        #expect(six.draft.cpuCount == 6 && six.adjustments.isEmpty)
+        #expect(MachineDraft.cpuCounts(of: .macOS, within: ResourceLimits(of: .macOS, host: host)) == 4...10)
+
+        let linux = try draft(cpus: 2).fitted(to: catalog, host: host)
+        #expect(linux.draft.cpuCount == 2 && linux.adjustments.isEmpty)
+    }
+
     // The engine's limit is the Mac's 32 GiB; the draft still leaves the Mac its 4 GiB.
     @Test func memoryLeavesTheMacItsOwn() throws {
         var hypervisor = draft(memory: 31 << 30)
