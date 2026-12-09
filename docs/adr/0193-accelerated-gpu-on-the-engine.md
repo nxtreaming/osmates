@@ -575,3 +575,16 @@ date: 2026-11-12
   only a Windows clone did, once it recorded a 3D driver without `BLOB_ALIGNMENT`, Debian 13's Linux 6.12 among them,
   which then gets Venus on the engine; a driver with it keeps the Mac's 16 KiB. Point 7 has the rule, the record and
   the measurements, and Alternatives the first rule of that day, 4 KiB pages for every such machine.
+- Point 2's renderer is amended a seventh time on 2026-12-09, for Direct3D 12 and for DXVK, vkd3d-proton and Zink
+  through Venus: KosmicKrisp gives the engines `DXVK`, `vkd3d` and `mesa zink` custom border colours without a
+  format, border colour swizzle and, below Apple11 GPUs, the image view min LOD, which it emulates in the shader and
+  keeps from other applications, through drirc entries as Honeykrisp's; and it has
+  `VK_EXT_dynamic_rendering_unused_attachments` for every application. Upstream hid the first three behind
+  `MESA_KK_EXPERIMENTAL` for the cost of the emulation, not for results the conformance tests found wrong, but depth
+  comparisons kept Metal's clamp-to-1 border: a compare sampler with an opaque black border compared against 1. They
+  now take Metal's own border for opaque black and for custom depths of 0 and 1, and compare other custom depths in
+  the shader. Metal wants a render pipeline's color formats to be the pass's and loses an attachment the pipeline has
+  no format for, so a pass whose color attachments differ from the bound pipeline's draws with a variant of its render
+  pipeline, made on the first such draw, that writes none of the attachments the pipeline lacks. A guest sees all
+  four through Venus, whose renderer lists them and gives the Mac's instance the guest's engine name.
+  `ThirdParty/mesa/README.md` has the conformance runs.

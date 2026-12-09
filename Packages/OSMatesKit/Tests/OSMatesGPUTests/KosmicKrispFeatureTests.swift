@@ -50,6 +50,28 @@ struct KosmicKrispFeatureTests {
         #expect(features.residencyNonResidentStrict)
     }
 
+    // The driver emulates these in the shader, so its drirc gives them to DXVK, vkd3d-proton and Zink alone.
+    @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4), arguments: ["DXVK", "vkd3d", "mesa zink"])
+    func givesTranslationLayersBorderColoursAndViewMinLOD(engine: String) throws {
+        let features = try VulkanFeatures.of(VulkanInstance.bundledKosmicKrisp(engine: engine))
+
+        #expect(features.customBorderColors && features.customBorderColorWithoutFormat)
+        #expect(features.borderColorSwizzle)
+        #expect(features.imageViewMinLod)
+    }
+
+    @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func keepsEmulatedBorderColoursFromOtherApps() throws {
+        let features = try Self.bundledDriver()
+
+        #expect(!features.customBorderColors)
+        #expect(!features.borderColorSwizzle)
+    }
+
+    // vkd3d-proton binds pipelines to render passes whose attachments differ from the pipeline's, as Direct3D 12 does.
+    @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func hasUnusedAttachments() throws {
+        #expect(try Self.bundledDriver().dynamicRenderingUnusedAttachments)
+    }
+
     @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func hasMinMaxFiltering() throws {
         let features = try Self.bundledDriver()
 
@@ -80,14 +102,32 @@ struct VulkanFeatures {
     var samplerFilterMinmax = false
     var filterMinmaxSingleComponentFormats = false
     var filterMinmaxImageComponentMapping = false
+    var customBorderColors = false
+    var customBorderColorWithoutFormat = false
+    var borderColorSwizzle = false
+    var imageViewMinLod = false
+    var dynamicRenderingUnusedAttachments = false
 
     static func of(_ vulkan: VulkanInstance) throws -> VulkanFeatures {
         let device = vulkan.physicalDevice
         let arena = VulkanArena()
         defer { withExtendedLifetime(arena) {} }
 
+        let customBorder = arena.output(VkPhysicalDeviceCustomBorderColorFeaturesEXT())
+        customBorder.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT
+        let borderSwizzle = arena.output(VkPhysicalDeviceBorderColorSwizzleFeaturesEXT())
+        borderSwizzle.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BORDER_COLOR_SWIZZLE_FEATURES_EXT
+        borderSwizzle.pointee.pNext = UnsafeMutableRawPointer(customBorder)
+        let minLod = arena.output(VkPhysicalDeviceImageViewMinLodFeaturesEXT())
+        minLod.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_VIEW_MIN_LOD_FEATURES_EXT
+        minLod.pointee.pNext = UnsafeMutableRawPointer(borderSwizzle)
+        let unusedAttachments = arena.output(VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT())
+        unusedAttachments.pointee.sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT
+        unusedAttachments.pointee.pNext = UnsafeMutableRawPointer(minLod)
         let vulkan12 = arena.output(VkPhysicalDeviceVulkan12Features())
         vulkan12.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
+        vulkan12.pointee.pNext = UnsafeMutableRawPointer(unusedAttachments)
         let transformFeedback = arena.output(VkPhysicalDeviceTransformFeedbackFeaturesEXT())
         transformFeedback.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_FEATURES_EXT
         transformFeedback.pointee.pNext = UnsafeMutableRawPointer(vulkan12)
@@ -143,6 +183,11 @@ struct VulkanFeatures {
             residencyNonResidentStrict: on(sparse.residencyNonResidentStrict),
             samplerFilterMinmax: on(vulkan12.pointee.samplerFilterMinmax),
             filterMinmaxSingleComponentFormats: on(minmax.pointee.filterMinmaxSingleComponentFormats),
-            filterMinmaxImageComponentMapping: on(minmax.pointee.filterMinmaxImageComponentMapping))
+            filterMinmaxImageComponentMapping: on(minmax.pointee.filterMinmaxImageComponentMapping),
+            customBorderColors: on(customBorder.pointee.customBorderColors),
+            customBorderColorWithoutFormat: on(customBorder.pointee.customBorderColorWithoutFormat),
+            borderColorSwizzle: on(borderSwizzle.pointee.borderColorSwizzle),
+            imageViewMinLod: on(minLod.pointee.minLod),
+            dynamicRenderingUnusedAttachments: on(unusedAttachments.pointee.dynamicRenderingUnusedAttachments))
     }
 }

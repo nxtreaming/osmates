@@ -1,11 +1,11 @@
 {
   "name": "Mesa (KosmicKrisp)",
   "supplier": "Organization: TablePro",
-  "version": "54c3431d558a0f8b6ee133929b99d8e3c933a331",
+  "version": "d9238e6f3c02fefd74010a1ce38c3dc4a74e9efe",
   "homepage": "https://mesa3d.org",
   "source": {
-    "url": "https://github.com/osmates/mesa/archive/54c3431d558a0f8b6ee133929b99d8e3c933a331.tar.gz",
-    "sha256": "1c5813d1db8986804849abce86e7f19815efc6c1a5d3c81f662a3afb1183594f"
+    "url": "https://github.com/osmates/mesa/archive/d9238e6f3c02fefd74010a1ce38c3dc4a74e9efe.tar.gz",
+    "sha256": "46c5c5f850f8b921ac692f1d4915b547647736417618b64e4c492981c028b5ce"
   },
   "fork": {
     "repository": "https://github.com/osmates/mesa",

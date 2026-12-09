@@ -129,6 +129,33 @@ up, in the render server's rpath, the bundle's Frameworks.
       Mesa's runtime answers the image's modifier only on Linux, so the driver answers it. Venus passes the
       extension to a guest only with the renderer's shared images
       ([ADR-0193](../../docs/adr/0193-accelerated-gpu-on-the-engine.md) point 11).
+  - OSMates' two commits for custom border colours, which DXVK, vkd3d-proton and Zink use, one merge request not sent
+    yet, on the fork's branch `kk-custom-border`, after all of the above. Upstream put custom border colours and the
+    image view min LOD behind `MESA_KK_EXPERIMENTAL` for the cost of their emulation, a descriptor read and a branch
+    in every sample, with conformance clean either way (merge requests !43078 and !43357).
+    - `31650af1` kk: Apply custom border colours to depth comparisons. With custom border colours on, the shader
+      emulates opaque black and custom borders, but depth comparisons kept Metal's clamp-to-1 border, so a compare
+      sampler with an opaque black border compared against depth 1. A compare sampler samples depth alone, which takes
+      the border's red component: opaque black and custom depths of 0 and 1 now take Metal's own borders, and the
+      shader compares other custom depths itself, from the clamp-to-1 and clamp-to-0 samples and the compare op the
+      descriptor carries. That is exact for every ordering comparison with depths and references in [0, 1]; equal and
+      not equal against a reference that is the border depth itself still compare as if the border were 0 and 1.
+      Honeykrisp skips depth comparisons the same way.
+    - `c7496836` kk: Give DXVK, vkd3d and Zink custom borders and view min LOD. The drirc options
+      `kk_custom_border_color` and `kk_image_view_min_lod` turn on `VK_EXT_custom_border_color` with
+      `customBorderColorWithoutFormat`, `VK_EXT_border_color_swizzle` and, below Apple11 GPUs, where Metal does it
+      natively, `VK_EXT_image_view_min_lod`, for the engines `DXVK`, `vkd3d` and `mesa zink`, as Honeykrisp's drirc
+      turns its emulated features on for DXVK and vkd3d. Other applications still get them only with
+      `MESA_KK_EXPERIMENTAL`. Through Venus a guest's engine name reaches the host's instance, so the guest's DXVK,
+      vkd3d-proton and Zink get them too.
+  - OSMates' commit for `VK_EXT_dynamic_rendering_unused_attachments`, which vkd3d-proton's baseline profile lists, not
+    sent yet, on the fork's branch `kk-unused-attachments`, after all of the above.
+    - `d9238e6f` kk: Implement VK_EXT_dynamic_rendering_unused_attachments. Metal wants a render pipeline's color
+      formats to be the pass's, and a pass attachment the pipeline has no format for loses its contents. A draw whose
+      pass has color attachments other than the bound pipeline's takes a variant of its render pipeline with the
+      pass's formats that writes none of the attachments the pipeline lacks, compiled on the first such draw and kept
+      with the pipeline. A fragment shader no longer writes an output without an attachment format, so a variant can
+      take any format there. Depth and stencil formats are not part of a Metal 4 render pipeline.
 - Tests: Khronos' conformance tests run against the driver on a Mac, as Mesa keeps no tests of its own for
   KosmicKrisp. [Conformance](#conformance) compares the fork with 26.3.0, with `a08142c3`, the pin before polygon
   modes, with `db10c617`, the pin before texel buffer offsets, with `fa3c7b57`, the pin before sparse resources, with
