@@ -192,7 +192,7 @@ jobs:
         run: make lint
 
   # The package's tests on one build: the unit tests, the repository checks and the fuzz corpus, each step after the
-  # others failed too. The bundles the macOS 26 job runs go first, with this Xcode's Swift Testing (ADR-0246).
+  # others failed too. The bundles the macOS 26 job runs go first, with this Xcode's Swift Testing (ADR-0247).
   swift-unit:
     name: Unit tests
     needs: frameworks
@@ -280,7 +280,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/previous-macos/testing
-          key: swift-testing-${{ steps.toolchain.outputs.xcode }}
+          key: swift-testing-${{ steps.toolchain.outputs.xcode }}-${{ hashFiles('scripts/test/previous-macos.sh') }}
           lookup-only: true
 
       - name: Save Swift Testing for macOS 26
@@ -588,7 +588,7 @@ jobs:
 
   # The host-side tests on macOS 26, from the Unit tests job's build: no Xcode on the macos-26 image has the macOS 27
   # SDK, and Xcode 26.6's Swift Testing lacks symbols the bundles use. No virtual machine starts on a hosted runner, so
-  # the guest suites stay on the Mac. Then the App job's Debug build opens to its library window (ADR-0246).
+  # the guest suites stay on the Mac. Then the App job's Debug build opens to its library window (ADR-0247).
   previous-macos:
     name: macOS 26
     needs: [swift-unit, app]

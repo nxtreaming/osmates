@@ -1,6 +1,6 @@
 #!/bin/sh
 # Usage: scripts/test/previous-macos.sh pack | test | launch <OSMates.app>
-# The host-side tests on the previous macOS, whose Xcode lacks the SDK the package builds with (ADR-0246). pack, after
+# The host-side tests on the previous macOS, whose Xcode lacks the SDK the package builds with (ADR-0247). pack, after
 # make test-build, puts the bundles of SUITES in .build/previous-macos/tests.tar.gz and this Xcode's Swift Testing in
 # .build/previous-macos/testing. test runs them there, in a checkout at the same path. launch opens a Debug app and
 # waits for its library window.
@@ -24,8 +24,9 @@ pack)
     platform=$(xcrun --show-sdk-platform-path)/Developer
     rm -rf "$folder"
     mkdir -p "$folder/testing" || exit
-    cp -R "$platform/Library/Frameworks/Testing.framework" "$platform/usr/lib/lib_TestingInterop.dylib" \
-        "$folder/testing/" || exit
+    # Its overlays, such as _Testing_Foundation, load with it and have to match it.
+    cp -R "$platform/Library/Frameworks/Testing.framework" "$platform/Library/Frameworks"/_Testing_*.framework \
+        "$platform/usr/lib/lib_TestingInterop.dylib" "$folder/testing/" || exit
     printf '%s\n' "$products" > "$folder/products"
     # Beside the bundles: the package's libraries, resources and the helper programs some tests start.
     set -- "$folder/products"
@@ -74,7 +75,7 @@ launch)
     pid=$!
     windows=
     tries=0
-    until printf '%s\n' "$windows" | tr ',' '\n' | grep -qE '^ *library(-|$)'; do
+    until printf '%s\n' "$windows" | tr ',' '\n' | grep -qx ' *library'; do
         if [ "$tries" -ge 60 ] || ! kill -0 "$pid" 2> /dev/null; then
             echo "OSMates showed no library window; its windows: ${windows:-none}" >&2
             kill "$pid" 2> /dev/null
