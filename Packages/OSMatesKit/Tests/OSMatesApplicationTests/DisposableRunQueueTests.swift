@@ -69,9 +69,12 @@ import Testing
 
         #expect(try await jobs.job(job.id, waiting: .zero).state == .running, "a wait in line counts for nothing")
         let mac1 = try await supervisor.info(of: "mac1").status.id
+        let launches = launcher.launched.count
         try await supervisor.report(.stopped, detail: nil, for: mac1)
         let id = try #require(try await clone()).id
-        try await eventually { launcher.launched.contains(id) }
+        // The place mac1 let go goes to the clone in line, whose worker is the next launch.
+        try #require(await launcher.untilLaunches(launches + 1))
+        #expect(launcher.launched.last == id)
         _ = try await supervisor.checkIn(id, worker: 21, control: control)
         try await supervisor.stopsWhenAsked(id, by: control, launcher: launcher)
         try await supervisor.report(.running, detail: nil, for: id)

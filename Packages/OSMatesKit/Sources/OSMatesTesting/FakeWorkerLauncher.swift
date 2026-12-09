@@ -29,11 +29,18 @@ public final class FakeWorkerLauncher: WorkerLauncher {
     public static let firstWorker: Int32 = 9
 
     private let state = Mutex(State())
+    private let launchCount = CountWatch()
 
     public init() {}
 
     public var launched: [VirtualMachineID] {
         state.withLock { $0.launched }
+    }
+
+    // Returns once `count` launches in all were asked for, as they come: false only when the test's time limit or its
+    // cancel ended the wait.
+    public func untilLaunches(_ count: Int) async -> Bool {
+        await launchCount.until { $0 >= count }
     }
 
     public var terminated: [Int32] {
@@ -99,6 +106,7 @@ public final class FakeWorkerLauncher: WorkerLauncher {
         return try state.withLock { state in
             if let failure = state.failure { throw failure }
             state.launched.append(id)
+            launchCount.set(state.launched.count)
             state.priorities.append(priority)
             state.launchedAt.append(.now)
             state.exited.remove(state.nextWorker)
