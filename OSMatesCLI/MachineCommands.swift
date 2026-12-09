@@ -412,7 +412,9 @@ extension VirtualMachineCommand {
             guard let template = try await service.templates().first(where: { $0.id == templateID }) else {
                 throw ServiceError.unknownImage(image)
             }
-            var request = MachineRequest(template: template, name: name, hostName: hostName)
+            var request = MachineRequest(
+                template: template, name: name, hostName: hostName, cpuCount: cpus, memorySize: memory?.bytes,
+                diskSize: disk?.bytes)
             if case .url(let url) = reference {
                 request.imageURL = url
             }
@@ -430,9 +432,6 @@ extension VirtualMachineCommand {
                 }
             }
             request.egress = try EgressRules.policy(mode: egress, allow: allow)
-            request.cpuCount = cpus ?? request.cpuCount
-            request.memorySize = memory?.bytes ?? request.memorySize
-            request.diskSize = disk?.bytes ?? request.diskSize
             if let display {
                 request.display = DisplaySpec(width: display.spec.width, height: display.spec.height, scale: scale ?? 1)
             }
