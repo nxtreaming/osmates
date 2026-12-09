@@ -77,7 +77,8 @@ import Testing
         .credentialRoutes(gateway: IPAddress("192.168.64.1")!, worker: 7, machine: id),
         .admitCredentialFlow(sourcePort: 51_000, host: CredentialHost(name: "api.github.com"), worker: 7, machine: id),
         .reportSetUp(MacOSLocale.NotSet(), worker: 7, machine: id),
-        .launcherApps(machine: id, apps: [GuestApp(id: "a", name: "A", icon: String(repeating: "a", count: 64))], digest: "d"),
+        .launcherApps(
+            machine: id, apps: [GuestApp(id: "a", name: "A", icon: String(repeating: "a", count: 64))], digest: "d"),
         .launcherIcon(machine: id, icon: String(repeating: "a", count: 64), pixels: Data(count: 4)),
         .openLauncher(machine: id, app: "a"),
         .openAgentSession(AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: .full, reportedName: nil))),

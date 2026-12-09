@@ -244,7 +244,9 @@ struct XPCMachineControl: MachineControl {
     }
 
     func setSeamless(_ on: Bool, opening: String?) async throws -> SeamlessState {
-        try await send(.setSeamless(on: on, opening: opening)) { if case .seamless(let state) = $0 { state } else { nil } }
+        try await send(.setSeamless(on: on, opening: opening)) {
+            if case .seamless(let state) = $0 { state } else { nil }
+        }
     }
 
     func seamlessState() async throws -> SeamlessState {

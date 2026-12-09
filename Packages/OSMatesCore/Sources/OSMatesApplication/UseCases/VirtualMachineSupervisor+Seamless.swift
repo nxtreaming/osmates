@@ -54,7 +54,8 @@ extension VirtualMachineSupervisor {
         }
         let state = try await control.setSeamless(true, opening: opened ? app : nil)
         guard state.on else {
-            throw ServiceError.guestFeatureUnavailable(state.reason ?? "\(machine.name) kept its desktop in its window.")
+            throw ServiceError.guestFeatureUnavailable(
+                state.reason ?? "\(machine.name) kept its desktop in its window.")
         }
         return try await control.seamlessEndpoint(app: app, opened: opened)
     }

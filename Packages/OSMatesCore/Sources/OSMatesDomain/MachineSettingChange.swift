@@ -577,7 +577,8 @@ extension ConfigurableMachine {
 
 // Which machines' apps get launchers in Applications, each its own app on the Mac (ADR-0249 points 1 and 15).
 public enum AppLaunchers {
-    public static func takes(system: GuestOperatingSystem?, engine: VirtualMachineEngineKind, hasDisplay: Bool) -> Bool {
+    public static func takes(system: GuestOperatingSystem?, engine: VirtualMachineEngineKind, hasDisplay: Bool) -> Bool
+    {
         system == .windows && engine == .hypervisor && hasDisplay
     }
 

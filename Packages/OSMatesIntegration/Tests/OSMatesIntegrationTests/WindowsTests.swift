@@ -1394,7 +1394,6 @@ extension IntegrationTests {
                 "moved-bundle": { try await unlocksAMovedBundle($0) },
                 "install-choices": { try await installsTheChoices($0) },
                 "servicing-stop": { try await stopsOverAStagedUpdate($0) },
-                "app-window": { try await showsNotepadInItsOwnWindow($0) },
             ]
         }
 

@@ -1229,6 +1229,9 @@
     "Applying…" : {
 
     },
+    "Apps Only" : {
+      "comment" : "A toolbar item's label: the guest's apps in Mac windows of their own, without its desktop"
+    },
     "Ask" : {
 
     },
@@ -5992,7 +5995,13 @@
     "Show Another Machine’s Records" : {
 
     },
+    "Show Apps Only" : {
+
+    },
     "Show Credentials" : {
+
+    },
+    "Show Desktop" : {
 
     },
     "Show Images" : {
@@ -6046,6 +6055,9 @@
     "Show all machines, select a credential and click Grant… to give it to this one." : {
 
     },
+    "Show each app of the machine in a Mac window of its own, without the Windows desktop." : {
+
+    },
     "Show every session’s records again" : {
 
     },
@@ -6083,6 +6095,9 @@
 
     },
     "Show the machine’s snapshots" : {
+
+    },
+    "Show the machine’s whole desktop in its window again." : {
 
     },
     "Show the machine’s window" : {

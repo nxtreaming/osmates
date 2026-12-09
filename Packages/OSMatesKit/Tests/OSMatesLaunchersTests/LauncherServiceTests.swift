@@ -2,12 +2,13 @@ import Foundation
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
-@testable import OSMatesLaunchers
 import OSMatesSeamlessWire
 import Security
 import Synchronization
 import Testing
 import XPC
+
+@testable import OSMatesLaunchers
 
 // The launcher service over a real XPC session, on an anonymous listener: this test's own process stands for a
 // launcher, known by its code directory hash, as a launcher's message reaches osmatesd (ADR-0249 point 13).
@@ -118,4 +119,3 @@ import XPC
         #expect(LauncherStore.templateName == "OSMates App.app")
     }
 }
-

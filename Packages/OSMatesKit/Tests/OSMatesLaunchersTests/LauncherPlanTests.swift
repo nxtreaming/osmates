@@ -6,7 +6,8 @@ import Testing
 // What a machine's launchers become for the guest's list (ADR-0249 point 12).
 @Suite struct LauncherPlanTests {
     let machine = VirtualMachineID(UUID(uuidString: "6F1C2B4E-0000-4000-8000-0000000000A1")!)
-    let notepad = GuestApp(id: "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", name: "Notepad", icon: LauncherPlanTests.hash("a"))
+    let notepad = GuestApp(
+        id: "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", name: "Notepad", icon: LauncherPlanTests.hash("a"))
     let paint = GuestApp(id: "Microsoft.Paint_8wekyb3d8bbwe!App", name: "Paint", icon: LauncherPlanTests.hash("b"))
 
     static func hash(_ digit: Character) -> String {
@@ -39,7 +40,8 @@ import Testing
         let plan = LauncherPlan(
             machine: machine, apps: [notepad], current: [record(notepad, build: "b0")], icons: [notepad.icon],
             build: "b1")
-        #expect(plan.writes == [LauncherPlan.Write(app: notepad, file: "Notepad", identifier: record(notepad).identifier)])
+        #expect(
+            plan.writes == [LauncherPlan.Write(app: notepad, file: "Notepad", identifier: record(notepad).identifier)])
     }
 
     @Test func aNewIconWithoutItsPixelsKeepsTheLauncherItHas() {
@@ -68,7 +70,8 @@ import Testing
     }
 
     @Test func twoAppsOfOneNameAreNumberedWithoutCase() {
-        let other = GuestApp(id: "{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\notepad.exe", name: "NOTEPAD", icon: Self.hash("d"))
+        let other = GuestApp(
+            id: "{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\notepad.exe", name: "NOTEPAD", icon: Self.hash("d"))
         let plan = LauncherPlan(
             machine: machine, apps: [other, notepad], current: [record(notepad)], icons: [notepad.icon, other.icon],
             build: "b1")
@@ -90,7 +93,9 @@ import Testing
     }
 
     @Test func namesFollowTheRulesOfAFileName() {
-        #expect(LauncherNaming.fileName(appName: "  .Visual Studio: Code/Insiders\u{7}  ", taken: []) == "Visual Studio CodeInsiders")
+        #expect(
+            LauncherNaming.fileName(appName: "  .Visual Studio: Code/Insiders\u{7}  ", taken: [])
+                == "Visual Studio CodeInsiders")
         #expect(LauncherNaming.fileName(appName: "...", taken: []) == "App")
         #expect(LauncherNaming.fileName(appName: String(repeating: "x", count: 90), taken: []).count == 64)
         #expect(LauncherNaming.fileName(appName: "Paint", taken: ["paint", "Paint 2"]) == "Paint 3")
@@ -100,7 +105,8 @@ import Testing
     @Test func anIdentifierHoldsNoGuestText() {
         let identifier = LauncherNaming.bundleIdentifier(machine: machine, app: notepad.id)
         #expect(identifier.hasPrefix(LauncherStore.identifierPrefix))
-        #expect(identifier.dropFirst(LauncherStore.identifierPrefix.count).isASCIIHex(count: 32, allowingUppercase: false))
+        #expect(
+            identifier.dropFirst(LauncherStore.identifierPrefix.count).isASCIIHex(count: 32, allowingUppercase: false))
         #expect(identifier != LauncherNaming.bundleIdentifier(machine: VirtualMachineID(), app: notepad.id))
     }
 }

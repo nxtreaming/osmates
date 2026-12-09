@@ -10,7 +10,7 @@ date: 2026-12-09
 - A Windows machine on the engine has one display: viogpudo has one child and one view, and every guest window is in
   its one framebuffer ([ADR-0030](0030-virtio-gpu.md), [ADR-0188](0188-several-displays-on-the-engine.md)). The 2D
   GPU's frame is an image; an accelerated GPU's scanout is presented into a Metal texture
-  ([ADR-0157](0157-frames-on-the-screens-pace.md), [ADR-0193](0193-accelerated-gpu-on-the-engine.md)). The Mac's
+  ([ADR-0157](0157-accelerated-linux-graphics.md), [ADR-0193](0193-accelerated-gpu-on-the-engine.md)). The Mac's
   pointer wears the guest's cursor and frames leave it out ([ADR-0226](0226-displays-extend-one-desktop.md)). The
   display's size follows the machine window, at the machine's scale of 1 or 2 guest pixels a point
   ([ADR-0044](0044-display-follows-the-window.md)).

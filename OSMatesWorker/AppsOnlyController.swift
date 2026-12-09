@@ -1,0 +1,558 @@
+import AppKit
+import IOSurface
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesHypervisor
+import OSMatesInterface
+import OSMatesPlatform
+import OSMatesPresentation
+import OSMatesSeamlessWire
+import Observation
+
+// View > Show Apps Only (ADR-0249): AppsOnlyState's effects on the machine window, the display's size, the agent's
+// watch, the hosts of the app windows and their frames, the person's pointer and keys, and the desktop window.
+@MainActor
+final class AppsOnlyController {
+    typealias Host = AppsOnlyState.Host
+    typealias Effect = AppsOnlyState.Effect
+
+    private(set) var state = AppsOnlyState()
+    private let runner: VirtualMachineRunner
+    private let model: MachineWindowModel
+    private weak var machine: MachineWindowController?
+    private let pointer: DisplayPointer
+    private let keys: @Sendable (KeyTransition) -> Void
+    private let build: String
+    private let log: (String) -> Void
+    private let frames: AppsOnlyFrames
+    private let cursor: AppsOnlyCursor
+    private let desktop: AppsOnlyDesktop
+    private var sessions: [Host: any AppsOnlyHostSession] = [:]
+    // The screen the view took, by its UUID.
+    private var screen: String?
+    // The guest's windows past the 64 the view shows, as the log last said.
+    private var leftOut = 0
+    private var watching: Task<Void, Never>?
+    private var fullScreenWait: Task<Void, Never>?
+    private var timer: Timer?
+    private var effects: [Effect] = []
+    private var isApplying = false
+    private var waiters: [CheckedContinuation<SeamlessState, Never>] = []
+    private var observers: [any NSObjectProtocol] = []
+    private var workspaceObservers: [any NSObjectProtocol] = []
+    // A launcher osmatesd is asked to open; without launchers, every app's windows stay in the worker.
+    var openLauncher: (String) -> Void = { _ in }
+    // The menus and the toolbar follow whether it is on.
+    var changed: () -> Void = {}
+
+    static let watchWait = Duration.seconds(10)
+    static let retryAfterFailure = Duration.seconds(1)
+    // A request through osmatesd gets the state once the view came on or was refused, or after this.
+    static let settleWait = Duration.seconds(30)
+
+    init(
+        runner: VirtualMachineRunner, model: MachineWindowModel, machine: MachineWindowController,
+        display: any HypervisorDisplayView, keys: @escaping @Sendable (KeyTransition) -> Void, build: String,
+        log: @escaping (String) -> Void
+    ) {
+        self.runner = runner
+        self.model = model
+        self.machine = machine
+        self.keys = keys
+        self.build = build
+        self.log = log
+        pointer = display.pointer()
+        frames = AppsOnlyFrames(surfaces: display.surfaces())
+        cursor = AppsOnlyCursor(shapes: pointer.cursorShapes)
+        desktop = AppsOnlyDesktop(
+            machineName: model.name, style: model.shortcuts, makeView: { display.companion() }, keys: keys)
+        frames.send = { [weak self] host, message, surface in self?.sessions[host]?.send(message, surface: surface) }
+        frames.shown = { [weak self] width, height in
+            self?.run { $0.displayShown(width: width, height: height, at: .now) }
+        }
+        cursor.send = { [weak self] host, shape in self?.sessions[host]?.send(.cursor(shape)) }
+        cursor.pixelsPerPoint = { [weak self] in Double(self?.state.layout?.scale ?? 1) }
+        openLauncher = { [weak self] app in self?.run { $0.launcherFailed(app: app, at: .now) } }
+        observeModel()
+    }
+
+    var isOn: Bool {
+        state.phase != .off
+    }
+
+    // Offered for a Windows machine on the engine; Show Desktop while it is on.
+    var isAvailable: Bool {
+        isOn || (AppLaunchers.takes(model.spec) && model.report.state == .running)
+    }
+
+    var title: String {
+        isOn ? MachineWindowWords.showDesktop : MachineWindowWords.showAppsOnly
+    }
+
+    var help: String {
+        isOn ? MachineWindowWords.showDesktopHelp : MachineWindowWords.showAppsOnlyHelp
+    }
+
+    // MARK: - Requests
+
+    // View > Show Apps Only or Show Desktop, the toolbar item and the Dock menu; a refusal says why.
+    func toggle() {
+        let on = !isOn
+        Task {
+            let answer = await request(on)
+            guard on, !answer.on, let reason = answer.reason else { return }
+            machine?.alert(MachineText.appsOnlyRefused, reason)
+        }
+    }
+
+    // osmatesd's setSeamless, and the person's: once on, or refused with the reason.
+    func request(_ on: Bool, opening: String? = nil) async -> SeamlessState {
+        if on {
+            let starting = conditions(agentAnswers: await runner.desktopAgentAnswers)
+            run { $0.start(starting, opening: opening, at: .now) }
+        } else {
+            run { $0.leave() }
+        }
+        guard state.phase == .starting else { return current }
+        return await withCheckedContinuation { waiter in
+            waiters.append(waiter)
+            Task { [weak self] in
+                try? await Task.sleep(for: Self.settleWait)
+                self?.settleWaiters()
+            }
+        }
+    }
+
+    // The library's Show Window, and a question that shows on the machine window.
+    func leave() {
+        run { $0.leave() }
+    }
+
+    var current: SeamlessState {
+        state.state(machine: model.name)
+    }
+
+    private func settleWaiters() {
+        let waiting = waiters
+        waiters = []
+        for waiter in waiting {
+            waiter.resume(returning: current)
+        }
+    }
+
+    // The machine pauses, suspends or stops: the view ends, and the hosts' sessions with it. The reason goes to
+    // osmatesd and the launchers, which word theirs in English.
+    func machineEnded(_ machineState: VirtualMachineState) {
+        let reason =
+            switch machineState {
+            case .paused: "\(model.name) is paused."
+            case .suspended: "\(model.name) is suspended."
+            default: "\(model.name) stopped."
+            }
+        run { $0.machineEnded(reason, showsMachineWindow: machineState == .paused) }
+    }
+
+    // The worker ends: everything the view made goes.
+    func stop() {
+        machineEnded(.stopped)
+        watching?.cancel()
+        fullScreenWait?.cancel()
+        timer?.invalidate()
+        frames.stop()
+        cursor.stop()
+        desktop.close()
+        for observer in observers + workspaceObservers {
+            NotificationCenter.default.removeObserver(observer)
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        observers = []
+        workspaceObservers = []
+        settleWaiters()
+    }
+
+    private func conditions(agentAnswers: Bool) -> AppsOnlyState.Conditions {
+        let window = machine?.window
+        let chosen = window?.isVisible == true ? window?.screen ?? NSScreen.main : NSScreen.main
+        screen = chosen.flatMap(SystemHostScreens.uuid(of:))
+        return AppsOnlyState.Conditions(
+            offered: AppLaunchers.takes(model.spec), agentAnswers: agentAnswers,
+            visibleFrame: Self.rect(chosen?.visibleFrame ?? .zero), scale: scale,
+            isFullScreen: machine?.isInFullScreen ?? false, style: model.shortcuts)
+    }
+
+    private var scale: Int {
+        model.report.display?.scale ?? model.spec.display?.scale ?? 1
+    }
+
+    // MARK: - The state and its effects
+
+    // Effects apply in order: those of an event that comes while others apply wait for them.
+    private func run(_ change: (inout AppsOnlyState) -> [Effect]) {
+        effects += change(&state)
+        guard !isApplying else { return }
+        isApplying = true
+        while !effects.isEmpty {
+            apply(effects.removeFirst())
+        }
+        isApplying = false
+        schedule()
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        timer = nil
+        guard let deadline = state.nextDeadline else { return }
+        let (seconds, attoseconds) = (deadline - .now).components
+        let interval = max(0, Double(seconds) + Double(attoseconds) / 1e18) + 0.001
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.run { $0.tick(at: .now) } }
+        }
+    }
+
+    private func apply(_ effect: Effect) {
+        switch effect {
+        case .leaveFullScreen: leaveFullScreen()
+        case .holdDisplay: machine?.displaySizer.hold()
+        case .releaseDisplay: machine?.releaseDisplayAfterAppsOnly()
+        case .resizeDisplay(let width, let height, let scale): resize(width: width, height: height, scale: scale)
+        case .startWatching: startWatching()
+        case .stopWatching: stopWatching()
+        case .hideMachineWindow: machine?.hideForAppsOnly()
+        case .showMachineWindow: machine?.show(activating: NSApp.isActive)
+        case .showDesktop(let frame): desktop.show(at: Self.rect(frame))
+        case .hideDesktop: desktop.hide()
+        case .windows(let host, let specs): session(for: host)?.send(.windows(specs.map(AppsOnlyWire.spec)))
+        case .endHost(let host, let reason): end(host, reason: reason)
+        case .openLauncher(let app): openLauncher(app)
+        case .openApp(let app): open(app)
+        case .arrange(let order): arrange(order)
+        case .act(let window, let action): act(on: window, action)
+        case .readMacOrder: readMacOrder()
+        case .pointer(let input): send(input)
+        case .keys(let transitions): transitions.forEach(keys)
+        case .keySteps(let host, let serial, let menus): sessions[host]?.send(.keySteps(serial: serial, menus: menus))
+        case .beep(let host): sessions[host]?.send(.beep)
+        case .activate(let host): sessions[host]?.send(.activate)
+        case .yield(let host, let target):
+            if let process = sessions[target]?.process {
+                sessions[host]?.send(.yield(to: process))
+            }
+        case .attention(let host): sessions[host]?.send(.attention)
+        case .frames(let on): frames.run(on)
+        case .personUsed: personUsed()
+        case .settled: settled()
+        }
+    }
+
+    private func settled() {
+        if isOn {
+            cursor.start()
+            followSystem()
+        } else {
+            cursor.stop()
+            frames.stop()
+            desktop.hide()
+            workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+            workspaceObservers = []
+        }
+        settleWaiters()
+        changed()
+    }
+
+    // MARK: - The machine window and the display (ADR-0249 points 2 and 3)
+
+    // Once its windows left full screen, or AppKit did not answer in time.
+    private func leaveFullScreen() {
+        machine?.leaveFullScreenForAppsOnly()
+        fullScreenWait?.cancel()
+        fullScreenWait = Task { [weak self] in
+            let deadline = ContinuousClock.now + AllDisplaysController.transitionTime
+            while !Task.isCancelled, ContinuousClock.now < deadline, self?.machine?.isInFullScreen == true {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard !Task.isCancelled else { return }
+            self?.run { $0.fullScreenLeft(at: .now) }
+        }
+    }
+
+    private func resize(width: Int, height: Int, scale: Int) {
+        let model = model
+        let log = log
+        Task {
+            let result = await model.windowAsks(for: DisplaySpec(width: width, height: height, scale: scale))
+            if case .failed(let reason)? = result?.outcome {
+                log("The display did not take \(width) x \(height) for the app windows: \(reason)")
+            }
+        }
+    }
+
+    // The screen the view took changes, or goes: the main screen's visible frame then.
+    private func screensChanged() {
+        let chosen = NSScreen.screens.first { SystemHostScreens.uuid(of: $0) == screen } ?? NSScreen.main
+        guard let chosen else { return }
+        screen = SystemHostScreens.uuid(of: chosen)
+        run { $0.screenChanged(visibleFrame: Self.rect(chosen.visibleFrame), scale: scale, at: .now) }
+    }
+
+    private func observeModel() {
+        withObservationTracking {
+            _ = model.report
+            _ = model.shortcuts
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.observeModel()
+                self?.modelChanged()
+            }
+        }
+    }
+
+    private func modelChanged() {
+        state.styleChanged(model.shortcuts)
+        desktop.style = model.shortcuts
+        let machineState = model.report.state
+        if isOn, machineState != .running {
+            machineEnded(machineState)
+        }
+        changed()
+    }
+
+    private func followSystem() {
+        guard observers.isEmpty else { return }
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screensChanged() }
+            })
+        guard workspaceObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [
+            NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification,
+            NSWorkspace.didUnhideApplicationNotification,
+        ] {
+            workspaceObservers.append(
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.readMacOrder() }
+                })
+        }
+    }
+
+    // MARK: - The agent's watch (ADR-0249 points 5 and 14)
+
+    // Again and again while it is on: the lock screen, the elevation prompt and the sign-in screen show the desktop
+    // until a list comes again; any other failure ends the view.
+    private func startWatching() {
+        watching?.cancel()
+        let runner = runner
+        watching = Task { [weak self] in
+            var generation: UInt64?
+            while !Task.isCancelled {
+                self?.run { state in
+                    state.watchStarted(waiting: Self.watchWait, at: .now)
+                    return []
+                }
+                do {
+                    let list = try await runner.watchDesktop(after: generation, waiting: Self.watchWait)
+                    guard !Task.isCancelled, let self else { return }
+                    generation = list.generation
+                    noteLeftOut(list)
+                    if let size = pointer.size {
+                        run { $0.displayShown(width: size.width, height: size.height, at: .now) }
+                    }
+                    run { $0.listed(list, at: .now) }
+                } catch {
+                    guard !Task.isCancelled, let self else { return }
+                    let failure = Self.failure(error)
+                    if case .failed(let reason) = failure {
+                        log("The app windows end: \(reason)")
+                    }
+                    run { $0.watchFailed(failure, at: .now) }
+                    guard isOn else { return }
+                    generation = nil
+                    try? await Task.sleep(for: Self.retryAfterFailure)
+                }
+            }
+        }
+    }
+
+    // The 64 windows nearest the top show; the log names how many more the guest has.
+    private func noteLeftOut(_ list: GuestWindowList) {
+        let count = max(0, list.windows.count - SeamlessPolicy.maximumShown)
+        guard count != leftOut else { return }
+        leftOut = count
+        if count > 0 {
+            log("The app windows leave out \(count) of the guest's windows, below the 64 nearest the top")
+        }
+    }
+
+    private func stopWatching() {
+        watching?.cancel()
+        watching = nil
+        fullScreenWait?.cancel()
+        fullScreenWait = nil
+    }
+
+    static func failure(_ error: any Error) -> AppsOnlyState.WatchFailure {
+        switch error as? ServiceError {
+        case .guestScreenLocked?: .locked
+        case .guestPromptShows?: .prompt
+        case .guestNotSignedIn?: .notSignedIn
+        default: .failed(Explanation(error).description)
+        }
+    }
+
+    // MARK: - Hosts (ADR-0249 points 8 and 13)
+
+    // The worker's own host comes with its first windows.
+    private func session(for host: Host) -> (any AppsOnlyHostSession)? {
+        if let session = sessions[host] { return session }
+        guard host == .worker else { return nil }
+        do {
+            let session = try WorkerHostSession(build: build, machineName: model.name) { [weak self] message in
+                self?.received(message, from: .worker)
+            }
+            sessions[.worker] = session
+            frames.add(.worker)
+            return session
+        } catch {
+            log("The worker's app windows did not open: \(error)")
+            return nil
+        }
+    }
+
+    // The apps osmatesd has launchers of, none while the setting is off (ADR-0249 point 12).
+    func launchersChanged(_ apps: Set<String>) {
+        run { $0.launchersChanged(apps, at: .now) }
+    }
+
+    // A launcher's session whose hello was its app's and this build's: its app's windows go there.
+    func launcherConnected(_ session: any AppsOnlyHostSession, app: String) {
+        let host = Host.launcher(app: app)
+        sessions[host] = session
+        frames.add(host)
+        run { $0.sessionConnected(app: app, at: .now) }
+    }
+
+    // The launcher quit or its session failed.
+    func launcherDisconnected(app: String) {
+        let host = Host.launcher(app: app)
+        frames.remove(host)
+        cursor.forget(host)
+        sessions[host] = nil
+        run { $0.sessionEnded(app: app, at: .now) }
+    }
+
+    private func end(_ host: Host, reason: String?) {
+        frames.remove(host)
+        cursor.forget(host)
+        sessions.removeValue(forKey: host)?.end(reason: reason)
+    }
+
+    // Whether one of the app windows is key, which the clipboard follows as the machine window's (ADR-0045).
+    var hasKeyWindow: Bool {
+        (sessions[.worker] as? WorkerHostSession)?.hasKeyWindow == true
+    }
+
+    func received(_ message: HostMessage, from host: Host) {
+        switch message {
+        case .hello, .paste:
+            break
+        case .windows(let windows):
+            run { $0.hostReported(host, windows.map(AppsOnlyWire.report), at: .now) }
+        case .active(let isActive):
+            run { $0.hostActive(host, isActive) }
+        case .pointer(let event):
+            cursor.pointerMoved(in: host)
+            run { $0.pointer(host, AppsOnlyWire.pointer(event), at: .now) }
+        case .key(let key):
+            guard let routed = AppsOnlyWire.key(key) else { return }
+            run {
+                $0.key(
+                    host, routed.event, serial: key.serial, window: key.window, macModifiers: routed.macModifiers,
+                    at: .now)
+            }
+        case .act(let window, let action):
+            run { $0.windowAction(host, window: window, AppsOnlyWire.action(action)) }
+        case .quitApp:
+            run { $0.quitApp(host, at: .now) }
+        case .released(let slot, let number):
+            frames.released(by: host, slot: slot, number: number)
+        case .leave:
+            run { $0.leave() }
+        }
+    }
+
+    // MARK: - The guest's windows (ADR-0249 points 9 and 10)
+
+    private func readMacOrder() {
+        guard isOn else { return }
+        let numbers = (NSWindow.windowNumbers(options: [.allApplications]) ?? []).map(\.intValue)
+        run { $0.macOrder(numbers, at: .now) }
+    }
+
+    private func arrange(_ order: [UInt64]) {
+        let runner = runner
+        Task { [weak self] in
+            do {
+                let generation = try await runner.arrangeDesktop(order)
+                self?.run { $0.arranged(generation: generation, at: .now) }
+            } catch {
+                self?.log("The guest's windows were not arranged: \(error)")
+                self?.run { $0.arranged(generation: nil, at: .now) }
+            }
+        }
+    }
+
+    private func act(on window: UInt64, _ action: GuestWindowAction) {
+        let runner = runner
+        Task { [weak self] in
+            var result: GuestWindowActResult?
+            do {
+                result = try await runner.act(onGuestWindow: window, action)
+            } catch {
+                self?.log("The guest's window did not take \(action): \(error)")
+            }
+            self?.run { $0.acted(on: window, action, result) }
+        }
+    }
+
+    private func open(_ app: String) {
+        let runner = runner
+        Task { [weak self] in
+            do {
+                try await runner.openGuestApp(app)
+            } catch {
+                self?.log("The guest did not open the app: \(error)")
+            }
+        }
+    }
+
+    // MARK: - The person's pointer (ADR-0249 point 11)
+
+    private func send(_ input: AppsOnlyPointer) {
+        switch input {
+        case .move(let point): pointer.move(to: point)
+        case .press(let button, let point): pointer.press(button, at: point)
+        case .release(let button, let point): pointer.release(button, at: point)
+        case .scroll(let deltaX, let deltaY, let isPrecise, let begins, let pixelsPerPoint, let point):
+            pointer.scroll(
+                deltaX: deltaX, deltaY: deltaY, isPrecise: isPrecise, begins: begins, pixelsPerPoint: pixelsPerPoint,
+                at: point)
+        case .pinch(let magnification, let begins, let ends, let point):
+            pointer.pinch(magnification: magnification, begins: begins, ends: ends, at: point)
+        }
+    }
+
+    private func personUsed() {
+        let model = model
+        Task { await model.personUsedWindow() }
+    }
+
+    private static func rect(_ rect: NSRect) -> MacRect {
+        MacRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
+    }
+
+    private static func rect(_ rect: MacRect) -> NSRect {
+        NSRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+    }
+}

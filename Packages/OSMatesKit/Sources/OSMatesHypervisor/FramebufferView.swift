@@ -68,6 +68,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private var isCompanion = false
     private var watcher: Int?
     private var madeSurfaces: FrameSurfaces?
+    private var madePointer: DisplayPointer?
 
     private enum Leaving {
         case inside, asking, declined, dragging
@@ -415,6 +416,14 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         if let madeSurfaces { return madeSurfaces }
         let made = FrameSurfaces(display: display)
         madeSurfaces = made
+        return made
+    }
+
+    func pointer() -> DisplayPointer {
+        if let madePointer { return madePointer }
+        let made = DisplayPointer(
+            display: display, index: index, input: input, wheelResolution: wheelResolution, cursorShapes: cursorShapes)
+        madePointer = made
         return made
     }
 

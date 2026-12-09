@@ -27,7 +27,8 @@ import Testing
         let program = template.appending(path: "Contents/MacOS", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: program, withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: program.appending(path: "OSMates App").path) {
-            try FileManager.default.copyItem(at: URL(filePath: "/usr/bin/true"), to: program.appending(path: "OSMates App"))
+            try FileManager.default.copyItem(
+                at: URL(filePath: "/usr/bin/true"), to: program.appending(path: "OSMates App"))
             let info: [String: Any] = [
                 "CFBundleExecutable": "OSMates App", "CFBundleIdentifier": "com.osmates.OSMates.App",
                 "CFBundleName": "OSMates App", "CFBundlePackageType": "APPL", "CFBundleIconName": "AppIcon",
@@ -39,7 +40,8 @@ import Testing
         }
         let registered = registered
         return LauncherStore(
-            root: root, template: template, badge: badge, register: { url in registered.urls.withLock { $0.append(url) } },
+            root: root, template: template, badge: badge,
+            register: { url in registered.urls.withLock { $0.append(url) } },
             openApplication: { _ in })
     }
 
@@ -92,7 +94,8 @@ import Testing
             CGImageSourceCreateWithURL(app.appending(path: "Contents/Resources/AppIcon.icns") as CFURL, nil))
         #expect(CGImageSourceGetCount(icon) >= 4)
         #expect(registered.urls.withLock { $0.map(\.path) } == [app.path])
-        let staging = (try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: ".staging").path)) ?? []
+        let staging =
+            (try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: ".staging").path)) ?? []
         #expect(staging.isEmpty, "nothing stays half written")
     }
 

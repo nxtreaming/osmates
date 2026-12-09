@@ -80,9 +80,10 @@ extension VirtualMachineSupervisorTests {
             control.seamlessRequests.withLock { $0.map { "\($0.on) \($0.opening ?? "-")" } } == [
                 "true Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"
             ])
-        #expect(control.seamlessEndpoints.withLock { $0.map { "\($0.app ?? "-") \($0.opened)" } } == [
-            "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App true"
-        ])
+        #expect(
+            control.seamlessEndpoints.withLock { $0.map { "\($0.app ?? "-") \($0.opened)" } } == [
+                "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App true"
+            ])
     }
 
     @Test func aRefusalOfTheWorkerReachesTheLauncher() async throws {

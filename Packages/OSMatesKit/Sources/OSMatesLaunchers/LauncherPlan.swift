@@ -53,7 +53,8 @@ public struct LauncherPlan: Hashable, Sendable {
                 if icons.contains(app.icon) { pending.append((app, nil)) }
                 continue
             }
-            let current = record.build == build && record.name == app.name && record.icon == app.icon
+            let current =
+                record.build == build && record.name == app.name && record.icon == app.icon
                 && record.identifier == identifier
             if current || !icons.contains(app.icon) {
                 kept.append(record)

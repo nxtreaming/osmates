@@ -63,6 +63,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // View > Enter Full Screen on All Displays, which the worker runs over every window of the machine (ADR-0226).
     weak var allDisplays: AllDisplaysController?
     private let offersAllDisplays: Bool
+    // View > Show Apps Only, which the worker runs for a Windows machine on the engine (ADR-0249 point 2).
+    weak var appsOnly: AppsOnlyController?
+    private let offersAppsOnly: Bool
 
     // Unattended, the window opened without the person's request: the display area has the focus, not the display, and
     // keys go nowhere until the person comes to it (ADR-0074).
@@ -70,10 +73,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard,
         systemShortcuts: SystemShortcuts, attended: Bool, screens: any HostScreenChanges,
         feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil },
-        feignedPointScale: @escaping () -> Int? = { nil }, offersAllDisplays: Bool = false
+        feignedPointScale: @escaping () -> Int? = { nil }, offersAllDisplays: Bool = false,
+        offersAppsOnly: Bool = false
     ) {
         self.model = model
         self.offersAllDisplays = offersAllDisplays
+        self.offersAppsOnly = offersAppsOnly
         self.pasteboard = pasteboard
         self.input = input
         self.systemShortcuts = systemShortcuts
@@ -95,7 +100,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
                 + (traits.hasSound ? [SoundToolbarItem.identifier] : [])
                 + (traits.hasCamera ? [CameraToolbarItem.identifier] : []),
-            offersAllDisplays: offersAllDisplays, keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
+            offersAllDisplays: offersAllDisplays, offersAppsOnly: offersAppsOnly,
+            keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
         super.init(window: window)
         window.title = model.name
         window.isReleasedWhenClosed = false
@@ -180,7 +186,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // A Quit's question shows on this window: from the menu or the Dock it comes with the focus, so that no typing notice
     // shows; another process's brings a hidden window in without it, and leaves a minimized one in the Dock (ADR-0091).
+    // The apps-only view ends first, as the question is the machine's.
     func prepareForQuestion(activating: Bool) -> NSWindow {
+        appsOnly?.leave()
         if activating {
             personCame()
             if machineWindow.isMiniaturized {
@@ -341,7 +349,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
                 + (traits.hasSound ? [SoundToolbarItem.identifier] : [])
                 + (traits.hasCamera ? [CameraToolbarItem.identifier] : []),
-            offersAllDisplays: offersAllDisplays, keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
+            offersAllDisplays: offersAllDisplays, offersAppsOnly: offersAppsOnly,
+            keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
         delegate.target = self
         delegate.makeItem = { [weak self] identifier in self?.toolbarItem(identifier) }
         let toolbar = NSToolbar(identifier: traits.toolbarIdentifier)
@@ -519,6 +528,36 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     @objc func toggleFullScreenOnAllDisplays(_ sender: Any?) {
         allDisplays?.choose()
+    }
+
+    // MARK: - Apps only (ADR-0249 point 2)
+
+    @objc func toggleAppsOnly(_ sender: Any?) {
+        appsOnly?.toggle()
+    }
+
+    var isInFullScreen: Bool {
+        machineWindows.contains { $0.styleMask.contains(.fullScreen) }
+    }
+
+    // Full Screen on All Displays ends as its command does; the window alone leaves as its own command does.
+    func leaveFullScreenForAppsOnly() {
+        if allDisplays?.state.isOn == true {
+            allDisplays?.choose()
+        } else if machineWindow.styleMask.contains(.fullScreen) {
+            machineWindow.toggleFullScreen(nil)
+        }
+    }
+
+    // The window hides while the apps show in windows of their own; it still runs the machine's menus and toolbar.
+    func hideForAppsOnly() {
+        machineWindow.orderOut(nil)
+        followAgentPointer()
+    }
+
+    // The display follows the window again, at its size.
+    func releaseDisplayAfterAppsOnly() {
+        sizer.resume(showing: shownDisplay)
     }
 
     // The setting takes effect after a log out, which the alert says; the button opens Desktop & Dock.
@@ -1296,6 +1335,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             item.toolTip = allDisplays?.help ?? MachineWindowWords.enterFullScreenOnAllDisplaysHelp
             item.paletteLabel = allDisplays?.title ?? MachineWindowWords.enterFullScreenOnAllDisplays
         }
+        if item.action == #selector(toggleAppsOnly(_:)) {
+            item.toolTip = appsOnly?.help ?? MachineWindowWords.showAppsOnlyHelp
+        }
         return validate(item.action, menuItem: nil)
     }
 
@@ -1349,6 +1391,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             menuItem?.title = allDisplays?.title ?? MachineWindowWords.enterFullScreenOnAllDisplays
             menuItem?.toolTip = allDisplays?.help
             return container != nil && allDisplays?.isEnabled == true
+        case #selector(toggleAppsOnly(_:)):
+            menuItem?.title = appsOnly?.title ?? MachineWindowWords.showAppsOnly
+            return container != nil && appsOnly?.isAvailable == true
         case #selector(allowSystemShortcuts(_:)):
             let offersAllow = systemShortcuts.offersAllow
             if let menuItem, let menu = menuItem.menu {
@@ -1408,6 +1453,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     func dockMenu() -> NSMenu {
         let menu = NSMenu()
         MachineMenus.fill(menu, from: model.commands.actions, placement: .dockMenu, target: self)
+        if let appsOnly, appsOnly.isOn {
+            menu.addItem(.separator())
+            let item = NSMenuItem(
+                title: MachineWindowWords.showDesktop, action: #selector(toggleAppsOnly(_:)), keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
         return menu
     }
 

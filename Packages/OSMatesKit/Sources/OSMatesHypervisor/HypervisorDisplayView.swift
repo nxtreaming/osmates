@@ -18,4 +18,7 @@ public protocol HypervisorDisplayView: NSView {
     func companion() -> any HypervisorDisplayView
     // The display's frames as IOSurfaces for app windows, the same for every call (ADR-0249 point 7).
     func surfaces() -> any DisplaySurfaces
+    // The person's pointer from the app windows, through the view's input, the same for every call (ADR-0249 point
+    // 11).
+    func pointer() -> DisplayPointer
 }

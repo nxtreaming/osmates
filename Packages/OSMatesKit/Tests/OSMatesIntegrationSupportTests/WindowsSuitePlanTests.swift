@@ -137,7 +137,7 @@ struct WindowsSuitePlanTests {
                 "firmware-update", "disk-grow",
                 "keyboard-layouts", "typing-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
                 "memory-snapshot", "memory-snapshot-loop", "guest-requests", "suspend", "settings-and-session", "clone",
-                "keyboard-bugcheck", "moved-bundle", "app-window", "install-choices", "servicing-stop",
+                "keyboard-bugcheck", "moved-bundle", "install-choices", "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -146,7 +146,7 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 82)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 81)
         // The wheel's parts of a notch after the click (ADR-0113).
         #expect(try step("wheel").needs == [.desktop])
         #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })
@@ -225,8 +225,7 @@ struct WindowsSuitePlanTests {
             steps, mode: .machine, selection: nil, settings: settings, madeTheMachine: false, base: Self.manifest())
         #expect(
             kept.filter { $0.decision != .run }.map(\.step.id) == [
-                "install", "first-desktop", "restarts", "memory-snapshot-loop", "app-window", "install-choices",
-                "servicing-stop",
+                "install", "first-desktop", "restarts", "memory-snapshot-loop", "install-choices", "servicing-stop",
             ])
     }
 
@@ -247,22 +246,6 @@ struct WindowsSuitePlanTests {
             #expect(decision(mode, ["memory-snapshot-loop"]) == .run)
         }
         #expect(decision(.iso, try Plan.select("snapshot-revert...suspend", from: ids)) == .run)
-    }
-
-    // The app window spike runs on the desktop, only when named (ADR-0202).
-    @Test func runsTheAppWindowSpikeOnlyWhenNamed() throws {
-        let steps = Plan.steps
-        #expect(
-            try #require(steps.first { $0.id == "app-window" }) == Plan.Step("app-window", needs: [.desktop], modes: [])
-        )
-        func decision(_ mode: Plan.Mode, _ selection: [String]?) -> Plan.Decision? {
-            Plan.plan(steps, mode: mode, selection: selection, settings: [], madeTheMachine: true)
-                .first { $0.step.id == "app-window" }?.decision
-        }
-        for mode in [Plan.Mode.iso, .base, .machine] {
-            #expect(decision(mode, nil) == .skipped("it runs only when OSMATES_WINDOWS_STEPS names it"))
-            #expect(decision(mode, ["app-window"]) == .run)
-        }
     }
 
     // The snapshot checks run between fio's measures with the trim and BitLocker's encryption (ADR-0053).
