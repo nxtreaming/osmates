@@ -27,9 +27,39 @@ public struct CanvasChange: Hashable, Sendable {
     }
 }
 
-// One view's encoding: admission by `ViewLedger`, the rate and size by `ViewRate`, a session of `LowLatencyEncoder`
-// replaced at a new size or when it goes silent, and what goes out written in order through `write` (ADR-0174).
+// A view's encoder session, which hands each frame's result to the handler it was made with: `LowLatencyEncoder` on
+// this Mac's hardware.
+public protocol ViewEncoder: AnyObject, Sendable {
+    var width: Int { get }
+    var height: Int { get }
+    func encode(_ canvas: CVPixelBuffer, reservation: UInt64, keyFrame: Bool) throws(LowLatencyEncoder.Failure)
+    func setBitRate(_ bitRate: Double)
+    func invalidate()
+}
+
+extension LowLatencyEncoder: ViewEncoder {}
+
+// What a view's stream asks its next encoder session for.
+public struct ViewEncoderSettings: Hashable, Sendable {
+    public var width: Int
+    public var height: Int
+    public var bitRate: Double
+    public var interval: Duration
+    public var generation: UInt64
+}
+
+// One view's encoding: admission by `ViewLedger`, the rate and size by `ViewRate`, a session of the encoder replaced at
+// a new size or when it goes silent, and what goes out written in order through `write` (ADR-0174).
 public actor ViewStream {
+    public typealias MakeEncoder =
+        @Sendable (ViewEncoderSettings, @escaping LowLatencyEncoder.Handler) throws -> any ViewEncoder
+
+    public static let hardwareEncoder: MakeEncoder = { settings, handler in
+        try LowLatencyEncoder(
+            width: settings.width, height: settings.height, bitRate: settings.bitRate, interval: settings.interval,
+            generation: settings.generation, handler: handler)
+    }
+
     // The encode cap: 2880 x 1800.
     public static let maximumPixels = 5_184_000
 
@@ -44,9 +74,10 @@ public actor ViewStream {
     private let freed: @Sendable () -> Void
     private let now: @Sendable () -> Duration
     private let interval: Duration
+    private let makeEncoder: MakeEncoder
     private var ledger = ViewLedger()
     private var rate: ViewRate
-    private var encoder: LowLatencyEncoder?
+    private var encoder: (any ViewEncoder)?
     private var generation: UInt64 = 0
     private var change: CanvasChange?
     private var pendingChange = false
@@ -61,11 +92,13 @@ public actor ViewStream {
     public init(
         canvas: any ViewCanvas, interval: Duration = .milliseconds(33),
         now: @escaping @Sendable () -> Duration = { ContinuousClock.now - ViewStream.started },
+        encoder makeEncoder: @escaping MakeEncoder = ViewStream.hardwareEncoder,
         write: @escaping @Sendable (ViewMessage) -> Void, freed: @escaping @Sendable () -> Void = {}
     ) {
         self.canvas = canvas
         self.interval = interval
         self.now = now
+        self.makeEncoder = makeEncoder
         self.write = write
         self.freed = freed
         rate = ViewRate(interval: interval, at: now())
@@ -191,16 +224,16 @@ public actor ViewStream {
         pendingChange = change != nil
     }
 
-    private func session() -> LowLatencyEncoder? {
+    private func session() -> (any ViewEncoder)? {
         guard let size = encodedSize() else { return nil }
         if let encoder, (encoder.width, encoder.height) == size { return encoder }
         if encoder != nil { replaceSession() }
         let outputs = outputs
         do {
-            let made = try LowLatencyEncoder(
-                width: size.width, height: size.height, bitRate: rate.target, interval: interval,
-                generation: generation
-            ) { encoded in outputs.yield(encoded) }
+            let settings = ViewEncoderSettings(
+                width: size.width, height: size.height, bitRate: rate.target, interval: interval, generation: generation
+            )
+            let made = try makeEncoder(settings) { encoded in outputs.yield(encoded) }
             encoder = made
             return made
         } catch {

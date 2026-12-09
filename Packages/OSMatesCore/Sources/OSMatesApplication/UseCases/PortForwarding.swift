@@ -17,6 +17,8 @@ public actor PortForwarding {
         public var silentAgent: Duration
         // A send the full queue stopped asks again after this, unless a read showed room first.
         public var roomPoll: Duration
+        // What every wait and age above counts on.
+        public var clock: any Clock<Duration>
 
         public init(
             slotWait: Duration = .seconds(10), connect: Duration = GuestTunnelLimits.connectTimeout,
@@ -24,7 +26,7 @@ public actor PortForwarding {
             noticeEvery: Duration = .seconds(30),
             retries: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16)],
             retryEvery: Duration = .seconds(30), silentAgent: Duration = GuestTunnelLimits.idle,
-            roomPoll: Duration = .milliseconds(250)
+            roomPoll: Duration = .milliseconds(250), clock: any Clock<Duration> = ContinuousClock()
         ) {
             self.slotWait = slotWait
             self.connect = connect
@@ -35,6 +37,7 @@ public actor PortForwarding {
             self.retryEvery = retryEvery
             self.silentAgent = silentAgent
             self.roomPoll = roomPoll
+            self.clock = clock
         }
     }
 
@@ -63,7 +66,7 @@ public actor PortForwarding {
         // So that a late answer about an earlier socket is dropped.
         var generation = UUID()
         var dropped = 0
-        var lastNotice: ContinuousClock.Instant?
+        var lastNotice: Duration?
         var retry: Task<Void, Never>?
     }
 
@@ -81,7 +84,7 @@ public actor PortForwarding {
     private struct Flow {
         var id: UUID
         var datagrams: AsyncStream<Data>.Continuation
-        var lastActive: ContinuousClock.Instant
+        var lastActive: Duration
         var agentDropped: UInt64 = 0
     }
 
@@ -90,6 +93,7 @@ public actor PortForwarding {
     private let record: @Sendable (VirtualMachineEvent.Kind) async -> Void
     private let log: @Sendable (String) -> Void
     private let timing: Timing
+    private let now: @Sendable () -> Duration
     private var entries: [PortForward.Key: Entry] = [:]
     private var order: [PortForward.Key] = []
     private var connections: [UUID: Connection] = [:]
@@ -106,11 +110,14 @@ public actor PortForwarding {
         log: @escaping @Sendable (String) -> Void = { _ in }, timing: Timing = Timing()
     ) {
         self.listening = listening
+        let now = elapsedTime(on: timing.clock)
         calls = TunnelCalls(
-            agent: agent, opens: Turnstile(Self.opensAtOnce), sends: Turnstile(Self.sendsAtOnce), timing: timing)
+            agent: agent, opens: Turnstile(Self.opensAtOnce), sends: Turnstile(Self.sendsAtOnce), timing: timing,
+            now: now)
         self.record = record
         self.log = log
         self.timing = timing
+        self.now = now
     }
 
     // MARK: - Forwards
@@ -234,12 +241,13 @@ public actor PortForwarding {
     private func retry(_ key: PortForward.Key, generation: UUID) {
         let delays = timing.retries
         let every = timing.retryEvery
+        let clock = timing.clock
         entries[key]?.retry = Task {
             var attempt = 0
             while !Task.isCancelled {
                 let delay = attempt < delays.count ? delays[attempt] : every
                 attempt += 1
-                guard (try? await Task.sleep(for: delay)) != nil else { return }
+                guard (try? await clock.sleep(for: delay)) != nil else { return }
                 guard await self.listenAgain(key, generation: generation) else { return }
             }
         }
@@ -293,9 +301,9 @@ public actor PortForwarding {
     // The guest agent's client escaped the guest's text already.
     private func notice(_ key: PortForward.Key, _ reason: String) {
         guard entries[key] != nil else { return }
-        let now = ContinuousClock.now
-        if let last = entries[key]?.lastNotice, now - last < timing.noticeEvery { return }
-        entries[key]?.lastNotice = now
+        let at = now()
+        if let last = entries[key]?.lastNotice, at - last < timing.noticeEvery { return }
+        entries[key]?.lastNotice = at
         let reason = GuestText.capped(reason)
         log("Refused a connection to \(key.spoken): \(reason)")
         let record = record
@@ -324,10 +332,11 @@ public actor PortForwarding {
             return true
         }
         guard wait > .zero else { return false }
+        let clock = timing.clock
         let granted = await withCheckedContinuation { continuation in
             slotWaiters.append((id, continuation))
             Task {
-                try? await Task.sleep(for: wait)
+                try? await clock.sleep(for: wait)
                 self.stopWaiting(id)
             }
         }
@@ -521,7 +530,7 @@ public actor PortForwarding {
             if pending.isEmpty {
                 poll = .milliseconds(5)
             } else if room == 0 {
-                await signal.wait(upTo: poll)
+                await signal.wait(upTo: poll, on: timing.clock)
                 poll = min(poll * 2, timing.roomPoll)
             }
         }
@@ -591,7 +600,7 @@ public actor PortForwarding {
         guard datagram.data.count <= GuestTunnelFrames.maximumDatagram else { return dropped(1, of: key) }
         let flowKey = FlowKey(key: key, peer: datagram.peer)
         if let flow = flows[flowKey] {
-            flows[flowKey]?.lastActive = .now
+            flows[flowKey]?.lastActive = now()
             flow.datagrams.yield(datagram.data)
             return
         }
@@ -603,7 +612,7 @@ public actor PortForwarding {
         }
         let (datagrams, continuation) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(256))
         continuation.yield(datagram.data)
-        flows[flowKey] = Flow(id: id, datagrams: continuation, lastActive: .now)
+        flows[flowKey] = Flow(id: id, datagrams: continuation, lastActive: now())
         connections[id] = Connection(key: key)
         let peer = datagram.peer
         connections[id]?.task = Task {
@@ -694,7 +703,7 @@ public actor PortForwarding {
                 try? await listener.send(datagram, to: peer)
             }
             if !datagrams.isEmpty {
-                flows[flowKey]?.lastActive = .now
+                flows[flowKey]?.lastActive = now()
             }
             if let flow = flows[flowKey], chunk.dropped > flow.agentDropped {
                 dropped(Int(clamping: chunk.dropped - flow.agentDropped), of: flowKey.key)
@@ -708,7 +717,7 @@ public actor PortForwarding {
             }
             // A peer the cap took the slot from, or one the forward's removal ended.
             guard let flow = flows[flowKey], flow.id == current.id else { return .ended("evicted") }
-            if ContinuousClock.now - flow.lastActive >= timing.udpIdle {
+            if now() - flow.lastActive >= timing.udpIdle {
                 return .idle
             }
         }
@@ -721,6 +730,7 @@ struct TunnelCalls: Sendable {
     let opens: Turnstile
     let sends: Turnstile
     let timing: PortForwarding.Timing
+    let now: @Sendable () -> Duration
 
     func open(_ transport: ForwardTransport, to target: ForwardTarget, port: UInt16) async throws -> String {
         let request = GuestTunnelRequest(
@@ -790,14 +800,14 @@ struct TunnelCalls: Sendable {
     private func again<Result: Sendable>(_ call: @Sendable (any GuestAgent) async throws -> Result) async throws
         -> Result
     {
-        let started = ContinuousClock.now
+        let started = now()
         while true {
             try Task.checkCancellation()
             do {
                 return try await call(try await agent())
             } catch let error as ServiceError where Self.isSilence(error) {
-                guard ContinuousClock.now - started < timing.silentAgent else { throw error }
-                try await Task.sleep(for: .milliseconds(250))
+                guard now() - started < timing.silentAgent else { throw error }
+                try await timing.clock.sleep(for: .milliseconds(250))
             }
         }
     }
@@ -868,7 +878,7 @@ final class RoomSignal: Sendable {
 
     var isWanted: Bool { state.withLock { $0.wanted } }
 
-    func wait(upTo limit: Duration) async {
+    func wait(upTo limit: Duration, on clock: any Clock<Duration>) async {
         var timer: Task<Void, Never>?
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -883,7 +893,7 @@ final class RoomSignal: Sendable {
                 } else {
                     // Started once the waiter is stored, so that its signal cannot come first and be lost.
                     timer = Task { [weak self] in
-                        guard (try? await Task.sleep(for: limit)) != nil else { return }
+                        guard (try? await clock.sleep(for: limit)) != nil else { return }
                         self?.signal()
                     }
                 }
@@ -907,4 +917,10 @@ final class RoomSignal: Sendable {
         state.withLock { $0.ended = true }
         signal()
     }
+}
+
+// Time on `clock` since this was asked.
+private func elapsedTime<C: Clock<Duration>>(on clock: C) -> @Sendable () -> Duration {
+    let start = clock.now
+    return { start.duration(to: clock.now) }
 }

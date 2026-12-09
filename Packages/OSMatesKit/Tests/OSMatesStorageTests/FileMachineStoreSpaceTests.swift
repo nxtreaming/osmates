@@ -20,11 +20,18 @@ final class LockHolder {
     static func isLocked(_ file: URL) -> Bool {
         let descriptor = open(file.path, O_RDONLY | O_SHLOCK | O_NONBLOCK)
         guard descriptor >= 0 else { return errno == EWOULDBLOCK }
-        close(descriptor)
+        unlock(descriptor)
         return false
     }
 
     func stop() {
+        Self.unlock(descriptor)
+    }
+
+    // A child that another test spawns meanwhile shares the open file until its exec closes it, and a close alone would
+    // leave the lock held until then; an unlock frees it at once.
+    private static func unlock(_ descriptor: Int32) {
+        flock(descriptor, LOCK_UN)
         close(descriptor)
     }
 }

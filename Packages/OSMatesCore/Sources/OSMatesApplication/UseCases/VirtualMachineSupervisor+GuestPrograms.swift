@@ -292,11 +292,12 @@ extension VirtualMachineSupervisor {
     // `vm stop`'s stop, forced once it outlasts stopTimeout, also when the worker does not take it. A Windows at work
     // on its shutdown is the worker's to end (ADR-0060 point 2), so the bound counts again from the end of each wait
     // the worker reports. Ends early when `token` no longer names the machine's restart; true when the machine ended.
+    // It looks again every 200 ms of its clock, on which the bounds count.
     func watchdogStop(_ id: VirtualMachineID, while token: UUID?) async throws -> Bool {
         do {
             try await requestStop(id)
         } catch ServiceError.workerNotAnswering, ServiceError.controlFailed {}
-        var forcesAt = SuspendingClock.now + timing.stopTimeout
+        var forcesAt = now + timing.stopTimeout
         var forced: SuspendingClock.Instant?
         while !Task.isCancelled, token == nil || guestRestarts[id] == token {
             reapExitedWorkers()
@@ -307,14 +308,14 @@ extension VirtualMachineSupervisor {
                 return true
             }
             if let forced {
-                if SuspendingClock.now >= forced + timing.turnOffWait { break }
+                if now >= forced + timing.turnOffWait { break }
             } else if records[id]?.status.shutdownWait != nil {
-                forcesAt = SuspendingClock.now + timing.stopTimeout
-            } else if SuspendingClock.now >= forcesAt {
+                forcesAt = now + timing.stopTimeout
+            } else if now >= forcesAt {
                 try? await forceStop(id)
-                forced = SuspendingClock.now
+                forced = now
             }
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await timing.clock.sleep(for: .milliseconds(200))
         }
         return records[id]?.status.state.isFinal ?? true
     }

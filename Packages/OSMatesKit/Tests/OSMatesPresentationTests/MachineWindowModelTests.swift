@@ -60,7 +60,7 @@ import Testing
                 retry: .milliseconds(20)))
         Task { await model.follow() }
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await eventually(timeout: .seconds(3)) { model.report.state == .running }
+        try await observing { model.report.state == .running }
         return (model, try #require(engine.machines.first), run)
     }
 
@@ -121,15 +121,15 @@ import Testing
 
         try await model.pause()
 
-        try await eventually(timeout: .seconds(3)) { model.report.state == .paused }
+        try await observing { model.report.state == .paused }
         #expect(model.report.pauseReason == .person && model.commands.primary == .resume)
         #expect(model.condition.isPausedByThePerson)
         try await model.resume()
-        try await eventually(timeout: .seconds(3)) { model.report.state == .running }
+        try await observing { model.report.state == .running }
         #expect(machine.pauses == ["pause", "resume"])
         machine.finish(with: .stopped)
         await run.value
-        try await eventually(timeout: .seconds(3)) { model.report.state == .stopped }
+        try await observing { model.report.state == .stopped }
     }
 
     @Test func learnsWhetherItIsALibraryMachine() async throws {
@@ -563,7 +563,7 @@ extension MachineWindowModelTests {
         let model = MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7)
         Task { await model.follow() }
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await eventually(timeout: .seconds(3)) { model.report.state == .running }
+        try await observing { model.report.state == .running }
         return (model, run)
     }
 

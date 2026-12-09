@@ -417,7 +417,11 @@ What the trail and recordings cost:
 - The open test makes a plain text field the focus in a window of its own before its steps, and reports what that
   cost. AppKit loads its text input frameworks at the first text field that takes the focus in a process, and a
   profile of Other Machine…'s first opening put most of its extra main-thread time there, as its search field took
-  the focus. In the app, the first text field a person focuses in a session pays it, which can be this sheet's.
+  the focus. In the app, the first text field a person focuses in a session pays it, which can be this sheet's. On a
+  hosted runner the Timing job's first opening also waits 300 to 700 ms on fontd, the font registry: a spindump of
+  that opening (2026-12-09) shows SwiftUI resolving an SF Symbol's font through a synchronous call to fontd, the
+  first since the runner started. A second test process on the same runner opens with no such wait, with the pop-up
+  button or with the SwiftUI `Picker` it replaced, and no Mac shows it.
 - Under 12 busy loops besides other builds, every change and tail call showed within a second less the main
   thread's waits for a core.
 - Point 12 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 a recording's

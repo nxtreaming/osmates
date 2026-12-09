@@ -49,7 +49,7 @@ import Testing
         let model = MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7)
         Task { await model.follow() }
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await eventually(timeout: .seconds(3)) { model.report.state == .running }
+        try await observing { model.report.state == .running }
         return (model, try #require(engine.machines.first), configuration.id, run)
     }
 

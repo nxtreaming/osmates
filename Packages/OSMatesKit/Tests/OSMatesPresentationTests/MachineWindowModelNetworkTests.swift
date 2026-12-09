@@ -10,7 +10,7 @@ import Testing
 extension MachineWindowModelTests {
     @Test func noticesAMachineWithoutANetwork() async throws {
         let (model, machine, run) = try await running()
-        try await eventually(timeout: .seconds(3)) { model.networkNotice == .off }
+        try await observing { model.networkNotice == .off }
         try await stop(model, machine, run)
         #expect(model.networkNotice == nil)
     }
@@ -39,7 +39,7 @@ extension MachineWindowModelTests {
         let (model, machine, run) = try await runningOnNAT()
         #expect(model.networkNotice == nil)
         machine.emit(.networkLost("bridge removed"))
-        try await eventually(timeout: .seconds(3)) { model.networkNotice == .noInternet }
+        try await observing { model.networkNotice == .noInternet }
         try await stop(model, machine, run)
     }
 
@@ -47,7 +47,7 @@ extension MachineWindowModelTests {
     @Test(arguments: [true, false]) func noticesNothingForAGuestThatDoesNotWarn(macHasNameServers: Bool) async throws {
         let servers = macHasNameServers ? [IPv4Address(0x0808_0808)] : []
         let (model, machine, run) = try await runningOnNAT(hostNetwork: FakeHostNetwork(servers))
-        try await eventually(timeout: .seconds(3)) { model.report.network != nil }
+        try await observing { model.report.network != nil }
         let expected: GuestNetwork =
             macHasNameServers ? .connected : .unchecked(reason: "the Mac has no name server")
         #expect(model.report.network == expected)

@@ -15,11 +15,15 @@ public struct DiagnosticsCollector: Sendable {
         // The archive's, deflated and whole.
         public var deflated: Int
         public var size: Int
+        // What the durations count on: the suspending clock, which stands still while the Mac sleeps (ADR-0109), or one
+        // a test moves.
+        public var clock: any Clock<Duration>
 
         public init(
             answer: Duration = .seconds(10), log: Duration = .seconds(120), collection: Duration = .seconds(180),
             agent: Duration = .seconds(5), program: Duration = .seconds(10), guest: Duration = .seconds(30),
-            deflated: Int = DiagnosticsArchive.maximumDeflated, size: Int = DiagnosticsArchive.maximumSize
+            deflated: Int = DiagnosticsArchive.maximumDeflated, size: Int = DiagnosticsArchive.maximumSize,
+            clock: any Clock<Duration> = SuspendingClock()
         ) {
             self.answer = answer
             self.log = log
@@ -29,6 +33,7 @@ public struct DiagnosticsCollector: Sendable {
             self.guest = guest
             self.deflated = deflated
             self.size = size
+            self.clock = clock
         }
     }
 
@@ -61,6 +66,7 @@ public struct DiagnosticsCollector: Sendable {
     private let host: any HostFacts
     private let app: AppFacts
     private let bounds: Bounds
+    private let now: @Sendable () -> SuspendingClock.Instant
 
     public init(
         service: any VirtualMachineService, jobs: any JobService, audit: any AuditService, daemonLog: any DaemonLog,
@@ -76,6 +82,7 @@ public struct DiagnosticsCollector: Sendable {
         self.host = host
         self.app = app
         self.bounds = bounds
+        now = suspendingInstants(on: bounds.clock)
     }
 
     // MARK: - The plan
@@ -150,7 +157,7 @@ public struct DiagnosticsCollector: Sendable {
     public func collect(_ request: DiagnosticsRequest, progress: @Sendable (DiagnosticsStep) -> Void) async throws
         -> DiagnosticsOutcome
     {
-        let deadline = ContinuousClock.now + bounds.collection
+        let deadline = now() + bounds.collection
         var gathered = Gathered()
         progress(.askingDaemon)
         try await askDaemon(request, by: deadline, into: &gathered)
@@ -163,7 +170,7 @@ public struct DiagnosticsCollector: Sendable {
         ]
         for (step, runs, what) in steps where runs {
             try Task.checkCancellation()
-            guard ContinuousClock.now < deadline else {
+            guard now() < deadline else {
                 gathered.leftOut.append(DiagnosticsLeftOut(what, why: outOfTime.description))
                 continue
             }
@@ -226,12 +233,12 @@ public struct DiagnosticsCollector: Sendable {
     }
 
     private func ask<T: Sendable>(
-        by deadline: ContinuousClock.Instant? = nil, _ body: @escaping @Sendable () async throws -> T
+        by deadline: SuspendingClock.Instant? = nil, _ body: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        let left = deadline.map { $0 - .now } ?? bounds.answer
+        let left = deadline.map { $0 - now() } ?? bounds.answer
         guard left > .zero else { throw outOfTime }
         do {
-            return try await withDeadline(min(bounds.answer, left), operation: body)
+            return try await withDeadline(min(bounds.answer, left), on: bounds.clock, operation: body)
         } catch is DeadlineExceeded where left < bounds.answer {
             throw outOfTime
         }
@@ -251,7 +258,7 @@ public struct DiagnosticsCollector: Sendable {
     }
 
     private func askDaemon(
-        _ request: DiagnosticsRequest, by deadline: ContinuousClock.Instant, into gathered: inout Gathered
+        _ request: DiagnosticsRequest, by deadline: SuspendingClock.Instant, into gathered: inout Gathered
     ) async throws {
         (gathered.daemon, gathered.status) = await daemon()
         guard gathered.answered else { return }
@@ -291,16 +298,16 @@ public struct DiagnosticsCollector: Sendable {
     // MARK: - Logs
 
     private func readLogs(
-        _ request: DiagnosticsRequest, by collection: ContinuousClock.Instant, into gathered: inout Gathered
+        _ request: DiagnosticsRequest, by collection: SuspendingClock.Instant, into gathered: inout Gathered
     ) async {
         let windows = DiagnosticsLog.windows(ending: request.date, length: request.window)
         let predicate = DiagnosticsLog.predicate(app: app.path)
-        let own = ContinuousClock.now + bounds.log
+        let own = now() + bounds.log
         let deadline = min(own, collection)
         let ranOut = collection < own ? outOfTime.description : "log show ran out of its \(bounds.log.spoken)"
         var entries: [SystemLogEntry] = []
         for (index, window) in windows.enumerated() {
-            let left = deadline - ContinuousClock.now
+            let left = deadline - now()
             do {
                 guard left > .zero else { throw SystemLogProblem.timedOut }
                 let found = try await log.entries(in: window, predicate: predicate, within: left)
@@ -452,7 +459,7 @@ public struct DiagnosticsCollector: Sendable {
     }
 
     private func readMachines(
-        _ request: DiagnosticsRequest, by deadline: ContinuousClock.Instant, into gathered: inout Gathered
+        _ request: DiagnosticsRequest, by deadline: SuspendingClock.Instant, into gathered: inout Gathered
     ) async {
         do {
             let events = try await ask(by: deadline) { [service] in
@@ -470,7 +477,7 @@ public struct DiagnosticsCollector: Sendable {
             let name = machine.status.name
             let folder = "machines/\(machine.id)"
             let readsWorker = gathered.logUnreadable && machine.status.state == .running
-            guard ContinuousClock.now < deadline else {
+            guard now() < deadline else {
                 gathered.leftOut.append(DiagnosticsLeftOut("\(folder)/console.log", why: outOfTime.description))
                 if readsWorker {
                     gathered.leftOut.append(DiagnosticsLeftOut("\(folder)/worker.log", why: outOfTime.description))
@@ -499,7 +506,7 @@ public struct DiagnosticsCollector: Sendable {
     // MARK: - The guest
 
     private func readGuest(
-        _ request: DiagnosticsRequest, by deadline: ContinuousClock.Instant, into gathered: inout Gathered
+        _ request: DiagnosticsRequest, by deadline: SuspendingClock.Instant, into gathered: inout Gathered
     ) async {
         guard let machine = chosen(request, in: gathered) else {
             gathered.leftOut.append(DiagnosticsLeftOut("guest logs", why: "no machine of the library is named so"))
@@ -512,10 +519,10 @@ public struct DiagnosticsCollector: Sendable {
         }
         let system = machine.configuration?.operatingSystem ?? .linux
         let (id, name, bounds) = (machine.id, machine.status.name, bounds)
-        let left = deadline - ContinuousClock.now
+        let left = deadline - now()
         do {
-            let text = try await withDeadline(min(bounds.guest, left)) { [service] in
-                let wait = try await withDeadline(bounds.answer) {
+            let text = try await withDeadline(min(bounds.guest, left), on: bounds.clock) { [service] in
+                let wait = try await withDeadline(bounds.answer, on: bounds.clock) {
                     try await service.waitForGuestAgent(of: id, upTo: bounds.agent)
                 }
                 guard wait.agent != nil else {
@@ -574,7 +581,7 @@ public struct DiagnosticsCollector: Sendable {
         bounds: Bounds
     ) async throws -> String {
         let run = { (arguments: [String]) in
-            try await withDeadline(bounds.program) {
+            try await withDeadline(bounds.program, on: bounds.clock) {
                 try await service.run(
                     GuestCommand(arguments, timeout: bounds.program, outputLimit: GuestCommand.maximumOutputLimit),
                     in: id, machine: name)
@@ -618,7 +625,7 @@ public struct DiagnosticsCollector: Sendable {
     // MARK: - Agent activity
 
     private func readAudit(
-        _ request: DiagnosticsRequest, by deadline: ContinuousClock.Instant, into gathered: inout Gathered
+        _ request: DiagnosticsRequest, by deadline: SuspendingClock.Instant, into gathered: inout Gathered
     ) async {
         var query = AuditQuery(machine: request.machine, since: request.start)
         var bytes = 0

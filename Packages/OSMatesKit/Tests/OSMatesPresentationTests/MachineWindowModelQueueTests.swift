@@ -61,7 +61,7 @@ import Testing
             timing: MachineWindowModel.Timing(eventWait: .milliseconds(100), startWait: .seconds(40)))
         Task { await model.follow() }
         let running = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await eventually(timeout: .seconds(3)) { model.report.state == .running }
+        try await observing { model.report.state == .running }
         try #require(engine.machines.first).finish(with: .stopped)
         await running.value
         try await supervisor.report(.stopped, detail: nil, for: mac3.id)
@@ -79,7 +79,7 @@ import Testing
         let start = Task {
             try await model.perform(.start(machine: "mac3", withoutNetwork: false, queue: true), forThePerson: true)
         }
-        try await eventually(timeout: .seconds(3)) { model.startWait != nil }
+        try await observing { model.startWait != nil }
         #expect(model.startWait?.running == ["mac1", "mac2"])
         #expect(launches(of: mac3) == 1, "no launch while it waits")
 
@@ -96,7 +96,7 @@ import Testing
     @Test func cancelStartEndsTheWaitWithoutALaunch() async throws {
         let (model, mac3, _) = try await stoppedWindow()
         let start = Task { try await model.start(forThePerson: true, queue: true) }
-        try await eventually(timeout: .seconds(3)) { model.startWait != nil }
+        try await observing { model.startWait != nil }
 
         try await model.cancelStart()
 
@@ -108,7 +108,7 @@ import Testing
     @Test func aTurnThatFailsSaysWhyInTheWindow() async throws {
         let (model, mac3, mac1) = try await stoppedWindow()
         let start = Task { try await model.start(forThePerson: true, queue: true) }
-        try await eventually(timeout: .seconds(3)) { model.startWait != nil }
+        try await observing { model.startWait != nil }
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 30, free: 1 << 30))
 
         try await supervisor.report(.stopped, detail: nil, for: mac1.id)
