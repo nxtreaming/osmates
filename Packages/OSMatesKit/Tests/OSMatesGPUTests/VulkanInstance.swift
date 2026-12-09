@@ -8,15 +8,17 @@ final class VulkanInstance {
     let physicalDevice: VkPhysicalDevice
     private let procAddress: PFN_vkGetInstanceProcAddr
 
-    static func bundledKosmicKrisp() throws -> VulkanInstance {
+    // The engine name is what the driver's drirc entries match on.
+    static func bundledKosmicKrisp(engine: String? = nil) throws -> VulkanInstance {
         let frameworks = ANGLELibraries.frameworks
         return try VulkanInstance(
             loader: frameworks.appending(path: "libvulkan.xcframework/macos-arm64/libvulkan.1.dylib"),
             driver: frameworks.appending(
-                path: "libvulkan_kosmickrisp.xcframework/macos-arm64/libvulkan_kosmickrisp.dylib"))
+                path: "libvulkan_kosmickrisp.xcframework/macos-arm64/libvulkan_kosmickrisp.dylib"),
+            engine: engine)
     }
 
-    init(loader: URL, driver: URL) throws {
+    init(loader: URL, driver: URL, engine: String? = nil) throws {
         guard let loaderHandle = dlopen(loader.path, RTLD_NOW | RTLD_LOCAL) else {
             throw VulkanFailure.open(String(cString: dlerror()))
         }
@@ -37,6 +39,7 @@ final class VulkanInstance {
         application.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO
         // Vulkan 1.3, as DXVK asks.
         application.apiVersion = (1 << 22) | (3 << 12)
+        if let engine { application.pEngineName = arena.string(engine) }
         var driverInfo = VkDirectDriverLoadingInfoLUNARG()
         driverInfo.sType = VK_STRUCTURE_TYPE_DIRECT_DRIVER_LOADING_INFO_LUNARG
         driverInfo.pfnGetInstanceProcAddr = unsafeBitCast(driverProcAddress, to: PFN_vkGetInstanceProcAddrLUNARG.self)

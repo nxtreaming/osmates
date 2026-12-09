@@ -127,3 +127,8 @@ date: 2026-11-12
   OSMates' own. Decision 1's one commit for each request does not apply to it, and it has no request branch. Its tests
   are the two programs it adds to `tests/` and OSMates' host test of the render server that
   `ThirdParty/virglrenderer/README.md` names. A rebase keeps it last, as upstream takes none of it.
+- 2026-12-09: Mesa's `osmates` carries two more requests not yet sent
+  ([ADR-0193](0193-accelerated-gpu-on-the-engine.md)'s seventh renderer amendment), over the Windows 3D driver's
+  linear modifier: custom border colours for depth comparisons and for DXVK, vkd3d-proton and Zink, `31650af1` and
+  `c7496836` on `kk-custom-border`, and `VK_EXT_dynamic_rendering_unused_attachments`, `d9238e6f` on
+  `kk-unused-attachments`, which carries the first.
