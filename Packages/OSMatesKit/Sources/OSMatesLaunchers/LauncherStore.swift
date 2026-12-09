@@ -13,7 +13,7 @@ public struct LauncherStore: LauncherFiles {
     public static let iconFolder = "LauncherIcons"
     public static let templateName = "OSMates App.app"
     public static let buildInfoKey = "OSMatesBuild"
-    public static let identifierPrefix = "com.osmates.OSMates.App."
+    public static let identifierPrefix = LauncherNaming.identifierPrefix
 
     // ~/Applications/OSMates in osmatesd; a test's own folder in tests.
     public let root: URL

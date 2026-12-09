@@ -48,7 +48,7 @@
 		1B0000000000000000000051 /* OSMatesSBOM in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000051 /* OSMatesSBOM */; };
 		1B0000000000000000000052 /* OSMatesThirdParty in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000052 /* OSMatesThirdParty */; };
 		1B0000000000000000000053 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000053 /* ArgumentParser */; };
-		1B0000000000000000000249 /* OSMatesSeamlessHost in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000249 /* OSMatesSeamlessHost */; };
+		1B000000000000000000024B /* OSMatesSeamlessHost in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000024B /* OSMatesSeamlessHost */; };
 		1B000000000000000000024A /* OSMatesSeamlessWire in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000024A /* OSMatesSeamlessWire */; };
 		1C0000000000000000000001 /* osmatesd in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0E0000000000000000000031 /* osmatesd */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000002 /* osmates in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0F0000000000000000000031 /* osmates */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -425,7 +425,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				1B0000000000000000000249 /* OSMatesSeamlessHost in Frameworks */,
+				1B000000000000000000024B /* OSMatesSeamlessHost in Frameworks */,
 				1B000000000000000000024A /* OSMatesSeamlessWire in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -730,7 +730,7 @@
 			);
 			name = OSMatesAppLauncher;
 			packageProductDependencies = (
-				1A0000000000000000000249 /* OSMatesSeamlessHost */,
+				1A000000000000000000024B /* OSMatesSeamlessHost */,
 				1A000000000000000000024A /* OSMatesSeamlessWire */,
 			);
 			productName = "OSMates App";
@@ -1705,7 +1705,7 @@
 			package = 0A000000000000000000000A /* XCRemoteSwiftPackageReference "swift-argument-parser" */;
 			productName = ArgumentParser;
 		};
-		1A0000000000000000000249 /* OSMatesSeamlessHost */ = {
+		1A000000000000000000024B /* OSMatesSeamlessHost */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesSeamlessHost;
 		};
