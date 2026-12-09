@@ -322,7 +322,9 @@ extension VirtualMachineToolbox {
             if machine.hasAcceleratedGraphics {
                 lines.append(
                     HostText(
-                        host: describe(acceleratedGraphics: true, of: machine, refusal: acceleratedGraphicsRefusal)))
+                        host: describe(
+                            acceleratedGraphics: true, of: machine, refusal: acceleratedGraphicsRefusal,
+                            fourKiBPagesThisRun: info.fourKiBPagesThisRun)))
                 if let pages = describePages(of: machine, thisRun: info.fourKiBPagesThisRun) {
                     lines.append(HostText(host: pages))
                 }
@@ -676,28 +678,46 @@ extension VirtualMachineToolbox {
         return guestDrawsNone ? shown + " The guest's display driver draws no HDR yet, so it stays SDR." : shown
     }
 
-    // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0157).
+    // `vm info` and `vm_info` say it only when it is on; `vm set` says either. Linux has OpenGL ES 3.0 through virgl
+    // and Vulkan through Venus (ADR-0157, ADR-0166).
     public static func describe(acceleratedGraphics: Bool) -> String {
-        acceleratedGraphics
-            ? "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU; the machine can't be suspended or keep its memory "
-                + "in a snapshot."
-            : "3D acceleration: off."
+        acceleratedGraphics ? linuxAcceleratedGraphics : "3D acceleration: off."
     }
 
     // A Windows machine's line names Direct3D and Vulkan (ADR-0193), and `refusal` says why this Mac starts it on the
-    // 2D GPU (amendment of 2026-11-15), or a Linux machine on Apple Virtualization on the 2D display (ADR-0221).
+    // 2D GPU (amendment of 2026-11-15), or a Linux machine on Apple Virtualization on the 2D display (ADR-0221). Venus
+    // on Apple Virtualization needs Linux 7.2 and Mesa 26.2.4 (ADR-0223). A Linux run on the engine whose 3D driver
+    // needs 4 KiB pages it didn't start with has no Vulkan until OSMates starts it again (ADR-0193 point 7), which
+    // `fourKiBPagesThisRun` tells, as for the pages' line.
     public static func describe(
-        acceleratedGraphics: Bool, of machine: MachineDetails?, refusal: AcceleratedGraphicsError? = nil
+        acceleratedGraphics: Bool, of machine: MachineDetails?, refusal: AcceleratedGraphicsError? = nil,
+        fourKiBPagesThisRun: Bool? = nil
     ) -> String {
         guard acceleratedGraphics, let machine else { return describe(acceleratedGraphics: acceleratedGraphics) }
         if let refusal, refusal == .needsMacOS {
             let desktops = machine.isLinuxDesktop ? " \(AcceleratedGraphics.desktopsOnTheEngine)" : ""
             return "3D acceleration: on, but the machine starts on the 2D display here. \(refusal)\(desktops)"
         }
-        guard machine.operatingSystem == .windows else { return describe(acceleratedGraphics: true) }
+        guard machine.operatingSystem == .windows else {
+            guard machine.engine == .hypervisor else { return linuxAcceleratedGraphicsOnVirtualization }
+            let vulkanOff = fourKiBPagesThisRun == false && machine.fourKiBPages == true
+            return vulkanOff ? linuxAcceleratedGraphicsWithoutVulkan : linuxAcceleratedGraphics
+        }
         guard let refusal else { return windowsAcceleratedGraphics }
         return "3D acceleration: on, but the machine starts on the 2D GPU here. \(refusal)"
     }
+
+    public static let linuxAcceleratedGraphics =
+        "3D acceleration: on, OpenGL ES 3.0 and Vulkan on the Mac's GPU; the machine can't be suspended or keep its "
+        + "memory in a snapshot."
+
+    public static let linuxAcceleratedGraphicsWithoutVulkan =
+        "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU, and Vulkan once OSMates starts the machine again; it "
+        + "can't be suspended or keep its memory in a snapshot."
+
+    public static let linuxAcceleratedGraphicsOnVirtualization =
+        "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU, and Vulkan with Linux 7.2 and Mesa 26.2.4 or later; the "
+        + "machine can't be suspended or keep its memory in a snapshot."
 
     // Its memory saves with the GPU stopped (ADR-0248).
     public static let windowsAcceleratedGraphics =
