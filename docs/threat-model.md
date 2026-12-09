@@ -1325,7 +1325,9 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   public API alone ([ADR-0087](adr/0087-open-source-notices-and-sbom.md) point 5). Since this reaches every Windows
   guest by default, a guest that drives that decoder or DXMT into a fault gains the render server's process: the
   person's account without the worker's entitlements, as with Venus
-  ([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
+  ([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)). DXMT's Direct3D 12 stays out of that reach: a context's
+  process binds its entry points only for a machine that a Debug build's worker names in its `DeveloperDirect3D12`
+  default, which no Release build reads, whatever DXMT exports or the environment says.
 - Enhanced Security's runtime protections in the app, osmatesd, the worker, the command line and the remote helper
   are guard objects, a hardened heap, a read-only loader and checks of loaded libraries and Mach messages. Memory
   tagging runs only on an M5 or later, and in soft mode, which reports a tag fault and goes on. Only osmatesd, the
