@@ -5,7 +5,7 @@ import Testing
 // ADR-0078: a machine's network starts within limits or the machine stops with the host's reason, and the worker
 // checks the guest's network, name service and clock once its agent answers. scripts/test/network-matrix.sh runs the suite
 // again with OSMATES_NETWORK_CONDITION set to the row it put the Mac in; OSMATES_NETWORK_MATRIX_WINDOWS names a Windows
-// machine on the engine, a clone the person made, OSMATES_NETWORK_TUNNEL the utun of the row's tunnel, and
+// machine on the engine, a clone the person made, OSMATES_NETWORK_TUNNEL the utun of the person's VPN, and
 // OSMATES_NETWORK_MARKER the file the script waits for before it stops or kills the network sharing service.
 // OSMATES_NETWORK_TIMING=1 times the starts and restores the limits are set from. One machine runs at a time.
 extension IntegrationTests {
@@ -382,40 +382,27 @@ extension IntegrationTests {
             #expect(took <= Self.startBound, "\(took)")
         }
 
-        // A WireGuard bed from the script: split, split DNS or full, or the person's VPN. What a guest reaches is
-        // recorded from both engines, through NAT and through a network whose external interface is the tunnel;
-        // readiness names the tunnel when it warns, and so do `osmates run` and vm_run. The script records whether the
-        // Mac itself reached the internet meanwhile. Since NAT follows the Mac's uplink, a full tunnel's guest on NAT
-        // reaches the bed through it (ADR-0078 point 12, amended).
+        // The person's own full-tunnel VPN, which the script asks them to turn on. What a guest reaches is recorded from
+        // both engines, through NAT and through a network whose external interface is the tunnel; readiness names the
+        // tunnel when it warns, and so do `osmates run` and vm_run. The script records whether the Mac itself reached
+        // the internet meanwhile (ADR-0078 point 12, amended).
         @Test(.timeLimit(.minutes(40)))
         func recordsWhatAGuestReachesThroughATunnel() async throws {
             let environment = try #require(environment)
-            guard let condition = Self.condition, condition.hasPrefix("tunnel-") || condition == "vpn" else { return }
+            guard let condition = Self.condition, condition == "vpn" else { return }
             let name = try makeLinux(in: environment)
             defer { environment.remove(name) }
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             let readiness = try #require(try environment.info(of: name).agent?.readiness)
             print("\(condition): readiness \(readiness.network); clock \(readiness.clock)")
-            switch condition {
-            case "tunnel-split-dns":
-                #expect(!readiness.network.warns, "\(readiness.network)")
-            case "tunnel-full":
-                #expect(readiness.network == .connected, "\(readiness.network)")
-            case "vpn":
-                switch readiness.network {
-                case .tunnelUnchecked(let interface): #expect(interface.hasPrefix("utun"))
-                case .connected: break
-                default: Issue.record("\(readiness.network)")
-                }
-            default:
-                break
+            switch readiness.network {
+            case .tunnelUnchecked(let interface): #expect(interface.hasPrefix("utun"))
+            case .connected: break
+            default: Issue.record("\(readiness.network)")
             }
             for probe in Self.linuxProbes {
                 let output = (try? environment.guestOutput(name, ["sh", "-c", probe])) ?? "failed"
                 print("\(condition) through NAT on Virtualization.framework: \(output)")
-                if condition == "tunnel-full", probe == Self.linuxProbes.first {
-                    #expect(output.contains("10.99.0.1:5300 reached"), "\(output)")
-                }
             }
             try forceStop(name, in: environment)
             try checksRunWarnings(from: name, as: readiness.network, condition: condition, in: environment)
@@ -446,7 +433,7 @@ extension IntegrationTests {
                 do {
                     let guest = try environment.makeMachine(
                         named: "nw-tunnel-guest", network: attachment,
-                        kernelOptions: "osmates.peer=10.99.0.1 osmates.probe=10.99.0.1:5300 osmates.lookup=bed.test")
+                        kernelOptions: "osmates.peer=1.1.1.1 osmates.probe=1.1.1.1:443 osmates.lookup=example.com")
                     defer { environment.stop(guest.spec) }
                     try environment.start(guest)
                     let address = try await environment.guestAddress(of: guest.spec)
@@ -476,20 +463,20 @@ extension IntegrationTests {
 
         // MARK: - Steps
 
-        // From the guest's agent, through its name servers; nothing is asserted.
+        // From the guest's agent, through the VPN and its name servers; nothing is asserted.
         private static let linuxProbes = [
-            "nc -z -w 3 10.99.0.1 5300 && echo 10.99.0.1:5300 reached || echo 10.99.0.1:5300 not-reached",
-            "ping -c 1 -W 3 -M do -s 1472 10.99.0.1 > /dev/null && echo mtu-1500 || echo no-mtu-1500",
-            "ping -c 1 -W 3 -M do -s 1252 10.99.0.1 > /dev/null && echo mtu-1280 || echo no-mtu-1280",
-            "getent hosts bed.test || echo no-bed.test",
+            "nc -z -w 3 1.1.1.1 443 && echo 1.1.1.1:443 reached || echo 1.1.1.1:443 not-reached",
+            "ping -c 1 -W 3 -M do -s 1472 1.1.1.1 > /dev/null && echo mtu-1500 || echo no-mtu-1500",
+            "ping -c 1 -W 3 -M do -s 1252 1.1.1.1 > /dev/null && echo mtu-1280 || echo no-mtu-1280",
+            "getent hosts example.com || echo no-example.com",
             "echo mtu $(cat /sys/class/net/$(ip -4 route show default | awk '{print $5; exit}')/mtu)",
         ]
 
         private static let windowsProbes = [
-            "(Test-NetConnection 10.99.0.1 -Port 5300 -WarningAction SilentlyContinue).TcpTestSucceeded",
-            "ping -n 1 -w 3000 -f -l 1472 10.99.0.1",
-            "ping -n 1 -w 3000 -f -l 1252 10.99.0.1",
-            "(Resolve-DnsName bed.test -ErrorAction SilentlyContinue).IPAddress",
+            "(Test-NetConnection 1.1.1.1 -Port 443 -WarningAction SilentlyContinue).TcpTestSucceeded",
+            "ping -n 1 -w 3000 -f -l 1472 1.1.1.1",
+            "ping -n 1 -w 3000 -f -l 1252 1.1.1.1",
+            "(Resolve-DnsName example.com -ErrorAction SilentlyContinue).IPAddress",
         ]
 
         // Run by cloud-init once the engine's guest has its network; its lines go to the serial console.

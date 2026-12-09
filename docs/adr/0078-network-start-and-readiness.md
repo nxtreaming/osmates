@@ -192,8 +192,7 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
   - A machine that carries the Mac's own tunnel, as a VPN server the Mac connects to, must not be on a network that
     follows the uplink: its network would follow the tunnel it carries, and send its own traffic into that tunnel; on
     NAT it would also take a new /24, which leaves the Mac's endpoint stale. It goes on a shared network that names the
-    Mac's interface, at a fixed address, as the WireGuard bed of `scripts/test/network-matrix.sh` does (amended
-    2026-12-08).
+    Mac's interface, at a fixed address (amended 2026-12-08).
 
   How it works:
   - The uplink is the interface of point 5's route lookup when it is point-to-point, else the routing table's default
@@ -224,11 +223,10 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
   - Measured on 2026-12-08, on a Mac whose Wi-Fi route has MTU 1492: a Debian 13 guest and a macOS 27.2.1 guest on
     Virtualization.framework, Open, start with their links at 1492, and Debian's cannot be raised past it. Each
     reaches 1.1.1.1 over TLS, Debian with curl's default X25519MLKEM768 hello, which a Debian guest at 1500 on the
-    same Mac fails (curl exits 35). A restart starts at 1492 again. Not measured yet, for the WireGuard bed of
-    `scripts/test/network-matrix.sh` and the guest checks: that vmnet translates into `utun` with the interface named,
-    that a macOS guest passes `IntegrationTests.MacOS` on the worker's network, and a restore onto a route whose MTU
-    differs from the one the guest's link was saved with. If vmnet does not translate into `utun`, filtered runs take
-    the divert way and open runs keep the known issue.
+    same Mac fails (curl exits 35). A restart starts at 1492 again. Not measured yet, for the guest checks: that a
+    macOS guest passes `IntegrationTests.MacOS` on the worker's network, and a restore onto a route whose MTU differs
+    from the one the guest's link was saved with. vmnet's translation into `utun` is measured in the 2026-12-08
+    amendment's last point.
 
 - 2026-12-08: The 2026-11-11 amendment's shared networks. osmatesd's shared networks follow the Mac's uplink as a
   run's own network does, and keep their subnet, so their machines keep their addresses.
@@ -265,10 +263,19 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     failed, with requests every 6 s. The engine's link was down about 2.3 s. Virtualization.framework's was down about
     3 s: vmnet refused the subnet 1 ms after that worker left, as the framework stops the old interface on its own
     time, and took it at `VmnetCalls`' retry a second later. A network that names the interface did not move.
-  - Not measured yet: that vmnet translates into a `utun` named as the external interface. The WireGuard bed's
-    `tunnel-full` row and a turn of its tunnel on and off with two machines on one shared network check it; both need
-    sudo.
+  - Measured on 2026-12-09, on macOS 27.0.1, with the Mac's WireGuard tunnel up as `utun13` to a server in a library
+    machine whose shared network named en1: vmnet gave a shared network that followed the uplink `nat on utun13`, and
+    TCP from its two Debian 13 guests to the server's tunnel address left `utun13` from the Mac's tunnel address,
+    10.99.0.2, and the server answered it, with a reset as nothing listened on the port. The server's own network kept
+    en1. That setup is not run again: it routed the Mac's own traffic and its name service through a machine on the
+    same Mac, and left the Mac without name service once the tunnel went down (amendment of 2026-12-09).
 
+- 2026-12-09: The network matrix keeps only rows that leave the Mac's routes and name servers as they are, besides the
+  person's own VPN, which they turn on and off themselves. Its WireGuard bed, a server in a library machine with the
+  Mac's `wg-quick` as its peer in split, split-DNS and full rows, is removed: on 2026-12-09 the full row set every
+  network service's name server to the server's tunnel address, `wg-quick` did not put all of them back when the
+  tunnel went down, and the Mac's own lookups failed for the rest of the check. Point 12's check of a shared network's
+  external interface rests on the `vpn` row and on the measurement in the 2026-12-08 amendment.
 - 2026-11-11: IPv6 on NAT. A network of the worker's own keeps vmnet's defaults: NAT66 on, router advertisements of
   the network's ULA prefix, M 0, O 1 and A 1 as [ADR-0153](0153-guest-isolation-from-host-loopback.md) measured, so
   open guests on Virtualization.framework and on the engine take SLAAC addresses in that prefix. Names resolve

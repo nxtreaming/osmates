@@ -352,18 +352,19 @@ rows go to `.cache/integration-attachments/disk-formats` as CSV. While a row run
 ### Network and input measurements
 
 `scripts/test/network-matrix.sh` runs `IntegrationTests.NetworkStart` with the Mac in each state of the network matrix:
-the firewall's stealth mode on and off, InternetSharing stopped and killed as a start begins, and a WireGuard bed in
-split, split-DNS and full variants, then a full-tunnel VPN you already use, if any; `--probe` runs the diagnostic probe of
+the firewall's stealth mode on and off, InternetSharing stopped and killed as a start begins, then a full-tunnel VPN
+you already use, if any, which it asks you to turn on and off. `--probe` runs the diagnostic probe of
 `scripts/probes/network-start` instead, `--row` one row, such as `stealth-off-after-restart` right after a restart, and
-`--windows <machine>` adds a Windows clone. It asks for your password once, uses root only for `socketfilterfw`,
-`kill`, `killall` and `wg-quick`, and its trap puts the firewall, InternetSharing and the tunnel back however it ends.
-The bed is a library Ubuntu machine on `shared:nw-bed` at 10.97.0.10, whose network names the interface of the Mac's
-default route, so that it doesn't follow the tunnel it serves. In the sharing-hung row it asks you to press Start
-Without Network in the library. Once macOS's network sharing service stops answering, `sudo pfctl -E` brings it back
-until the Mac restarts, but the matrix asks for a restart instead: pf held on would hide the bug in the rows after. The
-script asks the service for a network after each row, and stops and says so when it does not answer, so a run can
-leave the Mac to restart. In the full bed row the Mac may have no internet for a few minutes. Run it with no other
-machine running; it writes its table and the Mac's routes to `.build/network-matrix`
+`--windows <machine>` adds a Windows clone. It asks for your password once, uses root only for `socketfilterfw`, `kill`
+and `killall`, and its trap puts the firewall and InternetSharing back however it ends. No row sets the Mac's routes or
+name servers, or tunnels the Mac to a machine on the same Mac: on 2026-12-09 a WireGuard server in a library machine
+left the Mac without name service ([ADR-0078](../adr/0078-network-start-and-readiness.md)).
+
+In the sharing-hung row it asks you to press Start Without Network in the library. Once macOS's network sharing service
+stops answering, `sudo pfctl -E` brings it back until the Mac restarts, but the matrix asks for a restart instead: pf
+held on would hide the bug in the rows after. The script asks the service for a network after each row, and stops and
+says so when it does not answer, so a run can leave the Mac to restart. Run it with no other machine running; it
+writes its table and the Mac's routes to `.build/network-matrix`
 ([ADR-0078](../adr/0078-network-start-and-readiness.md)).
 
 To move shared networks on real guests without a VPN, a Debug osmatesd treats the interface in its
