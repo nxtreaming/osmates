@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{Screen, SessionType};
@@ -51,10 +52,21 @@ impl Tools {
         }
     }
 
+    // Written by a child of its own: while this process held a script open for writing, a child another test forked
+    // meanwhile held it too, and running the script failed with ETXTBSY until that child exec'd.
     pub fn executable(&self, name: &str, body: &str) {
-        let path = self.root.join(name);
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut writer = Command::new("/bin/sh")
+            .args(["-c", "/bin/cat > \"$1\" && /bin/chmod 755 \"$1\"", "sh"])
+            .arg(self.root.join(name))
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = writer.stdin.take().unwrap();
+        input
+            .write_all(format!("#!/bin/sh\n{body}\n").as_bytes())
+            .unwrap();
+        drop(input);
+        assert!(writer.wait().unwrap().success());
     }
 }
 
