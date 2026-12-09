@@ -146,14 +146,19 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // A suite has a machine's renderer fail to start, so that its run keeps the 2D GPU (ADR-0193 point 2).
             let rendererFails =
                 (UserDefaults.standard.stringArray(forKey: "TestFailingGPURenderers") ?? []).contains(id.description)
+            // Direct3D 12 for the machines it names, until DXMT releases it (ADR-0193's Windows amendment).
+            let direct3D12 =
+                (UserDefaults.standard.stringArray(forKey: "DeveloperDirect3D12") ?? []).contains(id.description)
         #else
             let rendererFails = false
+            let direct3D12 = false
         #endif
         let makeGPURenderer: HypervisorEngine.GPURendererMaker = { sharesImages in
             if rendererFails {
                 throw VirglRendererError.failed("TestFailingGPURenderers names this machine")
             }
-            return try VirglRenderer(libraries: frameworks, renderServer: renderServer, sharesImages: sharesImages)
+            return try VirglRenderer(
+                libraries: frameworks, renderServer: renderServer, sharesImages: sharesImages, direct3D12: direct3D12)
         }
         // Windows' and macOS's windows take files dropped on them and drags carried off them alike (ADR-0043).
         let dropFiles: FileDropHandler = { [weak self] files, point in self?.drop(files, at: point) }

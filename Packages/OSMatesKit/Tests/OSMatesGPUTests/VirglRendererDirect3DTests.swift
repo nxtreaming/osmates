@@ -75,6 +75,50 @@ extension VirglRendererTests {
         #expect(kill(pid, 0) == -1 && errno == ESRCH, "the server is gone")
     }
 
+    // The capability word of the Direct3D set a Windows guest's device reads, from a renderer on `server`.
+    func direct3DCapabilities(_ server: RenderServer, direct3D12: Bool) throws -> UInt32 {
+        let folder = try #require(ANGLELibraries.folder)
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil, limits: .windows, hostVisible: true, direct3D: true)
+        try gpu.start { try VirglRenderer(libraries: folder, renderServer: server, direct3D12: direct3D12) }
+        defer { gpu.stop() }
+        gpu.driverReady(features: [.virgl, .edid, .resourceBlob, .contextInit])
+        gpu.attach(sharedMemory: FakeGPUSharedMemory(size: 1 << 20, page: 4096))
+        let capset = try send(gpu, R.request(R.header(0x0109) + R.words(7, 0)), ram: TestRAM())
+        try #require(R.type(of: capset) == 0x1103 && capset.count == 24 + 60)
+        return capset.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 28, as: UInt32.self)) }
+    }
+
+    // Direct3D 12 and DXIL only with the worker's switch and a backend that exports D3D12CreateDevice, which the
+    // renderer reads from the library's exports without loading it.
+    @Test(.enabled(if: VenusBundle.server != nil)) func offersDirect3D12WhereTheSwitchAndTheBackendHaveIt() throws {
+        let venus = try #require(VenusBundle.server)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-d3d12-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func backend(exporting symbol: String) throws -> RenderServer {
+            let library = folder.appending(path: "\(symbol).dylib")
+            try ExportingLibrary.write(exporting: symbol, to: library)
+            return RenderServer(executable: venus.executable, driverManifest: venus.driverManifest, direct3D: library)
+        }
+        let direct3D12 = try backend(exporting: "_D3D12CreateDevice")
+        let direct3D11 = try backend(exporting: "_D3D11CreateDevice")
+        let both = Self.dxmtCapabilities | GPUProtocol.Capset.direct3D12 | GPUProtocol.Capset.dxil
+
+        #expect(try direct3DCapabilities(direct3D12, direct3D12: true) == both)
+        #expect(try direct3DCapabilities(direct3D12, direct3D12: false) == Self.dxmtCapabilities, "the switch off")
+        #expect(try direct3DCapabilities(direct3D11, direct3D12: true) == Self.dxmtCapabilities, "no Direct3D 12")
+    }
+
+    // Today's DXMT has no Direct3D 12, so the switch changes nothing yet.
+    @Test(.enabled(if: VenusBundle.server != nil && DXMTLibrary.path != nil))
+    func offersNoDirect3D12WithTodaysDXMT() throws {
+        let venus = try #require(VenusBundle.server)
+        let server = RenderServer(
+            executable: venus.executable, driverManifest: venus.driverManifest,
+            direct3D: URL(filePath: try #require(DXMTLibrary.path)))
+        #expect(try direct3DCapabilities(server, direct3D12: true) == Self.dxmtCapabilities)
+    }
+
     // A bundle without DXMT offers no Direct3D, and a Windows guest's driver gets Venus alone.
     @Test(.enabled(if: VenusBundle.server != nil)) func offersNoDirect3DWithoutDXMT() throws {
         let folder = try #require(ANGLELibraries.folder)
@@ -88,5 +132,29 @@ extension VirglRendererTests {
         gpu.attach(sharedMemory: FakeGPUSharedMemory(size: 1 << 20, page: 4096))
         #expect(gpu.capsets == [1, 2, 4])
         #expect(R.type(of: try send(gpu, R.contextCreate(1, contextInit: 7), ram: TestRAM())) == 0x1205)
+    }
+}
+
+// A dylib of an arm64 Mach-O header and an export trie with one name, at address 0: all the renderer reads of a
+// backend library to tell whether it has Direct3D 12.
+enum ExportingLibrary {
+    static func write(exporting symbol: String, to url: URL) throws {
+        // The root exports nothing and has one edge, the whole name, to a leaf that exports it with flags 0 at 0.
+        var trie: [UInt8] = [0, 1] + Array(symbol.utf8) + [0]
+        let leaf = trie.count + 1
+        try #require(leaf < 0x80, "the leaf's offset is one byte of ULEB128")
+        trie += [UInt8(leaf), 2, 0, 0, 0]
+        var file = Data()
+        func append(_ words: [UInt32]) {
+            for word in words {
+                withUnsafeBytes(of: word.littleEndian) { file.append(contentsOf: $0) }
+            }
+        }
+        // mach_header_64: MH_MAGIC_64, CPU_TYPE_ARM64, any subtype, MH_DYLIB, one command of 16 bytes.
+        append([0xFEED_FACF, 0x0100_000C, 0, 6, 1, 16, 0, 0])
+        // LC_DYLD_EXPORTS_TRIE, with the trie right after it.
+        append([0x8000_0033, 16, 48, UInt32(trie.count)])
+        file.append(contentsOf: trie)
+        try file.write(to: url)
     }
 }

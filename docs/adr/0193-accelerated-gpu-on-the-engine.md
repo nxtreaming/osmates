@@ -363,16 +363,28 @@ date: 2026-11-12
     where the worker's bundle carries DXMT, `Contents/Frameworks/libdxmt-native.dylib`, and the render server started; a
     Linux guest's device never offers it. The set is the Direct3D renderer of OSMates' virglrenderer fork, which the
     signed package's user-mode driver talks to: it fills the set with wire format 2, which that driver checks exactly
-    and refuses any other, and with DXMT's capabilities, without Direct3D 12, which DXMT lacks. A context of it needs
-    what a Venus context needs (point 2) and counts with them against the render server's 64; its process decodes the
-    guest's Direct3D calls and replays them on DXMT, a Direct3D 11 implementation on Metal, which it opens by name from
-    the server's rpath. Fences of a context's rings 0 to 31 retire as its commands reach them; those of rings 32 to 63
-    wait for the Windows event the guest's commands arm on that ring and reach the context's process on a socket of
-    their own, so they never queue behind the commands that arm them. The worker's polling retires both, as it retires
-    Venus' (point 2). `make dxmt` builds DXMT from OSMates' fork with the LLVM 15 libraries it links, and every build
-    embeds it in the worker's `Contents/Frameworks`, signed as the libraries beside it are, since the render server's
-    library validation refuses any other. Direct3D 12 and Direct3D 9, which the package runs on Direct3D 12, have no
-    device: programs that need them fail to start or fall back as on a PC without them.
+    and refuses any other, and with DXMT's capabilities. A context of it needs what a Venus context needs (point 2)
+    and counts with them against the render server's 64; its process decodes the guest's Direct3D calls and replays
+    them on DXMT, a Direct3D 11 implementation on Metal, which it opens by name from the server's rpath. Fences of a
+    context's rings 0 to 31 retire as its commands reach them; those of rings 32 to 63 wait for the Windows event the
+    guest's commands arm on that ring and reach the context's process on a socket of their own, so they never queue
+    behind the commands that arm them. The worker's polling retires both, as it retires Venus' (point 2). `make dxmt`
+    builds DXMT from OSMates' fork with the LLVM 15 libraries it links, and every build embeds it in the worker's
+    `Contents/Frameworks`, signed as the libraries beside it are, since the render server's library validation refuses
+    any other.
+  - Direct3D 12 (2026-12-09): the package's user-mode driver has Direct3D 12, asks the set for it and runs Direct3D 9
+    on it. Every machine gets it once DXMT releases its Direct3D 12 and OSMates' fork of DXMT builds it. Until then a
+    Debug build's worker has a switch, its `DeveloperDirect3D12` default, a list of machine identifiers that only code
+    inside `#if DEBUG` reads. For a machine it names, the renderer starts virglrenderer with
+    `VIRGL_RENDERER_D3D12`, a flag of OSMates' fork, and names the bundled DXMT for the set. The set then has the
+    Direct3D 12 and DXIL bits where that library exports `D3D12CreateDevice`, which the worker reads from the
+    library's export trie without loading DXMT, and the context's process binds DXMT's Direct3D 12 entry points, its
+    heap import and `D3D11On12CreateDevice`. Every other run, every run of a Release build among
+    them, starts virglrenderer without the flag: the set has neither bit, whatever DXMT exports or the environment's
+    `NPT_CAPSET_*` overrides say, and the context's process binds none of them, so a guest that calls one anyway gets
+    a failure. Programs that need Direct3D 12 or Direct3D 9 then fail to start or fall back as on a PC without them.
+    `release.sh` refuses a Release app that carries the default's name, and `DebugOnlySwitchTests` reads where it is.
+    The worker's log says whether the switch's machine has Direct3D 12, or names the library that lacks it.
   - The package: `ThirdParty/viogpu3d` pins its release's zip by SHA-256, and `scripts/build/build-guest-agent.sh`
     downloads it into the app's `WindowsDrivers/viogpu3d`; `WindowsGraphicsDriver.current` names the zip, where it
     keeps the INF and the INF's DriverVer version, by which Windows shows the package on a device. Windows checks each
