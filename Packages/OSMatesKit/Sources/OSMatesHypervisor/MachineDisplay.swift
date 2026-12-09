@@ -21,6 +21,8 @@ protocol PresentedDisplay: AnyObject, Sendable {
     var drawnSize: (width: Int, height: Int)? { get }
     // Counts the driver's presents and cursor moves.
     var frameCount: Int { get }
+    // Counts the presents alone, which change a frame without the cursor.
+    var pictureCount: Int { get }
     // What it shows now, for a screenshot, a video or a view; an accelerated GPU's from its renderer.
     func read() async -> CGImage?
     // An accelerated GPU's scanout, which the window presents through Metal; nil for a framebuffer the host has.
@@ -31,6 +33,7 @@ extension PresentedDisplay {
     func image(cursor: Bool) -> CGImage? { image() }
     func read() async -> CGImage? { image() }
     var scanoutSource: (any ScanoutSource)? { nil }
+    var pictureCount: Int { frameCount }
 }
 
 extension VirtioGPU: PresentedDisplay {}
@@ -56,22 +59,15 @@ final class MachineDisplay: Sendable {
     // always, another's once the guest agent reported the desktop's layout; and what its window follows of them
     // (ADR-0226).
     private let port: Mutex<Port>
-    #if DEBUG
-        // The count keeps the GPU's thread off the lock while there are no companions (ADR-0202).
-        private let companions = Mutex(Companions())
-        private let companionCount = Atomic(0)
-        private let sharedImage = Mutex<SharedImage?>(nil)
+    // Views and surfaces beside the window's view, each woken once per frame it has not taken; the count keeps the
+    // GPU's thread off the lock while there are none (ADR-0249 point 7).
+    private let watchers = Mutex(Watchers())
+    private let watcherCount = Atomic(0)
 
-        private struct Companions {
-            var next = 0
-            var views: [Int: (wake: Callback, isWoken: Bool)] = [:]
-        }
-
-        private struct SharedImage: Sendable {
-            var frame: FrameID
-            var image: CGImage
-        }
-    #endif
+    private struct Watchers {
+        var next = 0
+        var wakes: [Int: (wake: Callback, isWoken: Bool)] = [:]
+    }
 
     // Held in a struct for the reason `Callback` is (ADR-0048).
     private struct SizeWatcher: Sendable {
@@ -313,20 +309,18 @@ final class MachineDisplay: Sendable {
         if !woken.exchange(true, ordering: .acquiringAndReleasing) {
             wake.withLock { $0 }?.run()
         }
-        #if DEBUG
-            guard companionCount.load(ordering: .acquiring) > 0 else { return }
-            let due = companions.withLock { companions in
-                var due: [Callback] = []
-                for (token, view) in companions.views where !view.isWoken {
-                    companions.views[token]?.isWoken = true
-                    due.append(view.wake)
-                }
-                return due
+        guard watcherCount.load(ordering: .acquiring) > 0 else { return }
+        let due = watchers.withLock { watchers in
+            var due: [Callback] = []
+            for (token, watcher) in watchers.wakes where !watcher.isWoken {
+                watchers.wakes[token]?.isWoken = true
+                due.append(watcher.wake)
             }
-            for wake in due {
-                wake.run()
-            }
-        #endif
+            return due
+        }
+        for wake in due {
+            wake.run()
+        }
     }
 
     // Whether a frame came since the last call.
@@ -334,47 +328,32 @@ final class MachineDisplay: Sendable {
         woken.exchange(false, ordering: .acquiringAndReleasing)
     }
 
-    #if DEBUG
-        // A view beside the window's, woken as the window's view is; its token takes its wakes.
-        func addCompanion(_ handler: @escaping @Sendable () -> Void) -> Int {
-            let token = companions.withLock { companions in
-                let token = companions.next
-                companions.next += 1
-                companions.views[token] = (Callback(run: handler), false)
-                return token
-            }
-            companionCount.add(1, ordering: .releasing)
+    // A watcher beside the window's view, woken as the window's view is; its token takes its wakes.
+    func addWatcher(_ handler: @escaping @Sendable () -> Void) -> Int {
+        let token = watchers.withLock { watchers in
+            let token = watchers.next
+            watchers.next += 1
+            watchers.wakes[token] = (Callback(run: handler), false)
             return token
         }
+        watcherCount.add(1, ordering: .releasing)
+        return token
+    }
 
-        func removeCompanion(_ token: Int) {
-            let removed = companions.withLock { $0.views.removeValue(forKey: token) != nil }
-            guard removed else { return }
-            if companionCount.subtract(1, ordering: .acquiringAndReleasing).newValue == 0 {
-                sharedImage.withLock { $0 = nil }
-            }
+    func removeWatcher(_ token: Int) {
+        let removed = watchers.withLock { $0.wakes.removeValue(forKey: token) != nil }
+        if removed {
+            watcherCount.subtract(1, ordering: .releasing)
         }
+    }
 
-        func takeWake(of companion: Int) -> Bool {
-            companions.withLock { companions in
-                guard companions.views[companion]?.isWoken == true else { return false }
-                companions.views[companion]?.isWoken = false
-                return true
-            }
+    func takeWake(of watcher: Int) -> Bool {
+        watchers.withLock { watchers in
+            guard watchers.wakes[watcher]?.isWoken == true else { return false }
+            watchers.wakes[watcher]?.isWoken = false
+            return true
         }
-
-        // The image of `frame`, made once for the window's view and its companions while there are any, which keep
-        // the guest's cursor drawn in.
-        func image(of frame: FrameID, cursor: Bool = true) -> CGImage? {
-            guard companionCount.load(ordering: .acquiring) > 0 else { return image(cursor: cursor) }
-            if let shared = sharedImage.withLock({ $0 }), shared.frame == frame {
-                return shared.image
-            }
-            let image = image()
-            sharedImage.withLock { $0 = image.map { SharedImage(frame: frame, image: $0) } }
-            return image
-        }
-    #endif
+    }
 
     // The GPU's driver set a scanout of this size or flushed to it. The size is shown once the guest drew on it, or at
     // once when the GPU has shown nothing before.
@@ -619,20 +598,27 @@ final class MachineDisplay: Sendable {
         decide().map { ($0.width, $0.height, $0.source.isGPU) }
     }
 
-    // Every change to what the display shows: the GPU's frames and its cursor's moves, changes to the ramfb's pixels,
-    // and each epoch's start.
-    private func number() -> UInt64 {
+    // Every change to what the display shows: the GPU's frames and its cursor's moves, or without `cursor` its frames
+    // alone, changes to the ramfb's pixels, and each epoch's start.
+    private func number(cursor: Bool = true) -> UInt64 {
         let time = now()
         let (gpu, ramfbChanges, epochStarts) = state.withLock { state in
             compareRamfb(&state, at: time)
             return (state.gpu, state.ramfbChanges, state.epochStarts)
         }
-        return UInt64(gpu?.frameCount ?? 0) + ramfbChanges + epochStarts
+        let frames = cursor ? gpu?.frameCount : gpu?.pictureCount
+        return UInt64(frames ?? 0) + ramfbChanges + epochStarts
     }
 
     var frame: FrameID {
         let epoch = decide()?.epoch ?? state.withLock { $0.epoch }
         return FrameID(epoch: epoch, number: number())
+    }
+
+    // What changes with a frame that leaves the guest's cursor out; its numbers are not `frame`'s.
+    var frameWithoutCursor: FrameID {
+        let epoch = decide()?.epoch ?? state.withLock { $0.epoch }
+        return FrameID(epoch: epoch, number: number(cursor: false))
     }
 
     // The machine's size stands in while nothing shows.

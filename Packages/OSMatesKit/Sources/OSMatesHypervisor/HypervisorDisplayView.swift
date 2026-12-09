@@ -13,8 +13,9 @@ public protocol HypervisorDisplayView: NSView {
     func recentrePointer()
     // What the worker tells the view of the machine's other display windows (ADR-0226).
     var hooks: DisplayWindowHooks { get }
-    #if DEBUG
-        // Another view of the same display, for the Debug worker's app window spike (ADR-0202).
-        func companion(_ cut: DisplayCut) -> any DisplayCompanionView
-    #endif
+    // Another view of the whole display and the same input, for the desktop window of the apps-only view (ADR-0249
+    // point 14).
+    func companion() -> any HypervisorDisplayView
+    // The display's frames as IOSurfaces for app windows, the same for every call (ADR-0249 point 7).
+    func surfaces() -> any DisplaySurfaces
 }

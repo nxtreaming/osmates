@@ -128,6 +128,93 @@ public struct GuestWindowList: Codable, Hashable, Sendable {
         self.foreground = foreground
         self.windows = windows
     }
+
+    public static let maximumWindows = 128
+    public static let coordinates = -32767...32767
+    public static let dpis = 96...480
+    public static let maximumBorder = 64
+    public static let maximumTitleUnits = 256
+    public static let maximumImageUnits = 260
+    public static let maximumAppUnits = 512
+
+    // Only what no Windows gives is refused: a window partly or wholly off the display is a PC's normal answer
+    // (ADR-0249 point 6).
+    public func validate() throws(GuestWindowListError) {
+        guard windows.count <= Self.maximumWindows else {
+            throw .invalid("\(windows.count) windows, more than \(Self.maximumWindows)")
+        }
+        if let display {
+            let sides = 1...Self.coordinates.upperBound
+            guard sides.contains(display.width), sides.contains(display.height),
+                Self.coordinates.contains(display.x), Self.coordinates.contains(display.y),
+                Self.coordinates.contains(display.x + display.width),
+                Self.coordinates.contains(display.y + display.height)
+            else {
+                throw .invalid("a display of \(display.width) x \(display.height) at (\(display.x), \(display.y))")
+            }
+            guard Self.dpis.contains(display.dpi) else { throw .invalid("a display at \(display.dpi) DPI") }
+        }
+        if let workArea {
+            guard display != nil else { throw .invalid("a work area without a display") }
+            try Self.check(workArea)
+        }
+        var handles: Set<UInt64> = []
+        var places: Set<Int> = []
+        for window in windows {
+            guard window.handle != 0, handles.insert(window.handle).inserted else {
+                throw .invalid("window \(window.handle) twice or as 0")
+            }
+            guard window.z >= 0, places.insert(window.z).inserted else {
+                throw .invalid("two windows at z \(window.z), or one below 0")
+            }
+            guard window.ownedBy != window.handle else { throw .invalid("window \(window.handle) owned by itself") }
+            try Self.check(window.frame)
+            try Self.check(window.outer)
+            let borders = [
+                window.frame.left - window.outer.left, window.frame.top - window.outer.top,
+                window.outer.right - window.frame.right, window.outer.bottom - window.frame.bottom,
+            ]
+            guard borders.allSatisfy((0...Self.maximumBorder).contains) else {
+                throw .invalid("window \(window.handle) with borders of \(borders) pixels around its frame")
+            }
+            guard Self.dpis.contains(window.dpi) else { throw .invalid("a window at \(window.dpi) DPI") }
+            try Self.check(window.title, at: Self.maximumTitleUnits)
+            try Self.check(window.image, at: Self.maximumImageUnits)
+            try Self.check(window.app, at: Self.maximumAppUnits)
+        }
+        let ownedBy = Dictionary(windows.map { ($0.handle, $0.ownedBy) }) { first, _ in first }
+        for window in windows {
+            var above = window.ownedBy
+            for _ in 0..<windows.count where above != 0 {
+                guard above != window.handle else {
+                    throw .invalid("window \(window.handle) owned by itself through others")
+                }
+                above = ownedBy[above] ?? 0
+            }
+        }
+    }
+
+    private static func check(_ frame: Frame) throws(GuestWindowListError) {
+        guard [frame.left, frame.top, frame.right, frame.bottom].allSatisfy(coordinates.contains),
+            frame.right > frame.left, frame.bottom > frame.top
+        else {
+            throw .invalid("a frame from (\(frame.left), \(frame.top)) to (\(frame.right), \(frame.bottom))")
+        }
+    }
+
+    private static func check(_ text: String, at limit: Int) throws(GuestWindowListError) {
+        guard text.utf16.count <= limit else { throw .invalid("a text of \(text.utf16.count) units, past \(limit)") }
+    }
+
+    // A frame of the virtual screen as pixels of the display, whose top left is (0, 0).
+    public func onDisplay(_ frame: Frame) -> Frame {
+        let (x, y) = (display?.x ?? 0, display?.y ?? 0)
+        return Frame(left: frame.left - x, top: frame.top - y, right: frame.right - x, bottom: frame.bottom - y)
+    }
+
+    public func window(_ handle: UInt64) -> Window? {
+        windows.first { $0.handle == handle }
+    }
 }
 
 // What the worker asks of one guest window (ADR-0249 point 5).
@@ -151,47 +238,7 @@ public struct GuestWindowActResult: Codable, Hashable, Sendable {
     }
 }
 
-// An app of the guest's Start menu (ADR-0249 point 5).
-public struct GuestApp: Codable, Hashable, Sendable {
-    // Its parsing name in the apps folder, which `apps/open` and `apps/icon` take.
-    public var id: String
-    public var name: String
-    // The SHA-256 of its icon's pixels, in hexadecimal.
-    public var icon: String
-
-    public init(id: String, name: String, icon: String) {
-        self.id = id
-        self.name = name
-        self.icon = icon
-    }
-}
-
-public struct GuestAppList: Codable, Hashable, Sendable {
-    public var digest: String
-    public var apps: [GuestApp]
-
-    public init(digest: String, apps: [GuestApp]) {
-        self.digest = digest
-        self.apps = apps
-    }
-}
-
-// An app's icon: premultiplied BGRA, top row first.
-public struct GuestAppIcon: Hashable, Sendable {
-    public var width: Int
-    public var height: Int
-    public var hash: String
-    public var pixels: Data
-
-    public init(width: Int, height: Int, hash: String, pixels: Data) {
-        self.width = width
-        self.height = height
-        self.hash = hash
-        self.pixels = pixels
-    }
-}
-
-// Where a machine's seamless mode stands, as the CLI, MCP and the library show it (ADR-0249 point 2).
+// Where a machine's apps-only view stands, as the CLI, MCP and the library show it (ADR-0249 point 2).
 public struct SeamlessState: Codable, Hashable, Sendable {
     public var machine: String
     public var on: Bool
@@ -209,27 +256,12 @@ public struct SeamlessState: Codable, Hashable, Sendable {
     }
 }
 
-// A launcher osmatesd wrote for one app of a machine (ADR-0249 point 12).
-public struct LauncherRecord: Codable, Hashable, Sendable {
-    public var app: String
-    public var name: String
-    // The bundle's file name in the machine's folder.
-    public var file: String
-    public var identifier: String
-    public var codeDirectoryHash: String
-    public var build: String
-    public var icon: String
+public enum GuestWindowListError: Error, CustomStringConvertible {
+    case invalid(String)
 
-    public init(
-        app: String, name: String, file: String, identifier: String, codeDirectoryHash: String, build: String,
-        icon: String
-    ) {
-        self.app = app
-        self.name = name
-        self.file = file
-        self.identifier = identifier
-        self.codeDirectoryHash = codeDirectoryHash
-        self.build = build
-        self.icon = icon
+    public var description: String {
+        switch self {
+        case .invalid(let what): "The agent listed \(what)."
+        }
     }
 }
