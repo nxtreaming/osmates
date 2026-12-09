@@ -135,3 +135,11 @@ copy into the guest ran at 4 MB/s, and often stopped.
   `version`, and a present device's `problem`. `device/install` {inf, id} installs the INF's driver on the present
   devices of the ID with `UpdateDriverForPlugAndPlayDevices` and `INSTALLFLAG_FORCE`, and answers `restart`, true
   when Windows finishes at its next restart. The host closes the connection on an answer out of that shape.
+- [ADR-0248](0248-windows-3d-saves-memory-with-the-gpu-stopped.md) adds `device/stop` and `device/start` on
+  2026-12-09, which the Windows agent answers through the configuration manager, and the Linux and macOS agents with
+  -32007. `device/stop` {id} disables each started, present device that has the ID among its hardware and compatible
+  IDs with `CM_Disable_DevNode` without `CM_DISABLE_PERSIST`, so Windows starts it again at its next restart.
+  `device/start` {id} enables each present device of the ID whose problem is `CM_PROB_DISABLED` and whose
+  configuration flags lack `CONFIGFLAG_DISABLED`. Both answer `instances`, the instances they changed, at most 64 in
+  order, and fail on the first device the configuration manager refuses; the host closes the connection on an
+  answer out of that shape.
