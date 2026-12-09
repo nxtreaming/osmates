@@ -175,3 +175,7 @@ date: 2026-12-03
 - Point 6 is rewritten in place by [ADR-0230](0230-releases-built-and-hosted-on-github.md) on 2026-12-05: it says what
   the amendment of 2026-12-04 decided, the checklist on the release Mac and one soak record, and that record's macOS is
   the major of the SDK the release builds with, since GitHub's runner builds it.
+- The amendment of 2026-12-04 is amended by [ADR-0247](0247-host-tests-on-macos-26-in-ci.md) on 2026-12-09: CI runs
+  the host-side tests on GitHub's `macos-26` runner, macOS 26.7.2, for every pull request and push to `main`, and opens
+  the Debug app there to its library window. Disk images through `diskutil` and `hdiutil`, ISO, UDF and WIM files, the
+  import readers, seed images and the private mount folder are checked on macOS 26 itself, not only by testers.

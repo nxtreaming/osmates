@@ -277,6 +277,9 @@ arguments and structured content, and the error codes are one API, versioned by 
   - A person who lacks a feature reads `HostMacOS.unavailable(_:)` under its setting, which stays while it is on so
     that it can go off.
   - Test both branches with an injected `HostMacOS`; a test that calls a macOS 27 API is `@available(macOS 27.0, *)`.
+  - A test of how a macOS tool or file system behaves, such as `diskutil` or `hdiutil`, goes in a suite that
+    `scripts/test/previous-macos.sh` lists, which CI runs on macOS 26 too
+    ([ADR-0247](../adr/0247-host-tests-on-macos-26-in-ci.md)).
   - C and Objective-C fail on an unguarded API, so guard it with `@available` there too.
 - **Style.** Follow the [Swift API Design Guidelines](https://www.swift.org/documentation/api-design-guidelines/)
   and keep `make lint` clean (`make format` fixes most findings). Do not force-unwrap, force-try or use

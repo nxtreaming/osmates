@@ -392,21 +392,24 @@ scripts/release/announce.sh <tag>      # with DISCORD_RELEASES_WEBHOOK set
 
 OSMates supports the current macOS and the previous one, from 26.4
 ([ADR-0221](../adr/0221-current-and-previous-macos.md)). No Mac on macOS 26 is kept for releases, and neither
-Virtualization nor Hypervisor runs inside a macOS machine, so macOS 26's paths are checked on the release Mac, on
-macOS 27, three ways:
+Virtualization nor Hypervisor runs inside a macOS machine or on a hosted runner. macOS 26 is checked four ways:
 
+- CI's macOS 26 job runs the host-side tests on GitHub's `macos-26` runner, macOS 26.7.2, for every pull request and
+  push to `main`: disk images through `diskutil` and `hdiutil`, ISO, UDF and WIM files, the import readers, seed images
+  and the private mount folder. It also opens the Debug app there to its library window
+  ([ADR-0247](../adr/0247-host-tests-on-macos-26-in-ci.md), [CI checks](testing.md#ci-checks)).
 - The release checks the floor in the built app: both plists, `vtool`, `lipo`, and the weak loads of
   AccessoryAccess and DiskImageKit ([Release checks](#release-checks)).
 - Unit tests inject a `HostMacOS` of 26.4 into every gate and swap.
-- This checklist runs a Debug `osmatesd` that takes the Mac for one on macOS 26.4. It hands that version to the app,
-  the command line, MCP and each worker, so their gates, the engine's processor registers and the worker's sound calls
-  take macOS 26's paths.
+- This checklist runs a Debug `osmatesd` on the release Mac, on macOS 27, that takes the Mac for one on macOS 26.4. It
+  hands that version to the app, the command line, MCP and each worker, so their gates, the engine's processor
+  registers and the worker's sound calls take macOS 26's paths.
 
 A swap that a process picks by its own macOS keeps macOS 27's call in this checklist: hang reports, the setup
 assistant's session, a remote view's decoder, a clipboard image's reader and Shortcuts' execution targets. Only unit
 tests take their older calls. The release soak runs on the release Mac's macOS alone, with no soak on macOS 26
-([Release soak](guest-tests.md#release-soak)). What only macOS 26 itself can show is listed below, and testers on
-macOS 26 report it.
+([Release soak](guest-tests.md#release-soak)). What only macOS 26 itself can show beyond the CI job is listed below,
+and testers on macOS 26 report it.
 
 ### Run the checklist
 
@@ -444,13 +447,14 @@ restart `osmatesd` at the end. Write down what fails, and fix it or name it in t
 
 ### What stays unverified on macOS 26
 
-None of the above runs macOS 26's own frameworks. Until testers' reports cover them, these are unverified:
+The CI job runs macOS 26.7.2's own tools and file systems, but no machine, no signed build and no macOS earlier than
+26.7.2. Until testers' reports cover them, these are unverified:
 
-- Install and launch: LaunchServices' refusal on 26.3, Gatekeeper, `SMAppService` and the background item prompt.
+- Install and launch of the signed app: LaunchServices' refusal on 26.3, Gatekeeper, `SMAppService` and the background
+  item prompt. The job opens only the unsigned Debug build, with no `osmatesd`.
 - `osmatesd`, `osmates` and `osmates-remoted` as `arm64e` alone on 26.4
-  ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)), and the hardened-process entitlements as 26.4
-  applies them ([ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md)).
-- A launch on a system without AccessoryAccess and DiskImageKit, which the release only shows load weakly.
+  ([ADR-0220](../adr/0220-shared-framework-and-arm64e-helpers.md)), as a Debug build is `arm64`, and the
+  hardened-process entitlements as 26.4 applies them ([ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md)).
 - macOS 26's Virtualization, Hypervisor, vmnet and Metal: their devices, the network's start and stop, loopback
   isolation, the network sharing service, disk punch and flock, Rosetta for Linux's install state, and KosmicKrisp's
   sparse placement on 26.4's Metal.
@@ -458,12 +462,15 @@ None of the above runs macOS 26's own frameworks. Until testers' reports cover t
   older session call, a remote view's decoder on the renderer's own queue and a clipboard image's reader by its PNG
   signature don't run in this checklist at all.
 - A macOS 27 machine on 26.6, which Virtualization decides.
+- What 26.4 to 26.6 do differently from 26.7.2, where the job runs.
 - macOS 26's own look of the windows.
 - Sparkle offering an update to a Mac on 26.4, and from 1.0 the Homebrew cask on 26.
 
 ### Reports from macOS 26
 
-- A beta's release notes say macOS 26 is checked on macOS 27 and ask testers on 26 to report what fails.
+- A release's notes say what is checked on macOS 26 and ask testers on 26 to report what fails, for instance: "On
+  macOS 26, disk images, installer ISOs and imports are tested on 26.7.2, and machines are checked on macOS 27 only, so
+  [report](https://osmates.com/docs/report-a-problem) what fails on macOS 26."
 - Testers on macOS 26 post in `#osmates-feedback`, as [Report a problem](https://osmates.com/docs/report-a-problem)
   explains, with the version About This Mac shows.
 - Crash reports, when a tester turns them on, carry the macOS version
