@@ -96,7 +96,7 @@ extension MachineCreatorModelTests {
             taken: MachineNameIndex(taken: []),
             defaultUser: "me", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
         try choose("debian-13", in: model)
-        try await eventually(timeout: .seconds(3)) { model.canCreate }
+        try await observing { model.canCreate }
 
         let creating = Task { await model.create() }
         try await eventually(timeout: .seconds(3)) { await starts.waiting == 1 }
@@ -119,7 +119,7 @@ extension MachineCreatorModelTests {
         let model = try await makeModel()
         try choose("debian-13", in: model)
         model.name = "web"
-        try await eventually(timeout: .seconds(3)) { model.canCreate }
+        try await observing { model.canCreate }
 
         model.taken = MachineNameIndex(taken: ["web"])
 
@@ -132,13 +132,13 @@ extension MachineCreatorModelTests {
     @Test func createWaitsForAnEstimateOfTheFormAsItIs() async throws {
         let model = try await makeModel()
         try choose("debian-13", in: model)
-        try await eventually(timeout: .seconds(3)) { model.canCreate }
+        try await observing { model.canCreate }
         #expect(model.isEstimateCurrent)
 
         model.diskSize = 96 << 30
 
         #expect(!model.isEstimateCurrent && !model.canCreate && model.estimate?.diskSize == 32 << 30)
-        try await eventually(timeout: .seconds(3)) { model.canCreate }
+        try await observing { model.canCreate }
         #expect(model.estimate?.diskSize == 96 << 30)
         model.name = "web"
         #expect(model.isEstimateCurrent && model.canCreate, "a name measures nothing")

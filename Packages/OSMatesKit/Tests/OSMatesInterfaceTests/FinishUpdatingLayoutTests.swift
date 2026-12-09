@@ -24,7 +24,7 @@ struct FinishUpdatingLayoutTests {
         try await Self.expectContained(fixture.pending(model), sizes: Self.library)
 
         let finishing = Task { await model.finish() }
-        try await eventually(timeout: .seconds(5)) { model.rows.first?.step == .suspending }
+        try await observing { model.rows.first?.step == .suspending }
         try await Self.expectContained(fixture.pending(model), sizes: Self.library)
         fixture.failTheDrain()
         await finishing.value

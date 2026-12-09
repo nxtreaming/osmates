@@ -29,7 +29,7 @@ extension MachineSettingsModelTests {
         let processors = Task { await model.setProcessors(4) }
         try await eventually(timeout: .seconds(3)) { traced.heldChangeAnswers == 1 }
         let memory = Task { await model.setMemory(4 << 30) }
-        try await eventually(timeout: .seconds(3)) { model.applying == [.processors, .memory] }
+        try await observing { model.applying == [.processors, .memory] }
         #expect(model.configuration?.cpuCount == 4 && model.configuration?.memorySize == 4 << 30, "shown at once")
         #expect(count("change", in: traced) == 1, "the memory waits for the processors' answer")
 
@@ -55,7 +55,7 @@ extension MachineSettingsModelTests {
         let processors = Task { await model.setProcessors(64) }
         try await eventually(timeout: .seconds(3)) { traced.heldChangeAnswers == 1 }
         let awake = Task { await model.setKeepsMacAwake(true) }
-        try await eventually(timeout: .seconds(3)) { model.applying == [.processors, .keepsMacAwake] }
+        try await observing { model.applying == [.processors, .keepsMacAwake] }
         #expect(model.configuration?.cpuCount == 64 && model.keepsMacAwake)
 
         traced.stopHoldingChangeAnswers()
@@ -103,7 +103,7 @@ extension MachineSettingsModelTests {
         try await eventually(timeout: .seconds(3)) { traced.heldChangeAnswers == 1 }
         model.storage.proposedSize = 72 * Self.gibibyte
         let growth = Task { await model.storage.grow() }
-        try await eventually(timeout: .seconds(3)) { model.applying == [.processors, .disk] }
+        try await observing { model.applying == [.processors, .disk] }
         #expect(await store.growths.isEmpty)
 
         traced.stopHoldingChangeAnswers()
@@ -122,7 +122,7 @@ extension MachineSettingsModelTests {
         try await eventually(timeout: .seconds(3)) { traced.heldChangeAnswers == 1 }
         model.storage.proposedSize = 72 * Self.gibibyte
         let growth = Task { await model.storage.grow() }
-        try await eventually(timeout: .seconds(3)) { model.applying == [.processors, .disk] }
+        try await observing { model.applying == [.processors, .disk] }
         #expect(model.storage.isGrowing && model.storage.job == nil)
 
         model.storage.proposedSize = 80 * Self.gibibyte
@@ -155,7 +155,7 @@ extension MachineSettingsModelTests {
         let first = Task { await model.addShare(folder: URL(filePath: "/Users/alex/work/src")) }
         try await eventually(timeout: .seconds(3)) { traced.heldChangeAnswers == 1 }
         let awake = Task { await model.setKeepsMacAwake(true) }
-        try await eventually(timeout: .seconds(3)) { model.applying == [.newShare, .keepsMacAwake] }
+        try await observing { model.applying == [.newShare, .keepsMacAwake] }
         #expect(model.shares.map(\.share.name) == ["src"] && model.shares.first?.isApplying == true)
         #expect(model.shareName(for: URL(filePath: "/Users/alex/old/src")) == "src 2", "on its way")
 
@@ -167,7 +167,7 @@ extension MachineSettingsModelTests {
         #expect(model.shares.map(\.share.name) == ["src"] && model.shares.first?.isApplying == false)
         try #require(model.shareName(for: URL(filePath: "/Users/alex/old/src")) == "src 2", "taken")
         let second = Task { await model.addShare(folder: URL(filePath: "/Users/alex/old/src")) }
-        try await eventually(timeout: .seconds(3)) { model.applying == [.keepsMacAwake, .newShare] }
+        try await observing { model.applying == [.keepsMacAwake, .newShare] }
         #expect(model.shares.map(\.share.name) == ["src", "src 2"])
 
         traced.stopHoldingChangeAnswers()

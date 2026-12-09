@@ -136,12 +136,12 @@ extension MachineSettingsModelTests {
         defer { running.cancel() }
 
         _ = try await jobs.startJob(.growDisk(machine: "dev", size: 72 * Self.gibibyte))
-        try await eventually(timeout: .seconds(3)) { model.storage.currentSize == 72 * Self.gibibyte }
+        try await observing { model.storage.currentSize == 72 * Self.gibibyte }
         #expect(model.storage.guestStep == .atNextStart)
 
         try await run(machine)
         try await supervisor.record(
             .partitionGrown(volume: "/", size: 70 * Self.gibibyte, free: 60 * Self.gibibyte), for: machine.id)
-        try await eventually(timeout: .seconds(3)) { model.storage.guestStep == .none }
+        try await observing { model.storage.guestStep == .none }
     }
 }

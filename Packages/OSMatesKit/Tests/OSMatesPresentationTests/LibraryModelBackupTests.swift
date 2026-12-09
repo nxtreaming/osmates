@@ -56,13 +56,13 @@ extension LibraryModelTests {
         let running = try await run(model)
 
         model.selection = dev.id
-        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.space == space }
+        try await observing { model.selectedInfo?.space == space }
         let counted = service.calls("infoWithSpace")
         #expect(counted >= 1)
         let asked = service.calls("info")
 
         model.isActive = true
-        try await eventually(timeout: .seconds(3)) { service.calls("info") >= asked + 3 }
+        try #require(await service.untilCalls("info", atLeast: asked + 3))
 
         #expect(service.calls("infoWithSpace") == counted)
         #expect(model.selectedInfo?.space == space)
@@ -92,8 +92,8 @@ extension LibraryModelTests {
 
         service.releaseSpaceRequests()
 
-        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.space == space }
-        try await eventually(timeout: .seconds(3)) { service.calls("info") >= asked + 3 }
+        try await observing { model.selectedInfo?.space == space }
+        try #require(await service.untilCalls("info", atLeast: asked + 3))
         #expect(model.selectedInfo?.space == space, "the poll keeps it")
         running.cancel()
     }

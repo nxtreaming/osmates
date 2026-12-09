@@ -19,7 +19,7 @@ extension LibraryModelTests {
         _ = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .running }
+        try await observing { item(model, "dev")?.state == .running }
         let dev = try #require(item(model, "dev"))
         #expect(dev.isHeadless && dev.canOpenSSH && dev.primaryAction == .openTerminal)
 
@@ -36,7 +36,7 @@ extension LibraryModelTests {
         _ = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .running }
+        try await observing { item(model, "dev")?.state == .running }
         let dev = try #require(item(model, "dev"))
 
         await model.openSSH(dev, in: .vsCode)
@@ -54,7 +54,7 @@ extension LibraryModelTests {
         _ = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .running }
+        try await observing { item(model, "dev")?.state == .running }
         let dev = try #require(item(model, "dev"))
         await model.openSSH(dev, in: .vsCode)
         #expect(ssh.editors.isEmpty)
@@ -71,7 +71,7 @@ extension LibraryModelTests {
         _ = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .running }
+        try await observing { item(model, "dev")?.state == .running }
         control.guest.disconnect()
 
         await model.openSSH(try #require(item(model, "dev")), in: .terminal)
@@ -85,7 +85,7 @@ extension LibraryModelTests {
         _ = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .running }
+        try await observing { item(model, "dev")?.state == .running }
         let dev = try #require(item(model, "dev"))
         await model.openSSH(dev, in: .terminal)
         control.guest[file: "/etc/ssh/ssh_host_ed25519_key.pub"] = Data(FakeSSHKeys.line(2).utf8)
@@ -107,7 +107,7 @@ extension LibraryModelTests {
         try await supervisor.report(.paused, detail: "the volume is full", for: paused.id)
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "web")?.isPaused == true }
+        try await observing { item(model, "web")?.isPaused == true }
 
         for name in [stopped.name, paused.name] {
             let entry = try #require(item(model, name))
@@ -123,11 +123,11 @@ extension LibraryModelTests {
         let dev = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .running }
+        try await observing { item(model, "dev")?.state == .running }
         model.selection = dev.id
         let entry = try #require(item(model, "dev"))
 
-        try await eventually(timeout: .seconds(3)) { model.sshAddress(of: entry) != nil }
+        try await observing { model.sshAddress(of: entry) != nil }
         #expect(model.sshAddress(of: entry) == IPv4Address("192.168.64.2"))
         #expect(model.sshCommand(of: entry) == "'/Applications/OSMates.app/Contents/Helpers/osmates' ssh dev")
 
@@ -148,7 +148,7 @@ extension LibraryModelTests {
         _ = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .running }
+        try await observing { item(model, "dev")?.state == .running }
         ssh.setInstallFailure(TestFailure())
 
         await model.setSSHConfigured(true)
@@ -161,7 +161,7 @@ extension LibraryModelTests {
     @Test func knowsWhenItMakesTheFile() async throws {
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { model.isLoaded }
+        try await observing { model.isLoaded }
         #expect(!model.sshMakesConfigFile)
 
         ssh.removeFile()

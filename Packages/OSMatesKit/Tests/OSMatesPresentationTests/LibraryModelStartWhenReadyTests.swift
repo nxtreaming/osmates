@@ -19,7 +19,7 @@ extension LibraryModelTests {
     func createListed(_ request: MachineRequest, in model: LibraryModel) async throws {
         await images.holdRequests()
         await model.creationStarted(try await jobs.startJob(.createMachine(request)))
-        try await eventually(timeout: .seconds(3)) { item(model, request.name)?.isCreation == true }
+        try await observing { item(model, request.name)?.isCreation == true }
         await images.release()
     }
 
@@ -55,7 +55,7 @@ extension LibraryModelTests {
         let desk = try #require(item(model, "desk"))
         _ = try await supervisor.checkIn(desk.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: desk.id)
-        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.state == .running }
+        try await observing { item(model, "desk")?.state == .running }
         try await Task.sleep(for: .milliseconds(100))
         #expect(activation.broughtForward.isEmpty && control.windowShows == 0)
         running.cancel()
@@ -70,7 +70,7 @@ extension LibraryModelTests {
         model.holdWindowUntilTheWelcomeEnds("desk")
         await images.holdRequests()
         await model.creationStarted(try await jobs.startJob(.createMachine(startingRequest("desk"))))
-        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.isCreation == true }
+        try await observing { item(model, "desk")?.isCreation == true }
 
         await model.welcomeEnded()
         await images.release()
@@ -99,7 +99,7 @@ extension LibraryModelTests {
             .failed, detail: Self.hung.description, startFailure: .network(Self.hung), for: dev.id)
         launcher.exit(8)
 
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.failure?.code == "networkUnavailable" }
+        try await observing { item(model, "dev")?.failure?.code == "networkUnavailable" }
         #expect(
             item(model, "dev")?.failureActions == [.start(machine: "dev", withoutNetwork: true, queue: false)])
         try await Task.sleep(for: .milliseconds(100))

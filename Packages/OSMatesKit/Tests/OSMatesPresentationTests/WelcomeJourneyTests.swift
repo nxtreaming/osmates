@@ -316,12 +316,12 @@ import Testing
         let running = Task { await journey.run() }
 
         control.set(.enabled)
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await clock.untilSleepers(1))
         clock.advance(by: .seconds(1))
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await clock.untilSleepers(1))
         clock.advance(by: .seconds(1))
 
-        try await eventually(timeout: .seconds(3)) { journey.page == .machine }
+        try await observing { journey.page == .machine }
         #expect(journey.notice?.announcement == .serviceOn)
         running.cancel()
     }
@@ -340,10 +340,10 @@ import Testing
         control.set(.enabled)
         registration.refresh()
         #expect(journey.service.state == .done && journey.page == .service)
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await clock.untilSleepers(1))
         clock.advance(by: .seconds(1))
 
-        try await eventually(timeout: .seconds(3)) { journey.page == .machine }
+        try await observing { journey.page == .machine }
         #expect(journey.notice?.announcement == .serviceOn && library.isLoaded)
         running.cancel()
     }
@@ -388,13 +388,13 @@ import Testing
         service.interrupt(with: ServiceError.launchFailed("osmatesd"))
         let journey = journey()
         let beginning = Task { await journey.begin() }
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await clock.untilSleepers(1))
         clock.advance(by: .seconds(20))
         await beginning.value
         #expect(journey.page == .start)
 
         let moving = Task { _ = await journey.primary() }
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await clock.untilSleepers(1))
         clock.advance(by: .seconds(19))
         #expect(journey.machine.phase == .loading)
         clock.advance(by: .seconds(1))
@@ -432,7 +432,7 @@ import Testing
 
         #expect(journey.machine.phase == .created && journey.page == .finish)
         #expect(service.calls("storageEstimate") >= 1)
-        try await eventually(timeout: .seconds(3)) { item("Ubuntu")?.isCreation == true }
+        try await observing { item("Ubuntu")?.isCreation == true }
         let request = try #require(item("Ubuntu")?.creation?.request)
         #expect(request.image == MachineTemplate.ubuntuDesktopID && request.user == "me")
         #expect(request.authorizedKeys == Self.keys)
@@ -469,7 +469,7 @@ import Testing
         await journey.primary()
 
         #expect(journey.machine.phase == .created)
-        try await eventually(timeout: .seconds(3)) { item("agent-linux")?.isCreation == true }
+        try await observing { item("agent-linux")?.isCreation == true }
         #expect(item("agent-linux")?.creation?.request.image == MachineTemplate.agentLinuxID)
         #expect(journey.finish == .agentsCreating)
     }
@@ -642,7 +642,7 @@ import Testing
 
         await journey.primary()
 
-        try await eventually(timeout: .seconds(3)) { journey.machine.creations.first?.isUnderWay == true }
+        try await observing { journey.machine.creations.first?.isUnderWay == true }
         #expect(journey.finish == .agentsCreating && journey.buttons.primary == WelcomeButton(.done))
         running.cancel()
     }
@@ -656,10 +656,10 @@ import Testing
         _ = try await failedAgents(journey)
         #expect(journey.notice?.announcement == .serviceOn)
 
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await clock.untilSleepers(1))
         clock.advance(by: .seconds(1))
 
-        try await eventually(timeout: .seconds(3)) { journey.notice?.announcement == .creationFailed("agent-linux") }
+        try await observing { journey.notice?.announcement == .creationFailed("agent-linux") }
         following.cancel()
         running.cancel()
     }
@@ -675,7 +675,7 @@ import Testing
 
         await journey.secondary()
 
-        try await eventually(timeout: .seconds(3)) { item("agent-linux") == nil }
+        try await observing { item("agent-linux") == nil }
         #expect(journey.page == .machine && journey.machine.creations.isEmpty && journey.machine.phase == .choosing)
         #expect(journey.machine.agentsForm?.template?.id == MachineTemplate.agentLinuxID)
         await journey.primary()
@@ -696,12 +696,12 @@ import Testing
         journey.machine.desktopForm?.password = "secret"
         journey.machine.desktopForm?.passwordConfirmation = "secret"
         await journey.machine.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
-        try await eventually(timeout: .seconds(3)) { journey.machine.canCreate }
+        try await observing { journey.machine.canCreate }
         await store.fillOnReceive("Macintosh HD")
 
         await journey.primary()
 
-        try await eventually(timeout: .seconds(3)) { journey.machine.failure?.neededFile == .iso }
+        try await observing { journey.machine.failure?.neededFile == .iso }
         let failure = try #require(journey.machine.failure)
         #expect(journey.page == .finish && failure.canResume)
         #expect(journey.buttons.primary == WelcomeButton(.tryAgain, isEnabled: false))
@@ -712,7 +712,7 @@ import Testing
         await journey.machine.resume(
             failure, with: OpenedFile(name: "Win11_Arm64.iso", content: .installationFile(iso, .iso)))
 
-        try await eventually(timeout: .seconds(3)) { journey.machine.creations.first?.isUnderWay == true }
+        try await observing { journey.machine.creations.first?.isUnderWay == true }
         #expect(try await jobs.jobs().contains { $0.kind == .resumeCreation })
         for job in try await jobs.jobs() {
             try? await jobs.cancelJob(job.id)
@@ -730,15 +730,15 @@ import Testing
         journey.machine.desktopForm?.password = "secret"
         journey.machine.desktopForm?.passwordConfirmation = "secret"
         await journey.machine.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
-        try await eventually(timeout: .seconds(3)) { journey.machine.canCreate }
+        try await observing { journey.machine.canCreate }
         await store.fillOnReceive("Macintosh HD")
         await journey.primary()
-        try await eventually(timeout: .seconds(3)) { journey.machine.failure?.name == "Windows 11" }
+        try await observing { journey.machine.failure?.name == "Windows 11" }
         await store.fillOnReceive(nil)
         await journey.showFirstMachine()
 
         await journey.secondary()
-        try await eventually(timeout: .seconds(3)) { item("Windows 11") == nil }
+        try await observing { item("Windows 11") == nil }
         #expect(journey.machine.desktop?.id == MachineTemplate.ubuntuDesktopID && journey.machine.count == 1)
         journey.machine.desktopForm?.password = "secret"
         journey.machine.desktopForm?.passwordConfirmation = "secret"
@@ -839,7 +839,7 @@ import Testing
         journey.machine.desktopForm?.passwordConfirmation = "secret"
         await journey.primary()
         #expect(!WelcomeRecord(suite: suite).isFinished)
-        try await eventually(timeout: .seconds(3)) { item("Ubuntu")?.isCreation == true }
+        try await observing { item("Ubuntu")?.isCreation == true }
         #expect(item("Ubuntu")?.creation?.request.start == CreationStart())
 
         let exit = await journey.primary()
@@ -864,13 +864,13 @@ import Testing
         #expect(request.start == CreationStart())
         await images.holdRequests()
         await journey.machine.adopt(try await jobs.startJob(.createMachine(request)), from: creator)
-        try await eventually(timeout: .seconds(3)) { item("Debian")?.isCreation == true }
+        try await observing { item("Debian")?.isCreation == true }
         await images.release()
         try await eventually(timeout: .seconds(3)) { launcher.launched.count == 1 }
         let debian = try #require(item("Debian"))
         _ = try await supervisor.checkIn(debian.id, worker: 7, control: machineControl)
         try await supervisor.report(.running, detail: nil, for: debian.id)
-        try await eventually(timeout: .seconds(3)) { item("Debian")?.state == .running }
+        try await observing { item("Debian")?.state == .running }
         try await Task.sleep(for: .milliseconds(100))
         #expect(journey.finish == .ready("Debian"))
         #expect(activation.broughtForward.isEmpty, "nothing covers the welcome's page")

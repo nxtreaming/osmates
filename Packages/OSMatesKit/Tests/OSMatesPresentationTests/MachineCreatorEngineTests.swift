@@ -66,7 +66,7 @@ extension MachineCreatorModelTests {
         try choose("fedora-44", in: model)
         model.name = "engine"
         model.engine = .hypervisor
-        try await eventually(timeout: .seconds(3)) { model.canCreate }
+        try await observing { model.canCreate }
 
         let job = try #require(await model.create())
 

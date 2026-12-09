@@ -60,7 +60,7 @@ import Testing
         await model.open(try opened("win.iso", .iso, contents: "Microsoft's ISO"))
         model.password = "secret"
         model.passwordConfirmation = "secret"
-        try await eventually(timeout: .seconds(3)) { model.canCreate }
+        try await observing { model.canCreate }
 
         let job = try #require(await model.create())
 
@@ -274,7 +274,7 @@ import Testing
         model.name = "work"
         model.password = "secret"
         model.passwordConfirmation = "secret"
-        try await eventually(timeout: .seconds(3)) { model.canCreate }
+        try await observing { model.canCreate }
         return (model, starts)
     }
 

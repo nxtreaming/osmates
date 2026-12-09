@@ -24,19 +24,19 @@ extension MachineCreatorModelTests {
 
     @Test func countsTheISOOnlyWhereAppleVirtualizationCopiesIt() async throws {
         let model = try await externalISOModel()
-        try await eventually(timeout: .seconds(3)) { model.fileInfo != nil && model.estimate != nil }
+        try await observing { model.fileInfo != nil && model.estimate != nil }
         #expect(!model.copiesDisc, "the engine reads it where it is")
         #expect(model.estimate?.mediaCopy == 0)
 
         model.engine = .virtualization
         #expect(model.copiesDisc)
-        try await eventually(timeout: .seconds(3)) { model.estimate?.mediaCopy == 1024 }
+        try await observing { model.estimate?.mediaCopy == 1024 }
     }
 
     @Test func anISOOnTheMachinesVolumeIsNotCopied() async throws {
         let model = try await externalISOModel(on: FakeMachineStore.startupVolume)
         model.engine = .virtualization
-        try await eventually(timeout: .seconds(3)) { model.fileInfo != nil && model.estimate != nil }
+        try await observing { model.fileInfo != nil && model.estimate != nil }
         #expect(!model.copiesDisc && model.estimate?.mediaCopy == 0)
     }
 
@@ -44,7 +44,7 @@ extension MachineCreatorModelTests {
         await store.placeOnAnotherVolume(URL(filePath: "/Volumes/T7"))
         let model = try await externalISOModel()
         model.engine = .virtualization
-        try await eventually(timeout: .seconds(3)) { model.canCreate }
+        try await observing { model.canCreate }
 
         _ = try #require(await model.create())
 

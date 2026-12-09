@@ -22,7 +22,7 @@ extension LibraryModelTests {
         _ = try await machine("dev", display: DisplaySpec(width: 1280, height: 800))
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "win") != nil }
+        try await observing { item(model, "win") != nil }
 
         #expect(item(model, "win")?.canStartWithBasicDisplay == true)
         #expect(item(model, "dev")?.canStartWithBasicDisplay == false, "a Linux machine")
@@ -34,7 +34,7 @@ extension LibraryModelTests {
         let assignment = try await supervisor.checkIn(win.id, worker: 7, control: control)
         #expect(assignment.spec.basicDisplay == true)
         try await supervisor.report(.running, detail: nil, for: win.id)
-        try await eventually(timeout: .seconds(3)) { item(model, "win")?.state == .running }
+        try await observing { item(model, "win")?.state == .running }
         #expect(item(model, "win")?.canStartWithBasicDisplay == false, "a running machine")
         running.cancel()
     }

@@ -48,12 +48,12 @@ extension LibraryModelTests {
         let running = try await run(model)
 
         try await supervisor.record(.networkChanged(.isolated(reason: "x")), for: dev.id)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.shownNetwork == .isolated(reason: "x") }
+        try await observing { item(model, "dev")?.shownNetwork == .isolated(reason: "x") }
         try await supervisor.record(.networkChanged(.unchecked(reason: "y")), for: dev.id)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.network == .unchecked(reason: "y") }
+        try await observing { item(model, "dev")?.network == .unchecked(reason: "y") }
         #expect(item(model, "dev")?.shownNetwork == nil)
         try await supervisor.record(.networkChanged(.off), for: dev.id)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.shownNetwork == .off }
+        try await observing { item(model, "dev")?.shownNetwork == .off }
         running.cancel()
     }
 }
