@@ -1930,21 +1930,25 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     {
         try checkConnected()
         try Task.checkCancellation()
-        let (keeps, widest) = state.withLock { state in
+        // In one step, as xrandr's: a layout a test sets once it sees the arrangement comes after the arranged one.
+        let arranged = try state.withLock { state throws(ServiceError) -> DesktopLayout? in
             state.arrangements.append(places)
-            return (state.keepsItsLayout, state.widestLayout)
+            guard !state.keepsItsLayout, state.desktopLayoutRefusal == nil, var layout = state.desktopLayout else {
+                return nil
+            }
+            for place in places {
+                guard let index = layout.displays.firstIndex(where: { $0.display == place.display }) else { continue }
+                layout.displays[index].x = place.x
+                layout.displays[index].y = place.y
+            }
+            if let widest = state.widestLayout, let bounds = layout.bounds, bounds.width > widest {
+                throw .guestRequestFailed("xrandr failed: exit status: 1")
+            }
+            layout.generation += 1
+            state.desktopLayout = layout
+            return layout
         }
-        guard !keeps, var layout = try? currentLayout() else { return try currentLayout() }
-        for place in places {
-            guard let index = layout.displays.firstIndex(where: { $0.display == place.display }) else { continue }
-            layout.displays[index].x = place.x
-            layout.displays[index].y = place.y
-        }
-        if let widest, let bounds = layout.bounds, bounds.width > widest {
-            throw ServiceError.guestRequestFailed("xrandr failed: exit status: 1")
-        }
-        desktopLayout = layout
-        return try currentLayout()
+        return try arranged ?? currentLayout()
     }
 
     // What the agent answers when Windows refuses the mode with ERROR_ACCESS_DENIED.
