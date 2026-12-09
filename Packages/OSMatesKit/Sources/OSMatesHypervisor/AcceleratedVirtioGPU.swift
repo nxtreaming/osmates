@@ -503,16 +503,121 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         }
     }
 
-    // MARK: - Saved state
+    // MARK: - Saved state (ADR-0248)
 
-    // virglrenderer has no serialization of its contexts and resources (ADR-0157 point 6), so a run with this device
-    // saves no memory.
-    func capture() throws -> DeviceState {
-        throw HypervisorError.snapshotFailed(AcceleratedGraphics.memoryNotSaved)
+    struct SavedDisplay: Codable, Equatable, Sendable {
+        var preferredWidth: Int
+        var preferredHeight: Int
+        var preferredScale: Int
+        var isConnected: Bool
+        var place: VirtioGPU.SavedPlace?
     }
 
+    // A page of BAR 0's framebuffer memory that is not all zeros.
+    struct SavedPage: Codable, Equatable, Sendable {
+        var offset: UInt64
+        var bytes: Data
+    }
+
+    // No renderer object: virglrenderer serializes none (ADR-0157 point 6), so only a device its driver reset saves.
+    struct SavedState: Codable, Equatable, Sendable {
+        var transport: TransportState
+        var events: UInt32
+        var displays: [SavedDisplay]
+        var hostVisible: HostVisibleRegion.SavedPlace?
+        var framebuffer: HostVisibleRegion.SavedPlace?
+        var framebufferPages: [SavedPage]
+    }
+
+    static let savedPage = 4096
+    private static let name = "the virtio GPU with 3D acceleration"
+
+    func capture() throws -> DeviceState {
+        try deviceLock.withLock {
+            let transport = capturedTransport()
+            guard transport.status & Self.driverOK == 0 else {
+                throw HypervisorError.snapshotFailed(AcceleratedGraphics.gpuInUse)
+            }
+            return .acceleratedGPU(
+                SavedState(
+                    transport: transport, events: events,
+                    displays: displays.map { display in
+                        SavedDisplay(
+                            preferredWidth: display.preferred.width, preferredHeight: display.preferred.height,
+                            preferredScale: display.preferred.scale, isConnected: display.isConnected,
+                            place: display.place.map { VirtioGPU.SavedPlace(x: $0.x, y: $0.y) })
+                    }, hostVisible: hostVisible?.savedPlace, framebuffer: framebuffer?.savedPlace,
+                    framebufferPages: framebufferMemory.map(Self.pages) ?? []))
+        }
+    }
+
+    // Into a device whose renderer started and holds nothing of a guest's; checked as if the guest had written it.
     func restore(_ saved: DeviceState) throws {
-        throw DeviceState.invalid("the accelerated virtio GPU", "has no saved state to restore")
+        guard case .acceleratedGPU(let saved) = saved else { throw DeviceState.mismatch(Self.name, saved) }
+        guard saved.transport.status & Self.driverOK == 0 else {
+            throw DeviceState.invalid(Self.name, "was saved while its driver held it")
+        }
+        guard saved.displays.count == scanoutCount else {
+            throw DeviceState.invalid(
+                Self.name, "has \(saved.displays.count) scanouts, and the machine \(scanoutCount)")
+        }
+        let preferred = saved.displays.map {
+            DisplaySpec(width: $0.preferredWidth, height: $0.preferredHeight, scale: $0.preferredScale)
+        }
+        let edids = preferred.enumerated().map { index, display in
+            DisplaySpec.scales.contains(display.scale)
+                ? Self.edid(of: display, system: system, highDynamicRange: highDynamicRange, scanout: index) : nil
+        }
+        guard edids.allSatisfy({ $0 != nil }), saved.displays.first?.isConnected == true,
+            saved.events & ~Self.displayEvent == 0
+        else { throw DeviceState.invalid(Self.name, "has a display this device cannot have") }
+        guard (saved.hostVisible == nil || hostVisible != nil) && (saved.framebuffer == nil || framebuffer != nil),
+            saved.framebufferPages.isEmpty || framebufferMemory != nil
+        else { throw DeviceState.invalid(Self.name, "has memory behind a BAR this device does not have") }
+        try framebufferMemory.map { try Self.check(saved.framebufferPages, in: $0) }
+        try deviceLock.withLock {
+            try restoreTransport(saved.transport, device: Self.name)
+            events = saved.events
+            for (index, display) in saved.displays.enumerated() {
+                displays[index] = Display(
+                    preferred: preferred[index], applied: (0, preferred[index]), isConnected: display.isConnected,
+                    place: display.place.map { (x: $0.x, y: $0.y) })
+                gpu.setDisplay(
+                    GPUDisplay(
+                        width: preferred[index].width, height: preferred[index].height, edid: edids[index]?.bytes,
+                        isConnected: display.isConnected, place: displays[index].place), scanout: index
+                ) {}
+            }
+        }
+        if let framebufferMemory {
+            for page in saved.framebufferPages {
+                page.bytes.copyBytes(
+                    to: framebufferMemory.bytes.advanced(by: Int(page.offset)).assumingMemoryBound(to: UInt8.self),
+                    count: page.bytes.count)
+            }
+        }
+        try saved.hostVisible.map { try hostVisible?.restore($0) }
+        try saved.framebuffer.map { try framebuffer?.restore($0) }
+        followBAR()
+    }
+
+    private static let zeroPage = [UInt8](repeating: 0, count: savedPage)
+
+    private static func pages(of memory: AnonymousMemory) -> [SavedPage] {
+        stride(from: 0, to: memory.size, by: savedPage).compactMap { offset in
+            let page = memory.bytes.advanced(by: offset)
+            guard memcmp(page, zeroPage, savedPage) != 0 else { return nil }
+            return SavedPage(offset: UInt64(offset), bytes: Data(bytes: page, count: savedPage))
+        }
+    }
+
+    private static func check(_ pages: [SavedPage], in memory: AnonymousMemory) throws {
+        let offsets = pages.map(\.offset)
+        guard Set(offsets).count == offsets.count,
+            pages.allSatisfy({
+                $0.offset % UInt64(savedPage) == 0 && $0.offset < UInt64(memory.size) && $0.bytes.count == savedPage
+            })
+        else { throw DeviceState.invalid(name, "has framebuffer memory of another shape") }
     }
 }
 

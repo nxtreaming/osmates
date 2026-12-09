@@ -509,7 +509,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         if nestedVirtualization == true, takesNestedVirtualization { on.insert(.nestedVirtualization) }
         return EngineFacts(
             engine: boot.engine, system: system ?? .linux, settingsOn: on, adding: sound != nil ? [.sound] : [],
-            removing: hasAcceleratedGraphics ? [.memorySnapshots] : [])
+            removing: hasAcceleratedGraphics && guestSystem != .windows ? [.memorySnapshots] : [])
     }
 
     public static let minimumMemorySize: UInt64 = 128 * 1024 * 1024

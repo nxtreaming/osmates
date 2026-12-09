@@ -46,6 +46,7 @@ extension VirtualMachineRunner {
             switch memorySaving {
             case .supported: true
             case .whileGuestDrivesUSB: usbControllers.map { SavedMemoryRefusal(controllers: $0) == nil } ?? false
+            case .whileGuestStopsGPU: true
             case .unsupported: false
             }
         return assignment?.spec.suspension != nil && suspensions != nil && saves && usb.attached.isEmpty
@@ -145,6 +146,9 @@ extension VirtualMachineRunner {
             }
             let place = SuspensionFiles(url: folder)
             try checkRoomForMemory(in: place.url)
+            if let refusal = await stopGPUForSave() {
+                throw ServiceError.cannotSuspend(name, reason: refusal.description)
+            }
             let flushed = pauseReason == nil ? await flushGuestDisks(within: timing.suspendFlush) : false
             let withoutNetwork = spec.network == nil
             let guestTools = spec.guestTools
@@ -195,6 +199,7 @@ extension VirtualMachineRunner {
                     }
                     await report(.running)
                     await takeUpHeldDisplay()
+                    await startGPUAfterSave()
                 } else if let wasPaused {
                     log("The machine stays paused: its suspend failed: \(error)")
                     await report(.paused, detail: wasPaused.description)

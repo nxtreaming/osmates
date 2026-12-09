@@ -1,18 +1,20 @@
-// The configuration manager's view of PCI's device instances, and newdev's install of an INF's driver on the present
-// devices of one ID.
+// The configuration manager's view of PCI's device instances, newdev's install of an INF's driver on the present
+// devices of one ID, and their stop until the next restart and start.
 
 use std::io;
 use std::ptr;
 
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_GETIDLIST_FILTER_ENUMERATOR, CM_Get_DevNode_PropertyW, CM_Get_DevNode_Status,
-    CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW, CM_LOCATE_DEVNODE_NORMAL,
-    CM_LOCATE_DEVNODE_PHANTOM, CM_Locate_DevNodeW, CONFIGRET, CR_BUFFER_SMALL, CR_SUCCESS,
-    DN_HAS_PROBLEM, INSTALLFLAG_FORCE, UpdateDriverForPlugAndPlayDevicesW,
+    CM_DISABLE_UI_NOT_OK, CM_Disable_DevNode, CM_Enable_DevNode, CM_GETIDLIST_FILTER_ENUMERATOR,
+    CM_Get_DevNode_PropertyW, CM_Get_DevNode_Status, CM_Get_Device_ID_List_SizeW,
+    CM_Get_Device_ID_ListW, CM_LOCATE_DEVNODE_NORMAL, CM_LOCATE_DEVNODE_PHANTOM,
+    CM_Locate_DevNodeW, CM_PROB_DISABLED, CONFIGFLAG_DISABLED, CONFIGRET, CR_BUFFER_SMALL,
+    CR_SUCCESS, DN_HAS_PROBLEM, DN_STARTED, INSTALLFLAG_FORCE, UpdateDriverForPlugAndPlayDevicesW,
 };
 use windows_sys::Win32::Devices::Properties::{
-    DEVPKEY_Device_CompatibleIds, DEVPKEY_Device_DriverInfPath, DEVPKEY_Device_DriverVersion,
-    DEVPKEY_Device_HardwareIds, DEVPROP_TYPE_STRING, DEVPROP_TYPE_STRING_LIST, DEVPROPTYPE,
+    DEVPKEY_Device_CompatibleIds, DEVPKEY_Device_ConfigFlags, DEVPKEY_Device_DriverInfPath,
+    DEVPKEY_Device_DriverVersion, DEVPKEY_Device_HardwareIds, DEVPROP_TYPE_STRING,
+    DEVPROP_TYPE_STRING_LIST, DEVPROP_TYPE_UINT32, DEVPROPTYPE,
 };
 use windows_sys::Win32::Foundation::DEVPROPKEY;
 
@@ -26,10 +28,7 @@ pub fn devices(id: &str) -> Result<Vec<Device>, RpcError> {
         let Some((node, present)) = locate(&instance) else {
             continue;
         };
-        let hardware = strings(node, &DEVPKEY_Device_HardwareIds);
-        let compatible = strings(node, &DEVPKEY_Device_CompatibleIds);
-        let ids = hardware.iter().chain(compatible.iter()).map(String::as_str);
-        if !has_id(id, ids) {
+        if !matches(node, id) {
             continue;
         }
         devices.push(Device {
@@ -41,6 +40,67 @@ pub fn devices(id: &str) -> Result<Vec<Device>, RpcError> {
         });
     }
     Ok(devices)
+}
+
+// The started devices of `id`, each disabled without CM_DISABLE_PERSIST, so that Windows starts it again at its next
+// restart. A disable waits for the device's driver to let it go, and a veto fails it.
+pub fn stop(id: &str) -> Result<Vec<String>, RpcError> {
+    let mut stopped = Vec::new();
+    for (instance, node) in present(id)? {
+        if status(node).is_none_or(|(status, _)| status & DN_STARTED == 0) {
+            continue;
+        }
+        // SAFETY: `node` is a present device's node.
+        let result = unsafe { CM_Disable_DevNode(node, CM_DISABLE_UI_NOT_OK) };
+        if result != CR_SUCCESS {
+            return Err(RpcError::failed(format!(
+                "{instance} did not stop (configuration manager error {result})"
+            )));
+        }
+        stopped.push(instance);
+    }
+    Ok(stopped)
+}
+
+// Only a disable that lasts until the restart: one a person or a policy made to last carries CONFIGFLAG_DISABLED.
+pub fn start(id: &str) -> Result<Vec<String>, RpcError> {
+    let mut started = Vec::new();
+    for (instance, node) in present(id)? {
+        let disabled = status(node).is_some_and(|(status, problem)| {
+            status & DN_HAS_PROBLEM != 0 && problem == CM_PROB_DISABLED
+        });
+        if !disabled || config_flags(node) & CONFIGFLAG_DISABLED != 0 {
+            continue;
+        }
+        // SAFETY: `node` is a present device's node.
+        let result = unsafe { CM_Enable_DevNode(node, 0) };
+        if result != CR_SUCCESS {
+            return Err(RpcError::failed(format!(
+                "{instance} did not start (configuration manager error {result})"
+            )));
+        }
+        started.push(instance);
+    }
+    Ok(started)
+}
+
+fn present(id: &str) -> Result<Vec<(String, u32)>, RpcError> {
+    Ok(instances()?
+        .into_iter()
+        .filter_map(|instance| match locate(&instance) {
+            Some((node, true)) if matches(node, id) => Some((instance, node)),
+            _ => None,
+        })
+        .collect())
+}
+
+fn matches(node: u32, id: &str) -> bool {
+    let hardware = strings(node, &DEVPKEY_Device_HardwareIds);
+    let compatible = strings(node, &DEVPKEY_Device_CompatibleIds);
+    has_id(
+        id,
+        hardware.iter().chain(compatible.iter()).map(String::as_str),
+    )
 }
 
 // Every instance PCI enumerated, present or not, from the registry's Enum key.
@@ -99,10 +159,20 @@ fn locate(instance: &str) -> Option<(u32, bool)> {
 }
 
 fn problem(node: u32) -> Option<u32> {
+    status(node).and_then(|(status, problem)| (status & DN_HAS_PROBLEM != 0).then_some(problem))
+}
+
+fn status(node: u32) -> Option<(u32, u32)> {
     let (mut status, mut problem) = (0, 0);
     // SAFETY: both are valid for the call.
     let result = unsafe { CM_Get_DevNode_Status(&mut status, &mut problem, node, 0) };
-    (result == CR_SUCCESS && status & DN_HAS_PROBLEM != 0).then_some(problem)
+    (result == CR_SUCCESS).then_some((status, problem))
+}
+
+fn config_flags(node: u32) -> u32 {
+    property(node, &DEVPKEY_Device_ConfigFlags, DEVPROP_TYPE_UINT32)
+        .filter(|units| units.len() == 2)
+        .map_or(0, |units| u32::from(units[0]) | u32::from(units[1]) << 16)
 }
 
 // A property of the node's of `kind`, asked once for its size and once for its value, as UTF-16 code units.

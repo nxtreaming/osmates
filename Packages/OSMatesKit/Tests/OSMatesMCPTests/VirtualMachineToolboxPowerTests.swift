@@ -147,7 +147,8 @@ import Testing
         #expect(desktop.contains(line + " Desktops made on the OSMates engine have it."), "\(desktop)")
     }
 
-    // A Windows machine has 3D unless it is turned off, and its line names Direct3D and Vulkan (ADR-0193).
+    // A Windows machine has 3D unless it is turned off, and its line names Direct3D and Vulkan (ADR-0193) and what a
+    // save of its memory does to the GPU (ADR-0248).
     @Test func saysWhatAWindowsMachinesGPURuns() {
         var machine = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
@@ -157,9 +158,9 @@ import Testing
         #expect(info.contains(VirtualMachineToolbox.windowsAcceleratedGraphics), "\(info)")
         #expect(
             VirtualMachineToolbox.windowsAcceleratedGraphics
-                == "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; the machine can't be suspended or "
-                + "keep its memory in a snapshot.")
-        #expect(!info.contains("OpenGL ES") && !info.contains("snapshots with memory and suspend"))
+                == "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; a suspend or a snapshot with memory "
+                + "restarts the GPU, and programs that draw with it lose their device.")
+        #expect(!info.contains("OpenGL ES") && info.contains("snapshots with memory and suspend"), "\(info)")
 
         MachineSettingChange.acceleratedGraphics(false).apply(to: &machine)
         let off = VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description

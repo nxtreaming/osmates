@@ -27,7 +27,8 @@ import Testing
         #expect(!GuestOperatingSystem.macOS.acceleratedGraphicsByDefault)
     }
 
-    // A configuration written before 3D reached Windows has no setting, and reads as on.
+    // A configuration written before 3D reached Windows has no setting, and reads as on; its memory saves with the GPU
+    // stopped (ADR-0248).
     @Test func aMachineWithoutTheSettingHas3D() throws {
         let machine = Self.windows()
         try machine.validate()
@@ -36,8 +37,9 @@ import Testing
         let spec = Self.spec(of: machine)
         try spec.validate()
         #expect(spec.acceleratedGraphics == true && spec.hasAcceleratedGraphics)
-        #expect(!machine.engineFacts.has.contains(.memorySnapshots))
-        #expect(!spec.engineFacts.has.contains(.memorySnapshots))
+        #expect(machine.savesMemoryWithGPUStopped)
+        #expect(machine.engineFacts.has.contains(.memorySnapshots))
+        #expect(spec.engineFacts.has.contains(.memorySnapshots))
         #expect(MachineDetails(machine).acceleratedGraphics == true, "vm info's JSON says it")
     }
 

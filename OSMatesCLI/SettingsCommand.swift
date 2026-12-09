@@ -391,10 +391,11 @@ extension VirtualMachineCommand {
                 "Draw the machine's display with the Mac's GPU from its next start: OpenGL ES 3.0 and Vulkan on Linux, "
                     + "Direct3D 11 and Vulkan on Windows.",
                 discussion: """
-                    --no-3d goes back to the engine's 2D display. A machine with 3D can't be suspended or keep its \
-                    memory in a snapshot. Windows machines have it unless it is turned off, and so do \
-                    ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines from \
-                    their creation. With it off, Windows draws Direct3D on its processors.
+                    --no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep \
+                    its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and \
+                    programs that draw with it lose their device. Windows machines have it unless it is turned off, \
+                    and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines \
+                    from their creation. With it off, Windows draws Direct3D on its processors.
                     """))
         var graphics3D: Bool?
 

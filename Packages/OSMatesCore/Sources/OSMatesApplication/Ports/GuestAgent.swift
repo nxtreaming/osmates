@@ -138,6 +138,11 @@ public protocol GuestAgent: Sendable {
     // Installs the INF's driver on the present devices that have `id` among their IDs, whether Windows ranks it first
     // or not; true when Windows finishes at its next restart (ADR-0193).
     func installDriver(_ inf: String, on id: String) async throws -> Bool
+    // Stops the started devices that have `id` among their IDs until `startDevices` or Windows' next restart, and names
+    // them; their drivers let them go first (ADR-0248).
+    func stopDevices(matching id: String) async throws -> [String]
+    // Starts the present devices of `id` that such a stop left disabled, and names them.
+    func startDevices(matching id: String) async throws -> [String]
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

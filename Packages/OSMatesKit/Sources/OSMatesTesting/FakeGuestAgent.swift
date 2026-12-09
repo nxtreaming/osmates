@@ -146,6 +146,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var publishedDriver = "oem9.inf"
         var devicesFailure: ServiceError?
         var installFailure: ServiceError?
+        // Each stop and start as "stop <id>" and "start <id>", and a failure for either (ADR-0248).
+        var deviceChanges: [String] = []
+        var stopFailure: ServiceError?
+        var startFailure: ServiceError?
         var diskGrowthAnswers: [GuestDiskGrowth] = []
         var diskGrowthRefusal: ServiceError?
         var diskGrowths: [UInt64] = []
@@ -1821,6 +1825,55 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public func failDriverInstall(with error: ServiceError?) {
         state.withLock { $0.installFailure = error }
+    }
+
+    public var deviceChanges: [String] {
+        state.withLock { $0.deviceChanges }
+    }
+
+    public func failDeviceStop(with error: ServiceError?) {
+        state.withLock { $0.stopFailure = error }
+    }
+
+    public func failDeviceStart(with error: ServiceError?) {
+        state.withLock { $0.startFailure = error }
+    }
+
+    // As CM_Disable_DevNode without CM_DISABLE_PERSIST: the present devices of the ID without a problem get code 22.
+    public func stopDevices(matching id: String) async throws -> [String] {
+        try await answer("device/stop")
+        return try state.withLock { state in
+            state.deviceChanges.append("stop \(id)")
+            if let failure = state.stopFailure { throw failure }
+            var stopped: [String] = []
+            for index in state.devices.indices where Self.matches(state.devices[index], id) {
+                guard state.devices[index].problem == nil else { continue }
+                state.devices[index].problem = Self.disabled
+                stopped.append(state.devices[index].instance)
+            }
+            return stopped
+        }
+    }
+
+    public func startDevices(matching id: String) async throws -> [String] {
+        try await answer("device/start")
+        return try state.withLock { state in
+            state.deviceChanges.append("start \(id)")
+            if let failure = state.startFailure { throw failure }
+            var started: [String] = []
+            for index in state.devices.indices
+            where Self.matches(state.devices[index], id) && state.devices[index].problem == Self.disabled {
+                state.devices[index].problem = nil
+                started.append(state.devices[index].instance)
+            }
+            return started
+        }
+    }
+
+    private static let disabled: UInt32 = 22
+
+    private static func matches(_ device: GuestDeviceDriver, _ id: String) -> Bool {
+        device.present && device.instance.lowercased().hasPrefix(id.lowercased())
     }
 
     public func deviceDrivers(matching id: String) async throws -> [GuestDeviceDriver] {

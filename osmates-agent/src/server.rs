@@ -73,6 +73,8 @@ const METHODS: &[&str] = &[
     "bitlocker/resume",
     "device/drivers",
     "device/install",
+    "device/stop",
+    "device/start",
     "update/write",
     "update/apply",
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -484,6 +486,8 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "bitlocker/resume" => no_params(params).and_then(|()| answer(bitlocker::resume())),
         "device/drivers" => answer(device::drivers(serde_json::from_value(params)?)),
         "device/install" => answer(device::install(serde_json::from_value(params)?)),
+        "device/stop" => answer(device::stop(serde_json::from_value(params)?)),
+        "device/start" => answer(device::start(serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -637,6 +641,8 @@ mod tests {
             "bitlocker/resume",
             "device/drivers",
             "device/install",
+            "device/stop",
+            "device/start",
             "windows/watch",
             "display/layout",
             "display/watch",
@@ -651,7 +657,7 @@ mod tests {
         assert_eq!(METHODS.contains(&"dns/open"), linux);
         assert_eq!(
             METHODS.len(),
-            54 + usize::from(captures) + 2 * usize::from(linux)
+            56 + usize::from(captures) + 2 * usize::from(linux)
         );
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
@@ -729,6 +735,8 @@ mod tests {
             ("bitlocker/resume", json!({})),
             ("device/drivers", json!({ "id": 1 })),
             ("device/install", json!({ "id": 1 })),
+            ("device/stop", json!({ "id": 1 })),
+            ("device/start", json!({ "id": 1 })),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             ("capture/open", json!({ "interval_ms": "fast" })),
             #[cfg(target_os = "linux")]

@@ -508,6 +508,33 @@ public final class GuestAgentClient: GuestAgent {
         return reply.restart
     }
 
+    // A display driver lets its device go as Direct3D's programs lose it and Windows' desktop draws again, which takes
+    // seconds under load.
+    static let deviceChangeDeadline = Duration.seconds(60)
+
+    public func stopDevices(matching id: String) async throws -> [String] {
+        try await changeDevices("device/stop", id)
+    }
+
+    public func startDevices(matching id: String) async throws -> [String] {
+        try await changeDevices("device/start", id)
+    }
+
+    // Instances of PCI's form, at most 64; anything else closes the connection.
+    private func changeDevices(_ method: String, _ id: String) async throws -> [String] {
+        let reply: DeviceChangeReply = try await channel.call(
+            method, DeviceDriversParams(id: id), timeout: Self.deviceChangeDeadline)
+        guard reply.instances.count <= GuestDeviceDriver.mostDevices else {
+            throw channel.violation("The agent named \(reply.instances.count) devices.")
+        }
+        for instance in reply.instances {
+            if let violation = GuestDeviceDriver(instance: instance, present: true).violation {
+                throw channel.violation("The agent answered \(method) with \(violation).")
+            }
+        }
+        return reply.instances
+    }
+
     private func status(of reply: BitLockerStatusReply) throws -> BitLockerStatus {
         let status = BitLockerStatus(
             present: reply.present, conversion: reply.conversion, protection: reply.protection,
@@ -1163,6 +1190,10 @@ private struct DeviceInstallParams: Encodable {
 
 private struct DeviceInstallReply: Decodable {
     let restart: Bool
+}
+
+private struct DeviceChangeReply: Decodable {
+    let instances: [String]
 }
 
 private struct BitLockerSuspendParams: Encodable {

@@ -40,13 +40,13 @@ import os
     }
 
     static func graphics(
-        _ spec: VirtualMachineSpec = spec(), accelerated: Bool = true, displays: Int = 1, restoring: Bool = false,
+        _ spec: VirtualMachineSpec = spec(), accelerated: Bool = true, displays: Int = 1,
         limits: HypervisorLimits = HypervisorLimitsTests.mac,
         linearTextures: (any LinearTextureSupport)? = FakeLinearTextureSupport(),
         makeRenderer: HypervisorEngine.GPURendererMaker? = venus
     ) -> EngineGraphics? {
         HypervisorMachine.acceleratedGraphics(
-            for: spec, accelerated: accelerated, displays: displays, restoring: restoring, limits: limits,
+            for: spec, accelerated: accelerated, displays: displays, limits: limits,
             linearTextures: linearTextures, makeRenderer: makeRenderer)
     }
 
@@ -54,9 +54,8 @@ import os
         #expect(Self.graphics(accelerated: false) == nil)
     }
 
-    @Test func keepsThe2DGPUOnTheBasicDisplayForARestoreOrWithoutARenderer() {
+    @Test func keepsThe2DGPUOnTheBasicDisplayOrWithoutARenderer() {
         #expect(Self.graphics(Self.spec(basicDisplay: true)) == nil)
-        #expect(Self.graphics(restoring: true) == nil, "saved memory is a 2D run's")
         #expect(Self.graphics(makeRenderer: nil) == nil)
         #expect(Self.graphics(makeRenderer: { _ in throw Failed() }) == nil, "a renderer that does not start")
         var headless = Self.spec()

@@ -21,6 +21,10 @@ public enum SavedMemoryRefusal: Codable, Hashable, Sendable, CustomStringConvert
     case notToldByAgent
     // Devices of the Mac's go back to it as a run ends, so saved memory cannot hold them (ADR-0191).
     case usbDevicesAttached([String])
+    // A Windows guest's GPU with 3D acceleration saves once its agent stopped it (ADR-0248).
+    case gpuWithoutAgent
+    case gpuWhilePaused
+    case gpuNotStopped(String)
 
     // Nil when the guest drives every controller it has.
     public init?(controllers: [GuestUSBController]) {
@@ -58,6 +62,12 @@ public enum SavedMemoryRefusal: Codable, Hashable, Sendable, CustomStringConvert
         case .usbDevicesAttached(let names):
             "this Mac's USB devices are attached to it (\(names.joined(separator: ", "))), which saved memory cannot "
                 + "hold: detach them first"
+        case .gpuWithoutAgent:
+            "3D acceleration is on, and its guest agent, which stops the GPU before the save, is not connected"
+        case .gpuWhilePaused:
+            "3D acceleration is on, and its guest agent cannot stop the GPU while the machine is paused: resume it first"
+        case .gpuNotStopped(let reason):
+            "its guest agent did not stop the GPU, whose state is not saved: \(reason)"
         }
     }
 }

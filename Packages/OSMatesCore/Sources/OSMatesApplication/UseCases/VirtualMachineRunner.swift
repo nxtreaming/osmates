@@ -317,6 +317,10 @@ public actor VirtualMachineRunner {
     var graphicsDriverBoot: Int?
     var graphicsDriverWork: String?
     var guestRestarts = 0
+    // The agent stopped the GPU for a save in this run, and a run restored with it stopped starts it at the agent's
+    // hand-out; a guest restart starts it anyway (ADR-0248).
+    var gpuStoppedForSave = false
+    var gpuStartIsDue = false
     var heldDisplaySource: DisplaySource?
     var bootDisplay = BootDisplay()
     // The pages a Linux guest's 3D driver last needed in this run, once they were not the run's own (ADR-0193 point 7).
@@ -714,6 +718,7 @@ public actor VirtualMachineRunner {
             }
             // The engine picks the run's GPU as it builds the machine, and with it whether the memory saves (ADR-0193).
             await learnMemorySaving(of: machine)
+            gpuStartIsDue = assignment.spec.savedStateFiles != nil && memorySaving == .whileGuestStopsGPU
             startMemoryWatch()
             await startForwards(assignment.spec.forwards ?? [])
             let started = guestNow
@@ -2165,6 +2170,11 @@ public actor VirtualMachineRunner {
                 connection.updater.close()
                 return false
             }
+        }
+        // Before the 3D driver's check, which would find the GPU the save stopped (ADR-0248).
+        if gpuStartIsDue {
+            await startStoppedGPU(with: agent)
+            guard agent.isConnected else { return false }
         }
         // After the set, whose viogpudo may have taken the accelerated GPU, and before the agent serves (ADR-0193).
         if graphicsDriverCheckIsDue {

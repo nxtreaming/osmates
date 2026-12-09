@@ -3,11 +3,23 @@ import Foundation
 // A machine's display drawn by the app's virgl GPU in place of its engine's 2D one: a Linux machine's once the person
 // turns it on, a Windows machine's unless the person turns it off (ADR-0157, ADR-0193).
 public enum AcceleratedGraphics {
-    // Why a run with the GPU saves no memory, for a suspend's and a snapshot's refusal.
+    // Why a Linux run with the GPU saves no memory, for a suspend's and a snapshot's refusal.
     public static let memoryNotSaved =
         "3D acceleration is on, and the GPU's state is not saved; turn 3D acceleration off to save its memory"
+    // A Windows run saves its memory once its agent stopped the GPU (ADR-0248); these follow "cannot be saved:" and
+    // "because".
+    public static let gpuInUse = "the guest's 3D driver still uses the GPU, whose state is not saved"
+    public static let automaticWithoutGPUStop =
+        "saving the memory of a machine with 3D acceleration stops its GPU, which an automatic snapshot leaves running"
     // After the refusal on a Mac older than macOS 27, for a desktop someone put on Apple Virtualization (ADR-0223).
     public static let desktopsOnTheEngine = "Desktops made on the OSMates engine have it."
+}
+
+extension ConfiguredMachine {
+    // Its memory saves only with its GPU stopped, which programs on it notice (ADR-0248).
+    public var savesMemoryWithGPUStopped: Bool {
+        operatingSystem == .windows && hasAcceleratedGraphics
+    }
 }
 
 extension GuestOperatingSystem {

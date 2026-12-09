@@ -15,23 +15,19 @@ struct EngineGraphics {
 extension HypervisorMachine {
     private static let graphicsLogger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
-    // `accelerated` is the run's 3D setting. The 2D GPU stays without it, on the basic display, without a renderer
-    // that starts, and for a restore: no run with the accelerated GPU saves its memory, so saved memory is a 2D run's.
+    // `accelerated` is the run's 3D setting, or for a restore the GPU its saved memory holds (ADR-0248). The 2D GPU
+    // stays without it, on the basic display, and without a renderer that starts.
     // `linearTextures` is asked for a Windows guest alone: its driver lays out surfaces in rows of 16 bytes, which any
     // other alignment skews. A Windows guest gets the accelerated GPU only with the Direct3D capability set, which
     // needs the host-visible region: without it the 3D driver's desktop has no Direct3D device and Windows stops the
     // GPU, so such a run keeps the 2D GPU and its display driver.
     static func acceleratedGraphics(
-        for spec: VirtualMachineSpec, accelerated: Bool, displays: Int, connected: Int? = nil, restoring: Bool,
+        for spec: VirtualMachineSpec, accelerated: Bool, displays: Int, connected: Int? = nil,
         limits: HypervisorLimits, linearTextures: (any LinearTextureSupport)?,
         makeRenderer: HypervisorEngine.GPURendererMaker?
     ) -> EngineGraphics? {
         guard accelerated, spec.hasVirtioGPU, let display = spec.display, displays > 0 else { return nil }
         let name = spec.name
-        guard !restoring else {
-            graphicsLogger.notice("\(name, privacy: .public) restores on the 2D GPU, which its saved memory has")
-            return nil
-        }
         guard let makeRenderer else {
             graphicsLogger.error("\(name, privacy: .public) runs on the 2D GPU: this process has no GPU renderer")
             return nil

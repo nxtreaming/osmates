@@ -228,7 +228,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     public func start() async throws {
-        try await build()
+        try await build(accelerated: spec.hasAcceleratedGraphics)
         ram.write(deviceTree, at: MemoryMap.ram)
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
         sound.announce()
@@ -257,7 +257,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     // Writes nothing into guest memory: a restore reads the saved image into memory nothing touched (ADR-0064).
-    private func build(restoring: Bool = false, tpmVolatileState volatileState: Data? = nil) async throws {
+    // `accelerated` is the spec's 3D setting for a start, and for a restore the GPU the save had.
+    private func build(
+        accelerated: Bool, restoring: Bool = false, tpmVolatileState volatileState: Data? = nil
+    ) async throws {
         // A start and a restore alike make the vCPUs and SMBIOS from the machine's processor (ADR-0096).
         guard let processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
         // A TPM whose state is damaged stops the start before any VM exists (ADR-0051).
@@ -273,9 +276,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             "Hypervisor.framework on this Mac: \(limits.maximumCPUCount) vCPUs, guest addresses of \(limits.defaultAddressBits) to \(limits.maximumAddressBits) bits, a \(limits.redistributorRegionSize >> 20) MiB redistributor region"
         )
         let graphics = Self.acceleratedGraphics(
-            for: spec, accelerated: spec.hasAcceleratedGraphics, displays: displays.count,
-            connected: connectedDisplays.count, restoring: restoring, limits: limits,
-            linearTextures: linearTextures, makeRenderer: makeGPURenderer)
+            for: spec, accelerated: accelerated, displays: displays.count, connected: connectedDisplays.count,
+            limits: limits, linearTextures: linearTextures, makeRenderer: makeGPURenderer)
+        if restoring, accelerated, graphics == nil {
+            throw MachineRestoreFailure.notRestored(
+                "its memory holds the GPU with 3D acceleration, which this run could not start; the log says why")
+        }
         // A build that does not finish lets the renderer go, as virglrenderer keeps one renderer a process.
         var isBuilt = false
         defer {
@@ -865,7 +871,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let started = clock.now
         gate.change { holds, _ in holds.holdForSnapshot() }
         do {
-            try await build(restoring: true, tpmVolatileState: saved.tpmVolatileState)
+            try await build(
+                accelerated: saved.hasAcceleratedGPU, restoring: true, tpmVolatileState: saved.tpmVolatileState)
             let read: Int
             let path: InterruptController.RestorePath
             let notifies: Bool
@@ -919,13 +926,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     // Saved devices without the GPU would have to come back without it at every restore (ADR-0114). The accelerated
-    // GPU's state is the renderer's, which nothing saves (ADR-0193).
+    // GPU saves only once its driver let it go, which only a Windows guest's agent can ask for (ADR-0248).
     public var memorySaving: MemorySaving {
         get async {
             if spec.basicDisplay == true {
                 return .unsupported("it runs on its basic display, without its virtio GPU")
             }
-            return gpu is AcceleratedVirtioGPU ? .unsupported(AcceleratedGraphics.memoryNotSaved) : .supported
+            guard gpu is AcceleratedVirtioGPU else { return .supported }
+            return spec.guestSystem == .windows ? .whileGuestStopsGPU : .unsupported(AcceleratedGraphics.memoryNotSaved)
         }
     }
 

@@ -1,7 +1,8 @@
 // `device/drivers` and `device/install` (ADR-0193): the drivers of Windows' PCI device instances, present or not, by
 // one of their hardware or compatible IDs, read from the configuration manager's device properties, never localized
 // text; and an INF's driver installed on the present devices of one ID through SetupAPI, as LocalSystem, whether Windows
-// ranks it first or not.
+// ranks it first or not. `device/stop` and `device/start` (ADR-0248): the present devices of one ID stopped until
+// Windows' next restart, and started again.
 
 #[cfg(windows)]
 mod windows;
@@ -53,6 +54,18 @@ pub struct Installed {
     pub restart: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeParams {
+    id: String,
+}
+
+// The instances the call stopped or started, in order, at most the host's limit.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Changed {
+    pub instances: Vec<String>,
+}
+
 // An ID as Windows writes one, such as PCI\VEN_1AF4&DEV_1050: printable ASCII without spaces.
 fn check_id(id: &str) -> Result<(), RpcError> {
     if id.is_empty() || id.len() > MOST_ID_BYTES || !id.bytes().all(|byte| byte.is_ascii_graphic())
@@ -98,6 +111,13 @@ fn answer(mut devices: Vec<Device>) -> Drivers {
     Drivers { devices }
 }
 
+#[cfg_attr(not(any(windows, test)), expect(dead_code))]
+fn changed(mut instances: Vec<String>) -> Changed {
+    instances.sort();
+    instances.truncate(MOST_DEVICES);
+    Changed { instances }
+}
+
 pub fn drivers(params: DriversParams) -> Result<Drivers, RpcError> {
     check_id(&params.id)?;
     system::drivers(&params.id)
@@ -109,9 +129,19 @@ pub fn install(params: InstallParams) -> Result<Installed, RpcError> {
     system::install(&params.inf, &params.id)
 }
 
+pub fn stop(params: ChangeParams) -> Result<Changed, RpcError> {
+    check_id(&params.id)?;
+    system::stop(&params.id)
+}
+
+pub fn start(params: ChangeParams) -> Result<Changed, RpcError> {
+    check_id(&params.id)?;
+    system::start(&params.id)
+}
+
 #[cfg(windows)]
 mod system {
-    use super::{Drivers, Installed, answer, windows};
+    use super::{Changed, Drivers, Installed, answer, changed, windows};
     use crate::protocol::RpcError;
 
     pub fn drivers(id: &str) -> Result<Drivers, RpcError> {
@@ -121,11 +151,19 @@ mod system {
     pub fn install(inf: &str, id: &str) -> Result<Installed, RpcError> {
         windows::install(inf, id).map(|restart| Installed { restart })
     }
+
+    pub fn stop(id: &str) -> Result<Changed, RpcError> {
+        Ok(changed(windows::stop(id)?))
+    }
+
+    pub fn start(id: &str) -> Result<Changed, RpcError> {
+        Ok(changed(windows::start(id)?))
+    }
 }
 
 #[cfg(not(windows))]
 mod system {
-    use super::{Drivers, Installed};
+    use super::{Changed, Drivers, Installed};
     use crate::protocol::RpcError;
 
     fn unavailable() -> RpcError {
@@ -137,6 +175,14 @@ mod system {
     }
 
     pub fn install(_inf: &str, _id: &str) -> Result<Installed, RpcError> {
+        Err(unavailable())
+    }
+
+    pub fn stop(_id: &str) -> Result<Changed, RpcError> {
+        Err(unavailable())
+    }
+
+    pub fn start(_id: &str) -> Result<Changed, RpcError> {
         Err(unavailable())
     }
 }
@@ -233,6 +279,25 @@ mod tests {
     }
 
     #[test]
+    fn a_change_names_its_instances_sorted_and_bounded() {
+        let instances = (0..MOST_DEVICES + 2)
+            .rev()
+            .map(|n| format!(r"PCI\VEN_1AF4&DEV_1050\{n:03}"))
+            .collect();
+        let answer = changed(instances);
+        assert_eq!(answer.instances.len(), MOST_DEVICES);
+        assert_eq!(answer.instances[0], r"PCI\VEN_1AF4&DEV_1050\000");
+        assert_eq!(
+            serde_json::to_value(changed(vec!["PCI\\A".to_string()])).unwrap(),
+            json!({ "instances": ["PCI\\A"] })
+        );
+        let params: ChangeParams = serde_json::from_value(json!({ "id": "PCI" })).unwrap();
+        assert_eq!(params.id, "PCI");
+        assert!(serde_json::from_value::<ChangeParams>(json!({ "id": "PCI", "x": 1 })).is_err());
+        assert!(serde_json::from_value::<ChangeParams>(json!({})).is_err());
+    }
+
+    #[test]
     fn requests_take_their_fields_alone() {
         let params: DriversParams = serde_json::from_value(json!({ "id": "PCI" })).unwrap();
         assert_eq!(params.id, "PCI");
@@ -266,5 +331,14 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(error.code, RpcError::INVALID_PARAMS, "the params first");
+        for change in [stop, start] {
+            let error = change(ChangeParams {
+                id: "PCI".to_string(),
+            })
+            .unwrap_err();
+            assert_eq!(error.code, RpcError::UNAVAILABLE);
+            let error = change(ChangeParams { id: String::new() }).unwrap_err();
+            assert_eq!(error.code, RpcError::INVALID_PARAMS, "the params first");
+        }
     }
 }

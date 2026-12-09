@@ -499,14 +499,90 @@ typealias V = VirglRequests
         #expect(harness.device.pointer(onScanout: 1) == nil)
     }
 
-    // virglrenderer keeps the GPU's state, which nothing saves (ADR-0157 point 6).
-    @Test func savesNoState() throws {
-        let harness = try AcceleratedGPUHarness()
+    // virglrenderer keeps the state a driver gave it, which nothing saves (ADR-0157 point 6). Once the driver reset the
+    // device, its transport, the displays, BAR 0's memory and the place BAR 0 stopped decoding at come back into a new
+    // device, whose BAR 0 gets the memory again where it decodes (ADR-0248).
+    @Test func savesOnceItsDriverResetIt() throws {
+        let harness = try AcceleratedGPUHarness(system: .windows, framebuffer: true)
         defer { harness.device.stop() }
-        #expect(throws: HypervisorError.snapshotFailed(AcceleratedGraphics.memoryNotSaved)) {
-            try harness.device.capture()
+        let device = harness.device
+        let place = harness.window.lowerBound + (4 << 30)
+        device.writeConfiguration(place & 0xFFFF_FFFF, at: 0x10, width: 4)
+        device.writeConfiguration(place >> 32, at: 0x14, width: 4)
+        let host = try #require(harness.space.current.mapped[place]?.host)
+        try #require(UnsafeMutableRawPointer(bitPattern: host)).storeBytes(
+            of: 0x1122_3344, toByteOffset: 0x5004, as: UInt32.self)
+        harness.start()
+        #expect(throws: HypervisorError.snapshotFailed(AcceleratedGraphics.gpuInUse)) { try device.capture() }
+
+        let retina = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        _ = device.setPreferredSize(retina, scanout: 0)
+        harness.driver.setCommon(0x14, 0, width: 1)
+        device.writeConfiguration(0b100, at: 0x04, width: 2)
+        let saved = try device.capture()
+        guard case .acceleratedGPU(let state) = saved else {
+            Issue.record("\(saved.kind)")
+            return
+        }
+        #expect(state.transport.status == 0)
+        #expect(
+            state.displays.map { [$0.preferredWidth, $0.preferredHeight, $0.preferredScale] } == [[2880, 1800, 2]])
+        #expect(state.framebuffer == HostVisibleRegion.SavedPlace(address: place, withdrawn: nil))
+        #expect(state.hostVisible == nil, "BAR 2 never decoded in the window")
+        #expect(state.framebufferPages.map(\.offset) == [0x5000])
+
+        let restored = try AcceleratedGPUHarness(system: .windows, framebuffer: true)
+        defer { restored.device.stop() }
+        _ = restored.space.takeCalls()
+        try restored.device.restore(saved)
+        #expect(try restored.device.capture() == saved)
+        #expect(restored.space.takeCalls().isEmpty, "BAR 0 does not decode")
+        #expect(restored.device.framebuffer?.fault(at: place + 0x10) == .stale(isFirst: true))
+        restored.device.writeConfiguration(0b110, at: 0x04, width: 2)
+        let back = try #require(restored.space.current.mapped[place]?.host)
+        #expect(
+            try #require(UnsafeMutableRawPointer(bitPattern: back)).load(fromByteOffset: 0x5004, as: UInt32.self)
+                == 0x1122_3344)
+        restored.driver.takeUp(restored.device)
+        restored.start()
+        #expect(restored.driver.common(0x14, width: 1) == 15, "a driver starts the restored device")
+    }
+
+    @Test func restoresNoStateItCannotHave() throws {
+        let harness = try AcceleratedGPUHarness(system: .windows, framebuffer: true)
+        defer { harness.device.stop() }
+        guard case .acceleratedGPU(let state) = try harness.device.capture() else {
+            Issue.record("no state")
+            return
         }
         #expect(throws: HypervisorError.self) { try harness.device.restore(.stateless) }
+        var held = state
+        held.transport.status = 15
+        #expect(
+            throws: DeviceState.invalid("the virtio GPU with 3D acceleration", "was saved while its driver held it")
+        ) {
+            try harness.device.restore(.acceleratedGPU(held))
+        }
+        var twice = state
+        twice.framebufferPages = [
+            .init(offset: 0, bytes: Data(count: 4096)), .init(offset: 0, bytes: Data(count: 4096)),
+        ]
+        var short = state
+        short.framebufferPages = [.init(offset: 4096, bytes: Data(count: 16))]
+        var outside = state
+        outside.framebufferPages = [.init(offset: 64 << 20, bytes: Data(count: 4096))]
+        var noEDID = state
+        noEDID.displays[0].preferredScale = 3
+        var placed = state
+        placed.framebuffer = HostVisibleRegion.SavedPlace(address: 0x1000_0000, withdrawn: nil)
+        for wrong in [twice, short, outside, noEDID, placed] {
+            #expect(throws: HypervisorError.self) { try harness.device.restore(.acceleratedGPU(wrong)) }
+        }
+        let linux = try AcceleratedGPUHarness()
+        defer { linux.device.stop() }
+        var paged = state
+        paged.framebufferPages = [.init(offset: 0, bytes: Data(count: 4096))]
+        #expect(throws: HypervisorError.self, "no BAR 0 memory") { try linux.device.restore(.acceleratedGPU(paged)) }
     }
 
     // A Linux desktop picks its scale from the EDID's size (ADR-0157), and Windows its default scale (ADR-0206).

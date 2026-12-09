@@ -224,6 +224,35 @@ final class HostVisibleRegion: GPUSharedMemory, @unchecked Sendable {
         done(refusal)
     }
 
+    // Only a place where the BAR stopped decoding: one where it decodes comes back from its PCI function.
+    struct SavedPlace: Codable, Equatable, Sendable {
+        var address: UInt64
+        var withdrawn: String?
+    }
+
+    var savedPlace: SavedPlace? {
+        state.withLock { state in
+            guard let placement = state.placement, !placement.decodes else { return nil }
+            return SavedPlace(address: placement.address, withdrawn: placement.withdrawn?.reason.rawValue)
+        }
+    }
+
+    // Before the guest runs, so that its stale accesses there get scratch pages as before the save.
+    func restore(_ saved: SavedPlace) throws {
+        let withdrawal = try saved.withdrawn.map { reason in
+            guard let withdrawal = Withdrawal(rawValue: reason) else {
+                throw DeviceState.invalid("the GPU's \(name)", "was withdrawn for a reason it does not know")
+            }
+            return withdrawal
+        }
+        guard saved.address % page == 0, window.contains(saved.address), size <= window.upperBound - saved.address
+        else { throw DeviceState.invalid("the GPU's \(name)", "had its BAR outside the high PCI window") }
+        state.withLock { state in
+            state.placement = Placement(
+                address: saved.address, decodes: false, since: .now, withdrawn: withdrawal.map { ($0, .now) })
+        }
+    }
+
     // Where the BAR decodes, nil while it does not; off the region's pages or not whole inside the window, it shows nothing.
     func place(at address: UInt64?) {
         let base = address.flatMap { address -> UInt64? in
