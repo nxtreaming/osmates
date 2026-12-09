@@ -32,9 +32,25 @@ extension VirtualMachineSupervisorTests {
     }
 
     func screenNotKeptOn(_ id: VirtualMachineID, in supervisor: VirtualMachineSupervisor) async throws -> [String] {
-        try await events(of: id, in: supervisor).compactMap {
-            if case .screenNotKeptOn(let reason) = $0 { reason } else { nil }
+        Self.notKept(try await events(of: id, in: supervisor))
+    }
+
+    static func notKept(_ kinds: [VirtualMachineEvent.Kind]) -> [String] {
+        kinds.compactMap { if case .screenNotKeptOn(let reason) = $0 { reason } else { nil } }
+    }
+
+    // The screen's scripts end in tasks of their own: looked at again at each of the machine's events, never on a
+    // timer, until the test's time limit.
+    func untilEvents(
+        of id: VirtualMachineID, in supervisor: VirtualMachineSupervisor,
+        sourceLocation: SourceLocation = #_sourceLocation, _ holds: ([VirtualMachineEvent.Kind]) -> Bool
+    ) async throws {
+        var events = try await supervisor.events(after: nil, of: id.description, waiting: .zero)
+        while !Task.isCancelled, !holds(events.map(\.kind)) {
+            events += try await supervisor.events(
+                after: events.last?.sequence ?? 0, of: id.description, waiting: .seconds(30))
         }
+        try #require(holds(events.map(\.kind)), sourceLocation: sourceLocation)
     }
 
     @Test func aSandboxOfAnOpenMachineReachesOnlyThePresets() async throws {
@@ -124,12 +140,10 @@ extension VirtualMachineSupervisorTests {
         try await run(sandbox, in: supervisor, worker: 11)
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
-        try await eventually { try await events(of: sandbox.id, in: supervisor).contains(.screenKeptOn(account: nil)) }
+        try await untilEvents(of: sandbox.id, in: supervisor) { $0.contains(.screenKeptOn(account: nil)) }
         control.guest.signIn("me")
         try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
-        try await eventually {
-            try await events(of: sandbox.id, in: supervisor).contains(.screenKeptOn(account: "me"))
-        }
+        try await untilEvents(of: sandbox.id, in: supervisor) { $0.contains(.screenKeptOn(account: "me")) }
         let expected =
             try
             (SandboxScreen.machineCommands(for: .windows) + SandboxScreen.accountCommands(for: .windows, user: "me"))
@@ -165,26 +179,62 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
         try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
-        try await eventually { try await screenNotKeptOn(sandbox.id, in: supervisor).count == 2 }
+        try await untilEvents(of: sandbox.id, in: supervisor) { Self.notKept($0).count == 2 }
         #expect(
             Set(try await screenNotKeptOn(sandbox.id, in: supervisor)) == [
                 "powershell.exe exited with 3010: \(limit)", "powershell.exe exited with 1: \(policy)",
             ])
 
+        // The account's script runs again and fails again before Windows restarts; the machine's waits for that.
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
-        try await eventually(every: .milliseconds(5)) { screenStarts().filter { $0 == account }.count == 2 }
-        try await Task.sleep(for: .milliseconds(100))
+        try await untilEvents(of: sandbox.id, in: supervisor) { Self.notKept($0).count == 3 }
+        #expect(screenStarts().filter { $0 == account }.count == 2)
         #expect(screenStarts().filter { $0 == machine }.count == 1, "Windows has not started again")
 
         control.guest.responder = nil
         try await supervisor.record(.restarted(inARow: nil), for: sandbox.id)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
         try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
-        try await eventually {
-            let kinds = try await events(of: sandbox.id, in: supervisor)
-            return kinds.contains(.screenKeptOn(account: nil)) && kinds.contains(.screenKeptOn(account: "me"))
+        try await untilEvents(of: sandbox.id, in: supervisor) {
+            $0.contains(.screenKeptOn(account: nil)) && $0.contains(.screenKeptOn(account: "me"))
         }
         #expect(screenStarts().filter { $0 == machine }.count == 2)
+    }
+
+    // Windows restarts while the account's script runs, and the account signs in again before that script ends: the
+    // sign-in runs the script again once the first fails, rather than waiting for the agent's next answer.
+    @Test func aSignInWhileTheAccountsScriptRunsRunsItAgainOnceItFails() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await windowsMachine(supervisor)
+        let sandbox = try await sandbox(of: "win", in: supervisor)
+        try await run(sandbox, in: supervisor, worker: 11)
+        let policy = "a Group Policy turns the screen saver on"
+        let held = FakeGate()
+        held.hold()
+        let (scriptsStarted, scriptStarts) = AsyncStream<Void>.makeStream()
+        control.guest.responder = { command in
+            guard command.runsOnDesktop else { return GuestCommandResult(exitCode: 0) }
+            scriptStarts.yield()
+            try? await held.pass()
+            return GuestCommandResult(exitCode: 1, standardError: Data(policy.utf8))
+        }
+        control.guest.signIn("me")
+        let account = try #require(
+            try SandboxScreen.accountCommands(for: .windows, user: "me").first.map(Self.started))
+        try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
+        try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
+        var started = scriptsStarted.makeAsyncIterator()
+        _ = await started.next()
+
+        try await supervisor.record(.restarted(inARow: nil), for: sandbox.id)
+        try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
+        try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
+        control.guest.responder = nil
+        held.release()
+
+        try await untilEvents(of: sandbox.id, in: supervisor) { $0.contains(.screenKeptOn(account: "me")) }
+        #expect(try await screenNotKeptOn(sandbox.id, in: supervisor) == ["powershell.exe exited with 1: \(policy)"])
+        #expect(screenStarts().filter { $0 == account }.count == 2)
     }
 
     // A restarted Windows shows its login screen before its account signs in again, after its agent's answer: that
@@ -205,7 +255,7 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
         try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
-        try await eventually { try await screenNotKeptOn(sandbox.id, in: supervisor).count == 1 }
+        try await untilEvents(of: sandbox.id, in: supervisor) { Self.notKept($0).count == 1 }
         control.guest.responder = nil
         try await supervisor.record(.restarted(inARow: nil), for: sandbox.id)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
@@ -215,9 +265,7 @@ extension VirtualMachineSupervisorTests {
         #expect(screenStarts().filter { $0 == account }.count == 1, "nothing on the login screen")
         #expect(try await screenNotKeptOn(sandbox.id, in: supervisor) == ["powershell.exe exited with 1: \(policy)"])
         try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
-        try await eventually {
-            try await events(of: sandbox.id, in: supervisor).contains(.screenKeptOn(account: "me"))
-        }
+        try await untilEvents(of: sandbox.id, in: supervisor) { $0.contains(.screenKeptOn(account: "me")) }
         #expect(screenStarts().filter { $0 == account }.count == 2)
     }
 
@@ -230,11 +278,9 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor, worker: 11)
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
-        try await eventually { try await events(of: machine.id, in: supervisor).contains(.screenKeptOn(account: nil)) }
+        try await untilEvents(of: machine.id, in: supervisor) { $0.contains(.screenKeptOn(account: nil)) }
         try await supervisor.record(.signedIn(user: "me"), for: machine.id)
-        try await eventually {
-            try await events(of: machine.id, in: supervisor).contains(.screenKeptOn(account: "me"))
-        }
+        try await untilEvents(of: machine.id, in: supervisor) { $0.contains(.screenKeptOn(account: "me")) }
 
         let account = try #require(try SandboxScreen.accountCommands(for: .macOS, user: "me").first)
         #expect(
@@ -259,14 +305,12 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
         try await supervisor.record(.signedIn(user: "me"), for: machine.id)
-        try await eventually {
-            try await screenNotKeptOn(machine.id, in: supervisor) == ["sh exited with 1: Could not write domain"]
+        try await untilEvents(of: machine.id, in: supervisor) {
+            Self.notKept($0) == ["sh exited with 1: Could not write domain"]
         }
         control.guest.responder = nil
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
-        try await eventually {
-            try await events(of: machine.id, in: supervisor).contains(.screenKeptOn(account: "me"))
-        }
+        try await untilEvents(of: machine.id, in: supervisor) { $0.contains(.screenKeptOn(account: "me")) }
 
         #expect(screenStarts().filter { $0.hasPrefix("start /bin/sh") }.count == 2)
         #expect(screenStarts().filter { $0.hasPrefix("start /usr/bin/pmset") }.count == 1)
@@ -284,10 +328,10 @@ extension VirtualMachineSupervisorTests {
         }
 
         try await supervisor.record(.signedIn(user: "me"), for: machine.id)
-        try await eventually { try await screenNotKeptOn(machine.id, in: supervisor).count == 1 }
+        try await untilEvents(of: machine.id, in: supervisor) { Self.notKept($0).count == 1 }
         try await supervisor.record(.loginScreen, for: machine.id)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
-        try await eventually { try await events(of: machine.id, in: supervisor).contains(.screenKeptOn(account: nil)) }
+        try await untilEvents(of: machine.id, in: supervisor) { $0.contains(.screenKeptOn(account: nil)) }
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(screenStarts().filter { $0.hasPrefix("start /bin/sh") }.count == 1)

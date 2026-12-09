@@ -392,6 +392,8 @@ public actor VirtualMachineSupervisor {
     // Clones whose agent sets their guest's host name now (ADR-0156).
     private var namingGuests: Set<VirtualMachineID> = []
     private var keepingScreens: Set<ScreenTurn> = []
+    // Asked again while their attempt ran, as by a sign-in after the guest restarted (ADR-0082 point 12).
+    private var screensAskedAgain: Set<ScreenTurn> = []
     // Creations a delete ends, whose disk image download's partial file goes with them (ADR-0090).
     var deletedCreations: Set<VirtualMachineID> = []
     // Xcode boots of the template for Xcode work, and those whose steps ended and that osmatesd stops (ADR-0179).
@@ -1747,15 +1749,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // An agent sandbox's guest turns its idle timers and locks off, the machine's and each signed-in account's, once a
     // run. What failed is tried again at the agent's next answer, the account signed in then, and a setting Windows takes
-    // at its next start only after that start (ADR-0082 point 12).
+    // at its next start only after that start (ADR-0082 point 12). An ask while the same attempt runs, as an account's
+    // sign-in after the guest restarted under it, is tried once that attempt ends without keeping the screen on.
     func keepScreenOn(of id: VirtualMachineID, account: String? = nil) async {
         let key = account ?? ""
         let turn = ScreenTurn(machine: id, account: key)
         guard let record = records[id], !record.status.state.isFinal, !record.keptScreens.contains(key),
             account != nil || !record.screenWaitsForRestart,
-            let machine = await library.machine(id: id), machine.preset == .agentSandbox,
-            keepingScreens.insert(turn).inserted
+            let machine = await library.machine(id: id), machine.preset == .agentSandbox
         else { return }
+        guard keepingScreens.insert(turn).inserted else {
+            screensAskedAgain.insert(turn)
+            return
+        }
         let commands: [GuestCommand]
         do {
             commands =
@@ -1786,12 +1792,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 }
             }
             keepingScreens.remove(turn)
+            let askedAgain = screensAskedAgain.remove(turn) != nil
             guard let now = records[id], now.run == record.run, !now.status.state.isFinal else { return }
             if let failure {
                 if waitsForRestart {
                     records[id]?.screenWaitsForRestart = true
                 }
                 append(.screenNotKeptOn(reason: failure), for: id, name: machine.name)
+                if askedAgain {
+                    await keepScreenOn(of: id, account: account)
+                }
             } else {
                 records[id]?.keptScreens.insert(key)
                 append(.screenKeptOn(account: account), for: id, name: machine.name)

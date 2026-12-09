@@ -389,7 +389,9 @@ writable share, and `--no-events` turns it off for one; macOS guests' mount and 
     - These are the systems' settings, not a power assertion, so they hold across the guest's own restarts and need
       no agent change. The event `screenKeptOn` says the guest took them, `screenNotKeptOn` why not. The agent's
       next connection tries again what failed, for the account osmatesd last heard is signed in, since the runner
-      says `signedIn` only when the account changes. A Group Policy is not overridden: the event names it.
+      says `signedIn` only when the account changes. A sign-in while that account's script still runs, as one after
+      the guest restarted under it, runs the script again once the first ends without keeping the screen on. A Group
+      Policy is not overridden: the event names it.
   - [ADR-0033](0033-clones-and-runs.md) point 3, [ADR-0043](0043-shared-folders.md), [ADR-0045](0045-clipboard.md) and ADR-0086 decisions 1 and 13 are amended
     to match.
 - Point 12 is amended by [ADR-0162](0162-template-for-agents.md) on 2026-11-09: a run or an agent sandbox that
