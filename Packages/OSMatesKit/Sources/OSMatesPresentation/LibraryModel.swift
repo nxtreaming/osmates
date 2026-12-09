@@ -348,6 +348,21 @@ public final class LibraryModel {
         items.first { $0.id == id }
     }
 
+    public enum OpenedBundle: Equatable, Sendable {
+        case machine(VirtualMachineID)
+        case copy
+        case unknown
+    }
+
+    // A bundle opened in Finder before osmatesd answered may be the library's own, so it waits for the listing
+    // (ADR-0159).
+    public func opened(bundle url: URL) -> OpenedBundle {
+        guard isLoaded else { return .unknown }
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let entry = items.first { $0.bundle?.standardizedFileURL.resolvingSymlinksInPath().path == path }
+        return entry.map { .machine($0.id) } ?? .copy
+    }
+
     // MARK: - Following osmatesd
 
     // Once for the app's life, in a task the model owns: the caller's end does not end it (ADR-0111).

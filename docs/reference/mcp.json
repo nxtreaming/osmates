@@ -21139,6 +21139,9 @@
             },
             "type": "array"
           },
+          "fourKiBPagesThisRun": {
+            "type": "boolean"
+          },
           "guestDrawsNoHighDynamicRange": {
             "type": "boolean"
           },

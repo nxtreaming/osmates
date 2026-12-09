@@ -323,7 +323,7 @@ extension VirtualMachineToolbox {
                 lines.append(
                     HostText(
                         host: describe(acceleratedGraphics: true, of: machine, refusal: acceleratedGraphicsRefusal)))
-                if let pages = describePages(of: machine) {
+                if let pages = describePages(of: machine, thisRun: info.fourKiBPagesThisRun) {
                     lines.append(HostText(host: pages))
                 }
             }
@@ -704,13 +704,23 @@ extension VirtualMachineToolbox {
         + "memory in a snapshot."
 
     // The pages the engine maps the guest's addresses in, for a machine whose 3D runs there: 4 KiB where its 3D driver
-    // takes no blob alignment, as Windows' and Linux's before 7.2, the Mac's 16 KiB otherwise (ADR-0193 point 7).
-    public static func describePages(of machine: MachineDetails) -> String? {
+    // takes no blob alignment, as Windows' and Linux's before 7.2, the Mac's 16 KiB otherwise (ADR-0193 point 7). A run
+    // keeps the pages it started with, so `thisRun` comes first while it differs from what the next start takes.
+    public static func describePages(of machine: MachineDetails, thisRun: Bool? = nil) -> String? {
         guard machine.engine == .hypervisor, machine.hasAcceleratedGraphics else { return nil }
         if machine.operatingSystem == .windows {
             return "Memory pages: 4 KiB, which Windows' 3D driver needs for the Mac's GPU."
         }
-        guard machine.fourKiBPages == true else {
+        let next = machine.fourKiBPages == true
+        if let thisRun, thisRun != next {
+            return next
+                ? "Memory pages: 16 KiB, the Mac's, in this run, so Vulkan is off on the Mac's GPU. Its 3D driver "
+                    + "takes no blob alignment and needs 4 KiB pages, which the machine gets once OSMates starts it "
+                    + "again, as `osmates vm restart` does; a restart from inside the guest keeps these."
+                : "Memory pages: 4 KiB in this run. Its 3D driver takes blob alignment, so the machine gets the Mac's "
+                    + "16 KiB from its next start."
+        }
+        guard next else {
             return "Memory pages: 16 KiB, the Mac's. Once a 3D driver without blob alignment starts in it, as Linux's "
                 + "before 7.2, the machine gets 4 KiB pages from its next start."
         }

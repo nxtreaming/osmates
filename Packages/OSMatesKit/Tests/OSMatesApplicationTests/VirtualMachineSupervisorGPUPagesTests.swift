@@ -24,11 +24,14 @@ import Testing
 
         #expect(try await world.library.machine(named: "dev").fourKiBPages == true)
         #expect(try await pages("dev") == [true], "the second changed nothing")
+        #expect(try await world.supervisor.info(of: "dev").fourKiBPagesThisRun == false, "the run keeps its pages")
         try await world.supervisor.report(.stopped, detail: nil, for: dev.id)
+        #expect(try await world.supervisor.info(of: "dev").fourKiBPagesThisRun == nil)
         _ = try await world.supervisor.startMachine(named: "dev")
         let next = try await world.supervisor.checkIn(dev.id, worker: 8, control: FakeMachineControl())
         #expect(next.spec.fourKiBPages == true)
         try await world.supervisor.report(.running, detail: nil, for: dev.id)
+        #expect(try await world.supervisor.info(of: "dev").fourKiBPagesThisRun == true)
 
         try await world.supervisor.record(.gpuPages(fourKiB: false), for: dev.id)
 

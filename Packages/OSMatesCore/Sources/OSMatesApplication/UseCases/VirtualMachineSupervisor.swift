@@ -1560,6 +1560,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if record.spec.startsInRecovery {
                 info.startedInRecovery = true
             }
+            info.fourKiBPagesThisRun = record.spec.fourKiBPages == true
             do {
                 info.agent = try await answered(by: id, call: "the agent's status", within: quick) {
                     await control.agentStatus()

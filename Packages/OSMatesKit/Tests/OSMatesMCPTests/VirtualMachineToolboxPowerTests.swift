@@ -88,6 +88,26 @@ import Testing
             info().contains(
                 "Memory pages: 4 KiB. Its 3D driver takes no blob alignment and needs them for Vulkan on the Mac's GPU; "
                     + "work in the guest takes a few percent longer than with the Mac's 16 KiB."))
+
+        // The run that recorded them keeps the Mac's pages until OSMates starts the machine again.
+        func running(thisRun: Bool) -> String {
+            var info = MachineInfo(
+                status: VirtualMachineStatus(id: machine.id, name: "desk", state: .running), configuration: machine)
+            info.fourKiBPagesThisRun = thisRun
+            return VirtualMachineToolbox.describe(info).description
+        }
+        let stale =
+            "Memory pages: 16 KiB, the Mac's, in this run, so Vulkan is off on the Mac's GPU. Its 3D driver takes no "
+            + "blob alignment and needs 4 KiB pages, which the machine gets once OSMates starts it again, as "
+            + "`osmates vm restart` does; a restart from inside the guest keeps these."
+        #expect(running(thisRun: false).contains(stale), "\(running(thisRun: false))")
+        #expect(running(thisRun: true).contains("Memory pages: 4 KiB. Its 3D driver takes no blob alignment"))
+        machine.fourKiBPages = nil
+        #expect(
+            running(thisRun: true).contains(
+                "Memory pages: 4 KiB in this run. Its 3D driver takes blob alignment, so the machine gets the Mac's "
+                    + "16 KiB from its next start."))
+        machine.fourKiBPages = true
         machine.acceleratedGraphics = nil
         #expect(!info().contains("Memory pages"), "without 3D the GPU has no region")
         machine.acceleratedGraphics = true
