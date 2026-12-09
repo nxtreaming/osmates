@@ -17,6 +17,8 @@ import Testing
     static let journalLine = "2026-10-28T07:00:00.000000+00:00 dev osmates-agent[312]: the agent could not read"
 
     let store = FakeMachineStore()
+    // osmatesd's waits, and a collection's where a test gives it, count on this clock, which no test moves.
+    let clock = ManualClock()
     let library: MachineLibrary
     let guest: FakeGuestAgent
     let control: FakeMachineControl
@@ -68,7 +70,7 @@ import Testing
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library,
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(running: [7]), processIdentifier: 88,
-            version: "1.0")
+            version: "1.0", timing: VirtualMachineSupervisor.Timing(clock: clock))
         service = TracedService(supervisor)
     }
 
@@ -139,12 +141,15 @@ import Testing
         return (zip, manifest)
     }
 
+    // No bound runs out, however long a busy Mac takes to answer.
     @Test func givesTheSameArchiveTwice() async throws {
         _ = try await world()
+        var bounds = Self.bounds
+        bounds.clock = clock
         // The first collection's guest programs record the agent's first answer.
-        _ = try await collector().collect(try request()) { _ in }
-        let first = try await collector().collect(try request()) { _ in }
-        let second = try await collector().collect(try request()) { _ in }
+        _ = try await collector(bounds: bounds).collect(try request()) { _ in }
+        let first = try await collector(bounds: bounds).collect(try request()) { _ in }
+        let second = try await collector(bounds: bounds).collect(try request()) { _ in }
         #expect(first.archive == second.archive)
         #expect(first.result.fileName == "OSMates-Diagnostics-2026-10-28-140312.zip")
     }
