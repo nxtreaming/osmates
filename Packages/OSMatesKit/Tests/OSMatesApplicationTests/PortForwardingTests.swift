@@ -392,31 +392,48 @@ import Testing
         #expect(await forwarding.statuses().first?.connections == 2)
     }
 
-    // Idle counts from a flow's last datagram either way, not from its open.
+    // Idle counts from a flow's last datagram either way, not from its open, on the forwarding's clock.
     @Test func udpFlowIdlesOutOnlyOnceIdle() async throws {
         guest.tunnels.serve(.datagramEcho, on: 53, transport: .udp)
-        let forwarding = forwarding(
-            timing: {
-                var timing = Self.quick
-                timing.udpIdle = .seconds(1)
-                return timing
-            }())
+        let clock = ManualClock()
+        var timing = Self.quick
+        timing.udpIdle = .seconds(1)
+        timing.clock = clock
+        let forwarding = forwarding(timing: timing)
         await forwarding.start([Self.dns])
-        listening.send(Data("once".utf8), to: Self.dns.hostPort, from: Self.mac)
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
-            !listening.replies(on: Self.dns.hostPort, to: Self.mac).isEmpty
+        func exchange(_ text: String, from peer: HostPeer) async throws {
+            let before = listening.replies(on: Self.dns.hostPort, to: peer).count
+            listening.send(Data(text.utf8), to: Self.dns.hostPort, from: peer)
+            try await eventually(every: .milliseconds(5)) {
+                listening.replies(on: Self.dns.hostPort, to: peer).count > before
+            }
         }
-        let started = ContinuousClock.now
-        while ContinuousClock.now - started < .milliseconds(2500) {
-            listening.send(Data("busy".utf8), to: Self.dns.hostPort, from: Self.macIPv6)
-            try await Task.sleep(for: .milliseconds(100))
+        // Each flow's read looks at the clock once a round.
+        func lookedAgain(_ times: Int) async throws {
+            let looks = clock.looks
+            try await eventually(every: .milliseconds(5)) { clock.looks >= looks + times }
         }
+        try await exchange("once", from: Self.mac)
+        try await exchange("busy", from: Self.macIPv6)
+        clock.advance(by: .milliseconds(600))
+        try await exchange("busy", from: Self.macIPv6)
+        clock.advance(by: .milliseconds(399))
+        try await lookedAgain(4)
+        #expect(guest.tunnels.closed.isEmpty, "the first peer was quiet for 999 ms")
+
+        clock.advance(by: .milliseconds(1))
+        try await eventually(every: .milliseconds(5)) { guest.tunnels.closed.count == 1 }
+        // Only the second peer's flow reads now.
+        try await lookedAgain(2)
         #expect(guest.tunnels.closed.count == 1, "only the idle peer's tunnel closed")
         #expect(await forwarding.statuses().first?.connections == 1)
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
-            await forwarding.statuses().first?.connections == 0
-        }
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { guest.tunnels.closed.count == 2 }
+        let opens = guest.tunnels.opened.count
+        try await exchange("still", from: Self.macIPv6)
+        #expect(guest.tunnels.opened.count == opens, "the busy peer kept its tunnel")
+
+        clock.advance(by: .seconds(1))
+        try await eventually(every: .milliseconds(5)) { await forwarding.statuses().first?.connections == 0 }
+        try await eventually(every: .milliseconds(5)) { guest.tunnels.closed.count == 2 }
     }
 
     @Test func udpEvictsTheLeastRecentlyUsedFlowAtTheCap() async throws {
