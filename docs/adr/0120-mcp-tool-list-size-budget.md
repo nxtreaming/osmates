@@ -120,3 +120,6 @@ Gemini CLI's `includeTools`, Claude Code's permissions) name tools.
 - Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: `vm_rename` comes in with a shorter shared
   `vm` description, "Machine name, host name or identifier.", which every tool that names a machine carries; full's
   tools/list is 63,809 bytes of 64,000 for 45 tools, operator's 48,544 and read-only's 16,213.
+- Amended by [ADR-0249](0249-windows-apps-in-mac-windows.md) on 2026-12-09: `vm_apps_only` comes in with a shorter
+  shared `vm` description, "Name, host name or ID."; full's tools/list is 63,910 bytes of 64,000 for 46 tools,
+  operator's 48,652 and read-only's 16,022.
