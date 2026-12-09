@@ -57,6 +57,7 @@ public struct HostWindowState: Codable, Hashable, Sendable {
     }
 }
 
+// A magnify carries its magnification in `deltaX`.
 public struct WirePointer: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case move, down, up, drag, scroll, magnify
@@ -103,10 +104,15 @@ public struct WireKey: Codable, Hashable, Sendable {
     public var characters: String?
     public var isRepeat: Bool
     public var window: UInt64
+    // The event's keyboard type, which tells ANSI, ISO and JIS keyboards apart.
+    public var keyboardType: Int
+    // The host's own menus took the key, as they do ⌘Q and ⌘V: it comes for the worker to know that Command went with
+    // a key, and no keySteps answers it.
+    public var menusTook: Bool
 
     public init(
         serial: UInt64, kind: Kind, keyCode: UInt16, modifiers: UInt, characters: String?, isRepeat: Bool,
-        window: UInt64
+        window: UInt64, keyboardType: Int = 0, menusTook: Bool = false
     ) {
         self.serial = serial
         self.kind = kind
@@ -115,6 +121,8 @@ public struct WireKey: Codable, Hashable, Sendable {
         self.characters = characters
         self.isRepeat = isRepeat
         self.window = window
+        self.keyboardType = keyboardType
+        self.menusTook = menusTook
     }
 }
 
@@ -220,6 +228,8 @@ public enum WorkerMessage: Codable, Hashable, Sendable {
     case cursor(WireCursor?)
     case keySteps(serial: UInt64, menus: Bool)
     case beep
+    // Bounce the Dock tile once: the guest brought a window of this app forward while another Mac app is active.
+    case attention
     case end(reason: String?)
 }
 
@@ -243,4 +253,12 @@ public enum WireKeys {
     public static let launcherService = "com.osmates.OSMates.Daemon.launcher"
     public static let machineInfoKey = "OSMatesMachine"
     public static let appInfoKey = "OSMatesApp"
+    // osmatesd's build that wrote the launcher, which it sends back in `connect`; empty in the template.
+    public static let buildInfoKey = "OSMatesBuild"
+    // The team osmatesd and the worker are signed by, which the template takes from its build; empty when unsigned.
+    public static let teamInfoKey = "OSMatesTeam"
+    public static let daemonIdentifier = "com.osmates.OSMates.Daemon"
+    public static let workerIdentifier = "com.osmates.OSMates.Worker"
+    // What osmatesd passes a launcher it opens for windows the guest showed, so that it does not open the app again.
+    public static let shownArgument = "--shown-by-osmates"
 }

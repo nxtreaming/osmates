@@ -15,7 +15,7 @@ import Testing
     // Every product's sources.
     static let folders = [
         "Packages/OSMatesCore/Sources", "Packages/OSMatesKit/Sources", "OSMates", "OSMatesCLI", "OSMatesDaemon",
-        "OSMatesWorker", "OSMatesRemoteHelper",
+        "OSMatesWorker", "OSMatesRemoteHelper", "OSMatesAppLauncher",
     ]
     static let manifests = ["Packages/OSMatesCore/Package.swift", "Packages/OSMatesKit/Package.swift"]
     static let compilationSettings = ["SWIFT_ACTIVE_COMPILATION_CONDITIONS", "OTHER_SWIFT_FLAGS", "GCC_PREPROCESSOR"]

@@ -135,13 +135,13 @@ committed_of() {
 }
 for file in OSMates/OSMates.entitlements OSMates/OSMatesOfficial.entitlements OSMatesDaemon/OSMatesDaemon.entitlements \
     OSMatesCLI/OSMatesCLI.entitlements OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements \
-    OSMatesWorker/OSMatesWorker.entitlements; do
+    OSMatesWorker/OSMatesWorker.entitlements OSMatesAppLauncher/OSMatesAppLauncher.entitlements; do
     takes "" "" committed_of "$file"
 done
 # The app's file is a setting's, OSMates/OSMates.entitlements but in the official app's archive (ADR-0212).
 for file in '"$(OSMATES_APP_ENTITLEMENTS)"' OSMatesDaemon/OSMatesDaemon.entitlements \
     OSMatesCLI/OSMatesCLI.entitlements OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements \
-    OSMatesWorker/OSMatesWorker.entitlements; do
+    OSMatesWorker/OSMatesWorker.entitlements OSMatesAppLauncher/OSMatesAppLauncher.entitlements; do
     [[ "$(grep -cF "CODE_SIGN_ENTITLEMENTS = $file;" "$ROOT/OSMates.xcodeproj/project.pbxproj")" == 2 ]] ||
         fail "the project does not sign its Debug and Release builds with $file"
 done
