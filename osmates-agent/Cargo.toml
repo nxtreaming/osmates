@@ -34,20 +34,15 @@ futures-lite = { version = "2.6.1", default-features = false }
 x11rb = { version = "0.14.0", default-features = false, features = ["damage", "xfixes", "shm", "randr"] }
 
 [target.'cfg(windows)'.dependencies]
-# For UI Automation, WMI and the shell's items and property stores, whose COM interfaces windows-sys lacks (ADR-0058,
-# ADR-0172, ADR-0249).
+# For UI Automation and WMI, whose COM interfaces windows-sys lacks (ADR-0058, ADR-0172).
 windows = { version = "0.62.2", default-features = false, features = [
     "Win32_Foundation",
-    "Win32_Graphics_Gdi",
     "Win32_System_Com",
-    "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
     "Win32_System_Rpc",
     "Win32_System_Variant",
     "Win32_System_Wmi",
     "Win32_UI_Accessibility",
-    "Win32_UI_Shell",
-    "Win32_UI_Shell_PropertiesSystem",
 ] }
 windows-sys = { version = "0.61.2", features = [
     "Win32_Devices_Communication",
@@ -64,7 +59,6 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_Security_Authorization",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
-    "Win32_Storage_Packaging_Appx",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_DataExchange",

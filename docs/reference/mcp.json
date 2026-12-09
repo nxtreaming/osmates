@@ -105,7 +105,7 @@
             "type": "integer"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
@@ -204,7 +204,7 @@
         "additionalProperties": false,
         "properties": {
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -286,7 +286,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -812,7 +812,7 @@
             "type": "integer"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -2381,9 +2381,6 @@
               },
               "account": {
                 "$ref": "#/$defs/GuestAccount"
-              },
-              "appLaunchers": {
-                "type": "boolean"
               },
               "camera": {
                 "$ref": "#/$defs/CameraSettings"
@@ -4003,9 +4000,6 @@
               },
               "account": {
                 "$ref": "#/$defs/GuestAccount"
-              },
-              "appLaunchers": {
-                "type": "boolean"
               },
               "camera": {
                 "$ref": "#/$defs/CameraSettings"
@@ -6255,7 +6249,7 @@
             "type": "integer"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -6401,7 +6395,7 @@
             "type": "integer"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -6881,7 +6875,7 @@
             "type": "integer"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -7023,7 +7017,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -7138,7 +7132,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -7199,78 +7193,6 @@
       ],
       "taskSupport": "forbidden",
       "title": "Type text in a virtual machine"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "description": "On, a running Windows machine on the OSMates engine shows each window of its apps as a Mac window of its own, without its desktop; off shows the desktop again. The result says why when it can't.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "on": {
-            "description": "True for the apps alone, false for the desktop.",
-            "type": "boolean"
-          },
-          "vm": {
-            "description": "Name, host name or ID.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "vm",
-          "on"
-        ],
-        "type": "object"
-      },
-      "name": "vm_apps_only",
-      "outputSchema": {
-        "$defs": {
-          "SeamlessState": {
-            "properties": {
-              "apps": {
-                "type": "integer"
-              },
-              "machine": {
-                "type": "string"
-              },
-              "on": {
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              },
-              "windows": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "apps",
-              "machine",
-              "on",
-              "windows"
-            ],
-            "type": "object"
-          }
-        },
-        "properties": {
-          "appsOnly": {
-            "$ref": "#/$defs/SeamlessState"
-          }
-        },
-        "required": [
-          "appsOnly"
-        ],
-        "type": "object"
-      },
-      "profiles": [
-        "operator",
-        "full"
-      ],
-      "taskSupport": "forbidden",
-      "title": "Show a Windows machine's apps alone"
     },
     {
       "annotations": {
@@ -8602,9 +8524,6 @@
           "account": {
             "$ref": "#/$defs/GuestAccount"
           },
-          "appLaunchers": {
-            "type": "boolean"
-          },
           "camera": {
             "$ref": "#/$defs/CameraSettings"
           },
@@ -9077,7 +8996,7 @@
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -10380,9 +10299,6 @@
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
-              "appLaunchers": {
-                "type": "boolean"
-              },
               "camera": {
                 "$ref": "#/$defs/CameraSettings"
               },
@@ -10721,11 +10637,11 @@
         "additionalProperties": false,
         "properties": {
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -10813,7 +10729,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -14172,11 +14088,11 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -14423,7 +14339,7 @@
             "type": "array"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -14566,11 +14482,11 @@
             "type": "integer"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -14712,7 +14628,7 @@
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -16242,9 +16158,6 @@
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
-              "appLaunchers": {
-                "type": "boolean"
-              },
               "camera": {
                 "$ref": "#/$defs/CameraSettings"
               },
@@ -16656,7 +16569,7 @@
         "additionalProperties": false,
         "properties": {
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -19176,32 +19089,6 @@
             ],
             "type": "string"
           },
-          "SeamlessState": {
-            "properties": {
-              "apps": {
-                "type": "integer"
-              },
-              "machine": {
-                "type": "string"
-              },
-              "on": {
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              },
-              "windows": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "apps",
-              "machine",
-              "on",
-              "windows"
-            ],
-            "type": "object"
-          },
           "SharedFolder": {
             "properties": {
               "events": {
@@ -20815,9 +20702,6 @@
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
-              "appLaunchers": {
-                "type": "boolean"
-              },
               "camera": {
                 "$ref": "#/$defs/CameraSettings"
               },
@@ -21358,9 +21242,6 @@
               "on"
             ],
             "type": "object"
-          },
-          "seamless": {
-            "$ref": "#/$defs/SeamlessState"
           },
           "shares": {
             "items": {
@@ -23560,7 +23441,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -23647,11 +23528,11 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -23776,11 +23657,11 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -23916,7 +23797,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -24081,7 +23962,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -24168,7 +24049,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -25449,9 +25330,6 @@
           "account": {
             "$ref": "#/$defs/GuestAccount"
           },
-          "appLaunchers": {
-            "type": "boolean"
-          },
           "camera": {
             "$ref": "#/$defs/CameraSettings"
           },
@@ -25801,7 +25679,7 @@
             "type": "integer"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "width": {
@@ -26033,11 +25911,11 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -27221,7 +27099,7 @@
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -28023,7 +27901,7 @@
             "type": "boolean"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -28099,11 +27977,11 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -28793,7 +28671,7 @@
         "additionalProperties": false,
         "properties": {
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -29561,7 +29439,7 @@
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -30410,7 +30288,7 @@
             "type": "boolean"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -30460,11 +30338,11 @@
         "additionalProperties": false,
         "properties": {
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -30964,7 +30842,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -31270,7 +31148,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -31568,7 +31446,7 @@
         "additionalProperties": false,
         "properties": {
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -32002,11 +31880,11 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -32329,11 +32207,11 @@
             "type": "boolean"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           },
           "wait_seconds": {
-            "description": "Seconds to wait before answering with a job; default 20.",
+            "description": "Seconds to wait before answering with a job to follow; default 20.",
             "maximum": 30,
             "minimum": 0,
             "type": "integer"
@@ -32521,7 +32399,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },
@@ -32614,7 +32492,7 @@
             "type": "string"
           },
           "vm": {
-            "description": "Name, host name or ID.",
+            "description": "Machine name, host name or identifier.",
             "type": "string"
           }
         },

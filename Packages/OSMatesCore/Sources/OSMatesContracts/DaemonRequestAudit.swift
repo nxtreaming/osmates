@@ -18,9 +18,8 @@ extension DaemonRequest {
         switch self {
         case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .isolate, .attachUSB,
             .detachUSB, .perform,
-            .resizeDisplay, .setSeamless, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards,
-            .cloneMachine, .makeTemplate, .removeTemplate, .startMachine, .restartMachine, .deleteMachine,
-            .createSnapshot,
+            .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
+            .makeTemplate, .removeTemplate, .startMachine, .restartMachine, .deleteMachine, .createSnapshot,
             .snapshotCodeSession, .revertSnapshot, .deleteSnapshot, .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
@@ -47,7 +46,7 @@ extension DaemonRequest {
             .surveyImport, .writePreparationDisc, .offeredChecksum, .storageEstimate, .events, .job, .jobOutput,
             .listJobs, .checkIn, .rejoin, .report,
             .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .credentialRoutes, .admitCredentialFlow,
-            .launcherApps, .launcherIcon, .openLauncher, .openAgentSession, .machineAccess, .approvals,
+            .openAgentSession, .machineAccess, .approvals,
             .waitForApproval,
             .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .auditExportSchedule,
             .recordings, .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
@@ -106,13 +105,12 @@ extension DaemonRequest {
             .waitForGuestAgent(let id, _), .thumbnail(let id), .checkIn(let id, _), .report(_, let id),
             .reportProgress(_, let id), .reportStep(_, _, let id), .reportSetUp(_, _, let id), .record(_, let id),
             .guestAsks(_, _, let id), .credentialRoutes(_, _, let id), .admitCredentialFlow(_, _, _, let id),
-            .remoteViewEnded(_, _, _, let id), .launcherApps(let id, _, _), .launcherIcon(let id, _, _),
-            .openLauncher(let id, _):
+            .remoteViewEnded(_, _, _, let id):
             AuditMachine(id: id)
         case .rejoin(let assignment, _, _): AuditMachine(id: assignment.spec.id, name: assignment.spec.name)
         case .suspendMachine(let name), .info(let name, _), .changeSetting(_, let name), .remountShares(let name),
             .isolate(let name, _), .usbDevices(let name), .attachUSB(_, let name), .detachUSB(_, let name),
-            .resizeDisplay(let name, _, _, _, _), .setSeamless(let name, _),
+            .resizeDisplay(let name, _, _, _, _),
             .signIn(let name, _), .setPassword(_, let name),
             .sshEndpoint(let name, _, _), .openGuestStream(let name, _), .changeForwards(let name, _, _),
             .startMachine(let name, _), .restartMachine(let name), .deleteMachine(let name),
@@ -174,7 +172,6 @@ extension DaemonRequest {
                     display == 0 ? [:] : ["display": AuditValue(display)]
                 ) { _, new in new }
             ) { _, new in new }
-        case .setSeamless(_, let on): ["on": AuditValue(on)]
         case .guest(let request, _): AuditDetail.guest(request)
         case .signIn(_, let assumingLocked): ["assumingLocked": AuditValue(assumingLocked)]
         case .sshEndpoint(_, let user, let renewHostKey):
@@ -301,7 +298,7 @@ extension DaemonRequest {
             .resourceLimits, .events, .job,
             .jobOutput, .listJobs,
             .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks,
-            .credentialRoutes, .admitCredentialFlow, .launcherApps, .launcherIcon, .openLauncher, .openAgentSession,
+            .credentialRoutes, .admitCredentialFlow, .openAgentSession,
             .machineAccess, .releaseControl, .approvals, .waitForApproval, .permissions,
             .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .auditExportSchedule, .recordings, .recordingIndex, .daemonLog,

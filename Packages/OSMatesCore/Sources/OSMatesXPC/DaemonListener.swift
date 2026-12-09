@@ -137,7 +137,6 @@ public final class DaemonListener: Sendable {
         ciRunners: (any CIRunnerService)? = nil,
         auditExports: (any AuditExportService)? = nil,
         images: (any OrganizationImageService)? = nil,
-        launchers: (any LauncherCatalog)? = nil,
         exit: @escaping @Sendable () -> Void
     ) throws {
         let restart = Restart(exit: exit)
@@ -148,7 +147,7 @@ public final class DaemonListener: Sendable {
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
             daemonLog: daemonLog, startAtLogin: startAtLogin, remote: remote, credentials: credentials,
             editions: editions, account: account, teamReports: teamReports, policy: policy, ciRunners: ciRunners,
-            auditExports: auditExports, images: images, launchers: launchers)
+            auditExports: auditExports, images: images)
         // A session ends with its process, not with a connection (ADR-0143).
         whenAgentSessionsEnd { await router.agentSessionEnded($0) }
         func listen(_ role: PeerRole) throws -> XPCListener {
@@ -450,8 +449,6 @@ struct Router: Sendable {
     var auditExports: (any AuditExportService)? = nil
     // The organization's images (ADR-0197).
     var images: (any OrganizationImageService)? = nil
-    // The launchers of the guests' apps, which workers report and open (ADR-0249 point 12).
-    var launchers: (any LauncherCatalog)? = nil
     let agentInputs = AgentInputs()
     let deviceSignIns = DeviceSignIns()
 
@@ -761,8 +758,6 @@ struct Router: Sendable {
                 let result = try await service.resizeDisplay(
                     of: machine, display: display, width: width, height: height, scale: scale)
                 return (.displayResize(result), nil)
-            case .setSeamless(let machine, let on):
-                return (.seamless(try await service.setSeamless(machine: machine, on: on)), nil)
             case .guest(let request, let id):
                 return (.guest(try await service.guest(request, in: id)), nil)
             case .waitForGuestAgent(let id, let wait):
@@ -894,14 +889,6 @@ struct Router: Sendable {
                 return (.done, nil)
             case .remoteViewEnded(let view, let end, let worker, let id):
                 try await coordinator.remoteViewEnded(view, end, worker: worker, for: id)
-                return (.done, nil)
-            case .launcherApps(let id, let apps, let digest):
-                return (.launcherIconsWanted(try await launched().launcherApps(apps, digest: digest, of: id)), nil)
-            case .launcherIcon(let id, let icon, let pixels):
-                try await launched().launcherIcon(icon, pixels: pixels, of: id)
-                return (.done, nil)
-            case .openLauncher(let id, let app):
-                try await launched().openLauncher(of: app, on: id)
                 return (.done, nil)
             // Only through `asDevice`, which serves it as the device it names.
             case .openRemoteView, .sessionUndo:
@@ -1186,11 +1173,6 @@ extension Router {
             return .invalidInput("osmatesd does not take \(name) from the \(caller.rawValue).")
         }
         return .notPermitted(PermissionDenial(operation: name, reason: .personOnly))
-    }
-
-    private func launched() throws -> any LauncherCatalog {
-        guard let launchers else { throw ServiceError.guestFeatureUnavailable("This osmatesd writes no launchers.") }
-        return launchers
     }
 
     private func remoted() throws -> DaemonListener.Remote {

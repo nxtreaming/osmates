@@ -92,9 +92,6 @@ import Testing
             .credentialRoutes(gateway: try #require(IPAddress("fd00::1")), worker: 7, machine: VirtualMachineID()),
             .admitCredentialFlow(
                 sourcePort: 1, host: CredentialHost(name: "api.github.com"), worker: 7, machine: VirtualMachineID()),
-            .launcherApps(machine: VirtualMachineID(), apps: [], digest: "d"),
-            .launcherIcon(machine: VirtualMachineID(), icon: "i", pixels: Data()),
-            .openLauncher(machine: VirtualMachineID(), app: "a"),
         ] {
             #expect(request.allowedCallers == [.worker], "\(request)")
         }
@@ -587,14 +584,6 @@ import Testing
             }
             #expect(snapshot.origin == origin, "\(name)")
         }
-    }
-
-    // A Windows machine's apps alone are the person's, its window's and an agent's within its gate (ADR-0249 point 2).
-    @Test func appsAloneAreEveryonesButADevicesAndChangeSomething() {
-        let request = DaemonRequest.setSeamless(machine: "win", on: true)
-        #expect(request.allowedCallers == [.app, .person, .worker, .agent])
-        #expect(!request.isReadOnly)
-        #expect(request.auditCall(by: .person)?.detail["on"] == AuditValue(true))
     }
 
     // An agent changes forwards through its gate; only the person's ssh opens a stream to a guest (ADR-0084).

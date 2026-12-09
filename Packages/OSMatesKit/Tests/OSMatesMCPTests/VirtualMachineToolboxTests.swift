@@ -52,7 +52,7 @@ import Testing
     // Diagnostics are the person's: no tool gathers them, and vm_logs keeps its sources (ADR-0100 point 16).
     @Test func listsNoDiagnosticsTool() throws {
         let tools = VirtualMachineToolbox.allTools
-        #expect(tools.count == 46)
+        #expect(tools.count == 45)
         for tool in tools {
             for text in [tool.name, tool.title, tool.description] {
                 #expect(!text.lowercased().contains("diagnos"), "\(tool.name)")
@@ -929,32 +929,6 @@ import Testing
         #expect(text(result).contains("screen_wait until stable, then take a new screenshot"))
         #expect(control.displayResizes == [DisplaySpec(width: 2560, height: 1600, scale: 2)], "the machine's scale")
         #expect(result["structuredContent"]?["verification"]?["status"] == "verified")
-    }
-
-    // A Windows machine's apps alone through its worker, and the reason it gives when it keeps the desktop (ADR-0249
-    // point 2).
-    @Test func showsAWindowsMachinesAppsAloneOrSaysWhyNot() async throws {
-        try await startWindows()
-        control.seamless.withLock { $0 = SeamlessState(machine: "win", on: false, windows: 3, apps: 2) }
-
-        let shown = try await harness.callTool("vm_apps_only", ["vm": "win", "on": true])
-
-        #expect(shown["isError"] == nil, "\(text(shown))")
-        #expect(text(shown) == "win shows its apps alone, in Mac windows of their own: 3 windows of 2 apps.")
-        #expect(shown["structuredContent"]?["appsOnly"]?["on"] == true)
-        control.seamlessRefusal.withLock { $0 = "Nobody is signed in." }
-        let refused = try await harness.callTool("vm_apps_only", ["vm": "win", "on": true])
-        #expect(text(refused).contains("keeps its desktop in its window: Nobody is signed in."), "\(text(refused))")
-        #expect(control.seamlessRequests.withLock { $0.map(\.on) } == [true, true])
-    }
-
-    @Test func refusesTheAppsAloneOfAMachineThatIsNotWindowsOnTheEngine() async throws {
-        try await startMachine()
-
-        let result = try await harness.callTool("vm_apps_only", ["vm": "alpine", "on": true])
-
-        #expect(result["isError"] == true)
-        #expect(control.seamlessRequests.withLock { $0 }.isEmpty)
     }
 
     @Test func saysWhenTheChangeWaitsForTheDesktop() async throws {

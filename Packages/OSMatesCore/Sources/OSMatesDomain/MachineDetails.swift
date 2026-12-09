@@ -24,7 +24,6 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var origin: MachineOrigin?
     public var clipboard: ClipboardSharing
     public var dragAndDrop: Bool?
-    public var appLaunchers: Bool?
     public var shares: [SharedFolder]
     public var shortcuts: ShortcutProfile?
     public var processor: ProcessorModel?
@@ -85,7 +84,6 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         origin = configuration.origin
         clipboard = configuration.clipboard
         dragAndDrop = configuration.dragAndDrop
-        appLaunchers = configuration.appLaunchers
         shares = configuration.shares
         shortcuts = configuration.shortcuts
         processor = configuration.processor
@@ -156,7 +154,6 @@ public protocol ConfiguredMachine {
     var credentials: [CredentialGrant]? { get }
     var templateSince: Date? { get }
     var macOS: MacOSRecord? { get }
-    var appLaunchers: Bool? { get }
 }
 
 extension ConfiguredMachine {
@@ -263,15 +260,6 @@ extension ConfiguredMachine {
 
     public var takesSecurityKey: Bool {
         engine.has(.securityKey, for: operatingSystem)
-    }
-
-    // Windows on the OSMates engine, whose apps show in windows of their own (ADR-0249 point 15).
-    public var takesAppLaunchers: Bool {
-        AppLaunchers.takes(system: operatingSystem, engine: engine, hasDisplay: display != nil)
-    }
-
-    public var hasAppLaunchers: Bool {
-        takesAppLaunchers && appLaunchers != false
     }
 
     public var egressPolicy: EgressPolicy {

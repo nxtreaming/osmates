@@ -11,6 +11,3 @@ OSMates/Shortcuts/MachineEntity.swift status-word
 OSMates/Shortcuts/MachineEntity.swift status-word
 OSMates/Shortcuts/MachineEntity.swift status-word
 OSMates/Shortcuts/MachineEntity.swift status-word
-
-# An app window takes the corners of the guest window it shows, which the worker hands its host (ADR-0249 point 8).
-OSMatesWorker/AppsOnlyWire.swift corner-radius

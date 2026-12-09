@@ -165,17 +165,6 @@ extension VirtualMachineCommand {
                     """))
         var dragAndDrop: Bool?
 
-        @Flag(
-            inversion: .prefixedNo,
-            help: ArgumentHelp(
-                "Add a Windows machine's apps to the Applications folder.",
-                discussion: """
-                    Windows machines on the OSMates engine only, where it's on for new machines: each app of the \
-                    guest's Start menu gets an app in ~/Applications/OSMates/<machine>, which opens it in Mac \
-                    windows of its own. --no-app-launchers removes them, and the apps show in the machine's window.
-                    """))
-        var appLaunchers: Bool?
-
         @Option(
             help: ArgumentHelp(
                 "How Command reaches a Windows or Linux guest: mac or pc.",
@@ -477,8 +466,7 @@ extension VirtualMachineCommand {
 
         func validate() throws {
             guard
-                clipboard != nil || dragAndDrop != nil || appLaunchers != nil || shortcuts != nil || !share.isEmpty
-                    || !unshare.isEmpty
+                clipboard != nil || dragAndDrop != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty
                     || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
@@ -506,7 +494,6 @@ extension VirtualMachineCommand {
                 + [
                     clipboard.map { MachineSettingChange.clipboard($0.sharing) },
                     dragAndDrop.map { MachineSettingChange.dragAndDrop($0) },
-                    appLaunchers.map { MachineSettingChange.appLaunchers($0) },
                     shortcuts.map { MachineSettingChange.shortcuts($0.profile) },
                     cpus.map { MachineSettingChange.cpuCount($0) },
                     memory.map { MachineSettingChange.memorySize($0.bytes) },
@@ -575,10 +562,6 @@ extension VirtualMachineCommand {
             if dragAndDrop != nil {
                 let on = info.configuration.map { $0.dragAndDrop != false } ?? (dragAndDrop == true)
                 lines.append("Drag and drop: \(on ? "on" : "off").")
-            }
-            if appLaunchers != nil {
-                let on = info.configuration.map { $0.appLaunchers != false } ?? (appLaunchers == true)
-                lines.append(VirtualMachineToolbox.describe(appLaunchers: on))
             }
             if let shortcuts {
                 lines.append("Shortcuts: \(VirtualMachineToolbox.describe(shortcuts.profile)).")

@@ -83,11 +83,10 @@ fails "$(catalog other-words '.strings["Hello there %@"] = {} | del(.strings["He
 # A tree with the check's folders, empty catalogs and an empty allow list; Swift files with no string to extract.
 TREE="$WORK/tree"
 INTERFACE="$TREE/Packages/OSMatesKit/Sources/OSMatesInterface"
-mkdir -p "$TREE/scripts/check/check-interface" "$TREE/OSMates" "$TREE/OSMatesWorker" "$TREE/OSMatesAppLauncher" \
-    "$INTERFACE/Resources"
+mkdir -p "$TREE/scripts/check/check-interface" "$TREE/OSMates" "$TREE/OSMatesWorker" "$INTERFACE/Resources"
 cp "$SCRIPTS/../check/check-interface.sh" "$TREE/scripts/check/"
 cp "$SCRIPTS/../check/check-interface/catalog-keys.py" "$TREE/scripts/check/check-interface/"
-for catalog in "$TREE/OSMates" "$TREE/OSMatesWorker" "$TREE/OSMatesAppLauncher" "$INTERFACE/Resources"; do
+for catalog in "$TREE/OSMates" "$TREE/OSMatesWorker" "$INTERFACE/Resources"; do
     echo '{ "sourceLanguage" : "en", "strings" : {}, "version" : "1.0" }' > "$catalog/Localizable.xcstrings"
 done
 cat > "$TREE/OSMates/Plain.swift" <<'SWIFT'

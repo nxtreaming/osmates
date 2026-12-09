@@ -464,6 +464,3 @@ user cannot already do.
     HTTPS, against a SHOULD in MCP, and a client may refuse to open it; its words still say what to do.
 - Amended by [ADR-0235](0235-machine-names-and-host-names.md) on 2026-12-05: `rename` is an operation kind with the `lifecycle` scope and no lease, in the
   operator profile; a host name is the person's, and an allow-ahead command names the machine by its identifier.
-- Point 1 is amended by [ADR-0249](0249-windows-apps-in-mac-windows.md) on 2026-12-09: `com.osmates.OSMates.Daemon.launcher` takes any process and checks each
-  message's sender against the code directory hashes of the launchers osmatesd wrote; it serves one request, a
-  launcher's connection to its machine's worker.

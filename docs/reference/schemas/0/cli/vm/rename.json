@@ -2376,9 +2376,6 @@
         "account": {
           "$ref": "#/$defs/GuestAccount"
         },
-        "appLaunchers": {
-          "type": "boolean"
-        },
         "camera": {
           "$ref": "#/$defs/CameraSettings"
         },
@@ -3387,32 +3384,6 @@
         "filtered"
       ],
       "type": "string"
-    },
-    "SeamlessState": {
-      "properties": {
-        "apps": {
-          "type": "integer"
-        },
-        "machine": {
-          "type": "string"
-        },
-        "on": {
-          "type": "boolean"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "windows": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "apps",
-        "machine",
-        "on",
-        "windows"
-      ],
-      "type": "object"
     },
     "ShareStatus": {
       "properties": {
@@ -4587,9 +4558,6 @@
     },
     "rosetta": {
       "$ref": "#/$defs/RosettaStatus"
-    },
-    "seamless": {
-      "$ref": "#/$defs/SeamlessState"
     },
     "shares": {
       "items": {

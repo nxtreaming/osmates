@@ -822,9 +822,6 @@
     "Add %@ to the PATH" : {
 
     },
-    "Add Apps to the Applications Folder" : {
-
-    },
     "Add Credential…" : {
 
     },
@@ -1228,9 +1225,6 @@
     },
     "Applying…" : {
 
-    },
-    "Apps Only" : {
-      "comment" : "A toolbar item's label: the guest's apps in Mac windows of their own, without its desktop"
     },
     "Ask" : {
 
@@ -2450,9 +2444,6 @@
     "Each Copy Uses" : {
 
     },
-    "Each app in the machine’s Start menu gets an app in the Applications folder, with its own Dock icon, that opens it in Mac windows of its own. Turning this off removes them." : {
-
-    },
     "Each display opens in its own window. A change applies at once while the machine runs." : {
 
     },
@@ -3594,9 +3585,6 @@
 
     },
     "Later" : {
-
-    },
-    "Launchpad" : {
 
     },
     "Learn More" : {
@@ -4794,9 +4782,6 @@
     },
     "Open Again" : {
 
-    },
-    "Open App" : {
-      "comment" : "A Dock menu's submenu of the apps in the machine, which opens the one chosen"
     },
     "Open Desktop & Dock Settings" : {
 
@@ -5998,13 +5983,7 @@
     "Show Another Machine’s Records" : {
 
     },
-    "Show Apps Only" : {
-
-    },
     "Show Credentials" : {
-
-    },
-    "Show Desktop" : {
 
     },
     "Show Images" : {
@@ -6058,9 +6037,6 @@
     "Show all machines, select a credential and click Grant… to give it to this one." : {
 
     },
-    "Show each app of the machine in a Mac window of its own, without the Windows desktop." : {
-
-    },
     "Show every session’s records again" : {
 
     },
@@ -6082,9 +6058,6 @@
     "Show refusals, questions, failures, changed lines and the trail’s gaps" : {
 
     },
-    "Show the apps without the desktop" : {
-
-    },
     "Show the inspector" : {
 
     },
@@ -6098,9 +6071,6 @@
 
     },
     "Show the machine’s snapshots" : {
-
-    },
-    "Show the machine’s whole desktop in its window again." : {
 
     },
     "Show the machine’s window" : {
@@ -6263,9 +6233,6 @@
 
     },
     "Span" : {
-
-    },
-    "Spotlight" : {
 
     },
     "Start" : {
@@ -9224,9 +9191,6 @@
 
     },
     "width" : {
-
-    },
-    "windows" : {
 
     },
     "x86" : {

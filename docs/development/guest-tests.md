@@ -469,15 +469,11 @@ a library machine ask for its snapshots, reverts and restarts with `osmates-agen
 `OSMATES_GUEST_REQUESTS_IMAGE=fedora-44` through `osmates ssh`; it waits out the rate's minute three times. The Windows
 suite's `guest-requests` step and the macOS suite do the same as the account at the screen, and revert and restart
 their machine ([ADR-0131](../adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)).
-The `apps-only` step runs only when `OSMATES_WINDOWS_STEPS` names it, in a Debug build: it drives the worker's apps-only
-view through its `AppsOnlyCheck` default, turns the view on with `vm apps-only`, opens Notepad and File Explorer with
-the agent's `apps/open`, waits up to 90 seconds for each to show under its own launcher, types into Notepad and opens
-its File menu through Notepad's host, minimises and restores it three times, and prints the check's report of frames,
-black frames, restores and input to frame. Its windows show on the Mac's screen for a few minutes, and the launchers
-of the clone's apps stay in `~/Applications/OSMates` until the clone goes; run it on a clone of a base with
-`OSMATES_WINDOWS_ISO=<iso> OSMATES_WINDOWS_BASE=auto OSMATES_WINDOWS_STEPS=apps-only
-INTEGRATION_FILTER=IntegrationTests/Windows/checksWindows make integration`
-([ADR-0249](../adr/0249-windows-apps-in-mac-windows.md)).
+The `app-window` step, only when `OSMATES_WINDOWS_STEPS` names it and in a Debug build, drives the worker's app window
+spike through its `SpikeAppWindow` default: Notepad in a Mac window of its own and then the keyed display, typed,
+clicked, moved, minimised and dragged in the guest, and prints the spike's latency report. Its windows show on the
+Mac's screen for about 25 minutes; touch nothing while it runs, as a real event voids the trial it reaches
+([ADR-0202](../adr/0202-app-window-spike.md)).
 The `trim` step writes 5 GiB on C: and frees it, 4
 GiB with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
 room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails

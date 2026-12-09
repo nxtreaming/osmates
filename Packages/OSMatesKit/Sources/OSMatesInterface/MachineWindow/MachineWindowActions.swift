@@ -15,5 +15,4 @@ import AppKit
     func undoAgentSession(_ sender: Any?)
     func showSnapshots(_ sender: Any?)
     func toggleFullScreenOnAllDisplays(_ sender: Any?)
-    func toggleAppsOnly(_ sender: Any?)
 }

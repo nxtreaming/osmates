@@ -141,9 +141,6 @@ extension VirtualMachineSupervisor {
                 PermissionDenial(operation: "Widening a machine's network access", reason: .personOnly))
         }
         let applied = try await apply(change, of: name)
-        if case .appLaunchers(false) = change {
-            await launchers?.launchersTurnedOff(id, name: configuration?.name ?? record?.status.name ?? name)
-        }
         // A share the guest can write now is read for a repository before the answer says so (ADR-0168).
         if let shareWatch, let added = try? await writableShare(after: change, of: name) {
             _ = await shareWatch.repositoryShares(among: [added], waiting: Self.repositoryRead, fresh: true)
@@ -238,8 +235,6 @@ extension VirtualMachineSupervisor {
         } catch let error as ClipboardError {
             throw ServiceError.clipboardNotOnThisGuest(error.description)
         } catch let error as DragAndDropError {
-            throw ServiceError.settingOutOfRange(error.description)
-        } catch let error as AppLaunchersError {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as EgressRequestError {
             throw ServiceError.invalidInput(error.description)
@@ -460,7 +455,6 @@ extension VirtualMachineSupervisor {
                 }
             }
             append(.renamed(from: configuration.name, to: recorded.name), for: id, name: recorded.name)
-            await launchers?.machineRenamed(id, from: configuration.name, to: recorded.name)
         }
         if recorded.hostName != configuration.hostName {
             records[id]?.status.hostName = recorded.hostName

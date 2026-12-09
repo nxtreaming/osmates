@@ -15,8 +15,6 @@ final class AcceleratedScanout: PresentedDisplay {
         var shown: OSMatesGPU.GPUScanout?
         var isDrawn = false
         var frames = 0
-        // Changes without the cursor's.
-        var pictures = 0
         // The last read, for a look that cannot wait for the renderer.
         var image: CGImage?
     }
@@ -29,9 +27,6 @@ final class AcceleratedScanout: PresentedDisplay {
     func take(_ change: GPUDisplayChange) -> (width: Int, height: Int, isDrawn: Bool)? {
         state.withLock { state in
             state.frames += 1
-            if change != .cursor {
-                state.pictures += 1
-            }
             switch change {
             case .scanout(let shown?):
                 if state.shown?.resource != shown.resource {
@@ -91,10 +86,6 @@ final class AcceleratedScanout: PresentedDisplay {
 
     var frameCount: Int {
         state.withLock { $0.frames }
-    }
-
-    var pictureCount: Int {
-        state.withLock { $0.pictures }
     }
 }
 

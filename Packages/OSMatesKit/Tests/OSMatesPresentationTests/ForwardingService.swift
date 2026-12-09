@@ -318,9 +318,6 @@ final class ForwardingService: VirtualMachineService {
         try await current("resizeDisplay").resizeDisplay(
             of: machine, display: display, width: width, height: height, scale: scale)
     }
-    func setSeamless(machine: String, on: Bool) async throws -> SeamlessState {
-        try await current("setSeamless").setSeamless(machine: machine, on: on)
-    }
     func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
         try await current("guest").guest(request, in: id)
     }

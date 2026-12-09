@@ -20,7 +20,7 @@ import Testing
         "`osmates-remoted` to the app and the command line",
         "Local programs to `osmates-remoted` over HTTP", "The organization's managed preferences",
         "The account service to `osmatesd`", "`osmatesd` to the team, through the account service",
-        "Other local users and processes", "Launchers to `osmatesd` and the worker", "Inside the guest",
+        "Other local users and processes", "Inside the guest",
         "Guest programs to the guest agent", "Guest text to people and models",
     ]
 

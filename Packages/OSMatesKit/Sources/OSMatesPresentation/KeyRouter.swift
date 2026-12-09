@@ -22,9 +22,6 @@ public struct KeyRouter<Token> {
         case secondaryClick
         // The held pointer's mouse moved.
         case motion
-        // An app window's host gave the key to its own menus, as it does ⌘Q and ⌘V, before the router saw it: Command
-        // went with a key, and nothing reaches the guest (ADR-0249 point 11).
-        case menusTook(Key)
     }
 
     public enum Step {
@@ -61,8 +58,6 @@ public struct KeyRouter<Token> {
     public var pasteIsTheMacs: Bool
     // ⌃⌘P is I/O > Capture Pointer, on windows that offer it (ADR-0113).
     public var capturePointerIsTheMacs = false
-    // ⌃⌘A is View > Show Apps Only or Show Desktop, on machines that offer it (ADR-0249 point 2).
-    public var appsOnlyIsTheMacs = false
     // While the window holds the pointer for the relative mouse, Control goes at once and mouse motion spoils the
     // chord, so a game's Ctrl and Alt while the player looks around do not release.
     public var pointerIsHeld = false
@@ -77,7 +72,7 @@ public struct KeyRouter<Token> {
     private var role: Set<Key> = []
     // The style Command went down under; a change applies at its next press.
     private var commandStyle: ShortcutProfile?
-    // ⌘V, ⌃⌘P or ⌃⌘A went to the menus, or a host's menus took a key, so Command's release taps nothing.
+    // ⌘V or ⌃⌘P went to the menus, so Command's release taps nothing.
     private var commandWentToMenus = false
     // A lone Control in Mac Style, which the next event decides: a left press makes it the secondary click, `isUsed`,
     // and anything else sends it first.
@@ -298,11 +293,6 @@ public struct KeyRouter<Token> {
                 chord.interrupt()
             }
             return Outcome()
-        case .menusTook:
-            chord.interrupt()
-            commandWentToMenus = true
-            waitingControl?.isUsed = true
-            return Outcome()
         }
     }
 
@@ -315,8 +305,6 @@ public struct KeyRouter<Token> {
             if pasteIsTheMacs, Self.types(characters, "v") {
                 commandWaits && personModifiers.isEmpty && waitingControl == nil
             } else if capturePointerIsTheMacs, Self.types(characters, "p") {
-                commandWaits && isControlAlone
-            } else if appsOnlyIsTheMacs, Self.types(characters, "a") {
                 commandWaits && isControlAlone
             } else {
                 false
