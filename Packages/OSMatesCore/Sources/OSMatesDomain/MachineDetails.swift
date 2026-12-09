@@ -203,7 +203,8 @@ extension ConfiguredMachine {
         display != nil && (engine == .hypervisor || hasAcceleratedGraphics)
     }
 
-    // Settings have lines of their own in `vm info`, so they stay out, and so do the memory snapshots 3D rules out.
+    // Settings have lines of their own in `vm info`, so they stay out, and so do the memory snapshots 3D rules out on
+    // Linux (ADR-0248).
     public var engineFacts: EngineFacts {
         engineFacts(on: .everyFeature)
     }
@@ -212,7 +213,7 @@ extension ConfiguredMachine {
     public func engineFacts(on macOS: HostMacOS) -> EngineFacts {
         EngineFacts(
             engine: engine, system: operatingSystem, settingsOn: [], adding: takesSound ? [.sound] : [],
-            removing: hasAcceleratedGraphics ? [.memorySnapshots] : [], macOS: macOS)
+            removing: hasAcceleratedGraphics && !savesMemoryWithGPUStopped ? [.memorySnapshots] : [], macOS: macOS)
     }
 
     public var chosenEngineFacts: EngineFacts? {

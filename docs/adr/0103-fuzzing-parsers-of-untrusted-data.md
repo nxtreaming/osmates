@@ -378,3 +378,5 @@ Tools on this platform:
 - Point 7 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-12-07: `agent-replies` gains
   `device/drivers` and `device/install`, in the program that also asks for BitLocker, now named for Windows' requests,
   with the seed `device-drivers`.
+- Point 7 is amended by [ADR-0248](0248-windows-3d-saves-memory-with-the-gpu-stopped.md) on 2026-12-09: the Windows
+  program of `agent-replies` and its seed `device-drivers` gain `device/stop` and `device/start`.

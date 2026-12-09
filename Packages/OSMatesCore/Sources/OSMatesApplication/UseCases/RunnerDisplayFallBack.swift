@@ -19,10 +19,11 @@ extension VirtualMachineRunner {
         "the virtio GPU stopped presenting; Windows shows its basic display on the firmware framebuffer"
     static let gpuDidNotStart = "the virtio GPU's driver did not start in this boot"
 
-    // Nothing while the machine stops; a pass holds its reports, as Basic Display serves while a driver installs.
+    // Nothing while the machine stops; a pass holds its reports, as Basic Display serves while a driver installs, and
+    // so does a GPU stopped for a save (ADR-0248).
     func noteDisplaySource(_ source: DisplaySource) async {
         guard !isShuttingDown else { return }
-        guard !isInstallingDrivers else {
+        guard !isInstallingDrivers, !gpuStoppedForSave, !gpuStartIsDue else {
             heldDisplaySource = source
             return
         }
@@ -54,8 +55,10 @@ extension VirtualMachineRunner {
         await recordFallBack(Self.gpuStopped)
     }
 
-    // A reset ends the boot, with whatever its display showed.
+    // A reset ends the boot, with whatever its display showed; Windows starts a GPU stopped for a save by itself.
     func displayRestarted() async {
+        gpuStoppedForSave = false
+        gpuStartIsDue = false
         bootDisplay = BootDisplay()
         heldDisplaySource = nil
         publish { $0.displaySource = nil }

@@ -23,6 +23,9 @@ extension VirtualMachineRunner {
                 if let refusal {
                     throw ServiceError.memoryNotSaved(machineName, reason: "\(refusal)")
                 }
+                if let refusal = await stopGPUForSave() {
+                    throw ServiceError.memoryNotSaved(machineName, reason: "\(refusal)")
+                }
             }
             let wasRunning = pauseReason == nil
             isTakingSnapshot = true
@@ -61,6 +64,7 @@ extension VirtualMachineRunner {
                     }
                 }
             }
+            await startGPUAfterSave()
             try outcome.get()
             return SnapshotTaken(isWhole: isWhole, networkPath: networkPath, disc: disc)
         }

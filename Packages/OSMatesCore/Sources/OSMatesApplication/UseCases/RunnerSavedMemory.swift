@@ -9,6 +9,11 @@ extension VirtualMachineRunner {
     func savedMemoryRefusal() async -> SavedMemoryRefusal? {
         let attached = attachedUSBNames
         if !attached.isEmpty { return .usbDevicesAttached(attached) }
+        // The save itself asks the agent to stop the GPU (ADR-0248).
+        if memorySaving == .whileGuestStopsGPU {
+            if pauseReason != nil { return .gpuWhilePaused }
+            return readyAgent() == nil ? .gpuWithoutAgent : nil
+        }
         guard memorySaving == .whileGuestDrivesUSB else { return nil }
         if pauseReason == nil, let agent = readyAgent() {
             await askUSBControllers(agent)

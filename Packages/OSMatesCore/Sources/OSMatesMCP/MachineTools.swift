@@ -699,9 +699,10 @@ extension VirtualMachineToolbox {
         return "3D acceleration: on, but the machine starts on the 2D GPU here. \(refusal)"
     }
 
+    // Its memory saves with the GPU stopped (ADR-0248).
     public static let windowsAcceleratedGraphics =
-        "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; the machine can't be suspended or keep its "
-        + "memory in a snapshot."
+        "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; a suspend or a snapshot with memory restarts "
+        + "the GPU, and programs that draw with it can quit."
 
     // The pages the engine maps the guest's addresses in, for a machine whose 3D runs there: 4 KiB where its 3D driver
     // takes no blob alignment, as Windows' and Linux's before 7.2, the Mac's 16 KiB otherwise (ADR-0193 point 7). A run

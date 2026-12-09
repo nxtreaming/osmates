@@ -519,13 +519,22 @@ with a second of them still running fails the same way
 Every Windows machine on the engine with a display has 3D unless it is turned off: the accelerated GPU, PCI revision 2
 in place of the 2D GPU's revision 1 ([ADR-0057](../adr/0057-device-ids.md), amendment of 2026-11-14), with the
 Microsoft-signed Windows 3D driver package, which loads with Secure Boot on and test signing off
-([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.md), the Windows amendment). As with 3D on Linux, such a
-machine has no suspend and no snapshot with memory, so the Windows suite makes its base with `--no-3d` and runs
-`osmates vm set <clone> --no-3d` on each clone it makes, and its steps keep the 2D GPU and viogpudo. Run the 3D round
-on a fresh clone of the base with 3D left on. Its VM maps its memory in 4 KiB pages, and the guest's first touch of
-its memory costs about a quarter of a second more a GiB (ADR-0193 point 7). BAR 0 is 64 MiB of memory, where the
-package's driver hands Windows' basic display a framebuffer when it stops, and the device's registers are in BAR 4,
-32 KiB of their own.
+([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.md), the Windows amendment). The Windows suite makes its base
+with `--no-3d` and runs `osmates vm set <clone> --no-3d` on each clone it makes, so its steps keep the 2D GPU and
+viogpudo. Run the 3D round on a fresh clone of the base with 3D left on. Its VM maps its memory in 4 KiB pages, and
+the guest's first touch of its memory costs about a quarter of a second more a GiB (ADR-0193 point 7). BAR 0 is
+64 MiB of memory, where the package's driver hands Windows' basic display a framebuffer when it stops, and the
+device's registers are in BAR 4, 32 KiB of their own.
+
+A suspend or a snapshot with memory of such a machine stops its GPU through the agent first (`device/stop`); a
+snapshot starts it again after its save (`device/start`), and a resume at the agent's first hand-out
+([ADR-0248](../adr/0248-windows-3d-saves-memory-with-the-gpu-stopped.md)). The save waits up to 10 seconds for the
+renderer to hold no context of the guest's and fails after, with the counts in the worker's log. The worker's log
+says "stopped the GPU for the save" and "started the GPU again". Direct3D and Vulkan programs lose their device, and
+with the signed package many quit with an access violation in its user-mode drivers, as Start, Search and DWM can.
+The 3D round suspends and resumes the clone with a Direct3D 11 program and vkcube open, takes a snapshot with memory
+and reverts to it, then checks that the desktop draws on the GPU again, that a new Direct3D 11 program and vkcube
+run at the display's rate, and that Windows logged no 4101, no live kernel report and no bug check.
 
 At each boot, before the agent serves, the worker checks the GPU's drivers through the agent (`device/drivers`). On
 the accelerated GPU it installs the package on that GPU's device alone (`device/install`) when it is missing, from

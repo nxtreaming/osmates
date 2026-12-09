@@ -33,6 +33,16 @@ struct MachineState: Codable, Equatable, Sendable {
         var displays: [MachineDisplay.SavedState] = []
         var generation: GenerationCounter.SavedState?
 
+        // The restore builds the GPU the save had (ADR-0248).
+        var hasAcceleratedGPU: Bool {
+            devices.contains { device in
+                guard case .pciHost(let host) = device else { return false }
+                return host.functions.values.contains {
+                    if case .acceleratedGPU = $0 { true } else { false }
+                }
+            }
+        }
+
         var tpmVolatileState: Data? {
             devices.lazy.compactMap { device -> Data? in
                 switch device {

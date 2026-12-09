@@ -27,6 +27,7 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
     case xhci(XHCIController.SavedState)
     case nvme(NVMeController.SavedState)
     case gpu(VirtioGPU.SavedState)
+    case acceleratedGPU(AcceleratedVirtioGPU.SavedState)
     case network(VirtioNet.SavedState)
     case fileSystem(VirtioFileSystem.SavedState)
     case socket(VirtioSocket.SavedState)
@@ -57,6 +58,7 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
         case .xhci: "the USB controller"
         case .nvme: "an NVMe controller"
         case .gpu: "the virtio GPU"
+        case .acceleratedGPU: "the virtio GPU with 3D acceleration"
         case .network: "the virtio network device"
         case .fileSystem: "the virtio file system"
         case .socket: "the virtio socket device"

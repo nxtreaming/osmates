@@ -412,6 +412,20 @@ extension MachineStateTests {
         #expect(MachineState.Machine(shape: Self.shape, devices: [.stateless]).tpmVolatileState == nil)
     }
 
+    // A restore builds the GPU its memory was saved with (ADR-0248).
+    @Test func namesTheGPUWith3DItsMemoryHolds() throws {
+        let harness = try AcceleratedGPUHarness(system: .windows, framebuffer: true)
+        defer { harness.device.stop() }
+        let accelerated = try harness.device.capture()
+        let host = { (gpu: DeviceState) in DeviceState.pciHost(PCIHost.SavedState(functions: [0: .stateless, 3: gpu])) }
+        #expect(MachineState.Machine(shape: Self.shape, devices: [.stateless, host(accelerated)]).hasAcceleratedGPU)
+        #expect(!MachineState.Machine(shape: Self.shape, devices: [.stateless, host(.stateless)]).hasAcceleratedGPU)
+        #expect(!MachineState.Machine(shape: Self.shape, devices: [accelerated]).hasAcceleratedGPU, "only on the bus")
+        var state = SavedStates.state()
+        state.machine = MachineState.Machine(shape: Self.shape, devices: [host(accelerated)])
+        #expect(try MachineState.decoded(from: state.encoded()) == state)
+    }
+
     @Test func fitsTheSameMachine() {
         #expect(Self.shape.problems(on: Self.shape).isEmpty)
     }

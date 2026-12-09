@@ -398,6 +398,12 @@ enum AgentRepliesFuzz {
                     _ = try await $0.installDriver(
                         WindowsGraphicsDriver.current.stagedSetupFile, on: WindowsGraphicsDriver.acceleratedGPUID)
                 },
+                Call(name: "device/stop") {
+                    _ = try await $0.stopDevices(matching: WindowsGraphicsDriver.acceleratedGPUID)
+                },
+                Call(name: "device/start") {
+                    _ = try await $0.startDevices(matching: WindowsGraphicsDriver.acceleratedGPUID)
+                },
             ]
         case .appWindows:
             [
@@ -604,6 +610,8 @@ enum AgentRepliesFuzz {
                                 ]
                             ]),
                         result(6, ["restart": false]),
+                        result(7, ["instances": ["PCI\\VEN_1AF4&DEV_1050&SUBSYS_11011AF4&REV_02\\3&11583659&0&18"]]),
+                        result(8, ["instances": []]),
                     ])),
             FuzzSeed(
                 "hello-older-version",

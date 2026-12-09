@@ -275,7 +275,10 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   connection closes; the worker compares the version with the Windows 3D driver package's and passes the INF's name
   only to `pnputil.exe /delete-driver` as one argument, so a guest that lies installs or removes its own drivers and
   nothing else. `device/install` answers one boolean, and the host sends only the package's staged INF path and the
-  accelerated GPU's hardware ID ([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
+  accelerated GPU's hardware ID ([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)). `device/stop` and
+  `device/start` answer at most 64 instances of that form, which only the worker's log shows; the host sends only the
+  accelerated GPU's hardware ID, and a guest that lies about them stops or keeps its own GPU, which its saved memory
+  then holds stopped or refuses to save ([ADR-0248](adr/0248-windows-3d-saves-memory-with-the-gpu-stopped.md)).
   A Windows creation's first logon record, which `osmatesd` reads through the agent's process output, 4 KiB at most,
   counts only as a line that is one of the first logon's step names; the creation fails with the host's words for
   that step, and other lines are left out ([ADR-0072](adr/0072-guest-side-faults.md)).

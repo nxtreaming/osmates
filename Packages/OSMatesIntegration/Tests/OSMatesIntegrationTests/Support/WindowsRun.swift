@@ -273,8 +273,8 @@ final class WindowsRun {
         try clone(base, manifest)
     }
 
-    // With 3D off, which every Windows machine has by default: the steps suspend it and take snapshots with memory
-    // (ADR-0193).
+    // With 3D off, so that the steps keep the 2D GPU and viogpudo (ADR-0193); the 3D round suspends with it on
+    // (ADR-0248).
     private func clone(_ base: WindowsBase, _ manifest: WindowsBaseManifest) throws {
         let started = ContinuousClock.now
         let output = try environment.run(

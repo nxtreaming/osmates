@@ -19,7 +19,8 @@ import Testing
         return machine
     }
 
-    // A machine made before 3D reached Windows has no setting, and its next start has the accelerated GPU.
+    // A machine made before 3D reached Windows has no setting, and its next start has the accelerated GPU, whose memory
+    // saves with the GPU stopped (ADR-0248).
     @Test func aMachineWithoutTheSettingStartsWith3D() async throws {
         let machine = try await windows("win")
         #expect(try await world.library.machine(named: "win").acceleratedGraphics == nil)
@@ -27,7 +28,7 @@ import Testing
         _ = try await world.supervisor.startMachine(named: "win")
         let assignment = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
         #expect(assignment.spec.acceleratedGraphics == true && assignment.spec.hasAcceleratedGraphics)
-        #expect(!assignment.spec.engineFacts.has.contains(.memorySnapshots))
+        #expect(assignment.spec.engineFacts.has.contains(.memorySnapshots))
     }
 
     @Test func turnsItOffAndOnWhileShutDown() async throws {

@@ -327,6 +327,9 @@ public enum MemorySaving: Sendable, Equatable {
     // The saved memory loads only while the guest drives the USB controller under its USB devices, such as a display's
     // keyboard and pointer: Virtualization.framework's for a Linux guest (ADR-0079 point 13).
     case whileGuestDrivesUSB
+    // Only with the GPU stopped in the guest, which its agent does at the save: a Windows guest's GPU with 3D
+    // acceleration on the engine, whose renderer nothing saves (ADR-0248).
+    case whileGuestStopsGPU
     case unsupported(String)
 }
 
