@@ -98,6 +98,8 @@ public indirect enum DaemonRequest: Codable, Equatable, Sendable {
     case perform([InputAction], machine: VirtualMachineID, frame: FrameID?)
     case showWindow(machine: VirtualMachineID)
     case resizeDisplay(machine: String, display: Int, width: Int, height: Int, scale: Int?)
+    // A Windows machine's apps in Mac windows of their own (ADR-0249 point 2).
+    case setSeamless(machine: String, on: Bool)
     case guest(GuestRequest, machine: VirtualMachineID)
     case waitForGuestAgent(VirtualMachineID, wait: Duration)
     case signIn(machine: String, assumingLocked: Bool)
@@ -168,6 +170,11 @@ public indirect enum DaemonRequest: Codable, Equatable, Sendable {
     case admitCredentialFlow(sourcePort: UInt16, host: CredentialHost, worker: Int32, machine: VirtualMachineID)
     // A view osmatesd opened ended in the worker, which the trail records by its device (ADR-0174).
     case remoteViewEnded(UUID, RemoteViewEnd, worker: Int32, machine: VirtualMachineID)
+    // The guest's apps, an icon osmatesd asked for, and a launcher to open, from the machine's worker (ADR-0249 points
+    // 12 and 13).
+    case launcherApps(machine: VirtualMachineID, apps: [GuestApp], digest: String)
+    case launcherIcon(machine: VirtualMachineID, icon: String, pixels: Data)
+    case openLauncher(machine: VirtualMachineID, app: String)
 
     // The first message of every session of `osmates mcp` and `osmates agent` (ADR-0077 point 1, ADR-0143).
     case openAgentSession(AgentSessionHello)
@@ -351,7 +358,7 @@ public indirect enum DaemonRequest: Codable, Equatable, Sendable {
     public var allowedCallers: Set<DaemonCaller> {
         switch self {
         case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks,
-            .credentialRoutes, .admitCredentialFlow, .remoteViewEnded:
+            .credentialRoutes, .admitCredentialFlow, .remoteViewEnded, .launcherApps, .launcherIcon, .openLauncher:
             [.worker]
         // Only through the helper, as the device it names (ADR-0174).
         case .openRemoteView, .sessionUndo:
@@ -414,7 +421,7 @@ public indirect enum DaemonRequest: Codable, Equatable, Sendable {
         case .stop, .suspendMachine, .startMachine:
             [.app, .person, .worker, .agent, .device]
         case .status, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay,
-            .perform, .resizeDisplay, .guest, .waitForGuestAgent, .listTemplates, .latestRestoreImage,
+            .perform, .resizeDisplay, .setSeamless, .guest, .waitForGuestAgent, .listTemplates, .latestRestoreImage,
             .thumbnail, .inspectInstallationFile, .inspectDiskImage, .offeredChecksum, .storageEstimate,
             .cloneMachine,
             .deleteMachine, .createSnapshot, .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen,
@@ -461,6 +468,9 @@ public enum DaemonReply: Codable, Equatable, Sendable {
     case displayState(DisplayState)
     case displayWait(DisplayWait)
     case displayResize(DisplayResizeResult)
+    case seamless(SeamlessState)
+    // The icons osmatesd has no pixels for, and the apps that have a launcher (ADR-0249 point 12).
+    case launcherIconsWanted(LauncherIconsWanted)
     case guest(GuestReply)
     case guestAgentWait(GuestAgentWait)
     case verification(Verification)
@@ -619,6 +629,11 @@ public enum WorkerRequest: Codable, Equatable, Sendable {
     // A firmware update's steps in Windows, which osmatesd alone sends and no client's request carries (ADR-0172).
     case bitLocker(BitLockerRequest)
     case waitForWindowsBoot(timeout: Duration)
+    // A Windows machine's apps in Mac windows of their own; the endpoint's reply carries it as its attachment (ADR-0249
+    // points 2 and 13).
+    case setSeamless(on: Bool, opening: String?)
+    case seamlessState
+    case seamlessEndpoint(app: String?, opened: Bool)
 }
 
 public enum WorkerReply: Codable, Equatable, Sendable {
@@ -658,6 +673,9 @@ public enum WorkerReply: Codable, Equatable, Sendable {
     case guestStream
     // The view's socket travels as the reply's attachment (ADR-0174).
     case view
+    case seamless(SeamlessState)
+    // The worker's XPC endpoint travels as the reply's attachment (ADR-0249 point 13).
+    case endpoint
     case done
     case failure(ServiceError)
     case rejected(String)

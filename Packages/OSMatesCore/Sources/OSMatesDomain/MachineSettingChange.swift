@@ -14,13 +14,16 @@ import Foundation
 // and the Mac's camera that feeds it, at any time, which a running machine's worker applies first (ADR-0198), an engine
 // machine's security key while it is stopped, as the worker opens its passkeys at a start (ADR-0199), and nested
 // virtualization while it is stopped, on a Mac whose engine offers it (ADR-0205). A name at any time, which a running
-// machine's worker takes for its windows' titles, and a host name while it is shut down (ADR-0235).
+// machine's worker takes for its windows' titles, and a host name while it is shut down (ADR-0235). Whether a Windows
+// machine's apps get launchers at any time, which a running machine's worker follows (ADR-0249 point 15).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     // Either or both; nil keeps the one there is.
     case rename(name: String?, hostName: String?)
     case clipboard(ClipboardSharing)
     // Files dragged across a Windows or macOS guest's window (ADR-0243).
     case dragAndDrop(Bool)
+    // A Windows machine on the engine: its apps' launchers in Applications (ADR-0249 point 15).
+    case appLaunchers(Bool)
     // Adds a share, or replaces the one of its name (ADR-0043).
     case share(SharedFolder)
     case unshare(name: String)
@@ -78,8 +81,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         switch self {
         case .rename(_, let hostName):
             hostName == nil ? .anyTime : .whileStopped
-        case .clipboard, .dragAndDrop, .share, .unshare, .shareReadOnly, .shortcuts, .forward, .unforward, .mute,
-            .microphone, .camera, .cameraDevice, .keepsMacAwake, .egress, .disc:
+        case .clipboard, .dragAndDrop, .appLaunchers, .share, .unshare, .shareReadOnly, .shortcuts, .forward,
+            .unforward, .mute, .microphone, .camera, .cameraDevice, .keepsMacAwake, .egress, .disc:
             .live
         case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics, .displayCount,
             .highDynamicRange, .secureBoot, .securityKey, .nestedVirtualization:
@@ -120,6 +123,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard !on || spec.guestSystem.map(DragAndDrop.takesFiles) != false else {
                 throw DragAndDropError.notOnThisGuest(spec.guestSystem)
             }
+        case .appLaunchers(let on):
+            guard !on || AppLaunchers.takes(spec) else { throw AppLaunchersError.notOnThisMachine }
         case .share:
             guard spec.guestSystem?.hasGuestAgent != false else { throw NoGuestAgentError("Shared folders") }
             try SharedFolder.validate(applied(to: spec.shares ?? []))
@@ -219,6 +224,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             if let hostName { configuration.hostName = hostName }
         case .clipboard(let sharing): configuration.clipboard = sharing
         case .dragAndDrop(let on): configuration.dragAndDrop = on ? nil : false
+        case .appLaunchers(let on): configuration.appLaunchers = on ? nil : false
         case .share, .unshare, .shareReadOnly: configuration.shares = applied(to: configuration.shares)
         case .shortcuts(let profile): configuration.shortcuts = profile
         case .cpuCount(let count): configuration.cpuCount = count
@@ -284,6 +290,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .rename(let name?, _): spec.name = name
         case .clipboard(let sharing): spec.clipboard = sharing
         case .dragAndDrop(let on): spec.dragAndDrop = on ? nil : false
+        case .appLaunchers(let on): spec.appLaunchers = on ? nil : false
         case .share, .unshare, .shareReadOnly: spec.shares = applied(to: spec.shares ?? [])
         case .shortcuts(let profile): spec.shortcuts = profile
         case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
@@ -397,6 +404,7 @@ extension MachineSettingChange: CustomStringConvertible {
                 separator: ", ")
         case .clipboard(let sharing): "clipboard \(sharing.rawValue)"
         case .dragAndDrop(let on): "drag and drop \(on ? "on" : "off")"
+        case .appLaunchers(let on): "apps in Applications \(on ? "on" : "off")"
         case .share(let share):
             "share \(share.name) at \(share.folder.path(percentEncoded: false))" + (share.readOnly ? ", read-only" : "")
                 + (share.events ? "" : ", without events")
@@ -522,6 +530,7 @@ public protocol ConfigurableMachine: ConfiguredMachine {
     var hostName: String { get set }
     var clipboard: ClipboardSharing { get set }
     var dragAndDrop: Bool? { get set }
+    var appLaunchers: Bool? { get set }
     var shares: [SharedFolder] { get set }
     var shortcuts: ShortcutProfile? { get set }
     var cpuCount: Int { get set }
@@ -563,5 +572,24 @@ extension ConfigurableMachine {
     // HDR the guest's display driver does not draw: the window shows its 8-bit picture as before (ADR-0206).
     public var guestDrawsNoHighDynamicRange: Bool {
         highDynamicRange == true && takesHighDynamicRange && !operatingSystem.displayDriverDrawsHighDynamicRange
+    }
+}
+
+// Which machines' apps get launchers in Applications, each its own app on the Mac (ADR-0249 points 1 and 15).
+public enum AppLaunchers {
+    public static func takes(system: GuestOperatingSystem?, engine: VirtualMachineEngineKind, hasDisplay: Bool) -> Bool {
+        system == .windows && engine == .hypervisor && hasDisplay
+    }
+
+    public static func takes(_ spec: VirtualMachineSpec) -> Bool {
+        takes(system: spec.guestSystem, engine: spec.boot.engine, hasDisplay: spec.display != nil)
+    }
+}
+
+public enum AppLaunchersError: Error, Hashable, Sendable, CustomStringConvertible {
+    case notOnThisMachine
+
+    public var description: String {
+        "Only Windows machines on the OSMates engine show their apps in Mac windows of their own."
     }
 }

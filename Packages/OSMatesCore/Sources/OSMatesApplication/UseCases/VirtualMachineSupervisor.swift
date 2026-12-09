@@ -297,6 +297,8 @@ public actor VirtualMachineSupervisor {
     private var updatingMacOS: Set<VirtualMachineID> = []
     // Which writable shares hold a repository, which `info` names (ADR-0168).
     var shareWatch: ShareWatch?
+    // Set after both exist: the launchers read machines through the library (ADR-0249 point 12).
+    var launchers: (any MachineLaunchers)?
     let timing: Timing
     private let clockNow: @Sendable () -> SuspendingClock.Instant
     var records: [VirtualMachineID: Record] = [:]
@@ -924,6 +926,7 @@ public actor VirtualMachineSupervisor {
             throw ServiceError.machineRunning(machine.name)
         }
         try await library.delete(machine)
+        await launchers?.machineDeleted(machine.id, name: machine.name)
         records[machine.id] = nil
         thumbnails[machine.id] = nil
         // An imported machine's identifier comes back when it is imported again (ADR-0117).
@@ -1577,6 +1580,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 }
             }
             info.memory = try? await answered(by: id, call: "the memory", within: quick) { try await control.memory() }
+            if AppLaunchers.takes(record.spec) {
+                info.seamless = try? await answered(by: id, call: "whether its apps show alone", within: quick) {
+                    try await control.seamlessState()
+                }
+            }
             do {
                 info.clipboard = try await answered(by: id, call: "the clipboard's status", within: quick) {
                     try await control.clipboardStatus()

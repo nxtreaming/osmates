@@ -41,6 +41,7 @@ import Testing
             timeout: .seconds(1)),
         .perform([.type("x")], machine: id, frame: nil), .showWindow(machine: id),
         .resizeDisplay(machine: "dev", display: 0, width: 800, height: 600, scale: nil),
+        .setSeamless(machine: "dev", on: true),
         .waitForGuestAgent(id, wait: .seconds(1)), .signIn(machine: "dev", assumingLocked: false),
         .setPassword("pw-7f3a", machine: "dev"), .sshEndpoint(machine: "dev", user: nil, renewHostKey: false),
         .openGuestStream(machine: "dev", port: 22), .changeForwards(machine: "dev", add: [], remove: []),
@@ -76,6 +77,9 @@ import Testing
         .credentialRoutes(gateway: IPAddress("192.168.64.1")!, worker: 7, machine: id),
         .admitCredentialFlow(sourcePort: 51_000, host: CredentialHost(name: "api.github.com"), worker: 7, machine: id),
         .reportSetUp(MacOSLocale.NotSet(), worker: 7, machine: id),
+        .launcherApps(machine: id, apps: [GuestApp(id: "a", name: "A", icon: String(repeating: "a", count: 64))], digest: "d"),
+        .launcherIcon(machine: id, icon: String(repeating: "a", count: 64), pixels: Data(count: 4)),
+        .openLauncher(machine: id, app: "a"),
         .openAgentSession(AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: .full, reportedName: nil))),
         .machineAccess,
         .acquireControl(machine: "dev", minutes: nil, wait: .zero), .releaseControl(machine: "dev"),
@@ -184,7 +188,7 @@ import Testing
     static func expected(_ request: DaemonRequest) -> Expected {
         switch request {
         case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .isolate, .attachUSB,
-            .detachUSB, .perform, .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream,
+            .detachUSB, .perform, .resizeDisplay, .setSeamless, .signIn, .setPassword, .sshEndpoint, .openGuestStream,
             .changeForwards,
             .cloneMachine,
             .makeTemplate, .removeTemplate,
@@ -215,7 +219,7 @@ import Testing
             .writePreparationDisc,
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
             .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .credentialRoutes, .admitCredentialFlow,
-            .openAgentSession, .machineAccess, .approvals,
+            .launcherApps, .launcherIcon, .openLauncher, .openAgentSession, .machineAccess, .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
@@ -237,7 +241,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 170, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 174, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 

@@ -28,6 +28,9 @@ public enum UpdateBootstrap {
     public static let remoteBundleProgram = "Contents/Helpers/osmates-remoted"
     // The helper's own Mach service, through which osmatesd has launchd start it (ADR-0150 point 3).
     public static let remoteWakeService = "com.osmates.OSMates.Remote"
+    // The launchers' service, which takes any process and holds each message to a launcher's code directory hash
+    // (ADR-0249 point 13).
+    public static let launcherService = "com.osmates.OSMates.Daemon.launcher"
 
     // The envelope: every message carries `build`; one with `bootstrap` is read whatever its build.
     public static let buildKey = "build"

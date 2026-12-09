@@ -2664,7 +2664,7 @@ extension VirtualMachineRunner: MachineControl {
             try await applySound(change, to: current.spec)
         case .camera, .cameraDevice:
             try await applyCamera(change, to: current.spec)
-        case .keepsMacAwake, .dragAndDrop:
+        case .keepsMacAwake, .dragAndDrop, .appLaunchers:
             break
         case .egress(let edit):
             _ = try await applyEgress(edit)
@@ -2686,6 +2686,19 @@ extension VirtualMachineRunner: MachineControl {
             assignment?.spec = spec
         }
         keepMacAwake()
+    }
+
+    // The worker shows a Windows machine's apps alone once it serves them (ADR-0249).
+    public func setSeamless(_ on: Bool, opening: String?) async throws -> SeamlessState {
+        throw ServiceError.guestFeatureUnavailable("This worker does not show a machine's apps alone yet.")
+    }
+
+    public func seamlessState() async throws -> SeamlessState {
+        throw ServiceError.guestFeatureUnavailable("This worker does not show a machine's apps alone yet.")
+    }
+
+    public func seamlessEndpoint(app: String?, opened: Bool) async throws -> SeamlessEndpoint {
+        throw ServiceError.guestFeatureUnavailable("This worker does not show a machine's apps alone yet.")
     }
 
     // The policy the run took, which a rejoin brings to a restarted osmatesd (ADR-0086).

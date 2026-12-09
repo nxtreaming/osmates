@@ -822,6 +822,9 @@
     "Add %@ to the PATH" : {
 
     },
+    "Add Apps to the Applications Folder" : {
+
+    },
     "Add Credential…" : {
 
     },
@@ -2444,6 +2447,9 @@
     "Each Copy Uses" : {
 
     },
+    "Each app in the machine’s Start menu gets an app in the Applications folder, with its own Dock icon, that opens it in Mac windows of its own. Turning this off removes them." : {
+
+    },
     "Each display opens in its own window. A change applies at once while the machine runs." : {
 
     },
@@ -3585,6 +3591,9 @@
 
     },
     "Later" : {
+
+    },
+    "Launchpad" : {
 
     },
     "Learn More" : {
@@ -6058,6 +6067,9 @@
     "Show refusals, questions, failures, changed lines and the trail’s gaps" : {
 
     },
+    "Show the apps without the desktop" : {
+
+    },
     "Show the inspector" : {
 
     },
@@ -6233,6 +6245,9 @@
 
     },
     "Span" : {
+
+    },
+    "Spotlight" : {
 
     },
     "Start" : {
@@ -9191,6 +9206,9 @@
 
     },
     "width" : {
+
+    },
+    "windows" : {
 
     },
     "x86" : {

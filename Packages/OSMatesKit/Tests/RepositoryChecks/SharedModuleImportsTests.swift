@@ -26,6 +26,7 @@ import Testing
         "OSMatesIntegrationSupport": ["OSMatesDomain"],
         "OSMatesInterface": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesLanguageModel": ["OSMatesApplication", "OSMatesDomain"],
+        "OSMatesLaunchers": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesPresentation": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesRemote": ["OSMatesApplication", "OSMatesDomain", "OSMatesProcess"],
         "OSMatesReports": ["OSMatesApplication", "OSMatesDomain"],

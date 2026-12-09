@@ -511,6 +511,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var engine: EngineFacts?
     // What a library machine reaches past its own disks, in one place (ADR-0243).
     public var reach: MachineReach?
+    // A running Windows machine's apps in windows of their own, as its worker says (ADR-0249 point 2).
+    public var seamless: SeamlessState?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,

@@ -47,6 +47,8 @@ let package = Package(
         .library(name: "OSMatesRemote", targets: ["OSMatesRemote"]),
         // What a seamless window host and the worker say, which a launcher links without OSMatesCore (ADR-0249).
         .library(name: "OSMatesSeamlessWire", targets: ["OSMatesSeamlessWire"]),
+        // osmatesd's launchers of the guests' apps and their service, which only osmatesd links (ADR-0249).
+        .library(name: "OSMatesLaunchers", targets: ["OSMatesLaunchers"]),
     ],
     dependencies: [
         .package(path: "../OSMatesCore"),
@@ -134,6 +136,7 @@ let package = Package(
         .target(name: "OSMatesThirdParty", dependencies: [core, "OSMatesSBOM"]),
         // No other module of OSMates: a launcher links it alone (ADR-0249 point 12).
         .target(name: "OSMatesSeamlessWire"),
+        .target(name: "OSMatesLaunchers", dependencies: [core, "OSMatesSeamlessWire"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
         // virglrenderer and libepoxy; a bundle embeds ANGLE, the render server, the Vulkan loader and KosmicKrisp.
@@ -247,6 +250,9 @@ let package = Package(
                 .product(name: "SwiftASN1", package: "swift-asn1"),
             ]),
         .testTarget(name: "OSMatesReportsTests", dependencies: [core, "OSMatesReports", "OSMatesTesting"]),
+        .testTarget(
+            name: "OSMatesLaunchersTests",
+            dependencies: [core, "OSMatesLaunchers", "OSMatesSeamlessWire"]),
         .testTarget(
             name: "OSMatesThirdPartyTests", dependencies: [core, "OSMatesThirdParty", "OSMatesSBOM"],
             resources: [.copy("Fixtures")]),
