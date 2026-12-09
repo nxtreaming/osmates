@@ -22,9 +22,9 @@ extension MachineWindowModelTests {
         #expect(model.shortcuts == .pc, "the answer shows at once")
 
         _ = try await supervisor.change(.egress(.mode(.blocked)), of: "dev")
-        try await eventually(timeout: .seconds(3)) { model.egressMode == .blocked }
+        try await observing { model.egressMode == .blocked }
         _ = try await supervisor.change(.shortcuts(.mac), of: "dev")
-        try await eventually(timeout: .seconds(3)) { model.shortcuts == .mac }
+        try await observing { model.shortcuts == .mac }
     }
 
     // osmatesd's reads do not wait for its changes: a read that began before a change from here answered does not undo
