@@ -156,7 +156,8 @@ date: 2026-12-09
     - its icon is the guest's 256 pixel icon with OSMates' icon at a third of its size over the lower trailing corner,
       as the Dock shows a minimised window's app, so a guest app never looks like a Mac app; osmatesd draws it and
       writes the `.icns` with ImageIO from pixels it checked, and decodes nothing the guest sent;
-    - it is signed ad hoc with `/usr/bin/codesign --force --sign - --identifier <bundle identifier>`, then registered
+    - it is signed ad hoc with `/usr/bin/codesign --force --sign - --preserve-metadata=entitlements,flags --identifier
+      <bundle identifier>`, which keeps the template's hardened runtime and Enhanced Security entitlements, then registered
       with `LSRegisterURL`. osmatesd keeps each launcher's code directory hash, its app and its build in the library
       (`launchers.json`).
 
@@ -192,8 +193,10 @@ date: 2026-12-09
 
 - Each guest app is a Mac app to the person: Dock tile, ⌘Tab, Hide, ⌘`, the Window menu and Mission Control work per
   app, and Spotlight and the Apps view find it by its name, with OSMates' corner on its icon.
-- Launchers are code the person's Mac signs ad hoc. They are not Developer ID signed or notarized, have no hardened
-  runtime library checks beyond the system's, and cost about 2 MB each. osmatesd knows them by their code directory
+- Launchers are code the person's Mac signs ad hoc. They are not Developer ID signed or notarized, and cost about
+  2 MB each. They keep the hardened runtime and Enhanced Security's entitlements, which macOS 27 takes from ad hoc
+  code: measured on 2026-12-09, a template so signed started, and a copy with a restricted entitlement was killed as it
+  started. osmatesd knows them by their code directory
   hash, so a changed launcher no longer reaches a machine. A launcher can do what the person's command line can do to
   its machine's display and input, nothing on others.
 - The guest draws pixels anywhere on the Mac's screen below the menu bar, without OSMates' chrome, inside windows
