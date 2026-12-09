@@ -1,21 +1,21 @@
 #!/bin/bash
 # The network matrix of ADR-0078, run by a person on their Mac with no other machine running. Each row puts the Mac in
 # a state, runs IntegrationTests/NetworkStart with OSMATES_NETWORK_CONDITION set to the row, and records what the
-# suite printed, the Mac's routes and, in the tunnel and vpn rows, whether the Mac reached the internet meanwhile in
+# suite printed, the Mac's routes and, in the vpn row, whether the Mac reached the internet meanwhile in
 # .build/network-matrix/<date>.md. The trap puts the Mac back however it ends, except macOS's network sharing
 # service: once it stops answering, `sudo pfctl -E` brings it back until a restart, yet pf held on would hide the bug
 # in later rows. So after each row the probe asks it for a network, and the matrix stops and asks for a restart when
 # it does not answer.
 #
 # Rows: stealth-on, stealth-off (the firewall's stealth mode), sharing-hung (InternetSharing stopped with SIGSTOP),
-# sharing-killed (killed as a start begins; launchd starts it again), tunnel-split, tunnel-split-dns, tunnel-full (a
-# WireGuard bed: a server machine in the library on a shared network of its own and the Mac's wg-quick with
-# Table = off), vpn (a full-tunnel VPN the person already uses). stealth-off-after-restart is run alone, right after a
-# restart with stealth mode off. In sharing-hung the script asks the person to press Start Without Network in the
-# library, and resumes the service when the suite asks.
+# sharing-killed (killed as a start begins; launchd starts it again), vpn (a full-tunnel VPN the person already uses,
+# which they turn on and off). stealth-off-after-restart is run alone, right after a restart with stealth mode off. In
+# sharing-hung the script asks the person to press Start Without Network in the library, and resumes the service when
+# the suite asks. No row sets the Mac's routes or name servers, or tunnels it to a machine on the same Mac: such a row
+# left the Mac without name service on 2026-12-09 (ADR-0078).
 #
-# Root, through sudo, which asks once and is kept alive, is used for socketfilterfw, kill and killall, and wg-quick
-# only; make runs as the person.
+# Root, through sudo, which asks once and is kept alive, is used for socketfilterfw, kill and killall only; make runs
+# as the person.
 #
 # Usage: scripts/test/network-matrix.sh [--probe] [--row <row>] [--windows <machine>]
 #   --probe     the day-0 rows with scripts/probes/network-start instead of the suite: stealth-on, stealth-off,
@@ -33,9 +33,6 @@ firewall=/usr/libexec/ApplicationFirewall/socketfilterfw
 cli="$repo/.build/xcode/Build/Products/Debug/OSMates.app/Contents/Helpers/osmates"
 guest="$repo/.cache/guest-images/test-guest"
 probe="$repo/.build/network-start-probe"
-bed=nw-bed
-bed_address=10.97.0.10
-wg_conf="$out/wg/utun-nw.conf"
 tunnel=""
 stuck=""
 
@@ -55,7 +52,7 @@ done
 if [ "$mode" = probe ]; then
     rows="stealth-on stealth-off sharing-hung sharing-killed"
 else
-    rows="stealth-on stealth-off sharing-hung sharing-killed tunnel-split tunnel-split-dns tunnel-full vpn"
+    rows="stealth-on stealth-off sharing-hung sharing-killed vpn"
 fi
 [ -n "$only" ] && rows=$only
 
@@ -65,14 +62,13 @@ say() { printf '%s\n' "$*" | tee -a "$report"; }
 global_was=$("$firewall" --getglobalstate | grep -q "enabled" && echo on || echo off)
 stealth_was=$("$firewall" --getstealthmode | grep -qi "is on" && echo on || echo off)
 
-echo "The matrix asks for your password once, for socketfilterfw, kill, killall and wg-quick."
+echo "The matrix asks for your password once, for socketfilterfw, kill and killall."
 sudo -v
 ( while sleep 50; do sudo -n -v || exit; done ) &
 keeper=$!
 holder=""
 watcher=""
 sampler=""
-bed_up=""
 
 # Once, at the exit; an interrupt ends the script first, while sudo is still kept alive.
 restore() {
@@ -84,9 +80,6 @@ restore() {
         sudo -n kill -CONT "$pid" || failed+=("InternetSharing ($pid) resumed")
     done
     [ -n "$holder" ] && kill "$holder" 2>/dev/null
-    if [ -n "$bed_up" ]; then
-        sudo -n wg-quick down "$wg_conf" > /dev/null 2>&1 || failed+=("the tunnel $wg_conf taken down")
-    fi
     sudo -n "$firewall" --setglobalstate "$global_was" > /dev/null || failed+=("the firewall $global_was")
     sudo -n "$firewall" --setstealthmode "$stealth_was" > /dev/null || failed+=("stealth mode $stealth_was")
     rm -f "$marker" "$marker".*
@@ -116,7 +109,6 @@ routes() {
         echo '```'
         netstat -rn -f inet
         route -n get default 2>&1
-        route -n get 10.99.0.1 2>&1
         scutil --nwi
         echo '```'
     } >> "$report"
@@ -232,111 +224,6 @@ probe_row() {
     "$probe" "$guest" "$out/probe" "$row" 2>&1 | tee -a "$report"
 }
 
-# The bed's server: a library Ubuntu machine with WireGuard on 10.99.0.1, dnsmasq answering bed.test and a TCP
-# listener on 10.99.0.1:5300. The Mac's end has Table = off, so that the row's routes are its own. A network that
-# follows the Mac's route would follow the tunnel the bed carries and send the bed's own traffic into it (ADR-0078,
-# amended 2026-12-08), so the bed is on a shared network of its own that names the interface of the Mac's default
-# route, at a fixed address.
-start_bed() {
-    local variant=$1
-    if ! command -v wg-quick > /dev/null || ! command -v wireguard-go > /dev/null; then
-        say "wg-quick or wireguard-go is missing: brew install wireguard-tools wireguard-go. The row is not run."
-        return 1
-    fi
-    local interface
-    interface=$(route -n get default | awk '/interface:/ { print $2 }')
-    case "$interface" in
-    en*) ;;
-    *)
-        say "The Mac's default route goes through '$interface', not Ethernet or Wi-Fi; turn the VPN off first."
-        return 1
-        ;;
-    esac
-    "$cli" vm info "$bed" > /dev/null 2>&1 || "$cli" vm create "$bed" --image ubuntu-26.04 --memory 2G --disk 8G
-    local info
-    info=$("$cli" vm info "$bed" --json)
-    if ! printf '%s' "$info" | grep -q "\"fixedAddress\" *: *\"$bed_address\"" \
-        || ! printf '%s' "$info" | grep -q "\"networkInterface\" *: *\"$interface\""; then
-        # vm stop returns at once; the change waits for the shutdown.
-        "$cli" vm stop "$bed" > /dev/null 2>&1 || true
-        local tries=0
-        until "$cli" vm set "$bed" --network "shared:$bed" --address "$bed_address" --interface "$interface" \
-            > /dev/null 2>&1; do
-            tries=$((tries + 1))
-            if [ "$tries" -ge 45 ]; then
-                say "The bed is not on shared:$bed at $bed_address through $interface: $cli vm set $bed" \
-                    "--network shared:$bed --address $bed_address --interface $interface"
-                return 1
-            fi
-            sleep 2
-        done
-    fi
-    "$cli" vm start "$bed" --wait agent > /dev/null 2>&1 || true
-    mkdir -p "$out/wg"
-    [ -f "$out/wg/mac.key" ] || wg genkey > "$out/wg/mac.key"
-    local mac_public server_public server
-    mac_public=$(wg pubkey < "$out/wg/mac.key")
-    "$cli" vm exec "$bed" -- sh -c '
-        set -e
-        command -v wg > /dev/null && command -v dnsmasq > /dev/null && command -v socat > /dev/null ||
-            { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq wireguard dnsmasq socat; }
-        [ -f /etc/wireguard/server.key ] || wg genkey > /etc/wireguard/server.key
-        sysctl -q -w net.ipv4.ip_forward=1
-        iptables -t nat -C POSTROUTING -s 10.99.0.0/24 -j MASQUERADE 2> /dev/null ||
-            iptables -t nat -A POSTROUTING -s 10.99.0.0/24 -j MASQUERADE' > /dev/null
-    server_public=$("$cli" vm exec "$bed" -- sh -c 'wg pubkey < /etc/wireguard/server.key')
-    "$cli" vm exec "$bed" -- sh -c "
-        printf '[Interface]\nAddress = 10.99.0.1/24\nListenPort = 51820\nPostUp = wg set %%i private-key /etc/wireguard/server.key\n\n[Peer]\nPublicKey = $mac_public\nAllowedIPs = 10.99.0.2/32\n' > /etc/wireguard/wg0.conf
-        wg-quick down wg0 2> /dev/null || true
-        wg-quick up wg0
-        pkill dnsmasq || true
-        dnsmasq --interface=wg0 --bind-interfaces --address=/bed.test/10.99.0.1
-        pkill -f 'socat TCP-LISTEN:5300' || true
-        nohup socat TCP-LISTEN:5300,bind=10.99.0.1,fork,reuseaddr SYSTEM:'echo bed' > /dev/null 2>&1 &" > /dev/null
-    server=$bed_address
-    "$cli" vm info "$bed" --json | grep -q "\"address\" *: *\"$server\"" ||
-        say "The bed does not report $server as its address yet; the tunnel may not come up."
-    local dns="" up="route -q -n add -inet 10.99.0.0/24 -interface %i"
-    case "$variant" in
-    tunnel-split-dns) dns="DNS = 10.99.0.1" ;;
-    tunnel-full)
-        dns="DNS = 10.99.0.1"
-        up="$up; route -q -n add -inet 0.0.0.0/1 -interface %i; route -q -n add -inet 128.0.0.0/1 -interface %i"
-        ;;
-    esac
-    cat > "$wg_conf" << CONF
-[Interface]
-PrivateKey = $(cat "$out/wg/mac.key")
-Address = 10.99.0.2/24
-Table = off
-$dns
-PostUp = $up
-
-[Peer]
-PublicKey = $server_public
-Endpoint = $server:51820
-AllowedIPs = 0.0.0.0/0
-PersistentKeepalive = 15
-CONF
-    chmod 600 "$wg_conf"
-    sudo -n wg-quick up "$wg_conf" > /dev/null 2> "$out/wg/up.log"
-    bed_up=1
-    # wg-quick names the utun it got: "[+] Interface for utun-nw is utun7".
-    tunnel=$(sed -n 's/.*Interface for .* is \(utun[0-9]*\).*/\1/p' "$out/wg/up.log" | head -1)
-    say "The bed's server is $server; the Mac's end is ${tunnel:-unknown}."
-    if [ "$variant" = tunnel-full ]; then
-        say "In this row the Mac's own traffic goes into the tunnel; it may have no internet for a few minutes."
-    fi
-}
-
-stop_bed() {
-    if [ -n "$bed_up" ]; then
-        sudo -n wg-quick down "$wg_conf" > /dev/null 2>&1 || say "The tunnel did not go down: sudo wg-quick down $wg_conf"
-    fi
-    bed_up=""
-    tunnel=""
-}
-
 say "# Network matrix, $(date)"
 say ""
 say "$(sw_vers -productName) $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $(sysctl -n hw.model)."
@@ -381,14 +268,6 @@ for row in $rows; do
             suite "$row"
             end_marker
         fi
-        ;;
-    tunnel-split | tunnel-split-dns | tunnel-full)
-        start_bed "$row" || continue
-        routes
-        watch_mac "$row"
-        suite "$row"
-        end_watch_mac "$row"
-        stop_bed
         ;;
     vpn)
         read -r -p "Turn on a full-tunnel VPN you already use and press Return, or type skip: " answer
