@@ -75,9 +75,10 @@ date: 2026-12-09
 ## Consequences
 
 - Suspend, snapshots with memory, reverts to them, an update's suspend and the quit's suspend work for Windows
-  machines with 3D on. On an 8 GiB clone on 2026-12-09: a suspend in 4 to 11 seconds, a resume in 3 to 4, a snapshot
-  with memory in 6, and the desktop drawn on the GPU again within 18 seconds of a resume, once only after about a
-  minute and a half; no timeout, no live kernel report and no bug check in Windows.
+  machines with 3D on. On 8 GiB clones on 2026-12-09, over 9 suspends and a snapshot with memory: a suspend in 3 to 11
+  seconds, a resume in 2 to 4, a snapshot with memory in 6; the desktop drew on the GPU again 12 to 27 seconds after 7
+  of the resumes, and after about 55 and 90 seconds in the other two; Direct3D 11 and Vulkan programs started after
+  each ran at the display's rate; Windows logged no timeout, no live kernel report and no bug check.
 - Each save costs a stop and a start of the GPU. Programs that draw on it lose their device, and with the signed
   package many quit with an access violation in its user-mode drivers; Windows restarts its own, such as Start,
   Search and DWM. Nothing of the renderer's is saved, so none of it can come back wrong.
