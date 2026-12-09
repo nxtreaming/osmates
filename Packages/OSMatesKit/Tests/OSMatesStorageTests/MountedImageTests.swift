@@ -124,6 +124,7 @@ import Testing
         }
     }
 
+    // #417 itself on macOS 26, whose diskutil refuses a mount point that doesn't exist; CI's macOS 26 job runs it.
     @Test func copiesFromTheVolumeMacOSMountsAndDetachesIt() async throws {
         let iso = try await HybridImage.make(["sources/boot.wim": Data("Windows PE".utf8)], format: ["-udf"])
         let copy = root.appending(path: "copy", directoryHint: .isDirectory)

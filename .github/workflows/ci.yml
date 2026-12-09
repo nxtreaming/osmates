@@ -192,12 +192,15 @@ jobs:
         run: make lint
 
   # The package's tests on one build: the unit tests, the repository checks and the fuzz corpus, each step after the
-  # others failed too.
+  # others failed too. The bundles the macOS 26 job runs go first, with this Xcode's Swift Testing (ADR-0246).
   swift-unit:
     name: Unit tests
     needs: frameworks
     runs-on: xcode-27
     timeout-minutes: 60
+    outputs:
+      previous-macos: ${{ steps.previous-macos.outcome }}
+      testing: ${{ steps.testing.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 10
@@ -222,6 +225,7 @@ jobs:
           xcodebuild -version
           swift --version
           echo "swift=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "xcode=$(xcodebuild -version | awk '/^Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
 
       # The dependencies' checkouts and builds. A checkout gives every source a new modification time, so the package's
       # own modules build again.
@@ -250,6 +254,42 @@ jobs:
         with:
           path: Packages/OSMatesKit/.build
           key: ${{ steps.swiftpm.outputs.cache-primary-key }}
+
+      - name: Pack the tests for macOS 26
+        id: previous-macos
+        if: steps.build.outcome == 'success'
+        timeout-minutes: 5
+        run: scripts/test/previous-macos.sh pack
+
+      - name: Upload the tests for macOS 26
+        if: steps.previous-macos.outcome == 'success'
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: previous-macos-tests
+          path: .build/previous-macos/tests.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+      # Swift Testing is Xcode's, so it goes through GitHub's cache, which only this repository's runs read, and not an
+      # artifact anyone can download.
+      - name: Look up Swift Testing for macOS 26
+        id: testing
+        if: steps.previous-macos.outcome == 'success'
+        timeout-minutes: 5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/previous-macos/testing
+          key: swift-testing-${{ steps.toolchain.outputs.xcode }}
+          lookup-only: true
+
+      - name: Save Swift Testing for macOS 26
+        if: steps.testing.outcome == 'success' && steps.testing.outputs.cache-hit != 'true'
+        timeout-minutes: 5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/previous-macos/testing
+          key: ${{ steps.testing.outputs.cache-primary-key }}
 
       - name: Unit tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -467,6 +507,8 @@ jobs:
     needs: frameworks
     runs-on: xcode-27
     timeout-minutes: 120
+    outputs:
+      previous-macos: ${{ steps.previous-macos.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 10
@@ -503,8 +545,26 @@ jobs:
           dxmt: ${{ needs.frameworks.outputs.dxmt }}
 
       - name: Build
+        id: build
         timeout-minutes: 60
         run: make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
+
+      # The Debug build the macOS 26 job opens; tar keeps its links and modes.
+      - name: Pack the app for macOS 26
+        id: previous-macos
+        if: steps.build.outcome == 'success'
+        timeout-minutes: 5
+        run: tar -C .build/xcode/Build/Products/Debug -czf "$RUNNER_TEMP/OSMates.app.tar.gz" OSMates.app
+
+      - name: Upload the app for macOS 26
+        if: steps.previous-macos.outcome == 'success'
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: previous-macos-app
+          path: ${{ runner.temp }}/OSMates.app.tar.gz
+          retention-days: 1
+          compression-level: 0
 
       # docs/reference is what this build's osmates prints, which osmates.com renders (ADR-0092). The linker signs
       # the unsigned build's osmates ad hoc, so it runs here.
@@ -525,6 +585,76 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 60
         run: make build-tests XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
+
+  # The host-side tests on macOS 26, from the Unit tests job's build: no Xcode on the macos-26 image has the macOS 27
+  # SDK, and Xcode 26.6's Swift Testing lacks symbols the bundles use. No virtual machine starts on a hosted runner, so
+  # the guest suites stay on the Mac. Then the App job's Debug build opens to its library window (ADR-0246).
+  previous-macos:
+    name: macOS 26
+    needs: [swift-unit, app]
+    if: ${{ !cancelled() && needs.swift-unit.outputs.previous-macos == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Show the system
+        timeout-minutes: 5
+        run: |
+          sysctl hw.ncpu
+          sw_vers
+          xcodebuild -version
+
+      - name: Restore Swift Testing
+        timeout-minutes: 5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/previous-macos/testing
+          key: ${{ needs.swift-unit.outputs.testing }}
+          fail-on-cache-miss: true
+
+      - name: Download the tests
+        timeout-minutes: 10
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: previous-macos-tests
+          path: .build/previous-macos
+
+      - name: Host tests
+        id: tests
+        timeout-minutes: 20
+        run: scripts/test/previous-macos.sh test
+
+      - name: Download the app
+        id: app
+        if: ${{ !cancelled() && needs.app.outputs.previous-macos == 'success' }}
+        timeout-minutes: 10
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: previous-macos-app
+          path: ${{ runner.temp }}
+
+      - name: Open the Debug app
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/OSMates.app.tar.gz"
+          scripts/test/previous-macos.sh launch "$RUNNER_TEMP/OSMates.app"
+
+      - name: Upload the test results
+        if: failure()
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: previous-macos-test-results
+          path: .build/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
 
   # Every published schema against JSON Schema 2020-12, with jsonschema's pinned wheels (ADR-0130).
   schemas:
