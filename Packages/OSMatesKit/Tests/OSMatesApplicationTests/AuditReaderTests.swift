@@ -58,7 +58,7 @@ import Testing
         try await record("info", AuditMachine(name: "dev"))
         let verifying = try await store.withReadsHeld {
             let verifying = Task { try await reader().verifyAudit() }
-            try await eventually { store.waitingReads > 0 }
+            try #require(await store.untilAReadWaits())
             let ticket = try await trail.begin(AuditCall(op: "deleteMachine"), by: Self.person, tool: nil)
             await trail.end(ticket, .ok, detail: [:])
             #expect(store.records.count == 5)
@@ -176,7 +176,7 @@ import Testing
         let old = try #require(store.names.first)
         let verifying = try await store.withReadsHeld {
             let verifying = Task { try await reader().verifyAudit() }
-            try await eventually { store.waitingReads > 0 }
+            try #require(await store.untilAReadWaits())
             clock.advance(minutes: 91 * 24 * 60)
             try await record("info", AuditMachine(name: "dev"))
             #expect(!store.names.contains(old))
