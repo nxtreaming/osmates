@@ -123,6 +123,7 @@ side:
 | `virgl_render_server`, the render server of Venus and Direct3D, and its contexts' processes | the person; the worker of a machine with 3D acceleration starts it ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | hardened runtime, no entitlement, no App Sandbox: virglrenderer names its shared memory after the process and starts its contexts' processes from its own program, which App Sandbox allows a program the worker starts neither; three variables of environment and its socket alone, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT`, in a process group the worker ends | a guest's Vulkan commands and shaders, which Venus decodes and KosmicKrisp compiles for Metal; for a Windows guest with 3D, on by default, the guest's Direct3D calls and shaders, which the Direct3D renderer decodes and DXMT runs and compiles for Metal; and the worker's requests | that context's Vulkan or Direct3D programs, or with the server every such context until the machine starts again; the machine goes on with OpenGL | the person's account, without the worker's entitlements |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime, Enhanced Security's runtime protections | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; the environment and scripts GitLab Runner gives `osmates runner gitlab`, whose job numbers alone name a clone ([ADR-0184](adr/0184-ci-jobs-in-throwaway-clones.md)); a recording's index; the logs and console text diagnostics collects; an activation file `osmates account import` reads up to 16 KiB and hands to `osmatesd` ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | that command, or that agent's session | the person's account |
+| a launcher, `~/Applications/OSMates/<machine>/<app>.app` | the person; LaunchServices starts it from the Dock, Spotlight or the Apps view, or `osmatesd` from the worker's request, when its app's window shows ([ADR-0249](adr/0249-windows-apps-in-mac-windows.md)) | none: a copy of `OSMates App.app` that `osmatesd` signs ad hoc on the Mac, which links only system frameworks, `OSMatesSeamlessWire` and `OSMatesSeamlessHost`, never `OSMatesCore.framework` | the worker's messages: its app's windows' places and titles, IOSurfaces of the display, the guest's cursor, key answers; `osmatesd`'s answer | its app's Mac windows; the guest app runs on, and the worker shows its windows again when the launcher is opened | the person's account, and its one machine's display and input in the apps-only view, as the person's command line has them |
 | `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local, This Network, the tailnet browser or Cloud Clients is on, or a funnel OSMates added waits to be removed, or with all off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime, Enhanced Security's runtime protections; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` | HTTP requests on port 7330 of 127.0.0.1 and ::1 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)); while the tailnet browser is on, TLS and HTTP requests from the person's tailnet on port 7332, WebAuthn data, push subscriptions, a signed-in page's view messages, and the output of Tailscale's own commands ([ADR-0174](adr/0174-remote-view-and-control.md)); while Cloud Clients are on, TLS and HTTP requests from anyone on the internet through the Funnel on 127.0.0.1:7333, OAuth forms, registrations, access tokens and MCP, and the client ID metadata documents it fetches ([ADR-0194](adr/0194-cloud-clients-through-tailscale-funnel.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper; the browsers' sign-ins; the authorization requests a page waits on | the person's account, the helper's keychain items (this Mac's device key and certificate, the Web Push key), and the requests of every token's, paired Mac's, passkey's and cloud client's sessions |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helpers' frames, the login screen helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
@@ -307,6 +308,18 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   for their flows only as the filter's own answers do. What the worker sends back is the agent's to check: each answer
   is the query's, and the Mac's search domains are host names, which the agent writes into systemd-resolved's
   configuration ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), amended).
+  A Windows guest's `windows/watch` answer is at most 128 windows, each frame inside its `outer` rectangle with at most
+  64 pixels of border a side, coordinates within 32,767 either way, DPIs from 96 to 480, z values that do not repeat,
+  titles, images and app ids cut to 256, 260 and 512 UTF-16 units; `apps/list` is at most 512 apps with names of at
+  most 128 units and ids of 512, and digests and icon hashes of 64 hexadecimal digits; an `apps/icon` answer is exactly
+  256 by 256 pixels of 4 bytes, else the connection closes (`GuestWindowList`, `GuestAppList`, `GuestAppIcon`). A
+  app window's place is cut to the display the host shows and to the Mac screen below its menu bar, never the size
+  the guest names, and every app window is at the normal level, so a guest that lies about its windows moves
+  only its own pixels among the person's windows, never above another app's or the system's. The host sends back only
+  handles from the last list, frames it computed and fixed actions, and `apps/open` only an id from the last app
+  list, which `ShellExecuteExW` opens as an apps folder item in the person's session. An icon reaches a launcher only
+  as pixels `osmatesd` checked and draws itself; nothing decodes an image the guest made
+  ([ADR-0249](adr/0249-windows-apps-in-mac-windows.md)).
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
 
@@ -966,6 +979,30 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   It can also swap a file the person drops for a pipe between the type check and the open, which then waits for a
   writer, as with the open panel.
 
+### Launchers to `osmatesd` and the worker
+
+- What crosses: a launcher's one request to `osmatesd` on `com.osmates.OSMates.Daemon.launcher`, its machine, app id,
+  build and whether the person opened it; then, on the worker's anonymous endpoint, the launcher's window states,
+  pointer and key events, pastes, window actions and releases of surfaces. The other way, the worker's window places,
+  titles, cursors, key answers and the display's IOSurfaces ([ADR-0249](adr/0249-windows-apps-in-mac-windows.md)).
+- Transport: XPC: a Mach service of `osmatesd`'s job, then a session on an endpoint the worker made for that
+  launcher's app, which `osmatesd` hands over.
+- Entry points: `OSMatesLaunchers` in `osmatesd`; `OSMatesSeamlessWire` in the worker and the launcher; the
+  launcher's `OSMatesSeamlessHost`.
+- Process: `osmatesd` for the request; the worker for the session.
+- A crash costs the request in `osmatesd`, the machine in the worker, the app's windows in a launcher.
+- Code execution runs as the person.
+- Host memory: a message of 1 MiB at most, a paste of 32 MiB, a cursor of 256 by 256 pixels.
+- Controls: the service takes any process, and `osmatesd` checks each message's sender against the code directory
+  hashes of the launchers it wrote and recorded in the machine's `launchers.json`; any other sender's session is
+  cancelled. A launcher is a copy of the template in OSMates.app, with its name, identifier, machine, app id and icon
+  written by `osmatesd` and then signed ad hoc on the Mac, so a launcher changed after that no longer matches. The
+  endpoint serves one app of one machine, and the worker takes from it only that app's windows' actions, input
+  mapped through the apps-only view's layout, and pastes held to ADR-0045's limits. Launchers are written without quarantine
+  by `osmatesd` itself; Gatekeeper assesses quarantined files, and nothing is worked around.
+- Left: a launcher has no hardened runtime of OSMates' signing and the person's other programs can run or change it,
+  as they can run the command line, which already drives the same machine's display and input.
+
 ### Inside the guest
 
 - What crosses: the host's frames to the agent, the session helper's frames, a workspace's gitignore files, clipboard
@@ -1079,6 +1116,13 @@ at most once in 10 minutes.
 Notices reach the app's service alone, never the command line or an agent's session
 ([ADR-0110](adr/0110-daemon-decides-app-delivers-notifications.md)).
 
+The apps-only view shows guest words on the Mac outside OSMates' windows: a guest window's title is its Mac window's title
+in the Window and Dock menus and Mission Control, escaped and cut to 128 bytes by `HostText`, and a guest app's name
+is its launcher's file name, bundle name and menu bar name, with `/`, `:`, control characters and a leading dot taken
+out and cut to 64 characters. A launcher's icon always carries OSMates' icon over its lower trailing corner, and its
+bundle identifier and folder are OSMates' own words and hashes, never the guest's
+([ADR-0249](adr/0249-windows-apps-in-mac-windows.md)).
+
 Shortcuts and Siri get no guest words: an intent's error and dialogs render each guest piece of an explanation as
 "(what the guest said is left out)", and its results carry machines' names, states and OSMates' words alone, since
 Siri reads them aloud where no mark holds ([ADR-0180](adr/0180-app-intents-for-library-machines.md)).
@@ -1149,7 +1193,8 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A DNS connection's frames: queries over UDP or TCP of 12 to 4,096 bytes under tags no waiting query has, at most 128 waiting; the queries themselves then go through `DNSMessage` as the filter's DNS over TCP does ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), amended) | `OSMatesGuestAgent/GuestDNSConnection.swift` (`GuestDNSFrames`) | the guest agent | worker | the machine | `dns-queries` |
 | An input connection's lights: whole 8-byte events, each a light Linux numbers turned on or off, and `SYN_REPORT` after a change ([ADR-0175](adr/0175-accelerated-linux-input-through-the-agent.md)) | `OSMatesGuestAgent/GuestInputConnection.swift` (`GuestInputLights`) | the guest agent | worker | the machine | `input-lights` |
 | The guest agent's display layout: a report names only connected ports, each once and display 0 among them, and at most 8 other outputs, at sizes and places within ±65,535, before the pointer maps by it, and the last good report stays otherwise ([ADR-0226](adr/0226-displays-extend-one-desktop.md)) | `OSMatesDomain/DesktopLayout.swift`, `OSMatesApplication/UseCases/DisplayLayoutWatch.swift` | the guest agent | worker | the machine | `display-layout` |
-| The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration, a macOS guest's locale, a Windows app's windows for a Debug worker's app window spike | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift`; a checked tree's projections and comparison in `OSMatesDomain/AccessibilityRead.swift`, without recursion; the window list's checks and cut in `OSMatesDomain/AppWindowList.swift` | the guest's agent | worker | the machine | `agent-replies` |
+| The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration, a macOS guest's locale, a Windows desktop's windows, Start menu apps and their icons for seamless mode | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift`; a checked tree's projections and comparison in `OSMatesDomain/AccessibilityRead.swift`, without recursion; the window list's, app list's and icon's checks in `OSMatesDomain/GuestWindowList.swift` | the guest's agent | worker | the machine | `agent-replies` |
+| A launcher's request and an app window host's messages: window states, pointer and key events, pastes, actions, releases | `OSMatesSeamlessWire/WireCoding.swift` through `JSONDecoder` into fixed `Codable` types, sizes checked before decoding; `OSMatesLaunchers` for the request | a launcher whose code directory hash `osmatesd` recorded | `osmatesd`, worker | the request; the machine | none: the senders are launchers `osmatesd` wrote and pinned by hash, and the decoder is Foundation's over OSMates' own types, which the person's command line already reaches |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
 | A guest's SSH host keys | `OSMatesDomain/SSH.swift`, through `SSHAccess.readHostKeys` | the guest | `osmatesd` | requests in flight | `ssh-host-key` |
 | A macOS disk's GPT and the plan to grow it | `OSMatesDomain/GUIDPartitionTable.swift` | the guest's disk | `osmatesd` | requests in flight | `gpt` |
@@ -1255,6 +1300,14 @@ These input surfaces have no fuzz target. The list includes features not yet imp
 
 ## Residual risks
 
+- In the apps-only view a guest draws its windows' pixels anywhere on one Mac screen below the menu bar, without OSMates'
+  frame, in windows macOS names after the guest's apps. It can draw something that looks like a Mac dialog and take
+  what the person types into it. The menu bar names the guest app, its Dock icon carries OSMates' corner, and its
+  windows stay at the normal level, under any app's panel or alert
+  ([ADR-0249](adr/0249-windows-apps-in-mac-windows.md)).
+- Launchers are signed ad hoc on the person's Mac and listed by Spotlight and the Apps view under the guest app's name,
+  which can be the name of a Mac app. Their icon's OSMates corner and their folder under `~/Applications/OSMates` tell
+  them apart; osmatesd caps them at 256 a machine.
 - An agent's session can name a machine to mislead the person or another session, such as "Your Mac". The name is one
   visible line, the trail records who set it, and commands that grant access name machines by identifier
   ([ADR-0235](adr/0235-machine-names-and-host-names.md)).

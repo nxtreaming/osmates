@@ -49,14 +49,14 @@ date: 2026-12-09
 
 ## Decision
 
-1. **What it is.** Seamless mode shows each window of the guest's apps as a Mac window of its own, at the place it
+1. **What it is.** The apps-only view (`Seamless` in the code) shows each window of the guest's apps as a Mac window of its own, at the place it
    has in the guest, and hides the machine window. It serves Windows machines on the engine whose agent answers; it is
    Free. Linux and macOS agents answer its methods with -32007, and their windows offer none of it.
-2. **Entering and leaving.** View > Enter Seamless Mode (⌃⌘S) and the toolbar's Seamless item in the machine
-   window; View > Leave Seamless Mode and the worker's Dock menu; `osmates vm seamless <machine> on|off`; the MCP tool
-   `vm_seamless` (operation `input`); and any launcher (point 12), which starts the machine in seamless mode when it is
-   off. The worker refuses, with the reason, when no agent answers, nobody is signed in, or the screen's visible area
-   is under 1,024 by 720 points. A machine in full screen leaves it first. Leaving closes every seamless window, quits
+2. **Entering and leaving.** View > Show Apps Only (⌃⌘A) and the toolbar's Apps Only item in the machine window;
+   View > Show Desktop in the worker's and each launcher's menus and the worker's Dock menu;
+   `osmates vm apps-only <machine> on|off`; the MCP tool `vm_apps_only` (operation `input`); and any launcher (point
+   12), which starts the machine in the apps-only view when it is off. The worker refuses, with the reason, when no agent answers, nobody is signed in, or the screen's visible area
+   is under 1,024 by 720 points. A machine in full screen leaves it first. Leaving closes every app window, quits
    launchers that have none left, and shows the machine window, whose display follows it again. The mode is not
    saved: a machine starts in it only from a launcher.
 3. **The guest's desktop on the Mac's screen.** One screen: the one holding the machine window, or the main screen
@@ -108,8 +108,8 @@ date: 2026-12-09
    into a texture made on it without the cursor. It tells every host the surface, its frame number and the display's
    size; a host crops its windows' rectangles out of it with one Metal blit each and answers when its GPU is done with
    it. A window shows its last frame until a newer one has its rectangle, so a restore, a move or a resize never shows
-   black. Frames stop while no seamless window is visible.
-8. **Seamless windows.** Each is a borderless `NSWindow` whose frame is the guest window's `outer` rectangle. Its
+   black. Frames stop while no app window is visible.
+8. **App windows.** Each Mac window that shows a guest window is a borderless `NSWindow` whose frame is the guest window's `outer` rectangle. Its
    content is the crop of `frame`, inset by the borders, with corners of 8 or 4 pixels at the window's DPI for `round`
    and `small`; the borders stay clear and take the pointer (`ignoresMouseEvents` set to false), so Windows' own resize
    borders work from the Mac. The window is not opaque and has a shadow, which macOS draws from its pixels. All are at
@@ -118,12 +118,12 @@ date: 2026-12-09
    under its escaped title; a popup, menu or tooltip never becomes key, and a press on it goes to the guest without
    any other step, so a drop-down opens and picks with one click each. Windows that ignore input pass the pointer
    through. Full screen and tab joining are off.
-9. **Order and focus.** The Mac's order wins. Whenever it changes among seamless windows (a window becomes key or
+9. **Order and focus.** The Mac's order wins. Whenever it changes among app windows (a window becomes key or
    main, an app activates or hides), the worker reads it with `windowNumbers(options: .allApplications)` and sends it
    with `windows/arrange`. A window owned by another is always ordered right above it on the Mac, so a dialog never
    opens behind its window. When the guest's foreground moves on its own (an app opened a window, a dialog came up),
-   the window's host orders it to the front of its app's windows; it activates that host only if a seamless app is
-   already the active app, by the active one yielding to it, and otherwise bounces the Dock tile once
+   the window's host orders it to the front of its app's windows; it activates that host only if a launcher or the
+   worker is already the active app, by the active one yielding to it, and otherwise bounces the Dock tile once
    (`requestUserAttention(.informationalRequest)`), as macOS has background apps do. A press on a window that another
    guest window covers at that point in the latest list waits for `windows/arrange` to answer before it reaches the
    guest. A key reaches the guest only while the guest's foreground is the key Mac window's guest window, one it owns,
@@ -139,7 +139,7 @@ date: 2026-12-09
     desktop's layout, not the window's, so a drag past a window's edge and a moving title bar stay where the person
     points. Keys go through the worker's `KeyRouter` for that host, as the machine window's do with the keyboard
     captured, and the host's menus keep ⌘Q, ⌘H, ⌥⌘H, ⌘M, ⌘` and ⌘V. The clipboard keeps ADR-0045: guest changes
-    cross to the Mac while a seamless window is key; ⌘V in a launcher reads the pasteboard in that action, as the
+    cross to the Mac while an app window is key; ⌘V in a launcher reads the pasteboard in that action, as the
     machine window's paste does, and hands text, images and file URLs to the worker, which puts them in the guest and
     presses paste.
 12. **Launchers.** OSMates.app holds `Contents/Helpers/OSMates App.app`, a signed template that links only system
@@ -157,23 +157,23 @@ date: 2026-12-09
       with `LSRegisterURL`. osmatesd keeps each launcher's code directory hash, its app and its build in the library
       (`launchers.json`).
 
-    At most 256 launchers a machine. osmatesd writes them when seamless mode starts and when `apps/list` answers a new
+    At most 256 launchers a machine. osmatesd writes them when the apps-only view starts and when `apps/list` answers a new
     digest while it runs, removes those whose app left the list, renames the folder with the machine, removes it with
     the machine or when the setting goes off, and writes every launcher again when its build is not osmatesd's.
 13. **Launcher sessions.** osmatesd serves `com.osmates.OSMates.Daemon.launcher`, which takes any process; each
     message must satisfy `CodeDirectoryHash` of a launcher in `launchers.json`, else the session ends. A launcher sends
-    its machine, app and build. osmatesd starts the machine if it is off, has the worker enter seamless mode, and hands
+    its machine, app and build. osmatesd starts the machine if it is off, has the worker show apps only, and hands
     back an endpoint of the worker's for that app. Started by the person, the launcher asks the worker to open the app
     (`apps/open`) unless it has windows, which come to the front. When a window of an app with a launcher appears and
     the launcher is not running, the worker asks osmatesd to open it (`NSWorkspace`, without activating) and gives it
     that app's windows; windows of an app without one, or whose launcher has not answered within 2 seconds, stay in the
     worker under the machine's Dock tile, as with the setting off. A launcher quits 2 seconds after its app's last
-    window closes, when seamless mode ends or the machine stops, and with an alert when OSMates is not installed. Quit
+    window closes, when the apps-only view ends or the machine stops, and with an alert when OSMates is not installed. Quit
     asks `close` for each main window and quits once they are gone, or cancels after 10 seconds while one still shows.
 14. **When the desktop is not the person's.** On the lock screen, the elevation prompt, the sign-in screen, and when
     `windows/watch` has not answered for 5 seconds, the worker shows the whole display in one borderless window at the
-    desktop's place over the seamless windows, key, until the agent lists windows again. Seamless windows keep their
-    last frames meanwhile. A machine that pauses, suspends or stops ends seamless mode and its launchers' sessions.
+    desktop's place over the app windows, key, until the agent lists windows again. App windows keep their
+    last frames meanwhile. A machine that pauses, suspends or stops ends the apps-only view and its launchers' sessions.
 15. **The setting.** Each Windows machine on the engine has `appLaunchers`, on unless set off: `osmates vm set
     --app-launchers on|off`, Settings > Machine > Display, and `vm_info`. Off, every window stays in the worker and the
     launchers go.
@@ -181,7 +181,7 @@ date: 2026-12-09
     windows of their own, under their own Dock tiles; typing and clicks reach the window under the pointer; a drag of
     each title bar and border, a minimise and a restore show no black frame; a drop-down opens and picks with one
     click each; a dialog opens above its window; ⌘Tab between the two moves the guest's foreground (`focus` answers
-    true); the elevation prompt and the lock screen show the whole display; input to frame in a seamless window, median
+    true); the elevation prompt and the lock screen show the whole display; input to frame in an app window, median
     and p95, against the machine window's, as ADR-0202 point 10 set the bar: at most one refresh of the Mac's screen
     more.
 
