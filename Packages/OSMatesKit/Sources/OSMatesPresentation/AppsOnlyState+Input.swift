@@ -168,6 +168,15 @@ extension AppsOnlyState {
         return [.keys(held.transitions)]
     }
 
+    // A paste presses the guest's paste keys, which reach the key window's guest window only once it has the focus: the
+    // window to focus first, nil when keys reach it already or Windows keeps it from the helper.
+    public var pasteFocus: UInt64? {
+        guard phase == .on, let keyWindow, !keysReach(keyWindow), list?.window(keyWindow)?.elevated == false else {
+            return nil
+        }
+        return keyWindow
+    }
+
     // I/O > Keyboard Shortcuts changed: each router takes it at its next Command press.
     public mutating func styleChanged(_ style: ShortcutProfile?) {
         conditions?.style = style

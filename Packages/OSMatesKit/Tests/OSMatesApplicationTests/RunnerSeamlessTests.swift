@@ -70,4 +70,91 @@ import Testing
         machine.finish(with: .stopped)
         await run.value
     }
+
+    // osmatesd's launchers of the guest's apps: the icons it asks for go to it, then it says which apps have one.
+    @Test func launchersFollowTheGuestsApps() async throws {
+        let world = RunnerWorld()
+        let paint = FakeGuestDesktop.icon(red: 0xF0)
+        let notepad = FakeGuestDesktop.icon(blue: 0xF0)
+        let list = FakeGuestDesktop.apps([
+            GuestApp(id: "Paint", name: "Paint", icon: paint.hash),
+            GuestApp(id: "Notepad", name: "Notepad", icon: notepad.hash),
+        ])
+        let (machine, run) = try await world.run { guest in
+            guest.desktop.apps = list
+            guest.desktop.icons = ["Paint": paint, "Notepad": notepad]
+        }
+        _ = try await world.runner.waitForAgent(upTo: .seconds(10))
+        let catalog = FakeLauncherCatalog(answers: [
+            LauncherIconsWanted(wanted: [paint.hash], launchers: ["Notepad"]),
+            LauncherIconsWanted(wanted: [], launchers: ["Notepad", "Paint"]),
+        ])
+        #expect(try await world.runner.guestApps(after: nil, waiting: .seconds(1)) == list)
+        #expect(try await world.runner.launchers(for: list, with: catalog) == ["Notepad", "Paint"])
+        #expect(catalog.icons.value.map(\.hash) == [paint.hash])
+        #expect(catalog.icons.value.first?.pixels == paint.pixels)
+        #expect(catalog.lists.value == [list.digest, list.digest])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // The setting off: no launcher, and osmatesd is not asked.
+    @Test func noLaunchersWithTheSettingOff() async throws {
+        var spec = Fixtures.spec()
+        spec.appLaunchers = false
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 77, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+            engine: FakeEngine(), hostNetwork: FakeHostNetwork([]), guestAgents: .success(FakeGuestAgent.packages))
+        _ = try await runner.checkIn()
+        #expect(!(await runner.launchersOn))
+        let catalog = FakeLauncherCatalog(answers: [LauncherIconsWanted(wanted: [], launchers: ["Paint"])])
+        #expect(try await runner.launchers(for: FakeGuestDesktop.apps([]), with: catalog).isEmpty)
+        #expect(catalog.lists.value.isEmpty)
+    }
+
+    @Test func theEndpointComesFromTheWorkersView() async throws {
+        let spec = Fixtures.spec()
+        let asked = Locked<[String]>([])
+        let windows = SeamlessWindows(
+            set: { on, _ in SeamlessState(machine: "Windows", on: on, windows: 0, apps: 0) },
+            state: { SeamlessState(machine: "Windows", on: true, windows: 0, apps: 0) },
+            endpoint: { app, opened in
+                asked.withLock { $0.append("\(app ?? "-") \(opened)") }
+                return SeamlessEndpoint("endpoint of \(app ?? "-")")
+            })
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 77, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+            engine: FakeEngine(), hostNetwork: FakeHostNetwork([]), guestAgents: .success(FakeGuestAgent.packages),
+            seamless: windows)
+        let endpoint = try await runner.seamlessEndpoint(app: "Paint", opened: true)
+        #expect(endpoint.value as? String == "endpoint of Paint")
+        #expect(asked.value == ["Paint true"])
+    }
+}
+
+// osmatesd's launchers as a worker reaches them, answering each list in turn.
+final class FakeLauncherCatalog: LauncherCatalog {
+    let answers: Locked<[LauncherIconsWanted]>
+    let lists = Locked<[String]>([])
+    let icons = Locked<[(hash: String, pixels: Data)]>([])
+    let opened = Locked<[String]>([])
+
+    init(answers: [LauncherIconsWanted]) {
+        self.answers = Locked(answers)
+    }
+
+    func launcherApps(_ apps: [GuestApp], digest: String, of machine: VirtualMachineID) async throws
+        -> LauncherIconsWanted
+    {
+        lists.withLock { $0.append(digest) }
+        return answers.withLock { $0.isEmpty ? LauncherIconsWanted(wanted: [], launchers: []) : $0.removeFirst() }
+    }
+
+    func launcherIcon(_ icon: String, pixels: Data, of machine: VirtualMachineID) async throws {
+        icons.withLock { $0.append((icon, pixels)) }
+    }
+
+    func openLauncher(of app: String, on machine: VirtualMachineID) async throws {
+        opened.withLock { $0.append(app) }
+    }
 }

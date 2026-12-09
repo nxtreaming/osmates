@@ -599,8 +599,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         followMachineKey()
     }
 
+    // An app window of the apps-only view counts as the machine's window for the clipboard (ADR-0249 point 11); one
+    // moving to another resigns first too.
+    func appWindowsKeyChanged() {
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.followMachineKey() } }
+    }
+
     private func followMachineKey() {
-        let isKey = keyMachineWindow != nil
+        let isKey = keyMachineWindow != nil || appsOnly?.hasKeyWindow == true
         applyPresentation()
         guard isKey != machineIsKey else { return }
         machineIsKey = isKey
@@ -1455,12 +1461,31 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         MachineMenus.fill(menu, from: model.commands.actions, placement: .dockMenu, target: self)
         if let appsOnly, appsOnly.isOn {
             menu.addItem(.separator())
+            let apps = appsOnly.openAppItems
+            if !apps.isEmpty {
+                let submenu = NSMenu(title: MachineWindowWords.openApp)
+                for app in apps {
+                    let item = NSMenuItem(title: app.title, action: #selector(openGuestApp(_:)), keyEquivalent: "")
+                    item.representedObject = app.app
+                    item.target = self
+                    submenu.addItem(item)
+                }
+                let open = NSMenuItem(title: MachineWindowWords.openApp, action: nil, keyEquivalent: "")
+                open.submenu = submenu
+                menu.addItem(open)
+            }
             let item = NSMenuItem(
                 title: MachineWindowWords.showDesktop, action: #selector(toggleAppsOnly(_:)), keyEquivalent: "")
             item.target = self
             menu.addItem(item)
         }
         return menu
+    }
+
+    // The Dock menu's Open App: the guest app opens, or its windows come to the front.
+    @objc func openGuestApp(_ sender: NSMenuItem) {
+        guard let app = sender.representedObject as? String else { return }
+        appsOnly?.openApp(app)
     }
 
     // MARK: - Stopped

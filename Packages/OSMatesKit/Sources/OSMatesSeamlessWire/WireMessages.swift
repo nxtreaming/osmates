@@ -131,11 +131,14 @@ public struct WirePaste: Codable, Hashable, Sendable {
     // A PNG or a TIFF.
     public var image: Data?
     public var files: [String]
+    // Marked as a password manager marks what it copies, which the guest's clipboard keeps out of its history.
+    public var concealed: Bool
 
-    public init(text: String? = nil, image: Data? = nil, files: [String] = []) {
+    public init(text: String? = nil, image: Data? = nil, files: [String] = [], concealed: Bool = false) {
         self.text = text
         self.image = image
         self.files = files
+        self.concealed = concealed
     }
 }
 

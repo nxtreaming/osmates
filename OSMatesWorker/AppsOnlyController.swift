@@ -8,9 +8,11 @@ import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesSeamlessWire
 import Observation
+import XPC
 
 // View > Show Apps Only (ADR-0249): AppsOnlyState's effects on the machine window, the display's size, the agent's
-// watch, the hosts of the app windows and their frames, the person's pointer and keys, and the desktop window.
+// watch, the hosts of the app windows and their frames, the launchers' sessions and the guest's apps, the person's
+// pointer, keys and pastes, and the desktop window.
 @MainActor
 final class AppsOnlyController {
     typealias Host = AppsOnlyState.Host
@@ -27,7 +29,15 @@ final class AppsOnlyController {
     private let frames: AppsOnlyFrames
     private let cursor: AppsOnlyCursor
     private let desktop: AppsOnlyDesktop
+    private let launchers: AppsOnlyLaunchers
+    private let catalog: (any LauncherCatalog)?
+    private let pasteboard: SystemPasteboard
     private var sessions: [Host: any AppsOnlyHostSession] = [:]
+    // The guest's apps from its last list, which the Dock menu's Open App offers.
+    private(set) var apps: [GuestApp] = []
+    private var appsLoop: Task<Void, Never>?
+    // Whether an app window was key when the machine window last heard, for the clipboard.
+    private var toldKey = false
     // The screen the view took, by its UUID.
     private var screen: String?
     // The guest's windows past the 64 the view shows, as the log last said.
@@ -40,27 +50,36 @@ final class AppsOnlyController {
     private var waiters: [CheckedContinuation<SeamlessState, Never>] = []
     private var observers: [any NSObjectProtocol] = []
     private var workspaceObservers: [any NSObjectProtocol] = []
-    // A launcher osmatesd is asked to open; without launchers, every app's windows stay in the worker.
-    var openLauncher: (String) -> Void = { _ in }
     // The menus and the toolbar follow whether it is on.
     var changed: () -> Void = {}
+    #if DEBUG
+        // The guest checks' channel, which reads the frames and drives the hosts as their own events do.
+        private(set) var appsOnlyCheck: AppsOnlyCheck?
+    #endif
 
     static let watchWait = Duration.seconds(10)
     static let retryAfterFailure = Duration.seconds(1)
+    // The agent's apps/list parks as long as windows/watch does.
+    static let appsWait = Duration.seconds(10)
+    static let appsRetry = Duration.seconds(5)
     // A request through osmatesd gets the state once the view came on or was refused, or after this.
     static let settleWait = Duration.seconds(30)
 
+    // `catalog`: osmatesd's launchers; without it, every app's windows stay in the worker.
     init(
         runner: VirtualMachineRunner, model: MachineWindowModel, machine: MachineWindowController,
         display: any HypervisorDisplayView, keys: @escaping @Sendable (KeyTransition) -> Void, build: String,
-        log: @escaping (String) -> Void
+        catalog: (any LauncherCatalog)?, pasteboard: SystemPasteboard, log: @escaping (String) -> Void
     ) {
         self.runner = runner
         self.model = model
         self.machine = machine
         self.keys = keys
         self.build = build
+        self.catalog = catalog
+        self.pasteboard = pasteboard
         self.log = log
+        launchers = AppsOnlyLaunchers(build: build, machine: model.spec.id, log: log)
         pointer = display.pointer()
         frames = AppsOnlyFrames(surfaces: display.surfaces())
         cursor = AppsOnlyCursor(shapes: pointer.cursorShapes)
@@ -72,7 +91,13 @@ final class AppsOnlyController {
         }
         cursor.send = { [weak self] host, shape in self?.sessions[host]?.send(.cursor(shape)) }
         cursor.pixelsPerPoint = { [weak self] in Double(self?.state.layout?.scale ?? 1) }
-        openLauncher = { [weak self] app in self?.run { $0.launcherFailed(app: app, at: .now) } }
+        launchers.connected = { [weak self] session in self?.launcherConnected(session) }
+        launchers.received = { [weak self] message, session in self?.received(message, from: session) }
+        launchers.disconnected = { [weak self] session in self?.launcherDisconnected(session) }
+        #if DEBUG
+            appsOnlyCheck = AppsOnlyCheck(machine: model.spec.id, controller: self, log: log)
+            frames.appsOnlyCheckFrame = { [weak self] frame, held in self?.appsOnlyCheck?.frame(frame, heldBy: held) }
+        #endif
         observeModel()
     }
 
@@ -161,6 +186,11 @@ final class AppsOnlyController {
         frames.stop()
         cursor.stop()
         desktop.close()
+        launchers.stop()
+        appsLoop?.cancel()
+        #if DEBUG
+            appsOnlyCheck?.stop()
+        #endif
         for observer in observers + workspaceObservers {
             NotificationCenter.default.removeObserver(observer)
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
@@ -196,6 +226,7 @@ final class AppsOnlyController {
         }
         isApplying = false
         schedule()
+        followKey()
     }
 
     private func schedule() {
@@ -229,12 +260,21 @@ final class AppsOnlyController {
         case .act(let window, let action): act(on: window, action)
         case .readMacOrder: readMacOrder()
         case .pointer(let input): send(input)
-        case .keys(let transitions): transitions.forEach(keys)
+        case .keys(let transitions):
+            #if DEBUG
+                appsOnlyCheck?.inputHanded()
+            #endif
+            transitions.forEach(keys)
         case .keySteps(let host, let serial, let menus): sessions[host]?.send(.keySteps(serial: serial, menus: menus))
         case .beep(let host): sessions[host]?.send(.beep)
         case .activate(let host): sessions[host]?.send(.activate)
         case .yield(let host, let target):
-            if let process = sessions[target]?.process {
+            guard let process = sessions[target]?.process, process > 0 else { break }
+            if host == .worker, sessions[.worker] == nil,
+                let application = NSRunningApplication(processIdentifier: process)
+            {
+                NSApp.yieldActivation(to: application)
+            } else {
                 sessions[host]?.send(.yield(to: process))
             }
         case .attention(let host): sessions[host]?.send(.attention)
@@ -248,10 +288,15 @@ final class AppsOnlyController {
         if isOn {
             cursor.start()
             followSystem()
+            startApps()
         } else {
             cursor.stop()
             frames.stop()
             desktop.hide()
+            launchers.stop()
+            appsLoop?.cancel()
+            appsLoop = nil
+            apps = []
             workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
             workspaceObservers = []
         }
@@ -420,26 +465,61 @@ final class AppsOnlyController {
         }
     }
 
-    // The apps osmatesd has launchers of, none while the setting is off (ADR-0249 point 12).
-    func launchersChanged(_ apps: Set<String>) {
-        run { $0.launchersChanged(apps, at: .now) }
+    // osmatesd's endpoint for a launcher of the app, once the view is on (ADR-0249 point 13). osmatesd asked the view
+    // to open the app before, for a launcher the person started.
+    func endpoint(app: String?, opened: Bool) throws -> SeamlessEndpoint {
+        guard let app else {
+            throw ServiceError.invalidInput("The worker's own app windows take no session.")
+        }
+        guard state.phase == .on else {
+            throw ServiceError.guestFeatureUnavailable(state.reason ?? "\(model.name) does not show its apps alone.")
+        }
+        return SeamlessEndpoint(launchers.endpoint(for: app))
     }
 
-    // A launcher's session whose hello was its app's and this build's: its app's windows go there.
-    func launcherConnected(_ session: any AppsOnlyHostSession, app: String) {
-        let host = Host.launcher(app: app)
+    // A launcher's session whose hello was its app's and this build's: its app's windows go there. One that comes
+    // while an earlier one of the app is still on takes over from it.
+    private func launcherConnected(_ session: LauncherHostSession) {
+        let host = Host.launcher(app: session.app)
+        if let earlier = sessions[host], earlier !== session {
+            frames.remove(host)
+            cursor.forget(host)
+            earlier.end(reason: "Another copy of the app opened.")
+        }
         sessions[host] = session
         frames.add(host)
-        run { $0.sessionConnected(app: app, at: .now) }
+        run { $0.sessionConnected(app: session.app, at: .now) }
     }
 
-    // The launcher quit or its session failed.
-    func launcherDisconnected(app: String) {
-        let host = Host.launcher(app: app)
+    // The launcher quit or its session failed; a session the view already ended or replaced says nothing more.
+    private func launcherDisconnected(_ session: LauncherHostSession) {
+        let host = Host.launcher(app: session.app)
+        guard sessions[host] === session else { return }
         frames.remove(host)
         cursor.forget(host)
         sessions[host] = nil
-        run { $0.sessionEnded(app: app, at: .now) }
+        run { $0.sessionEnded(app: session.app, at: .now) }
+    }
+
+    private func received(_ message: HostMessage, from session: LauncherHostSession) {
+        let host = Host.launcher(app: session.app)
+        guard sessions[host] === session else { return }
+        received(message, from: host)
+    }
+
+    // An app with a launcher showed a window while its launcher is not running: osmatesd opens it without activating
+    // it, and its windows wait for it 2 s.
+    private func openLauncher(_ app: String) {
+        guard let catalog else { return run { $0.launcherFailed(app: app, at: .now) } }
+        let machine = model.spec.id
+        Task { [weak self] in
+            do {
+                try await catalog.openLauncher(of: app, on: machine)
+            } catch {
+                self?.log("osmatesd did not open the launcher of an app: \(error)")
+                self?.run { $0.launcherFailed(app: app, at: .now) }
+            }
+        }
     }
 
     private func end(_ host: Host, reason: String?) {
@@ -448,15 +528,30 @@ final class AppsOnlyController {
         sessions.removeValue(forKey: host)?.end(reason: reason)
     }
 
-    // Whether one of the app windows is key, which the clipboard follows as the machine window's (ADR-0045).
+    // Whether one of the app windows of any host is key, which the clipboard follows as the machine window's
+    // (ADR-0045).
     var hasKeyWindow: Bool {
+        state.appWindowIsKey || (sessions[.worker] as? WorkerHostSession)?.hasKeyWindow == true
+    }
+
+    // Whether the worker's own app window is key, whose Edit > Paste the worker's menu runs.
+    var workerWindowIsKey: Bool {
         (sessions[.worker] as? WorkerHostSession)?.hasKeyWindow == true
+    }
+
+    private func followKey() {
+        let isKey = hasKeyWindow
+        guard isKey != toldKey else { return }
+        toldKey = isKey
+        machine?.appWindowsKeyChanged()
     }
 
     func received(_ message: HostMessage, from host: Host) {
         switch message {
-        case .hello, .paste:
+        case .hello:
             break
+        case .paste(let paste):
+            pasted(paste, from: host)
         case .windows(let windows):
             run { $0.hostReported(host, windows.map(AppsOnlyWire.report), at: .now) }
         case .active(let isActive):
@@ -527,12 +622,107 @@ final class AppsOnlyController {
         }
     }
 
+    // MARK: - The guest's apps (ADR-0249 point 12)
+
+    // While the view is on: each new list goes to osmatesd, which writes the launchers and says which apps have one;
+    // the setting off has none. The lock screen and the like wait; an agent without apps/list has no launchers.
+    private func startApps() {
+        guard appsLoop == nil else { return }
+        let runner = runner
+        let catalog = catalog
+        appsLoop = Task { [weak self] in
+            var digest: String?
+            var synced: (digest: String, on: Bool)?
+            while !Task.isCancelled {
+                do {
+                    let list = try await runner.guestApps(after: digest, waiting: Self.appsWait)
+                    guard !Task.isCancelled else { return }
+                    digest = list.digest
+                    self?.apps = list.apps
+                    let on = await runner.launchersOn
+                    guard let catalog, synced?.digest != list.digest || synced?.on != on else { continue }
+                    let launchers = try await runner.launchers(for: list, with: catalog)
+                    guard !Task.isCancelled else { return }
+                    synced = (list.digest, on)
+                    self?.run { $0.launchersChanged(launchers, at: .now) }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    if case .guestFeatureUnavailable? = error as? ServiceError {
+                        self?.log("The guest lists no apps, so its windows stay in the worker: \(error)")
+                        return
+                    }
+                    self?.log("The guest's apps were not followed: \(error)")
+                    digest = nil
+                    try? await Task.sleep(for: Self.appsRetry)
+                }
+            }
+        }
+    }
+
+    // The Dock menu's Open App, by name.
+    var openAppItems: [AppsOnlyApps.MenuItem] {
+        isOn ? AppsOnlyApps.menu(apps) : []
+    }
+
+    func openApp(_ app: String) {
+        run { $0.openApp(app, at: .now) }
+    }
+
+    // MARK: - The clipboard (ADR-0045, ADR-0249 point 11)
+
+    // Paste in a launcher's Edit menu, which read the pasteboard in its action.
+    private func pasted(_ paste: WirePaste, from host: Host) {
+        guard canPaste else {
+            sessions[host]?.send(.beep)
+            return
+        }
+        let changeCount = pasteboard.changeCount
+        Task { [weak self] in
+            let content = await AppsOnlyApps.pasted(
+                text: paste.text, image: paste.image, files: paste.files, concealed: paste.concealed,
+                changeCount: changeCount)
+            self?.paste(content)
+        }
+    }
+
+    // Edit > Paste in one of the worker's own app windows, which reads the pasteboard here, as the machine window's does.
+    func pasteInWorkerWindow() {
+        let read = pasteboard.readForPaste()
+        Task { [weak self] in
+            let content = await read.pasted()
+            self?.paste(content)
+        }
+    }
+
+    var canPaste: Bool {
+        isOn && (model.report.clipboard.map { $0.sharing.carriesToGuest && $0.channel.isReady } ?? false)
+    }
+
+    // The guest's paste keys reach the key window's guest window: it is focused first when they would not.
+    private func paste(_ content: PastedContent) {
+        let focus = state.pasteFocus
+        let runner = runner
+        let model = model
+        Task { [weak self] in
+            await model.personUsedWindow()
+            if let focus {
+                let result = try? await runner.act(onGuestWindow: focus, .focus)
+                self?.run { $0.acted(on: focus, .focus, result) }
+            }
+            await model.paste(content)
+        }
+    }
+
     // MARK: - The person's pointer (ADR-0249 point 11)
 
     private func send(_ input: AppsOnlyPointer) {
         switch input {
         case .move(let point): pointer.move(to: point)
-        case .press(let button, let point): pointer.press(button, at: point)
+        case .press(let button, let point):
+            #if DEBUG
+                appsOnlyCheck?.inputHanded()
+            #endif
+            pointer.press(button, at: point)
         case .release(let button, let point): pointer.release(button, at: point)
         case .scroll(let deltaX, let deltaY, let isPrecise, let begins, let pixelsPerPoint, let point):
             pointer.scroll(
@@ -547,6 +737,13 @@ final class AppsOnlyController {
         let model = model
         Task { await model.personUsedWindow() }
     }
+
+    #if DEBUG
+        // The guest checks open an app through apps/open, as the view does for a launcher.
+        func openForCheck(_ app: String) async throws {
+            try await runner.openGuestApp(app)
+        }
+    #endif
 
     private static func rect(_ rect: NSRect) -> MacRect {
         MacRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)

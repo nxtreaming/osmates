@@ -129,6 +129,13 @@ public enum MachineWindowWords {
         String(localized: "Show the machine’s whole desktop in its window again.", bundle: .module)
     }
 
+    // The worker's Dock menu, over the guest's apps by name.
+    public static var openApp: String {
+        String(
+            localized: "Open App", bundle: .module,
+            comment: "A Dock menu's submenu of the apps in the machine, which opens the one chosen")
+    }
+
     // View > Enter Full Screen on All Displays and its toolbar item (ADR-0226).
     public static var enterFullScreenOnAllDisplays: String {
         String(localized: "Enter Full Screen on All Displays", bundle: .module)

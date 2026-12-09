@@ -62,6 +62,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
     private var activations: (any NSObjectProtocol)?
     // View > Show Apps Only of a Windows machine on the engine (ADR-0249).
     private var appsOnly: AppsOnlyController?
+    // osmatesd's launchers of the guest's apps, which the worker reports the apps to and asks to open.
+    private var launcherCatalog: (any LauncherCatalog)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A worker macOS relaunched at login would have no machine; a suspended one waits for its start (ADR-0064).
@@ -78,6 +80,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
             return
         }
         let coordinator = XPCWorkerCoordinator(connection: connection)
+        launcherCatalog = coordinator
         // The worker is a client of osmatesd on the same connection, for what osmatesd owns (ADR-0048).
         let service = XPCVirtualMachineService(connection: connection)
         // The worker runs from OSMates.app/Contents/Helpers.
@@ -310,8 +313,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
                         ?? SeamlessState(
                             machine: id.description, on: false, windows: 0, apps: 0)
                 },
-                endpoint: { _, _ in
-                    throw ServiceError.guestFeatureUnavailable("This worker opens no app window sessions yet.")
+                endpoint: { [weak self] app, opened in
+                    guard let self else { throw ServiceError.workerNotReady(id) }
+                    return try await appsOnlyEndpoint(app, opened: opened)
                 }),
             shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files),
             idleSleep: ActivityIdleSleepPrevention(), internetPath: PathMonitorInternetPath(),
@@ -636,7 +640,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         let logger = logger
         let controller = AppsOnlyController(
             runner: runner, model: model, machine: windowController, display: view, keys: keys,
-            build: own.signature, log: { logger.notice("\($0, privacy: .public)") })
+            build: own.signature, catalog: launcherCatalog, pasteboard: pasteboard,
+            log: { logger.notice("\($0, privacy: .public)") })
         controller.changed = { [weak windowController] in windowController?.window?.toolbar?.validateVisibleItems() }
         windowController.appsOnly = controller
         appsOnly = controller
@@ -658,15 +663,34 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         return await appsOnly.request(on, opening: opening)
     }
 
+    // A launcher's session: the view's endpoint for its app (ADR-0249 point 13).
+    private func appsOnlyEndpoint(_ app: String?, opened: Bool) throws -> SeamlessEndpoint {
+        guard let appsOnly else {
+            throw ServiceError.guestFeatureUnavailable("\(model?.name ?? "The machine") shows no display yet.")
+        }
+        return try appsOnly.endpoint(app: app, opened: opened)
+    }
+
     // View > Show Apps Only or Show Desktop while an app window is key, and the Dock menu's Show Desktop.
     @objc func toggleAppsOnly(_ sender: Any?) {
         appsOnly?.toggle()
     }
 
+    // Edit > Paste in one of the worker's own app windows, whose responder chain ends here.
+    @objc func paste(_ sender: Any?) {
+        appsOnly?.pasteInWorkerWindow()
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        guard menuItem.action == #selector(toggleAppsOnly(_:)) else { return true }
-        menuItem.title = appsOnly?.title ?? MachineWindowWords.showAppsOnly
-        return appsOnly?.isAvailable == true
+        switch menuItem.action {
+        case #selector(toggleAppsOnly(_:)):
+            menuItem.title = appsOnly?.title ?? MachineWindowWords.showAppsOnly
+            return appsOnly?.isAvailable == true
+        case #selector(paste(_:)):
+            return appsOnly.map { $0.workerWindowIsKey && $0.canPaste } ?? false
+        default:
+            return true
+        }
     }
 
     // Each opens once the guest sets it up while its port is connected (ADR-0188, ADR-0226).

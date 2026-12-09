@@ -68,6 +68,35 @@ extension VirtualMachineRunner {
         try await desktopAgent().openApp(id)
     }
 
+    // MARK: - Launchers (ADR-0249 point 12)
+
+    // The setting, on unless set off, as the run has it now.
+    public var launchersOn: Bool {
+        assignment?.spec.appLaunchers != false
+    }
+
+    // The apps of the guest's list that have a launcher now, none while the setting is off. osmatesd writes them once
+    // it has every icon it asked for, so it is asked again after the icons went.
+    public func launchers(for list: GuestAppList, with catalog: any LauncherCatalog) async throws -> Set<String> {
+        guard launchersOn else { return [] }
+        let asked = try await catalog.launcherApps(list.apps, digest: list.digest, of: id)
+        guard !asked.wanted.isEmpty else { return Set(asked.launchers) }
+        for hash in asked.wanted {
+            guard let app = list.apps.first(where: { $0.icon == hash }) else { continue }
+            let icon: GuestAppIcon
+            do {
+                icon = try await desktopAgent().icon(ofApp: app.id)
+            } catch let error as ServiceError {
+                log("The guest gave no icon of one of its apps: \(error)")
+                continue
+            }
+            // The app's icon changed since the list, which the next list says.
+            guard icon.hash == hash else { continue }
+            try await catalog.launcherIcon(hash, pixels: icon.pixels, of: id)
+        }
+        return Set(try await catalog.launcherApps(list.apps, digest: list.digest, of: id).launchers)
+    }
+
     // The agent that answers now; the view waits for none, as its watch's failure ends it.
     private func desktopAgent() throws -> any GuestAgent {
         try refuseWithoutGuestAgent()

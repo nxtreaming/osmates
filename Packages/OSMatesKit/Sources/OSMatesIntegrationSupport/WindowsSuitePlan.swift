@@ -181,6 +181,9 @@ public enum WindowsSuitePlan {
         Step("clone", needs: [.agent]),
         Step("keyboard-bugcheck", needs: [.agent]),
         Step("moved-bundle", needs: [.bitLocker]),
+        // A Debug worker's apps-only view with Notepad and File Explorer, through its check channel, only when named
+        // (ADR-0249 point 16).
+        Step("apps-only", needs: [.desktop], modes: []),
         // A machine of its own from OSMATES_WINDOWS_ISO with Education, en-DE, only French and the
         // Mac's zone, made while the run's machine is stopped and deleted after, only when named (ADR-0115).
         Step("install-choices", modes: []),

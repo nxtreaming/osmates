@@ -4795,6 +4795,9 @@
     "Open Again" : {
 
     },
+    "Open App" : {
+      "comment" : "A Dock menu's submenu of the apps in the machine, which opens the one chosen"
+    },
     "Open Desktop & Dock Settings" : {
 
     },

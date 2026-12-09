@@ -49,12 +49,76 @@ extension AppsOnlyState {
         return windowsChanged(at: now)
     }
 
+    // A session that takes over from an earlier one of the app, as a launcher opened anew does, gets every window again.
     public mutating func sessionConnected(app: String, at now: ContinuousClock.Instant) -> [Effect] {
-        guard phase != .off else { return [.endHost(.launcher(app: app), reason: reason)] }
-        sessions.insert(app)
+        let host = Host.launcher(app: app)
+        guard phase != .off else { return [.endHost(host, reason: reason)] }
+        var effects: [Effect] = []
+        if !sessions.insert(app).inserted {
+            sent[host] = nil
+            reports[host] = nil
+            if activeHost == host {
+                activeHost = nil
+            }
+            effects += letGoOfKeys(of: host)
+        }
         launcherWaits[app] = nil
         fallback.remove(app)
-        return windowsChanged(at: now)
+        return effects + windowsChanged(at: now)
+    }
+
+    // A launcher's hello: this build's, for the app its endpoint was made for; nil when it is.
+    public static func helloRefusal(build: String, app: String?, workerBuild: String, endpointApp: String) -> String? {
+        guard build == workerBuild else { return "a launcher of another build (\(build))" }
+        guard app == endpointApp else { return "a launcher of another app" }
+        return nil
+    }
+
+    // The Dock menu's Open App: the app opens, unless it has windows, which come to the front with their host active.
+    public mutating func openApp(_ app: String, at now: ContinuousClock.Instant) -> [Effect] {
+        guard phase == .on, let list else { return [] }
+        let windows = SeamlessPolicy.shown(list).filter { self.app(of: $0) == app && $0.state != .minimized }
+        guard !windows.isEmpty else {
+            return hasWindows(app) ? restoreFront(of: app) : [.openApp(app)]
+        }
+        pendingFront.formUnion(windows.map(\.handle))
+        let effects = windowsChanged(at: now)
+        guard let host = host(ofApp: app) else { return effects }
+        // The worker runs the Dock menu, so it yields to a launcher it activates.
+        return effects + (host == .worker ? [.activate(host)] : [.yield(.worker, to: host), .activate(host)])
+    }
+
+    // Only minimised windows: the front-most of them is restored, which brings it forward.
+    private func restoreFront(of app: String) -> [Effect] {
+        guard let list,
+            let window = SeamlessPolicy.shown(list).first(where: { self.app(of: $0) == app && $0.kind == .main })
+        else { return [] }
+        return [.act(window.handle, .restore), .act(window.handle, .focus)]
+    }
+
+    public struct ShownWindow: Equatable, Sendable {
+        public var host: Host
+        public var app: String
+        public var spec: AppWindowSpec
+    }
+
+    // Each host's app windows as it was last sent them, the worker's first.
+    public var shownWindows: [ShownWindow] {
+        let order = [Host.worker] + sessions.sorted().map { Host.launcher(app: $0) }
+        return order.flatMap { host in
+            (sent[host] ?? []).map { spec in
+                ShownWindow(host: host, app: list?.window(spec.id).map { app(of: $0) } ?? "", spec: spec)
+            }
+        }
+    }
+
+    public var keyAppWindow: UInt64? {
+        phase == .on ? keyWindow : nil
+    }
+
+    // Whether an app window of any host is key, which the clipboard follows as the machine window's (ADR-0045).
+    public var appWindowIsKey: Bool {
+        phase == .on && reports.values.contains { $0.values.contains(where: \.isKey) }
     }
 
     // The launcher quit or its session failed: any windows it still had go to the worker's host.

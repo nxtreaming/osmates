@@ -110,6 +110,10 @@ import XPC
         pasteboard.setData(WireCodingTests.png, forType: .png)
         #expect(SeamlessPaste.read(from: pasteboard) == WirePaste(text: "hello", image: WireCodingTests.png))
         pasteboard.clearContents()
+        pasteboard.setString("secret", forType: .string)
+        pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        #expect(SeamlessPaste.read(from: pasteboard) == WirePaste(text: "secret", concealed: true))
+        pasteboard.clearContents()
         let files = [URL(filePath: "/tmp/a.txt"), URL(filePath: "/tmp/b c.png")]
         pasteboard.writeObjects(files as [NSURL])
         #expect(SeamlessPaste.read(from: pasteboard) == WirePaste(files: ["/tmp/a.txt", "/tmp/b c.png"]))

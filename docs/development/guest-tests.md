@@ -468,6 +468,15 @@ a library machine ask for its snapshots, reverts and restarts with `osmates-agen
 `OSMATES_GUEST_REQUESTS_IMAGE=fedora-44` through `osmates ssh`; it waits out the rate's minute three times. The Windows
 suite's `guest-requests` step and the macOS suite do the same as the account at the screen, and revert and restart
 their machine ([ADR-0131](../adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)).
+The `apps-only` step runs only when `OSMATES_WINDOWS_STEPS` names it, in a Debug build: it drives the worker's apps-only
+view through its `AppsOnlyCheck` default, turns the view on with `vm apps-only`, opens Notepad and File Explorer with
+the agent's `apps/open`, waits up to 90 seconds for each to show under its own launcher, types into Notepad and opens
+its File menu through Notepad's host, minimises and restores it three times, and prints the check's report of frames,
+black frames, restores and input to frame. Its windows show on the Mac's screen for a few minutes, and the launchers
+of the clone's apps stay in `~/Applications/OSMates` until the clone goes; run it on a clone of a base with
+`OSMATES_WINDOWS_ISO=<iso> OSMATES_WINDOWS_BASE=auto OSMATES_WINDOWS_STEPS=apps-only
+INTEGRATION_FILTER=IntegrationTests/Windows/checksWindows make integration`
+([ADR-0249](../adr/0249-windows-apps-in-mac-windows.md)).
 The `trim` step writes 5 GiB on C: and frees it, 4
 GiB with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
 room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails

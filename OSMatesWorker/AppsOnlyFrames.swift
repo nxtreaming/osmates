@@ -25,6 +25,10 @@ final class AppsOnlyFrames {
     var send: (Host, WorkerMessage, IOSurface?) -> Void = { _, _, _ in }
     // The size of each frame, which is the display's as the hosts show it.
     var shown: (_ width: Int, _ height: Int) -> Void = { _, _ in }
+    #if DEBUG
+        // Each frame as the hosts get it, with the hosts that still hold an older one and get this one not.
+        var appsOnlyCheckFrame: (DisplaySurfaceFrame, _ heldBy: Set<Host>) -> Void = { _, _ in }
+    #endif
 
     init(surfaces: any DisplaySurfaces) {
         self.surfaces = surfaces
@@ -75,13 +79,23 @@ final class AppsOnlyFrames {
     private func hand(_ frame: DisplaySurfaceFrame) {
         shown(frame.width, frame.height)
         handed[frame.slot] = frame
+        #if DEBUG
+            var held: Set<Host> = []
+            defer { appsOnlyCheckFrame(frame, held) }
+        #endif
         for host in Array(readers.keys) {
             guard var reader = readers[host] else { continue }
             switch holds.frame(slot: frame.slot, number: frame.number, for: host, at: .now) {
             case .reset:
+                #if DEBUG
+                    held.insert(host)
+                #endif
                 surfaces.removeReader(reader.id)
                 readers[host] = Reader(id: surfaces.addReader(), surfaces: reader.surfaces)
             case .skip:
+                #if DEBUG
+                    held.insert(host)
+                #endif
                 surfaces.release(frame, reader: reader.id)
             case .hand:
                 if reader.surfaces[frame.slot] !== frame.surface {

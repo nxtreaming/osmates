@@ -127,7 +127,7 @@ import XPC
         #expect(throws: WireError.tooLarge(bytes: WireLimits.message + 1, limit: WireLimits.message)) {
             try HostMessage(Self.raw(hello, padding: WireLimits.message + 1 - hello.utf8.count))
         }
-        let paste = #"{"paste":{"_0":{"files":[]}}}"#
+        let paste = #"{"paste":{"_0":{"files":[],"concealed":false}}}"#
         #expect(throws: WireError.tooLarge(bytes: WireLimits.pasteMessage + 1, limit: WireLimits.pasteMessage)) {
             try HostMessage(Self.raw(paste, padding: WireLimits.pasteMessage + 1 - paste.utf8.count))
         }
