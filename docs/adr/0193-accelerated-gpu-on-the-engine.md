@@ -312,7 +312,7 @@ date: 2026-11-12
     as every hardware change, and a suspended one as its memory holds the GPU it ran with. The off switch is for
     troubleshooting: the Display pane's footer says to turn it off if Windows shows a black or frozen screen.
   - `vm set`, `vm info` and `vm_info` say "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; a suspend or
-    a snapshot with memory restarts the GPU, and programs that draw with it lose their device." (ADR-0248).
+    a snapshot with memory restarts the GPU, and programs that draw with it can quit." (ADR-0248).
     `DeveloperAcceleratedGraphics` and its Debug-only switch are gone, and `release.sh` checks a Release app for
     `DeveloperSecureBoot` alone.
   - The device is point 1's, with the PCI revision of [ADR-0057](0057-device-ids.md)'s amendment of 2026-11-14, so
@@ -346,8 +346,9 @@ date: 2026-11-12
     last reset: the signed package's driver asks for line-based interrupts, reads the ISR status on each, and reads
     the size on bit 1. A driver that has read none, as the firmware's, which polls, gets the size at the next start.
   - Saved state follows [ADR-0248](0248-windows-3d-saves-memory-with-the-gpu-stopped.md), not point 8: the agent
-    stops the GPU in Windows before a save of memory and starts it again after, the device saves only once its driver
-    reset it, and a restore builds the GPU the save had, so memory saved on the 2D GPU, before 3D, restores on it.
+    stops the GPU in Windows before a save of memory and starts it again after, the device saves only what its
+    renderer does not hold, and a restore builds the GPU the save had, so memory saved on the 2D GPU, before 3D,
+    restores on it.
     Automatic snapshots take the disks alone.
   - Memory: with the region, the VM has 4 KiB pages (point 7), whichever driver the guest has.
   - Limits: `GPULimits.windows`, the standard limits with 64 contexts in the render server in place of 32 and 256
@@ -594,5 +595,6 @@ date: 2026-11-12
   four through Venus, whose renderer lists them and gives the Mac's instance the guest's engine name.
   `ThirdParty/mesa/README.md` has the conformance runs.
 - Point 8 is amended by [ADR-0248](0248-windows-3d-saves-memory-with-the-gpu-stopped.md) (2026-12-09) for Windows:
-  no reset on restore. The guest's agent stops the GPU before a save of memory, the device saves only once its driver
-  reset it, without the renderer's objects, and a restore builds the GPU the save had. Linux keeps point 8.
+  no reset on restore. The guest's agent stops the GPU before a save of memory, the device saves only once its
+  renderer holds no context of the guest's, without the renderer's objects, and a restore builds the GPU the save
+  had. Linux keeps point 8.
