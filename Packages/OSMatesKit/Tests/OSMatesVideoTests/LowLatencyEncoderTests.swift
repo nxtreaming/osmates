@@ -1,5 +1,6 @@
 import CoreVideo
 import Foundation
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -21,12 +22,24 @@ import Testing
         return made
     }
 
+    // Low-latency rate control has VideoToolbox list the Mac's cameras through CoreMediaIO, whose answer a hosted
+    // runner once never sent: the session is made on a thread of its own, so that such a wait ends this test alone.
+    static func encoder(
+        width: Int, height: Int, bitRate: Double, generation: UInt64,
+        handler: @escaping LowLatencyEncoder.Handler = { _ in }
+    ) async throws -> LowLatencyEncoder {
+        let making = TestThread {
+            try LowLatencyEncoder(
+                width: width, height: height, bitRate: bitRate, interval: .milliseconds(33), generation: generation,
+                handler: handler)
+        }
+        return try #require(try await making.value(within: .seconds(50)), "VideoToolbox made no session in 50 s")
+    }
+
     @Test func aKeyFrameComesOnlyWhenAskedAndCarriesItsParameterSets() async throws {
         let outputs = Mutex<[LowLatencyEncoder.Output]>([])
         let (done, finished) = AsyncStream<Void>.makeStream()
-        let encoder = try LowLatencyEncoder(
-            width: 1280, height: 800, bitRate: 4_000_000, interval: .milliseconds(33), generation: 7
-        ) { encoded in
+        let encoder = try await Self.encoder(width: 1280, height: 800, bitRate: 4_000_000, generation: 7) { encoded in
             if case .success(let output) = encoded.result {
                 let count = outputs.withLock { outputs in
                     outputs.append(output)
@@ -52,10 +65,8 @@ import Testing
         }
     }
 
-    @Test func sidesBecomeEvenFor420() throws {
-        let encoder = try LowLatencyEncoder(
-            width: 1281, height: 801, bitRate: 1_000_000, interval: .milliseconds(33), generation: 1
-        ) { _ in }
+    @Test func sidesBecomeEvenFor420() async throws {
+        let encoder = try await Self.encoder(width: 1281, height: 801, bitRate: 1_000_000, generation: 1)
         #expect(encoder.width == 1280 && encoder.height == 800)
     }
 }

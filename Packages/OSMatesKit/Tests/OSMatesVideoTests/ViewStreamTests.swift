@@ -8,8 +8,9 @@ import Testing
 
 @testable import OSMatesVideo
 
-// One view's encoding on this Mac's hardware against a canvas that holds still, a viewer that acknowledges when told
-// and a clock that stands still, so the 1-second rule never refuses a frame (ADR-0174).
+// One view's encoding against a canvas that holds still, an encoder that answers each frame as asked, a viewer that
+// acknowledges when told and a clock that stands still, so the 1-second rule never refuses a frame (ADR-0174). The
+// hardware encoder's own tests are LowLatencyEncoderTests.
 @Suite(.timeLimit(.minutes(1))) struct ViewStreamTests {
     // @unchecked: the buffer is written once at creation and only read after.
     final class Canvas: ViewCanvas, @unchecked Sendable {
@@ -45,13 +46,50 @@ import Testing
         }
     }
 
+    // Answers each frame at once, a key frame when asked for one, with its parameter sets.
+    final class Encoder: ViewEncoder, Sendable {
+        let width: Int
+        let height: Int
+        private let generation: UInt64
+        private let handler: LowLatencyEncoder.Handler
+
+        init(_ settings: ViewEncoderSettings, handler: @escaping LowLatencyEncoder.Handler) {
+            (width, height, generation) = (settings.width, settings.height, settings.generation)
+            self.handler = handler
+        }
+
+        func encode(_ canvas: CVPixelBuffer, reservation: UInt64, keyFrame: Bool) throws(LowLatencyEncoder.Failure) {
+            let output = LowLatencyEncoder.Output(
+                reservation: reservation, generation: generation, isKeyFrame: keyFrame,
+                data: Data([0, 0, 0, 1, keyFrame ? 0x65 : 0x41]),
+                parameterSets: keyFrame ? Data([1, 0x64, 0, 0x1F]) : nil)
+            handler(LowLatencyEncoder.Encoded(reservation: reservation, result: .success(output)))
+        }
+
+        func setBitRate(_ bitRate: Double) {}
+
+        func invalidate() {}
+    }
+
+    final class Sessions: Sendable {
+        private let made = Mutex<[ViewEncoderSettings]>([])
+
+        var settings: [ViewEncoderSettings] { made.withLock { $0 } }
+
+        func make(_ settings: ViewEncoderSettings, _ handler: @escaping LowLatencyEncoder.Handler) -> any ViewEncoder {
+            made.withLock { $0.append(settings) }
+            return Encoder(settings, handler: handler)
+        }
+    }
+
     let epoch = DisplayEpoch(rawValue: 9)
     let size = ViewPixels(width: 1280, height: 800)
     let clock = ManualClock()
+    let sessions = Sessions()
 
     func stream(_ canvas: Canvas, to viewer: Viewer) -> ViewStream {
-        let clock = clock
-        return ViewStream(canvas: canvas, now: { clock.now.offset }, write: viewer.take)
+        let (clock, sessions) = (clock, sessions)
+        return ViewStream(canvas: canvas, now: { clock.now.offset }, encoder: sessions.make, write: viewer.take)
     }
 
     func change(anew: Bool = false) -> CanvasChange {
@@ -113,6 +151,7 @@ import Testing
             return
         }
         #expect(format.size == ViewPixels(width: 2880, height: 1800))
+        #expect(sessions.settings.map { ViewPixels(width: $0.width, height: $0.height) } == [format.size])
         #expect(viewer.frames.first?.display == large, "points stay the display's")
         await stream.end()
     }

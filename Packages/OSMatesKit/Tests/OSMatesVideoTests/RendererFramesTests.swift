@@ -33,8 +33,8 @@ import Testing
     static func encoded(_ count: Int) async throws -> (ViewStreamFormat, [ViewFrame]) {
         let outputs = Mutex<[LowLatencyEncoder.Output]>([])
         let (done, finished) = AsyncStream<Void>.makeStream()
-        let encoder = try LowLatencyEncoder(
-            width: size.width, height: size.height, bitRate: 1_000_000, interval: .milliseconds(33), generation: 1
+        let encoder = try await LowLatencyEncoderTests.encoder(
+            width: size.width, height: size.height, bitRate: 1_000_000, generation: 1
         ) { encoded in
             guard case .success(let output) = encoded.result else { return }
             let made = outputs.withLock { outputs in
