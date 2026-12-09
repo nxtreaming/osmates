@@ -178,7 +178,9 @@ public final class FileAuditStore: AuditStore, Sendable {
             defer { state.lock = nil }
             return state.lock
         }
+        // A child spawned meanwhile shares the open file until its exec closes it; the unlock frees the lock at once.
         if let lock {
+            flock(lock, LOCK_UN)
             Darwin.close(lock)
         }
     }
