@@ -160,13 +160,15 @@ up, in the render server's rpath, the bundle's Frameworks.
   KosmicKrisp. [Conformance](#conformance) compares the fork with 26.3.0, with `a08142c3`, the pin before polygon
   modes, with `db10c617`, the pin before texel buffer offsets, with `fa3c7b57`, the pin before sparse resources, with
   `81f3ba31`, the pin before tiled resources tier 2, with `50fedb44`, the pin before linear color attachments and
-  `fcanonicalize`, and the 2026-12-06 rebase case by case against the pin before it, and names what no run reached.
+  `fcanonicalize`, the 2026-12-06 rebase case by case against the pin before it, and `d9238e6f` with `54c3431d`, the
+  pin before custom border colours and unused attachments, and names what no run reached.
   `KosmicKrispFeatureTests` checks the bundled driver's features, and for the linear color attachments and
   `fcanonicalize` renders and blends into a linear image and runs a shader that asks to flush denormals. For the
   modifier it reads the format's modifier lists and the image query with a modifier in host memory, refuses a tiled
   modifier and three layouts Metal cannot take, and clears a 60 x 32 image at an offset of 4 KiB and rows of 256
   bytes in memory of the host's, which leaves every byte outside its rows as it was. No conformance run covers the
-  modifier: most of `dEQP-VK.drm_format_modifiers.*` exports dma-buf, which macOS has none of.
+  modifier: most of `dEQP-VK.drm_format_modifiers.*` exports dma-buf, which macOS has none of. For the drirc
+  entries it reads the features an instance with each engine name gets, and those of one without.
 - License: the files `licenses/MIT`, `licenses/Apache-2.0` and `licenses/BSL-1.0` are the tree's own, unchanged.
   `LICENSE-softfloat` is lines 1 to 44 of `src/util/softfloat.c` and `LICENSE-xxhash` lines 1 to 34 of
   `src/util/xxhash.h`, unchanged, the notices of the BSD code the driver builds in. BLAKE3 in `src/util/blake3`, which
@@ -389,6 +391,52 @@ result `2b0fd564` gives it.
   The byte count draws passed alone and failed after another case in the same process.
 - Not run again: the polygon mode list, `texture.filtering`, `texture.mipmap`, `glsl.texture_functions` and the other
   sampler and binding model groups of the third table.
+
+Custom border colours, the image view min LOD and unused attachments, the same way: the fork at `54c3431d` and at
+`d9238e6f`, release builds. The render pass groups ran on both.
+
+| Group | Cases | `54c3431d` | `d9238e6f` |
+| --- | --- | --- | --- |
+| `dEQP-VK.renderpasses.dynamic_rendering.*.unused_attachments.*` | 2,400 | 2,400 not supported | 2,294 pass, 0 fail, 106 not supported |
+| The other `dEQP-VK.renderpasses.dynamic_rendering.*` cases | 26,809 | 8,768 pass, 18,041 not supported | 8,884 pass, 0 fail, 17,925 not supported |
+| The other `dEQP-VK.renderpasses.*` cases | 52,478 | 28,814 pass, 23,664 not supported | 28,814 pass, 0 fail, 23,664 not supported |
+| `dEQP-VK.draw.*` | 29,475 | 17,480 pass, 11,995 not supported | 17,480 pass, 0 fail, 11,995 not supported |
+| `dEQP-VK.pipeline.monolithic.blend.*`, `misc.*` and `framebuffer_attachment.*` | 12,289 | 7,199 pass, 20 crash | 7,200 pass, 20 crash |
+| `dEQP-VK.api.smoke.*`, `api.info.*` and `api.device_init.*` | 10,747 | 7,145 pass, 3,602 not supported | 7,145 pass, 0 fail, 3,602 not supported |
+
+The sampler groups ran on `d9238e6f` with the drirc options off, as other applications see the driver and as every
+application saw `54c3431d`, and on, as DXVK, vkd3d-proton and Zink see it. The CTS's default device enables every
+feature the driver offers, so with the options on every sample of its shaders takes the emulation.
+
+| Group | Cases | Options off | Options on |
+| --- | --- | --- | --- |
+| `dEQP-VK.pipeline.monolithic.sampler.border_swizzle.*`, custom and opaque black borders, not compute | 27,840 | not run | 11,130 pass, 0 fail, 16,710 not supported |
+| `dEQP-VK.pipeline.monolithic.sampler.view_type.*`, address modes with a border | 22,018 | 4,339 pass, 17,679 not supported | 7,179 pass, 0 fail, 14,839 not supported |
+| `dEQP-VK.pipeline.monolithic.sampler.view_type.2d.*`, the other cases | 8,784 | 2,620 pass, 6,164 not supported | 2,620 pass, 0 fail, 6,164 not supported |
+| The other `dEQP-VK.pipeline.monolithic.sampler.*` groups | 1,819 | 454 pass, 1,365 not supported | 479 pass, 0 fail, 1,340 not supported |
+| `dEQP-VK.texture.mipmap.*min_lod*` | 112 | 12 pass, 100 not supported | 60 pass, 0 fail, 52 not supported |
+| `dEQP-VK.texture.shadow.*` | 5,377 | 1,249 pass, 4,128 not supported | 1,249 pass, 0 fail, 4,128 not supported |
+| The other `dEQP-VK.texture.*` cases | 20,180 | 8,272 pass, 11,908 not supported | 8,272 pass, 0 fail, 11,908 not supported |
+| `dEQP-VK.glsl.texture_functions.*` | 7,925 | 6,050 pass, 1,875 not supported | 6,050 pass, 0 fail, 1,875 not supported |
+
+No case failed, and no case that passes on `54c3431d` or with the options off stops passing. The 20 crashes are
+`dEQP-VK.pipeline.monolithic.blend.dual_source.undefined_output.*`, which end without a result on both.
+
+- The 106 unused attachment cases not supported ask for more than 8 color attachments, Metal's limit. The 2,294 that
+  pass also pass with Metal's API validation on, which reports nothing. Without the variants Metal reports a mismatched
+  pixel format, and an attachment the pipeline has no format for comes out as zeros.
+- The border cases not supported have a component mapping without a swizzle hint, which needs
+  `borderColorSwizzleFromImage`, or a format the driver does not sample; the min LOD ones need a compute-only queue.
+- No CTS case compares depth against a border. A compute shader outside the CTS samples a 4 x 4 `D32_SFLOAT` image
+  with every compare op, opaque black, transparent black, opaque white and custom depths of 0, 1, 0.25 and 0.75,
+  nearest and linear filters and references from 0 to 1, at a texel centre, a border texel, the edge and by gather:
+  5,488 values. `54c3431d` with `MESA_KK_EXPERIMENTAL=custom_border` gets 756 wrong, all of opaque black and custom
+  depths; `d9238e6f` 36, all equal and not equal against a reference that is the border depth itself, and Metal's
+  validation layer finds nothing.
+- Untested:
+  - Apple11 GPUs, where Metal has the image view min LOD itself and the driver takes it.
+  - M1 and M2, which have 1,024 unique samplers: a sampler with an emulated border takes two.
+  - The cost of a variant's compile, made on the first draw of a pass that needs it.
 
 ## Updating
 
