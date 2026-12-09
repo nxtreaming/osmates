@@ -134,8 +134,10 @@ date: 2026-11-12
      keep the guest's disk. A spec file's machine records nothing, and its file may name `fourKiBPages`.
    - What the person sees. For the rest of the run that found a driver without `BLOB_ALIGNMENT`, the machine's window
      says "Vulkan Off Until Restart" in its subtitle, as it says "Network Off Until Restart"; `vm events` and
-     `vm_events` have the event, and `vm info` and `vm_info` name the pages of an engine machine with 3D. A restart from
-     inside the guest keeps the VM and its pages; OSMates' Restart, or a stop and a start, takes the new ones.
+     `vm_events` have the event. `vm info` and `vm_info` name the pages of an engine machine with 3D: while a run has
+     other pages than its next start takes, the run's and what the next start changes, from the spec osmatesd keeps
+     for the run (`MachineInfo.fourKiBPagesThisRun`). A restart from inside the guest keeps the VM and its pages;
+     OSMates' Restart, or a stop and a start, takes the new ones.
    - When the record is wrong, one run pays for it. A kernel that changes, by an upgrade to 7.2, an older kernel from
      the boot menu or a revert to a snapshot made with another one, runs once on the pages its predecessor needed. On
      16 KiB pages a driver without `BLOB_ALIGNMENT` gets no Venus context in that run, so a Vulkan program's

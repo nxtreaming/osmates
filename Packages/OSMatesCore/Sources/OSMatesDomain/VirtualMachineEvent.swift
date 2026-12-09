@@ -472,6 +472,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var basicDisplay: BasicDisplayCause?
     // A run started in macOS Recovery, where the guest agent doesn't run (ADR-0237).
     public var startedInRecovery: Bool?
+    // A running machine's pages, which stay until its next start whatever its 3D driver records (ADR-0193 point 7).
+    public var fourKiBPagesThisRun: Bool?
     // A Linux machine on Virtualization.framework's, whatever its setting (ADR-0134).
     public var rosetta: RosettaStatus?
     // Whether programs in a library machine may ask for its snapshots, reverts and restarts (ADR-0131).
