@@ -109,4 +109,13 @@ import Testing
             identifier.dropFirst(LauncherStore.identifierPrefix.count).isASCIIHex(count: 32, allowingUppercase: false))
         #expect(identifier != LauncherNaming.bundleIdentifier(machine: VirtualMachineID(), app: notepad.id))
     }
+
+    @Test func aLauncherLeavesTheNamesOfOtherBundlesAlone() {
+        let plan = LauncherPlan(
+            machine: machine, apps: [notepad, paint], current: [record(paint)], icons: [notepad.icon, paint.icon],
+            build: "b1", taken: ["notepad", "Paint"])
+        #expect(plan.writes.map(\.file) == ["Notepad 2", "Paint 2"])
+        #expect(plan.writes.allSatisfy { $0.replacing == nil }, "the bundle in its place is not its own")
+        #expect(plan.removals.isEmpty && plan.kept.isEmpty)
+    }
 }

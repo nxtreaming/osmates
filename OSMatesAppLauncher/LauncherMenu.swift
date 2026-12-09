@@ -1,7 +1,7 @@
 import AppKit
 
-// A launcher's menus: the app's, Edit with Paste alone, View with Show Desktop, and Window with the guest app's
-// windows. The guest's own menus are in its windows (ADR-0249 point 12).
+// A launcher's menus: the app's, Edit with Paste alone, View with Show Desktop, and Window with Minimize, Close and the
+// guest app's windows. The guest's own menus are in its windows (ADR-0249 point 12).
 enum LauncherMenu {
     static func make(appName: String) -> NSMenu {
         let menu = NSMenu()
@@ -49,7 +49,10 @@ enum LauncherMenu {
 
     private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: String(localized: "View"))
-        add(String(localized: "Show Desktop"), #selector(LauncherAppDelegate.showDesktop(_:)), to: menu)
+        add(
+            String(localized: "Show Desktop"), #selector(LauncherAppDelegate.showDesktop(_:)), "a",
+            [.command, .control],
+            to: menu)
         return menu
     }
 
@@ -57,6 +60,8 @@ enum LauncherMenu {
     private static func windowMenu() -> NSMenu {
         let menu = NSMenu(title: String(localized: "Window"))
         add(String(localized: "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m", to: menu)
+        // No Command-W: the guest's app takes it.
+        add(String(localized: "Close"), #selector(NSWindow.performClose(_:)), to: menu)
         menu.addItem(.separator())
         add(String(localized: "Bring All to Front"), #selector(NSApplication.arrangeInFront(_:)), to: menu)
         return menu

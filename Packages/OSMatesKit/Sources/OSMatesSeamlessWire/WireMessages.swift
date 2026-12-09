@@ -227,6 +227,7 @@ public enum WorkerMessage: Codable, Hashable, Sendable {
     case frame(slot: Int, number: UInt64)
     case windows([HostWindowSpec])
     case activate
+    // The host, the active app, activates the app of this process itself.
     case yield(to: Int32)
     case cursor(WireCursor?)
     case keySteps(serial: UInt64, menus: Bool)

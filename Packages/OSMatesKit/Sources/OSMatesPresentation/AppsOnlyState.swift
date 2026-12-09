@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 
 // The apps-only view of a Windows machine on the engine (ADR-0249): each guest window in a Mac window of its own, at
@@ -34,7 +35,21 @@ public struct AppsOnlyState {
 
     public enum WatchFailure: Equatable, Sendable {
         case locked, prompt, notSignedIn
+        // The agent does not answer now, or its connection closed, as a protocol violation closes it; the worker
+        // connects again.
+        case unanswered
         case failed(String)
+
+        public init(_ error: any Error) {
+            self =
+                switch error as? ServiceError {
+                case .guestScreenLocked?: .locked
+                case .guestPromptShows?: .prompt
+                case .guestNotSignedIn?: .notSignedIn
+                case .guestAgentUnavailable?, .guestAgentBusy?: .unanswered
+                default: .failed(Explanation(error).description)
+                }
+        }
     }
 
     // What the view starts from: the machine, its agent and the screen it takes.
@@ -103,7 +118,9 @@ public struct AppsOnlyState {
         case keys([KeyTransition])
         case keySteps(Host, serial: UInt64, menus: Bool)
         case beep(Host)
+        // The host activates its own app.
         case activate(Host)
+        // The first host, the active app, activates the second's app with its own activation, so nothing races.
         case yield(Host, to: Host)
         case attention(Host)
         case frames(Bool)
@@ -152,6 +169,8 @@ public struct AppsOnlyState {
     var sent: [Host: [AppWindowSpec]] = [:]
     var activeHost: Host?
     var keyWindow: UInt64?
+    // The host whose app window is key, whose router alone may hold keys in the guest.
+    var keyHost: Host?
     var pendingFront: Set<UInt64> = []
     var placements: [UInt64: Placement] = [:]
     var framesOn = false
@@ -182,6 +201,11 @@ public struct AppsOnlyState {
 
     public var isOn: Bool {
         phase == .on
+    }
+
+    // The Mac's numbers of the app windows the hosts reported.
+    public var appWindowNumbers: Set<Int> {
+        Set(reports.values.flatMap { $0.values.map(\.windowNumber) })
     }
 
     // What the CLI, MCP and the library show of it.
@@ -349,8 +373,9 @@ public struct AppsOnlyState {
         return effects
     }
 
-    // A watch failed: the lock screen, the elevation prompt and the sign-in screen show the desktop whole; nobody
-    // signed in refuses a start; any other failure ends the view with its reason.
+    // A watch failed: the lock screen, the elevation prompt, the sign-in screen and an agent that does not answer show
+    // the desktop whole until a list comes again; nobody signed in refuses a start; any other failure ends the view
+    // with its reason. Only the machine pausing, suspending or stopping and the person end it otherwise.
     public mutating func watchFailed(_ failure: WatchFailure, at now: ContinuousClock.Instant) -> [Effect] {
         guard phase != .off, !waitsForFullScreen else { return [] }
         silentAt = nil
@@ -365,6 +390,8 @@ public struct AppsOnlyState {
             return covered(.prompt)
         case (_, .notSignedIn):
             return covered(.signIn)
+        case (_, .unanswered):
+            return covered(.silent)
         }
     }
 

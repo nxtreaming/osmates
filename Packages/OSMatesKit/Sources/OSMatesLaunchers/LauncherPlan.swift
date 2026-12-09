@@ -30,23 +30,30 @@ public struct LauncherPlan: Hashable, Sendable {
         writes.isEmpty && removals.isEmpty
     }
 
-    // `icons`: the hashes whose pixels osmatesd has. The first 256 apps of the list, in its order, get launchers.
+    // `icons`: the hashes whose pixels osmatesd has; `taken`: the names of bundles in the folder that are not the
+    // machine's launchers. The first 256 apps of the list, in its order, get launchers.
     public init(
-        machine: VirtualMachineID, apps: [GuestApp], current: [LauncherRecord], icons: Set<String>, build: String
+        machine: VirtualMachineID, apps: [GuestApp], current: [LauncherRecord], icons: Set<String>, build: String,
+        taken foreign: Set<String> = []
     ) {
         var seen = Set<String>()
         let listed = Array(apps.filter { seen.insert($0.id).inserted }.prefix(Self.maximumLaunchers))
+        let foreignFolded = Set(foreign.map { $0.folding(options: [.caseInsensitive], locale: nil) })
+        // A record whose file another bundle took has no launcher left to keep or remove.
+        let present = current.filter {
+            !foreignFolded.contains($0.file.folding(options: [.caseInsensitive], locale: nil))
+        }
         var records: [String: LauncherRecord] = [:]
-        for record in current where records[record.app] == nil {
+        for record in present where records[record.app] == nil {
             records[record.app] = record
         }
         let listedIDs = Set(listed.map(\.id))
-        removals = current.filter { !listedIDs.contains($0.app) }.map(\.file)
+        removals = present.filter { !listedIDs.contains($0.app) }.map(\.file)
         kept = []
         writes = []
         // Launchers that keep their file hold their names before a new or renamed one picks its own.
         var pending: [(app: GuestApp, replacing: String?)] = []
-        var taken = Set<String>()
+        var taken = foreign
         for app in listed {
             let identifier = LauncherNaming.bundleIdentifier(machine: machine, app: app.id)
             guard let record = records[app.id] else {

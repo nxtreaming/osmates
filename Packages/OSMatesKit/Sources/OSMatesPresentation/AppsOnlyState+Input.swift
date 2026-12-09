@@ -196,6 +196,9 @@ extension AppsOnlyState {
         if heldKeys?.host == host {
             heldKeys = nil
         }
+        if keyHost == host {
+            keyHost = nil
+        }
         guard var router = routers.removeValue(forKey: host) else { return [] }
         let held = router.captureEnded()
         return held.keys.isEmpty ? [] : [.keys(held.keys.map(KeyTransition.up))]

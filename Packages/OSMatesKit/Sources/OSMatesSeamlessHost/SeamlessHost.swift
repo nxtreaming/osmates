@@ -50,6 +50,8 @@ public final class SeamlessHost {
     private var movedByMac: Set<UInt64> = []
     private var needsDraw: Set<UInt64> = []
     private var cursor = NSCursor.arrow
+    // A window the worker brought forward while the app was not active, which is key once it is.
+    private var keyOnActivation: UInt64?
     private var isRunning = false
     private var reportDue = false
     private var drawDue = false
@@ -156,9 +158,8 @@ public final class SeamlessHost {
         case .activate:
             NSApp.activate()
         case .yield(let process):
-            if let application = NSRunningApplication(processIdentifier: process) {
-                NSApp.yieldActivation(to: application)
-            }
+            // The active app activates the other itself, which macOS 14's activation takes from the active app alone.
+            _ = NSRunningApplication(processIdentifier: process)?.activate(from: .current, options: [])
         case .cursor(let wire):
             setCursor(SeamlessCursor.cursor(of: wire))
         case .keySteps(let serial, let menus):
@@ -284,11 +285,15 @@ public final class SeamlessHost {
         for (above, window) in zip(desired, desired.dropFirst()) {
             window.order(.below, relativeTo: above.windowNumber)
         }
-        if forward, NSApp.isActive,
-            let key = shown.first(where: { $0.front && $0.canBecomeKey }).flatMap({ windows[$0.id] }),
-            !key.isKeyWindow
-        {
-            key.makeKey()
+        guard forward, let key = shown.first(where: { $0.front && $0.canBecomeKey }).flatMap({ windows[$0.id] })
+        else { return }
+        if NSApp.isActive {
+            keyOnActivation = nil
+            if !key.isKeyWindow {
+                key.makeKey()
+            }
+        } else {
+            keyOnActivation = key.id
         }
     }
 
@@ -296,6 +301,9 @@ public final class SeamlessHost {
         guard let window = windows.removeValue(forKey: id) else { return }
         observers.removeValue(forKey: id)?.forEach(NotificationCenter.default.removeObserver)
         specs[id] = nil
+        if keyOnActivation == id {
+            keyOnActivation = nil
+        }
         placed[id] = nil
         minimizing[id] = nil
         macFrames[id] = nil
@@ -369,6 +377,7 @@ public final class SeamlessHost {
         }
         appObservers = [
             on(NSApplication.didBecomeActiveNotification) { host in
+                host.makeKeyOnActivation()
                 host.send(.active(true))
                 host.reportSoon()
             },
@@ -383,6 +392,13 @@ public final class SeamlessHost {
                 host.reportSoon()
             },
         ]
+    }
+
+    private func makeKeyOnActivation() {
+        guard let id = keyOnActivation else { return }
+        keyOnActivation = nil
+        guard let window = windows[id], window.canBecomeKey, window.isVisible, !window.isKeyWindow else { return }
+        window.makeKey()
     }
 
     private func miniaturized(_ id: UInt64) {

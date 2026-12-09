@@ -247,7 +247,11 @@ impl Apps {
         let mut icons = HashMap::new();
         let mut items = HashMap::new();
         let mut apps = Vec::new();
+        let mut targets = Vec::new();
         for found in kept(found) {
+            if let Some(target) = found.target {
+                targets.push((target, found.id.clone()));
+            }
             let icon = match self.icons.remove(&found.id) {
                 Some(icon) if now < icon.drawn + ICON_FRESH => icon,
                 _ => Icon {
@@ -265,7 +269,7 @@ impl Apps {
         }
         self.icons = icons;
         self.items = items;
-        let list = AppList::new(apps);
+        let list = AppList::new(apps, targets);
         self.list = Some(list.clone());
         self.report(Done::Listed(list));
         Ok(())
@@ -307,7 +311,7 @@ impl Apps {
                     app
                 })
                 .collect();
-            let list = AppList::new(apps);
+            let list = AppList::new(apps, list.targets.clone());
             self.icons.insert(
                 id.to_string(),
                 Icon {
@@ -387,14 +391,23 @@ fn enumerate() -> windows::core::Result<Vec<Found<IShellItem>>> {
                     continue;
                 };
                 let id = taken(id.0);
-                if !launches(&id, || target(&item)) {
+                let mut shortcut = None;
+                if !launches(&id, || {
+                    shortcut = target(&item);
+                    shortcut.clone()
+                }) {
                     continue;
                 }
                 let name = item
                     .GetDisplayName(SIGDN_NORMALDISPLAY)
                     .map(|name| taken(name.0))
                     .unwrap_or_default();
-                found.push(Found { id, name, item });
+                found.push(Found {
+                    id,
+                    name,
+                    item,
+                    target: shortcut,
+                });
             }
         }
     }

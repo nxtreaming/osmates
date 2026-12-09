@@ -46,10 +46,11 @@ public struct GuestAppList: Codable, Hashable, Sendable {
             throw .invalid("\(apps.count) apps, more than \(Self.maximumApps)")
         }
         guard Self.isHash(digest) else { throw .invalid("a digest that is not SHA-256") }
-        var ids: Set<String> = []
+        // By UTF-16 units, as Windows compares ids: a String equals one canonically equivalent to it.
+        var ids: Set<[UInt16]> = []
         for app in apps {
             guard GuestApp.isID(app.id) else { throw .invalid("an app id of \(app.id.utf16.count) units") }
-            guard ids.insert(app.id).inserted else { throw .invalid("one app id twice") }
+            guard ids.insert(Array(app.id.utf16)).inserted else { throw .invalid("one app id twice") }
             guard app.name.utf16.count <= GuestApp.maximumNameUnits else {
                 throw .invalid("an app name of \(app.name.utf16.count) units")
             }

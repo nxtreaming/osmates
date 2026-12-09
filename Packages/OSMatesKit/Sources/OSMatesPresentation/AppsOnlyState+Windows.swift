@@ -84,8 +84,8 @@ extension AppsOnlyState {
         pendingFront.formUnion(windows.map(\.handle))
         let effects = windowsChanged(at: now)
         guard let host = host(ofApp: app) else { return effects }
-        // The worker runs the Dock menu, so it yields to a launcher it activates.
-        return effects + (host == .worker ? [.activate(host)] : [.yield(.worker, to: host), .activate(host)])
+        // The worker runs the Dock menu, so it hands the activation to a launcher itself.
+        return effects + [host == .worker ? .activate(host) : .yield(.worker, to: host)]
     }
 
     // Only minimised windows: the front-most of them is restored, which brings it forward.
@@ -174,6 +174,8 @@ extension AppsOnlyState {
                 }
                 continue
             }
+            // One wholly past the visible frame, as over the taskbar, has no Mac window.
+            guard isShown(window, layout: layout, list: list) else { continue }
             groups[host, default: []].append(window)
         }
         let listed = Set(list.windows.map(\.handle))
@@ -222,26 +224,42 @@ extension AppsOnlyState {
         return effects
     }
 
+    // Whether the Mac shows any of the window: a minimised one shows in the Dock wherever it was.
+    func isShown(_ window: GuestWindowList.Window, layout: SeamlessLayout, list: GuestWindowList) -> Bool {
+        window.state == .minimized || layout.cut(list.onDisplay(window.outer)) != nil
+    }
+
+    // The window's place on the Mac is the part of its outer frame on the display and in the visible frame; its
+    // content and crop are the part of its frame in that.
     func spec(of window: GuestWindowList.Window, order: Int, layout: SeamlessLayout, list: GuestWindowList)
         -> AppWindowSpec
     {
         let minimized = window.state == .minimized
-        let placement =
+        var placement =
             minimized
             ? placements[window.handle] ?? Self.middle(of: layout)
             : Placement(frame: list.onDisplay(window.frame), outer: list.onDisplay(window.outer))
+        if layout.cut(placement.outer) == nil {
+            placement = Self.middle(of: layout)
+        }
+        let shown = layout.cut(placement.outer) ?? placement.outer
         let points = Double(layout.scale)
-        let crop = layout.crop(placement.frame)
+        let inner = placement.frame
+        let left = max(inner.left, shown.left)
+        let top = max(inner.top, shown.top)
+        let right = min(inner.right, shown.right)
+        let bottom = min(inner.bottom, shown.bottom)
+        let crop =
+            right > left && bottom > top ? DisplayRect(x: left, y: top, width: right - left, height: bottom - top) : nil
         let content = crop.map { crop in
             MacRect(
-                x: Double(crop.x - placement.outer.left) / points,
-                y: Double(placement.outer.bottom - crop.maxY) / points,
+                x: Double(crop.x - shown.left) / points, y: Double(shown.bottom - crop.maxY) / points,
                 width: Double(crop.width) / points, height: Double(crop.height) / points)
         }
         return AppWindowSpec(
             id: window.handle,
             title: GuestText.cut(GuestText.escaped(window.title), maximumBytes: Self.titleBytes).text,
-            frame: layout.macRect(of: placement.outer), content: content ?? MacRect(x: 0, y: 0, width: 0, height: 0),
+            frame: layout.macRect(of: shown), content: content ?? MacRect(x: 0, y: 0, width: 0, height: 0),
             crop: crop ?? DisplayRect(x: 0, y: 0, width: 0, height: 0),
             cornerRadius: SeamlessPolicy.corners(window, scale: layout.scale),
             canBecomeKey: window.activates && window.enabled && Self.keyKinds.contains(window.kind),
@@ -278,8 +296,9 @@ extension AppsOnlyState {
     // MARK: - The guest's foreground (ADR-0249 point 9)
 
     // A foreground the guest moved on its own, as to a window an app opened or a dialog, comes to the front of its
-    // app's windows; its host is activated when one of the view's hosts is the active app, by that one yielding to it,
-    // and otherwise bounces its Dock tile once. The first list brings its foreground forward with the view.
+    // app's windows; when one of the view's hosts is the active app, that one activates the window's host itself, in
+    // one step, and otherwise the window's host bounces its Dock tile once and nothing activates. The first list brings
+    // its foreground forward with the view.
     mutating func followForeground(from before: UInt64?, isFirst: Bool) -> [Effect] {
         guard let list else { return [] }
         let foreground = list.foreground
@@ -294,6 +313,6 @@ extension AppsOnlyState {
         pendingFront.insert(foreground)
         guard let host = host(ofApp: app(of: window)) else { return [] }
         guard let active = activeHost else { return [.attention(host)] }
-        return active == host ? [] : [.yield(active, to: host), .activate(host)]
+        return active == host ? [] : [.yield(active, to: host)]
     }
 }

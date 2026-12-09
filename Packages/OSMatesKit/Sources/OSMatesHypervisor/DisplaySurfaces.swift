@@ -18,6 +18,10 @@ public protocol DisplaySurfaces: AnyObject {
     func release(_ frame: DisplaySurfaceFrame, reader: Int)
     func addReader() -> Int
     func removeReader(_ reader: Int)
+    // The frame the display shows now, filled again though nothing changed, for a reader that missed it.
+    func fillAgain()
+    // Called, later on the main actor, when a new frame finds every surface held.
+    var everySurfaceHeld: (@MainActor () -> Void)? { get set }
 }
 
 public struct DisplaySurfaceFrame: Sendable {
@@ -136,6 +140,7 @@ final class FrameSurfaces: DisplaySurfaces {
     private var isWaiting = false
     private var fillingSince: ContinuousClock.Instant?
     private var sharedEvent: (device: ObjectIdentifier, event: any MTLSharedEvent)?
+    var everySurfaceHeld: (@MainActor () -> Void)?
     private let listener = MTLSharedEventListener(
         dispatchQueue: DispatchQueue(label: "com.osmates.surfaces", qos: .userInteractive))
 
@@ -183,6 +188,11 @@ final class FrameSurfaces: DisplaySurfaces {
         }
     }
 
+    func fillAgain() {
+        lastFrame = nil
+        fill()
+    }
+
     func fill() {
         guard handler != nil else { return }
         if let watcher {
@@ -214,8 +224,7 @@ final class FrameSurfaces: DisplaySurfaces {
     private func copy(_ frame: FrameID) {
         guard let image = display.image(cursor: false) else { return }
         guard let slot = ring.free(width: image.width, height: image.height) else {
-            isWaiting = true
-            return
+            return waitForASurface()
         }
         guard Self.copy(image, into: ring.slots[slot].surface) else { return }
         lastFrame = frame
@@ -226,8 +235,7 @@ final class FrameSurfaces: DisplaySurfaces {
     private func present(_ source: any ScanoutSource, _ frame: FrameID) {
         guard let size = display.size, let device = source.metalDevice else { return }
         guard let slot = ring.free(width: size.width, height: size.height) else {
-            isWaiting = true
-            return
+            return waitForASurface()
         }
         let surface = ring.slots[slot].surface
         guard let texture = texture(of: slot, on: device), let event = event(on: device) else { return }
@@ -265,6 +273,12 @@ final class FrameSurfaces: DisplaySurfaces {
         if isWaiting {
             fill()
         }
+    }
+
+    // A release fills a surface later; meanwhile whoever keeps the readers drops one that hung.
+    private func waitForASurface() {
+        isWaiting = true
+        Task { [weak self] in self?.everySurfaceHeld?() }
     }
 
     private func hand(_ slot: Int, number: UInt64) {

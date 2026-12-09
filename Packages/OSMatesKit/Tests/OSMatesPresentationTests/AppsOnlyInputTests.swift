@@ -143,6 +143,38 @@ import Testing
         #expect(state.tick(at: Tests.at(1_050)) == [.beep(.worker)])
     }
 
+    // The guest has one keyboard: a key held through one host's window goes up once another host's window is key.
+    @Test func keysGoUpWhenTheKeyWindowMovesToAnotherHost() {
+        var (state, _) = Tests.on([Tests.window(1, z: 1), Tests.window(2, z: 0, app: "Paint")])
+        _ = state.launchersChanged(["Paint"], at: Tests.at(10))
+        _ = state.sessionConnected(app: "Paint", at: Tests.at(10))
+        let paint = AppsOnlyState.Host.launcher(app: "Paint")
+        _ = state.hostReported(paint, [AppWindowReport(id: 2, windowNumber: 12, isKey: true)], at: Tests.at(20))
+        _ = state.key(
+            paint, .keyDown(.a, isRepeat: false, characters: "a"), serial: 1, window: 2, macModifiers: [],
+            at: Tests.at(30))
+        let moved = state.hostReported(
+            .worker, [AppWindowReport(id: 1, windowNumber: 11, isKey: true)], at: Tests.at(40))
+        #expect(moved.contains(.keys([.up(.a)])))
+        let again = state.hostReported(paint, [AppWindowReport(id: 2, windowNumber: 12)], at: Tests.at(50))
+        #expect(!again.contains { if case .keys = $0 { true } else { false } }, "once")
+    }
+
+    // Another Mac app became active: no app window is key, and what the guest holds goes up.
+    @Test func keysGoUpWhenNoAppWindowIsKey() {
+        var (state, _) = Tests.on([Tests.window(1, z: 0)])
+        _ = state.hostReported(.worker, [AppWindowReport(id: 1, windowNumber: 11, isKey: true)], at: Tests.at(20))
+        _ = state.key(
+            .worker, .keyDown(.a, isRepeat: false, characters: "a"), serial: 1, window: 1, macModifiers: [],
+            at: Tests.at(30))
+        let resigned = state.hostReported(.worker, [AppWindowReport(id: 1, windowNumber: 11)], at: Tests.at(40))
+        #expect(resigned.contains(.keys([.up(.a)])))
+        _ = state.key(
+            .worker, .keyDown(.b, isRepeat: false, characters: "b"), serial: 2, window: 1, macModifiers: [],
+            at: Tests.at(50))
+        #expect(state.hostActive(.worker, false) == [.keys([.up(.b)])], "as the machine window's capture on resign")
+    }
+
     // The host's own menus took ⌘Q, so Command's release taps no Windows key; ⌃⌘A reaches the worker's menus.
     @Test func theMenusKeysStayOnTheMac() {
         var (state, _) = Tests.on([Tests.window(1, z: 0)], style: .pc)

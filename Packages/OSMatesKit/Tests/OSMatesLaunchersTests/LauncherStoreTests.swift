@@ -159,6 +159,113 @@ import Testing
         #expect(throws: (any Error).self) { try store.saveIcon(notepad.pixels, hash: "../escape", in: machineBundle) }
     }
 
+    static let quarantine = "com.apple.quarantine"
+
+    func hasQuarantine(_ url: URL) -> Bool {
+        getxattr(url.path(percentEncoded: false), Self.quarantine, nil, 0, 0, XATTR_NOFOLLOW) >= 0
+    }
+
+    @Test func aLauncherCarriesNoneOfTheTemplatesAttributes() throws {
+        defer { clean() }
+        let store = try store()
+        let marked = [
+            store.template, store.template.appending(path: "Contents/Info.plist"),
+            store.template.appending(path: "Contents/MacOS/OSMates App"),
+        ]
+        let value = Array("0081;675a1b2c;Safari;".utf8)
+        for url in marked {
+            let status = setxattr(url.path(percentEncoded: false), Self.quarantine, value, value.count, 0, 0)
+            #expect(status == 0)
+            #expect(hasQuarantine(url))
+        }
+        try store.write(bundle())
+        let app = root.appending(path: "win/Notepad.app", directoryHint: .isDirectory)
+        let inside = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        let items = [app] + inside.compactMap { $0 as? URL }
+        #expect(items.count > 3)
+        #expect(items.filter(hasQuarantine).isEmpty)
+        let program = app.appending(path: "Contents/MacOS/OSMates App")
+        #expect(FileManager.default.isExecutableFile(atPath: program.path(percentEncoded: false)), "modes stay")
+        let verified = try run("/usr/bin/codesign", ["--verify", "--strict", app.path(percentEncoded: false)])
+        #expect(verified.status == 0, "\(verified.said)")
+    }
+
+    @Test func namesTheAppWithItsCleanedName() throws {
+        defer { clean() }
+        let store = try store()
+        var launcher = bundle("ACDC Live")
+        launcher.app.name = "AC/DC:\u{202E} Live\n"
+        try store.write(launcher)
+        let plist = root.appending(path: "win/ACDC Live.app/Contents/Info.plist")
+        let info = try #require(
+            PropertyListSerialization.propertyList(from: Data(contentsOf: plist), format: nil) as? [String: Any])
+        #expect(info["CFBundleName"] as? String == "ACDC Live")
+        #expect(info["CFBundleDisplayName"] as? String == "ACDC Live")
+    }
+
+    // A bundle of the same name that names another machine, or no launcher at all.
+    func others(_ store: LauncherStore) throws -> VirtualMachineID {
+        var paint = bundle("Paint")
+        paint.machine = VirtualMachineID()
+        try store.write(paint)
+        let tool = root.appending(path: "win/Tool.app/Contents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tool, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": "com.example.Tool", WireKeys.machineInfoKey: machine.description],
+            format: .xml, options: 0
+        ).write(to: tool.appending(path: "Info.plist"))
+        return paint.machine
+    }
+
+    @Test func neverWritesOverOrRemovesABundleThatIsNotTheMachines() throws {
+        defer { clean() }
+        let store = try store()
+        let other = try others(store)
+        #expect(store.foreignFiles(in: "win", of: machine) == ["Paint", "Tool"])
+        for file in ["Paint", "Tool"] {
+            #expect(throws: LauncherWriteError.taken(file)) { try store.write(bundle(file)) }
+            store.remove(file: file, folder: "win", of: machine)
+            #expect(FileManager.default.fileExists(atPath: root.appending(path: "win/\(file).app").path))
+        }
+        let paint = root.appending(path: "win/Paint.app/Contents/Info.plist")
+        let info = try #require(
+            PropertyListSerialization.propertyList(from: Data(contentsOf: paint), format: nil) as? [String: Any])
+        #expect(info[WireKeys.machineInfoKey] as? String == other.description)
+        store.remove(file: "Paint", folder: "win", of: other)
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "win/Paint.app").path))
+    }
+
+    @Test func refusesNamesThatLeadOutOfTheMachinesFolder() async throws {
+        defer { clean() }
+        let store = try store()
+        try store.write(bundle())
+        for (file, folder) in [("Notepad", "../Helpers"), ("../Notepad", "win"), ("Notepad", ".."), ("x", "a/b")] {
+            #expect(throws: LauncherWriteError.outsideItsFolder) { try store.write(bundle(file, in: folder)) }
+            await #expect(throws: LauncherWriteError.outsideItsFolder) {
+                try await store.open(file: file, folder: folder)
+            }
+        }
+        store.remove(file: "../win/Notepad", folder: "win", of: machine)
+        store.removeLaunchers(of: machine, folder: "../OSMates/win")
+        #expect(store.moveFolder("win", to: "../Elsewhere") == false)
+        #expect(FileManager.default.fileExists(atPath: root.appending(path: "win/Notepad.app").path))
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "Applications/Elsewhere").path))
+        let link = root.appending(path: "linked")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root.appending(path: "win"))
+        store.removeLaunchers(of: machine, folder: "linked")
+        #expect(FileManager.default.fileExists(atPath: root.appending(path: "win/Notepad.app").path))
+    }
+
+    @Test func movesAFolderWhoseNameChangesOnlyInCase() throws {
+        defer { clean() }
+        let store = try store()
+        try store.write(bundle())
+        #expect(store.moveFolder("win", to: "Win"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { !$0.hasPrefix(".") } == ["Win"])
+        #expect(FileManager.default.fileExists(atPath: root.appending(path: "Win/Notepad.app").path))
+        #expect(store.folders() == ["Win"])
+    }
+
     @Test func theBadgeTakesTheLowerTrailingThird() throws {
         let red = TestApp("red", name: "Red", shade: 0)
         var pixels = red.pixels

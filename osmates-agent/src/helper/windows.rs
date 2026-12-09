@@ -1419,6 +1419,17 @@ mod pipe {
         Ok((serde_json::to_value(list)?, Vec::new()))
     }
 
+    // Started at the first windows request, with the shortcuts of the apps list read last.
+    fn watcher<'a>(windows: &'a mut Option<Watcher>, apps: Option<&AppList>) -> &'a mut Watcher {
+        windows.get_or_insert_with(|| {
+            let mut watcher = Watcher::start();
+            if let Some(apps) = apps {
+                watcher.follow_shortcuts(&apps.targets);
+            }
+            watcher
+        })
+    }
+
     // Started at the first apps request and again once it ended; it sets `answered` as each answer waits.
     fn started<'a>(
         shell: &'a mut Option<Shell>,
@@ -1605,7 +1616,7 @@ mod pipe {
                                 .and_then(|params| params.check().map(|()| params));
                             match checked {
                                 Ok(params) => {
-                                    let watcher = windows.get_or_insert_with(Watcher::start);
+                                    let watcher = watcher(&mut windows, apps.as_ref());
                                     let generation = watcher.generation();
                                     let read = watcher.read(Woke::Now);
                                     let waits = params.after == Some(generation)
@@ -1635,9 +1646,7 @@ mod pipe {
                                 .map_err(RpcError::from)
                                 .and_then(|params| params.check().map(|()| params))
                                 .and_then(|params| {
-                                    windows
-                                        .get_or_insert_with(Watcher::start)
-                                        .arrange(&params.order)
+                                    watcher(&mut windows, apps.as_ref()).arrange(&params.order)
                                 })
                                 .map(|generation| {
                                     (json!({ "generation": generation }), Vec::new())
@@ -1649,7 +1658,7 @@ mod pipe {
                                 .map_err(RpcError::from)
                                 .and_then(|params| params.check().map(|()| params))
                                 .and_then(|params| {
-                                    windows.get_or_insert_with(Watcher::start).act(&params)
+                                    watcher(&mut windows, apps.as_ref()).act(&params)
                                 })
                                 .map(|result| (result, Vec::new()));
                             answer(call.id, outcome)?;
@@ -1782,6 +1791,9 @@ mod pipe {
                 for done in shell.take() {
                     match done {
                         AppsDone::Listed(list) => {
+                            if let Some(watcher) = &mut windows {
+                                watcher.follow_shortcuts(&list.targets);
+                            }
                             apps = Some(list);
                             apps_read = Instant::now();
                             apps_failure = None;

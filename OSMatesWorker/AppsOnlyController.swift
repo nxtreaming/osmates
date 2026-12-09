@@ -36,6 +36,8 @@ final class AppsOnlyController {
     // The guest's apps from its last list, which the Dock menu's Open App offers.
     private(set) var apps: [GuestApp] = []
     private var appsLoop: Task<Void, Never>?
+    // Kept while the worker runs, so that leaving and showing apps only again does not sync sooner.
+    private var launcherSyncs = AppsOnlyApps.LauncherSyncs()
     // Whether an app window was key when the machine window last heard, for the clipboard.
     private var toldKey = false
     // The screen the view took, by its UUID.
@@ -250,7 +252,7 @@ final class AppsOnlyController {
         case .stopWatching: stopWatching()
         case .hideMachineWindow: machine?.hideForAppsOnly()
         case .showMachineWindow: machine?.show(activating: NSApp.isActive)
-        case .showDesktop(let frame): desktop.show(at: Self.rect(frame))
+        case .showDesktop(let frame): showDesktop(at: Self.rect(frame))
         case .hideDesktop: desktop.hide()
         case .windows(let host, let specs): session(for: host)?.send(.windows(specs.map(AppsOnlyWire.spec)))
         case .endHost(let host, let reason): end(host, reason: reason)
@@ -267,13 +269,16 @@ final class AppsOnlyController {
             transitions.forEach(keys)
         case .keySteps(let host, let serial, let menus): sessions[host]?.send(.keySteps(serial: serial, menus: menus))
         case .beep(let host): sessions[host]?.send(.beep)
-        case .activate(let host): sessions[host]?.send(.activate)
+        case .activate(let host):
+            if host == .worker {
+                NSApp.activate()
+            } else {
+                sessions[host]?.send(.activate)
+            }
         case .yield(let host, let target):
-            guard let process = sessions[target]?.process, process > 0 else { break }
-            if host == .worker, sessions[.worker] == nil,
-                let application = NSRunningApplication(processIdentifier: process)
-            {
-                NSApp.yieldActivation(to: application)
+            guard let process = process(of: target) else { break }
+            if host == .worker {
+                _ = NSRunningApplication(processIdentifier: process)?.activate(from: .current, options: [])
             } else {
                 sessions[host]?.send(.yield(to: process))
             }
@@ -282,6 +287,11 @@ final class AppsOnlyController {
         case .personUsed: personUsed()
         case .settled: settled()
         }
+    }
+
+    private func process(of host: Host) -> Int32? {
+        let process = host == .worker ? ProcessInfo.processInfo.processIdentifier : sessions[host]?.process
+        return process.flatMap { $0 > 0 ? $0 : nil }
     }
 
     private func settled() {
@@ -369,6 +379,12 @@ final class AppsOnlyController {
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.screensChanged() }
             })
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification, object: NSApp, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.desktop.comeForward() }
+            })
         guard workspaceObservers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
         for name in [
@@ -382,10 +398,36 @@ final class AppsOnlyController {
         }
     }
 
+    // MARK: - The desktop window (ADR-0249 point 14)
+
+    // Over the app windows and key while the worker is the active app, or a launcher, which hands the activation to the
+    // worker; while another app is, right above the app windows, never over that app's, with one bounce of the Dock
+    // tile.
+    private func showDesktop(at frame: NSRect) {
+        guard !desktop.isShown else { return desktop.move(to: frame) }
+        let active = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let worker = ProcessInfo.processInfo.processIdentifier
+        if NSApp.isActive || active == worker {
+            return desktop.show(at: frame, .front)
+        }
+        if let active, let launcher = sessions.first(where: { $0.key != .worker && $0.value.process == active })?.value
+        {
+            desktop.show(at: frame, .front)
+            launcher.send(.yield(to: worker))
+            return
+        }
+        let numbers = state.appWindowNumbers
+        let front = (NSWindow.windowNumbers(options: [.allApplications]) ?? []).map(\.intValue).first {
+            numbers.contains($0)
+        }
+        desktop.show(at: frame, .above(front))
+        NSApp.requestUserAttention(.informationalRequest)
+    }
+
     // MARK: - The agent's watch (ADR-0249 points 5 and 14)
 
-    // Again and again while it is on: the lock screen, the elevation prompt and the sign-in screen show the desktop
-    // until a list comes again; any other failure ends the view.
+    // Again and again while it is on: the lock screen, the elevation prompt, the sign-in screen and an agent that does
+    // not answer or whose connection closed show the desktop until a list comes again; any other failure ends the view.
     private func startWatching() {
         watching?.cancel()
         let runner = runner
@@ -407,9 +449,14 @@ final class AppsOnlyController {
                     run { $0.listed(list, at: .now) }
                 } catch {
                     guard !Task.isCancelled, let self else { return }
-                    let failure = Self.failure(error)
-                    if case .failed(let reason) = failure {
+                    let failure = AppsOnlyState.WatchFailure(error)
+                    switch failure {
+                    case .failed(let reason):
                         log("The app windows end: \(reason)")
+                    case .unanswered where state.cover == nil:
+                        log("The desktop shows while the agent does not answer: \(error)")
+                    default:
+                        break
                     }
                     run { $0.watchFailed(failure, at: .now) }
                     guard isOn else { return }
@@ -435,15 +482,6 @@ final class AppsOnlyController {
         watching = nil
         fullScreenWait?.cancel()
         fullScreenWait = nil
-    }
-
-    static func failure(_ error: any Error) -> AppsOnlyState.WatchFailure {
-        switch error as? ServiceError {
-        case .guestScreenLocked?: .locked
-        case .guestPromptShows?: .prompt
-        case .guestNotSignedIn?: .notSignedIn
-        default: .failed(Explanation(error).description)
-        }
     }
 
     // MARK: - Hosts (ADR-0249 points 8 and 13)
@@ -555,6 +593,10 @@ final class AppsOnlyController {
         case .windows(let windows):
             run { $0.hostReported(host, windows.map(AppsOnlyWire.report), at: .now) }
         case .active(let isActive):
+            // While the desktop is not the person's, its window takes the keys, so a launcher made active hands over.
+            if isActive, host != .worker, desktop.isShown {
+                sessions[host]?.send(.yield(to: ProcessInfo.processInfo.processIdentifier))
+            }
             run { $0.hostActive(host, isActive) }
         case .pointer(let event):
             cursor.pointerMoved(in: host)
@@ -624,27 +666,37 @@ final class AppsOnlyController {
 
     // MARK: - The guest's apps (ADR-0249 point 12)
 
-    // While the view is on: each new list goes to osmatesd, which writes the launchers and says which apps have one;
-    // the setting off has none. The lock screen and the like wait; an agent without apps/list has no launchers.
+    // While the view is on: a new list goes to osmatesd, which writes the launchers and says which apps have one, one
+    // each 30 s at most, the latest; the setting off has none. The lock screen and the like wait; an agent without
+    // apps/list has no launchers.
     private func startApps() {
         guard appsLoop == nil else { return }
         let runner = runner
         let catalog = catalog
         appsLoop = Task { [weak self] in
             var digest: String?
-            var synced: (digest: String, on: Bool)?
             while !Task.isCancelled {
                 do {
                     let list = try await runner.guestApps(after: digest, waiting: Self.appsWait)
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled, let self else { return }
                     digest = list.digest
-                    self?.apps = list.apps
+                    apps = list.apps
                     let on = await runner.launchersOn
-                    guard let catalog, synced?.digest != list.digest || synced?.on != on else { continue }
+                    guard let catalog else { continue }
+                    switch launcherSyncs.turn(digest: list.digest, on: on, at: .now) {
+                    case .done:
+                        continue
+                    case .at(let instant):
+                        try? await Task.sleep(until: instant)
+                        digest = nil
+                        continue
+                    case .now:
+                        launcherSyncs.begin(at: .now)
+                    }
                     let launchers = try await runner.launchers(for: list, with: catalog)
                     guard !Task.isCancelled else { return }
-                    synced = (list.digest, on)
-                    self?.run { $0.launchersChanged(launchers, at: .now) }
+                    launcherSyncs.done(digest: list.digest, on: on)
+                    run { $0.launchersChanged(launchers, at: .now) }
                 } catch {
                     guard !Task.isCancelled else { return }
                     if case .guestFeatureUnavailable? = error as? ServiceError {

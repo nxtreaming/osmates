@@ -38,6 +38,44 @@ import UniformTypeIdentifiers
         #expect(!(items.first?.title.contains("\n") ?? true))
     }
 
+    @Test func theMenuKeepsIdsThatDifferOnlyInTheirUnicodeForm() {
+        let icon = String(repeating: "0", count: 64)
+        let items = AppsOnlyApps.menu([
+            GuestApp(id: "Caf\u{E9}", name: "Caf\u{E9}", icon: icon),
+            GuestApp(id: "Cafe\u{301}", name: "Cafe\u{301} 2", icon: icon),
+        ])
+        #expect(items.count == 2)
+    }
+
+    // MARK: - Launcher syncs (ADR-0249 point 12)
+
+    static let start = ContinuousClock.now
+
+    @Test func oneListGoesToOsmatesdEach30Seconds() {
+        var syncs = AppsOnlyApps.LauncherSyncs()
+        let start = Self.start
+        #expect(syncs.turn(digest: "a", on: true, at: start) == .now)
+        syncs.begin(at: start)
+        syncs.done(digest: "a", on: true)
+        #expect(syncs.turn(digest: "a", on: true, at: start + .seconds(1)) == .done)
+        #expect(syncs.turn(digest: "b", on: true, at: start + .seconds(1)) == .at(start + .seconds(30)))
+        #expect(syncs.turn(digest: "c", on: true, at: start + .seconds(30)) == .now, "the latest list")
+    }
+
+    @Test func theSettingGoesAtOnce() {
+        var syncs = AppsOnlyApps.LauncherSyncs()
+        syncs.begin(at: Self.start)
+        syncs.done(digest: "a", on: true)
+        #expect(syncs.turn(digest: "a", on: false, at: Self.start + .seconds(1)) == .now)
+    }
+
+    // osmatesd may have written launchers before a sync failed, so the next waits too.
+    @Test func aFailedSyncCounts() {
+        var syncs = AppsOnlyApps.LauncherSyncs()
+        syncs.begin(at: Self.start)
+        #expect(syncs.turn(digest: "a", on: true, at: Self.start + .seconds(5)) == .at(Self.start + .seconds(30)))
+    }
+
     @Test func filesGoAlone() async {
         let pasted = await AppsOnlyApps.pasted(
             text: "names", image: nil, files: ["/tmp/a.txt"], concealed: false, changeCount: 4)

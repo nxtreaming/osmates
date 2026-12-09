@@ -19,13 +19,20 @@ extension AppsOnlyState {
         reports[host] = Dictionary(windows.map { ($0.id, $0) }) { first, _ in first }
         var effects: [Effect] = []
         // The reporting host knows its own windows now; another's say what they said last.
-        let others = reports.filter { $0.key != host }.values.lazy.flatMap(\.values)
-        let key = windows.first(where: \.isKey)?.id ?? others.first(where: \.isKey)?.id
+        let others = reports.filter { $0.key != host && $0.value.values.contains(where: \.isKey) }
+        let key = windows.first(where: \.isKey)?.id ?? others.first?.value.values.first(where: \.isKey)?.id
         let main = windows.first(where: \.isMain)?.id
         let mainChanged = main != before.values.first(where: \.isMain)?.id
         if key != keyWindow || mainChanged {
             effects.append(.readMacOrder)
         }
+        // The guest has one keyboard: what the router of the host that had the key window holds goes up once another
+        // host's window is key, or none is, as another Mac app became active.
+        let hostWithKey = windows.contains(where: \.isKey) ? host : others.first?.key
+        if let previous = keyHost, previous != hostWithKey {
+            effects += letGoOfKeys(of: previous)
+        }
+        keyHost = hostWithKey
         if key != keyWindow {
             keyWindow = key
             if let key, !keysReach(key), focusAsked != key, list?.window(key)?.elevated == false {
@@ -50,27 +57,52 @@ extension AppsOnlyState {
                 effects.append(.act(report.id, .focus))
             }
         }
-        if let frame = report.frame, !minimized, let outer = guestFrame(of: frame) {
+        if let frame = report.frame, !minimized, let outer = guestFrame(of: frame, for: window) {
             effects.append(.act(report.id, .place(outer)))
         }
         return effects
     }
 
-    // A rectangle of Mac points as the guest's virtual screen's pixels, to the nearest pixel.
-    func guestFrame(of rect: MacRect) -> GuestWindowList.Frame? {
+    // A Mac window's frame as the guest window's outer frame in the virtual screen's pixels, to the nearest pixel. The
+    // Mac window shows the cut part of the outer frame: moved at its size, the whole window moves with it; resized, a
+    // side still at the edge of the shown area keeps what was cut off past it, so the next list shows what the Mac did.
+    func guestFrame(of rect: MacRect, for window: GuestWindowList.Window) -> GuestWindowList.Frame? {
         guard let layout, let list else { return nil }
         let points = Double(layout.scale)
         let pixel = { (value: Double) -> Int in
             Int(min(max(value * points, -32767), 32767).rounded())
         }
+        let mac = GuestWindowList.Frame(
+            left: pixel(rect.x - layout.origin.x), top: pixel(layout.origin.y - rect.maxY),
+            right: pixel(rect.maxX - layout.origin.x), bottom: pixel(layout.origin.y - rect.y))
+        guard mac.width > 0, mac.height > 0 else { return nil }
+        let outer = list.onDisplay(window.outer)
+        let shown = layout.cut(outer) ?? outer
+        let area = layout.shownArea
+        // Points round to a pixel either way.
+        let near = { (one: Int, other: Int) in abs(one - other) <= 1 }
+        let frame: GuestWindowList.Frame
+        if near(mac.width, shown.width), near(mac.height, shown.height) {
+            let (dx, dy) = (mac.left - shown.left, mac.top - shown.top)
+            frame = GuestWindowList.Frame(
+                left: outer.left + dx, top: outer.top + dy, right: outer.right + dx, bottom: outer.bottom + dy)
+        } else {
+            frame = GuestWindowList.Frame(
+                left: mac.left - (mac.left <= area.left + 1 ? shown.left - outer.left : 0),
+                top: mac.top - (mac.top <= area.top + 1 ? shown.top - outer.top : 0),
+                right: mac.right + (mac.right >= area.right - 1 ? outer.right - shown.right : 0),
+                bottom: mac.bottom + (mac.bottom >= area.bottom - 1 ? outer.bottom - shown.bottom : 0))
+        }
         let x = list.display?.x ?? 0
         let y = list.display?.y ?? 0
-        let frame = GuestWindowList.Frame(
-            left: pixel(rect.x - layout.origin.x) + x, top: pixel(layout.origin.y - rect.maxY) + y,
-            right: pixel(rect.maxX - layout.origin.x) + x, bottom: pixel(layout.origin.y - rect.y) + y)
-        return frame.width > 0 && frame.height > 0 ? frame : nil
+        let limit = { (value: Int) in min(max(value, -32767), 32767) }
+        return GuestWindowList.Frame(
+            left: limit(frame.left + x), top: limit(frame.top + y), right: limit(frame.right + x),
+            bottom: limit(frame.bottom + y))
     }
 
+    // A host that is no longer the active app holds no key in the guest, as the machine window's capture lets go when
+    // it resigns.
     public mutating func hostActive(_ host: Host, _ isActive: Bool) -> [Effect] {
         guard phase == .on else { return [] }
         if isActive {
@@ -80,7 +112,7 @@ extension AppsOnlyState {
         if activeHost == host {
             activeHost = nil
         }
-        return []
+        return letGoOfKeys(of: host)
     }
 
     // A host's Minimize, Close or Focus; a restore asks the guest's foreground after it.

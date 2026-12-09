@@ -46,7 +46,7 @@ import Testing
         #expect(off.openApp("Paint", at: Tests.at(20)).isEmpty)
     }
 
-    // Its windows come to the front of their host, which activates.
+    // Its windows come to the front of their host, which activates, or which the worker activates.
     @Test func openAppBringsItsWindowsForward() {
         var (state, _) = Tests.on([Tests.window(1, z: 0), Tests.window(2, z: 1, app: "Paint")])
         let effects = state.openApp("Paint", at: Tests.at(20))
@@ -56,7 +56,8 @@ import Testing
         _ = state.launchersChanged(["Paint"], at: Tests.at(30))
         _ = state.sessionConnected(app: "Paint", at: Tests.at(40))
         let launched = state.openApp("Paint", at: Tests.at(50))
-        #expect(Array(launched.suffix(2)) == [.yield(.worker, to: Self.paint), .activate(Self.paint)])
+        #expect(launched.last == .yield(.worker, to: Self.paint))
+        #expect(!launched.contains(.activate(Self.paint)), "the worker activates it, so nothing races")
     }
 
     // Only minimised windows: the main one is restored and focused, which brings it forward.

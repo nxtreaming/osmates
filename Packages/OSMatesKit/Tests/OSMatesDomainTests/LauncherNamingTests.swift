@@ -37,6 +37,7 @@ import Testing
         ("Tab\there\u{7}", "Tabhere"),
         ("Bell\u{202E}txt.exe", "Belltxt.exe"),
         ("Café 🎨", "Café 🎨"),
+        ("Wait... what", "Wait. what"),
         ("", "App"),
         ("/:\u{0}.", "App"),
     ])
@@ -67,5 +68,29 @@ import Testing
     @Test func namesTheMachinesFolderAlike() {
         #expect(LauncherNaming.folderName(machineName: "Windows 11: Work/Home") == "Windows 11 WorkHome")
         #expect(LauncherNaming.folderName(machineName: ".") == "App")
+        #expect(LauncherNaming.folderName(machineName: "Win", taken: ["win"]) == "Win 2")
+        #expect(LauncherNaming.folderName(machineName: "Win", taken: ["Work"]) == "Win")
+    }
+
+    @Test func knowsAMachinesFolderAndItsNumberedForms() {
+        #expect(LauncherNaming.isFolder("Win: 11", ofMachineNamed: "Win: 11") == false)
+        #expect(LauncherNaming.isFolder("Win 11", ofMachineNamed: "Win: 11"))
+        #expect(LauncherNaming.isFolder("Win 11 2", ofMachineNamed: "Win: 11"))
+        #expect(LauncherNaming.isFolder("Win 11 17", ofMachineNamed: "Win 11"))
+        #expect(LauncherNaming.isFolder("Win 11 1", ofMachineNamed: "Win 11") == false)
+        #expect(LauncherNaming.isFolder("Win 11 02", ofMachineNamed: "Win 11") == false)
+        #expect(LauncherNaming.isFolder("win 11", ofMachineNamed: "Win 11") == false, "a change of case moves it")
+        #expect(LauncherNaming.isFolder("Win 1", ofMachineNamed: "Win 11") == false)
+        let long = String(repeating: "a", count: 64)
+        #expect(LauncherNaming.isFolder(String(repeating: "a", count: 62) + " 2", ofMachineNamed: long))
+    }
+
+    @Test(arguments: [
+        ("Notepad", true), ("Notepad 2", true), ("Wait. what", true), ("../Applications", false),
+        ("a..b", false), (".hidden", false), ("AC/DC", false), (" Paint", false), ("Bell\u{202E}", false),
+        ("", false), (String(repeating: "a", count: 65), false),
+    ])
+    func takesOnlyNamesItWouldHaveMade(name: String, clean: Bool) {
+        #expect(LauncherNaming.isClean(name) == clean)
     }
 }

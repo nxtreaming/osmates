@@ -175,6 +175,15 @@ import Testing
         #expect(Self.refused(list))
     }
 
+    // Windows tells apart ids that Swift's String takes as equal, one composed and one decomposed.
+    @Test func takesIdsThatDifferOnlyInTheirUnicodeForm() throws {
+        let composed = Self.app("Caf\u{E9}.exe")
+        let decomposed = Self.app("Cafe\u{301}.exe")
+        #expect(composed.id == decomposed.id, "a String compares them canonically")
+        try FakeGuestDesktop.apps([composed, decomposed]).validate()
+        #expect(Self.refused(FakeGuestDesktop.apps([composed, composed])))
+    }
+
     @Test func takesAnIconWhoseHashIsItsPixels() throws {
         let icon = FakeGuestDesktop.icon()
         try icon.validate()

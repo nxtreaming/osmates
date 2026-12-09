@@ -245,6 +245,39 @@ extension MachineDisplayTests {
         surfaces.stop()
     }
 
+    // A reader that missed the newest frame gets the display's frame again, though nothing changed.
+    @Test func fillsTheSameFrameAgainWhenAsked() async throws {
+        let surfaces = FrameSurfaces(display: display)
+        let reader = surfaces.addReader()
+        start(surfaces)
+        let first = try #require(received.frames.first)
+        surfaces.fillAgain()
+        #expect(received.frames.map(\.number) == [1, 2])
+        #expect(received.frames.last?.slot == 1)
+        surfaces.release(first, reader: reader)
+        surfaces.stop()
+    }
+
+    // A frame that finds every surface held says so, and fills once a reader goes.
+    @Test func saysWhenEverySurfaceIsHeld() async throws {
+        let surfaces = FrameSurfaces(display: display)
+        let calls = Mutex(0)
+        surfaces.everySurfaceHeld = { calls.withLock { $0 += 1 } }
+        let reader = surfaces.addReader()
+        start(surfaces)
+        for count in 2...3 {
+            draw()
+            try await eventually(every: .milliseconds(5)) { received.frames.count == count }
+        }
+        #expect(calls.withLock { $0 } == 0)
+        draw()
+        try await eventually(every: .milliseconds(5)) { calls.withLock { $0 } >= 1 }
+        #expect(received.frames.count == 3)
+        surfaces.removeReader(reader)
+        #expect(received.frames.count == 4, "a reader that went frees its surfaces")
+        surfaces.stop()
+    }
+
     @Test func stopsFillingWhenStopped() async throws {
         let surfaces = FrameSurfaces(display: display)
         start(surfaces)

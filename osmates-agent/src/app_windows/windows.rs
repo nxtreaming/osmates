@@ -35,16 +35,18 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
     GetDesktopWindow, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongPtrW,
     GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HWND_TOP,
-    HWND_TOPMOST, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
-    SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
-    ShowWindowAsync, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_SYSCOMMAND,
+    HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SC_CLOSE,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindowAsync,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_SYSCOMMAND,
 };
 
 use super::{
     ActParams, Action, After, Answer, Chained, Display, Frame, HOOKS, Program, ROUNDED_BUILD,
-    Window, Woke, guid_text, known_folder_form, moves, placements, select, work_area,
+    Shortcuts, ThreadAnswers, Window, Woke, guid_text, known_folder_form, moves, placements,
+    position_flags, select, work_area,
 };
+use crate::accessibility::windows::answers;
 use crate::apps::windows::{Apartment, known_folder_path, taken};
 use crate::protocol::RpcError;
 
@@ -77,6 +79,7 @@ pub struct Watcher {
     // By process id, kept while the process has that image name.
     programs: HashMap<u32, Program>,
     folders: Vec<(String, String)>,
+    shortcuts: Shortcuts,
     build: u32,
     own_integrity: u32,
     _apartment: Option<Apartment>,
@@ -108,6 +111,7 @@ impl Watcher {
             hooks,
             programs: HashMap::new(),
             folders: known_folders(),
+            shortcuts: Shortcuts::default(),
             build: crate::info::windows_build().unwrap_or(0),
             // SAFETY: the pseudo handle needs no closing.
             own_integrity: crate::accessibility::windows::integrity_of(unsafe {
@@ -116,6 +120,15 @@ impl Watcher {
             .unwrap_or(0x2000),
             _apartment: apartment,
         }
+    }
+
+    // The Start menu's shortcuts that carry their own id, from the latest `apps/list` read: each target's path and id.
+    pub fn follow_shortcuts(&mut self, targets: &[(String, String)]) {
+        self.shortcuts = Shortcuts::new(
+            targets
+                .iter()
+                .map(|(target, id)| (known_folder_form(target, &self.folders), id.clone())),
+        );
     }
 
     pub fn generation(&self) -> u64 {
@@ -166,9 +179,14 @@ impl Watcher {
                 self.programs.insert(window.process, program);
             }
         }
-        Ok(select(&chain, &self.programs, gpu, self.build, |handle| {
-            apps.then(|| window_app(handle)).flatten()
-        }))
+        Ok(select(
+            &chain,
+            &self.programs,
+            &self.shortcuts,
+            gpu,
+            self.build,
+            |handle| apps.then(|| window_app(handle)).flatten(),
+        ))
     }
 
     fn listed(&mut self) -> Result<Vec<Window>, RpcError> {
@@ -183,6 +201,7 @@ impl Watcher {
     pub fn arrange(&mut self, order: &[u64]) -> Result<u64, RpcError> {
         let listed = self.listed()?;
         let placed = placements(order, &listed);
+        let mut threads = ThreadAnswers::new(|window| answers(window as *mut c_void));
         for (handle, after) in &placed {
             let after = match after {
                 After::Top => HWND_TOP,
@@ -190,7 +209,11 @@ impl Watcher {
                 After::Window(previous) => *previous as *mut c_void,
             };
             let window = *handle as *mut c_void;
-            let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | hung(window);
+            let flags = threads.flags(
+                *handle,
+                thread_of(window),
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
             // SAFETY: the handles were windows just now; a gone one fails the call.
             unsafe { SetWindowPos(window, after, 0, 0, 0, 0, flags) };
         }
@@ -213,6 +236,7 @@ impl Watcher {
                         GetForegroundWindow() == window
                     }
                     (Action::Place, Some(outer)) => {
+                        let flags = position_flags(SWP_NOZORDER | SWP_NOACTIVATE, answers(window));
                         SetWindowPos(
                             window,
                             ptr::null_mut(),
@@ -220,7 +244,7 @@ impl Watcher {
                             outer.top,
                             outer.right - outer.left,
                             outer.bottom - outer.top,
-                            SWP_NOZORDER | SWP_NOACTIVATE | hung(window),
+                            flags,
                         ) != 0
                     }
                     (Action::Place, None) => false,
@@ -292,14 +316,9 @@ unsafe extern "system" fn moved(
     }
 }
 
-// A window whose thread stopped answering takes the change when it answers again, so the helper never waits on it.
-fn hung(window: *mut c_void) -> u32 {
-    // SAFETY: reads a window handle, which may be gone.
-    if unsafe { IsHungAppWindow(window) } != 0 {
-        SWP_ASYNCWINDOWPOS
-    } else {
-        0
-    }
+fn thread_of(window: *mut c_void) -> u32 {
+    // SAFETY: reads a window handle, which may be gone; then it answers 0.
+    unsafe { GetWindowThreadProcessId(window, ptr::null_mut()) }
 }
 
 // The visible top-level windows, top first, as GetTopWindow's chain gives them.

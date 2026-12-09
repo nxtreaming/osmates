@@ -24,14 +24,18 @@ pub struct App {
 pub struct AppList {
     pub digest: String,
     pub apps: Vec<App>,
+    // The program each shortcut that carries its own id points at, with that id, for the windows of its process.
+    #[serde(skip)]
+    pub targets: Vec<(String, String)>,
 }
 
 impl AppList {
-    pub fn new(apps: Vec<App>) -> AppList {
+    pub fn new(apps: Vec<App>, targets: Vec<(String, String)>) -> AppList {
         let canonical = serde_json::to_vec(&apps).expect("apps always serialise");
         AppList {
             digest: hex(&Sha256::digest(canonical)),
             apps,
+            targets,
         }
     }
 
@@ -46,6 +50,8 @@ pub struct Found<T> {
     pub id: String,
     pub name: String,
     pub item: T,
+    // The program of a shortcut that carries its own id.
+    pub target: Option<String>,
 }
 
 // A package family (a name, `_` and a 13-character publisher id), `!` and the app's id in the package.
@@ -146,6 +152,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             item: id.into(),
+            target: None,
         }
     }
 
@@ -205,6 +212,12 @@ mod tests {
             [("d", 128), ("a", 7), ("c", 5), ("b", 5)]
         );
         assert!(kept.iter().all(|found| found.item == found.id));
+        let mut shortcut = found("com.squirrel.slack.slack", "Slack");
+        shortcut.target = Some(r"C:\Users\person\AppData\Local\slack\slack.exe".into());
+        assert_eq!(
+            super::kept(vec![shortcut.clone()])[0].target,
+            shortcut.target
+        );
         let many = (0..600).map(|index| found(&format!("{index:03}"), &format!("{index:03}")));
         let kept = super::kept(many.collect());
         assert_eq!(kept.len(), MAX_APPS);
@@ -218,7 +231,7 @@ mod tests {
             id: "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App".into(),
             name: "Notepad".into(),
         }];
-        let list = AppList::new(apps.clone());
+        let list = AppList::new(apps.clone(), vec![(r"C:\x.exe".into(), "x".into())]);
         let canonical = format!(
             r#"[{{"icon":"{}","id":"Microsoft.WindowsNotepad_8wekyb3d8bbwe!App","name":"Notepad"}}]"#,
             apps[0].icon
@@ -229,10 +242,15 @@ mod tests {
         assert!(!list.has("Notepad"));
         let mut renamed = apps;
         renamed[0].name = "Editor".into();
-        assert_ne!(AppList::new(renamed).digest, list.digest);
+        assert_ne!(AppList::new(renamed, Vec::new()).digest, list.digest);
         assert_eq!(
             serde_json::to_value(&list).unwrap()["apps"][0]["icon"],
             serde_json::json!(list.apps[0].icon)
+        );
+        let answer = serde_json::to_value(&list).unwrap();
+        assert_eq!(
+            answer.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["apps", "digest"]
         );
     }
 

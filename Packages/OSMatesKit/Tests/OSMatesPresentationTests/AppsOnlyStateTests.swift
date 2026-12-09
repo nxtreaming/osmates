@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import OSMatesTesting
@@ -166,6 +167,36 @@ import Testing
         #expect(state.tick(at: Self.at(15_000)).isEmpty)
         #expect(state.tick(at: Self.at(15_100)) == [.showDesktop(MacRect(x: 0, y: -48, width: 1472, height: 960))])
         #expect(state.cover == .silent)
+    }
+
+    // An agent that went away, or whose connection closed, is the guest gone silent: the desktop shows, the watch
+    // tries again, and its next list ends the cover. Nothing but the machine or the person ends the view.
+    @Test func anAgentThatDoesNotAnswerShowsTheDesktop() {
+        var (state, _) = Self.on([Self.window(1, z: 0)])
+        #expect(
+            state.watchFailed(.unanswered, at: Self.at(20)) == [
+                .showDesktop(MacRect(x: 0, y: -48, width: 1472, height: 960))
+            ])
+        #expect(state.isOn && state.cover == .silent)
+        #expect(state.watchFailed(.unanswered, at: Self.at(1_020)).isEmpty)
+        #expect(state.isOn)
+        let back = state.listed(FakeGuestDesktop.list([Self.window(1, z: 0)], generation: 2), at: Self.at(2_000))
+        #expect(back.first == .hideDesktop)
+        #expect(state.cover == nil)
+    }
+
+    @Test func eachFailureOfTheWatchIsWhatTheViewDoes() {
+        typealias Failure = AppsOnlyState.WatchFailure
+        #expect(Failure(ServiceError.guestAgentUnavailable("The guest closed the connection.")) == .unanswered)
+        #expect(Failure(ServiceError.guestAgentUnavailable("The agent sent a reply with no result.")) == .unanswered)
+        #expect(Failure(ServiceError.guestAgentBusy("busy")) == .unanswered)
+        #expect(Failure(ServiceError.guestScreenLocked(machine: nil, user: "person")) == .locked)
+        #expect(Failure(ServiceError.guestPromptShows(machine: nil, user: "person")) == .prompt)
+        #expect(Failure(ServiceError.guestNotSignedIn(machine: nil, atScreen: nil)) == .notSignedIn)
+        guard case .failed = Failure(ServiceError.guestFeatureUnavailable("No windows/watch here.")) else {
+            Issue.record("an agent without the method ends the view")
+            return
+        }
     }
 
     @Test func aLockedScreenAtTheStartComesOnWithTheDesktop() {

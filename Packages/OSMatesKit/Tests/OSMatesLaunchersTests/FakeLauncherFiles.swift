@@ -10,20 +10,33 @@ final class FakeLauncherFiles: LauncherFiles {
         var indexes: [URL: LauncherIndex] = [:]
         var icons: [URL: [String: Data]] = [:]
         var folders: [String: [String: LauncherBundle]] = [:]
+        // Bundles in a folder that are no launcher of osmatesd's, by file name.
+        var strangers: [String: Set<String>] = [:]
         var writes: [LauncherBundle] = []
         var removed: [String] = []
         var opened: [String] = []
         var failing: Set<String> = []
+        var held = false
+        var holding = false
     }
 
     let state = Mutex(State())
+    // While `held`, a write waits here until the test lets it go.
+    let gate = DispatchSemaphore(value: 0)
+
+    var holding: Bool { state.withLock { $0.holding } }
+
+    func letGo() {
+        state.withLock { $0.held = false }
+        gate.signal()
+    }
 
     var writes: [LauncherBundle] { state.withLock { $0.writes } }
-    var folders: [String: [String: LauncherBundle]] { state.withLock { $0.folders } }
+    var bundles: [String: [String: LauncherBundle]] { state.withLock { $0.folders } }
     var opened: [String] { state.withLock { $0.opened } }
 
     func files(in folder: String) -> Set<String> {
-        Set(folders[folder]?.keys.map { $0 } ?? [])
+        Set(bundles[folder]?.keys.map { $0 } ?? [])
     }
 
     func index(in bundle: URL) -> LauncherIndex? {
@@ -53,8 +66,20 @@ final class FakeLauncherFiles: LauncherFiles {
     }
 
     func write(_ launcher: LauncherBundle) throws -> String {
+        let held = state.withLock { state in
+            state.holding = state.held
+            return state.held
+        }
+        if held {
+            gate.wait()
+            state.withLock { $0.holding = false }
+        }
         try state.withLock { state in
             guard !state.failing.contains(launcher.file) else { throw LauncherWriteError.notSigned("refused") }
+            let there = state.folders[launcher.folder]?[launcher.file]
+            guard there.map({ $0.machine == launcher.machine }) ?? true,
+                state.strangers[launcher.folder]?.contains(launcher.file) != true
+            else { throw LauncherWriteError.taken(launcher.file) }
             state.writes.append(launcher)
             state.folders[launcher.folder, default: [:]][launcher.file] = launcher
         }
@@ -62,11 +87,23 @@ final class FakeLauncherFiles: LauncherFiles {
         return String(SHA256.hash(data: signed).hexText.prefix(40))
     }
 
-    func remove(file: String, folder: String) {
+    func remove(file: String, folder: String, of machine: VirtualMachineID) {
         state.withLock { state in
+            guard state.folders[folder]?[file]?.machine == machine else { return }
             state.removed.append("\(folder)/\(file)")
             state.folders[folder]?[file] = nil
         }
+    }
+
+    func foreignFiles(in folder: String, of machine: VirtualMachineID) -> Set<String> {
+        state.withLock { state in
+            let others = state.folders[folder, default: [:]].filter { $0.value.machine != machine }.keys
+            return state.strangers[folder, default: []].union(others)
+        }
+    }
+
+    func folders() -> [String] {
+        state.withLock { Array(Set($0.folders.keys).union($0.strangers.keys)) }
     }
 
     func removeLaunchers(of machine: VirtualMachineID, folder: String) {
@@ -80,9 +117,12 @@ final class FakeLauncherFiles: LauncherFiles {
 
     func moveFolder(_ folder: String, to new: String) -> Bool {
         state.withLock { state in
-            guard folder != new, let moved = state.folders[folder], state.folders[new] == nil else { return false }
+            guard folder != new, let moved = state.folders[folder], state.folders[new] == nil,
+                state.strangers[new] == nil
+            else { return false }
             state.folders[folder] = nil
             state.folders[new] = moved
+            state.strangers[new] = state.strangers.removeValue(forKey: folder)
             return true
         }
     }
@@ -101,6 +141,14 @@ final class FakeLauncherMachines: LauncherMachines {
 
     func launcherMachine(_ id: VirtualMachineID) async -> LauncherMachine? {
         machines.withLock { $0[id] }
+    }
+
+    func launcherMachines() async -> [LauncherMachine] {
+        machines.withLock { Array($0.values) }
+    }
+
+    func add(_ machine: LauncherMachine) {
+        machines.withLock { $0[machine.id] = machine }
     }
 
     func change(_ id: VirtualMachineID, _ change: (inout LauncherMachine) -> Void) {

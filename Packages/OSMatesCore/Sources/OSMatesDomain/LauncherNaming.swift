@@ -48,18 +48,7 @@ public enum LauncherNaming {
     // The app's name as a file name, with " 2", " 3" and on after it while another of `taken` has it, compared
     // without case as the Mac's volumes compare names.
     public static func fileName(appName: String, taken: Set<String>) -> String {
-        let base = cleaned(appName)
-        let used = Set(taken.map(folded))
-        guard used.contains(folded(base)) else { return base }
-        var number = 2
-        while true {
-            let suffix = " \(number)"
-            let cutBase = cut(
-                base, characters: maximumCharacters - suffix.count, bytes: maximumBytes - suffix.utf8.count)
-            let name = cutBase.isEmpty ? fallbackName : cutBase
-            if !used.contains(folded(name + suffix)) { return name + suffix }
-            number += 1
-        }
+        numbered(cleaned(appName), taken: taken)
     }
 
     // The machine's name as the folder of its launchers.
@@ -67,21 +56,61 @@ public enum LauncherNaming {
         cleaned(machineName)
     }
 
-    // Without slashes, colons, control and hidden characters or a leading dot, trimmed, and cut; "App" when nothing
-    // is left.
-    static func cleaned(_ name: String) -> String {
+    // The folder, numbered as file names are while another machine's launchers are in `taken`.
+    public static func folderName(machineName: String, taken: Set<String>) -> String {
+        numbered(cleaned(machineName), taken: taken)
+    }
+
+    // True for the machine's folder or one of its numbered forms.
+    public static func isFolder(_ folder: String, ofMachineNamed name: String) -> Bool {
+        let base = cleaned(name)
+        guard folder != base else { return true }
+        guard let space = folder.lastIndex(of: " "), let number = Int(folder[folder.index(after: space)...]),
+            number >= 2
+        else { return false }
+        return numbered(base, number) == folder
+    }
+
+    // A name osmatesd could have written: its own cleaned form, with no "..".
+    public static func isClean(_ name: String) -> Bool {
+        cleaned(name) == name && !name.contains("..")
+    }
+
+    // Without slashes, colons, control and hidden characters or a leading dot, with runs of dots made one, trimmed,
+    // and cut; "App" when nothing is left.
+    public static func cleaned(_ name: String) -> String {
         var kept = String.UnicodeScalarView()
         kept.append(
             contentsOf: name.unicodeScalars.filter { scalar in
                 scalar != "/" && scalar != ":" && !GuestText.isControl(scalar) && !GuestText.isHidden(scalar)
                     && ![.lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
             })
-        var text = String(kept).trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = String(kept)
+        while text.contains("..") {
+            text = text.replacingOccurrences(of: "..", with: ".")
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasPrefix(".") {
             text = String(text.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         text = cut(text, characters: maximumCharacters, bytes: maximumBytes)
         return text.isEmpty ? fallbackName : text
+    }
+
+    private static func numbered(_ base: String, taken: Set<String>) -> String {
+        let used = Set(taken.map(folded))
+        guard used.contains(folded(base)) else { return base }
+        var number = 2
+        while used.contains(folded(numbered(base, number))) {
+            number += 1
+        }
+        return numbered(base, number)
+    }
+
+    private static func numbered(_ base: String, _ number: Int) -> String {
+        let suffix = " \(number)"
+        let cutBase = cut(base, characters: maximumCharacters - suffix.count, bytes: maximumBytes - suffix.utf8.count)
+        return (cutBase.isEmpty ? fallbackName : cutBase) + suffix
     }
 
     private static func cut(_ text: String, characters: Int, bytes: Int) -> String {

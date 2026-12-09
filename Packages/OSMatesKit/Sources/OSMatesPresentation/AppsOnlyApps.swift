@@ -19,13 +19,52 @@ public enum AppsOnlyApps {
 
     static let nameBytes = 128
 
-    // By name as Finder sorts them, each escaped and cut as the Mac shows guest text; an id listed twice shows once.
+    // By name as Finder sorts them, each escaped and cut as the Mac shows guest text; an id listed twice shows once,
+    // by its UTF-16 units, as Windows tells ids apart.
     public static func menu(_ apps: [GuestApp]) -> [MenuItem] {
-        var seen = Set<String>()
-        let items = apps.filter { seen.insert($0.id).inserted }.map { app in
+        var seen = Set<[UInt16]>()
+        let items = apps.filter { seen.insert(Array($0.id.utf16)).inserted }.map { app in
             MenuItem(app: app.id, title: GuestText.cut(GuestText.escaped(app.name), maximumBytes: nameBytes).text)
         }
         return items.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    // osmatesd writes a machine's launchers again for each new list of the guest's apps, which the guest changes at
+    // will: one list each 30 s at most goes, the latest, while the setting going on or off goes at once (ADR-0249
+    // point 12).
+    public struct LauncherSyncs: Sendable {
+        public enum Turn: Equatable, Sendable {
+            case now
+            // Ask the guest again then, for its latest list.
+            case at(ContinuousClock.Instant)
+            // That list went already.
+            case done
+        }
+
+        public static var interval: Duration { .seconds(30) }
+
+        private var began: ContinuousClock.Instant?
+        private var synced: (digest: String, on: Bool)?
+
+        public init() {}
+
+        public func turn(digest: String, on: Bool, at now: ContinuousClock.Instant) -> Turn {
+            if let synced {
+                guard synced.on == on else { return .now }
+                guard synced.digest != digest else { return .done }
+            }
+            guard let began, now < began + Self.interval else { return .now }
+            return .at(began + Self.interval)
+        }
+
+        // A sync that fails counts too, as osmatesd may have written some launchers before it did.
+        public mutating func begin(at now: ContinuousClock.Instant) {
+            began = now
+        }
+
+        public mutating func done(digest: String, on: Bool) {
+            synced = (digest, on)
+        }
     }
 
     // Files alone when there are any, as Finder's names beside them are not the person's text. A TIFF becomes a PNG

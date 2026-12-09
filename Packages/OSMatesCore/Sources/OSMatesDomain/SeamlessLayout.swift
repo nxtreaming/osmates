@@ -113,15 +113,36 @@ public struct SeamlessLayout: Hashable, Sendable {
             x: Self.whole((point.x - origin.x) * points), y: Self.whole((origin.y - point.y) * points))
     }
 
-    // The part of a display-relative frame on the display, cut to the size the host shows, never the size the guest
-    // names (ADR-0249 point 6); nil when none of it is.
-    public func crop(_ frame: GuestWindowList.Frame) -> DisplayRect? {
-        let left = max(frame.left, 0)
-        let top = max(frame.top, 0)
-        let right = min(frame.right, displayWidth)
-        let bottom = min(frame.bottom, displayHeight)
-        guard right > left, bottom > top else { return nil }
-        return DisplayRect(x: left, y: top, width: right - left, height: bottom - top)
+    // The screen's visible frame in display-relative pixels, rounded inwards.
+    public var visiblePixels: GuestWindowList.Frame {
+        let points = Double(scale)
+        // Within a millionth of a pixel is on it, as the origin is whole pixels from the visible frame.
+        let inwards = { (value: Double, up: Bool) -> Int in
+            let pixels = value * points
+            return Self.whole(up ? (pixels - 1e-6).rounded(.up) : pixels + 1e-6)
+        }
+        return GuestWindowList.Frame(
+            left: inwards(visibleFrame.x - origin.x, true), top: inwards(origin.y - visibleFrame.maxY, true),
+            right: inwards(visibleFrame.maxX - origin.x, false), bottom: inwards(origin.y - visibleFrame.y, false))
+    }
+
+    // Where app windows show, in display-relative pixels: the display at the size the host shows, never the size the
+    // guest names, in the screen's visible frame, so that none covers the menu bar or another screen (ADR-0249 point
+    // 6).
+    public var shownArea: GuestWindowList.Frame {
+        let visible = visiblePixels
+        return GuestWindowList.Frame(
+            left: max(0, visible.left), top: max(0, visible.top), right: min(displayWidth, visible.right),
+            bottom: min(displayHeight, visible.bottom))
+    }
+
+    // The part of a display-relative frame in the shown area; nil when none of it is.
+    public func cut(_ frame: GuestWindowList.Frame) -> GuestWindowList.Frame? {
+        let area = shownArea
+        let cut = GuestWindowList.Frame(
+            left: max(frame.left, area.left), top: max(frame.top, area.top), right: min(frame.right, area.right),
+            bottom: min(frame.bottom, area.bottom))
+        return cut.width > 0 && cut.height > 0 ? cut : nil
     }
 
     private static func pixels(_ points: Double, _ scale: Int) -> Int {

@@ -445,7 +445,8 @@ enum AgentRepliesFuzz {
             displayHeight: 1806, workArea: list.workArea.map(list.onDisplay))
         _ = SeamlessPolicy.arrangement(macOrder: shown.map(\.handle).reversed(), list: list)
         for window in shown {
-            _ = layout.crop(list.onDisplay(window.frame))
+            _ = layout.cut(list.onDisplay(window.outer))
+            _ = layout.cut(list.onDisplay(window.frame))
             _ = layout.displayPoint(of: MacPoint(x: layout.macRect(of: list.onDisplay(window.outer)).x, y: 500))
             _ = SeamlessPolicy.corners(window, scale: 2)
             _ = SeamlessPolicy.borders(window)

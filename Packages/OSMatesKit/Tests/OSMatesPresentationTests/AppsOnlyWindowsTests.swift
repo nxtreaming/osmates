@@ -42,14 +42,59 @@ import Testing
         #expect(specs[3].cornerRadius == 4, "a menu's corners are small")
     }
 
-    // Only the part on the display shows, at its place in the window.
-    @Test func cutsAWindowToTheDisplay() {
+    // Only the part on the display and in the screen's visible frame shows, never over the taskbar's place past it,
+    // with the content at its place in what shows.
+    @Test func cutsAWindowToTheDisplayAndTheVisibleFrame() {
         let effects = Tests.on([Tests.window(1, z: 0, frame: Frame(left: -100, top: 1700, right: 500, bottom: 2100))])
             .effects
         let spec = Self.spec(effects, 1)
-        #expect(spec?.crop == DisplayRect(x: 0, y: 1700, width: 500, height: 220))
-        #expect(spec?.frame == MacRect(x: -53.5, y: -141.5, width: 307, height: 203.5))
-        #expect(spec?.content == MacRect(x: 53.5, y: 93.5, width: 250, height: 110))
+        #expect(spec?.frame == MacRect(x: 0, y: 0, width: 253.5, height: 62))
+        #expect(spec?.crop == DisplayRect(x: 0, y: 1700, width: 500, height: 124))
+        #expect(spec?.content == MacRect(x: 0, y: 0, width: 250, height: 62))
+    }
+
+    // A window past the right edge keeps its left border, and one wholly over the taskbar has no Mac window.
+    @Test func cutsAtTheRightEdgeAndLeavesOutWhatIsPastTheVisibleFrame() {
+        let effects = Tests.on([
+            Tests.window(1, z: 0, frame: Frame(left: 2600, top: 1600, right: 3200, bottom: 1900)),
+            Tests.window(2, z: 1, frame: Frame(left: 100, top: 1840, right: 400, bottom: 1900)),
+        ]).effects
+        let spec = Self.spec(effects, 1)
+        #expect(spec?.frame == MacRect(x: 1296.5, y: 0, width: 175.5, height: 112))
+        #expect(spec?.crop == DisplayRect(x: 2600, y: 1600, width: 344, height: 224))
+        #expect(spec?.content == MacRect(x: 3.5, y: 0, width: 172, height: 112))
+        #expect(Tests.specs(effects)?.map(\.id) == [1])
+    }
+
+    // A cut window the Mac moves moves whole; one it resizes, as window tiling does, keeps what was cut off past a side
+    // still at the edge, so the next list shows what the Mac showed.
+    @Test func aCutWindowsNewFrameGoesToTheGuestAsTheMacShowedIt() throws {
+        var (state, effects) = Tests.on([
+            Tests.window(1, z: 0, frame: Frame(left: 2600, top: 1600, right: 3200, bottom: 1900))
+        ])
+        let before = try #require(Self.spec(effects, 1))
+        _ = state.hostReported(.worker, [AppWindowReport(id: 1, windowNumber: 11)], at: Tests.at(20))
+        var moved = before.frame
+        moved.x -= 296.5
+        #expect(
+            state.hostReported(.worker, [AppWindowReport(id: 1, windowNumber: 11, frame: moved)], at: Tests.at(30)) == [
+                .act(1, .place(Frame(left: 2000, top: 1600, right: 2614, bottom: 1907)))
+            ])
+        let after = state.listed(
+            FakeGuestDesktop.list(
+                [Tests.window(1, z: 0, frame: Frame(left: 2007, top: 1600, right: 2607, bottom: 1900))], generation: 2),
+            at: Tests.at(40))
+        #expect(Self.spec(after, 1)?.frame == MacRect(x: 1000, y: 0, width: 307, height: 112), "whole now")
+        let tiled = MacRect(x: 0, y: 0, width: 736, height: 912)
+        #expect(
+            state.hostReported(.worker, [AppWindowReport(id: 1, windowNumber: 11, frame: tiled)], at: Tests.at(50)) == [
+                .act(1, .place(Frame(left: 0, top: 0, right: 1472, bottom: 1907)))
+            ], "the bottom border stays past the visible frame")
+        let filled = state.listed(
+            FakeGuestDesktop.list(
+                [Tests.window(1, z: 0, frame: Frame(left: 7, top: 0, right: 1465, bottom: 1900))], generation: 3),
+            at: Tests.at(60))
+        #expect(Self.spec(filled, 1)?.frame == tiled)
     }
 
     // A window minimised in the guest keeps the frame it last had, and one never seen elsewhere sits in the middle.
@@ -148,8 +193,8 @@ import Testing
         #expect(opened.contains(.attention(.worker)))
     }
 
-    // The active launcher yields to the worker's host, which activates.
-    @Test func theActiveHostYieldsToTheRaisedWindowsHost() {
+    // The active launcher activates the worker itself, in one step.
+    @Test func theActiveHostActivatesTheRaisedWindowsHost() {
         var (state, _) = Tests.on([Tests.window(1, z: 0, app: "Paint")])
         _ = state.launchersChanged(["Paint"], at: Tests.at(20))
         _ = state.sessionConnected(app: "Paint", at: Tests.at(30))
@@ -159,7 +204,8 @@ import Testing
                 [Tests.window(2, z: 0, process: 900), Tests.window(1, z: 1, app: "Paint")], generation: 2),
             at: Tests.at(40))
         #expect(raised.contains(.yield(.launcher(app: "Paint"), to: .worker)))
-        #expect(raised.contains(.activate(.worker)))
+        #expect(!raised.contains(.activate(.worker)))
+        #expect(!raised.contains(.attention(.worker)))
     }
 
     // The person's own click or a focus the worker asked for moves nothing.

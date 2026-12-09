@@ -119,16 +119,35 @@ import Testing
         _ = layout.displayPoint(of: MacPoint(x: -1e300, y: 1e300))
     }
 
-    @Test func cropsFramesToTheDisplayTheHostShows() {
+    // An app window never covers the menu bar, the Dock's side or another screen: its place is cut to the display and
+    // the visible frame both.
+    @Test func cutsAnAppWindowToTheDisplayAndTheVisibleFrame() {
         let layout = SeamlessLayout(
-            visibleFrame: Self.laptop, scale: 2, displayWidth: 2936, displayHeight: 1806, workArea: nil)
+            visibleFrame: Self.laptop, scale: 2, displayWidth: 2936, displayHeight: 1806,
+            workArea: Frame(left: 0, top: 0, right: 2936, bottom: 1710))
+        #expect(layout.visiblePixels == Frame(left: -2, top: 0, right: 2938, bottom: 1710))
+        #expect(layout.shownArea == Frame(left: 0, top: 0, right: 2936, bottom: 1710))
+        let inside = Frame(left: 100, top: 80, right: 1300, bottom: 900)
+        #expect(layout.cut(inside) == inside)
         #expect(
-            layout.crop(Frame(left: 100, top: 80, right: 1300, bottom: 900))
-                == DisplayRect(x: 100, y: 80, width: 1200, height: 820))
+            layout.cut(Frame(left: -200, top: 1700, right: 300, bottom: 1900))
+                == Frame(left: 0, top: 1700, right: 300, bottom: 1710), "not over the taskbar past the visible frame")
         #expect(
-            layout.crop(Frame(left: -200, top: 1700, right: 300, bottom: 1900))
-                == DisplayRect(x: 0, y: 1700, width: 300, height: 106))
-        #expect(layout.crop(Frame(left: -32000, top: -32000, right: -31840, bottom: -31972)) == nil)
-        #expect(layout.crop(Frame(left: 2936, top: 0, right: 4000, bottom: 100)) == nil)
+            layout.cut(Frame(left: 2900, top: -50, right: 3100, bottom: 100))
+                == Frame(left: 2900, top: 0, right: 2936, bottom: 100))
+        #expect(layout.cut(Frame(left: 0, top: 1720, right: 300, bottom: 1800)) == nil)
+        #expect(layout.cut(Frame(left: -32000, top: -32000, right: -31840, bottom: -31972)) == nil)
+    }
+
+    // A display smaller than the screen, centred, cuts its windows itself.
+    @Test func cutsToTheDisplayWhereItIsSmallerThanTheScreen() {
+        let layout = SeamlessLayout(
+            visibleFrame: MacRect(x: 0, y: 0, width: 3008, height: 1667), scale: 2, displayWidth: 5496,
+            displayHeight: 3049, workArea: nil)
+        #expect(layout.visiblePixels == Frame(left: -260, top: -142, right: 5756, bottom: 3192))
+        #expect(layout.shownArea == Frame(left: 0, top: 0, right: 5496, bottom: 3049))
+        #expect(
+            layout.cut(Frame(left: -100, top: -100, right: 6000, bottom: 4000))
+                == Frame(left: 0, top: 0, right: 5496, bottom: 3049))
     }
 }

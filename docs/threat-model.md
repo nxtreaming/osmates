@@ -311,14 +311,20 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   A Windows guest's `windows/watch` answer is at most 128 windows, each frame inside its `outer` rectangle with at most
   64 pixels of border a side, coordinates within 32,767 either way, DPIs from 96 to 480, z values that do not repeat,
   titles, images and app ids cut to 256, 260 and 512 UTF-16 units; `apps/list` is at most 512 apps with names of at
-  most 128 units and ids of 512, and digests and icon hashes of 64 hexadecimal digits; an `apps/icon` answer is exactly
-  256 by 256 pixels of 4 bytes, else the connection closes (`GuestWindowList`, `GuestAppList`, `GuestAppIcon`). A
-  app window's place is cut to the display the host shows and to the Mac screen below its menu bar, never the size
-  the guest names, and every app window is at the normal level, so a guest that lies about its windows moves
-  only its own pixels among the person's windows, never above another app's or the system's. The host sends back only
-  handles from the last list, frames it computed and fixed actions, and `apps/open` only an id from the last app
-  list, which `ShellExecuteExW` opens as an apps folder item in the person's session. An icon reaches a launcher only
-  as pixels `osmatesd` checked and draws itself; nothing decodes an image the guest made
+  most 128 units and ids of 512 that do not repeat by their UTF-16 units, and digests and icon hashes of 64
+  hexadecimal digits; an `apps/icon` answer is exactly 256 by 256 pixels of 4 bytes, else the connection closes
+  (`GuestWindowList`, `GuestAppList`, `GuestAppIcon`). A closed connection does not end the apps-only view: the worker
+  shows the whole display and asks again until the agent lists windows, and only the machine stopping, pausing or
+  suspending, or the person, ends it. An app window's place is the part of the guest window on the display the host
+  shows and in the screen's visible frame, never the size the guest names, so it covers neither the menu bar nor
+  another screen, and every app window is at the normal level, so a guest that lies about its windows moves only its
+  own pixels among the person's windows, never above another app's or the system's. The whole display's window comes
+  over the app windows only while the worker or a launcher is the active app, and otherwise stays under the active
+  app's windows. The host sends back only handles from the last list, frames it computed and fixed actions, and
+  `apps/open` only an id from the last app list, which `ShellExecuteExW` opens as an apps folder item in the person's
+  session. A new app list reaches `osmatesd` at most once each 30 seconds, the latest one, so a guest that keeps
+  changing its apps does not keep `osmatesd` writing launchers. An icon reaches a launcher only as pixels `osmatesd`
+  checked and draws itself; nothing decodes an image the guest made
   ([ADR-0249](adr/0249-windows-apps-in-mac-windows.md)).
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
@@ -994,12 +1000,20 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
 - Code execution runs as the person.
 - Host memory: a message of 1 MiB at most, a paste of 32 MiB, a cursor of 256 by 256 pixels.
 - Controls: the service takes any process, and `osmatesd` checks each message's sender against the code directory
-  hashes of the launchers it wrote and recorded in the machine's `launchers.json`; any other sender's session is
-  cancelled. A launcher is a copy of the template in OSMates.app, with its name, identifier, machine, app id and icon
-  written by `osmatesd` and then signed ad hoc on the Mac, so a launcher changed after that no longer matches. The
-  endpoint serves one app of one machine, and the worker takes from it only that app's windows' actions, input
-  mapped through the apps-only view's layout, and pastes held to ADR-0045's limits. Launchers are written without quarantine
-  by `osmatesd` itself; Gatekeeper assesses quarantined files, and nothing is worked around.
+  hashes of the launchers it wrote and recorded in the machine's `launchers.json`, read as last saved without waiting
+  for launchers being written; any other sender's session is cancelled. A launcher is a copy of the template in
+  OSMates.app, with its name, identifier, machine, app id and icon written by `osmatesd` and then signed ad hoc on the
+  Mac, so a launcher changed after that no longer matches. `osmatesd` reads `launchers.json` as it wrote it and leaves
+  out any record whose folder or file is not a clean name, whose identifier is not the machine's for its app, or whose
+  hash is not a code directory hash. It moves, writes and deletes only entries right inside `~/Applications/OSMates`
+  and the machine's folder there, never through a link, and never a bundle whose `Info.plist` names another machine or
+  no launcher. Launchers are written anew from the template's data, modes and links, so none carries the quarantine
+  of the download OSMates came in: Gatekeeper checked their code, the template's, with OSMates, and a launcher is
+  code made on this Mac, as a local build is. The endpoint
+  serves one app of one machine, and the worker takes from it only that app's windows' actions, input mapped through
+  the apps-only view's layout, and pastes held to ADR-0045's limits. A launcher that still holds a frame of the
+  display a second after a newer one came stops holding any, so a hung launcher never stops the other app windows'
+  frames.
 - Left: a launcher keeps the hardened runtime and Enhanced Security's entitlements, but its signature is the Mac's
   own, ad hoc: the person's other programs can run it, or replace it, which only stops it from reaching its machine.
   They can run the command line too, which already drives the same machine's display and input.
@@ -1120,7 +1134,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 The apps-only view shows guest words on the Mac outside OSMates' windows: a guest window's title is its Mac window's title
 in the Window and Dock menus and Mission Control, escaped and cut to 128 bytes by `HostText`, and a guest app's name
 is its launcher's file name, bundle name and menu bar name, with `/`, `:`, control characters and a leading dot taken
-out and cut to 64 characters. A launcher's icon always carries OSMates' icon over its lower trailing corner, and its
+out, runs of dots made one, and cut to 64 characters. A launcher's icon always carries OSMates' icon over its lower trailing corner, and its
 bundle identifier and folder are OSMates' own words and hashes, never the guest's
 ([ADR-0249](adr/0249-windows-apps-in-mac-windows.md)).
 

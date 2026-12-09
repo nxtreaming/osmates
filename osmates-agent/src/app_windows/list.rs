@@ -240,6 +240,7 @@ pub struct Program {
 pub fn select(
     chain: &[Chained],
     programs: &HashMap<u32, Program>,
+    shortcuts: &Shortcuts,
     gpu: Option<Frame>,
     build: u32,
     mut window_app: impl FnMut(u64) -> Option<String>,
@@ -273,7 +274,14 @@ pub fn select(
         };
         let app = window_app(window.handle)
             .filter(|app| !app.is_empty())
-            .or_else(|| program.map(|program| program.app.clone()))
+            .or_else(|| {
+                program.map(|program| {
+                    shortcuts
+                        .app(&program.app)
+                        .unwrap_or(&program.app)
+                        .to_string()
+                })
+            })
             .unwrap_or_default();
         let (title, title_cut) = cut_units(&window.title, MAX_TITLE_UNITS);
         windows.push(Window {
@@ -455,6 +463,105 @@ fn strip_folder<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     (rest.starts_with('\\') && rest.len() > 1).then_some(rest)
 }
 
+// Start menu shortcuts that carry their own AppUserModelID, by their program in the apps folder's form. A process
+// that sets its id for itself, as Squirrel's Electron apps do, shows it on none of its windows, which then name the
+// program's path and would miss the app's launcher.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shortcuts {
+    // Each target lowercased, with its shortcut's id.
+    targets: Vec<(String, String)>,
+}
+
+impl Shortcuts {
+    // `targets`: each target's path in the apps folder's form, with its shortcut's id.
+    pub fn new(targets: impl IntoIterator<Item = (String, String)>) -> Shortcuts {
+        Shortcuts {
+            targets: targets
+                .into_iter()
+                .map(|(target, id)| (lowercase(&target), id))
+                .collect(),
+        }
+    }
+
+    // The id of the shortcut whose target is the program; under Squirrel's layout, where a program runs from
+    // `<root>\app-<version>\`, the one whose target is the root's program of that name or else the root's
+    // `Update.exe`. None when two different ids fit as well.
+    pub fn app(&self, program: &str) -> Option<&str> {
+        let program = lowercase(program);
+        let mut parts = program.rsplitn(3, '\\');
+        let (file, version, root) = (parts.next(), parts.next(), parts.next());
+        let (stub, updater) = match (file, version, root) {
+            (Some(file), Some(version), Some(root))
+                if version.starts_with("app-") && !root.is_empty() =>
+            {
+                (
+                    Some(format!("{root}\\{file}")),
+                    Some(format!("{root}\\update.exe")),
+                )
+            }
+            _ => (None, None),
+        };
+        [Some(program), stub, updater]
+            .into_iter()
+            .flatten()
+            .find_map(|wanted| {
+                let mut ids = self
+                    .targets
+                    .iter()
+                    .filter(|(target, _)| *target == wanted)
+                    .map(|(_, id)| id.as_str());
+                let first = ids.next()?;
+                Some(ids.all(|id| id == first).then_some(first))
+            })
+            .flatten()
+    }
+}
+
+// Without case, a character at a time, as the known folders are matched.
+fn lowercase(path: &str) -> String {
+    path.chars().flat_map(char::to_lowercase).collect()
+}
+
+// SWP_ASYNCWINDOWPOS: SetWindowPos then only posts the change to the window's thread.
+pub const ASYNC_WINDOW_POS: u32 = 0x4000;
+
+// SetWindowPos waits for the window's thread; one that did not answer WM_NULL takes the change once it reads its
+// messages again, so the helper never waits on a busy app.
+pub fn position_flags(flags: u32, answers: bool) -> u32 {
+    if answers {
+        flags
+    } else {
+        flags | ASYNC_WINDOW_POS
+    }
+}
+
+// One WM_NULL a thread, as its windows share its queue.
+pub struct ThreadAnswers<F> {
+    answers: F,
+    threads: HashMap<u32, bool>,
+}
+
+impl<F: FnMut(u64) -> bool> ThreadAnswers<F> {
+    pub fn new(answers: F) -> ThreadAnswers<F> {
+        ThreadAnswers {
+            answers,
+            threads: HashMap::new(),
+        }
+    }
+
+    pub fn flags(&mut self, window: u64, thread: u32, flags: u32) -> u32 {
+        let answers = match self.threads.get(&thread) {
+            Some(answers) => *answers,
+            None => {
+                let answers = (self.answers)(window);
+                self.threads.insert(thread, answers);
+                answers
+            }
+        };
+        position_flags(flags, answers)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum After {
     // HWND_TOP: the top of the windows that are not topmost.
@@ -557,7 +664,14 @@ mod tests {
     }
 
     fn select_all(chain: &[Chained]) -> Vec<Window> {
-        select(chain, &programs(), Some(GPU), 26100, |_| None)
+        select(
+            chain,
+            &programs(),
+            &Shortcuts::default(),
+            Some(GPU),
+            26100,
+            |_| None,
+        )
     }
 
     #[test]
@@ -590,15 +704,25 @@ mod tests {
     #[test]
     fn a_window_names_its_own_app_before_its_process() {
         let chain = [window(1, 10, (0, 0, 10, 10)), window(2, 40, (0, 0, 10, 10))];
-        let windows = select(&chain, &programs(), Some(GPU), 26100, |handle| {
-            (handle == 1).then(|| "Microsoft.Windows.Explorer".to_string())
-        });
+        let windows = select(
+            &chain,
+            &programs(),
+            &Shortcuts::default(),
+            Some(GPU),
+            26100,
+            |handle| (handle == 1).then(|| "Microsoft.Windows.Explorer".to_string()),
+        );
         assert_eq!(windows[0].app, "Microsoft.Windows.Explorer");
         assert_eq!(windows[1].app, "");
         assert_eq!(windows[1].image, "");
-        let empty = select(&chain[..1], &programs(), Some(GPU), 26100, |_| {
-            Some(String::new())
-        });
+        let empty = select(
+            &chain[..1],
+            &programs(),
+            &Shortcuts::default(),
+            Some(GPU),
+            26100,
+            |_| Some(String::new()),
+        );
         assert_eq!(empty[0].app, "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App");
     }
 
@@ -620,7 +744,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(2, State::Minimized), (3, State::Maximized)]
         );
-        let firmware = select(&chain, &programs(), None, 26100, |_| None);
+        let firmware = select(
+            &chain,
+            &programs(),
+            &Shortcuts::default(),
+            None,
+            26100,
+            |_| None,
+        );
         assert_eq!(firmware.iter().map(|w| w.handle).collect::<Vec<_>>(), [2]);
     }
 
@@ -721,10 +852,17 @@ mod tests {
         rounded.corner_preference = Some(2);
         let chain = [main, maximised, square, small, menu, tip, rounded];
         let corners = |build| {
-            select(&chain, &programs(), Some(GPU), build, |_| None)
-                .iter()
-                .map(|w| w.corners)
-                .collect::<Vec<_>>()
+            select(
+                &chain,
+                &programs(),
+                &Shortcuts::default(),
+                Some(GPU),
+                build,
+                |_| None,
+            )
+            .iter()
+            .map(|w| w.corners)
+            .collect::<Vec<_>>()
         };
         use Corners::{Round, Small, Square};
         assert_eq!(
@@ -777,9 +915,14 @@ mod tests {
             .collect();
         let mut chain = vec![long];
         chain.extend((2..200).map(|handle| window(handle, 10, (0, 0, 10, 10))));
-        let windows = select(&chain, &programs(), Some(GPU), 26100, |handle| {
-            (handle == 1).then(|| "x".repeat(600))
-        });
+        let windows = select(
+            &chain,
+            &programs(),
+            &Shortcuts::default(),
+            Some(GPU),
+            26100,
+            |handle| (handle == 1).then(|| "x".repeat(600)),
+        );
         assert_eq!(windows.len(), MAX_WINDOWS);
         assert_eq!(windows[0].title.encode_utf16().count(), MAX_TITLE_UNITS);
         assert!(windows[0].title_cut);
@@ -990,5 +1133,142 @@ mod tests {
             ]
         );
         assert!(placements(&[99], &listed).is_empty());
+    }
+
+    const LOCAL: &str = "{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}";
+
+    fn shortcuts(targets: &[(&str, &str)]) -> Shortcuts {
+        Shortcuts::new(
+            targets
+                .iter()
+                .map(|(target, id)| (format!("{LOCAL}\\{target}"), (*id).to_string())),
+        )
+    }
+
+    fn program(path: &str) -> String {
+        format!("{LOCAL}\\{path}")
+    }
+
+    #[test]
+    fn a_program_takes_the_id_of_the_shortcut_whose_target_it_is() {
+        let shortcuts = shortcuts(&[
+            (r"Programs\Obsidian\Obsidian.exe", "md.obsidian"),
+            (r"slack\slack.exe", "com.squirrel.slack.slack"),
+            (r"Discord\Update.exe", "com.squirrel.Discord.Discord"),
+        ]);
+        assert_eq!(
+            shortcuts.app(&program(r"PROGRAMS\obsidian\OBSIDIAN.EXE")),
+            Some("md.obsidian")
+        );
+        assert_eq!(
+            shortcuts.app(&program(r"slack\app-4.41.105\slack.exe")),
+            Some("com.squirrel.slack.slack")
+        );
+        assert_eq!(
+            shortcuts.app(&program(r"Discord\app-1.0.9175\Discord.exe")),
+            Some("com.squirrel.Discord.Discord")
+        );
+        assert_eq!(
+            shortcuts.app(&program(r"Discord\Update.exe")),
+            Some("com.squirrel.Discord.Discord")
+        );
+        for unknown in [
+            program(r"Programs\Other\Other.exe"),
+            program(r"slack\4.41.105\slack.exe"),
+            program(r"slack\app-4.41.105\other\slack.exe"),
+            program(r"Discord\Discord.exe"),
+            "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App".to_string(),
+            String::new(),
+        ] {
+            assert_eq!(shortcuts.app(&unknown), None, "{unknown}");
+        }
+        assert_eq!(Shortcuts::default().app(&program(r"slack\slack.exe")), None);
+    }
+
+    #[test]
+    fn the_closest_target_wins_and_two_ids_for_one_target_give_none() {
+        let both = shortcuts(&[
+            (r"Teams\Update.exe", "com.squirrel.Teams.Teams"),
+            (r"Teams\Teams.exe", "com.squirrel.Teams.Stub"),
+            (r"Teams\app-1.0\Teams.exe", "com.squirrel.Teams.Exact"),
+        ]);
+        assert_eq!(
+            both.app(&program(r"Teams\app-1.0\Teams.exe")),
+            Some("com.squirrel.Teams.Exact")
+        );
+        assert_eq!(
+            both.app(&program(r"Teams\app-2.0\Teams.exe")),
+            Some("com.squirrel.Teams.Stub")
+        );
+        assert_eq!(
+            both.app(&program(r"Teams\app-2.0\Helper.exe")),
+            Some("com.squirrel.Teams.Teams")
+        );
+        let twice = shortcuts(&[
+            (r"Tools\Update.exe", "com.squirrel.Tools.One"),
+            (r"Tools\Update.exe", "com.squirrel.Tools.Two"),
+        ]);
+        assert_eq!(twice.app(&program(r"Tools\app-1.0\One.exe")), None);
+        let same = shortcuts(&[
+            (r"slack\slack.exe", "com.squirrel.slack.slack"),
+            (r"SLACK\Slack.exe", "com.squirrel.slack.slack"),
+        ]);
+        assert_eq!(
+            same.app(&program(r"slack\app-4.0\slack.exe")),
+            Some("com.squirrel.slack.slack")
+        );
+    }
+
+    #[test]
+    fn a_window_of_a_program_names_its_shortcuts_id_but_not_over_its_own() {
+        let mut programs = programs();
+        programs.insert(
+            50,
+            Program {
+                image: "slack.exe".into(),
+                app: program(r"slack\app-4.41.105\slack.exe"),
+                elevated: false,
+            },
+        );
+        let chain = [
+            window(1, 50, (0, 0, 10, 10)),
+            window(2, 50, (0, 0, 10, 10)),
+            window(3, 10, (0, 0, 10, 10)),
+            window(4, 20, (0, 0, 10, 10)),
+        ];
+        let shortcuts = shortcuts(&[(r"slack\slack.exe", "com.squirrel.slack.slack")]);
+        let windows = select(&chain, &programs, &shortcuts, Some(GPU), 26100, |handle| {
+            (handle == 2).then(|| "Own.Id".to_string())
+        });
+        assert_eq!(
+            windows
+                .iter()
+                .map(|window| window.app.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "com.squirrel.slack.slack",
+                "Own.Id",
+                "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+                r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_thread_that_does_not_answer_takes_its_windows_changes_later() {
+        let mut asked = Vec::new();
+        let mut threads = ThreadAnswers::new(|window| {
+            asked.push(window);
+            window != 2
+        });
+        let base = 0x0010;
+        assert_eq!(threads.flags(1, 100, base), base);
+        assert_eq!(threads.flags(2, 200, base), base | ASYNC_WINDOW_POS);
+        assert_eq!(threads.flags(3, 100, base), base);
+        assert_eq!(threads.flags(4, 200, base), base | ASYNC_WINDOW_POS);
+        drop(threads);
+        assert_eq!(asked, [1, 2]);
+        assert_eq!(position_flags(base, true), base);
+        assert_eq!(position_flags(base, false), base | ASYNC_WINDOW_POS);
     }
 }
