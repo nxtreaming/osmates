@@ -171,7 +171,11 @@ public struct LauncherStore: LauncherFiles {
     func sign(_ app: URL, identifier: String) throws {
         let process = Process()
         process.executableURL = codesign
-        process.arguments = ["--force", "--sign", "-", "--identifier", identifier, app.path(percentEncoded: false)]
+        // The template's hardened runtime and Enhanced Security entitlements stay, which macOS takes from ad hoc code.
+        process.arguments = [
+            "--force", "--sign", "-", "--preserve-metadata=entitlements,flags", "--identifier", identifier,
+            app.path(percentEncoded: false),
+        ]
         let errors = Pipe()
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
