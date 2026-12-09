@@ -62,7 +62,7 @@ import XPC
         defer { session.cancel(reason: "done") }
         let request = LauncherRequest.connect(
             machine: machine.id.description, app: notepad.app.id, build: build, opened: true)
-        let message = LauncherMessage(m: String(decoding: try JSONEncoder().encode(request), as: UTF8.self))
+        let message = try LauncherMessage(request)
         return try await withCheckedThrowingContinuation { continuation in
             do {
                 try session.send(message) { (result: Result<LauncherReply, any Error>) in
@@ -85,7 +85,7 @@ import XPC
     }
 
     func answer(of reply: LauncherReply) throws -> LauncherAnswer {
-        try JSONDecoder().decode(LauncherAnswer.self, from: Data(reply.m.utf8))
+        try reply.answer().answer
     }
 
     @Test func theLauncherItNamesGetsTheWorkersEndpoint() async throws {
@@ -112,9 +112,9 @@ import XPC
 
     @Test func theWiresKeysAreTheServicesAndTheBootstraps() throws {
         #expect(WireKeys.launcherService == UpdateBootstrap.launcherService)
-        let keys = try JSONSerialization.jsonObject(
-            with: JSONEncoder().encode(LauncherMessage(m: "x"))) as? [String: String]
-        #expect(keys == [WireKeys.message: "x"])
+        let message = try LauncherMessage(.connect(machine: "m", app: "a", build: "b", opened: true))
+        let keys = try JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: String]
+        #expect(keys.map { Array($0.keys) } == [WireKeys.message])
         #expect(LauncherStore.templateName == "OSMates App.app")
     }
 }

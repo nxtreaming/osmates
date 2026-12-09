@@ -1,7 +1,7 @@
 import AppKit
 import OSMatesSeamlessWire
 
-// Keys in a seamless window go to the worker's KeyRouter before AppKit's menus see them, as with the keyboard
+// Keys in an app window go to the worker's KeyRouter before AppKit's menus see them, as with the keyboard
 // captured (ADR-0048), and each waits there until the worker says whether the menus take it. The host's own ⌘Q, ⌘H,
 // ⌥⌘H, ⌘M, ⌘` and ⌘V go to its menus and reach the guest never (ADR-0249 point 11).
 @MainActor
@@ -23,9 +23,8 @@ final class SeamlessKeys {
 
     func start() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
-            MainActor.assumeIsolated { self?.handle(event) ?? event }
-        }
+        let answer: (NSEvent) -> NSEvent? = { [weak self] event in self?.handle(event) ?? event }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged], handler: answer)
     }
 
     func stop() {

@@ -5,7 +5,8 @@ import Synchronization
 import XPC
 
 // The one request a launcher makes of osmatesd, whose launcher service may start the machine before it answers
-// (ADR-0249 point 13). Only osmatesd of OSMates' team answers, so that no other program gets the person's keys.
+// (ADR-0249 point 13). Only osmatesd of OSMates' team answers, so that no other program gets the person's keys. It goes
+// through XPC's coder, as osmatesd checks each sender's code and takes no dictionary.
 nonisolated enum LauncherService {
     enum Outcome: Sendable {
         case endpoint(XPCEndpoint)
@@ -19,10 +20,10 @@ nonisolated enum LauncherService {
     static let wait = Duration.seconds(300)
 
     static func connect(_ request: LauncherRequest, team: String?) async -> Outcome {
-        let message: XPCDictionary
+        let message: LauncherMessage
         let session: XPCSession
         do {
-            message = try request.encoded()
+            message = try LauncherMessage(request)
             session = try XPCSession(
                 machService: WireKeys.launcherService,
                 requirement: requirement(signingIdentifier: WireKeys.daemonIdentifier, team: team))
@@ -37,14 +38,19 @@ nonisolated enum LauncherService {
                 try await Task.sleep(for: wait)
                 answer.give(.unreachable("osmatesd did not answer within \(wait)"))
             }
-            session.send(message: message) { result in
-                limit.cancel()
-                switch result {
-                case .success(let reply):
-                    answer.give(outcome(of: reply))
-                case .failure(let error):
-                    answer.give(.unreachable(error.debugDescription))
+            do {
+                try session.send(message) { (result: Result<LauncherReply, any Error>) in
+                    limit.cancel()
+                    switch result {
+                    case .success(let reply):
+                        answer.give(outcome(of: reply))
+                    case .failure(let error):
+                        answer.give(.unreachable(String(describing: error)))
+                    }
                 }
+            } catch {
+                limit.cancel()
+                answer.give(.unreachable(String(describing: error)))
             }
         }
     }
@@ -61,9 +67,9 @@ nonisolated enum LauncherService {
             })
     }
 
-    private static func outcome(of reply: XPCDictionary) -> Outcome {
+    private static func outcome(of reply: LauncherReply) -> Outcome {
         do {
-            let (answer, endpoint) = try LauncherAnswer.decoded(from: reply)
+            let (answer, endpoint) = try reply.answer()
             switch answer {
             case .endpoint:
                 guard let endpoint else { return .refused("osmatesd sent no endpoint") }
@@ -92,7 +98,9 @@ nonisolated private final class Answer: Sendable {
             }
             return outcome
         }
-        given.map(continuation.resume(returning:))
+        if let given {
+            continuation.resume(returning: given)
+        }
     }
 
     func give(_ outcome: LauncherService.Outcome) {

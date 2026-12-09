@@ -34,8 +34,8 @@ public enum WireLimits {
     public static let characters = 64
 }
 
-// The four kinds of message as `XPCDictionary`s: the JSON of the message under "m", an IOSurface under "s" and an
-// endpoint under "e" beside the messages that carry one.
+// A host's and a worker's messages as `XPCDictionary`s: the JSON of the message under "m", and an IOSurface under "s"
+// beside the one that carries it.
 extension HostMessage {
     public func encoded() throws(WireError) -> XPCDictionary {
         try validate()
@@ -200,22 +200,42 @@ extension WireCursor {
     }
 }
 
+// What a launcher sends osmatesd, the request's JSON under "m", through XPC's coder rather than as a dictionary:
+// osmatesd holds each message to its sender's code with `senderSatisfies`, which only a message the coder made allows.
+public struct LauncherMessage: Codable, Sendable {
+    public var m: String
+
+    public init(_ request: LauncherRequest) throws(WireError) {
+        try request.validate()
+        m = try WireCoding.json(request, limit: WireLimits.launcherMessage)
+    }
+
+    public func request() throws(WireError) -> LauncherRequest {
+        let request = try WireCoding.decode(LauncherRequest.self, from: m, limit: WireLimits.launcherMessage)
+        try request.validate()
+        return request
+    }
+}
+
+// osmatesd's answer, its JSON under "m" and the worker's endpoint under "e" when it is `.endpoint`.
+public struct LauncherReply: Codable, Sendable {
+    public var m: String
+    public var e: XPCEndpoint?
+
+    public init(_ answer: LauncherAnswer, endpoint: XPCEndpoint? = nil) throws(WireError) {
+        try answer.validate(endpoint: endpoint)
+        m = try WireCoding.json(answer, limit: WireLimits.launcherMessage)
+        e = endpoint
+    }
+
+    public func answer() throws(WireError) -> (answer: LauncherAnswer, endpoint: XPCEndpoint?) {
+        let answer = try WireCoding.decode(LauncherAnswer.self, from: m, limit: WireLimits.launcherMessage)
+        try answer.validate(endpoint: e)
+        return (answer, e)
+    }
+}
+
 extension LauncherRequest {
-    public func encoded() throws(WireError) -> XPCDictionary {
-        try validate()
-        var dictionary = XPCDictionary()
-        try WireCoding.put(self, into: &dictionary, limit: WireLimits.launcherMessage)
-        return dictionary
-    }
-
-    public init(_ dictionary: XPCDictionary) throws(WireError) {
-        let message = try WireCoding.take(LauncherRequest.self, from: dictionary, limit: WireLimits.launcherMessage)
-            .message
-        try WireCoding.refuse(dictionary, keys: [WireKeys.surface, WireKeys.endpoint])
-        try message.validate()
-        self = message
-    }
-
     public func validate() throws(WireError) {
         switch self {
         case .connect(let machine, let app, let build, _):
@@ -228,31 +248,6 @@ extension LauncherRequest {
 
 extension LauncherAnswer {
     // `endpoint` rides with `.endpoint` alone, which needs it.
-    public func encoded(endpoint: XPCEndpoint? = nil) throws(WireError) -> XPCDictionary {
-        try validate(endpoint: endpoint)
-        var dictionary = XPCDictionary()
-        try WireCoding.put(self, into: &dictionary, limit: WireLimits.launcherMessage)
-        if let endpoint {
-            dictionary[WireKeys.endpoint] = endpoint
-        }
-        return dictionary
-    }
-
-    public static func decoded(from dictionary: XPCDictionary) throws(WireError) -> (
-        answer: LauncherAnswer, endpoint: XPCEndpoint?
-    ) {
-        let answer = try WireCoding.take(LauncherAnswer.self, from: dictionary, limit: WireLimits.launcherMessage)
-            .message
-        try WireCoding.refuse(dictionary, keys: [WireKeys.surface])
-        var endpoint: XPCEndpoint?
-        if let object: xpc_object_t = dictionary[WireKeys.endpoint] {
-            guard xpc_get_type(object) == XPC_TYPE_ENDPOINT else { throw .malformed("the endpoint is not one") }
-            endpoint = dictionary[WireKeys.endpoint]
-        }
-        try answer.validate(endpoint: endpoint)
-        return (answer, endpoint)
-    }
-
     public func validate(endpoint: XPCEndpoint?) throws(WireError) {
         switch self {
         case .endpoint:
@@ -271,6 +266,11 @@ enum WireCoding {
     static let bgra: OSType = 0x4247_5241
 
     static func put(_ message: some Encodable, into dictionary: inout XPCDictionary, limit: Int) throws(WireError) {
+        let data = try encode(message, limit: limit)
+        dictionary[WireKeys.message] = data.withUnsafeBytes { xpc_data_create($0.baseAddress, $0.count) }
+    }
+
+    static func encode(_ message: some Encodable, limit: Int) throws(WireError) -> Data {
         let data: Data
         do {
             data = try JSONEncoder().encode(message)
@@ -278,7 +278,23 @@ enum WireCoding {
             throw .malformed("cannot encode: \(error)")
         }
         guard data.count <= limit else { throw .tooLarge(bytes: data.count, limit: limit) }
-        dictionary[WireKeys.message] = data.withUnsafeBytes { xpc_data_create($0.baseAddress, $0.count) }
+        return data
+    }
+
+    static func json(_ message: some Encodable, limit: Int) throws(WireError) -> String {
+        String(decoding: try encode(message, limit: limit), as: UTF8.self)
+    }
+
+    static func decode<Message: Decodable>(_ type: Message.Type, from json: String, limit: Int) throws(WireError)
+        -> Message
+    {
+        let size = json.utf8.count
+        guard size <= limit else { throw .tooLarge(bytes: size, limit: limit) }
+        do {
+            return try JSONDecoder().decode(Message.self, from: Data(json.utf8))
+        } catch {
+            throw .malformed("cannot decode \(Message.self): \(error)")
+        }
     }
 
     // The size is checked before a byte is copied.

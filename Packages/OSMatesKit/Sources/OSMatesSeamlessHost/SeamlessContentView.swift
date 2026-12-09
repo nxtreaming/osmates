@@ -3,7 +3,7 @@ import Metal
 import OSMatesSeamlessWire
 import QuartzCore
 
-// A seamless window's whole frame: the guest's pixels in a Metal layer at `content`, and clear borders around it that
+// An app window's whole frame: the guest's pixels in a Metal layer at `content`, and clear borders around it that
 // still take the pointer, so that Windows' own resize borders work (ADR-0249 point 8). Each frame is one blit of the
 // crop from the display's surface into the layer's drawable, which keeps showing until the next.
 @MainActor
@@ -84,7 +84,7 @@ public final class SeamlessContentView: NSView {
         return window.occlusionState.contains(.visible)
     }
 
-    var canDraw: Bool {
+    var takesFrame: Bool {
         isShown && inFlight < Self.mostInFlight
     }
 

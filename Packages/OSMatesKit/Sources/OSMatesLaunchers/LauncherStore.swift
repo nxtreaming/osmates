@@ -12,7 +12,6 @@ public struct LauncherStore: LauncherFiles {
     public static let indexFile = "launchers.json"
     public static let iconFolder = "LauncherIcons"
     public static let templateName = "OSMates App.app"
-    public static let buildInfoKey = "OSMatesBuild"
     public static let identifierPrefix = LauncherNaming.identifierPrefix
 
     // ~/Applications/OSMates in osmatesd; a test's own folder in tests.
@@ -52,6 +51,8 @@ public struct LauncherStore: LauncherFiles {
             openApplication: { url in
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.activates = false
+                // The guest shows the app's windows already, so the launcher does not open the app again.
+                configuration.arguments = [WireKeys.shownArgument]
                 _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
             })
     }
@@ -162,7 +163,7 @@ public struct LauncherStore: LauncherFiles {
         info.removeValue(forKey: "CFBundleIconName")
         info[WireKeys.machineInfoKey] = launcher.machine.description
         info[WireKeys.appInfoKey] = launcher.app.id
-        info[Self.buildInfoKey] = launcher.build
+        info[WireKeys.buildInfoKey] = launcher.build
         let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         try data.write(to: file, options: .atomic)
     }

@@ -18,7 +18,7 @@ final class LauncherAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     static let quitWait = Duration.seconds(10)
     static let osmatesIdentifier = "com.osmates.OSMates"
 
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "launcher")
+    nonisolated private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "launcher")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = LauncherMenu.make(appName: identity.name)

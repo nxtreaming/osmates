@@ -1,7 +1,7 @@
 import AppKit
 import OSMatesSeamlessWire
 
-// The Mac's pointer wears the guest's cursor over a seamless window, as over the machine window (ADR-0226); none hides
+// The Mac's pointer wears the guest's cursor over an app window, as over the machine window (ADR-0226); none hides
 // it, as when the guest draws its own.
 @MainActor
 enum SeamlessCursor {

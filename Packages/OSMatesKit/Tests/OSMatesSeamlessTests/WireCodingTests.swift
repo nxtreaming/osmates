@@ -103,22 +103,26 @@ import XPC
         #expect(decoded.surface.map { IOSurfaceGetID($0) } == IOSurfaceGetID(surface), "the same surface, not a copy")
     }
 
+    // XPC's coder carries the envelopes, which have no endpoint but in the answer that needs one.
     @Test func launcherMessagesComeBackTheSame() throws {
         let request = LauncherRequest.connect(
             machine: "6F1D3C1A-2B44-4E5C-9A3B-1C2D3E4F5A6B", app: "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
             build: "0.4.0 abc", opened: true)
-        #expect(try LauncherRequest(request.encoded()) == request)
-        for answer in [LauncherAnswer.rewritten, .refused(reason: "Seamless mode needs the agent.")] {
-            let decoded = try LauncherAnswer.decoded(from: answer.encoded())
+        let message = try JSONDecoder().decode(
+            LauncherMessage.self, from: JSONEncoder().encode(LauncherMessage(request)))
+        #expect(try message.request() == request)
+        for answer in [LauncherAnswer.rewritten, .refused(reason: "The machine has no agent.")] {
+            let reply = try JSONDecoder().decode(LauncherReply.self, from: JSONEncoder().encode(LauncherReply(answer)))
+            let decoded = try reply.answer()
             #expect(decoded.answer == answer && decoded.endpoint == nil)
         }
         let listener = XPCListener { $0.reject(reason: "Only the test's endpoint is wanted.") }
         defer { listener.cancel() }
-        let decoded = try LauncherAnswer.decoded(from: LauncherAnswer.endpoint.encoded(endpoint: listener.endpoint))
+        let decoded = try LauncherReply(.endpoint, endpoint: listener.endpoint).answer()
         #expect(decoded.answer == .endpoint && decoded.endpoint == listener.endpoint)
     }
 
-    @Test func aMessageOverItsKindsLimitIsRefusedBeforeItIsDecoded() {
+    @Test func aMessageOverItsKindsLimitIsRefusedBeforeItIsDecoded() throws {
         let hello = #"{"hello":{"build":"b","opened":true}}"#
         #expect(throws: WireError.tooLarge(bytes: WireLimits.message + 1, limit: WireLimits.message)) {
             try HostMessage(Self.raw(hello, padding: WireLimits.message + 1 - hello.utf8.count))
@@ -136,9 +140,10 @@ import XPC
         }
         let rewritten = #"{"rewritten":{}}"#
         let launcher = WireLimits.launcherMessage
-        #expect(throws: WireError.tooLarge(bytes: launcher + 1, limit: launcher)) {
-            try LauncherAnswer.decoded(from: Self.raw(rewritten, padding: launcher + 1 - rewritten.utf8.count))
-        }
+        let padded = rewritten + String(repeating: " ", count: launcher + 1 - rewritten.utf8.count)
+        let reply = try JSONDecoder().decode(
+            LauncherReply.self, from: JSONSerialization.data(withJSONObject: ["m": padded]))
+        #expect(throws: WireError.tooLarge(bytes: launcher + 1, limit: launcher)) { try reply.answer() }
     }
 
     @Test func aMessageThatIsNoneIsRefused() {
@@ -206,17 +211,14 @@ import XPC
     }
 
     @Test func anEndpointComesWithItsAnswerAlone() throws {
-        #expect(throws: WireError.self) { try LauncherAnswer.endpoint.encoded() }
-        #expect(throws: WireError.self) { try LauncherAnswer.decoded(from: Self.raw(#"{"endpoint":{}}"#)) }
+        #expect(throws: WireError.self) { try LauncherReply(.endpoint) }
         let listener = XPCListener { $0.reject(reason: "Only the test's endpoint is wanted.") }
         defer { listener.cancel() }
-        #expect(throws: WireError.self) { try LauncherAnswer.rewritten.encoded(endpoint: listener.endpoint) }
-        let notAnEndpoint = Self.raw(#"{"endpoint":{}}"#, extra: [WireKeys.endpoint: xpc_string_create("e")])
-        #expect(throws: WireError.self) { try LauncherAnswer.decoded(from: notAnEndpoint) }
-        let request = Self.raw(
-            #"{"connect":{"machine":"m","app":"a","build":"b","opened":true}}"#,
-            extra: [WireKeys.endpoint: xpc_string_create("e")])
-        #expect(throws: WireError.self) { try LauncherRequest(request) }
+        #expect(throws: WireError.self) { try LauncherReply(.rewritten, endpoint: listener.endpoint) }
+        let bare = try JSONDecoder().decode(LauncherReply.self, from: Data(#"{"m":"{\"endpoint\":{}}"}"#.utf8))
+        #expect(throws: WireError.self) { try bare.answer() }
+        let broken = try JSONDecoder().decode(LauncherMessage.self, from: Data(#"{"m":"{\"connect\":{}}"}"#.utf8))
+        #expect(throws: WireError.self) { try broken.request() }
     }
 
     @Test func aPasteHoldsAnImageAndPathsWithinBounds() {
@@ -245,9 +247,9 @@ import XPC
         #expect(throws: WireError.self) { try HostMessage.released(slot: -1, number: 1).encoded() }
         #expect(throws: WireError.self) { try WorkerMessage.yield(to: 0).encoded() }
         #expect(throws: WireError.self) {
-            try LauncherRequest.connect(
-                machine: "m", app: String(repeating: "a", count: WireLimits.appID + 1), build: "b", opened: true
-            ).encoded()
+            try LauncherMessage(
+                .connect(
+                    machine: "m", app: String(repeating: "a", count: WireLimits.appID + 1), build: "b", opened: true))
         }
     }
 }

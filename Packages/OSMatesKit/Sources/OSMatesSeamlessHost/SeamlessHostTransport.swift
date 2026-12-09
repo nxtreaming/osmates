@@ -35,7 +35,7 @@ public final class XPCSeamlessTransport: SeamlessHostTransport {
     private var session: XPCSession?
     private var ended: (@MainActor (String?) -> Void)?
 
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "seamless")
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "apps-only")
 
     public init(endpoint: XPCEndpoint, requirement: XPCPeerRequirement? = nil) {
         self.endpoint = endpoint
@@ -111,7 +111,7 @@ public final class DirectSeamlessTransport: SeamlessHostTransport {
     private var draining = false
     private var isOver = false
 
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "seamless")
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "apps-only")
 
     // `send` gets each message the host sends.
     public init(send: @escaping @MainActor (HostMessage) -> Void) {

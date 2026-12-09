@@ -57,9 +57,9 @@ final class SeamlessRenderer {
 
     // One command buffer that blits the newest frame into every view that can take it; the views drawn.
     func draw(_ views: [SeamlessContentView]) -> [SeamlessContentView] {
-        guard let frame = newest, let texture = texture(of: frame.slot), let buffer = queue?.makeCommandBuffer() else {
-            return []
-        }
+        guard !views.isEmpty, let frame = newest, let texture = texture(of: frame.slot),
+            let buffer = queue?.makeCommandBuffer()
+        else { return [] }
         let drawn = views.filter { $0.encode(from: texture, into: buffer) }
         guard !drawn.isEmpty else { return [] }
         drawing[frame, default: 0] += 1

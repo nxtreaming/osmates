@@ -59,8 +59,7 @@ public final class LauncherService: Sendable {
         let message = received.message
         let request: LauncherRequest
         do {
-            let envelope = try message.decode(as: LauncherMessage.self)
-            request = try JSONDecoder().decode(LauncherRequest.self, from: Data(envelope.m.utf8))
+            request = try message.decode(as: LauncherMessage.self).request()
         } catch {
             log("A launcher's session ended: its message is not a launcher's request (\(error)).")
             return session.refuse("a message that is not a launcher's request")
@@ -89,21 +88,11 @@ public final class LauncherService: Sendable {
                 answer = .refused(reason: ServiceError.text(of: error).description)
             }
         }
-        guard let json = try? JSONEncoder().encode(answer) else { return session.refuse("an answer it cannot write") }
-        message.reply(LauncherReply(m: String(decoding: json, as: UTF8.self), e: endpoint))
+        guard let reply = try? LauncherReply(answer, endpoint: endpoint) else {
+            return session.refuse("an answer it cannot write")
+        }
+        message.reply(reply)
     }
-}
-
-// What a launcher sends and gets back, the message's JSON under `m` and the worker's endpoint under `e` (WireKeys),
-// through XPC's coder: only a message the coder made decodes on a session that checks each sender, so a launcher sends
-// and reads these with XPCSession's Codable calls, not as dictionaries.
-struct LauncherMessage: Codable, Sendable {
-    var m: String
-}
-
-struct LauncherReply: Codable, Sendable {
-    var m: String
-    var e: XPCEndpoint?
 }
 
 // Sendable as the received message is only read and replied to, which XPC allows from any thread.

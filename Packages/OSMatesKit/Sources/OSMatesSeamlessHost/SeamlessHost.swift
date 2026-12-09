@@ -58,7 +58,7 @@ public final class SeamlessHost {
     // A point either way, as the guest's pixels round a frame the Mac set.
     static let frameSlack = 1.0
 
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "seamless")
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "apps-only")
 
     public init(
         transport: any SeamlessHostTransport, hello: Hello, device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()
@@ -72,7 +72,7 @@ public final class SeamlessHost {
         keys.window = { [weak self] event in self?.keyWindow(of: event) }
         keys.send = { [weak self] key in self?.send(.key(key)) }
         if device == nil {
-            Self.logger.error("No Metal device draws the seamless windows")
+            Self.logger.error("No Metal device draws the app windows")
         }
     }
 
@@ -448,7 +448,7 @@ public final class SeamlessHost {
     // A window that is not on screen, or waits for a drawable, draws once it is or has one.
     private func drawNow() {
         guard isRunning else { return }
-        let views = needsDraw.compactMap { windows[$0]?.seamlessView }.filter(\.canDraw)
+        let views = needsDraw.compactMap { windows[$0]?.seamlessView }.filter(\.takesFrame)
         for view in renderer.draw(views) {
             needsDraw.remove(view.id)
         }

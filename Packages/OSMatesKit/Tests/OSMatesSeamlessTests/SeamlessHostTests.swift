@@ -219,7 +219,6 @@ import XPC
     @Test(.timeLimit(.minutes(1))) func messagesCrossBothWaysInOrder() async throws {
         let worker = Worker()
         let listener = worker.listen()
-        try listener.activate()
         defer { listener.cancel() }
         let transport = XPCSeamlessTransport(endpoint: listener.endpoint)
         let log = Log<WorkerDelivery>()
@@ -249,7 +248,6 @@ import XPC
     @Test(.timeLimit(.minutes(1))) func aMessageOutOfBoundsEndsTheSession() async throws {
         let worker = Worker()
         let listener = worker.listen()
-        try listener.activate()
         defer { listener.cancel() }
         let transport = XPCSeamlessTransport(endpoint: listener.endpoint)
         let ended = Log<String?>()

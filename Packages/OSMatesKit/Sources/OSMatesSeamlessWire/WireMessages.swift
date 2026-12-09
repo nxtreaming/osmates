@@ -1,6 +1,6 @@
 import Foundation
 
-// What a seamless window host and its machine's worker say to each other, and a launcher to osmatesd (ADR-0249). A
+// What an app window host and its machine's worker say to each other, and a launcher to osmatesd (ADR-0249). A
 // launcher links only this module and OSMatesSeamlessHost, so nothing here imports another of OSMates' modules.
 
 // Mac global points, y up from the main screen's bottom.

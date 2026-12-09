@@ -80,7 +80,7 @@ import Testing
         #expect(info["CFBundleName"] as? String == "Notepad" && info["CFBundleDisplayName"] as? String == "Notepad")
         #expect(info[WireKeys.machineInfoKey] as? String == machine.description)
         #expect(info[WireKeys.appInfoKey] as? String == notepad.app.id)
-        #expect(info[LauncherStore.buildInfoKey] as? String == "b1")
+        #expect(info[WireKeys.buildInfoKey] as? String == "b1")
         #expect(info["CFBundleIconFile"] as? String == "AppIcon" && info["CFBundleIconName"] == nil)
         #expect(hash.isASCIIHex(count: 40, allowingUppercase: false))
         #expect(try LauncherStore.codeDirectoryHash(of: app) == hash)
