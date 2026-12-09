@@ -16,6 +16,7 @@ public final class FakeEgressLog: EgressLog {
     static let identity = EgressLogPosition.File(device: 1, inode: 1)
 
     private let state = Mutex(State())
+    private let readCount = CountWatch()
     private let now: @Sendable () -> Date
 
     public init(now: @escaping @Sendable () -> Date = { .now }) {
@@ -32,6 +33,12 @@ public final class FakeEgressLog: EgressLog {
 
     public var reads: Int {
         state.withLock { $0.reads }
+    }
+
+    // Returns once the log was read `count` times, as the reads come: false only when the test's time limit or its
+    // cancel ended the wait.
+    public func untilReads(_ count: Int) async -> Bool {
+        await readCount.until { $0 == count }
     }
 
     // A line as another process may have left it.
@@ -77,6 +84,7 @@ public final class FakeEgressLog: EgressLog {
     public func read(_ file: URL, after position: EgressLogPosition, maxBytes: Int) throws -> EgressLogRead {
         state.withLock { state in
             state.reads += 1
+            readCount.set(state.reads)
             let key = file.standardizedFileURL
             guard let lines = state.files[key] else { return EgressLogRead(lines: [], next: position) }
             let away = state.rotatedAway[key] ?? 0
