@@ -60,7 +60,7 @@ public struct ActivityListing: Sendable {
     public let after: Int
     // The agents' clients in every loaded row, by the first record of each, for the From menu.
     public let clients: [AuditActor]
-    // Every loaded row's machine, for the Machine picker.
+    // Every loaded row's machine, which names the machine chosen and finds a row's machine by its names.
     public let machines: [VirtualMachineID: SeenMachine]
     // What it was made from: the filters, the sort, and the loaded rows by the model's count of their replacements
     // whole, their pages read back in time, the tail's rows and the rows a join replaced.

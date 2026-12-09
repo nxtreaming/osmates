@@ -38,8 +38,15 @@ public struct FileBundleLock: BundleLock {
     public static func isFree(at file: URL) -> Bool {
         let descriptor = open(file.path, O_RDONLY | O_CLOEXEC | O_SHLOCK | O_NONBLOCK)
         guard descriptor >= 0 else { return errno == ENOENT }
-        close(descriptor)
+        release(descriptor)
         return true
+    }
+
+    // A child spawned meanwhile shares the open file until its exec closes it, and a close alone would leave the lock
+    // held until then; the unlock frees it at once.
+    static func release(_ descriptor: Int32) {
+        flock(descriptor, LOCK_UN)
+        close(descriptor)
     }
 
     public func holder(at file: URL) async -> WorkerLock? {
@@ -47,7 +54,7 @@ public struct FileBundleLock: BundleLock {
         while true {
             let descriptor = open(file.path, O_RDONLY | O_CLOEXEC | O_SHLOCK | O_NONBLOCK)
             if descriptor >= 0 {
-                close(descriptor)
+                Self.release(descriptor)
                 return nil
             }
             guard errno == EWOULDBLOCK else { return nil }
@@ -71,7 +78,7 @@ final class FileBundleLease: BundleLease {
     }
 
     deinit {
-        close(descriptor)
+        FileBundleLock.release(descriptor)
     }
 
     func write(_ lock: WorkerLock, to file: URL) throws {

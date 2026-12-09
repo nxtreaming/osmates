@@ -317,8 +317,8 @@ import Testing
         return (kept, clone)
     }
 
-    // The picker lists the library's machines and those of the loaded rows; Other Machine… reads the trail's only once
-    // asked, and its choice stays chosen until the person changes it.
+    // The picker lists the library's machines whatever rows load; Other Machine… reads the trail's only once asked, and
+    // its choice stays chosen until the person changes it.
     @Test func otherMachineListsADeletedCloneWhateverTheRangeAndPages() async throws {
         let (_, clone) = try await deletedClone()
         let model = await model(paging: ActivityModel.Paging(pageSize: 10, wanted: 5), range: .today)
@@ -345,14 +345,14 @@ import Testing
         await model.load()
         await model.waitForRows()
         #expect(model.rows.contains { $0.tool?.call == "clone" })
-        // Its rows are loaded now: the picker lists it with the deleted machines.
-        let listed = model.machines.choice(for: clone.id)
-        #expect(listed == .machine(MachineFilter.Machine(id: clone.id, names: ["kept-clone"], kind: .deleted)))
-        #expect(model.machineChoice == listed)
+        // Its rows are loaded now and say it was deleted; the picker still lists the library alone.
+        #expect(!model.machines.lists(clone.id))
+        #expect(
+            model.machineChoice == .machine(MachineFilter.Machine(id: clone.id, names: ["kept-clone"], kind: .deleted)))
     }
 
-    // What the Machine picker reads changes with the filter's machine and the loaded rows' machines, never with a
-    // search key, another filter or a sort.
+    // What the Machine picker reads changes with the filter's machine and the library, never with a search key,
+    // another filter, a sort or the rows loaded.
     @Test func aSearchKeyLeavesTheMachinePickerAsItIs() async throws {
         let (kept, clone) = try await deletedClone()
         let model = await model(range: .today)
@@ -385,7 +385,7 @@ import Testing
         model.filter.range = .all
         await model.load()
         #expect(changes.value == 2)
-        #expect(model.machineChoice == .all && model.machines.lists(clone.id))
+        #expect(model.machineChoice == .all && !model.machines.lists(clone.id))
     }
 
     // Newest made first, as the person last saw them.

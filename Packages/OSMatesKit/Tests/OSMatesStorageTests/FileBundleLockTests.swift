@@ -1,8 +1,9 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesStorage
 import Testing
+
+@testable import OSMatesStorage
 
 // flock(2)'s locks conflict between two opens in one process too, so one process can hold and ask.
 @Suite(.timeLimit(.minutes(1))) struct FileBundleLockTests {
@@ -32,10 +33,24 @@ import Testing
 
         lease = nil
 
-        // A process another test spawns meanwhile holds the lock for a moment, which acquire's retry waits out.
         let next = try await lock.acquire(at: file, holder: WorkerLock(pid: 1234))
         #expect(await lock.holder(at: file) == WorkerLock(pid: 1234))
         withExtendedLifetime(next) {}
+    }
+
+    // A child spawned while the lease is held shares its open file until its exec closes it; the lease's end frees the
+    // lock at once all the same.
+    @Test func theLockGoesWithItsLeaseWhileAChildSharesItsFile() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let descriptor = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o644)
+        try #require(descriptor >= 0)
+        let childs = dup(descriptor)
+        defer { close(childs) }
+        #expect(!FileBundleLock.isFree(at: file))
+
+        withExtendedLifetime(FileBundleLease(descriptor: descriptor)) {}
+
+        #expect(FileBundleLock.isFree(at: file))
     }
 
     @Test func aSecondAcquireWhileHeldNamesTheHolder() async throws {

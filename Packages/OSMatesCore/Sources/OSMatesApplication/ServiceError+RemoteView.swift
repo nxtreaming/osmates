@@ -33,6 +33,10 @@ extension ServiceError {
             Explanation(
                 problem: "\(machine)'s guest agent is too old to send its screen.",
                 suggestion: "Wait a moment while it updates itself.")
+        case .encoderUnavailable:
+            Explanation(
+                problem: "The Mac \(machine) runs on couldn't start a video encoder for this view.",
+                suggestion: "Open the view again. If it still fails, restart that Mac.")
         case .displayAsleep:
             Explanation(
                 problem: "\(machine)'s display is asleep.", suggestion: "Click or press a key in the view to wake it.")

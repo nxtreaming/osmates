@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesExpectations
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -172,13 +173,18 @@ import Testing
         #expect(taken.allSatisfy { $0.thread == thread }, "on the appending thread")
     }
 
-    @Test func closesWithinItsLimit() throws {
+    // A write the disk never ends: close gives up at its limit on the log's clock.
+    @Test func closesWithinItsLimit() async throws {
         let gate = Gate()
-        let log = try FileConsoleLogs(write: gate.write, limits: FileConsoleLog.Limits()).open(url) { _ in }
+        let clock = ManualClock()
+        let log = try FileConsoleLogs(write: gate.write, clock: clock).open(url) { _ in }
         append("held\n", to: log)
-        let started = ContinuousClock.now
-        log.close(within: .milliseconds(200))
-        #expect(ContinuousClock.now - started < .milliseconds(400))
+        let closing = TestThread { log.close(within: .milliseconds(200)) }
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: .milliseconds(199))
+        #expect(try await closing.value(within: .milliseconds(100)) == nil, "it waits for the write until its limit")
+        clock.advance(by: .milliseconds(1))
+        #expect(try await closing.value(within: .seconds(20)) != nil)
         gate.open()
     }
 

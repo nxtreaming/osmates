@@ -225,7 +225,7 @@ struct ActivityRangePicker: View {
     }
 }
 
-// The library's machines and those of the loaded rows; Other Machine… lists every machine the trail knows.
+// The library's machines and the one chosen; Other Machine… lists every machine the trail knows.
 struct ActivityMachinePicker: View {
     @Environment(ActivityModel.self) private var model
     @Binding var isChoosingOther: Bool

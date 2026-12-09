@@ -36,6 +36,7 @@ public actor GuestScreenSource: ViewSource {
     private let openChannel: Open
     private let display: Display
     private let interval: Duration
+    private let encoder: ViewStream.MakeEncoder
     private let timing: Timing
     private let canvas = ViewCanvasBuffer()
     private var hub: ViewHub?
@@ -60,12 +61,13 @@ public actor GuestScreenSource: ViewSource {
 
     public init(
         open: @escaping Open, display: @escaping Display, interval: Duration = .milliseconds(33),
-        timing: Timing = Timing()
+        timing: Timing = Timing(), encoder: @escaping ViewStream.MakeEncoder = ViewStream.hardwareEncoder
     ) {
         openChannel = open
         self.display = display
         self.interval = interval
         self.timing = timing
+        self.encoder = encoder
     }
 
     public func open(_ view: UUID, write: @escaping @Sendable (ViewMessage) -> Void) async throws -> any ViewPicture {
@@ -86,7 +88,7 @@ public actor GuestScreenSource: ViewSource {
 
     private func madeHub() -> ViewHub {
         if let hub { return hub }
-        let made = ViewHub(canvas: canvas, interval: interval) { [weak self] in
+        let made = ViewHub(canvas: canvas, interval: interval, encoder: encoder) { [weak self] in
             Task { await self?.topUp() }
         }
         hub = made

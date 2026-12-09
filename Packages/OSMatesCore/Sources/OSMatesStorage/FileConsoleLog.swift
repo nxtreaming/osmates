@@ -11,6 +11,7 @@ public struct FileConsoleLogs: ConsoleLogs {
 
     private let write: Write
     private let limits: FileConsoleLog.Limits
+    private let clock: (any Clock<Duration>)?
 
     public init() {
         self.init(write: { descriptor, bytes in
@@ -19,13 +20,19 @@ public struct FileConsoleLogs: ConsoleLogs {
         })
     }
 
-    init(write: @escaping Write, limits: FileConsoleLog.Limits = FileConsoleLog.Limits()) {
+    // `clock` counts close's limit, which a test moves; without one a semaphore's timeout counts it, which needs no
+    // thread of the cooperative pool.
+    init(
+        write: @escaping Write, limits: FileConsoleLog.Limits = FileConsoleLog.Limits(),
+        clock: (any Clock<Duration>)? = nil
+    ) {
         self.write = write
         self.limits = limits
+        self.clock = clock
     }
 
     public func open(_ url: URL, lines: @escaping @Sendable (String) -> Void) throws -> any ConsoleLog {
-        try FileConsoleLog(url: url, lines: lines, write: write, limits: limits)
+        try FileConsoleLog(url: url, lines: lines, write: write, limits: limits, clock: clock)
     }
 }
 
@@ -72,11 +79,13 @@ final class FileConsoleLog: ConsoleLog {
     private let lines: @Sendable (String) -> Void
     private let write: FileConsoleLogs.Write
     private let limits: Limits
+    private let clock: (any Clock<Duration>)?
     private let wake = DispatchSemaphore(value: 0)
     private let closed = DispatchSemaphore(value: 0)
 
     init(
-        url: URL, lines: @escaping @Sendable (String) -> Void, write: @escaping FileConsoleLogs.Write, limits: Limits
+        url: URL, lines: @escaping @Sendable (String) -> Void, write: @escaping FileConsoleLogs.Write, limits: Limits,
+        clock: (any Clock<Duration>)? = nil
     ) throws {
         descriptor = Darwin.open(url.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o644)
         guard descriptor >= 0 else {
@@ -86,6 +95,7 @@ final class FileConsoleLog: ConsoleLog {
         self.lines = lines
         self.write = write
         self.limits = limits
+        self.clock = clock
         let thread = Thread { [self] in writeUntilClosed() }
         thread.name = "Console log"
         thread.qualityOfService = .default
@@ -161,7 +171,17 @@ final class FileConsoleLog: ConsoleLog {
         }
         guard signals else { return }
         wake.signal()
-        _ = closed.wait(timeout: .now() + .nanoseconds(Int(limit / .nanoseconds(1))))
+        guard let clock else {
+            _ = closed.wait(timeout: .now() + .nanoseconds(Int(limit / .nanoseconds(1))))
+            return
+        }
+        let closed = closed
+        let limiting = Task.detached {
+            guard (try? await clock.sleep(for: limit)) != nil else { return }
+            closed.signal()
+        }
+        closed.wait()
+        limiting.cancel()
     }
 
     private func writeUntilClosed() {

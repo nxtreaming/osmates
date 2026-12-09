@@ -11,15 +11,20 @@ public actor EngineViewSource: ViewSource {
     private let frames: Frames
     private let display: Display
     private let interval: Duration
+    private let encoder: ViewStream.MakeEncoder
     private let canvas = ViewCanvasBuffer()
     private var hub: ViewHub?
     private var looking: Task<Void, Never>?
     private var lastFrame: FrameID?
 
-    public init(frames: @escaping Frames, display: @escaping Display, interval: Duration = .milliseconds(33)) {
+    public init(
+        frames: @escaping Frames, display: @escaping Display, interval: Duration = .milliseconds(33),
+        encoder: @escaping ViewStream.MakeEncoder = ViewStream.hardwareEncoder
+    ) {
         self.frames = frames
         self.display = display
         self.interval = interval
+        self.encoder = encoder
     }
 
     public func open(_ view: UUID, write: @escaping @Sendable (ViewMessage) -> Void) async throws -> any ViewPicture {
@@ -33,7 +38,7 @@ public actor EngineViewSource: ViewSource {
 
     private func madeHub() -> ViewHub {
         if let hub { return hub }
-        let made = ViewHub(canvas: canvas, interval: interval) {}
+        let made = ViewHub(canvas: canvas, interval: interval, encoder: encoder) {}
         hub = made
         return made
     }

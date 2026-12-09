@@ -15,6 +15,7 @@ actor ViewHub {
 
     let canvas: ViewCanvasBuffer
     let interval: Duration
+    private let encoder: ViewStream.MakeEncoder
     // A reservation came free in a view, which may let the source give the guest a credit.
     private let freed: @Sendable () -> Void
     private var views: [UUID: Attached] = [:]
@@ -22,16 +23,20 @@ actor ViewHub {
     private(set) var change: CanvasChange?
     private(set) var held: RemoteViewReason?
 
-    init(canvas: ViewCanvasBuffer, interval: Duration, freed: @escaping @Sendable () -> Void) {
+    init(
+        canvas: ViewCanvasBuffer, interval: Duration, encoder: @escaping ViewStream.MakeEncoder,
+        freed: @escaping @Sendable () -> Void
+    ) {
         self.canvas = canvas
         self.interval = interval
+        self.encoder = encoder
         self.freed = freed
     }
 
     var isEmpty: Bool { views.isEmpty }
 
     func attach(_ view: UUID, write: @escaping @Sendable (ViewMessage) -> Void) async -> ViewStream {
-        let stream = ViewStream(canvas: canvas, interval: interval, write: write, freed: freed)
+        let stream = ViewStream(canvas: canvas, interval: interval, encoder: encoder, write: write, freed: freed)
         let ticking = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.tick)

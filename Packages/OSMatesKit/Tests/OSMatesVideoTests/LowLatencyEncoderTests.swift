@@ -23,7 +23,8 @@ import Testing
     }
 
     // Low-latency rate control has VideoToolbox list the Mac's cameras through CoreMediaIO, whose answer a hosted
-    // runner once never sent: the session is made on a thread of its own, so that such a wait ends this test alone.
+    // runner may never send: the session is made on a thread of its own, so such a wait fails the test, and `make
+    // test-swift` runs these suites in a process of their own, as every later session of the process waits too.
     static func encoder(
         width: Int, height: Int, bitRate: Double, generation: UInt64,
         handler: @escaping LowLatencyEncoder.Handler = { _ in }

@@ -467,9 +467,8 @@ struct ActivityTableTimingTests {
             "a column sort", { table.tableView.sortDescriptors = [NSSortDescriptor(key: "action", ascending: true)] },
             until: { model.sort == ActivitySort(.action, ascending: true) })
         try await step("newest first again", { model.sort = .newestFirst }, until: { true })
-        let other = try #require(model.machines.choices.first { $0.id == ids[1] })
         try await step(
-            "another machine's records", { model.machineChoice = other },
+            "another machine's records", { model.show(AuditMachine(id: ids[1], name: Self.names[1])) },
             until: { model.rows.allSatisfy { $0.machine?.id == ids[1] } })
         // The range's load shows the machine's calls of the last hour and no older one.
         let lastHour = Set(
@@ -545,9 +544,9 @@ struct ActivityTableTimingTests {
 
     // Activity opens over a trail of 1,500 deleted clones and the last hour's 1,500 calls on the library's three
     // machines: the section itself, as the library's detail shows it, under its toolbar's pickers, each step under the
-    // main thread's bound. Opening lists the library's machines and those of the loaded rows only; Range All with a
-    // search that keeps nothing then loads every clone's rows into the Machine picker, and a search a key at a time
-    // leaves the picker as it is.
+    // main thread's bound. The Machine picker lists the library's machines alone, also once Range All with a search
+    // that keeps nothing loads every clone's rows and a search goes a key at a time; a clone Other Machine… chose shows
+    // in it while chosen.
     @Test func opensOverFifteenHundredTrailMachinesWithoutHoldingTheMainThread() async throws {
         let clones = try await clones(1_500)
         clock.catchUp()
@@ -666,7 +665,7 @@ struct ActivityTableTimingTests {
         stage.isChoosingOther = false
         update()
 
-        // Every page back to the trail's start, each that names more clones making the picker again.
+        // Every page back to the trail's start, each naming more clones, which the picker doesn't list.
         try await step(
             "Range All, a search that keeps nothing",
             {
@@ -674,11 +673,18 @@ struct ActivityTableTimingTests {
                 model.filter.search = "no-such-word"
                 model.filter.range = .all
             }, until: { model.records >= 9_000 && !model.isLoading && !model.hasMore && model.rows.isEmpty })
-        #expect(model.machines.choices.count == 1_504, "\(model.machines.choices.count) choices")
+        #expect(model.machines.choices.count == 4, "\(model.machines.choices.count) choices")
         for (index, text) in ["r", "ru", "run", "run-", "run-7"].enumerated() {
             try await step("Range All, search key \(index + 1)", { model.filter.search = text }, until: { true })
         }
-        #expect(model.machines.choices.count == 1_504, "\(model.machines.choices.count) choices")
+        #expect(model.machines.choices.count == 4, "\(model.machines.choices.count) choices")
+        try await step(
+            "a clone Other Machine… chose",
+            {
+                model.filter.search = ""
+                model.show(machine: clones[700], names: ["run-700-clone"])
+            }, until: { !model.rows.isEmpty && model.rows.allSatisfy { $0.machine?.id == clones[700] } })
+        #expect(model.machineChoice.id == clones[700] && !model.machines.lists(clones[700]))
         write(report, as: "open")
     }
 

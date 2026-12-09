@@ -1,6 +1,7 @@
 import CoreVideo
 import Foundation
 import OSMatesDomain
+import os
 
 // The machine's canvas as a view's encoder reads it: on the canvas's own queue, so a transfer never reads half a frame.
 public protocol ViewCanvas: Sendable {
@@ -48,8 +49,9 @@ public struct ViewEncoderSettings: Hashable, Sendable {
     public var generation: UInt64
 }
 
-// One view's encoding: admission by `ViewLedger`, the rate and size by `ViewRate`, a session of the encoder replaced at
-// a new size or when it goes silent, and what goes out written in order through `write` (ADR-0174).
+// One view's encoding: admission by `ViewLedger`, the rate and size by `ViewRate`, a session of the encoder made off the
+// cooperative pool and replaced at a new size or when it goes silent, and what goes out written in order through
+// `write` (ADR-0174).
 public actor ViewStream {
     public typealias MakeEncoder =
         @Sendable (ViewEncoderSettings, @escaping LowLatencyEncoder.Handler) throws -> any ViewEncoder
@@ -63,6 +65,13 @@ public actor ViewStream {
     // The encode cap: 2880 x 1800.
     public static let maximumPixels = 5_184_000
 
+    // How long a session may take to make before the view is held as `encoderUnavailable`.
+    public static let encoderLimit = Duration.seconds(5)
+
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "remote-view")
+    // Not .global(), which starts nothing while every cooperative thread is busy.
+    private static let timers = DispatchQueue(label: "com.osmates.view-encoders", qos: .userInitiated)
+
     public enum Problem: Error, Hashable, Sendable {
         // An acknowledgment of anything but the oldest frame sent and not yet acknowledged.
         case acknowledgment
@@ -75,6 +84,7 @@ public actor ViewStream {
     private let now: @Sendable () -> Duration
     private let interval: Duration
     private let makeEncoder: MakeEncoder
+    private let encoderLimit: Duration
     private var ledger = ViewLedger()
     private var rate: ViewRate
     private var encoder: (any ViewEncoder)?
@@ -87,18 +97,29 @@ public actor ViewStream {
     private var pending: [UInt64: (reservation: ViewLedger.Reservation, change: CanvasChange, keyFrame: Bool)] = [:]
     private var lastTarget: Double
     private var ended = false
+    // The session being made, by attempt, until its thread answers however late: one at a time, so a Mac whose
+    // encoder never answers holds one thread a view.
+    private var making: UInt64?
+    private var attempts: UInt64 = 0
+    // No session came, so the view is held as `encoderUnavailable`; after a failure the next try waits for a tick.
+    private var encoderHeld = false
+    private var waitsForTick = false
+    // The source's own hold, which a session that comes doesn't end.
+    private var sourceHeld = false
     private let outputs: AsyncStream<LowLatencyEncoder.Encoded>.Continuation
 
     public init(
         canvas: any ViewCanvas, interval: Duration = .milliseconds(33),
         now: @escaping @Sendable () -> Duration = { ContinuousClock.now - ViewStream.started },
         encoder makeEncoder: @escaping MakeEncoder = ViewStream.hardwareEncoder,
+        encoderLimit: Duration = ViewStream.encoderLimit,
         write: @escaping @Sendable (ViewMessage) -> Void, freed: @escaping @Sendable () -> Void = {}
     ) {
         self.canvas = canvas
         self.interval = interval
         self.now = now
         self.makeEncoder = makeEncoder
+        self.encoderLimit = encoderLimit
         self.write = write
         self.freed = freed
         rate = ViewRate(interval: interval, at: now())
@@ -127,13 +148,18 @@ public actor ViewStream {
 
     public func held(_ reason: RemoteViewReason) {
         guard !ended else { return }
+        sourceHeld = true
         write(.held(reason))
     }
 
     public func resumed() {
         guard !ended else { return }
+        sourceHeld = false
         write(.resumed)
         keyFrameDue = true
+        if encoderHeld {
+            write(.held(.encoderUnavailable))
+        }
     }
 
     // MARK: - From the viewer
@@ -170,9 +196,11 @@ public actor ViewStream {
         }
     }
 
-    // Every 500 ms: the rate's evaluation, a session gone silent, the size the rate asks for.
+    // Every 500 ms: the rate's evaluation, a session gone silent, the size the rate asks for, a failed session tried
+    // again.
     public func tick() {
         guard !ended else { return }
+        waitsForTick = false
         rate.evaluate(at: now())
         if ledger.hasSilentSession(at: now()) {
             replaceSession()
@@ -196,7 +224,12 @@ public actor ViewStream {
         outputs.finish()
     }
 
-    public var inFlight: Int { ledger.inFlight }
+    // The frames the view takes no more of: those reserved and the change that waits for a session being made, or all
+    // of them while the view is held for its encoder, so its source gives the guest no credit it can't use.
+    public var inFlight: Int {
+        if encoderHeld { return ViewLedger.maximumInFlight }
+        return min(ViewLedger.maximumInFlight, ledger.inFlight + (making != nil && pendingChange ? 1 : 0))
+    }
 
     // MARK: - Encoding
 
@@ -224,20 +257,92 @@ public actor ViewStream {
         pendingChange = change != nil
     }
 
+    // Nil while the session for the size is being made.
     private func session() -> (any ViewEncoder)? {
         guard let size = encodedSize() else { return nil }
         if let encoder, (encoder.width, encoder.height) == size { return encoder }
         if encoder != nil { replaceSession() }
-        let outputs = outputs
-        do {
-            let settings = ViewEncoderSettings(
+        makeSession(
+            ViewEncoderSettings(
                 width: size.width, height: size.height, bitRate: rate.target, interval: interval, generation: generation
-            )
-            let made = try makeEncoder(settings) { encoded in outputs.yield(encoded) }
-            encoder = made
-            return made
-        } catch {
-            return nil
+            ))
+        return nil
+    }
+
+    // On a thread of its own: low-latency rate control has VideoToolbox list the Mac's cameras through CoreMediaIO,
+    // whose answer a Mac may never send, and a wait on the cooperative pool would hold one of its few threads for good.
+    private func makeSession(_ settings: ViewEncoderSettings) {
+        guard making == nil, !waitsForTick else { return }
+        attempts += 1
+        let attempt = attempts
+        making = attempt
+        let (make, outputs) = (makeEncoder, outputs)
+        let thread = Thread { [weak self] in
+            let made = Result { try make(settings) { encoded in outputs.yield(encoded) } }
+            guard let self else {
+                (try? made.get())?.invalidate()
+                return
+            }
+            Task { await self.made(made, settings, attempt: attempt) }
+        }
+        thread.qualityOfService = .userInitiated
+        thread.start()
+        let limit = DispatchTimeInterval.nanoseconds(Int(encoderLimit / .nanoseconds(1)))
+        Self.timers.asyncAfter(deadline: .now() + limit) { [weak self] in
+            guard let self else { return }
+            Task { await self.late(attempt) }
+        }
+    }
+
+    // A session made after its view ended, or for a size or generation gone meanwhile, goes at once.
+    private func made(_ made: Result<any ViewEncoder, any Error>, _ settings: ViewEncoderSettings, attempt: UInt64) {
+        guard making == attempt else { return }
+        making = nil
+        switch made {
+        case .success(let session):
+            guard !ended else {
+                session.invalidate()
+                return
+            }
+            guard settings.generation == generation, let size = encodedSize(), size == (settings.width, settings.height)
+            else {
+                session.invalidate()
+                encodeIfPossible()
+                return
+            }
+            encoder = session
+            let wasHeld = encoderHeld
+            if wasHeld {
+                encoderHeld = false
+                if !sourceHeld {
+                    write(.resumed)
+                }
+            }
+            encodeIfPossible()
+            // The source gave no credit while the view was held.
+            if wasHeld {
+                freed()
+            }
+        case .failure(let error):
+            guard !ended else { return }
+            Self.logger.notice("A view's encoder session failed: \(String(describing: error), privacy: .public)")
+            waitsForTick = true
+            holdForEncoder()
+        }
+    }
+
+    private func late(_ attempt: UInt64) {
+        guard making == attempt, !ended else { return }
+        let limit = String(describing: encoderLimit)
+        Self.logger.notice("A view's encoder session didn't come within \(limit, privacy: .public)")
+        holdForEncoder()
+    }
+
+    private func holdForEncoder() {
+        guard !encoderHeld else { return }
+        encoderHeld = true
+        if !sourceHeld {
+            write(.held(.encoderUnavailable))
         }
     }
 
