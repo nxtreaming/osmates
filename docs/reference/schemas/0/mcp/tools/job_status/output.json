@@ -1241,6 +1241,9 @@
         "account": {
           "$ref": "#/$defs/GuestAccount"
         },
+        "appLaunchers": {
+          "type": "boolean"
+        },
         "camera": {
           "$ref": "#/$defs/CameraSettings"
         },
@@ -2861,6 +2864,9 @@
         },
         "account": {
           "$ref": "#/$defs/GuestAccount"
+        },
+        "appLaunchers": {
+          "type": "boolean"
         },
         "camera": {
           "$ref": "#/$defs/CameraSettings"
