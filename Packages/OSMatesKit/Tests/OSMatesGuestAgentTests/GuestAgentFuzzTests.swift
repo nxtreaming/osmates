@@ -140,8 +140,9 @@ enum AgentFramesFuzz {
 // request's reply, message or bytes, until the input ends and the agent hangs up. A program of calls as the host makes
 // them for one feature: guest info, files, a process, the clipboard's text and image, an accessibility tree and the
 // worker's reads of it, a tunnel, shares, a disk's growth, a network check, USB controllers, the session, a drag, the
-// keyboard's layout and Rosetta's registration, then again as after a restore. Every call returns or throws
-// ServiceError, and the input ends once the connection closed and the agent's thread ended.
+// keyboard's layout and Rosetta's registration, then again as after a restore, and a Windows desktop's windows and
+// apps with the worker's reads of them. Every call returns or throws ServiceError, and the input ends once the
+// connection closed and the agent's thread ended.
 enum AgentRepliesFuzz {
     typealias Message = GuestAgentChannel.Message
 
@@ -153,8 +154,9 @@ enum AgentRepliesFuzz {
 
     enum Program: Int, CaseIterable {
         case hello, info, files, process, clipboard, tree, tunnel, shares, disk, network, controllers, session, drag
-        // `windows` is BitLocker's and the device drivers' requests, which the Windows agent alone answers.
-        case keyboard, rosetta, host, locale, windows, appWindows
+        // `windows` is BitLocker's and the device drivers' requests, which the Windows agent alone answers, and
+        // `desktop` the apps-only view's windows and apps (ADR-0249).
+        case keyboard, rosetta, host, locale, windows, desktop
     }
 
     // The guest's end, which answers each request with the next reply and hangs up once they run out, or once no
@@ -405,20 +407,51 @@ enum AgentRepliesFuzz {
                     _ = try await $0.startDevices(matching: WindowsGraphicsDriver.acceleratedGPUID)
                 },
             ]
-        case .appWindows:
+        case .desktop:
             [
-                // The Debug worker's app window spike, and the cut it makes of each frame (ADR-0202).
                 Call(name: "windows/watch") { agent in
-                    #if DEBUG
-                        guard let client = agent as? GuestAgentClient else { return }
-                        let list = try await client.watchWindows(of: .image("Notepad.exe"), after: nil, waiting: .zero)
-                        for frame in list.windows.map(\.frame) + list.above.map(\.frame) {
-                            _ = list.placement(of: frame, displayWidth: 2880, displayHeight: 1800)
-                        }
-                        _ = list.main
-                    #endif
-                }
+                    let list = try await agent.watchWindows(after: nil, waiting: .zero)
+                    readDesktop(list)
+                },
+                Call(name: "windows/arrange") { _ = try await $0.arrangeWindows([12345, 67890]) },
+                Call(name: "windows/act") { _ = try await $0.act(on: 12345, .focus) },
+                Call(name: "windows/act place") {
+                    _ = try await $0.act(
+                        on: 12345, .place(GuestWindowList.Frame(left: 92, top: 80, right: 1308, bottom: 908)))
+                },
+                Call(name: "apps/list") { agent in
+                    var taken: Set<String> = []
+                    for app in try await agent.listApps(after: nil, waiting: .zero).apps {
+                        taken.insert(LauncherNaming.fileName(appName: app.name, taken: taken))
+                        _ = LauncherNaming.bundleIdentifier(machine: VirtualMachineID(), app: app.id)
+                    }
+                },
+                Call(name: "apps/open") { try await $0.openApp(notepad) },
+                Call(name: "apps/icon") { _ = try await $0.icon(ofApp: notepad) },
             ]
+        }
+    }
+
+    static let notepad = "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"
+
+    // The worker's reads of a checked list, on a display of its own size whatever the guest names (ADR-0249 points 3,
+    // 4, 6 and 9).
+    static func readDesktop(_ list: GuestWindowList) {
+        let shown = SeamlessPolicy.shown(list)
+        let outside = list.workArea.map { PixelInsets(outside: list.onDisplay($0), width: 2936, height: 1806) }
+        _ = SeamlessLayout.displaySize(visibleWidth: 1470, visibleHeight: 855, scale: 2, outside: outside ?? .zero)
+        let layout = SeamlessLayout(
+            visibleFrame: MacRect(x: 0, y: 64, width: 1470, height: 855), scale: 2, displayWidth: 2936,
+            displayHeight: 1806, workArea: list.workArea.map(list.onDisplay))
+        _ = SeamlessPolicy.arrangement(macOrder: shown.map(\.handle).reversed(), list: list)
+        for window in shown {
+            _ = layout.cut(list.onDisplay(window.outer))
+            _ = layout.cut(list.onDisplay(window.frame))
+            _ = layout.displayPoint(of: MacPoint(x: layout.macRect(of: list.onDisplay(window.outer)).x, y: 500))
+            _ = SeamlessPolicy.corners(window, scale: 2)
+            _ = SeamlessPolicy.borders(window)
+            _ = SeamlessPolicy.covered(list, at: DisplayPoint(x: 300, y: 300), target: window.handle)
+            _ = SeamlessPolicy.keysReach(list, keyWindow: window.handle)
         }
     }
 
@@ -463,28 +496,59 @@ enum AgentRepliesFuzz {
         return bytes.bytes
     }
 
-    // Notepad's window and a console above it, as a Windows agent lists them.
-    static func appWindows(frame: [String: Int] = ["left": 412, "top": 220, "right": 2012, "bottom": 1420])
+    // Notepad's window, its Save dialog and a console of another program above them, as a Windows agent lists them at
+    // 200 % with the taskbar along the bottom.
+    static func desktopWindows(frame: [String: Int] = ["left": 100, "top": 80, "right": 1300, "bottom": 900])
         -> [String: Any]
     {
-        [
+        func window(
+            _ handle: Int, z: Int, process: Int, image: String, title: String, frame: [String: Int], kind: String,
+            ownedBy: Int = 0
+        ) -> [String: Any] {
+            [
+                "handle": handle, "process": process, "image": image,
+                "app": image == "Notepad.exe" ? notepad : "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\cmd.exe",
+                "title": title, "titleCut": false, "frame": frame,
+                "outer": [
+                    "left": frame["left"]! - 8, "top": frame["top"]!, "right": frame["right"]! + 8,
+                    "bottom": frame["bottom"]! + 8,
+                ],
+                "z": z, "dpi": 192, "state": "normal", "ownedBy": ownedBy, "kind": kind, "topmost": false,
+                "activates": true, "enabled": handle != 12345, "corners": "round", "elevated": false,
+            ]
+        }
+        return [
             "generation": 7, "woke": "hook",
-            "display": ["x": 0, "y": 0, "width": 2880, "height": 1800, "dpi": 192], "foreground": 66050,
+            "display": ["x": 0, "y": 0, "width": 2944, "height": 1920, "dpi": 192],
+            "workArea": ["left": 0, "top": 0, "right": 2944, "bottom": 1824], "foreground": 67890,
             "windows": [
-                [
-                    "handle": 66050, "process": 4120, "app": "Notepad.exe", "title": "Untitled - Notepad",
-                    "titleCut": false, "frame": frame, "z": 2, "dpi": 192, "monitor": "gpu", "state": "normal",
-                    "cloaked": false, "owner": 0, "kind": "main", "topmost": false,
-                ]
-            ],
-            "above": [
-                [
-                    "handle": 131_330, "process": 5220, "app": "powershell.exe",
-                    "frame": ["left": 300, "top": 150, "right": 1100, "bottom": 650], "z": 0,
-                ]
+                window(
+                    131_330, z: 0, process: 5220, image: "cmd.exe", title: "Command Prompt",
+                    frame: ["left": 900, "top": 500, "right": 2100, "bottom": 1300], kind: "main"),
+                window(
+                    67890, z: 1, process: 4120, image: "Notepad.exe", title: "Save as",
+                    frame: ["left": 300, "top": 200, "right": 1100, "bottom": 800], kind: "owned", ownedBy: 12345),
+                window(
+                    12345, z: 2, process: 4120, image: "Notepad.exe", title: "Untitled - Notepad", frame: frame,
+                    kind: "main"),
             ],
         ]
     }
+
+    static func desktopApps() -> [String: Any] {
+        [
+            "digest": sha256(Data("apps".utf8)),
+            "apps": [
+                ["id": notepad, "name": "Notepad", "icon": sha256(icon)],
+                [
+                    "id": "{6D809377-6AF0-444B-8957-A3773F02200E}\\Paint\\paint.exe", "name": "Paint",
+                    "icon": sha256(icon),
+                ],
+            ],
+        ]
+    }
+
+    static let icon = FakeGuestDesktop.icon().pixels
 
     static func withoutDisplay(_ tree: [String: Any], boxes: Bool) -> [String: Any] {
         var tree = tree
@@ -525,15 +589,39 @@ enum AgentRepliesFuzz {
         ]
         return [
             FuzzSeed("hello", program(.hello, hello: hello, [])),
-            FuzzSeed("app-windows", program(.appWindows, [result(2, appWindows())])),
             FuzzSeed(
-                "app-windows-inverted",
+                "desktop",
                 program(
-                    .appWindows,
+                    .desktop,
                     [
-                        result(
-                            2,
-                            appWindows(frame: ["left": 900, "top": 100, "right": 100, "bottom": 700]))
+                        result(2, desktopWindows()), result(3, ["generation": 8]),
+                        result(4, ["done": true, "foreground": 12345]),
+                        result(5, ["done": false, "foreground": 12345]),
+                        // An icon's 256 KB do not fit an input: the seed's are cut, which ends the connection.
+                        result(6, desktopApps()), result(7, [:]),
+                        result(8, ["width": 256, "height": 256, "icon": sha256(icon)], icon.prefix(64)),
+                    ])),
+            FuzzSeed(
+                "desktop-inverted",
+                program(
+                    .desktop,
+                    [result(2, desktopWindows(frame: ["left": 900, "top": 100, "right": 100, "bottom": 700]))])),
+            FuzzSeed(
+                "desktop-locked",
+                program(
+                    .desktop,
+                    [
+                        message([
+                            "jsonrpc": "2.0", "id": 2,
+                            "error": [
+                                "code": -32008, "message": "the screen is locked",
+                                "data": ["user": "ana", "locked": true],
+                            ],
+                        ]),
+                        message([
+                            "jsonrpc": "2.0", "id": 3,
+                            "error": ["code": -32007, "message": "windows/arrange is not available here"],
+                        ]),
                     ])),
             FuzzSeed(
                 "host-next",

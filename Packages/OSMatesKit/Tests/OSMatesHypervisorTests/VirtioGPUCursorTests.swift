@@ -40,6 +40,18 @@ extension VirtioGPUTests {
         #expect(gpu.pointer == nil, "resource 0 hides it")
     }
 
+    // A frame without the cursor changes with the guest's pictures, not with its cursor (ADR-0249 point 7).
+    @Test func cursorMovesAreNoNewPicture() {
+        cursorScanout()
+        let (frames, pictures) = (gpu.frameCount, gpu.pictureCount)
+        cursor(0x0300, x: 10, y: 20, resource: 2, hotX: 3, hotY: 4)
+        cursor(0x0301, x: 20, y: 30, resource: 0, hotX: 0, hotY: 0)
+        #expect(gpu.frameCount == frames + 2 && gpu.pictureCount == pictures)
+        #expect(
+            type(of: send(VirtioGPURequests.header(0x0104) + VirtioGPURequests.words(0, 0, 64, 48, 1, 0))) == 0x1100)
+        #expect(gpu.frameCount == frames + 3 && gpu.pictureCount == pictures + 1)
+    }
+
     @Test func aGuestCursorOffTheScanoutIsClamped() {
         cursorScanout()
         cursor(0x0300, x: UInt32(bitPattern: -10), y: 100, resource: 2, hotX: 3, hotY: 4)

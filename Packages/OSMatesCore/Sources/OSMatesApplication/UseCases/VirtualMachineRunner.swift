@@ -242,6 +242,8 @@ public actor VirtualMachineRunner {
     let log: @Sendable (String) -> Void
     // The window's side of osmatesd's showWindow, which returns once the window has the person's attention.
     let showWindowForThePerson: @Sendable () async -> Void
+    // The window's apps-only view; nil in a worker without windows (ADR-0249 point 2).
+    let seamless: SeamlessWindows?
     // The agents of the app's build, read when the worker starts, or why there are none.
     private let guestAgents: Result<[GuestAgentPackage], ServiceError>
     // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
@@ -534,6 +536,7 @@ public actor VirtualMachineRunner {
         forwardTiming: PortForwarding.Timing = PortForwarding.Timing(),
         viewChannels: (@Sendable () throws -> (local: any ViewChannel, remote: FileHandle))? = nil,
         showWindow: @escaping @Sendable () async -> Void = {},
+        seamless: SeamlessWindows? = nil,
         shareEvents: ShareEventReplay.Host? = nil,
         idleSleep: (any IdleSleepPrevention)? = nil,
         internetPath: (any HostInternetPath)? = nil,
@@ -583,6 +586,7 @@ public actor VirtualMachineRunner {
         self.hostBuild = hostBuild
         self.build = build
         showWindowForThePerson = showWindow
+        self.seamless = seamless
         restarts = GuestRestarts(quickBoot: timing.restartQuickBoot)
         self.listening = listening
         self.socketPairs = socketPairs
@@ -2664,7 +2668,7 @@ extension VirtualMachineRunner: MachineControl {
             try await applySound(change, to: current.spec)
         case .camera, .cameraDevice:
             try await applyCamera(change, to: current.spec)
-        case .keepsMacAwake, .dragAndDrop:
+        case .keepsMacAwake, .dragAndDrop, .appLaunchers:
             break
         case .egress(let edit):
             _ = try await applyEgress(edit)

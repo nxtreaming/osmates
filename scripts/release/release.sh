@@ -29,6 +29,10 @@ SPARKLE_PUBLIC_ED_KEY=7aqOmDERrZqATEAhDdw0Y4jaxlfOCNY+agqU/E28h1E=
 WORKER_PROFILE="OSMates Worker Developer ID"
 WORKER_ID=com.osmates.OSMates.Worker
 USB_ENTITLEMENT=com.apple.developer.accessory-access.usb
+# The template osmatesd copies into a launcher for each of a guest's apps, signing the copy ad hoc with the template's
+# entitlements (ADR-0249 point 12).
+LAUNCHER_TEMPLATE="Helpers/OSMates App.app"
+LAUNCHER_PROGRAM="$LAUNCHER_TEMPLATE/Contents/MacOS/OSMates App"
 # macOS launches an app that claims associated domains only with a profile that allows them (ADR-0212).
 APP_PROFILE="OSMates Developer ID"
 APP_ID=com.osmates.OSMates
@@ -60,18 +64,20 @@ ENHANCED_SECURITY='{
     "com.apple.security.hardened-process.hardened-heap": true,
     "com.apple.security.hardened-process.platform-restrictions-string": "2"
 }'
-# The five programs, their slices and the rpaths they find the shared framework by, in order. The helpers run arm64e
+# The six programs, their slices and the rpaths they find the shared framework by, in order. The helpers run arm64e
 # alone, with pointer authentication; the app and the worker load Sparkle's and the renderer's libraries, which are
-# arm64 alone (ADR-0181, ADR-0220).
+# arm64 alone (ADR-0181, ADR-0220). The launcher template builds arm64 alone and has no rpath: its copies run outside
+# the app, so it loads no shared framework (ADR-0249).
 PROGRAMS=(
     "MacOS/OSMates|arm64|@executable_path/../Frameworks"
     "Helpers/osmatesd|arm64e|@executable_path/../Frameworks"
     "Helpers/osmates|arm64e|@executable_path/../Frameworks"
     "Helpers/osmates-remoted|arm64e|@executable_path/../Frameworks"
     "Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker|arm64|@executable_path/../Frameworks @executable_path/../../../../Frameworks"
+    "$LAUNCHER_PROGRAM|arm64|"
 )
-# The framework the app embeds once and every program loads, and its Swift modules, which no program may define: a module
-# linked twice would run as two copies (ADR-0220).
+# The framework the app embeds once and every program but the launcher template loads, and its Swift modules, which no
+# program may define: a module linked twice would run as two copies (ADR-0220).
 CORE_FRAMEWORK=Contents/Frameworks/OSMatesCore.framework
 CORE=$CORE_FRAMEWORK/Versions/A/OSMatesCore
 CORE_INSTALL_NAME=@rpath/OSMatesCore.framework/Versions/A/OSMatesCore
@@ -87,8 +93,8 @@ WINDOWS_AGENT_GUIDE=$GUIDES/windows-guest-agent
 DOCS_REPOSITORY=osmates/docs
 # What the archive and the notes read, which a release takes from the commit alone; other files at the root are left
 # alone. The code inputs are what a soak's record vouches for; the soak never runs the release scripts (ADR-0118).
-CODE_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool Icon OSMates.xcodeproj
-    Packages osmates-agent Configs scripts ThirdParty ':(exclude)scripts/release')
+CODE_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesAppLauncher OSMatesSBOMTool Icon
+    OSMates.xcodeproj Packages osmates-agent Configs scripts ThirdParty ':(exclude)scripts/release')
 BUILD_INPUTS=("${CODE_INPUTS[@]}" docs/releases)
 # The official app's private package, which only the official build's checkout has (ADR-0164). A build with it keeps
 # derived data of its own, as Xcode keeps a package graph per folder.
@@ -621,7 +627,8 @@ check_edition_reach() {
             "Run swift package purge-cache, then release again"
     fi
     for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmates" "$app/Contents/Helpers/osmates-remoted" \
-        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" "$app/$CORE"; do
+        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" "$app/Contents/$LAUNCHER_PROGRAM" \
+        "$app/$CORE"; do
         if grep -q 10OSMatesPro "$file"; then
             die "$file carries OSMatesPro: only osmatesd decides the edition (ADR-0164)"
         fi
@@ -675,15 +682,17 @@ version_later() {
     return 1
 }
 
-# The floor in both plists: LaunchServices refuses the app on an earlier macOS and names the version, so no OSMates
-# code has to (ADR-0106). No program or library of the app's needs a later macOS, none OSMates builds has an Intel
-# slice, as macOS 26 runs on Intel Macs too, and the frameworks macOS 27 added load weakly, so that a Mac on the floor
-# launches each one and its code checks what it has (ADR-0221). Sparkle ships its framework universal.
+# The floor in the app's plist and each helper app's, the worker's and the launcher template's: LaunchServices refuses
+# the app on an earlier macOS and names the version, so no OSMates code has to (ADR-0106). No program or library of the
+# app's needs a later macOS, none OSMates builds has an Intel slice, as macOS 26 runs on Intel Macs too, and the
+# frameworks macOS 27 added load weakly, so that a Mac on the floor launches each one and its code checks what it has
+# (ADR-0221). Sparkle ships its framework universal.
 check_minimum_macos() {
-    local app="$1" target file minimum command path
+    local app="$1" target file minimum command path plist
     target="$(deployment_target)"
-    plist_is "$app/Contents/Info.plist" LSMinimumSystemVersion "$target"
-    plist_is "$app/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" LSMinimumSystemVersion "$target"
+    for plist in "$app/Contents/Info.plist" "$app/Contents/Helpers/"*.app/Contents/Info.plist; do
+        plist_is "$plist" LSMinimumSystemVersion "$target"
+    done
     while IFS= read -r file; do
         while IFS= read -r minimum; do
             if version_later "$minimum" "$target"; then
@@ -778,8 +787,9 @@ check_enhanced_security() {
 }
 
 # One OSMatesCore.framework, in Contents/Frameworks, signed without entitlements, that defines each of its modules; each
-# program loads it by its install name through its own rpaths, and nothing else outside the system but Sparkle in the
-# app; no program defines one of the framework's modules or a class of one (ADR-0220).
+# program with rpaths loads it by its install name through them, one without, the launcher template, loads no shared
+# framework, and none loads anything else outside the system but Sparkle in the app; no program defines one of the
+# framework's modules or a class of one (ADR-0220, ADR-0249).
 check_shared_framework() {
     local app="$1" framework="$1/$CORE_FRAMEWORK" binary="$1/$CORE" copies found arch entry program slices rpaths
     local libraries others classes names module
@@ -808,9 +818,13 @@ check_shared_framework() {
         IFS='|' read -r program slices rpaths <<<"$entry"
         for arch in $slices; do
             found="$(rpaths_of "$app/Contents/$program" "$arch" | tr '\n' ' ' | sed 's/ $//')"
-            [[ "$found" == "$rpaths" ]] || die "$program's rpaths are ${found:-none}, not $rpaths"
+            [[ "$found" == "$rpaths" ]] || die "$program's rpaths are ${found:-none}, not ${rpaths:-none}"
             libraries="$(libraries_of "$app/Contents/$program" "$arch")"
-            grep -qxF "$CORE_INSTALL_NAME" <<<"$libraries" || die "$program does not load $CORE_INSTALL_NAME"
+            if [[ -n "$rpaths" ]]; then
+                grep -qxF "$CORE_INSTALL_NAME" <<<"$libraries" || die "$program does not load $CORE_INSTALL_NAME"
+            elif grep -qxF "$CORE_INSTALL_NAME" <<<"$libraries"; then
+                die "$program loads $CORE_INSTALL_NAME, which no rpath of its copies outside the app finds (ADR-0249)"
+            fi
             others="$(grep -v -e '^/System/' -e '^/usr/lib/' <<<"$libraries" | grep -vxF "$CORE_INSTALL_NAME" || true)"
             if [[ "$program" == MacOS/OSMates ]]; then
                 others="$(grep -vxF "$SPARKLE_INSTALL_NAME" <<<"$others" || true)"
@@ -900,6 +914,27 @@ check_profiles() {
     [[ -z "$others" ]] || die "$(head -1 <<<"$others") is a provisioning profile outside the worker's and the app's"
 }
 
+# A launcher holds osmatesd and the worker to the team its Info.plist names, and takes any program for them when it
+# names none. osmatesd signs each copy ad hoc with the template's entitlements, and macOS kills ad hoc code that claims
+# a restricted one, so the template claims Enhanced Security's alone (ADR-0249).
+check_launcher_template() {
+    local info="$1/Contents/$LAUNCHER_TEMPLATE/Contents/Info.plist" program="$1/Contents/$LAUNCHER_PROGRAM"
+    local architectures arch entitlements others
+    plist_is "$info" OSMatesTeam "$TEAM"
+    [[ -z "$DRY_RUN" ]] || return 0
+    architectures="$(architectures_of "$program")" && [[ -n "$architectures" ]] ||
+        die "$program is not a program lipo reads"
+    for arch in $architectures; do
+        entitlements="$(entitlements_of "$program" "$arch")" ||
+            die "the launcher template's $arch slice has no entitlements"
+        others="$(jq -r --argjson want "$ENHANCED_SECURITY" 'keys - ($want | keys) | .[]' <<<"$entitlements")" ||
+            die "the launcher template's $arch slice has entitlements jq cannot read"
+        [[ -z "$others" ]] ||
+            die "the launcher template's $arch slice claims $(tr '\n' ' ' <<<"$others" | sed 's/ $//') beyond" \
+                "Enhanced Security's, and osmatesd signs its copies ad hoc (ADR-0249)"
+    done
+}
+
 # Only the app sends reports; the app carrying the module shows that the name survives the build (ADR-0126 point 2).
 # `14OSMatesReports` starts the module's mangled and Objective-C class names, which the Info.plist key the app reads,
 # OSMatesReportsURL, cannot match.
@@ -909,7 +944,7 @@ check_reports_reach() {
         die "OSMates does not carry OSMatesReports, so its absence elsewhere proves nothing"
     for file in "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates" \
         "$app/Contents/Helpers/osmates-remoted" "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" \
-        "$app/$CORE"; do
+        "$app/Contents/$LAUNCHER_PROGRAM" "$app/$CORE"; do
         if grep -q 14OSMatesReports "$file"; then
             die "$file carries OSMatesReports: only the app sends reports (ADR-0126)"
         fi
@@ -922,14 +957,16 @@ check_remote_reach() {
     grep -q 7NIOCore "$helper" || die "osmates-remoted does not carry NIOCore, so its absence elsewhere proves nothing"
     grep -q 4X509 "$helper" || die "osmates-remoted does not carry X509, so its absence elsewhere proves nothing"
     for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates" \
-        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" "$app/$CORE"; do
+        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" "$app/Contents/$LAUNCHER_PROGRAM" \
+        "$app/$CORE"; do
         if grep -q -e 7NIOCore -e 8NIOHTTP1 -e 12NIOWebSocket -e 20NIOTransportServices "$file"; then
             die "$file links SwiftNIO: only osmates-remoted does (ADR-0150)"
         fi
     done
     # osmatesd's credential authority builds certificates with swift-certificates (ADR-0160).
     for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmates" \
-        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" "$app/$CORE"; do
+        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" "$app/Contents/$LAUNCHER_PROGRAM" \
+        "$app/$CORE"; do
         if grep -q -e 4X509 -e 9SwiftASN1 -e CCryptoBoringSSL_ "$file"; then
             die "$file links swift-certificates or BoringSSL: only osmates-remoted and osmatesd do (ADR-0151, ADR-0160)"
         fi
@@ -943,16 +980,16 @@ check_remote_reach() {
     done
 }
 
-# Debug builds alone have the Secure Boot switch for Windows clones (ADR-0193 point 11) and the worker's Direct3D 12
-# switch (ADR-0193's Windows amendment).
+# Debug builds alone have the Secure Boot switch for Windows clones (ADR-0193 point 11), the worker's Direct3D 12
+# switch (ADR-0193's Windows amendment) and the apps-only view's check channel (ADR-0249 point 16).
 check_debug_switches() {
     local app="$1" file name
     for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates" \
         "$app/Contents/Helpers/osmates-remoted" "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" \
-        "$app/$CORE"; do
-        for name in DeveloperSecureBoot DeveloperDirect3D12; do
+        "$app/Contents/$LAUNCHER_PROGRAM" "$app/$CORE"; do
+        for name in DeveloperSecureBoot DeveloperDirect3D12 AppsOnlyCheck; do
             if grep -q "$name" "$file"; then
-                die "$file carries $name, a switch which only a Debug build has (ADR-0193)"
+                die "$file carries $name, a switch which only a Debug build has (ADR-0193, ADR-0249)"
             fi
         done
     done
@@ -1013,6 +1050,7 @@ verify_app() {
     check_enhanced_security "$app"
     check_shared_framework "$app"
     [[ -n "$DRY_RUN" ]] || check_profiles "$app"
+    check_launcher_template "$app"
     check_reports_reach "$app"
     check_remote_reach "$app"
     check_debug_switches "$app"

@@ -22,7 +22,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             Suspend.self,
             Stop.self, Restart.self, Pause.self, Resume.self, Control.self, UndoSession.self, Delete.self,
             Compact.self, UpdateMacOS.self, UpdateFirmware.self, Egress.self, Isolate.self,
-            Images.self, SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
+            Images.self, SignIn.self, Password.self, Resize.self, AppsOnly.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Elements.self, Act.self, Wait.self, TypeText.self, Key.self, Move.self,
             Click.self, Drag.self,
             Scroll.self, Exec.self, Copy.self, Clipboard.self,

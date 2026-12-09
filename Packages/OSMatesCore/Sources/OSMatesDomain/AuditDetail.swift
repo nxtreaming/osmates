@@ -256,6 +256,7 @@ public enum AuditDetail {
         case .rename(let name, let hostName): ["rename": .object(renamed(name: name, hostName: hostName))]
         case .clipboard(let sharing): ["clipboard": AuditValue(sharing.rawValue)]
         case .dragAndDrop(let on): ["dragAndDrop": AuditValue(on)]
+        case .appLaunchers(let on): ["appLaunchers": AuditValue(on)]
         case .share(let folder): ["share": .object(share(folder))]
         case .unshare(let name): ["unshare": AuditValue(name)]
         case .shareReadOnly(let name, let readOnly):

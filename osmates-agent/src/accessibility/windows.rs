@@ -465,7 +465,24 @@ fn dwm<T: Default>(handle: usize, attribute: i32) -> Option<T> {
     (result == 0).then_some(value)
 }
 
-fn integrity_of(process: HANDLE) -> Option<u32> {
+// WM_NULL tells a hung window from a busy one; it does not tell UIPI, which lets it through.
+pub(crate) fn answers(window: *mut c_void) -> bool {
+    let mut result = 0;
+    // SAFETY: WM_NULL carries nothing; the call returns within PROBE_MS.
+    unsafe {
+        SendMessageTimeoutW(
+            window,
+            WM_NULL,
+            0,
+            0,
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            PROBE_MS,
+            &mut result,
+        ) != 0
+    }
+}
+
+pub(crate) fn integrity_of(process: HANDLE) -> Option<u32> {
     let mut token: HANDLE = ptr::null_mut();
     // SAFETY: the process handle is open; the token is closed below.
     if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
@@ -659,24 +676,8 @@ impl Desktop for Uia {
         level
     }
 
-    // WM_NULL tells a hung window from a busy one; it does not tell UIPI, which lets it through.
     fn responds(&mut self, handle: usize) -> bool {
-        if handle == 0 {
-            return true;
-        }
-        let mut result = 0;
-        // SAFETY: WM_NULL carries nothing; the call returns within PROBE_MS.
-        unsafe {
-            SendMessageTimeoutW(
-                handle as *mut c_void,
-                WM_NULL,
-                0,
-                0,
-                SMTO_ABORTIFHUNG | SMTO_BLOCK,
-                PROBE_MS,
-                &mut result,
-            ) != 0
-        }
+        handle == 0 || answers(handle as *mut c_void)
     }
 
     fn same(&mut self, one: &IUIAutomationElement, other: &IUIAutomationElement) -> bool {

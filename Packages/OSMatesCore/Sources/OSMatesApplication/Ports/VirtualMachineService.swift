@@ -45,6 +45,9 @@ public protocol VirtualMachineService: Sendable {
     // keeps the machine's. Displays count from 0, and only display 0's size is the machine's (ADR-0226).
     func resizeDisplay(of machine: String, display: Int, width: Int, height: Int, scale: Int?) async throws
         -> DisplayResizeResult
+    // A running Windows machine's apps in Mac windows of their own, or back in its window; a refusal is the state with
+    // its reason (ADR-0249 point 2).
+    func setSeamless(machine: String, on: Bool) async throws -> SeamlessState
     // Waits while the machine starts and its guest boots (ADR-0016).
     func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply
     // The agent once it answers, waiting at most `wait` and 30 s, also while the machine starts; otherwise what the
