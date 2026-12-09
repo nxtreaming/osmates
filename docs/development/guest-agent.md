@@ -18,6 +18,14 @@ clipboard's and Hyprland's, run too.
 in the guest ([ADR-0174](../adr/0174-remote-view-and-control.md)). `make agent` builds it into OSMates Agent.app, and
 `make test-agent` runs its tests.
 
+`osmates-agent/linux/pipewire` holds `osmates-agent-pipewire`, the C program that reads a Wayland desktop's
+ScreenCast stream for a view through libpipewire
+([ADR-0246](../adr/0246-wayland-screens-through-the-screencast-portal.md)).
+`scripts/build/build-pipewire-helper.sh .build/pipewire-helper` builds it against Debian's packages, which
+`make agent`, `make agent-variant` and `make lint` do first, and the Linux agent carries it: a musl build fails without
+it, and a test build on Linux carries none. Its protocol with `session screencast` is tested from the Rust side
+(`capture::screencast`); the helper itself runs only in a guest.
+
 ## Windows tests
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a

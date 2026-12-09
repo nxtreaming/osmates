@@ -47,6 +47,7 @@ impl PixelFormat {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     X11 = 1,
+    Wayland = 2,
     MacOS = 3,
     Console = 4,
 }
@@ -61,6 +62,8 @@ pub enum Held {
     Locked = 6,
     LoginScreen = 7,
     NobodySignedIn = 8,
+    Consent = 13,
+    ConsentRefused = 14,
     UnsupportedFormat = 17,
     DisplayTooLarge = 18,
     CaptureFailed = 19,

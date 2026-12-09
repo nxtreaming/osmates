@@ -268,6 +268,26 @@ import Testing
         #expect(!script.contains(version))
     }
 
+    // The PipeWire helper's sysroot comes from the glibc and PipeWire manifests' packages, but the kernel's headers',
+    // which put no code into it (ADR-0246).
+    @Test func buildPipeWireHelperTakesItsPinsFromTheManifests() throws {
+        let script = try Self.text("scripts/build/build-pipewire-helper.sh")
+
+        #expect(script.contains("for id in glibc pipewire"))
+        #expect(script.contains("source.url") && script.contains("packages.$index.url"))
+        for id in ["glibc", "pipewire"] {
+            let manifest = try Self.manifest(id)
+            #expect(manifest.usage == [.linkedIntoAgent([.linux], version: nil)], "\(id)")
+            #expect(manifest.source?.sha256 != nil, "\(id)")
+            guard case .fixed(let version) = manifest.version else {
+                Issue.record("\(id)'s manifest pins no version")
+                continue
+            }
+            #expect(!script.contains(version), "\(id) \(version)")
+        }
+        #expect(script.matches(of: /[0-9a-f]{64}/).count == 1, "the kernel headers' digest alone")
+    }
+
     // What comes with Rust's targets or llvm-mingw is checked again at every update of either pin.
     @Test func toolchainFactsFollowTheToolchainPins() throws {
         let rust = try #require(
@@ -329,9 +349,11 @@ import Testing
     }
 
     // An LGPL component is a library apart that OSMates loads, built from its fork's commit, whose archive the source
-    // link points to (ADR-0087 point 5).
+    // link points to (ADR-0087 point 5), but glibc's start files, linked under the exceptions their headers grant.
     @Test func everyLGPLComponentIsALoadedLibraryWithItsSourceAtItsCommit() throws {
-        let lesser = try Self.manifests().filter { $0.license.description.contains("LGPL") }
+        let lesser = try Self.manifests().filter {
+            $0.license.description.contains("LGPL") && !$0.license.description.contains("WITH GCC-exception")
+        }
         #expect(lesser.map(\.id) == ["dxmt"])
         for manifest in lesser {
             #expect(manifest.usage == [.loadedByOSMates], "\(manifest.id)")

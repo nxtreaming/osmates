@@ -179,6 +179,14 @@ jobs:
           path: .build/llvm-mingw
           key: llvm-mingw-${{ hashFiles('scripts/build/fetch-llvm-mingw.sh') }}
 
+      # The Debian packages the Linux agent's PipeWire helper builds against, which the lint fetches otherwise.
+      - name: Cache the helper's packages
+        timeout-minutes: 10
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/linux-sysroot.download
+          key: linux-sysroot-${{ hashFiles('ThirdParty/glibc/component.json', 'ThirdParty/pipewire/component.json', 'scripts/build/build-pipewire-helper.sh') }}
+
       - name: Lint
         timeout-minutes: 20
         run: make lint
@@ -465,7 +473,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # The build compiles the guest agents, with the toolchain osmates-agent/rust-toolchain.toml pins and llvm-mingw.
+      # The build compiles the guest agents, with the toolchain osmates-agent/rust-toolchain.toml pins and llvm-mingw,
+      # and the Linux agent's PipeWire helper against Debian's packages.
       - name: Install Rust
         timeout-minutes: 15
         working-directory: osmates-agent
@@ -477,6 +486,13 @@ jobs:
         with:
           path: .build/llvm-mingw
           key: llvm-mingw-${{ hashFiles('scripts/build/fetch-llvm-mingw.sh') }}
+
+      - name: Cache the helper's packages
+        timeout-minutes: 10
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/linux-sysroot.download
+          key: linux-sysroot-${{ hashFiles('ThirdParty/glibc/component.json', 'ThirdParty/pipewire/component.json', 'scripts/build/build-pipewire-helper.sh') }}
 
       - name: Restore the frameworks
         timeout-minutes: 15

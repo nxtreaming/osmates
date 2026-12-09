@@ -1,14 +1,16 @@
 // `capture/open` (ADR-0174): the worker's second connection to port 1023 becomes a capture connection for the rest of
-// its life. On Linux the root agent picks the source from who is at seat0's screen: the X server through a helper that
-// runs as the signed-in user with the connection as its standard input and output, the text console's framebuffer
-// itself, or `held` with the reason while nothing may be captured. On macOS the console user's session helper runs
-// OSMates Agent's `osmates-capture` on the connection. A change of the screen's session or user, or the source's end,
-// closes the connection, and the worker opens a new one.
+// its life. On Linux the root agent picks the source from who is at seat0's screen: the X server, or a Wayland
+// desktop's ScreenCast portal (ADR-0246), through a helper that runs as the signed-in user with the connection as its
+// standard input and output, the text console's framebuffer itself, or `held` with the reason while nothing may be
+// captured. On macOS the console user's session helper runs OSMates Agent's `osmates-capture` on the connection. A
+// change of the screen's session or user, or the source's end, closes the connection, and the worker opens a new one.
 
 #[cfg(target_os = "linux")]
 pub mod console;
 #[cfg(all(test, not(target_os = "linux")))]
 mod console;
+#[cfg(any(target_os = "linux", test))]
+pub mod screencast;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
@@ -109,9 +111,24 @@ impl Link {
         self.file.flush()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", test))]
     pub fn writer(&mut self) -> &mut File {
         &mut self.file
+    }
+
+    // The worker's messages already waiting, into `pacer`; false once the connection ended.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn drain(&mut self, pacer: &mut Pacer) -> io::Result<bool> {
+        while self.readable(Some(Duration::ZERO))? {
+            match self.read()? {
+                Some(message) if pacer.take(message) => {}
+                Some(_) => {
+                    return Err(io::Error::other("the worker gave more credits than it may"));
+                }
+                None => return Ok(false),
+            }
+        }
+        Ok(true)
     }
 
     // `held`, then the worker's credits and full requests kept to their bounds, until the connection ends or
@@ -233,11 +250,19 @@ mod platform {
         let served = match &first {
             Some(AtScreen::User(screen)) if screen.locked => link.hold(Held::Locked, same(&first)),
             Some(AtScreen::User(screen)) if screen.session_type == SessionType::X11 => {
-                x11_helper(link, screen, open, same(&first));
+                session_helper(link, screen, "capture", open, same(&first));
                 Ok(())
             }
-            // Wayland's portal and PipeWire come with their own helper, which this build doesn't carry.
-            Some(AtScreen::User(_)) => link.hold(Held::WaylandUnsupported, same(&first)),
+            Some(AtScreen::User(screen)) => match super::screencast::install() {
+                Ok(()) => {
+                    session_helper(link, screen, "screencast", open, same(&first));
+                    Ok(())
+                }
+                Err(error) => {
+                    eprintln!("Cannot put the PipeWire helper in place: {error}");
+                    link.hold(Held::CaptureFailed, same(&first))
+                }
+            },
             Some(AtScreen::Greeter) => link.hold(Held::LoginScreen, same(&first)),
             Some(AtScreen::Nobody)
                 if crate::desktop::display_manager_enabled(Instant::now() + SCREEN_WAIT) =>
@@ -252,10 +277,17 @@ mod platform {
         }
     }
 
-    // `osmates-agent session capture <interval>` as the screen's user, the connection as its standard input and
-    // output; the root agent keeps nothing of it but the process, which it ends once seat0 changes.
-    fn x11_helper(link: Link, screen: &Screen, open: &Open, still: impl Fn() -> bool) {
-        let mut child = match spawn(link.into_file(), screen, open) {
+    // `osmates-agent session <mode> <interval>` as the screen's user, the connection as its standard input and output:
+    // `capture` for X11, `screencast` for Wayland. The root agent keeps nothing of it but the process group, which it
+    // ends once seat0 changes.
+    fn session_helper(
+        link: Link,
+        screen: &Screen,
+        mode: &str,
+        open: &Open,
+        still: impl Fn() -> bool,
+    ) {
+        let mut child = match spawn(link.into_file(), screen, mode, open) {
             Ok(child) => child,
             Err(error) => {
                 eprintln!("Cannot start the capture helper: {}", error.message);
@@ -278,7 +310,7 @@ mod platform {
         let _ = child.wait();
     }
 
-    fn spawn(file: File, screen: &Screen, open: &Open) -> Result<Child, RpcError> {
+    fn spawn(file: File, screen: &Screen, mode: &str, open: &Open) -> Result<Child, RpcError> {
         let (account, environment) =
             crate::desktop::session(screen, &BTreeMap::new(), Instant::now() + SCREEN_WAIT)?;
         let program = std::env::current_exe()
@@ -293,7 +325,7 @@ mod platform {
         };
         let mut command = Command::new(program);
         command
-            .args(["session", "capture", &open.interval.as_millis().to_string()])
+            .args(["session", mode, &open.interval.as_millis().to_string()])
             .env_clear()
             .envs(&environment)
             .current_dir(directory)

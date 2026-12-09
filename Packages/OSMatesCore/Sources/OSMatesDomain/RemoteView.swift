@@ -8,7 +8,7 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
     case agentNotUp, agentTooOld
     // A source in the guest says these in `held`.
     case displayAsleep, captureSuspended, screenRecordingNotAllowed, loginWindow, locked, loginScreen, nobodySignedIn
-    case unsupportedFormat, displayTooLarge, captureFailed, waylandUnsupported
+    case consent, consentRefused, unsupportedFormat, displayTooLarge, captureFailed, waylandUnsupported
 
     // One byte on the capture connection and on the view's wire; the guest's agent keeps the same table.
     public var code: UInt8 {
@@ -20,6 +20,8 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
         case .locked: 6
         case .loginScreen: 7
         case .nobodySignedIn: 8
+        case .consent: 13
+        case .consentRefused: 14
         case .unsupportedFormat: 17
         case .displayTooLarge: 18
         case .captureFailed: 19
@@ -44,9 +46,9 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
     public var isTemporary: Bool {
         switch self {
         case .notRunning, .tooManyViews, .agentNotUp, .agentTooOld, .displayAsleep, .captureSuspended,
-            .screenRecordingNotAllowed, .loginWindow, .locked, .loginScreen, .nobodySignedIn, .captureFailed:
+            .screenRecordingNotAllowed, .loginWindow, .locked, .loginScreen, .nobodySignedIn, .consent, .captureFailed:
             true
-        case .noDisplay, .unsupportedFormat, .displayTooLarge, .waylandUnsupported:
+        case .noDisplay, .consentRefused, .unsupportedFormat, .displayTooLarge, .waylandUnsupported:
             false
         }
     }

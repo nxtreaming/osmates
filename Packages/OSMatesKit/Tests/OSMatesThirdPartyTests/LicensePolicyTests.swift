@@ -77,6 +77,17 @@ import Testing
         }
     }
 
+    // glibc's start files, which the Linux agent's PipeWire helper links, under the exceptions their headers grant.
+    @Test func allowsGlibcsStartFilesLinked() throws {
+        try policy.check(
+            Self.document(
+                "LGPL-2.1-or-later WITH GCC-exception-2.0-note AND LGPL-2.1-or-later WITH GCC-exception-2.0",
+                .staticLink))
+        #expect(throws: ThirdPartyError.self) {
+            try policy.check(Self.document("LGPL-3.0-or-later WITH GCC-exception-2.0", .staticLink))
+        }
+    }
+
     @Test func allowsLLVMsLegacyAndSupportTerms() throws {
         try policy.check(
             Self.document(

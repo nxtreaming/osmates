@@ -34,8 +34,10 @@ if ! command -v cargo >/dev/null; then
     exit 1
 fi
 
-# The crate's Cargo configuration links the Windows build with it.
+# The crate's Cargo configuration links the Windows build with it, and names the PipeWire helper the Linux agent
+# carries (ADR-0246).
 "$CRATE/../scripts/build/fetch-llvm-mingw.sh" "$CRATE/../.build/llvm-mingw"
+"$CRATE/../scripts/build/build-pipewire-helper.sh" "$CRATE/../.build/pipewire-helper"
 
 # Cargo reads .cargo/config.toml from the working directory, not from the manifest path.
 cd "$CRATE"

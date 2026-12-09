@@ -932,8 +932,10 @@ holds the pasteboard, starts desktop programs and shows the windows of drag and 
 active graphical session. Helpers communicate with the privileged guest service over restricted local sockets or pipes;
 macOS's daemon passes a desktop program's pipes to its helper over that socket. Preserve both boundaries when adding an
 operation: host to guest service, then guest service to user session. A view's capture connection follows the same
-rule: the Linux service hands the connection, not root, to `session capture` in the X session, and reads a text
-console's framebuffer itself ([ADR-0174](adr/0174-remote-view-and-control.md),
+rule: the Linux service hands the connection, not root, to `session capture` in an X session or `session screencast`
+in a Wayland session, which asks the desktop's ScreenCast portal and reads its PipeWire stream through
+`osmates-agent-pipewire` as the user, and reads a text console's framebuffer itself
+([ADR-0174](adr/0174-remote-view-and-control.md), [ADR-0246](adr/0246-wayland-screens-through-the-screencast-portal.md),
 [ADR-0041](adr/0041-programs-on-the-users-desktop.md), [ADR-0043](adr/0043-shared-folders.md),
 [ADR-0045](adr/0045-clipboard.md), [ADR-0058](adr/0058-windows-accessibility-tree.md),
 [ADR-0081](adr/0081-macos-accessibility-tree.md),

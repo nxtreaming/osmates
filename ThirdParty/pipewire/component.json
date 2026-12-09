@@ -1,0 +1,29 @@
+{
+  "name": "PipeWire and SPA headers (Debian trixie's libspa-0.2-dev)",
+  "supplier": "Organization: Debian",
+  "version": "1.4.2-1",
+  "homepage": "https://pipewire.org",
+  "source": {
+    "url": "https://snapshot.debian.org/file/32d7d30d44bed42bcea51bf88a3cd20fce121f6c",
+    "sha256": "0e6f052b893af6e8855b6f8024abd14a07b4d39a005ac1f9aa286d705cfbfa8d"
+  },
+  "packages": [
+    {
+      "url": "https://snapshot.debian.org/file/f9297bcaeff9ba6799e3a5bd18d97f55eeae673e",
+      "sha256": "0cc2a8e1c2234bdd59581c842b405d1471178c59a1d3cf88b211713729ecd35f"
+    },
+    {
+      "url": "https://snapshot.debian.org/file/ef22259d1f1312741e1407ad6258a0687fcb1c39",
+      "sha256": "f25ab475f09ab5ec952f13a2d6b7a870dd5eb8c7806664baf8be9bdee3ae995b"
+    }
+  ],
+  "files": {
+    "copyright": "37d79c7152551eb1d04f69534d26b48257a6162443f7924a8896052d6f393932"
+  },
+  "purl": "pkg:deb/debian/libspa-0.2-dev?arch=arm64&distro=debian-13",
+  "license": "MIT",
+  "licenseComments": "osmates-agent-pipewire compiles in the SPA headers' inline functions, which build and read the stream's parameters and buffers; the headers are under the Expat license, SPDX's MIT. libpipewire itself is the guest's, loaded at run time; libpipewire-0.3-0t64 is only linked against.",
+  "copyright": "Copyright 2015-2022 Wim Taymans, 2018-2022 Collabora Ltd., 2019-2021 Red Hat, Inc., and the holders Debian's copyright file names",
+  "notices": ["copyright"],
+  "usage": [{"linkedIntoAgent": ["linux"]}]
+}

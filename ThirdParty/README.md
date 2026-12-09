@@ -73,6 +73,9 @@ OSMates links musl's SHA-512-crypt, one file carried unchanged, for an installer
 
 The guest agents link Rust's standard library and their crates, plus LLVM's compiler-rt and libunwind.
 They also link musl on Linux and the mingw-w64 runtime on Windows.
+The Linux agent carries `osmates-agent-pipewire`, which captures Wayland screens through PipeWire. It links glibc's
+start files and compiles in the SPA headers' inline functions, both from Debian trixie's packages; the C library and
+libpipewire it runs with are the guest's.
 Windows machines boot EDK2 as Debian packages it in `qemu-efi-aarch64`, downloaded on first use.
 Their Secure Boot keys and dbx come from Microsoft's `microsoft/secureboot_objects`.
 Unicode CLDR's `windowsZones` maps your Mac's time zone to Windows' under Unicode License V3.
@@ -86,6 +89,7 @@ Unicode CLDR's `windowsZones` maps your Mac's time zone to Windows' under Unicod
 | `version` | a version or a commit, `{"packageResolved": "<identity>"}` for a Swift package, or `{"toolchain": "rust"}`, `"rust-llvm"` or `"llvm-mingw-llvm"` for what the build reads from the pinned toolchains; absent when nobody pins one |
 | `homepage` | the project's page |
 | `source` | `url` and, for a file OSMates downloads or carries, its `sha256` |
+| `packages` | for a component built from Debian packages, the others the build unpacks beside `source` to link against, each with its `url` and `sha256` |
 | `sourceArchive` | `name`, `url`, `sha256` and `commit` of the source each release puts beside its disk image |
 | `fork` | for a component built from its fork: the fork's `repository` and `branch`, and `upstream`, with its `supplier`, `repository`, `branch`, the `commit` the branch is on and its `purl` without a version; the SBOM names upstream's supplier as the originator and adds a package for upstream's commit, which the fork descends from |
 | `files` | every file of the folder but `README.md` and `component.json`, with its SHA-256 |
@@ -101,7 +105,8 @@ Unicode CLDR's `windowsZones` maps your Mac's time zone to Windows' under Unicod
 | `checkedWith` | the `rust` and `llvm-mingw` releases its facts were last checked with |
 
 A script that downloads what the app links or carries reads the pin from the manifest, as `scripts/build/build-libtpms.sh`
-reads OpenSSL's and libtpms' and `scripts/build/build-guest-agent.sh` WinFsp's installer. `ComponentManifestTests` fails
+reads OpenSSL's and libtpms', `scripts/build/build-guest-agent.sh` WinFsp's installer and
+`scripts/build/build-pipewire-helper.sh` glibc's and PipeWire's packages. `ComponentManifestTests` fails
 when a folder has no manifest, a notice or a listed file is missing or changed, a binary target, an xcframework or
 program the Xcode project embeds or a `Package.resolved` pin has no component, `build-libtpms.sh`, `build-virgl.sh` or
 `build-guest-agent.sh` pins a version of its own, the Rust or llvm-mingw pin
@@ -114,8 +119,9 @@ patches, or a fork's source is not GitHub's archive of its commit. `WindowsDrive
 
 The build fails, in CI too, when code linked into anything OSMates ships is under anything but MIT, Apache-2.0,
 BSD-2-Clause, BSD-3-Clause, BSD-2-Clause-Patent, ISC, Zlib, Unicode-3.0, NCSA, BSL-1.0, Apache-2.0 WITH LLVM-exception,
-Apache-2.0 WITH Swift-exception, `LicenseRef-libtpms-TCG`, `LicenseRef-mingw-w64-runtime` or
-`LicenseRef-Unicode-ConvertUTF`. OR passes when one side does, AND when both do. A crate of the agent comes in through
+Apache-2.0 WITH Swift-exception, `LicenseRef-libtpms-TCG`, `LicenseRef-mingw-w64-runtime`,
+`LicenseRef-Unicode-ConvertUTF`, or LGPL-2.1-or-later WITH GCC-exception-2.0 or GCC-exception-2.0-note, the exceptions
+under which glibc's start files may be linked without restriction. OR passes when one side does, AND when both do. A crate of the agent comes in through
 `Cargo.lock`, so a new dependency needs no manifest here, only an allowed license and a license file in its package.
 
 Two copyleft licenses pass only for what OSMates keeps apart from its own code:

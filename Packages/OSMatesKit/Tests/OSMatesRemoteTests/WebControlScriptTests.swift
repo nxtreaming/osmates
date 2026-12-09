@@ -333,7 +333,7 @@ import Testing
             }
         }
         let wayland = run("OSM.heldWords(21, 'gnome').problem").toString() ?? ""
-        #expect(wayland.contains("Wayland") && wayland.contains("can't capture"))
+        #expect(wayland.contains("Wayland") && wayland.contains("screen sharing portal"))
         let login = run("OSM.heldWords(5, 'mac').problem").toString() ?? ""
         #expect(login.contains("login window") && login.contains("once someone signs in"))
     }

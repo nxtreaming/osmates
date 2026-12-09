@@ -93,6 +93,10 @@ fn main() -> ExitCode {
         #[cfg(target_os = "linux")]
         Some(Mode::Capture(interval)) => ExitCode::from(capture::x11::serve_session(interval)),
         #[cfg(target_os = "linux")]
+        Some(Mode::Screencast(interval)) => {
+            ExitCode::from(capture::screencast::serve_session(interval))
+        }
+        #[cfg(target_os = "linux")]
         Some(Mode::Display(rest)) => ExitCode::from(display::session::serve(rest)),
         #[cfg(target_os = "linux")]
         Some(Mode::Console(interval)) => {
@@ -142,6 +146,8 @@ enum Mode<'a> {
     #[cfg(target_os = "linux")]
     Capture(&'a str),
     #[cfg(target_os = "linux")]
+    Screencast(&'a str),
+    #[cfg(target_os = "linux")]
     Display(&'a [&'a str]),
     #[cfg(target_os = "linux")]
     Console(&'a str),
@@ -174,6 +180,8 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
         #[cfg(target_os = "linux")]
         ["session", "capture", interval] => Some(Mode::Capture(interval)),
         #[cfg(target_os = "linux")]
+        ["session", "screencast", interval] => Some(Mode::Screencast(interval)),
+        #[cfg(target_os = "linux")]
         ["session", "display", rest @ ..] => Some(Mode::Display(rest)),
         #[cfg(target_os = "linux")]
         ["capture", "console", interval] => Some(Mode::Console(interval)),
@@ -198,7 +206,7 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
 #[cfg(target_os = "macos")]
 const USAGE: &str = "osmates-agent [setup | session [trusted | locale [--set]] | archive ... | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
-const USAGE: &str = "osmates-agent [rosetta | session <x11 | wayland | capture <interval> | display ...> | capture console <interval> | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
+const USAGE: &str = "osmates-agent [rosetta | session <x11 | wayland | capture <interval> | screencast <interval> | display ...> | capture console <interval> | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 
 #[cfg(unix)]
 fn serve() -> ExitCode {
@@ -401,6 +409,10 @@ mod tests {
                 Some(Mode::Capture("33"))
             );
             assert_eq!(
+                mode(&["session", "screencast", "33"]),
+                Some(Mode::Screencast("33"))
+            );
+            assert_eq!(
                 mode(&["capture", "console", "33"]),
                 Some(Mode::Console("33"))
             );
@@ -408,6 +420,7 @@ mod tests {
         #[cfg(not(target_os = "linux"))]
         {
             assert_eq!(mode(&["session", "capture", "33"]), None);
+            assert_eq!(mode(&["session", "screencast", "33"]), None);
             assert_eq!(mode(&["capture", "console", "33"]), None);
         }
         assert_eq!(mode(&["session", "capture"]), None);

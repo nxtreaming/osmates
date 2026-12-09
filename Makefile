@@ -547,8 +547,9 @@ format: ## Format Swift and Rust sources.
 shell-check: ## Check shell syntax with each script's declared shell.
 	sh scripts/check/shell-syntax.sh
 
-## The Windows agent's build script compiles its version resource with llvm-mingw's windres (ADR-0089). The interface
-## check holds docs/development/conventions.md's interface conventions and the String Catalogs' keys.
+## The Windows agent's build script compiles its version resource with llvm-mingw's windres (ADR-0089), and the Linux
+## agent's carries the PipeWire helper (ADR-0246). The interface check holds docs/development/conventions.md's interface
+## conventions and the String Catalogs' keys.
 lint: shell-check ## Check source formatting and conventions.
 	@missing=0; for file in docs/adr/[0-9]*.md; do \
 		if ! grep -Fq "$${file##*/}" docs/adr/README.md; then \
@@ -560,6 +561,7 @@ lint: shell-check ## Check source formatting and conventions.
 	scripts/check/check-schemas.sh
 	scripts/check/check-links.sh
 	scripts/build/fetch-llvm-mingw.sh .build/llvm-mingw
+	scripts/build/build-pipewire-helper.sh .build/pipewire-helper
 	cd $(AGENT) && cargo fmt --check
 	cd $(AGENT) && rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs
 	cd $(AGENT) && cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
