@@ -1319,16 +1319,24 @@ extension VirtualMachineSupervisorTests {
         .press(Keystroke(.return)),
     ]
 
+    // The guest signs in once Return follows the password, as its login screen does, so the verification's first read
+    // sees it, however late a busy runner gets there.
+    func signsInOnReturn() {
+        let guest = control.guest
+        control.onPerform = { actions in
+            if actions.contains(.press(Keystroke(.return))) {
+                guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
+            }
+        }
+    }
+
     @Test func signsInWithThePasswordFromTheKeychain() async throws {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor, worker: 11)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        signsInOnReturn()
         let before = control.performed.count
-        Task {
-            try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
-        }
         let waits = control.displayWaits.count
 
         let verification = try await supervisor.signIn("win", assumingLocked: false)
@@ -1350,14 +1358,8 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor, worker: 11)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         control.guest.setLoginFocus([.nothing, .nothing, .passwordBox])
+        signsInOnReturn()
         let before = control.performed.count
-        let signingIn = Task {
-            try await eventually(timeout: .seconds(30), every: .milliseconds(10)) {
-                control.performed.contains(.type("secret"))
-            }
-            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
-        }
-        defer { signingIn.cancel() }
 
         let verification = try await supervisor.signIn("win", assumingLocked: false)
 
@@ -1460,11 +1462,12 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor, worker: 11)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         control.guest.setLoginFocus([.nothing])
-        let before = control.performed.count
-        Task {
-            try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = session
+        // The first round's Control, as a person who signs in at the screen meanwhile.
+        let guest = control.guest
+        control.onPerform = { actions in
+            if actions == [.press(Keystroke(.control))] { guest.session = session }
         }
+        let before = control.performed.count
 
         let verification = try await supervisor.signIn("win", assumingLocked: false)
 
@@ -1515,11 +1518,8 @@ extension VirtualMachineSupervisorTests {
         let machine = try await macOSMachine()
         try await run(machine, in: supervisor, worker: 11)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        signsInOnReturn()
         let before = control.performed.count
-        Task {
-            try await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
-        }
         let waits = control.displayWaits.count
         let frame = try await control.displayState().frame
 
