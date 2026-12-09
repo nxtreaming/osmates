@@ -566,3 +566,12 @@ date: 2026-11-10
      It is built once probe P2 shows, in a macOS guest, that a `LoginWindow` agent of OSMates Agent gets complete
      frames of the login window with `CGPreflightScreenCaptureAccess` true, and which grant that takes. Until then
      views hold as `loginWindow`.
+- 2026-12-09, a view's encoder session, which decision 9's stream made on its own actor: with low-latency rate control
+  VideoToolbox's first session lists the Mac's cameras through CoreMediaIO, which on a hosted runner never answered, and
+  the wait held a thread of Swift's cooperative pool for good, every one of them once three views waited.
+  `ViewStream` makes each session on a thread of its own, one at a time for a view. One that doesn't come within 5
+  seconds, or that VideoToolbox refuses, holds the view as `encoderUnavailable` (68), the worker's own reason, which
+  isn't temporary; a refused one is tried again at the next tick, and a session that comes, however late, resumes the
+  view unless its source holds it. A session that comes after its view ended, or for a size or a session replaced
+  meanwhile, is invalidated at once. The worker's view sources take the encoder's factory, so tests give them one that
+  answers each frame.

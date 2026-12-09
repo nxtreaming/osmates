@@ -6,6 +6,8 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
     case notRunning, noDisplay, tooManyViews
     // The worker's, while the guest's agent can't capture yet.
     case agentNotUp, agentTooOld
+    // The worker's, when the view's encoder session failed or didn't come in time.
+    case encoderUnavailable
     // A source in the guest says these in `held`.
     case displayAsleep, captureSuspended, screenRecordingNotAllowed, loginWindow, locked, loginScreen, nobodySignedIn
     case consent, consentRefused, unsupportedFormat, displayTooLarge, captureFailed, waylandUnsupported
@@ -31,6 +33,7 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
         case .agentNotUp: 65
         case .agentTooOld: 66
         case .tooManyViews: 67
+        case .encoderUnavailable: 68
         }
     }
 
@@ -48,7 +51,8 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
         case .notRunning, .tooManyViews, .agentNotUp, .agentTooOld, .displayAsleep, .captureSuspended,
             .screenRecordingNotAllowed, .loginWindow, .locked, .loginScreen, .nobodySignedIn, .consent, .captureFailed:
             true
-        case .noDisplay, .consentRefused, .unsupportedFormat, .displayTooLarge, .waylandUnsupported:
+        case .noDisplay, .consentRefused, .unsupportedFormat, .displayTooLarge, .waylandUnsupported,
+            .encoderUnavailable:
             false
         }
     }

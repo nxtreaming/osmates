@@ -104,7 +104,7 @@ import Testing
         #expect(RemoteViewReason.allCases.allSatisfy { RemoteViewReason(code: $0.code) == $0 })
         #expect(
             RemoteViewReason.allCases.filter { !$0.isGuests } == [
-                .notRunning, .tooManyViews, .agentNotUp, .agentTooOld,
+                .notRunning, .tooManyViews, .agentNotUp, .agentTooOld, .encoderUnavailable,
             ])
         #expect(Set(RemoteViewEnd.allCases.map(\.code)).count == RemoteViewEnd.allCases.count)
     }

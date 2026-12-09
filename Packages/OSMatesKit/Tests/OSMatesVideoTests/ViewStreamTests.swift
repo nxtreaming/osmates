@@ -46,50 +46,18 @@ import Testing
         }
     }
 
-    // Answers each frame at once, a key frame when asked for one, with its parameter sets.
-    final class Encoder: ViewEncoder, Sendable {
-        let width: Int
-        let height: Int
-        private let generation: UInt64
-        private let handler: LowLatencyEncoder.Handler
-
-        init(_ settings: ViewEncoderSettings, handler: @escaping LowLatencyEncoder.Handler) {
-            (width, height, generation) = (settings.width, settings.height, settings.generation)
-            self.handler = handler
-        }
-
-        func encode(_ canvas: CVPixelBuffer, reservation: UInt64, keyFrame: Bool) throws(LowLatencyEncoder.Failure) {
-            let output = LowLatencyEncoder.Output(
-                reservation: reservation, generation: generation, isKeyFrame: keyFrame,
-                data: Data([0, 0, 0, 1, keyFrame ? 0x65 : 0x41]),
-                parameterSets: keyFrame ? Data([1, 0x64, 0, 0x1F]) : nil)
-            handler(LowLatencyEncoder.Encoded(reservation: reservation, result: .success(output)))
-        }
-
-        func setBitRate(_ bitRate: Double) {}
-
-        func invalidate() {}
-    }
-
-    final class Sessions: Sendable {
-        private let made = Mutex<[ViewEncoderSettings]>([])
-
-        var settings: [ViewEncoderSettings] { made.withLock { $0 } }
-
-        func make(_ settings: ViewEncoderSettings, _ handler: @escaping LowLatencyEncoder.Handler) -> any ViewEncoder {
-            made.withLock { $0.append(settings) }
-            return Encoder(settings, handler: handler)
-        }
-    }
-
     let epoch = DisplayEpoch(rawValue: 9)
     let size = ViewPixels(width: 1280, height: 800)
     let clock = ManualClock()
-    let sessions = Sessions()
+    let sessions = EncoderSessions()
 
-    func stream(_ canvas: Canvas, to viewer: Viewer) -> ViewStream {
-        let (clock, sessions) = (clock, sessions)
-        return ViewStream(canvas: canvas, now: { clock.now.offset }, encoder: sessions.make, write: viewer.take)
+    func stream(
+        _ canvas: Canvas, to viewer: Viewer, sessions: EncoderSessions? = nil, encoderLimit: Duration = .seconds(5)
+    ) -> ViewStream {
+        let (clock, sessions) = (clock, sessions ?? self.sessions)
+        return ViewStream(
+            canvas: canvas, now: { clock.now.offset }, encoder: sessions.make, encoderLimit: encoderLimit,
+            write: viewer.take)
     }
 
     func change(anew: Bool = false) -> CanvasChange {
@@ -154,5 +122,73 @@ import Testing
         #expect(sessions.settings.map { ViewPixels(width: $0.width, height: $0.height) } == [format.size])
         #expect(viewer.frames.first?.display == large, "points stay the display's")
         await stream.end()
+    }
+
+    // A session that never comes holds the view and leaves the stream answering, with one session made at a time; one
+    // that comes after all resumes the view.
+    @Test func aSessionThatDoesNotComeHoldsTheViewUntilItDoes() async throws {
+        let viewer = Viewer()
+        let release = DispatchSemaphore(value: 0)
+        let sessions = EncoderSessions([.after(release)])
+        let stream = stream(
+            try Canvas(width: 1280, height: 800), to: viewer, sessions: sessions, encoderLimit: .milliseconds(50))
+        await stream.canvasChanged(change(anew: true))
+        try await eventually { viewer.all.contains(.held(.encoderUnavailable)) }
+        await stream.tick()
+        await stream.canvasChanged(change())
+        #expect(await stream.inFlight == ViewLedger.maximumInFlight, "a held view takes no frames")
+        #expect(sessions.settings.count == 1, "the first is still being made")
+        #expect(viewer.frames.isEmpty)
+
+        release.signal()
+        try await viewer.waitForFrames(1)
+        #expect(viewer.all.filter { $0 == .resumed }.count == 1)
+        #expect(viewer.frames.first?.isKeyFrame == true)
+        await stream.end()
+    }
+
+    // A session refused holds the view; the next tick makes another, which resumes it.
+    @Test func aRefusedSessionHoldsTheViewAndTheNextTickTriesAgain() async throws {
+        let viewer = Viewer()
+        let sessions = EncoderSessions([.failure])
+        let stream = stream(try Canvas(width: 1280, height: 800), to: viewer, sessions: sessions)
+        await stream.canvasChanged(change(anew: true))
+        try await eventually { viewer.all.contains(.held(.encoderUnavailable)) }
+        await stream.canvasChanged(change())
+        #expect(sessions.settings.count == 1, "no other before the tick")
+
+        await stream.tick()
+        try await viewer.waitForFrames(1)
+        #expect(sessions.settings.count == 2)
+        #expect(viewer.all.filter { $0 == .resumed }.count == 1)
+        await stream.end()
+    }
+
+    // While the source holds the view, its reason stays; the encoder's shows again once the source resumes.
+    @Test func theSourcesHoldKeepsItsReasonOverTheEncoders() async throws {
+        let viewer = Viewer()
+        let sessions = EncoderSessions([.failure])
+        let stream = stream(try Canvas(width: 1280, height: 800), to: viewer, sessions: sessions)
+        await stream.canvasChanged(change(anew: true))
+        try await eventually { viewer.all.contains(.held(.encoderUnavailable)) }
+        await stream.held(.displayAsleep)
+        await stream.resumed()
+        #expect(viewer.all.suffix(3) == [.held(.displayAsleep), .resumed, .held(.encoderUnavailable)])
+        await stream.end()
+    }
+
+    // A session made after its view ended goes at once.
+    @Test func aSessionMadeAfterTheViewEndedIsInvalidated() async throws {
+        let viewer = Viewer()
+        let release = DispatchSemaphore(value: 0)
+        let sessions = EncoderSessions([.after(release)])
+        let stream = stream(try Canvas(width: 1280, height: 800), to: viewer, sessions: sessions)
+        await stream.canvasChanged(change(anew: true))
+        try await eventually { sessions.settings.count == 1 }
+        #expect(await stream.inFlight == 1, "the change that waits for its session")
+        await stream.end()
+        release.signal()
+        try await eventually { sessions.made.first?.isInvalidated == true }
+        #expect(viewer.frames.isEmpty)
     }
 }

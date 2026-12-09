@@ -116,10 +116,12 @@ socket whose reads and writes wait on a dispatch source, and `FakeGate` for a fa
 wait has a bound and passes a cancel on ([Code conventions](conventions.md#rules-every-change-follows)).
 
 A system call can block too. With low-latency rate control, VideoToolbox's first compression session lists the Mac's
-cameras through CoreMediaIO, and on a hosted runner that list once never came: three `ViewStreamTests` held every
-thread of the pool until the unit run's deadline. A view's `ViewStream` takes its encoder from a factory, and its tests
-give it one that answers each frame at once; `LowLatencyEncoderTests` and `RendererFramesTests`, which need the
-hardware encoder, make its session on a `TestThread`.
+cameras through CoreMediaIO, and on hosted runners that list sometimes never comes: views waiting for it once held
+every thread of the pool until the unit run's deadline. `ViewStream` makes each session on a thread of its own and
+holds its view as `encoderUnavailable` when none comes within 5 seconds
+([ADR-0174](../adr/0174-remote-view-and-control.md)). It and the view sources take the encoder's factory, and
+`ViewStreamTests` and `ViewSourcesTests` give them one that answers each frame at once; `LowLatencyEncoderTests` and
+`RendererFramesTests`, which need the hardware encoder, make its session on a `TestThread`.
 
 `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` narrows the pool, so a test that blocks it hangs on any Mac. Use it to check
 that every run ends: tests that measure wall-clock time fail under it.

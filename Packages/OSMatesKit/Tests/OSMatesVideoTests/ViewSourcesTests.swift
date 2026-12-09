@@ -11,10 +11,11 @@ import Testing
 @testable import OSMatesVideo
 
 // A machine's picture for its views: the guest's capture paced by the views' reservations and restarted by token at a
-// span's end, and the engine's framebuffer on its frame ids (ADR-0174 points 3, 4 and 8), on this Mac's hardware
-// encoder.
+// span's end, and the engine's framebuffer on its frame ids (ADR-0174 points 3, 4 and 8), on an encoder that answers
+// each frame.
 @Suite(.timeLimit(.minutes(1))) struct ViewSourcesTests {
     static let size = ViewPixels(width: 64, height: 64)
+    let sessions = EncoderSessions()
 
     static func frame(_ sequence: UInt64, full: Bool, token: UInt64 = 0, shade: UInt8 = 0x40) -> [CaptureEvent] {
         [
@@ -55,7 +56,8 @@ import Testing
                 opens.withLock { $0 += 1 }
                 return channel
             }, display: { display.read() },
-            timing: GuestScreenSource.Timing(linger: .milliseconds(100), display: .milliseconds(10)))
+            timing: GuestScreenSource.Timing(linger: .milliseconds(100), display: .milliseconds(10)),
+            encoder: sessions.make)
         let written = Written()
 
         let picture = try await source.open(UUID()) { written.add($0) }
@@ -111,7 +113,8 @@ import Testing
                 opened.withLock { $0.append(channel) }
                 return channel
             }, display: { display.read() },
-            timing: GuestScreenSource.Timing(reconnect: .milliseconds(10), display: .milliseconds(10)))
+            timing: GuestScreenSource.Timing(reconnect: .milliseconds(10), display: .milliseconds(10)),
+            encoder: sessions.make)
         let written = Written()
         let picture = try await source.open(UUID()) { written.add($0) }
         try await eventually(timeout: .seconds(20)) { opened.withLock { $0.first?.given } == [2] }
@@ -138,7 +141,8 @@ import Testing
                 opens.withLock { $0 += 1 }
                 throw CaptureOpenFailure.agentTooOld
             }, display: { Display().read() },
-            timing: GuestScreenSource.Timing(reconnect: .milliseconds(10), retry: .milliseconds(50)))
+            timing: GuestScreenSource.Timing(reconnect: .milliseconds(10), retry: .milliseconds(50)),
+            encoder: sessions.make)
         let written = Written()
 
         let picture = try await source.open(UUID()) { written.add($0) }
@@ -158,7 +162,7 @@ import Testing
             },
             display: {
                 DisplayState(frame: frame.withLock { $0 }, width: 800, height: 600)
-            })
+            }, encoder: sessions.make)
         let written = Written()
 
         let picture = try await source.open(UUID()) { written.add($0) }
