@@ -84,8 +84,10 @@ public final class VirglRenderer: GPURenderer {
 
     // ANGLE goes in before libepoxy looks for EGL by name, which ends the process when it finds none. `sharesImages`
     // keeps the textures a guest shares in shared memory that its Vulkan contexts import (ADR-0193 point 11).
+    // `direct3D12` lets Direct3D contexts reach DXMT's Direct3D 12, which the capability set offers where DXMT exports
+    // it; only a Debug build's switch asks for it (ADR-0193's Windows amendment).
     public init(
-        libraries folder: URL, renderServer: RenderServer? = nil, sharesImages: Bool = false,
+        libraries folder: URL, renderServer: RenderServer? = nil, sharesImages: Bool = false, direct3D12: Bool = false,
         context: Limits = .context, total: Limits = .total, shader: ShaderLimits = .mesa
     ) throws {
         for name in Self.libraries {
@@ -104,6 +106,7 @@ public final class VirglRenderer: GPURenderer {
         } else {
             self.renderServer = renderServer
         }
+        let direct3D12Library = direct3D12 ? self.renderServer?.direct3D?.path : nil
         let cookie = Unmanaged.passUnretained(self).toOpaque()
         let result = osm_virgl_start(
             cookie,
@@ -126,7 +129,7 @@ public final class VirglRenderer: GPURenderer {
                 : { cookie in
                     guard let cookie else { return -1 }
                     return Unmanaged<VirglRenderer>.fromOpaque(cookie).takeUnretainedValue().launchRenderServer()
-                }, self.renderServer?.direct3D != nil, sharesImages)
+                }, self.renderServer?.direct3D != nil, direct3D12Library, sharesImages)
         if !osm_virgl_has_venus() {
             renderServerProcess?.stop()
             renderServerProcess = nil
@@ -151,6 +154,14 @@ public final class VirglRenderer: GPURenderer {
             Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() as? any MTLDevice
         }
         Self.logger.notice("The GPU renderer started: \(self.host, privacy: .public)")
+        if let direct3D12Library, hasDirect3D {
+            if direct3DCapabilities & GPUProtocol.Capset.direct3D12 != 0 {
+                Self.logger.notice("Direct3D contexts may use Direct3D 12, which a Debug build's switch asks for")
+            } else {
+                Self.logger.notice(
+                    "Direct3D 12 stays off: \(direct3D12Library, privacy: .public) exports no D3D12CreateDevice")
+            }
+        }
     }
 
     // The renderer closes its sockets to the render server first, which ends the server's contexts' processes.
@@ -218,6 +229,15 @@ public final class VirglRenderer: GPURenderer {
         let venus = hasVenus && capset(GPUProtocol.Capset.venus).size > 0
         let direct3D = hasDirect3D && capset(GPUProtocol.Capset.direct3D).size > 0
         return virgl + (venus ? [GPUProtocol.Capset.venus] : []) + (direct3D ? [GPUProtocol.Capset.direct3D] : [])
+    }
+
+    // The Direct3D set's capability word.
+    var direct3DCapabilities: UInt32 {
+        let size = capset(GPUProtocol.Capset.direct3D).size
+        guard size >= 8 else { return 0 }
+        var bytes = [UInt8](repeating: 0, count: size)
+        bytes.withUnsafeMutableBytes { fillCapset(GPUProtocol.Capset.direct3D, version: 0, into: $0) }
+        return bytes.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self)) }
     }
 
     public func capset(_ id: UInt32) -> (version: UInt32, size: Int) {

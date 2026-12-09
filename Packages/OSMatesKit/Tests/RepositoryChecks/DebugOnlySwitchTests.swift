@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-// ADR-0193 point 11: a Release build compiles none of the Windows clones' Secure Boot switch, nor the 3D driver it
-// leaves to the guest.
+// ADR-0193 point 11 and its Windows amendment: a Release build compiles none of the Windows clones' Secure Boot switch,
+// nor the 3D driver it leaves to the guest, nor the worker's Direct3D 12 switch.
 @Suite(.timeLimit(.minutes(1))) struct DebugOnlySwitchTests {
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -10,7 +10,7 @@ import Testing
     // The names only the switches' code has.
     static let names = [
         "DeveloperSecureBoot", "setDeveloperSecureBoot", "setSecureBootEnable", "secureBootEnable",
-        "keepsOwnGraphicsDriver", "ownGraphicsDriver",
+        "keepsOwnGraphicsDriver", "ownGraphicsDriver", "DeveloperDirect3D12",
     ]
     // Every product's sources.
     static let folders = [
@@ -120,7 +120,7 @@ import Testing
         #expect(outcome.status == 0, "\(outcome.error)")
     }
 
-    @Test(arguments: ReleaseReportsTests.programs, ["19DeveloperSecureBootO"])
+    @Test(arguments: ReleaseReportsTests.programs, ["19DeveloperSecureBootO", "DeveloperDirect3D12"])
     func aReleaseThatCarriesASwitchIsRefused(_ program: String, _ name: String) throws {
         let outcome = try Self.checkRelease(carrying: [program: " $s13OSMatesDomain" + name])
         #expect(outcome.status == 1 && outcome.error.contains("only a Debug build has"), "\(outcome.error)")

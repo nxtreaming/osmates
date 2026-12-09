@@ -69,6 +69,11 @@ public enum GPUProtocol {
         // virtio_gpu_ctx_create's context_init: the capset in its low byte, no flags beyond.
         public static let mask: UInt32 = 0xFF
 
+        // Bits of the Direct3D set's capability word, which follows its wire format: Direct3D 12, and DXIL shaders,
+        // which a Direct3D 12 backend takes.
+        public static let direct3D12: UInt32 = 1 << 0
+        public static let dxil: UInt32 = 1 << 6
+
         // As Linux's dmesg and the worker's log name them.
         public static func name(of id: UInt32) -> String {
             switch id {
