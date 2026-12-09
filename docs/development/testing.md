@@ -115,6 +115,12 @@ socket whose reads and writes wait on a dispatch source, and `FakeGate` for a fa
 `OSMatesGuestAgentTests` plays the agent's end of a socket pair on a `Thread`, with a read limit (`SO_RCVTIMEO`). Every
 wait has a bound and passes a cancel on ([Code conventions](conventions.md#rules-every-change-follows)).
 
+A system call can block too. With low-latency rate control, VideoToolbox's first compression session lists the Mac's
+cameras through CoreMediaIO, and on a hosted runner that list once never came: three `ViewStreamTests` held every
+thread of the pool until the unit run's deadline. A view's `ViewStream` takes its encoder from a factory, and its tests
+give it one that answers each frame at once; `LowLatencyEncoderTests` and `RendererFramesTests`, which need the
+hardware encoder, make its session on a `TestThread`.
+
 `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` narrows the pool, so a test that blocks it hangs on any Mac. Use it to check
 that every run ends: tests that measure wall-clock time fail under it.
 
@@ -123,14 +129,14 @@ that every run ends: tests that measure wall-clock time fail under it.
 A loaded runner stretches every real wait, so a test that sleeps for an answer or checks how long something took by
 the Mac's clock fails there and nowhere else. Time a test needs passes on a clock it moves:
 
-- Code that waits on time takes the clock it counts, as a `Clock` parameter or its `Timing`'s or `Limits`' `clock`,
-  and the real one by default. `VirtualMachineRunner` and `VirtualMachineSupervisor` count every wait, deadline and
-  age of a run on their `Timing.clock`, the suspending clock unless a test gives another (ADR-0109), and the runner
-  hands its clock to a macOS set-up. Guest agent replies, MCP limits, Virtualization.framework's start limit, vmnet
-  calls, a pairing dial, keyboard turns and handovers, a network link's cycle, a recording's looks, the notices' hang
-  and memory waits, the summary of a guest's refused requests and Activity's tail interval wait the same way. Leases
-  and the agent pointer's pace stay on the Mac's time, and so do the runner's re-checks of its own state every 50 to
-  100 ms, whose deadlines count on its clock.
+- Code that waits on time takes the clock it counts, as a `Clock` parameter or its `Timing`'s or `Limits`' `clock`, and
+  the real one by default. `VirtualMachineRunner` and `VirtualMachineSupervisor` count every wait, deadline and age of a
+  run on their `Timing.clock`, the suspending clock unless a test gives another (ADR-0109), and the runner hands its
+  clock to a macOS set-up. Guest agent replies, MCP limits, Virtualization.framework's start limit, vmnet calls, a
+  pairing dial, keyboard turns and handovers, a network link's cycle, a recording's looks, the notices' hang and memory
+  waits, the summary of a guest's refused requests, Activity's tail interval, a forward's UDP idle, retries and notices,
+  and a diagnostics collection's bounds wait the same way. Leases and the agent pointer's pace stay on the Mac's time,
+  and so do the runner's re-checks of its own state every 50 to 100 ms, whose deadlines count on its clock.
 - A test hands such code a `ManualClock` from `OSMatesTesting`, waits with `eventually` until `sleepers` says the code
   waits on it, and moves it with `advance(by:)`. A limit is checked on that clock: moved to just short of it, the
   waiter still sleeps; moved the rest of the way, it answers. "Nothing happens meanwhile" moves the clock past the time
