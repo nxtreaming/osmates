@@ -39,8 +39,7 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
     // What search reads: the shown words and the records' own.
     public var words: String
 
-    // A machine made, and whether as a throwaway clone, or deleted, which the Machine picker says of a machine gone
-    // from the library.
+    // A machine made, and whether as a throwaway clone, or deleted, as the rows say of a machine gone from the library.
     public enum Lifecycle: Hashable, Sendable {
         case created(isEphemeral: Bool)
         case deleted
@@ -617,11 +616,15 @@ public final class ActivityModel {
     public private(set) var isCapped = false
     public private(set) var isLoaded = false
     public private(set) var problem: (any Error)?
-    // The library's machines by identifier, and the Machine picker's: those and every machine of the loaded rows.
+    // The library's machines by identifier. The Machine picker lists them alone, so it changes only with the library;
+    // Other Machine… offers the rest of the trail's.
     public private(set) var library: [(id: VirtualMachineID, name: String)] = []
     public private(set) var machines = MachineFilter(library: [], trail: [])
-    // The picker's choice, which only `filter.machine` and `machines` change: a search key leaves the picker as it is.
+    // The picker's choice, which only `filter.machine` and `known` change: a search key leaves the picker as it is.
     private var chosenMachine = MachineFilter.Choice.all
+    // The library's machines and every machine of the loaded rows: a chosen machine's names and what became of it, and
+    // a row's machine found by its names.
+    @ObservationIgnored private var known = MachineFilter(library: [], trail: [])
     // Nil until Other Machine… asks.
     public private(set) var otherMachines: OtherMachines?
     public private(set) var verification: Verification?
@@ -636,9 +639,9 @@ public final class ActivityModel {
     @ObservationIgnored private var epoch = 0
     @ObservationIgnored private var wholeRevision = 0
     @ObservationIgnored private var takenRevision = 0
-    // The machines of the loaded rows the picker lists, and the listing shown before the current one.
+    // The machines of the loaded rows, and the listing shown before the current one.
     @ObservationIgnored private var seen: [VirtualMachineID: ActivityListing.SeenMachine] = [:]
-    // Counts the library's changes, so a picker made off the main actor from an older library is made again.
+    // Counts the library's changes, so machines known from an older library off the main actor are made again.
     @ObservationIgnored private var libraryRevision = 0
     @ObservationIgnored private var retired: ActivityListing?
     // The loaded rows the listings shown read: paging to the cap with a filter that keeps nothing reads each row once.
@@ -711,7 +714,8 @@ public final class ActivityModel {
         {
             library = read
             libraryRevision += 1
-            updateMachines()
+            machines = MachineFilter(library: read, trail: [])
+            updateKnown()
         }
         if var machine = filter.machine, let id = machine.id {
             machine.names.formUnion(library.filter { $0.id == id }.map(\.name))
@@ -906,14 +910,14 @@ public final class ActivityModel {
 
     // Each change asks for a listing; one asked for later stops the one before it, which never shows. While the
     // listing shown is the newest asked, for the same filters, sort, day and rows but pages read further back, only
-    // those pages are filtered. The Machine picker's machines are made with it when its rows name others.
+    // those pages are filtered. The machines known are made with it when its rows name others.
     private func publish() {
         let shown = listing
         let isNewest = shown.generation == asked
         asked += 1
         let generation = asked
         let today = now()
-        let picker = MachineSource(seen: seen, library: library, revision: libraryRevision)
+        let source = MachineSource(seen: seen, library: library, revision: libraryRevision)
         making?.cancel()
         if isNewest, shown.filter == filter, shown.sort == sort, shown.epoch == epoch,
             shown.freshCount == loaded.freshCount, shown.replaced == loaded.replaced,
@@ -922,7 +926,7 @@ public final class ActivityModel {
             let pages = Array(loaded.history[shown.pages...])
             making = Task.detached(priority: .userInitiated) {
                 let made = await ActivityListing.appending(pages, to: shown, generation: generation)
-                await self.show(made, generation, picker: picker.machines(of: made))
+                await self.show(made, generation, known: source.known(of: made))
             }
         } else {
             let (loaded, epoch, filter, sort) = (loaded, epoch, filter, sort)
@@ -931,26 +935,26 @@ public final class ActivityModel {
                 let made = await ActivityListing.make(
                     from: loaded, epoch: epoch, filter: filter, sort: sort, today: today, after: shown,
                     generation: generation)
-                await self.show(made, generation, picker: picker.machines(of: made))
+                await self.show(made, generation, known: source.known(of: made))
             }
         }
     }
 
-    // What the Machine picker's machines are made from: the loaded rows' machines it lists, and the library.
+    // What the machines known are made from: the loaded rows' machines, and the library.
     private struct MachineSource: Sendable {
         var seen: [VirtualMachineID: ActivityListing.SeenMachine]
         var library: [(id: VirtualMachineID, name: String)]
         var revision: Int
 
-        // Nil when the listing's rows name the machines the picker lists.
-        func machines(of made: ActivityListing?) -> (machines: MachineFilter, revision: Int)? {
+        // Nil when the listing's rows name the machines known already.
+        func known(of made: ActivityListing?) -> (machines: MachineFilter, revision: Int)? {
             guard let made, made.machines != seen else { return nil }
             return (MachineFilter(library: library, trail: ActivityModel.trail(of: made.machines)), revision)
         }
     }
 
     // The listing the table showed before stays until this one replaced it there, then is freed off the main actor.
-    private func show(_ made: ActivityListing?, _ generation: Int, picker: (machines: MachineFilter, revision: Int)?) {
+    private func show(_ made: ActivityListing?, _ generation: Int, known: (machines: MachineFilter, revision: Int)?) {
         guard let made, generation == asked else { return }
         if let retired {
             Self.release(retired)
@@ -960,10 +964,10 @@ public final class ActivityModel {
         listingRowsRead += made.rowsRead
         if made.machines != seen {
             seen = made.machines
-            if let picker, picker.revision == libraryRevision {
-                set(machines: picker.machines)
+            if let known, known.revision == libraryRevision {
+                set(known: known.machines)
             } else {
-                updateMachines()
+                updateKnown()
             }
         }
     }
@@ -983,14 +987,13 @@ public final class ActivityModel {
 
     // MARK: - The Machine picker and From menu
 
-    // The library's machines and every machine of the loaded rows; the trail's others are Other Machine…'s.
-    private func updateMachines() {
-        set(machines: MachineFilter(library: library, trail: Self.trail(of: seen)))
+    private func updateKnown() {
+        set(known: MachineFilter(library: library, trail: Self.trail(of: seen)))
     }
 
-    private func set(machines updated: MachineFilter) {
-        if updated != machines {
-            machines = updated
+    private func set(known updated: MachineFilter) {
+        if updated != known {
+            known = updated
             updateChoice()
         }
     }
@@ -1049,23 +1052,23 @@ public final class ActivityModel {
         }
     }
 
-    // A filter by a machine the picker no longer lists stays chosen until the person changes it; one by names alone,
-    // as a record without an identifier gives, shows the machine the picker knows by one of them, or else the name.
+    // A filter by a machine the picker doesn't list stays chosen until the person changes it; one by names alone, as a
+    // record without an identifier gives, shows the machine known by one of them, or else the name.
     private func updateChoice() {
-        let choice = Self.choice(for: filter.machine, in: machines)
+        let choice = Self.choice(for: filter.machine, in: known)
         if choice != chosenMachine {
             chosenMachine = choice
         }
     }
 
     private static func choice(
-        for machine: ActivityFilter.Machine?, in machines: MachineFilter
+        for machine: ActivityFilter.Machine?, in known: MachineFilter
     ) -> MachineFilter.Choice {
         guard let machine else { return .all }
-        guard let id = machine.id ?? machines.machine(named: machine.names)?.id else {
+        guard let id = machine.id ?? known.machine(named: machine.names)?.id else {
             return machine.names.sorted().first.map(MachineFilter.Choice.named) ?? .all
         }
-        let choice = machines.choice(for: id)
+        let choice = known.choice(for: id)
         guard case .machine(var shown) = choice, shown.names.isEmpty else { return choice }
         shown.names = machine.names.sorted()
         return .machine(shown)
@@ -1081,18 +1084,18 @@ public final class ActivityModel {
     // A row's machine, with every name the trail and the library know for it.
     public func show(_ machine: AuditMachine) {
         let names = Set(machine.name.map { [$0] } ?? [])
-        let id = machine.id ?? machines.machine(named: names)?.id
-        guard let id, case .machine(let known) = machines.choice(for: id) else {
+        let id = machine.id ?? known.machine(named: names)?.id
+        guard let id, case .machine(let found) = known.choice(for: id) else {
             show(machine: id, names: names)
             return
         }
-        show(machine: id, names: names.union(known.names))
+        show(machine: id, names: names.union(found.names))
     }
 
     // A menu, a link or another window asked for this machine's records, or every machine's.
     public func navigate(to id: VirtualMachineID?) {
         let names: Set<String> =
-            if case .machine(let known) = id.map(machines.choice(for:)) { Set(known.names) } else { [] }
+            if case .machine(let found) = id.map(known.choice(for:)) { Set(found.names) } else { [] }
         filter = filter.navigated(to: id.map { ActivityFilter.Machine(id: $0, names: names) })
     }
 

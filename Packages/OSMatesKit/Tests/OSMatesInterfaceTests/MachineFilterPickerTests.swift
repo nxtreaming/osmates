@@ -1,98 +1,106 @@
-import AppKit
 import OSMatesDomain
 import OSMatesPresentation
+import SwiftUI
 import Testing
 
 @testable import OSMatesInterface
 
-// The machine picker's pop-up: the items a SwiftUI Picker's sections made, each machine's made once while it is listed
-// (ADR-0107 point 7).
+// What the machine picker's menu offers, in its order, and what choosing a line does (ADR-0107 point 7).
 @MainActor
 @Suite struct MachineFilterPickerTests {
-    let menu = MachineFilterMenu()
-    let popUp = NSPopUpButton(frame: .zero, pullsDown: false)
+    final class Picked {
+        var choice: MachineFilter.Choice
+        var others = 0
+
+        init(_ choice: MachineFilter.Choice) {
+            self.choice = choice
+        }
+    }
+
     let library = [(id: VirtualMachineID(), name: "dev"), (id: VirtualMachineID(), name: "web")]
 
-    func filter(_ trail: [MachineFilter.Machine]) -> MachineFilter {
-        MachineFilter(library: library, trail: trail)
+    func picker(_ filter: MachineFilter, _ picked: Picked, hasOther: Bool = true) -> MachineFilterPicker {
+        MachineFilterPicker(
+            filter, selection: Binding(get: { picked.choice }, set: { picked.choice = $0 }),
+            other: hasOther ? { picked.others += 1 } : nil)
     }
 
-    var titles: [String] {
-        popUp.itemArray.map { $0.isSeparatorItem ? "-" : $0.isSectionHeader ? "[\($0.title)]" : $0.title }
+    static func titles(_ picker: MachineFilterPicker) -> [[String]] {
+        picker.parts.map { $0.lines.map(\.title) }
     }
 
-    @Test func listsTheSectionsAsThePickerDid() {
-        menu.other = {}
-        let clone = MachineFilter.Machine(id: VirtualMachineID(), names: ["run-1-clone"], kind: .temporary)
-        let gone = MachineFilter.Machine(id: VirtualMachineID(), names: ["old"], kind: .deleted)
+    // Shown as chosen: the line the selection's item names.
+    static func shown(_ picker: MachineFilterPicker) -> String? {
+        picker.parts.flatMap(\.lines).first { $0.item == picker.item.wrappedValue }?.title
+    }
 
-        menu.show(filter([clone, gone]), selection: .all, in: popUp)
+    // Activity's picker: the library's machines and Other Machine…, never the machines only the trail names.
+    @Test func listsTheLibrarysMachinesThenOtherMachine() {
+        let picker = picker(MachineFilter(library: library, trail: []), Picked(.all))
+        #expect(Self.titles(picker) == [["All Machines"], ["dev", "web"], ["Other Machine…"]])
+        #expect(picker.parts.allSatisfy { $0.header == nil })
+        #expect(Self.shown(picker) == "All Machines")
+    }
+
+    @Test func choosingAMachineChoosesItWithItsNames() throws {
+        let renamed = MachineFilter(
+            library: library, trail: [MachineFilter.Machine(id: library[1].id, names: ["older-web"], kind: .library)])
+        let picked = Picked(.all)
+        let picker = picker(renamed, picked)
+        let web = try #require(picker.parts.flatMap(\.lines).first { $0.title == "web" })
+
+        picker.item.wrappedValue = web.item
 
         #expect(
-            titles == [
-                "All Machines", "-", "dev", "web", "-", "-", "[Temporary]", "run-1-clone", "-", "-", "[Deleted]", "old",
-                "-", "-", "Other Machine…",
+            picked.choice
+                == .machine(MachineFilter.Machine(id: library[1].id, names: ["web", "older-web"], kind: .library)))
+        #expect(Self.shown(picker) == "web")
+        picker.item.wrappedValue = .choice(.all)
+        #expect(picked.choice == .all && picked.others == 0)
+    }
+
+    // A machine Other Machine… chose, which the library doesn't hold, shows while it is chosen.
+    @Test func aChosenMachineOutsideTheLibraryShowsWhileChosen() {
+        let clone = MachineFilter.Machine(id: VirtualMachineID(), names: ["run-1-clone"], kind: .deleted)
+        let filter = MachineFilter(library: library, trail: [])
+        let picked = Picked(.machine(clone))
+
+        #expect(
+            Self.titles(picker(filter, picked)) == [
+                ["All Machines"], ["dev", "web"], ["run-1-clone"], ["Other Machine…"],
             ])
-        #expect(popUp.titleOfSelectedItem == "All Machines")
+        #expect(Self.shown(picker(filter, picked)) == "run-1-clone")
+
+        picker(filter, picked).item.wrappedValue = .choice(filter.choice(for: library[0].id))
+        #expect(picked.choice.id == library[0].id)
+        #expect(Self.titles(picker(filter, picked)) == [["All Machines"], ["dev", "web"], ["Other Machine…"]])
     }
 
-    // A page that names one more machine adds its item, and every other item stays the one it was.
-    @Test func aMachineThatComesIsOneNewItem() {
-        let first = MachineFilter.Machine(id: VirtualMachineID(), names: ["run-2-clone"], kind: .deleted)
-        menu.show(filter([first]), selection: .all, in: popUp)
-        let before = popUp.itemArray
-
-        let second = MachineFilter.Machine(id: VirtualMachineID(), names: ["run-1-clone"], kind: .deleted)
-        menu.show(filter([first, second]), selection: .all, in: popUp)
-
-        let after = popUp.itemArray
-        #expect(after.count == before.count + 1)
-        #expect(before.allSatisfy { item in after.contains { $0 === item } })
-        #expect(titles.suffix(3) == ["run-1-clone", "run-2-clone", "-"])
-    }
-
-    @Test func choosingAMachineChoosesItWithItsNames() {
-        var chosen: [MachineFilter.Choice] = []
-        menu.chosen = { chosen.append($0) }
-        let clone = MachineFilter.Machine(
-            id: VirtualMachineID(), names: ["run-1-clone", "older-name"], kind: .temporary)
-        menu.show(filter([clone]), selection: .all, in: popUp)
-
-        popUp.selectItem(withTitle: "run-1-clone")
-        menu.chose(popUp)
-        popUp.selectItem(withTitle: "All Machines")
-        menu.chose(popUp)
-
-        #expect(chosen == [.machine(clone), .all])
+    // A record that named a machine without its identifier is chosen by the name.
+    @Test func aNameAloneShowsWhileChosen() {
+        let picker = picker(MachineFilter(library: library, trail: []), Picked(.named("ghost")), hasOther: false)
+        #expect(Self.titles(picker) == [["All Machines"], ["dev", "web"], ["ghost"]])
+        #expect(Self.shown(picker) == "ghost")
     }
 
     // Other Machine… asks for its sheet and leaves the choice as it was.
     @Test func otherMachineKeepsTheChoice() {
-        var asked = 0
-        var chosen: [MachineFilter.Choice] = []
-        menu.chosen = { chosen.append($0) }
-        menu.other = { asked += 1 }
-        let shown = filter([])
-        menu.show(shown, selection: shown.choice(for: library[1].id), in: popUp)
+        let filter = MachineFilter(library: library, trail: [])
+        let picked = Picked(filter.choice(for: library[1].id))
+        let picker = picker(filter, picked)
 
-        popUp.selectItem(withTitle: "Other Machine…")
-        menu.chose(popUp)
+        picker.item.wrappedValue = .other
 
-        #expect(asked == 1 && chosen.isEmpty)
-        #expect(popUp.titleOfSelectedItem == "web")
+        #expect(picked.others == 1)
+        #expect(picked.choice.id == library[1].id)
+        #expect(Self.shown(picker) == "web")
     }
 
-    // A machine the picker does not list, or a name alone, stays chosen after the list until the person changes it.
-    @Test func anUnlistedChoiceStaysChosen() {
-        menu.other = {}
-        let shown = filter([])
-
-        menu.show(shown, selection: .named("ghost"), in: popUp)
-        #expect(titles.suffix(4) == ["-", "ghost", "-", "Other Machine…"])
-        #expect(popUp.titleOfSelectedItem == "ghost")
-
-        menu.show(shown, selection: .all, in: popUp)
-        #expect(!titles.contains("ghost"))
-        #expect(popUp.titleOfSelectedItem == "All Machines")
+    // Permissions and Credentials list the machines osmatesd has outside the library too, under their headers.
+    @Test func listsAFiltersOtherSectionsUnderTheirHeaders() {
+        let clone = MachineFilter.Machine(id: VirtualMachineID(), names: ["run-1-clone"], kind: .temporary)
+        let picker = picker(MachineFilter(library: library, trail: [clone]), Picked(.all), hasOther: false)
+        #expect(Self.titles(picker) == [["All Machines"], ["dev", "web"], ["run-1-clone"]])
+        #expect(picker.parts.map(\.header) == [nil, nil, "Temporary"])
     }
 }

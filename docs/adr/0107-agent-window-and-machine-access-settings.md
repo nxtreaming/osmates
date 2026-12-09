@@ -364,18 +364,23 @@ What the trail and recordings cost:
   That picker listed every machine the trail knows: each evaluation of it, which every keystroke of the search and
   every load caused, made the machine list twice and 1,504 menu items, and osmatesd read every line of the trail for
   `auditMachines` (5 to 12 seconds of a core), again at each file's start and each machine made or deleted.
-  - The picker lists the library's machines and every machine of the loaded rows, grouped Temporary, Not in Library
-    and Deleted as the rows say, and ends with Other Machine…. Since 2026-12-08 it is an `NSPopUpButton` whose menu
-    keeps each machine's item while it is listed, in the order and sections a SwiftUI `Picker` made, so a page that
-    names another machine adds one item. The `Picker` measured every choice and made them all again at each such
-    page: over 1,400 choices, 50 ms of the main thread beside the other pickers and 200 ms in a window's toolbar,
-    which also made them again for its overflow menu. The pop-up has no entry in that menu when a window is too
-    narrow for its toolbar. The model keeps the list and makes it again only when
-    the library or the loaded rows' machines change, off the main actor with the listing whose rows name other
-    machines; a choice is found by identifier and by name in dictionaries; the library is assigned only when it
-    differs, read at each load and again when the tail reads a machine made or deleted. A file's start is no machine
-    change. The picker's choice is kept apart from the filter and changes only with the filter's machine or the list,
-    so a search key or another filter leaves the picker as it is.
+  - The picker is a SwiftUI `Picker` of the library's machines, then the machine chosen when the library doesn't hold
+    it, as a deleted clone Other Machine… chose, and ends with Other Machine…. Its choices change only with the
+    library and the choice, never with a page. A `Picker` measures every choice and makes them all again each time
+    they change, and a window's toolbar makes them again for its overflow menu: listing every machine of the loaded
+    rows, over 1,400 after Range All on the trail above, cost 130 to 200 ms of the main thread at each page that
+    named another machine, and a SwiftUI `Menu` of the same choices about 55 ms. An `NSPopUpButton` that kept each
+    machine's item (2026-12-08) took that time away, but SwiftUI writes a toolbar item's overflow entry and clears it
+    for a view it didn't make, so a window too narrow for its toolbar lost the picker, and the pop-up stood 137 points
+    wide beside the `Picker`'s 125. Listing the library alone keeps the `Picker`, its entry in the overflow menu and
+    its width. Permissions and Credentials share it, over the machines osmatesd has, with no Other Machine….
+  - The model knows the loaded rows' machines apart from the picker: they give a chosen machine its names and what
+    became of it, and find a row's machine by its names. It makes them again only when the library or the loaded
+    rows' machines change, off the main actor with the listing whose rows name other machines; a choice is found by
+    identifier and by name in dictionaries; the library is assigned only when it differs, read at each load and again
+    when the tail reads a machine made or deleted. A file's start is no machine change. The picker's choice is kept
+    apart from the filter and changes only with the filter's machine or the machines known, so a search key or
+    another filter leaves the picker as it is.
   - Other Machine… is a sheet over `auditMachines`, read only once it opens and again while it shows when the tail
     reads a machine made or deleted: Name, Created, Deleted and Records in an `NSTableView` like the Activity table,
     newest made first, sorted by a header, a search field past 10 machines, and Show or a double-click to filter to
@@ -392,17 +397,18 @@ What the trail and recordings cost:
     filter shows them first. Batches whose rows come out of step bring every row of the range again.
   - `ActivityTableTimingTests` hosts `ActivityView` itself under the toolbar's pickers, over 1,500 deleted clones and
     the last hour's 1,500 calls: opening, opening again, a search a key at a time, Show Agent Activity, the Other
-    Machine… sheet's view, then Range All with a search that keeps nothing, which pages every clone into the picker,
-    and a search a key at a time over that, each under the main thread's 250 ms. It also pages to the cap with a
-    filter that keeps nothing, each row filtered once, and answers `auditMachines` over more than 100 files from the
-    trail's index without reading a file ([ADR-0098](0098-persistent-audit-trail-with-hash-chains.md) point 10).
+    Machine… sheet's view, Range All with a search that keeps nothing, which pages every clone's rows, a search a key
+    at a time over that, and a clone Other Machine… chose, which the picker then shows, each under the main thread's
+    250 ms. It also pages to the cap with a filter that keeps nothing, each row filtered once, and answers
+    `auditMachines` over more than 100 files from the trail's index without reading a file
+    ([ADR-0098](0098-persistent-audit-trail-with-hash-chains.md) point 10).
 - Point 7's measure is amended on 2026-11-25 and 2026-12-08. `make test` runs `ActivityTableTimingTests` alone in
   `make test-timing`, and a step over the bound fails it. CI runs the same tests under the same bound in a Timing job of
   its own, which is not a required check: a hosted runner's speed varies from run to run, and on GitHub's 3-core runner
-  a step read up to 7 times what it read on a Mac. The job's log shows every step's figures. With the table's views and
-  the picker's items kept (2026-12-08), the runner read each change of the table's rows at 36 ms or less, from up to
-  397, the rows that come after a search that kept one at 126 ms, opening Activity again at 197 ms, from 359, and Range
-  All with a search that keeps nothing at 46 ms, from 742. `ActivityTableTimingTests` bounds the main thread's own time
+  a step read up to 7 times what it read on a Mac. The job's log shows every step's figures. With the table's views kept
+  (2026-12-08), the runner read each change of the table's rows at 36 ms or less, from up to 397, the rows that come
+  after a search that kept one at 126 ms, opening Activity again at 197 ms, from 359, and Range All with a search that
+  keeps nothing at 46 ms, from 742. `ActivityTableTimingTests` bounds the main thread's own time
   while a ping waits for it, and no longer how late it answers, which also counts time it waits for a core other
   processes have. Own time is its CPU time and the time it waits on something else: a lock, a sleep, a poll, a page-in.
   Uninterruptible waits, page-ins among them, are reported apart. A ping's wait counts from its sample, or from the
@@ -420,8 +426,8 @@ What the trail and recordings cost:
   the focus. In the app, the first text field a person focuses in a session pays it, which can be this sheet's. On a
   hosted runner the Timing job's first opening also waits 300 to 700 ms on fontd, the font registry: a spindump of
   that opening (2026-12-09) shows SwiftUI resolving an SF Symbol's font through a synchronous call to fontd, the
-  first since the runner started. A second test process on the same runner opens with no such wait, with the pop-up
-  button or with the SwiftUI `Picker` it replaced, and no Mac shows it.
+  first since the runner started. A second test process on the same runner opens with no such wait, and no Mac shows
+  it.
 - Under 12 busy loops besides other builds, every change and tail call showed within a second less the main
   thread's waits for a core.
 - Point 12 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 a recording's

@@ -2,8 +2,9 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// The machine picker Permissions, Activity and Recordings share: the library's machines in their order, then the ones
-// only the audit trail knows, deleted machines and throwaway clones among them (ADR-0098, ADR-0107).
+// The machines a Machine picker knows: the library's in their order, then those only osmatesd or the audit trail
+// names, deleted machines and throwaway clones among them. Permissions and Credentials list them all; Activity lists
+// the library's and knows the loaded rows' for its choice (ADR-0098, ADR-0107 point 7).
 public struct MachineFilter: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
         case library
