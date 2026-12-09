@@ -1230,7 +1230,7 @@ make_tag() {
 # A dry run's Ed25519 key: Sparkle's tools take its 32-byte seed, base64, and the archive its public half.
 throwaway_key() {
     mkdir -p "$OUT/dry-run"
-    xcrun swift - >"$OUT/dry-run/sparkle-key" <<'SWIFT'
+    xcrun --sdk macosx swift - >"$OUT/dry-run/sparkle-key" <<'SWIFT'
 import CryptoKit
 import Foundation
 
