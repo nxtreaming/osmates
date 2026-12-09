@@ -270,22 +270,18 @@ extension IntegrationTests {
             #expect(uses.count >= 2 && uses.allSatisfy { Self.isFromCode($0.id) }, "\(uses.map(\.id))")
             let requests = Self.events(in: try String(contentsOf: sent, encoding: .utf8))
             let responses = Self.events(in: try String(contentsOf: received, encoding: .utf8))
-            let calls = requests.filter { $0["method"] as? String == "tools/call" }
-            func named(_ tool: String) -> [[String: Any]] {
-                calls.filter { ($0["params"] as? [String: Any])?["name"] as? String == tool }
-            }
-            let captured = try #require(
-                named("screen_capture").compactMap { Self.structured(Self.response(to: $0, in: responses)) }.last,
-                "\(named("screen_capture"))")
-            let frame = try #require(captured["frameId"] as? String, "\(captured)")
-            let waits = named("screen_wait").compactMap {
-                ($0["params"] as? [String: Any])?["arguments"] as? [String: Any]
-            }
-            #expect(waits.contains { $0["since_frame"] as? String == frame }, "\(waits)")
+            // The frames the server answered with, by value: the script may capture more than once.
+            let frames = Set(responses.compactMap { Self.structured($0)?["frameId"] as? String })
+            #expect(!frames.isEmpty, "\(responses.map(Self.outline))")
+            let waits = requests.filter {
+                $0["method"] as? String == "tools/call"
+                    && ($0["params"] as? [String: Any])?["name"] as? String == "screen_wait"
+            }.compactMap { ($0["params"] as? [String: Any])?["arguments"] as? [String: Any] }
+            #expect(waits.contains { frames.contains($0["since_frame"] as? String ?? "") }, "\(waits) \(frames)")
             let answer = try #require(
                 events.last { $0["type"] as? String == "result" }?["result"] as? String, "\(ended.output)")
-            #expect(answer.contains("FRAME=\(frame)") && answer.contains("WIDTH=1024"), "\(answer)")
-            let largest = calls.map { Self.resultText(of: Self.response(to: $0, in: responses)) }.max() ?? 0
+            #expect(frames.contains { answer.contains("FRAME=\($0)") } && answer.contains("WIDTH=1024"), "\(answer)")
+            let largest = responses.map(Self.resultText(of:)).max() ?? 0
             #expect(largest < 50_000, "a result of \(largest) characters")
         }
 
@@ -296,6 +292,15 @@ extension IntegrationTests {
 
         static func structured(_ response: [String: Any]?) -> [String: Any]? {
             (response?["result"] as? [String: Any])?["structuredContent"] as? [String: Any]
+        }
+
+        // A response without its images' data, for a failure's message.
+        static func outline(_ response: [String: Any]) -> String {
+            guard let result = response["result"] as? [String: Any] else { return "\(response)" }
+            let content = ((result["content"] as? [[String: Any]]) ?? []).map {
+                $0["type"] as? String == "text" ? "text: \($0["text"] ?? "")" : "\($0["type"] ?? "?")"
+            }
+            return "id \(response["id"] ?? "?"): \(content), structured: \(result["structuredContent"] ?? "none")"
         }
 
         // The characters of a result Claude Code keeps inline: its structured content as JSON, or its text.
@@ -346,14 +351,13 @@ extension IntegrationTests {
                 #expect(refusal.isError, "\(refusal.text)")
                 #expect(refusal.text.contains("was not opened"), "\(refusal.text)")
                 #expect(
-                    refusal.text.contains("osmates agents allow ")
-                        && refusal.text.contains("--vm \(spec.name) --scope "),
+                    refusal.text.contains("osmates agents allow ") && refusal.text.contains("--vm \(spec.id) --scope "),
                     "\(refusal.text)")
             }
             let answer = try #require(
                 events.last { $0["type"] as? String == "result" }?["result"] as? String, "\(ended.output)")
             #expect(
-                answer.contains("osmates agents allow ") && answer.contains("--vm \(spec.name) --scope "), "\(answer)")
+                answer.contains("osmates agents allow ") && answer.contains("--vm \(spec.id) --scope "), "\(answer)")
             #expect(try self.grants(in: environment) == grants, "the run changed what clients may do")
             let ran = try jobs(in: environment).filter {
                 !before.contains($0["id"] as? String ?? "") && $0["machine"] as? String == spec.name
@@ -556,7 +560,8 @@ extension IntegrationTests {
             let spec = try await startMachine("contract-codex-\(pass.rawValue)", in: environment)
             defer { environment.stop(spec) }
             try allow(["codex"], on: spec.name, in: environment)
-            let answer = environment.workDirectory.appending(path: "\(spec.name).txt")
+            // Codex refuses to write its answer through a link, as a worktree's .cache can be.
+            let answer = environment.workDirectory.resolvingSymlinksInPath().appending(path: "\(spec.name).txt")
             let sent = environment.workDirectory.appending(path: "\(spec.name).requests")
             try? FileManager.default.removeItem(at: sent)
             defer {
