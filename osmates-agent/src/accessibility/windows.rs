@@ -465,7 +465,7 @@ fn dwm<T: Default>(handle: usize, attribute: i32) -> Option<T> {
     (result == 0).then_some(value)
 }
 
-fn integrity_of(process: HANDLE) -> Option<u32> {
+pub(crate) fn integrity_of(process: HANDLE) -> Option<u32> {
     let mut token: HANDLE = ptr::null_mut();
     // SAFETY: the process handle is open; the token is closed below.
     if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
