@@ -1446,7 +1446,10 @@ extension VirtualMachineToolbox {
         guard let template = try await service.templates().first(where: { $0.id == templateID }) else {
             throw ServiceError.unknownImage(image)
         }
-        var request = MachineRequest(template: template, name: name)
+        var request = MachineRequest(
+            template: template, name: name, cpuCount: arguments["cpus"]?.intValue,
+            memorySize: arguments["memory_gib"]?.intValue.map { UInt64(clamping: $0) << 30 },
+            diskSize: arguments["disk_gib"]?.intValue.map { UInt64(clamping: $0) << 30 })
         if case .url(let url) = reference {
             request.imageURL = url
         }
@@ -1471,15 +1474,6 @@ extension VirtualMachineToolbox {
         }
         if let egress = arguments["egress"] {
             request.egress = try Self.policy(egress)
-        }
-        if let cpus = arguments["cpus"]?.intValue {
-            request.cpuCount = cpus
-        }
-        if let memory = arguments["memory_gib"]?.intValue {
-            request.memorySize = UInt64(clamping: memory) << 30
-        }
-        if let disk = arguments["disk_gib"]?.intValue {
-            request.diskSize = UInt64(clamping: disk) << 30
         }
         request.installationFileName = media?.name
         request.password = arguments["password"]?.stringValue

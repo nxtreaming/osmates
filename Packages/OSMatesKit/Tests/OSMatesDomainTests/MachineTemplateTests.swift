@@ -445,4 +445,24 @@ struct MachineTemplateTests {
         #expect(request.image == "windows" && request.cpuCount == 4 && request.memorySize == 8 << 30)
         #expect(request.diskSize == 64 << 30 && request.display == MachineTemplate.windows.display)
     }
+
+    // What `vm create` and vm_create ask for: the template's resources, or the person's, kept as they are.
+    @Test func aRequestTakesThePersonsResourcesOverTheTemplates() {
+        let given = MachineRequest(template: .macOS, name: "mac", cpuCount: 2, memorySize: 6 << 30, diskSize: 48 << 30)
+        #expect(given.cpuCount == 2 && given.memorySize == 6 << 30 && given.diskSize == 48 << 30)
+        let defaults = MachineRequest(template: .macOS, name: "mac", cpuCount: nil)
+        #expect(defaults.cpuCount == 4 && defaults.memorySize == 8 << 30 && defaults.diskSize == 64 << 30)
+    }
+
+    // macOS 27 opens no web page with fewer than 4 CPUs; every macOS template starts at 4, and takes the restore
+    // image's 2 from the person.
+    @Test func everyMacOSTemplateStartsAtFourCPUs() {
+        let macOS = catalog.filter { $0.system == .macOS }
+        #expect(macOS.map(\.id) == ["macos", MachineTemplate.macOSXcodeID, "macos-import"])
+        for template in macOS {
+            #expect(template.defaults.cpuCount == 4, "\(template.id)")
+            #expect(template.minimums.cpuCount == 2, "\(template.id)")
+            #expect(MachineRequest(template: template, name: "mac").cpuCount == 4, "\(template.id)")
+        }
+    }
 }

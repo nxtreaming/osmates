@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @Suite struct MachineSettingChangeTests {
@@ -47,6 +48,24 @@ import Testing
         unknown.guestSystem = nil
         #expect(throws: ClipboardError.notOnThisGuest(nil)) {
             try MachineSettingChange.clipboard(.toGuest).validate(for: unknown)
+        }
+    }
+
+    // `vm set --cpus` gives a macOS machine the fewer CPUs asked, down to its restore image's 2, and raises none.
+    @Test func macOSTakesTheCPUsAsked() throws {
+        var machine = Self.machine(.macOS)
+        machine.requirements = MachineRequirements(cpuCount: 2, memorySize: 4 << 30)
+        let spec = Self.spec(of: machine)
+        let limits = ResourceLimits(of: machine, host: .fake)
+        let change = MachineSettingChange.cpuCount(2)
+
+        try change.validate(for: spec, limits: limits)
+        change.apply(to: &machine)
+
+        #expect(change.timing == .whileStopped)
+        #expect(machine.cpuCount == 2 && Self.spec(of: machine).cpuCount == 2, "the next start's")
+        #expect(throws: ResourceLimitsError.cpuCount(1, allowed: 2...10)) {
+            try MachineSettingChange.cpuCount(1).validate(for: spec, limits: limits)
         }
     }
 

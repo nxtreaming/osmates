@@ -43,6 +43,7 @@ struct MachineDraftFactsTests {
             facts.limits(image: MachineTemplate.ubuntuServerISOID, engine: .hypervisor).hasPrefix(
                 "\(MachineTemplate.ubuntuServerISOID) runs on virtualization only."))
         #expect(facts.limits(image: "windows", engine: nil).contains("CPUs 2 to 10. Memory 4 GiB to 32 GiB;"))
+        #expect(facts.limits(image: "macos", engine: nil).hasPrefix("macos on virtualization: CPUs 4 to 10."))
         #expect(facts.limits(image: "kali", engine: nil) == "No image kali. Call images for the ids.")
         #expect(facts.limits(image: MachineTemplate.agentLinuxID, engine: nil).hasPrefix("No image"))
     }

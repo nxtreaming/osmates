@@ -529,10 +529,15 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
 }
 
 extension MachineRequest {
-    // A request for a machine with the template's defaults.
-    public init(template: MachineTemplate, name: String, hostName: String? = nil) {
+    // The template's defaults where the person gives no CPUs, memory or disk; what they give is kept as it is, for the
+    // check to refuse what the system or this Mac can't take.
+    public init(
+        template: MachineTemplate, name: String, hostName: String? = nil, cpuCount: Int? = nil,
+        memorySize: UInt64? = nil, diskSize: UInt64? = nil
+    ) {
         self.init(
-            name: name, hostName: hostName, image: template.id, cpuCount: template.defaults.cpuCount,
-            memorySize: template.defaults.memorySize, diskSize: template.defaults.diskSize, display: template.display)
+            name: name, hostName: hostName, image: template.id, cpuCount: cpuCount ?? template.defaults.cpuCount,
+            memorySize: memorySize ?? template.defaults.memorySize, diskSize: diskSize ?? template.defaults.diskSize,
+            display: template.display)
     }
 }

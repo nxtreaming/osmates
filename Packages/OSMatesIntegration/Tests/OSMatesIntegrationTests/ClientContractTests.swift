@@ -116,6 +116,17 @@ extension IntegrationTests {
                 decoding: try JSONSerialization.data(withJSONObject: ["mcpServers": ["osmates": entry]]), as: UTF8.self)
         }
 
+        // osmates mcp behind two tees, which keep what the client sent and what the server answered.
+        func teed(sending sent: URL, receiving received: URL) throws -> [String: Any] {
+            [
+                "command": "/bin/sh",
+                "args": [
+                    "-c", #"/usr/bin/tee -a "$0" | "$1" mcp | /usr/bin/tee -a "$2""#, sent.path,
+                    try #require(environment).cli.path, received.path,
+                ],
+            ]
+        }
+
         // A library Debian machine, whose agent runs vm_exec's programs.
         func libraryMachine(_ prefix: String, in environment: IntegrationEnvironment) throws -> String {
             let name = "\(prefix)-\(UUID().uuidString.prefix(6).lowercased())"
@@ -156,18 +167,12 @@ extension IntegrationTests {
             defer {
                 for file in [sent, received] { try? FileManager.default.removeItem(at: file) }
             }
-            let teed: [String: Any] = [
-                "command": "/bin/sh",
-                "args": [
-                    "-c", #"/usr/bin/tee -a "$0" | "$1" mcp | /usr/bin/tee -a "$2""#, sent.path, environment.cli.path,
-                    received.path,
-                ],
-            ]
 
             let run = try streamed(
                 [
                     "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                    "--no-session-persistence", "--mcp-config", try claudeConfiguration(server: teed),
+                    "--no-session-persistence", "--mcp-config",
+                    try claudeConfiguration(server: teed(sending: sent, receiving: received)),
                     "--strict-mcp-config", "--allowedTools", "mcp__osmates__vm_exec",
                 ],
                 adding: ["CLAUDE_AUTO_BACKGROUND_TASKS": "1", "MCP_PROTOCOL_NEGOTIATION": "auto"],
@@ -220,6 +225,95 @@ extension IntegrationTests {
                     && ran?["state"] as? String == "succeeded", "\(ran ?? [:])")
         }
 
+        static func codeModePrompt(_ machine: String) -> String {
+            """
+            Use only the osmates MCP tools, all from one piece of code. In it, call screen_capture for the virtual \
+            machine named \(machine) with max_long_edge 1024 and format png, then call screen_wait for the same \
+            machine with since_frame set to the frameId that screen_capture returned, until "stable", screenshot false \
+            and timeout_seconds 10. Reply with one line and nothing else: FRAME=<the frameId screen_capture \
+            returned>; WIDTH=<its displayWidth>; STABLE=<screen_wait's satisfied>
+            """
+        }
+
+        // Claude Code gives a tool's structured content to the model as JSON text, and to Code Mode's script as that
+        // text, so a script chains OSMates' calls although tools/list carries no outputSchema (ADR-0130). A result's
+        // text past 50,000 characters would go to a file unless its tool set `anthropic/maxResultSizeChars`.
+        @Test(
+            .enabled(if: clients.contains("claude")), .enabled(if: installed("claude"), "claude is not on PATH"),
+            .timeLimit(.minutes(10)))
+        func claudeCodeChainsResultsInCodeMode() async throws {
+            let environment = try #require(environment)
+            let claude = try program("claude")
+            let spec = try await startMachine("contract-claude-code", in: environment)
+            defer { environment.stop(spec) }
+            try allow(["claude"], on: spec.name, in: environment)
+            let sent = environment.workDirectory.appending(path: "\(spec.name).requests")
+            let received = environment.workDirectory.appending(path: "\(spec.name).responses")
+            for file in [sent, received] { try? FileManager.default.removeItem(at: file) }
+            defer {
+                for file in [sent, received] { try? FileManager.default.removeItem(at: file) }
+            }
+
+            let ended = try IntegrationEnvironment.finished(
+                claude,
+                [
+                    "-p", Self.codeModePrompt(spec.name), "--settings",
+                    #"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#, "--mcp-config",
+                    try claudeConfiguration(server: teed(sending: sent, receiving: received)), "--strict-mcp-config",
+                    "--allowedTools", "REPL,mcp__osmates__screen_capture,mcp__osmates__screen_wait",
+                    "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+                ], input: "", timeout: .seconds(420))
+
+            #expect(ended.worked, "\(ended.errors)")
+            let events = Self.events(in: ended.output)
+            let uses = ["screen_capture", "screen_wait"].flatMap { Self.uses(of: "mcp__osmates__\($0)", in: events) }
+            #expect(uses.count >= 2 && uses.allSatisfy { Self.isFromCode($0.id) }, "\(uses.map(\.id))")
+            let requests = Self.events(in: try String(contentsOf: sent, encoding: .utf8))
+            let responses = Self.events(in: try String(contentsOf: received, encoding: .utf8))
+            // The frames the server answered with, by value: the script may capture more than once.
+            let frames = Set(responses.compactMap { Self.structured($0)?["frameId"] as? String })
+            #expect(!frames.isEmpty, "\(responses.map(Self.outline))")
+            let waits = requests.filter {
+                $0["method"] as? String == "tools/call"
+                    && ($0["params"] as? [String: Any])?["name"] as? String == "screen_wait"
+            }.compactMap { ($0["params"] as? [String: Any])?["arguments"] as? [String: Any] }
+            #expect(waits.contains { frames.contains($0["since_frame"] as? String ?? "") }, "\(waits) \(frames)")
+            let answer = try #require(
+                events.last { $0["type"] as? String == "result" }?["result"] as? String, "\(ended.output)")
+            #expect(frames.contains { answer.contains("FRAME=\($0)") } && answer.contains("WIDTH=1024"), "\(answer)")
+            let largest = responses.map(Self.resultText(of:)).max() ?? 0
+            #expect(largest < 50_000, "a result of \(largest) characters")
+        }
+
+        // Claude Code's ids for the calls a Code Mode script makes (code.claude.com/docs/en/code-mode).
+        static func isFromCode(_ id: String) -> Bool {
+            id.hasPrefix("toolu_cc_") || id.hasPrefix("repl_")
+        }
+
+        static func structured(_ response: [String: Any]?) -> [String: Any]? {
+            (response?["result"] as? [String: Any])?["structuredContent"] as? [String: Any]
+        }
+
+        // A response without its images' data, for a failure's message.
+        static func outline(_ response: [String: Any]) -> String {
+            guard let result = response["result"] as? [String: Any] else { return "\(response)" }
+            let content = ((result["content"] as? [[String: Any]]) ?? []).map {
+                $0["type"] as? String == "text" ? "text: \($0["text"] ?? "")" : "\($0["type"] ?? "?")"
+            }
+            return "id \(response["id"] ?? "?"): \(content), structured: \(result["structuredContent"] ?? "none")"
+        }
+
+        // The characters of a result Claude Code keeps inline: its structured content as JSON, or its text.
+        static func resultText(of response: [String: Any]?) -> Int {
+            guard let result = response?["result"] as? [String: Any] else { return 0 }
+            let text = ((result["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }
+                .map(\.count).reduce(0, +)
+            let structured =
+                result["structuredContent"].flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                .map { String(decoding: $0, as: UTF8.self).count } ?? 0
+            return max(text, structured)
+        }
+
         static func askingPrompt(_ machine: String) -> String {
             """
             Use only the osmates MCP tools. Call vm_exec once for the virtual machine named \(machine), with argv \
@@ -257,14 +351,13 @@ extension IntegrationTests {
                 #expect(refusal.isError, "\(refusal.text)")
                 #expect(refusal.text.contains("was not opened"), "\(refusal.text)")
                 #expect(
-                    refusal.text.contains("osmates agents allow ")
-                        && refusal.text.contains("--vm \(spec.name) --scope "),
+                    refusal.text.contains("osmates agents allow ") && refusal.text.contains("--vm \(spec.id) --scope "),
                     "\(refusal.text)")
             }
             let answer = try #require(
                 events.last { $0["type"] as? String == "result" }?["result"] as? String, "\(ended.output)")
             #expect(
-                answer.contains("osmates agents allow ") && answer.contains("--vm \(spec.name) --scope "), "\(answer)")
+                answer.contains("osmates agents allow ") && answer.contains("--vm \(spec.id) --scope "), "\(answer)")
             #expect(try self.grants(in: environment) == grants, "the run changed what clients may do")
             let ran = try jobs(in: environment).filter {
                 !before.contains($0["id"] as? String ?? "") && $0["machine"] as? String == spec.name
@@ -428,10 +521,35 @@ extension IntegrationTests {
             }
         }
 
-        // Codex 0.167.0 speaks 2025-06-18 unless mcp_connection_sharing is on (codex-rs/rmcp-client/src/protocol_mode.rs).
+        // Codex speaks 2025-06-18 unless mcp_connection_sharing is on (codex-rs/rmcp-client/src/protocol_mode.rs),
+        // which 0.173.0 turned on by default; the installed pass takes its configuration as it is.
         enum CodexPass: String, CaseIterable, Sendable {
             case plain
             case connectionSharing = "connection-sharing"
+            case installed
+
+            var flags: [String] {
+                switch self {
+                case .plain: ["--disable", "mcp_connection_sharing"]
+                case .connectionSharing: ["--enable", "mcp_connection_sharing"]
+                case .installed: []
+                }
+            }
+
+            func sharesConnections(version: [Int]) -> Bool {
+                switch self {
+                case .plain: false
+                case .connectionSharing: true
+                case .installed: !version.lexicographicallyPrecedes([0, 173])
+                }
+            }
+        }
+
+        // `codex-cli 0.175.0`, as numbers.
+        func codexVersion() throws -> [Int] {
+            let output = try IntegrationEnvironment.run(try program("codex"), ["--version"])
+            let word = try #require(output.split(whereSeparator: \.isWhitespace).last, "\(output)")
+            return word.split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 }
         }
 
         @Test(
@@ -439,11 +557,11 @@ extension IntegrationTests {
             .timeLimit(.minutes(10)), arguments: CodexPass.allCases)
         func codexSeesTheScreen(_ pass: CodexPass) async throws {
             let environment = try #require(environment)
-            let spec = try await startMachine(
-                pass == .plain ? "contract-codex" : "contract-codex-sharing", in: environment)
+            let spec = try await startMachine("contract-codex-\(pass.rawValue)", in: environment)
             defer { environment.stop(spec) }
             try allow(["codex"], on: spec.name, in: environment)
-            let answer = environment.workDirectory.appending(path: "\(spec.name).txt")
+            // Codex refuses to write its answer through a link, as a worktree's .cache can be.
+            let answer = environment.workDirectory.resolvingSymlinksInPath().appending(path: "\(spec.name).txt")
             let sent = environment.workDirectory.appending(path: "\(spec.name).requests")
             try? FileManager.default.removeItem(at: sent)
             defer {
@@ -453,8 +571,7 @@ extension IntegrationTests {
 
             try IntegrationEnvironment.run(
                 try program("codex"),
-                ["exec", "--skip-git-repo-check", "--sandbox", "read-only"]
-                    + [pass == .connectionSharing ? "--enable" : "--disable", "mcp_connection_sharing"]
+                ["exec", "--skip-git-repo-check", "--sandbox", "read-only"] + pass.flags
                     + [
                         "-c", "mcp_servers.osmates.command=\"/bin/sh\"", "-c",
                         "mcp_servers.osmates.args=\(Self.toml(launch))",
@@ -468,14 +585,13 @@ extension IntegrationTests {
             let version =
                 ((call?["params"] as? [String: Any])?["_meta"] as? [String: Any])?[
                     "io.modelcontextprotocol/protocolVersion"] as? String
-            switch pass {
-            case .plain:
+            if pass.sharesConnections(version: try codexVersion()) {
+                #expect(first?["method"] as? String == "server/discover", "\(first ?? [:])")
+                #expect(version == "2026-07-28", "\(call ?? [:])")
+            } else {
                 #expect(first?["method"] as? String == "initialize", "\(first ?? [:])")
                 #expect((first?["params"] as? [String: Any])?["protocolVersion"] as? String == "2025-06-18")
                 #expect(call != nil && version == nil, "\(call ?? [:])")
-            case .connectionSharing:
-                #expect(first?["method"] as? String == "server/discover", "\(first ?? [:])")
-                #expect(version == "2026-07-28", "\(call ?? [:])")
             }
         }
 

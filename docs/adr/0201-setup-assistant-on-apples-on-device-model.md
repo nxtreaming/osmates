@@ -58,6 +58,8 @@ date: 2026-11-13
    image lacks, CPUs and memory within `ResourceLimits` and the 4 GiB the Mac keeps, the disk within the image's
    minimum and the largest disk, 3D only on a Linux image with a display on an engine that draws it, presets only
    with an allowlist, and share names a machine takes.
+   - A macOS draft gets no fewer CPUs than its template's 4, as web pages stay blank in macOS 27 with fewer (WebKit
+     bug 323881); the `limits` tool gives the model the same floor. The person can still lower them in the form.
 6. **The form.** `SetupAssistantModel` (Presentation) runs a draft and hands the fitted one to
    `MachineCreatorModel.apply`, which chooses the system as the first step would and fills the form. The form shows
    the note, what fitting changed and that nothing is created until Create. A suggested share waits for the person
@@ -98,3 +100,5 @@ date: 2026-11-13
   `respond(generating:includeSchemaInPrompt:options:)` and `LanguageModelSession.GenerationError` gives the failures.
 - Point 4 is rewritten in place by [ADR-0238](0238-free-for-every-use.md) on 2026-12-06: the `edition` tool is gone,
   since the edition sets no limit on machines.
+- Point 5 gains its macOS floor on 2026-12-09: a draft no longer gives macOS the restore image's 2 or 3 CPUs, which
+  the person did not choose.
