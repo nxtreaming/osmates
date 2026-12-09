@@ -263,7 +263,7 @@ import Testing
                     await model.open()
                     if let lease {
                         channel.workerSends(.lease(lease))
-                        try await eventually(timeout: .seconds(5), every: .milliseconds(2)) { model.lease == lease }
+                        try await observing { model.lease == lease }
                     }
                     var expected = [
                         "\(model.startAction.rawValue)=\(model.canStart)", "suspend=\(model.canSuspend)",

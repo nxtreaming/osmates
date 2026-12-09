@@ -58,7 +58,7 @@ extension LibraryModelTests {
 
         await model.moveImageCache(to: world.drive)
 
-        try await eventually(timeout: .seconds(3)) {
+        try await observing {
             model.imageCache?.isDefault == false && model.imageCacheMove == nil
         }
         #expect(model.imageCache?.folder == world.drive.standardizedFileURL.path)
@@ -81,13 +81,13 @@ extension LibraryModelTests {
         #expect(model.imageCacheMove?.job == job.id)
         await model.cancelImageCacheMove()
         world.files.releaseCopies()
-        try await eventually(timeout: .seconds(3)) { model.imageCacheMove == nil }
+        try await observing { model.imageCacheMove == nil }
         #expect(model.imageCache?.unfinishedMove == world.drive.standardizedFileURL.path)
         #expect(model.imageCacheFailure == nil, "a move started elsewhere reports nothing here")
 
         world.files.put([:], in: world.drive, holdsOtherFiles: true)
         await model.moveImageCache(to: world.drive)
-        try await eventually(timeout: .seconds(3)) { model.imageCacheFailure != nil }
+        try await observing { model.imageCacheFailure != nil }
         running.cancel()
     }
 }

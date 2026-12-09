@@ -101,7 +101,7 @@ import Testing
         control.holdScreenshots()
 
         let taking = Task { await model.takeSnapshot(named: "new", includingMemory: false) }
-        try await eventually(timeout: .seconds(3)) { model.pending?.job != nil }
+        try await observing { model.pending?.job != nil }
         #expect(model.pending?.name == "new" && model.snapshots.isEmpty)
         control.releaseScreenshots()
         await taking.value
@@ -271,7 +271,7 @@ import Testing
 
         _ = try await supervisor.createSnapshot(of: "dev", named: "from the CLI", includingMemory: false)
 
-        try await eventually(timeout: .seconds(3)) { model.snapshots.map(\.record.name) == ["from the CLI"] }
+        try await observing { model.snapshots.map(\.record.name) == ["from the CLI"] }
     }
 
     @Test func renamesAndRefusesANameInUse() async throws {
@@ -515,7 +515,7 @@ import Testing
         let model = try await model(machine)
         let asked = service.calls("events")
         let running = Task { await model.run() }
-        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
+        try #require(await service.untilCalls("events", atLeast: asked + 2))
 
         try await supervisor.deleteMachine(named: "dev")
 
@@ -542,17 +542,17 @@ import Testing
         let asked = service.calls("events")
         let running = Task { await model.run() }
         defer { running.cancel() }
-        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
+        try #require(await service.untilCalls("events", atLeast: asked + 2))
 
         service.interrupt(with: TestFailure())
-        try await eventually(timeout: .seconds(3)) { model.connectionProblem != nil }
+        try await observing { model.connectionProblem != nil }
         let tries = service.calls("status")
-        try await eventually(timeout: .seconds(3)) { service.calls("status") >= tries + 3 }
+        try #require(await service.untilCalls("status", atLeast: tries + 3))
         #expect(model.failure == nil && model.isLoaded && !model.isGone)
         _ = try await supervisor.createSnapshot(of: "dev", named: "meanwhile", includingMemory: false)
         service.restart(as: supervisor)
 
-        try await eventually(timeout: .seconds(3)) {
+        try await observing {
             model.connectionProblem == nil && model.snapshots.map(\.record.name) == ["meanwhile"]
         }
         #expect(model.failure == nil)
@@ -569,7 +569,7 @@ import Testing
         let running = Task { await model.run() }
         defer { running.cancel() }
         // Following: run's load asked once, and the first wait for events is under way.
-        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
+        try #require(await service.untilCalls("events", atLeast: asked + 2))
         let restarted = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes, processIdentifier: 2, version: "1", startedAt: Date(timeIntervalSince1970: 2000))
@@ -577,7 +577,7 @@ import Testing
         service.restart(as: restarted)
         _ = try await restarted.createSnapshot(of: "dev", named: "after the restart", includingMemory: false)
 
-        try await eventually(timeout: .seconds(3)) { model.snapshots.map(\.record.name) == ["after the restart"] }
+        try await observing { model.snapshots.map(\.record.name) == ["after the restart"] }
         #expect(model.failure == nil)
     }
 }

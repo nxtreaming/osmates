@@ -138,7 +138,7 @@ import Testing
         connection.emit(.update(session, .plan([LocalAgentPlanEntry(content: "Install", status: .completed)])))
         connection.emit(.update(LocalAgentSessionID("other"), .agentText("elsewhere", message: nil)))
         connection.emit(.update(session, .title("Nginx")))
-        try await eventually(timeout: .seconds(5)) { model.title == "Nginx" }
+        try await observing { model.title == "Nginx" }
         connection.endTurn(.endTurn)
         await turn.value
         var done = call
@@ -197,7 +197,7 @@ import Testing
                 .init(id: "never", name: "Never", kind: .rejectAlways),
             ])
         connection.emit(.permission(question))
-        try await eventually(timeout: .seconds(5)) { model.permission != nil }
+        try await observing { model.permission != nil }
         #expect(model.permission?.refusal == nil)
         await model.answer(question, with: nil)
         #expect(model.permission == nil)
@@ -213,10 +213,10 @@ import Testing
             id: 7, session: LocalAgentSessionID("sess-1"), toolCall: .init(id: "c1"),
             options: [.init(id: "yes", name: "Allow", kind: .allowOnce)])
         connection.emit(.permission(question))
-        try await eventually(timeout: .seconds(5)) { model.permission != nil }
+        try await observing { model.permission != nil }
         #expect(model.permission?.refusal == nil)
         connection.emit(.permissionWithdrawn(7))
-        try await eventually(timeout: .seconds(5)) { model.permission == nil }
+        try await observing { model.permission == nil }
     }
 
     @Test func stopCancelsTheTurnAndItsUnfinishedCalls() async throws {
@@ -233,7 +233,7 @@ import Testing
                 LocalAgentPermission(
                     id: 1, session: session, toolCall: .init(id: "c1"),
                     options: [.init(id: "yes", name: "Allow", kind: .allowOnce)])))
-        try await eventually(timeout: .seconds(5)) { model.permission != nil && model.entries.count == 2 }
+        try await observing { model.permission != nil && model.entries.count == 2 }
         await model.stop()
         await turn.value
         #expect(connection.cancels == [session])
@@ -257,7 +257,7 @@ import Testing
         let exit = LocalAgentExit(status: 1, errors: "panic\n")
         connection.exit(exit)
         await turn.value
-        try await eventually(timeout: .seconds(5)) { model.phase == .ended(exit) }
+        try await observing { model.phase == .ended(exit) }
         #expect(!model.isConnected && model.canStart && !model.canSend)
         #expect(model.entries.last?.content == .failure(.quit(exit)))
     }
@@ -277,7 +277,7 @@ import Testing
         #expect(model.canReopen)
         await model.reopen(older)
         connection.emit(.update(LocalAgentSessionID("a"), .userText("Fix it", message: nil)))
-        try await eventually(timeout: .seconds(5)) { model.entries.count == 1 }
+        try await observing { model.entries.count == 1 }
         #expect(connection.loaded == [LocalAgentSessionID("a")])
         #expect(model.session == LocalAgentSessionID("a") && model.title == "Old")
 

@@ -18,7 +18,7 @@ extension LibraryModelTests {
         debian.choose(id: "debian-13")
         await debian.estimateNow()
         await model.handOff(try #require(await debian.create()), from: debian)
-        try await eventually(timeout: .seconds(3)) { model.selectedItem?.name == "Debian" }
+        try await observing { model.selectedItem?.name == "Debian" }
         #expect(asks == 0)
 
         let freeBSD = try #require(model.makeCreator(defaultUser: "me", availableKeys: []))
@@ -26,7 +26,7 @@ extension LibraryModelTests {
         await freeBSD.estimateNow()
         await model.handOff(try #require(await freeBSD.create()), from: freeBSD, selecting: false)
         try await eventually(timeout: .seconds(3)) { asks == 1 }
-        try await eventually(timeout: .seconds(3)) { item(model, freeBSD.name) != nil }
+        try await observing { item(model, freeBSD.name) != nil }
         #expect(model.selectedItem?.name == "Debian", "a second creation leaves the selection")
         running.cancel()
     }

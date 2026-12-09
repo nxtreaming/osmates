@@ -18,7 +18,7 @@ extension LibraryModelTests {
         await model.compact(entry)
 
         try await eventually(timeout: .seconds(3)) { await store.compactions == [dev.id] }
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction == nil }
+        try await observing { item(model, "dev")?.compaction == nil }
         #expect(model.failure == nil)
         #expect(try await jobs.jobs().map(\.kind) == [.compactDisk])
         running.cancel()
@@ -32,10 +32,10 @@ extension LibraryModelTests {
 
         await model.compact(try #require(item(model, "dev")))
 
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction?.fraction == 0.5 }
+        try await observing { item(model, "dev")?.compaction?.fraction == 0.5 }
         #expect(item(model, "dev")?.canDelete == false)
         await model.cancelCompaction(try #require(item(model, "dev")))
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction == nil }
+        try await observing { item(model, "dev")?.compaction == nil }
         #expect(model.failure == nil, "a cancel is no failure")
         #expect(await store.compactions == [dev.id])
         running.cancel()
@@ -48,7 +48,7 @@ extension LibraryModelTests {
         let running = try await run(model)
         try await runMachine(desk)
 
-        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.state == .running }
+        try await observing { item(model, "desk")?.state == .running }
         #expect(item(model, "desk")?.canCompact == false)
         #expect(item(model, "dev")?.canCompact == true)
         await model.compact(try #require(item(model, "desk")))
@@ -64,11 +64,11 @@ extension LibraryModelTests {
 
         await model.compact(try #require(item(model, "dev")))
 
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction != nil }
+        try await observing { item(model, "dev")?.compaction != nil }
         let compacting = try #require(item(model, "dev"))
         #expect(!compacting.canStart && !compacting.canCompact && compacting.primaryAction == nil)
         await store.releaseCompactions()
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.canStart == true }
+        try await observing { item(model, "dev")?.canStart == true }
         running.cancel()
     }
 
@@ -86,7 +86,7 @@ extension LibraryModelTests {
             await model.compactionPlan(for: entry)
                 == LibraryModel.CompactionPlan(neededSpace: (52 << 30) + (1 << 30), keptByCopies: nil))
         _ = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
-        try await eventually(timeout: .seconds(3)) { item(model, "copy") != nil }
+        try await observing { item(model, "copy") != nil }
         #expect(await model.compactionPlan(for: entry)?.keptByCopies == 50 << 30)
         running.cancel()
     }
@@ -120,12 +120,12 @@ extension LibraryModelTests {
 
         let job = try await jobs.startJob(.compactDisk(machine: "dev"))
 
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction?.job == job.id }
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction?.fraction == 0.5 }
+        try await observing { item(model, "dev")?.compaction?.job == job.id }
+        try await observing { item(model, "dev")?.compaction?.fraction == 0.5 }
         let compacting = try #require(item(model, "dev"))
         #expect(!compacting.canStart && !compacting.canCompact && !compacting.canDelete)
         await store.releaseCompactions()
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction == nil }
+        try await observing { item(model, "dev")?.compaction == nil }
         #expect(item(model, "dev")?.canStart == true)
         #expect(await store.compactions == [dev.id])
         running.cancel()
@@ -142,12 +142,12 @@ extension LibraryModelTests {
         let running = try await run(model)
 
         model.selection = dev.id
-        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.disk != nil }
+        try await observing { model.selectedInfo?.disk != nil }
         #expect(model.selectedInfo?.disk?.isFragmented == false, "not counted yet")
         try await eventually(timeout: .seconds(3)) { await store.countings[dev.id] == 1 }
         await store.releaseCountings()
 
-        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.disk?.isFragmented == true }
+        try await observing { model.selectedInfo?.disk?.isFragmented == true }
         #expect(item(model, "dev")?.canCompact == true)
         running.cancel()
     }
@@ -162,10 +162,10 @@ extension LibraryModelTests {
 
         await model.compact(try #require(item(model, "dev")))
 
-        try await eventually(timeout: .seconds(3)) { model.failure != nil }
+        try await observing { model.failure != nil }
         #expect(model.failure?.action == .compact && model.failure?.machine == "dev")
         #expect(String(describing: try #require(model.failure?.error)) == refusal.description)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction == nil }
+        try await observing { item(model, "dev")?.compaction == nil }
         running.cancel()
     }
 }

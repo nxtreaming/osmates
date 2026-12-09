@@ -300,7 +300,11 @@ import Testing
         let second = makeWatch()
         let running = Task { await second.run() }
         defer { running.cancel() }
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { await second.hasBaseline(of: id) }
+        // The run takes the baseline back as it begins, whenever its task gets a thread; the test's limit bounds it.
+        while await !second.hasBaseline(of: id), !Task.isCancelled {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(await second.hasBaseline(of: id))
         await take(second, .state(.running, detail: nil))
         await stop(second)
         #expect(changes().map(\.0) == [".git/hooks/pre-commit"])
@@ -313,7 +317,7 @@ import Testing
         let third = makeWatch(rejoinWait: .milliseconds(10))
         let left = Task { await third.run() }
         defer { left.cancel() }
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { target.reports(of: id).count == 2 }
+        try #require(await target.untilReports(of: id, count: 2))
         #expect(target.reports(of: id).last?.changes.map(\.path) == ["Makefile"])
         #expect(store.stored[id] == nil)
     }

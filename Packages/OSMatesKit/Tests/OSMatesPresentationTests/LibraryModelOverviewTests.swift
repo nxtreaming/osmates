@@ -14,19 +14,19 @@ extension LibraryModelTests {
         let model = makeModel()
         let running = try await run(model)
         model.selection = dev.id
-        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.status.id == dev.id }
+        try await observing { model.selectedInfo?.status.id == dev.id }
         let entry = try #require(item(model, "dev"))
         #expect(!model.overviewFacts(of: entry).infoIsStale)
 
         service.interrupt(with: TestFailure())
         model.refreshInfo()
 
-        try await eventually(timeout: .seconds(3)) { model.selectedInfoIsStale }
+        try await observing { model.selectedInfoIsStale }
         #expect(model.selectedInfo?.status.id == dev.id, "what showed stays, said to be out of date")
         #expect(model.overviewFacts(of: entry).infoIsStale)
         service.restart(as: supervisor)
         model.refreshInfo()
-        try await eventually(timeout: .seconds(3)) { !model.selectedInfoIsStale }
+        try await observing { !model.selectedInfoIsStale }
         running.cancel()
     }
 
@@ -36,10 +36,10 @@ extension LibraryModelTests {
         let model = makeModel()
         let running = try await run(model)
         model.selection = dev.id
-        try await eventually(timeout: .seconds(3)) { model.selectedInfo != nil }
+        try await observing { model.selectedInfo != nil }
         service.interrupt(with: TestFailure())
         model.refreshInfo()
-        try await eventually(timeout: .seconds(3)) { model.selectedInfoIsStale }
+        try await observing { model.selectedInfoIsStale }
 
         model.selection = desk.id
 
@@ -57,7 +57,7 @@ extension LibraryModelTests {
         let running = try await run(model)
         await store.holdCompactions()
         await model.compact(try #require(item(model, "dev")))
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction?.fraction == 0.5 }
+        try await observing { item(model, "dev")?.compaction?.fraction == 0.5 }
         let job = try #require(item(model, "dev")?.compaction?.job)
 
         await reads.fail(with: TestFailure())
@@ -77,7 +77,7 @@ extension LibraryModelTests {
         #expect(item(model, "dev")?.compaction?.job == job, "the listing no longer names it, its result is not read")
         #expect(model.failure == nil)
         await reads.answer()
-        try await eventually(timeout: .seconds(3)) { model.failure != nil }
+        try await observing { model.failure != nil }
         #expect(model.failure?.action == .compact && model.failure?.machine == "dev")
         #expect(String(describing: try #require(model.failure?.error)) == refusal.description)
         #expect(item(model, "dev")?.compaction == nil)
@@ -92,12 +92,12 @@ extension LibraryModelTests {
         let running = try await run(model)
         await store.holdCompactions()
         await model.compact(try #require(item(model, "dev")))
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction?.fraction == 0.5 }
+        try await observing { item(model, "dev")?.compaction?.fraction == 0.5 }
         let job = try #require(item(model, "dev")?.compaction?.job)
 
         await reads.fail(with: ServiceError.noSuchJob(job.description))
 
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction == nil }
+        try await observing { item(model, "dev")?.compaction == nil }
         #expect(await reads.failed == 1, "a job osmatesd no longer knows is not asked for again")
         #expect(model.failure == nil)
         await store.releaseCompactions()
@@ -150,7 +150,7 @@ extension LibraryModelTests {
         _ = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
-        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .running }
+        try await observing { item(model, "dev")?.state == .running }
         let dev = try #require(item(model, "dev"))
 
         let facts = model.overviewFacts(of: dev)

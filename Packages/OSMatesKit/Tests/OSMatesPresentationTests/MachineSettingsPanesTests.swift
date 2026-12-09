@@ -156,13 +156,13 @@ extension MachineSettingsModelTests {
 
         await model.addShare(folder: URL(filePath: "/Users/alex/src"))
         await model.addShare(folder: URL(filePath: "/Users/alex/notes"))
-        try await eventually(timeout: .seconds(3)) {
+        try await observing {
             model.shares.count == 2 && !model.shares.contains(where: \.isApplying)
         }
         #expect(model.shares.map(\.holdsRepository) == [true, false])
 
         await model.setReadOnly(true, of: "src")
-        try await eventually(timeout: .seconds(3)) {
+        try await observing {
             model.shares.first?.share.readOnly == true && model.shares.first?.isApplying == false
         }
         #expect(model.shares.map(\.holdsRepository) == [false, false])

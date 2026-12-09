@@ -173,7 +173,7 @@ import Testing
         try logs("before.example")
         let recorder = recorder()
         await serve(recorder, call(10))
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { log.reads == 1 }
+        try #require(await log.untilReads(1))
         try logs("gone.example")
         log.rotateAway(2, of: file)
         try logs("kept.example")
@@ -188,8 +188,9 @@ import Testing
     @Test func leavesOutLinesThatAreNoRecordOfItsMachine() async throws {
         let recorder = recorder()
         await serve(recorder, call(10))
+        // The first call's copy reads the log before the line comes, so the second call's copy meets it alone.
+        try #require(await log.untilReads(1))
         log.appendLine(Data("not a record".utf8), to: file)
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { log.reads == 1 }
         await serve(recorder, call(11))
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .missed } }
         try logs("kept.example")
@@ -212,7 +213,7 @@ import Testing
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .missed } }
         try logs("b.example")
         await serve(recorder, call(12))
-        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { log.reads == 3 }
+        try #require(await log.untilReads(3))
         store.setRoom(1 << 40)
         await recorder.sessionEnded(Self.session)
         #expect(try copied == ["a.example", "b.example"])

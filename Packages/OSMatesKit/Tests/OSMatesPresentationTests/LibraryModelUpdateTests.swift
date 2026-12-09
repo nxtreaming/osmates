@@ -18,7 +18,7 @@ extension LibraryModelTests {
             processIdentifier: 500, phase: .outdated)
 
         service.interrupt(with: ServiceError.otherBuild(earlier))
-        try await eventually(timeout: .seconds(3)) { model.otherBuild == earlier }
+        try await observing { model.otherBuild == earlier }
         let asked = service.calls("status")
         // Ten of the model's retries.
         try await Task.sleep(for: .milliseconds(200))

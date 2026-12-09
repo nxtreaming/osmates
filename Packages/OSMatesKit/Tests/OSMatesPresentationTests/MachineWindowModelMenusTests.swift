@@ -65,7 +65,7 @@ extension MachineWindowModelTests {
             VirtualMachineEvent(sequence: .max, machine: model.spec.id, name: "dev", kind: .settingsChanged)
         ])
 
-        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
+        try #require(await service.untilCalls("events", atLeast: asked + 2))
         #expect(service.calls("info") == 1, "no read while the change is under way")
         service.releaseChanges()
         try await eventually(timeout: .seconds(3)) { service.heldReads == 1 }

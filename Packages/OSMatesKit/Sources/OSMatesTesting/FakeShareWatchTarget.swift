@@ -11,8 +11,24 @@ public final class FakeShareWatchTarget: ShareWatchTarget, Sendable {
     }
 
     private let state = Mutex(State())
+    private let reportCounts = Mutex<[VirtualMachineID: CountWatch]>([:])
 
     public init() {}
+
+    private func reportCount(of id: VirtualMachineID) -> CountWatch {
+        reportCounts.withLock { counts in
+            if let count = counts[id] { return count }
+            let count = CountWatch()
+            counts[id] = count
+            return count
+        }
+    }
+
+    // Returns once the watch reported changed return paths of the machine `count` times, as the reports come: false
+    // only when the test's time limit or its cancel ended the wait.
+    public func untilReports(of id: VirtualMachineID, count: Int) async -> Bool {
+        await reportCount(of: id).until { $0 >= count }
+    }
 
     // Nil: the machine does not run.
     public func set(_ machine: WatchedMachine?, for id: VirtualMachineID) {
@@ -34,7 +50,12 @@ public final class FakeShareWatchTarget: ShareWatchTarget, Sendable {
     }
 
     public func announce(_ kind: VirtualMachineEvent.Kind, for id: VirtualMachineID, name: String) async {
-        state.withLock { $0.announced.append((id, kind)) }
+        state.withLock { state in
+            state.announced.append((id, kind))
+            if case .returnPathsChanged = kind {
+                reportCount(of: id).add()
+            }
+        }
     }
 }
 

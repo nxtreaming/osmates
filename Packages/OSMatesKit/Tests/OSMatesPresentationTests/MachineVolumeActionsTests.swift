@@ -121,7 +121,7 @@ extension MachineCreatorModelTests {
         model.volume = MachineVolumeActionsTests.drive.id
 
         #expect(model.request?.volume == MachineVolumeActionsTests.drive.id)
-        try await eventually(timeout: .seconds(3)) { model.estimate?.volumeName == "Samsung T7" }
+        try await observing { model.estimate?.volumeName == "Samsung T7" }
     }
 
     @Test func aMacOSMachineOnADriveSaysWhatICloudDoes() async throws {

@@ -20,7 +20,7 @@ extension LibraryModelTests {
         await model.rename(dev, to: " Build  Server ")
 
         #expect(model.renaming == nil && model.renameRefusal == nil)
-        try await eventually(timeout: .seconds(3)) { item(model, "Build Server") != nil }
+        try await observing { item(model, "Build Server") != nil }
         #expect(item(model, "Build Server")?.hostName == "dev")
         running.cancel()
     }
@@ -65,7 +65,7 @@ extension LibraryModelTests {
         let dev = try #require(item(model, "dev"))
         model.beginRenaming(dev)
         await model.rename(dev, to: "Build Server")
-        try await eventually(timeout: .seconds(3)) { item(model, "Build Server") != nil }
+        try await observing { item(model, "Build Server") != nil }
 
         model.searchText = "dev"
         #expect(model.visibleItems.map(\.name) == ["Build Server"])
