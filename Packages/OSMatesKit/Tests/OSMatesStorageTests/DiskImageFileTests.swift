@@ -291,7 +291,7 @@ import Testing
     }
 
     // ADR-0104 point 11: one failed write ends the copy with its errno, whatever fcopyfile returns after QUIT, and
-    // leaves nothing behind.
+    // leaves nothing behind. The double asks again at each CONTINUE, so one answer says the copy stopped there.
     @Test(arguments: [(ENOSPC, ENOSPC), (EDQUOT, EDQUOT), (ENOSPC, ECANCELED), (EIO, EIO)])
     func aHandedCopyStopsAtTheFirstFailedWrite(_ failure: Int32, _ returned: Int32) throws {
         let source = try file("win.iso", "ISO")
@@ -300,12 +300,10 @@ import Testing
         let destination = folder.appending(path: "staged.iso")
         let writes = CopyfileData(stage: COPYFILE_ERR, errno: failure, returning: returned)
         let copy = HandedCopy(size: 3, progress: { _, _ in }, copyData: writes.copyData)
-        let started = ContinuousClock.now
 
         let thrown = #expect(throws: (any Error).self) {
             try copy.run(from: handle.fileDescriptor, name: "win.iso", to: destination)
         }
-        #expect(ContinuousClock.now - started < .seconds(1))
         if failure == EIO {
             #expect(thrown as? StorageError == .handedFileUnreadable("win.iso", String(cString: strerror(EIO))))
         } else {
