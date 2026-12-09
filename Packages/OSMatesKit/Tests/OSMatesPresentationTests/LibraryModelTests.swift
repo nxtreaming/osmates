@@ -107,6 +107,23 @@ import Testing
         _ = try await creating.value
     }
 
+    // ADR-0159: a bundle Finder opens before osmatesd answered waits for the listing, which says whether it is the
+    // library's own or a copy.
+    @Test func anOpenedBundleWaitsForTheListing() async throws {
+        let dev = try await machine("dev")
+        let model = makeModel()
+        let copy = URL(filePath: "/Users/me/Desktop/dev copy.osmate", directoryHint: .isDirectory)
+        #expect(model.opened(bundle: copy) == .unknown)
+
+        let running = try await run(model)
+        try await observing { item(model, "dev")?.bundle != nil }
+        let bundle = try #require(item(model, "dev")?.bundle)
+
+        #expect(model.opened(bundle: bundle) == .machine(dev.id))
+        #expect(model.opened(bundle: copy) == .copy)
+        running.cancel()
+    }
+
     @Test func followsAStateChangeWithinOneEvent() async throws {
         let dev = try await machine("dev")
         let model = makeModel()

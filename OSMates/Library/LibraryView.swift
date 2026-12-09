@@ -37,6 +37,7 @@ struct LibraryView: View {
     @State private var diagnostics: DiagnosticsModel?
     // A question's link that came before the library met osmatesd, for the copy that runs it.
     @State private var unshownQuestion: URL?
+    @State private var unopenedBundle: URL?
 
     var body: some View {
         LibraryShell(
@@ -147,6 +148,10 @@ struct LibraryView: View {
         .onChange(of: model.isLoaded) { _, loaded in
             if loaded {
                 unshownQuestion = nil
+                if let bundle = unopenedBundle {
+                    unopenedBundle = nil
+                    openBundle(bundle)
+                }
             }
         }
         // A deleted machine's Settings window forgets its last pane (ADR-0079).
@@ -301,13 +306,17 @@ struct LibraryView: View {
     // A bundle where the library keeps it selects its machine; a copy, as Finder's Duplicate makes, stays out of the
     // library (ADR-0159).
     private func openBundle(_ url: URL) {
-        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-        if let entry = model.items.first(where: {
-            $0.bundle?.standardizedFileURL.resolvingSymlinksInPath().path == path
-        }) {
-            navigation.show(machine: entry.id)
-            return
+        switch model.opened(bundle: url) {
+        case .machine(let id):
+            navigation.show(machine: id)
+        case .unknown:
+            unopenedBundle = url
+        case .copy:
+            reportCopy(url)
         }
+    }
+
+    private func reportCopy(_ url: URL) {
         let copy = Explanation(
             problem: String(
                 localized:
