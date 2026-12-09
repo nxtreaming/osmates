@@ -18,6 +18,8 @@ public final class FakeDisplayPictures: Sendable {
     }
 
     private let state: Mutex<State>
+    private let frameReadCount = CountWatch()
+    private let pictureCount = CountWatch()
 
     public init(frame: FrameID? = nil) {
         state = Mutex(State(frame: frame))
@@ -27,6 +29,7 @@ public final class FakeDisplayPictures: Sendable {
         await withCheckedContinuation { continuation in
             let waits = state.withLock { state in
                 state.frameReads += 1
+                frameReadCount.set(state.frameReads)
                 if state.holdsFrames { state.waitingFrames.append(continuation) }
                 return state.holdsFrames
             }
@@ -39,6 +42,7 @@ public final class FakeDisplayPictures: Sendable {
         await withCheckedContinuation { continuation in
             let waits = state.withLock { state in
                 state.sizes.append(maxPixelSize)
+                pictureCount.set(state.sizes.count)
                 if state.holdsPictures { state.waitingPictures.append(continuation) }
                 return state.holdsPictures
             }
@@ -55,6 +59,16 @@ public final class FakeDisplayPictures: Sendable {
 
     public var frameReads: Int {
         state.withLock { $0.frameReads }
+    }
+
+    // Each returns once the count is reached, as it changes: false only when the test's time limit or its cancel ended
+    // the wait.
+    public func untilFrameReads(_ count: Int) async -> Bool {
+        await frameReadCount.until { $0 == count }
+    }
+
+    public func untilPictures(_ count: Int) async -> Bool {
+        await pictureCount.until { $0 == count }
     }
 
     // A nil png keeps the pixels.

@@ -208,12 +208,12 @@ import Testing
         #expect(model.forwards.isEmpty)
 
         _ = try await supervisor.changeForwards(of: "dev", adding: [web], removing: [])
-        try await eventually(timeout: .seconds(3)) { model.forwards == [ForwardStatus(forward: web, state: .stopped)] }
+        try await observing { model.forwards == [ForwardStatus(forward: web, state: .stopped)] }
 
         let served = [ForwardStatus(forward: web, state: .listening, connections: 2)]
         control.forwardStatuses = served
         try await run(machine)
-        try await eventually(timeout: .seconds(3)) { model.forwards == served }
+        try await observing { model.forwards == served }
     }
 
     @Test func clipboardForWindowsAndLinux() async throws {
@@ -253,7 +253,7 @@ import Testing
         let model = try await model(machine)
 
         await model.addShare(folder: URL(filePath: "/Users/me/src"))
-        try await eventually(timeout: .seconds(3)) { model.shares.first?.unmounted != nil }
+        try await observing { model.shares.first?.unmounted != nil }
         #expect(model.shares.map(\.unmounted) == ["its agent has not answered yet"])
         #expect(model.shares.first?.problem == nil)
     }
@@ -307,9 +307,9 @@ import Testing
         control.settingDelay = .milliseconds(300)
 
         let adding = Task { await model.addShare(folder: URL(filePath: "/Users/me/Documents")) }
-        try await eventually(timeout: .seconds(3)) { model.shares.first?.isApplying == true }
+        try await observing { model.shares.first?.isApplying == true }
         #expect(model.shares.map(\.share.name) == ["Documents"])
-        try await eventually { clock.sleepers == 1 }
+        try #require(await clock.untilSleepers(1))
         clock.advance(by: .milliseconds(300))
         await adding.value
         #expect(model.shares.first?.isApplying == false)
@@ -466,9 +466,9 @@ import Testing
         try await run(machine)
         let following = Task { await model.run() }
         defer { following.cancel() }
-        try await eventually(timeout: .seconds(3)) { model.isKeepingMacAwake }
+        try await observing { model.isKeepingMacAwake }
         try await supervisor.report(.paused, detail: nil, for: machine.id)
-        try await eventually(timeout: .seconds(3)) { !model.isKeepingMacAwake }
+        try await observing { !model.isKeepingMacAwake }
         await model.setKeepsMacAwake(false)
         #expect(control.appliedChanges.last == .keepsMacAwake(false), "the worker takes it at once")
         #expect(try await library.machine(named: machine.name).keepsMacAwake == nil)
@@ -680,7 +680,7 @@ import Testing
 
         _ = try await supervisor.change(.cpuCount(5), of: "dev")
 
-        try await eventually(timeout: .seconds(3)) { model.configuration?.cpuCount == 5 }
+        try await observing { model.configuration?.cpuCount == 5 }
     }
 
     @Test func aDeletedMachineEndsTheRunWithoutAnAlert() async throws {
@@ -688,7 +688,7 @@ import Testing
         let model = try await model(machine)
         let asked = service.calls("events")
         let running = Task { await model.run() }
-        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
+        try #require(await service.untilCalls("events", atLeast: asked + 2))
 
         try await supervisor.deleteMachine(named: "dev")
 
@@ -715,19 +715,17 @@ import Testing
         let asked = service.calls("events")
         let running = Task { await model.run() }
         defer { running.cancel() }
-        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
+        try #require(await service.untilCalls("events", atLeast: asked + 2))
 
         service.interrupt(with: TestFailure())
-        try await eventually(timeout: .seconds(3)) { model.connectionProblem != nil }
+        try await observing { model.connectionProblem != nil }
         let tries = service.calls("status")
-        try await eventually(timeout: .seconds(3)) { service.calls("status") >= tries + 3 }
+        try #require(await service.untilCalls("status", atLeast: tries + 3))
         #expect(model.failure == nil && model.isLoaded && !model.isGone)
         _ = try await supervisor.change(.cpuCount(3), of: "dev")
         service.restart(as: supervisor)
 
-        try await eventually(timeout: .seconds(3)) {
-            model.connectionProblem == nil && model.configuration?.cpuCount == 3
-        }
+        try await observing { model.connectionProblem == nil && model.configuration?.cpuCount == 3 }
         #expect(model.failure == nil)
     }
 

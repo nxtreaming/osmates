@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Synchronization
 
 // osmatesd as a client sees it across a restart: the supervisor it reaches changes, requests fail while it is gone,
@@ -26,6 +27,29 @@ final class ForwardingService: VirtualMachineService {
 
     func calls(_ name: String) -> Int {
         state.withLock { $0.calls[name] ?? 0 }
+    }
+
+    private let callCounts = Mutex<[String: CountWatch]>([:])
+
+    private func callCount(_ name: String) -> CountWatch {
+        callCounts.withLock { counts in
+            if let count = counts[name] { return count }
+            let count = CountWatch()
+            counts[name] = count
+            return count
+        }
+    }
+
+    // Under the state's lock, so that the counts' waits see them in order.
+    private func called(_ name: String, in calls: inout [String: Int]) {
+        calls[name, default: 0] += 1
+        callCount(name).set(calls[name] ?? 0)
+    }
+
+    // Returns once the request was asked `count` times in all, as they come: false only when the test's time limit or
+    // its cancel ended the wait.
+    func untilCalls(_ name: String, atLeast count: Int) async -> Bool {
+        await callCount(name).until { $0 >= count }
     }
 
     var callCount: Int {
@@ -93,9 +117,20 @@ final class ForwardingService: VirtualMachineService {
         listings.withLock { $0.waiting.count }
     }
 
+    private let heldListingCount = CountWatch()
+
+    // Returns once `count` listings wait for `releaseListings()`, as they come: false only when the test's time limit
+    // or its cancel ended the wait.
+    func untilHeldListings(_ count: Int) async -> Bool {
+        await heldListingCount.until { $0 == count }
+    }
+
     func releaseListings() {
         let waiting = listings.withLock { state in
-            defer { state.waiting = [] }
+            defer {
+                state.waiting = []
+                heldListingCount.set(0)
+            }
             return state.waiting
         }
         for continuation in waiting {
@@ -178,7 +213,7 @@ final class ForwardingService: VirtualMachineService {
     private func current(_ name: String) throws -> any VirtualMachineService {
         origins.withLock { _ = $0.insert(AuditContext.origin) }
         return try state.withLock { state in
-            state.calls[name, default: 0] += 1
+            called(name, in: &state.calls)
             if let outage = state.outage { throw outage }
             return state.service
         }
@@ -205,7 +240,7 @@ final class ForwardingService: VirtualMachineService {
     // Each counts as `info`, and one that asks for the space as `infoWithSpace` too (ADR-0124).
     func info(of machine: String, includingSpace: Bool) async throws -> MachineInfo {
         if includingSpace {
-            state.withLock { $0.calls["infoWithSpace", default: 0] += 1 }
+            state.withLock { called("infoWithSpace", in: &$0.calls) }
             if spaceRequests.withLock({ $0.holds }) {
                 await withCheckedContinuation { continuation in
                     spaceRequests.withLock { $0.waiting.append(continuation) }
@@ -312,7 +347,7 @@ final class ForwardingService: VirtualMachineService {
     }
     func library(includingSpace: Bool) async throws -> LibraryListing {
         if includingSpace {
-            state.withLock { $0.calls["libraryWithSpace", default: 0] += 1 }
+            state.withLock { called("libraryWithSpace", in: &$0.calls) }
         }
         let listing = try await current("library").library(includingSpace: includingSpace)
         let holds = listings.withLock { state in
@@ -321,7 +356,10 @@ final class ForwardingService: VirtualMachineService {
         }
         if holds {
             await withCheckedContinuation { continuation in
-                listings.withLock { $0.waiting.append(continuation) }
+                listings.withLock { state in
+                    state.waiting.append(continuation)
+                    heldListingCount.set(state.waiting.count)
+                }
             }
         }
         return listing

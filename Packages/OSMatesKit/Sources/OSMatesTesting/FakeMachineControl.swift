@@ -231,6 +231,7 @@ public final class FakeMachineControl: MachineControl {
     public func answer(_ call: String) {
         let waiting = hanging.withLock { hanging in
             hanging.calls.remove(call)
+            heldCount(call).set(0)
             return hanging.waiting.removeValue(forKey: call) ?? []
         }
         for continuation in waiting {
@@ -243,11 +244,31 @@ public final class FakeMachineControl: MachineControl {
         hanging.withLock { $0.waiting[call]?.count ?? 0 }
     }
 
+    private let heldCounts = Mutex<[String: CountWatch]>([:])
+
+    private func heldCount(_ call: String) -> CountWatch {
+        heldCounts.withLock { counts in
+            if let count = counts[call] { return count }
+            let count = CountWatch()
+            counts[call] = count
+            return count
+        }
+    }
+
+    // Returns once `count` calls by that name wait for `answer(_:)`, as they come: false only when the test's time
+    // limit or its cancel ended the wait.
+    public func untilHeld(_ call: String, _ count: Int) async -> Bool {
+        await heldCount(call).until { $0 == count }
+    }
+
     private func pass(_ call: String) async {
         while hanging.withLock({ $0.calls.contains(call) }) {
             await withCheckedContinuation { continuation in
                 let waits = hanging.withLock { hanging in
-                    if hanging.calls.contains(call) { hanging.waiting[call, default: []].append(continuation) }
+                    if hanging.calls.contains(call) {
+                        hanging.waiting[call, default: []].append(continuation)
+                        heldCount(call).set(hanging.waiting[call]?.count ?? 0)
+                    }
                     return hanging.calls.contains(call)
                 }
                 if !waits { continuation.resume() }

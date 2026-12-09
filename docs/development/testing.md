@@ -142,8 +142,8 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
   waits, the summary of a guest's refused requests, Activity's tail interval, a forward's UDP idle, retries and notices,
   and a diagnostics collection's bounds wait the same way. Leases and the agent pointer's pace stay on the Mac's time,
   and so do the runner's re-checks of its own state every 50 to 100 ms, whose deadlines count on its clock.
-- A test hands such code a `ManualClock` from `OSMatesTesting`, waits with `eventually` until `sleepers` says the code
-  waits on it, and moves it with `advance(by:)`. A limit is checked on that clock: moved to just short of it, the
+- A test hands such code a `ManualClock` from `OSMatesTesting`, waits until `sleepers` says the code waits on it, with
+  `untilSleepers(_:)` rather than a timed `eventually`, and moves it with `advance(by:)`. A limit is checked on that clock: moved to just short of it, the
   waiter still sleeps; moved the rest of the way, it answers. "Nothing happens meanwhile" moves the clock past the time
   and looks, rather than sleeping and looking.
 - A running machine's heartbeats and guest monitor wait on the runner's clock too, so on a `ManualClock` they go round
@@ -159,7 +159,10 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
   waits for a snapshot is seen waiting by the runner's `agentWaiters`, and a machine's second setting change by the
   supervisor's `turns`. A model's observable state is waited for with `observing(until:)` from
   `OSMatesExpectations`, which looks again at each change of what its condition read: a target's `@MainActor` suites
-  share one main thread, and on CI's 3 cores a library model's load waited more than 3 seconds for its turns.
+  share one main thread, and on CI's 3 cores a library model's load waited more than 3 seconds for its turns. A fake's
+  count is waited for the same way, through a `CountWatch` it keeps: the clock's sleepers, the Dock tile's pictures,
+  the calls a fake machine control holds, and the requests and held listings of the presentation tests'
+  `ForwardingService`.
 - Each module keeps a test or two on the real clock, with bounds that only tell one outcome from another, so that the
   default clock's wiring still runs.
 

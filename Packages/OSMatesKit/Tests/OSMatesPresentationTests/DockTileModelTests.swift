@@ -40,7 +40,7 @@ import Testing
 
     // The next look, once the last one waits out its second.
     func nextSecond() async throws {
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await clock.untilSleepers(1))
         clock.advance(by: .seconds(1))
     }
 
@@ -51,7 +51,7 @@ import Testing
 
         tile.show(Self.report(.running))
 
-        try await eventually(timeout: .seconds(3)) { tile.screen != nil }
+        try await observing { tile.screen != nil }
         #expect(display.pictureSizes == [DockTileModel.pixelSize])
         #expect(DockTileModel.pixelSize == 256)
         tile.show(nil)
@@ -61,7 +61,7 @@ import Testing
         display.show(frame: Self.first)
         let tile = model()
         tile.show(Self.report(.running))
-        try await eventually(timeout: .seconds(3)) { tile.screen != nil }
+        try await observing { tile.screen != nil }
 
         try await nextSecond()
         try await nextSecond()
@@ -70,7 +70,7 @@ import Testing
         display.show(frame: Self.second, png: Data([2]))
         try await nextSecond()
 
-        try await eventually(timeout: .seconds(3)) { tile.screen?.png == Data([2]) }
+        try await observing { tile.screen?.png == Data([2]) }
         #expect(display.pictureSizes.count == 2)
         tile.show(nil)
     }
@@ -79,8 +79,8 @@ import Testing
     @Test func keepsATakenScreenOnlyWhenItsPixelsChanged() async throws {
         let tile = model()
         tile.show(Self.report(.running))
-        try await eventually(timeout: .seconds(3)) { tile.screen != nil }
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try await observing { tile.screen != nil }
+        try #require(await clock.untilSleepers(1))
         #expect(display.pictureSizes.count == 1, "one look a second")
         let changes = Changes()
         withObservationTracking {
@@ -90,13 +90,13 @@ import Testing
         }
 
         clock.advance(by: .seconds(1))
-        try await eventually(timeout: .seconds(3)) { display.pictureSizes.count == 2 }
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await display.untilPictures(2))
+        try #require(await clock.untilSleepers(1))
         #expect(changes.count.withLock { $0 } == 0)
 
         display.show(png: Data([2]))
         clock.advance(by: .seconds(1))
-        try await eventually(timeout: .seconds(3)) { tile.screen?.png == Data([2]) }
+        try await observing { tile.screen?.png == Data([2]) }
         #expect(changes.count.withLock { $0 } == 1)
         tile.show(nil)
     }
@@ -110,11 +110,11 @@ import Testing
     func aHeldGuestKeepsTheLastScreenAndIsNotLookedAt(_ held: MachineReport) async throws {
         let tile = model()
         tile.show(Self.report(.running))
-        try await eventually(timeout: .seconds(3)) { tile.screen != nil }
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try await observing { tile.screen != nil }
+        try #require(await clock.untilSleepers(1))
 
         tile.show(held)
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 0 }
+        try #require(await clock.untilSleepers(0))
         clock.advance(by: .seconds(5))
         display.show(png: Data([2]))
         try await Task.sleep(for: .milliseconds(50))
@@ -123,7 +123,7 @@ import Testing
         #expect(tile.screen?.png == Data([1]))
 
         tile.show(Self.report(.running))
-        try await eventually(timeout: .seconds(3)) { tile.screen?.png == Data([2]) }
+        try await observing { tile.screen?.png == Data([2]) }
         tile.show(nil)
     }
 
@@ -133,7 +133,7 @@ import Testing
         display.holdFrames()
         let tile = model()
         tile.show(Self.report(.running))
-        try await eventually(timeout: .seconds(3)) { display.frameReads == 1 }
+        try #require(await display.untilFrameReads(1))
 
         tile.show(held)
         display.releaseFrames()
@@ -148,12 +148,12 @@ import Testing
     func anEndedMachineShowsTheAppIcon(_ state: VirtualMachineState) async throws {
         let tile = model()
         tile.show(Self.report(.running))
-        try await eventually(timeout: .seconds(3)) { tile.screen != nil }
+        try await observing { tile.screen != nil }
 
         tile.show(Self.report(state))
 
         #expect(tile.screen == nil)
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 0 }
+        try #require(await clock.untilSleepers(0))
     }
 
     @Test func theEndOfTheReportsShowsTheAppIcon() async throws {
@@ -161,7 +161,7 @@ import Testing
         let (reports, continuation) = AsyncStream<MachineReport>.makeStream()
         let following = Task { await tile.follow(reports) }
         continuation.yield(Self.report(.running))
-        try await eventually(timeout: .seconds(3)) { tile.screen != nil }
+        try await observing { tile.screen != nil }
 
         continuation.finish()
         await following.value
@@ -182,18 +182,18 @@ import Testing
     @Test func aFailedPictureKeepsTheLastScreen() async throws {
         let tile = model()
         tile.show(Self.report(.running))
-        try await eventually(timeout: .seconds(3)) { tile.screen != nil }
+        try await observing { tile.screen != nil }
         display.failPictures(true)
         display.show(png: Data([2]))
 
         try await nextSecond()
-        try await eventually(timeout: .seconds(3)) { display.pictureSizes.count == 2 }
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await display.untilPictures(2))
+        try #require(await clock.untilSleepers(1))
         #expect(tile.screen?.png == Data([1]))
 
         display.failPictures(false)
         clock.advance(by: .seconds(1))
-        try await eventually(timeout: .seconds(3)) { tile.screen?.png == Data([2]) }
+        try await observing { tile.screen?.png == Data([2]) }
         tile.show(nil)
     }
 
@@ -201,7 +201,7 @@ import Testing
         display.holdPictures()
         let tile = model()
         tile.show(Self.report(.running))
-        try await eventually(timeout: .seconds(3)) { display.pictureSizes.count == 1 }
+        try #require(await display.untilPictures(1))
 
         tile.show(Self.report(.paused))
         display.releasePictures()
@@ -226,11 +226,11 @@ import Testing
             timing: DockTileModel.Timing(interval: .seconds(1), clock: clock))
         let following = Task { await tile.follow(await runner.reports()) }
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await eventually(timeout: .seconds(3)) { tile.screen != nil }
+        try await observing { tile.screen != nil }
         let machine = try #require(engine.machines.first)
 
         try await nextSecond()
-        try await eventually(timeout: .seconds(3)) { clock.sleepers == 1 }
+        try #require(await clock.untilSleepers(1))
         #expect(machine.screenshotSizes == [DockTileModel.pixelSize])
 
         machine.finish(with: .stopped)
