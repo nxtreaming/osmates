@@ -391,9 +391,10 @@ next launch, and both when you're done ([ADR-0240](../adr/0240-osmatesd-finds-ne
 A Debug `osmatesd` reads `TestMacOSVersion` from `com.osmates.OSMates.Daemon`'s defaults at its launch, such as
 `26.4`, and takes this Mac for that macOS when it is earlier than the Mac's own: the app, the command line, MCP and each
 worker then follow the previous macOS's paths, as on a Mac on 26 ([ADR-0221](../adr/0221-current-and-previous-macos.md)).
-Unit tests reach the same paths with an injected `HostMacOS`. With no Mac on 26, the two are how a release checks
-macOS 26, in [Check on the previous macOS](releasing.md#check-on-the-previous-macos). Delete the default and restart
-`osmatesd` after.
+Unit tests reach the same paths with an injected `HostMacOS`, and CI's macOS 26 job runs the host-side suites on macOS
+26 itself ([CI checks](#ci-checks)). With no Mac on 26, these are how a release checks macOS 26, in
+[Check on the previous macOS](releasing.md#check-on-the-previous-macos). Delete the default and restart `osmatesd`
+after.
 
 `CloudImages.runsAnX86ProgramThroughRosetta` needs a Debug build too: it writes `TestRosettaAvailability` to
 `com.osmates.OSMates.Daemon`'s defaults, which a Debug `osmatesd` reads in place of the Mac's answer for Rosetta for
@@ -583,32 +584,42 @@ Actions tab. Its jobs read the repository and nothing else, and use no secrets
 maintainer to approve each run.
 
 SDKs, Schemas, Docs links, Sign-off and Changes start at once. Lint, Frameworks, Agent and scripts and Agent on Linux
-start after Changes, and the four jobs that link the frameworks after Frameworks, so a run takes about as long as its
-longest chain. A pull request whose files are all in `sdk/` and `integrations/` skips every job after Changes, and
-SDKs, Schemas, Docs links and Sign-off check it on Ubuntu. The macOS jobs run on the `xcode-27` runner:
+start after Changes, the four jobs that link the frameworks after Frameworks, and macOS 26 after Unit tests and App, so
+a run takes about as long as its longest chain. A pull request whose files are all in `sdk/` and `integrations/` skips
+every job after Changes, and SDKs, Schemas, Docs links and Sign-off check it on Ubuntu. The macOS jobs run on the
+`xcode-27` runner, and macOS 26 on `macos-26`:
 
 | Job | What it checks |
 | --- | --- |
 | Changes | Whether a pull request changes a file outside `sdk/` and `integrations/`, from the diff of its merge commit against the base, where a moved file counts at both paths; a push or a run by hand counts as one that does. |
 | Frameworks | That GitHub's cache holds libtpms, the GPU renderer and DXMT for their scripts and manifests; one it lacks is built and saved as soon as it is built, the renderer after ANGLE. Unit tests, Timing, Integration build and App start after it. |
 | Lint | `make lint`. |
-| Unit tests | `make api-baseline`, then on one build `make test-swift` with `APIBaselineTests`, `make test-repository` with `ReferenceTests` and `make test-fuzz-corpus`, each step also after another failed. |
+| Unit tests | `make api-baseline`, then on one build `make test-swift` with `APIBaselineTests`, `make test-repository` with `ReferenceTests` and `make test-fuzz-corpus`, each step also after another failed. Before them it packs the bundles macOS 26 runs, with this Xcode's Swift Testing. |
 | Timing | `make test-timing` on a build of its own, with the bounds a Mac has, then its figures in the log. Not a required check. |
+| macOS 26 | The host-side suites `scripts/test/previous-macos.sh` lists, from the Unit tests build, on macOS 26.7.2: disk images through `diskutil` and `hdiutil`, ISO, UDF and WIM files, the import readers, seed images and the private mount folder. Then App's Debug build opens to its library window ([ADR-0247](../adr/0247-host-tests-on-macos-26-in-ci.md)). |
 | Agent and scripts | `make test-agent` and `make test-scripts`, without the package's build. |
 | SDKs | `make test-sdk` on Ubuntu, with Python 3.12, Node 22.18 and the image's Ruby; a suite that skips for a missing tool fails the job. |
 | Agent on Linux | The agent's `cargo test --locked` on arm64 Ubuntu, where its Linux-only tests run too. |
 | Integration build | `swift build --build-tests` of `Packages/OSMatesIntegration`; the suites themselves run locally, as they need a signed build and real VMs. |
-| App | An unsigned `make build`, `make docs-reference` and that `docs/reference` is committed, and `make build-tests`. |
+| App | An unsigned `make build`, which it packs for macOS 26, `make docs-reference` and that `docs/reference` is committed, and `make build-tests`. |
 | Schemas | The published schemas against JSON Schema 2020-12. |
 | Docs links | Local Markdown links and anchors, with lychee offline. |
 | Sign-off | Pull requests only: every commit that isn't a merge has a `Signed-off-by:` line with its author's name and email. |
 | brew style, audit and livecheck | `make cask-check`, when the cask's files change. |
 
 Every job and step has a time limit: 60 minutes for the Unit tests, Timing and Integration build jobs, 30 or less for
-each test step, 120 for App and 240 for Frameworks, which builds ANGLE when the renderer's cache is gone. The jobs that
-link the frameworks restore them with `.github/actions/frameworks` and touch them, so make keeps them. A failed Unit
-tests job uploads `.build/test-results` as the `test-results` artifact, a failed Timing job as `timing-test-results`,
-and a failed Agent and scripts job as `agent-test-results` ([Deadlines and hung tests](#deadlines-and-hung-tests)).
+macOS 26 and each test step, 120 for App and 240 for Frameworks, which builds ANGLE when the renderer's cache is gone.
+The jobs that link the frameworks restore them with `.github/actions/frameworks` and touch them, so make keeps them. A
+failed Unit tests job uploads `.build/test-results` as the `test-results` artifact, a failed Timing job as
+`timing-test-results`, a failed macOS 26 job as `previous-macos-test-results`, and a failed Agent and scripts job as
+`agent-test-results` ([Deadlines and hung tests](#deadlines-and-hung-tests)).
+
+No Xcode on the `macos-26` image has the macOS 27 SDK, so the macOS 26 job builds nothing. The Unit tests job uploads
+the bundles of its suites as the artifact `previous-macos-tests` and saves Xcode 27.1's Swift Testing in GitHub's cache,
+which only this repository's runs read; Xcode 26.6's lacks symbols the bundles use. The job runs each bundle with the
+runner's `swiftpm-testing-helper` in a checkout at the same path, so `#filePath` and resource paths hold. A test of how
+a macOS tool or file system behaves belongs in one of its suites. A hosted runner starts no virtual machine, so the
+guest suites stay on the Mac.
 
 The timing tests bound how long the main thread is held, and a hosted runner's speed varies from run to run: the same
 build's steps read several times what they read on a Mac, more on a busy run than a quiet one. So they run in the Timing

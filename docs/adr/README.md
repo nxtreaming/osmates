@@ -254,3 +254,4 @@ and 0137 to 0140 were never used.
 | 0244 | [A system tool's failure keeps its command, exit status and words, and a caller maps only what its rule recognizes](0244-system-tool-failures-keep-their-words.md) | accepted |
 | 0245 | [The release soak checks each display's size by numbers, at scale 1 and 2, on three kinds of machine](0245-display-sizes-checked-by-numbers.md) | accepted |
 | 0246 | [A view captures a Wayland desktop through the ScreenCast portal, and the person's grant comes back with its restore token](0246-wayland-screens-through-the-screencast-portal.md) | accepted |
+| 0247 | [CI runs the host-side tests on GitHub's macOS 26 runner, from the build on macOS 27](0247-host-tests-on-macos-26-in-ci.md) | accepted |
