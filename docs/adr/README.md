@@ -211,7 +211,7 @@ and 0137 to 0140 were never used.
 | 0199 | [A machine on the engine has a FIDO2 security key whose every use the person confirms on the Mac, with passkeys sealed by the Secure Enclave](0199-fido-security-key-on-the-engine.md) | accepted |
 | 0200 | [The app runs the person's own coding agent over ACP, and the agent drives machines through `osmates mcp`](0200-the-persons-own-agent-over-acp.md) | accepted |
 | 0201 | [The creator's setup assistant drafts a machine with Apple's on-device model, and only the person creates it](0201-setup-assistant-on-apples-on-device-model.md) | accepted |
-| 0202 | [A Debug worker shows one Windows app in a Mac window of its own, cut from the display by the frames its agent sends, to decide on seamless app windows](0202-app-window-spike.md) | proposed |
+| 0202 | [A Debug worker shows one Windows app in a Mac window of its own, cut from the display by the frames its agent sends, to decide on seamless app windows](0202-app-window-spike.md) | superseded by ADR-0249 |
 | 0203 | [An agent's task runs on throwaway clones as trajectory entries: ATIF steps, inputs timed on the video, a manifest with checksums](0203-agent-trajectories-for-training.md) | accepted |
 | 0204 | [Fedora Workstation, CentOS Stream and openSUSE Leap install from their official ISOs with an answer disc, and any arm64 ISO installs by hand in the machine's window](0204-more-linux-isos-and-installs-by-hand.md) | accepted |
 | 0205 | [A machine runs its own hypervisor where the Mac offers it: at EL2 on the engine, in Virtualization.framework's nested mode for Linux](0205-nested-virtualization-at-el2.md) | accepted |
@@ -256,3 +256,4 @@ and 0137 to 0140 were never used.
 | 0246 | [A view captures a Wayland desktop through the ScreenCast portal, and the person's grant comes back with its restore token](0246-wayland-screens-through-the-screencast-portal.md) | accepted |
 | 0247 | [CI runs the host-side tests on GitHub's macOS 26 runner, from the build on macOS 27](0247-host-tests-on-macos-26-in-ci.md) | accepted |
 | 0248 | [A Windows machine with 3D saves its memory with its GPU stopped by its agent](0248-windows-3d-saves-memory-with-the-gpu-stopped.md) | accepted |
+| 0249 | [Windows apps show in Mac windows of their own, and each app gets a launcher in Applications](0249-windows-apps-in-mac-windows.md) | accepted |
