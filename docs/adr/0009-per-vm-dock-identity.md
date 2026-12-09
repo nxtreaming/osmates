@@ -78,3 +78,6 @@ in the bundle changes after notarization, so code-signing validation and Gatekee
   screen with the app's icon over its corner, as the Dock shows a minimized window, and otherwise the app's
   icon, through `NSDockTile.contentView`; the initials, their colors and the clipboard copy's percentage on
   the tile go. One behavior, no setting.
+- Amended by [ADR-0249](0249-windows-apps-in-mac-windows.md) on 2026-12-09: osmatesd writes and signs ad hoc a launcher app for each app of a Windows
+  machine, under `~/Applications/OSMates/<machine>`, so each Windows app has its own Dock tile, name and icon in the
+  apps-only view. The worker's own bundle and tile stay as this record has them.

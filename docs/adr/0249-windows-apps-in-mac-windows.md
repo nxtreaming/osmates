@@ -63,8 +63,9 @@ date: 2026-12-09
    when a launcher starts the machine, since Windows on the engine has one display. The worker asks for the display
    size whose work area is the screen's visible frame at the machine's scale, so the menu bar and the Dock stay the
    Mac's, and a maximised window fills what a Mac window would. The taskbar lies outside the work area, past the visible
-   frame, and is never shown. The size keeps ADR-0044's rule (width a multiple of 8 up to 4,088, height up to 4,095);
-   a screen past that gets the largest size the rule allows, centred. `SeamlessLayout` maps a guest pixel (x, y) on
+   frame, and is never shown. The size keeps the rule of [ADR-0206](0206-retina-and-hdr-displays-for-windows.md)
+   (a width that is a multiple of 8, up to 8,184 pixels a side and 16,777,216 in all); a screen past that gets the
+   largest size the rule allows, centred. `SeamlessLayout` maps a guest pixel (x, y) on
    the display to the Mac point (originX + x / scale, originY - y / scale) and back; it is recomputed when the
    screen's parameters change, and the display is resized again.
 4. **Which windows.** Every visible top-level window of the person's desktop that is on the GPU's display and not
@@ -99,8 +100,10 @@ date: 2026-12-09
 6. **What the host trusts.** `GuestWindowList`, `GuestAppList` and `GuestAppIcon` refuse, as a protocol violation that
    ends the connection, what no Windows gives: more than 128 windows or 512 apps, a coordinate past 32,767 either way,
    a frame turned inside out or not inside its `outer`, more than 64 pixels of border on a side, a DPI outside 96 to
-   480, a text past its length (title 256, name 128, image 260, app and id 512 units), a z that repeats, a digest or
-   hash that is not 64 hexadecimal digits, an icon whose bytes are not exactly its pixels. A window's place on the Mac
+   480, a text past its length (title 256, name 128, image 260, app and id 512 units), a z or a handle that repeats,
+   a handle of 0, a window owned by itself or in a loop, a work area without a display, an app id listed twice, a
+   digest or hash that is not 64 lowercase hexadecimal digits, an icon whose bytes are not exactly its pixels or whose
+   hash is not theirs. A window's place on the Mac
    is cut to the display the host shows, never the size the guest names, as ADR-0202 point 4 had it. Titles and names
    shown on the Mac are escaped and cut by `HostText` (128 bytes for a title). `agent-replies` fuzzes the three.
 7. **Frames.** `SeamlessFrames` in the worker keeps three IOSurfaces at the display's size. For each new frame it fills
