@@ -268,10 +268,10 @@ extension VirtualMachineCommand {
 
         @Option(
             help: ArgumentHelp(
-                "The processor name a guest on the OSMates engine sees, from its next start.",
+                "The processor name a guest on the OSMates engine sees.",
                 discussion: """
-                    Windows shows it as the processor's name. The maker, speed and ID stay as they were when the \
-                    machine was made.
+                    It changes only while the machine is shut down. Windows shows it as the processor's name. The \
+                    maker, speed and ID stay as they were when the machine was made.
                     """,
                 valueName: "name"))
         var processorName: String?
@@ -382,42 +382,48 @@ extension VirtualMachineCommand {
                     """))
         var watchdog: Bool?
 
-        @Flag(inversion: .prefixedNo, help: "Run x86_64 Linux programs with Rosetta, from the machine's next start.")
+        @Flag(
+            inversion: .prefixedNo,
+            help: ArgumentHelp(
+                "Run x86_64 Linux programs with Rosetta.",
+                discussion: "It changes only while the machine is shut down."))
         var rosetta: Bool?
 
         @Flag(
             name: .customLong("3d"), inversion: .prefixedNo,
             help: ArgumentHelp(
-                "Draw the machine's display with the Mac's GPU from its next start: OpenGL ES 3.0 and Vulkan on Linux, "
-                    + "Direct3D 11 and Vulkan on Windows.",
+                "Draw the machine's display with the Mac's GPU: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and "
+                    + "Vulkan on Windows.",
                 discussion: """
-                    --no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep \
-                    its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and \
-                    programs that draw with it can quit. Windows machines have it unless it is turned off, \
-                    and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines \
-                    from their creation. With it off, Windows draws Direct3D on its processors.
+                    It changes only while the machine is shut down. --no-3d goes back to the engine's 2D display. A \
+                    Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend \
+                    or a snapshot with memory restarts the GPU, and programs that draw with it can quit. Windows \
+                    machines have it unless it is turned off, and so do ubuntu-26.04-desktop, debian-13-desktop, \
+                    omarchy and fedora-44-workstation-iso machines from their creation. With it off, Windows draws \
+                    Direct3D on its processors.
                     """))
         var graphics3D: Bool?
 
         @Flag(
             name: .customLong("secure-boot"), inversion: .prefixedNo,
             help: ArgumentHelp(
-                "A Linux machine's Secure Boot with Apple's default keys, from its next start.",
+                "A Linux machine's Secure Boot with Apple's default keys.",
                 discussion: """
-                    The keys are Microsoft's UEFI CAs, which sign the shims of Debian, Ubuntu, Fedora and most \
-                    distributions. The firmware then starts only a signed boot loader, and most distributions load \
-                    only signed kernel modules. --no-secure-boot turns it off and keeps the keys. Clones keep it.
+                    It changes only while the machine is shut down. The keys are Microsoft's UEFI CAs, which sign the \
+                    shims of Debian, Ubuntu, Fedora and most distributions. The firmware then starts only a signed \
+                    boot loader, and most distributions load only signed kernel modules. --no-secure-boot turns it off \
+                    and keeps the keys. Clones keep it.
                     """))
         var secureBoot: Bool?
 
         @Flag(
             name: .customLong("security-key"), inversion: .prefixedNo,
             help: ArgumentHelp(
-                "A FIDO2 security key in a Windows or Linux guest on the OSMates engine, from its next start.",
+                "A FIDO2 security key in a Windows or Linux guest on the OSMates engine.",
                 discussion: """
-                    Each time a site uses it, the machine's window asks you, and Touch ID or your Mac's password \
-                    confirms it. Agents can't. Its passkeys stay in this machine on this Mac. --no-security-key takes \
-                    it away and erases them. Clones start without one.
+                    It changes only while the machine is shut down. Each time a site uses it, the machine's window \
+                    asks you, and Touch ID or your Mac's password confirms it. Agents can't. Its passkeys stay in this \
+                    machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.
                     """))
         var securityKey: Bool?
 
@@ -438,22 +444,21 @@ extension VirtualMachineCommand {
         @Flag(
             inversion: .prefixedNo,
             help: ArgumentHelp(
-                "Let a Windows or Linux machine run its own hypervisor, such as WSL2, Hyper-V or KVM, from its next "
-                    + "start.",
+                "Let a Windows or Linux machine run its own hypervisor, such as WSL2, Hyper-V or KVM.",
                 discussion: """
-                    It needs a Mac with an M3 chip or later, and it's off on new machines. A snapshot with memory \
-                    keeps it, and a revert to one puts it back.
+                    It changes only while the machine is shut down. It needs a Mac with an M3 chip or later, and it's \
+                    off on new machines. A snapshot with memory keeps it, and a revert to one puts it back.
                     """))
         var nestedVirtualization: Bool?
 
         @Flag(
             name: .customLong("hdr"), inversion: .prefixedNo,
             help: ArgumentHelp(
-                "An HDR display from the machine's next start, on the OSMates engine or for a Linux machine with --3d.",
+                "An HDR display on the OSMates engine, or for a Linux machine with --3d.",
                 discussion: """
-                    Its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped to the \
-                    Mac's screen. No Windows or Linux display driver draws HDR yet, so the guest stays SDR. It's off \
-                    on new machines.
+                    It changes only while the machine is shut down. Its EDID says HDR10, and a 3D scanout of 16-bit \
+                    floating point shows in EDR, tone mapped to the Mac's screen. No Windows or Linux display driver \
+                    draws HDR yet, so the guest stays SDR. It's off on new machines.
                     """))
         var hdr: Bool?
 

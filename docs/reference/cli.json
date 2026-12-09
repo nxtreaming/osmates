@@ -2165,8 +2165,8 @@
                 "valueName": "interface"
               },
               {
-                "abstract": "The processor name a guest on the OSMates engine sees, from its next start.",
-                "discussion": "Windows shows it as the processor's name. The maker, speed and ID stay as they were when the machine was made.",
+                "abstract": "The processor name a guest on the OSMates engine sees.",
+                "discussion": "It changes only while the machine is shut down. Windows shows it as the processor's name. The maker, speed and ID stay as they were when the machine was made.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2490,7 +2490,8 @@
                 "valueName": "no-watchdog"
               },
               {
-                "abstract": "Run x86_64 Linux programs with Rosetta, from the machine's next start.",
+                "abstract": "Run x86_64 Linux programs with Rosetta.",
+                "discussion": "It changes only while the machine is shut down.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2509,7 +2510,8 @@
                 "valueName": "rosetta"
               },
               {
-                "abstract": "Run x86_64 Linux programs with Rosetta, from the machine's next start.",
+                "abstract": "Run x86_64 Linux programs with Rosetta.",
+                "discussion": "It changes only while the machine is shut down.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2528,8 +2530,8 @@
                 "valueName": "no-rosetta"
               },
               {
-                "abstract": "Draw the machine's display with the Mac's GPU from its next start: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and Vulkan on Windows.",
-                "discussion": "--no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and programs that draw with it can quit. Windows machines have it unless it is turned off, and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines from their creation. With it off, Windows draws Direct3D on its processors.",
+                "abstract": "Draw the machine's display with the Mac's GPU: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and Vulkan on Windows.",
+                "discussion": "It changes only while the machine is shut down. --no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and programs that draw with it can quit. Windows machines have it unless it is turned off, and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines from their creation. With it off, Windows draws Direct3D on its processors.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2548,8 +2550,8 @@
                 "valueName": "3d"
               },
               {
-                "abstract": "Draw the machine's display with the Mac's GPU from its next start: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and Vulkan on Windows.",
-                "discussion": "--no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and programs that draw with it can quit. Windows machines have it unless it is turned off, and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines from their creation. With it off, Windows draws Direct3D on its processors.",
+                "abstract": "Draw the machine's display with the Mac's GPU: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and Vulkan on Windows.",
+                "discussion": "It changes only while the machine is shut down. --no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and programs that draw with it can quit. Windows machines have it unless it is turned off, and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines from their creation. With it off, Windows draws Direct3D on its processors.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2568,8 +2570,8 @@
                 "valueName": "no-3d"
               },
               {
-                "abstract": "A Linux machine's Secure Boot with Apple's default keys, from its next start.",
-                "discussion": "The keys are Microsoft's UEFI CAs, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The firmware then starts only a signed boot loader, and most distributions load only signed kernel modules. --no-secure-boot turns it off and keeps the keys. Clones keep it.",
+                "abstract": "A Linux machine's Secure Boot with Apple's default keys.",
+                "discussion": "It changes only while the machine is shut down. The keys are Microsoft's UEFI CAs, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The firmware then starts only a signed boot loader, and most distributions load only signed kernel modules. --no-secure-boot turns it off and keeps the keys. Clones keep it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2588,8 +2590,8 @@
                 "valueName": "secure-boot"
               },
               {
-                "abstract": "A Linux machine's Secure Boot with Apple's default keys, from its next start.",
-                "discussion": "The keys are Microsoft's UEFI CAs, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The firmware then starts only a signed boot loader, and most distributions load only signed kernel modules. --no-secure-boot turns it off and keeps the keys. Clones keep it.",
+                "abstract": "A Linux machine's Secure Boot with Apple's default keys.",
+                "discussion": "It changes only while the machine is shut down. The keys are Microsoft's UEFI CAs, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The firmware then starts only a signed boot loader, and most distributions load only signed kernel modules. --no-secure-boot turns it off and keeps the keys. Clones keep it.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2608,8 +2610,8 @@
                 "valueName": "no-secure-boot"
               },
               {
-                "abstract": "A FIDO2 security key in a Windows or Linux guest on the OSMates engine, from its next start.",
-                "discussion": "Each time a site uses it, the machine's window asks you, and Touch ID or your Mac's password confirms it. Agents can't. Its passkeys stay in this machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.",
+                "abstract": "A FIDO2 security key in a Windows or Linux guest on the OSMates engine.",
+                "discussion": "It changes only while the machine is shut down. Each time a site uses it, the machine's window asks you, and Touch ID or your Mac's password confirms it. Agents can't. Its passkeys stay in this machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2628,8 +2630,8 @@
                 "valueName": "security-key"
               },
               {
-                "abstract": "A FIDO2 security key in a Windows or Linux guest on the OSMates engine, from its next start.",
-                "discussion": "Each time a site uses it, the machine's window asks you, and Touch ID or your Mac's password confirms it. Agents can't. Its passkeys stay in this machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.",
+                "abstract": "A FIDO2 security key in a Windows or Linux guest on the OSMates engine.",
+                "discussion": "It changes only while the machine is shut down. Each time a site uses it, the machine's window asks you, and Touch ID or your Mac's password confirms it. Agents can't. Its passkeys stay in this machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2668,8 +2670,8 @@
                 "valueName": "count"
               },
               {
-                "abstract": "Let a Windows or Linux machine run its own hypervisor, such as WSL2, Hyper-V or KVM, from its next start.",
-                "discussion": "It needs a Mac with an M3 chip or later, and it's off on new machines. A snapshot with memory keeps it, and a revert to one puts it back.",
+                "abstract": "Let a Windows or Linux machine run its own hypervisor, such as WSL2, Hyper-V or KVM.",
+                "discussion": "It changes only while the machine is shut down. It needs a Mac with an M3 chip or later, and it's off on new machines. A snapshot with memory keeps it, and a revert to one puts it back.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2688,8 +2690,8 @@
                 "valueName": "nested-virtualization"
               },
               {
-                "abstract": "Let a Windows or Linux machine run its own hypervisor, such as WSL2, Hyper-V or KVM, from its next start.",
-                "discussion": "It needs a Mac with an M3 chip or later, and it's off on new machines. A snapshot with memory keeps it, and a revert to one puts it back.",
+                "abstract": "Let a Windows or Linux machine run its own hypervisor, such as WSL2, Hyper-V or KVM.",
+                "discussion": "It changes only while the machine is shut down. It needs a Mac with an M3 chip or later, and it's off on new machines. A snapshot with memory keeps it, and a revert to one puts it back.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2708,8 +2710,8 @@
                 "valueName": "no-nested-virtualization"
               },
               {
-                "abstract": "An HDR display from the machine's next start, on the OSMates engine or for a Linux machine with --3d.",
-                "discussion": "Its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped to the Mac's screen. No Windows or Linux display driver draws HDR yet, so the guest stays SDR. It's off on new machines.",
+                "abstract": "An HDR display on the OSMates engine, or for a Linux machine with --3d.",
+                "discussion": "It changes only while the machine is shut down. Its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped to the Mac's screen. No Windows or Linux display driver draws HDR yet, so the guest stays SDR. It's off on new machines.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2728,8 +2730,8 @@
                 "valueName": "hdr"
               },
               {
-                "abstract": "An HDR display from the machine's next start, on the OSMates engine or for a Linux machine with --3d.",
-                "discussion": "Its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped to the Mac's screen. No Windows or Linux display driver draws HDR yet, so the guest stays SDR. It's off on new machines.",
+                "abstract": "An HDR display on the OSMates engine, or for a Linux machine with --3d.",
+                "discussion": "It changes only while the machine is shut down. Its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped to the Mac's screen. No Windows or Linux display driver draws HDR yet, so the guest stays SDR. It's off on new machines.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
