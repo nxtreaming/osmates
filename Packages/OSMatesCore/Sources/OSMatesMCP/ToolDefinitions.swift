@@ -50,13 +50,12 @@ extension VirtualMachineToolbox {
         ["type": "array", "items": ["type": "string"], "description": .string(description)]
     }
 
-    private static let vm = string("Machine name, host name or identifier.")
+    private static let vm = string("Name, host name or ID.")
     private static let usbDevice = string("vendor:product in hex.")
     private static let usbSerial = string("If two share the ID.")
     private static let queue = boolean(
         "Waits while two macOS machines run, Apple's limit; false refuses. Default true.")
-    private static let waitSeconds = integer(
-        "Seconds to wait before answering with a job to follow; default 20.", 0...30)
+    private static let waitSeconds = integer("Seconds to wait before answering with a job; default 20.", 0...30)
     private static let coordinateSpace = string(
         "display: pixels of what the display shows now (default). screenshot: pixels of a scaled screenshot "
             + "screenshot_width wide. normalized_1000: 0 to 999 across each side.", CoordinateSpace.Kind.names)
@@ -473,6 +472,15 @@ extension VirtualMachineToolbox {
                     "scale": integer("Windows and Linux: 1 for 100%, 2 for 200%; default the machine's.", 1...2),
                     "display": display,
                 ], required: ["vm", "width", "height"]),
+            annotations: annotations(readOnly: false)),
+        MCPTool(
+            name: "vm_apps_only", title: "Show a Windows machine's apps alone",
+            description: """
+                On, a running Windows machine on the OSMates engine shows each window of its apps as a Mac window of \
+                its own, without its desktop; off shows the desktop again. The result says why when it can't.
+                """,
+            inputSchema: object(
+                ["vm": vm, "on": boolean("True for the apps alone, false for the desktop.")], required: ["vm", "on"]),
             annotations: annotations(readOnly: false)),
         MCPTool(
             name: "vm_logs", title: "Read a virtual machine's logs",

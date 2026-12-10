@@ -243,6 +243,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public let tunnels = FakeGuestTunnels()
     // Programs' requests the agent queued, and what the host told it of them (ADR-0131).
     public let hostCalls = FakeHostCalls()
+    // A Windows guest's windows and Start menu apps for the apps-only view (ADR-0249).
+    public let desktop = FakeGuestDesktop()
 
     public init(
         identity: GuestAgentIdentity = FakeGuestAgent.identity(),
@@ -866,7 +868,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     // Each request waits for the agent's answer, as the scripted agent gives it, and is heard when it answers.
-    private func answer(_ method: String) async throws {
+    func answer(_ method: String) async throws {
         try checkConnected()
         let answering = state.withLock { state in
             if state.answering == .silent {

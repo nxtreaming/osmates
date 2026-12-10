@@ -1925,6 +1925,46 @@
                 "valueName": "no-drag-and-drop"
               },
               {
+                "abstract": "Add a Windows machine's apps to the Applications folder.",
+                "discussion": "Windows machines on the OSMates engine only, where it's on for new machines: each app of the guest's Start menu gets an app in ~/Applications/OSMates/<machine>, which opens it in Mac windows of its own. --no-app-launchers removes them, and the apps show in the machine's window.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "app-launchers"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "app-launchers"
+                },
+                "shouldDisplay": true,
+                "valueName": "app-launchers"
+              },
+              {
+                "abstract": "Add a Windows machine's apps to the Applications folder.",
+                "discussion": "Windows machines on the OSMates engine only, where it's on for new machines: each app of the guest's Start menu gets an app in ~/Applications/OSMates/<machine>, which opens it in Mac windows of its own. --no-app-launchers removes them, and the apps show in the machine's window.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-app-launchers"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-app-launchers"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-app-launchers"
+              },
+              {
                 "abstract": "How Command reaches a Windows or Linux guest: mac or pc.",
                 "allValues": [
                   "mac",
@@ -3974,6 +4014,67 @@
             ],
             "commandName": "resize",
             "discussion": "A running Windows machine shows the new size within a second at a user's desktop or its lock screen; at the login screen or a User Account Control prompt it waits for that desktop. Windows takes a new scale on the user's desktop and draws at it from the next sign-in, so a scale set at the login screen or on a stopped machine shows from the second. A Linux X11 desktop changes its mode, and the result says when it keeps its own; GNOME, Plasma and Hyprland take the mode and the scale of the display, and Xfce keeps one scale for every display; the displays beside it move with its new size. A Linux console keeps its own mode inside the new size, with bars around it; a macOS machine keeps the scale and density its window gave it. A stopped machine starts with the new display 0; a display after the first takes the size of its window again at the next start.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Show a running Windows machine's apps in Mac windows of their own, without its desktop.",
+            "arguments": [
+              {
+                "abstract": "The machine's name, host name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "on or off.",
+                "allValues": [
+                  "on",
+                  "off"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "on",
+                      "off"
+                    ]
+                  }
+                },
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "state"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "apps-only",
+            "discussion": "Windows machines on the OSMates engine only. On, each window of the guest's apps becomes a Mac window at its place, and the machine's window hides; off shows the desktop in the machine's window again. The machine refuses when no agent answers, nobody is signed in, or the screen is smaller than 1024 by 720 points; the command then says why and exits 1. A Windows app's own app in Applications starts the machine this way when it is off.\n\nExamples:\n$ osmates vm apps-only win on\n$ osmates vm apps-only win off",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

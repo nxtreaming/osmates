@@ -9,7 +9,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
     case name, hostName, reach
     case processors, memory, engine, processorName, firmware, rosetta, secureBoot, nestedVirtualization
     case disk
-    case displaySize, retina, displayCount, highDynamicRange, acceleratedGraphics
+    case displaySize, retina, displayCount, highDynamicRange, acceleratedGraphics, appLaunchers
     case mute, microphone
     case keepMacAwake, startAtLogin, watchdog
     case connection, networkAccess, packageRegistries, gitHub, modelAPIs, allowedDestinations, identity, portForwards
@@ -35,7 +35,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
         case .processors, .memory, .engine, .processorName, .firmware, .rosetta, .secureBoot, .nestedVirtualization:
             .hardware
         case .disk: .storage
-        case .displaySize, .retina, .displayCount, .highDynamicRange, .acceleratedGraphics: .display
+        case .displaySize, .retina, .displayCount, .highDynamicRange, .acceleratedGraphics, .appLaunchers: .display
         case .mute, .microphone: .sound
         case .keepMacAwake, .startAtLogin, .watchdog: .power
         case .connection, .networkAccess, .packageRegistries, .gitHub, .modelAPIs, .allowedDestinations, .identity,
@@ -78,6 +78,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
         case .displayCount: LocalizedStringResource("Displays", bundle: Self.bundle)
         case .highDynamicRange: LocalizedStringResource("High Dynamic Range", bundle: Self.bundle)
         case .acceleratedGraphics: LocalizedStringResource("3D Acceleration", bundle: Self.bundle)
+        case .appLaunchers: LocalizedStringResource("Add Apps to the Applications Folder", bundle: Self.bundle)
         case .mute: LocalizedStringResource("Mute", bundle: Self.bundle)
         case .microphone: LocalizedStringResource("Microphone", bundle: Self.bundle)
         case .keepMacAwake: LocalizedStringResource("Keep This Mac Awake While It Runs", bundle: Self.bundle)
@@ -206,6 +207,13 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
             [
                 LocalizedStringResource("monitors", bundle: Self.bundle),
                 LocalizedStringResource("screens", bundle: Self.bundle),
+            ]
+        case .appLaunchers:
+            [
+                LocalizedStringResource("Dock", bundle: Self.bundle),
+                LocalizedStringResource("Launchpad", bundle: Self.bundle),
+                LocalizedStringResource("Spotlight", bundle: Self.bundle),
+                LocalizedStringResource("windows", bundle: Self.bundle),
             ]
         case .highDynamicRange:
             [
@@ -418,6 +426,7 @@ public enum MachineSettingsItem: String, SettingsIndexEntry {
         case .highDynamicRange:
             display && model.offersHighDynamicRange(screenShowsExtendedRange: screen?.showsExtendedRange == true)
         case .acceleratedGraphics: display && model.hasAcceleratedGraphics
+        case .appLaunchers: display && model.offersAppLaunchers
         case .mute, .microphone: model.hasSound
         case .packageRegistries, .gitHub, .modelAPIs, .allowedDestinations: model.egress.policy.mode == .allowlist
         case .clipboard: model.offersClipboard && model.configuration != nil

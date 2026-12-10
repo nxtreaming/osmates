@@ -9,6 +9,7 @@ import OSMatesCredentialProxy
 import OSMatesDomain
 import OSMatesEdition
 import OSMatesImages
+import OSMatesLaunchers
 import OSMatesPlatform
 import OSMatesStorage
 import OSMatesVmnet
@@ -571,6 +572,29 @@ Task { await teamReports.connect(teamReportInputs) }
 let loginStarts = LoginStarts(
     supervisor: supervisor, library: library, host: host, gate: gate, afterStartup: { await startup.value })
 Task { await automaticSnapshots.run() }
+// Each Windows app of a machine gets a launcher in ~/Applications/OSMates, from the template beside osmatesd, which
+// osmatesd signs ad hoc and knows by its code directory hash (ADR-0249 points 12 and 13).
+let launcherLogger = Logger(subsystem: "com.osmates.OSMates", category: "launchers")
+let launchers = Launchers(
+    files: LauncherStore.installed(helpers: executable.deletingLastPathComponent(), application: application),
+    machines: LibraryLauncherMachines(library: library), build: installed.own.signature,
+    log: { launcherLogger.notice("\($0, privacy: .public)") })
+Task { await supervisor.keepLaunchers(with: launchers) }
+// A job definition registered before the launchers' service lacks it until it is registered again, as the login job's.
+let launcherService: LauncherService?
+do {
+    launcherService = try LauncherService(
+        launchers: launchers,
+        open: { id, app, opened in
+            try await supervisor.seamlessEndpoint(forLauncherOf: id, app: app, opened: opened)
+        },
+        log: { launcherLogger.notice("\($0, privacy: .public)") })
+} catch {
+    launcherService = nil
+    logger.error(
+        "osmatesd serves no launcher service: its job definition lacks \(UpdateBootstrap.launcherService, privacy: .public). \(String(describing: error), privacy: .public)"
+    )
+}
 // osmates-remoted comes back while something of Remote is on.
 if installed.own != .replaced {
     Task { await remote.start() }
@@ -649,6 +673,7 @@ do {
         ciRunners: ciRunners,
         auditExports: auditExports,
         images: machineImages,
+        launchers: launchers,
         exit: closeAndExit
     )
     // A build replaced in place runs under the job definition it was registered with until it is registered again.
@@ -658,7 +683,7 @@ do {
         )
     }
     logger.info("osmatesd is listening on its programs' Mach services")
-    withExtendedLifetime((listener, termination)) {
+    withExtendedLifetime((listener, termination, launcherService)) {
         dispatchMain()
     }
 } catch {

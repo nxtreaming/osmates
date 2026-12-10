@@ -22,7 +22,7 @@
       "type": "integer"
     },
     "vm": {
-      "description": "Machine name, host name or identifier.",
+      "description": "Name, host name or ID.",
       "type": "string"
     },
     "width": {

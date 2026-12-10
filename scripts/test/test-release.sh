@@ -135,24 +135,32 @@ committed_of() {
 }
 for file in OSMates/OSMates.entitlements OSMates/OSMatesOfficial.entitlements OSMatesDaemon/OSMatesDaemon.entitlements \
     OSMatesCLI/OSMatesCLI.entitlements OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements \
-    OSMatesWorker/OSMatesWorker.entitlements; do
+    OSMatesWorker/OSMatesWorker.entitlements OSMatesAppLauncher/OSMatesAppLauncher.entitlements; do
     takes "" "" committed_of "$file"
 done
 # The app's file is a setting's, OSMates/OSMates.entitlements but in the official app's archive (ADR-0212).
 for file in '"$(OSMATES_APP_ENTITLEMENTS)"' OSMatesDaemon/OSMatesDaemon.entitlements \
     OSMatesCLI/OSMatesCLI.entitlements OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements \
-    OSMatesWorker/OSMatesWorker.entitlements; do
+    OSMatesWorker/OSMatesWorker.entitlements OSMatesAppLauncher/OSMatesAppLauncher.entitlements; do
     [[ "$(grep -cF "CODE_SIGN_ENTITLEMENTS = $file;" "$ROOT/OSMates.xcodeproj/project.pbxproj")" == 2 ]] ||
         fail "the project does not sign its Debug and Release builds with $file"
 done
 grep -qx 'OSMATES_APP_ENTITLEMENTS = OSMates/OSMates.entitlements' "$ROOT/Configs/Shared.xcconfig" ||
     fail "Shared.xcconfig does not give OSMATES_APP_ENTITLEMENTS OSMates/OSMates.entitlements"
 
-# check_enhanced_security reads each program's slices and their entitlements, here from $WORK/secure: <role>.archs and
-# <role>.json, which a program without entitlements lacks. The roles keep apart names that differ in case alone.
+# The launcher template claims Enhanced Security's alone and names the team it is built for (ADR-0249).
 security_value() {
     printf '%s' "$ENHANCED_SECURITY"
 }
+[[ "$(plutil -convert json -o - "$ROOT/OSMatesAppLauncher/OSMatesAppLauncher.entitlements" | jq -cS .)" == \
+    "$(step "" "" security_value | jq -cS .)" ]] ||
+    fail "OSMatesAppLauncher/OSMatesAppLauncher.entitlements is not Enhanced Security's alone"
+launcher_team="$(/usr/libexec/PlistBuddy -c 'Print :OSMatesTeam' "$ROOT/OSMatesAppLauncher/Info.plist")"
+[[ "$launcher_team" == '$(DEVELOPMENT_TEAM)' ]] ||
+    fail "OSMatesAppLauncher/Info.plist's OSMatesTeam is $launcher_team, not \$(DEVELOPMENT_TEAM)"
+
+# check_enhanced_security reads each program's slices and their entitlements, here from $WORK/secure: <role>.archs and
+# <role>.json, which a program without entitlements lacks. The roles keep apart names that differ in case alone.
 security_of() {
     role() {
         case "$1" in
@@ -161,6 +169,7 @@ security_of() {
         */osmates) echo cli ;;
         */osmates-remoted) echo remote ;;
         */OSMatesWorker) echo worker ;;
+        */OSMates\ App) echo launcher ;;
         esac
     }
     entitlements_of() { cat "$WORK/secure/$(role "$1").json" 2>/dev/null; }
@@ -173,16 +182,18 @@ secured() {
     jq --argjson want "$(step "" "" security_value)" '$want + .' <<<"$extra" >"$WORK/secure/$1.json"
 }
 mkdir -p "$WORK/secure"
-for role in app daemon cli remote worker; do
+for role in app daemon cli remote worker launcher; do
     secured "$role"
 done
 secured worker '{"com.apple.security.hypervisor": true}'
-# The helpers ship arm64e alone; the app and the worker arm64, as Sparkle and the renderer's libraries are.
+# The helpers ship arm64e alone; the app and the worker arm64, as Sparkle and the renderer's libraries are, and the
+# launcher template arm64 as its target builds it.
 for role in daemon cli remote; do
     echo arm64e >"$WORK/secure/$role.archs"
 done
-echo arm64 >"$WORK/secure/app.archs"
-echo arm64 >"$WORK/secure/worker.archs"
+for role in app worker launcher; do
+    echo arm64 >"$WORK/secure/$role.archs"
+done
 takes "" "" security_of
 echo "arm64 arm64e" >"$WORK/secure/cli.archs"
 refuses "Helpers/osmates's slices are arm64 arm64e, not arm64e" "" "" security_of
@@ -195,6 +206,9 @@ echo arm64 >"$WORK/secure/worker.archs"
 echo arm64e >"$WORK/secure/app.archs"
 refuses "MacOS/OSMates's slices are arm64e, not arm64" "" "" security_of
 echo arm64 >"$WORK/secure/app.archs"
+echo "arm64 arm64e" >"$WORK/secure/launcher.archs"
+refuses "Helpers/OSMates App.app/Contents/MacOS/OSMates App's slices are arm64 arm64e, not arm64" "" "" security_of
+echo arm64 >"$WORK/secure/launcher.archs"
 secured daemon
 jq 'del(.["com.apple.security.hardened-process.checked-allocations.soft-mode"])' "$WORK/secure/daemon.json" \
     >"$WORK/secure/daemon.edited"
@@ -211,6 +225,9 @@ secured remote
 rm "$WORK/secure/app.json"
 refuses "MacOS/OSMates's arm64 slice has no entitlements" "" "" security_of
 secured app
+rm "$WORK/secure/launcher.json"
+refuses "OSMates App.app/Contents/MacOS/OSMates App's arm64 slice has no entitlements" "" "" security_of
+secured launcher
 rm "$WORK/secure/remote.archs"
 refuses "osmates-remoted is not a program lipo reads" "" "" security_of
 
@@ -225,6 +242,7 @@ shared_of() {
         */osmates) echo cli ;;
         */osmates-remoted) echo remote ;;
         */OSMatesWorker) echo worker ;;
+        */OSMates\ App) echo launcher ;;
         */Versions/A/OSMatesCore) echo core ;;
         esac
     }
@@ -250,6 +268,11 @@ program() {
     printf '_TtC%s%s7Program\n_TtCs12_SwiftObject\n' "${#role}" "$role" >"$WORK/shared/$role.classes"
     printf '%s\n' "$role" "$role/main.swift" 13OSMatesDomain7MachineV >"$WORK/shared/$role.strings"
 }
+# The launcher template, a program that loads the system's libraries alone, with no rpath.
+launcher() {
+    program launcher arm64
+    sed -i '' '/OSMatesCore/d' "$WORK/shared/launcher.arm64.libraries"
+}
 core_modules_of() {
     printf '%s\n' "${CORE_MODULES[@]}"
 }
@@ -260,7 +283,8 @@ manifest_modules="$(perl -0777 -ne 'print "$1\n" while /\.target\(\s*name: "(\w+
     fail "release.sh's CORE_MODULES are not OSMatesCore's Swift targets: $(tr '\n' ' ' <<<"$manifest_modules")"
 core="$WORK/Shared.app/Contents/Frameworks/OSMatesCore.framework"
 mkdir -p "$WORK/shared" "$core/Versions/A/Resources" "$WORK/Shared.app/Contents/MacOS" \
-    "$WORK/Shared.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS"
+    "$WORK/Shared.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS" \
+    "$WORK/Shared.app/Contents/Helpers/OSMates App.app/Contents/MacOS"
 echo binary >"$core/Versions/A/OSMatesCore"
 ln -s A "$core/Versions/Current"
 ln -s Versions/Current/OSMatesCore "$core/OSMatesCore"
@@ -276,6 +300,7 @@ for role in daemon cli remote; do
     program "$role" arm64e @executable_path/../Frameworks
 done
 program worker arm64 @executable_path/../Frameworks @executable_path/../../../../Frameworks
+launcher
 takes "" "" shared_of
 mkdir -p "$WORK/Shared.app/Contents/Helpers/OSMatesWorker.app/Contents/Frameworks"
 cp -R "$core" "$WORK/Shared.app/Contents/Helpers/OSMatesWorker.app/Contents/Frameworks/"
@@ -341,14 +366,32 @@ for module in OSMatesVision OSMatesContracts OSMatesDomain; do
 done
 program remote arm64e @executable_path/../Frameworks
 takes "" "" shared_of
+# Its copies run outside the app, where no rpath finds the framework, so the template loads none (ADR-0249).
+launcher_program="Helpers/OSMates App.app/Contents/MacOS/OSMates App"
+program launcher arm64
+refuses "$launcher_program loads @rpath/OSMatesCore.framework/Versions/A/OSMatesCore, which no rpath" "" "" shared_of
+program launcher arm64 @executable_path/../Frameworks
+refuses "$launcher_program's rpaths are @executable_path/../Frameworks, not none" "" "" shared_of
+launcher
+echo @rpath/Sparkle.framework/Versions/B/Sparkle >>"$WORK/shared/launcher.arm64.libraries"
+refuses "$launcher_program loads @rpath/Sparkle.framework/Versions/B/Sparkle, outside the system" "" "" shared_of
+launcher
+echo OSMatesDomain >>"$WORK/shared/launcher.strings"
+refuses "$launcher_program defines the module OSMatesDomain" "" "" shared_of
+launcher
+echo _TtC13OSMatesDomain7Machine >>"$WORK/shared/launcher.classes"
+refuses "$launcher_program defines classes of OSMatesDomain" "" "" shared_of
+launcher
+takes "" "" shared_of
 
-# check_minimum_macos reads both plists against the deployment target, and each program's minimums, slices and loads,
-# here from $WORK/minimum: <program>.minos, <program>.archs and <program>.loads (ADR-0221).
+# check_minimum_macos reads the app's plist and each helper app's against the deployment target, and each program's
+# minimums, slices and loads, here from $WORK/minimum: <program>.minos, <program>.archs and <program>.loads (ADR-0221).
 floor="$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *//p' "$ROOT/Configs/Shared.xcconfig")"
 minimum="$WORK/Minimum.app"
 minimum_of() {
     host_programs_of() {
         printf '%s\n' "$1/Contents/Helpers/osmatesd" "$1/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker" \
+            "$1/Contents/Helpers/OSMates App.app/Contents/MacOS/OSMates App" \
             "$1/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
     }
     minimums_of() { cat "$WORK/minimum/$(basename "$1").minos"; }
@@ -357,7 +400,8 @@ minimum_of() {
     check_minimum_macos "$minimum"
 }
 floor_in() {
-    for plist in "$minimum/Contents/Info.plist" "$minimum/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist"; do
+    for plist in "$minimum/Contents/Info.plist" "$minimum/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" \
+        "$minimum/Contents/Helpers/OSMates App.app/Contents/Info.plist"; do
         mkdir -p "$(dirname "$plist")"
         plutil -create xml1 "$plist"
         plutil -insert LSMinimumSystemVersion -string "$1" "$plist"
@@ -376,6 +420,9 @@ echo "x86_64 arm64" >"$WORK/minimum/Sparkle.archs"
 echo "LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib" >"$WORK/minimum/Sparkle.loads"
 echo "LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib" >"$WORK/minimum/osmatesd.loads"
 printf 'LC_LOAD_WEAK_DYLIB %s\nLC_LOAD_WEAK_DYLIB %s\n' "$weak" "$disk_images" >"$WORK/minimum/OSMatesWorker.loads"
+echo "$floor" >"$WORK/minimum/OSMates App.minos"
+echo arm64 >"$WORK/minimum/OSMates App.archs"
+echo "LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib" >"$WORK/minimum/OSMates App.loads"
 takes "" "" minimum_of
 printf '%s\n' "$floor" 27.0 >"$WORK/minimum/osmatesd.minos"
 refuses "Contents/Helpers/osmatesd needs macOS 27.0, a later macOS than the floor, $floor" "" "" minimum_of
@@ -391,6 +438,18 @@ echo "LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib" >"$WORK/minimum/OSMatesWorker.lo
 plutil -replace LSMinimumSystemVersion -string 27.0 "$minimum/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist"
 refuses "LSMinimumSystemVersion is '27.0', not '$floor'" "" "" minimum_of
 floor_in "$floor"
+takes "" "" minimum_of
+plutil -replace LSMinimumSystemVersion -string 27.0 "$minimum/Contents/Helpers/OSMates App.app/Contents/Info.plist"
+refuses "OSMates App.app/Contents/Info.plist's LSMinimumSystemVersion is '27.0', not '$floor'" "" "" minimum_of
+plutil -remove LSMinimumSystemVersion "$minimum/Contents/Helpers/OSMates App.app/Contents/Info.plist"
+refuses "OSMates App.app/Contents/Info.plist has no LSMinimumSystemVersion" "" "" minimum_of
+floor_in "$floor"
+echo 27.0 >"$WORK/minimum/OSMates App.minos"
+refuses "Contents/Helpers/OSMates App.app/Contents/MacOS/OSMates App needs macOS 27.0" "" "" minimum_of
+echo "$floor" >"$WORK/minimum/OSMates App.minos"
+echo "x86_64 arm64" >"$WORK/minimum/OSMates App.archs"
+refuses "OSMates App has an x86_64 slice" "" "" minimum_of
+echo arm64 >"$WORK/minimum/OSMates App.archs"
 takes "" "" minimum_of
 for later in "26.10 26.4" "27 26.4" "26.4.1 26.4"; do
     # shellcheck disable=SC2086
@@ -788,6 +847,13 @@ cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_app/Helpers/Other.app
 refuses "Other.app/Contents/embedded.provisionprofile is a provisioning profile outside the worker's and the app's" \
     "" beta exported
 rm -r "$signed_app/Helpers/Other.app"
+# osmatesd signs the template's copies ad hoc, which no profile goes with.
+signed_launcher="$signed_app/Helpers/OSMates App.app/Contents"
+mkdir -p "$signed_launcher"
+cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_launcher/embedded.provisionprofile"
+refuses "OSMates App.app/Contents/embedded.provisionprofile is a provisioning profile outside the worker's and the" \
+    "" beta exported
+rm "$signed_launcher/embedded.provisionprofile"
 takes "" beta exported
 
 # A beta from source carries neither the app's profile nor its associated domains; the official app carries both.
@@ -818,6 +884,37 @@ rm "$WORK/app.json"
 refuses "the official app's arm64 slice has no entitlements" "" "" exported
 echo "{\"com.apple.developer.associated-domains\": $app_domains}" >"$WORK/app.json"
 takes "" "" exported
+
+# check_launcher_template reads the template's Info.plist and each slice's entitlements from $WORK/launcher.json; a dry
+# run's build, signed ad hoc without entitlements, has the Info.plist alone to check.
+launched() {
+    DRY_RUN="${1:-}"
+    entitlements_of() { cat "$WORK/launcher.json" 2>/dev/null; }
+    architectures_of() { echo arm64; }
+    check_launcher_template "$WORK/Launcher.app"
+}
+launcher_info="$WORK/Launcher.app/Contents/Helpers/OSMates App.app/Contents/Info.plist"
+mkdir -p "$(dirname "$launcher_info")"
+plutil -create xml1 "$launcher_info"
+plutil -insert OSMatesTeam -string D7HJ5TFYCU "$launcher_info"
+step "" "" security_value >"$WORK/launcher.json"
+takes "" "" launched
+step "" "" security_value | jq '. + {"com.apple.developer.accessory-access.usb": true}' >"$WORK/launcher.json"
+refuses "the launcher template's arm64 slice claims com.apple.developer.accessory-access.usb beyond" "" "" launched
+takes "" "" launched dry
+rm "$WORK/launcher.json"
+refuses "the launcher template's arm64 slice has no entitlements" "" "" launched
+step "" "" security_value >"$WORK/launcher.json"
+# A launcher that names no team takes any program for osmatesd and the worker.
+for team in '$(DEVELOPMENT_TEAM)' "" ABCDE12345; do
+    plutil -replace OSMatesTeam -string "$team" "$launcher_info"
+    refuses "OSMatesTeam is '$team', not 'D7HJ5TFYCU'" "" "" launched
+    refuses "OSMatesTeam is '$team', not 'D7HJ5TFYCU'" "" "" launched dry
+done
+plutil -remove OSMatesTeam "$launcher_info"
+refuses "OSMates App.app/Contents/Info.plist has no OSMatesTeam" "" "" launched
+plutil -insert OSMatesTeam -string D7HJ5TFYCU "$launcher_info"
+takes "" "" launched
 
 # The release's date is the release commit's in UTC, which the build carries; no other build has one (ADR-0164).
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :OSMatesReleaseDate' "$ROOT/OSMates/Info.plist")" == '$(OSMATES_RELEASE_DATE)' ]] ||
@@ -1003,10 +1100,10 @@ reach_of() {
 reach="$WORK/Reach.app"
 spdx="$reach/Contents/Resources/Acknowledgments/OSMates.spdx.json"
 reach_core="$reach/Contents/Frameworks/OSMatesCore.framework/Versions/A/OSMatesCore"
-mkdir -p "$reach/Contents/MacOS" "$reach/Contents/Helpers/OSMatesWorker.app/Contents/MacOS" "$(dirname "$spdx")" \
-    "$(dirname "$reach_core")"
+mkdir -p "$reach/Contents/MacOS" "$reach/Contents/Helpers/OSMatesWorker.app/Contents/MacOS" \
+    "$reach/Contents/Helpers/OSMates App.app/Contents/MacOS" "$(dirname "$spdx")" "$(dirname "$reach_core")"
 for file in MacOS/OSMates Helpers/osmates Helpers/osmates-remoted Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker \
-    Frameworks/OSMatesCore.framework/Versions/A/OSMatesCore; do
+    "Helpers/OSMates App.app/Contents/MacOS/OSMates App" Frameworks/OSMatesCore.framework/Versions/A/OSMatesCore; do
     echo program >"$reach/Contents/$file"
 done
 echo osmatesd >"$reach/Contents/Helpers/osmatesd"
@@ -1029,6 +1126,9 @@ echo '{"licenseDeclared": "MIT AND LicenseRef-OSMates-License-Agreement"}' >"$sp
 echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmates"
 refuses "osmates carries OSMatesPro" "" "" reach_of 1.0.0 "$official"
 echo program >"$reach/Contents/Helpers/osmates"
+echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/OSMates App.app/Contents/MacOS/OSMates App"
+refuses "OSMates App carries OSMatesPro" "" "" reach_of 1.0.0 "$official"
+echo program >"$reach/Contents/Helpers/OSMates App.app/Contents/MacOS/OSMates App"
 # A module in the shared framework is in every program.
 echo '$s10OSMatesPro0B7EditionV' >"$reach_core"
 refuses "OSMatesCore carries OSMatesPro" "" "" reach_of 1.0.0 "$official"
@@ -1420,5 +1520,6 @@ if [[ $failures -gt 0 ]]; then
     exit 1
 fi
 echo "release.sh's tags, feed and downloads, its edition, date and soak records, the programs' slices and shared" \
-    "framework, the worker's and the official app's profiles, the notes' links and known issues, make tag, check-tag," \
-    "the dSYMs, publish.sh and the disk image's background: all cases passed."
+    "framework, the worker's and the official app's profiles, the launcher template's team and entitlements, the" \
+    "notes' links and known issues, make tag, check-tag, the dSYMs, publish.sh and the disk image's background: all" \
+    "cases passed."

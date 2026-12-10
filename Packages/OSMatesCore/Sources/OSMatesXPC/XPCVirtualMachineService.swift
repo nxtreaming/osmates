@@ -145,6 +145,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
+    public func setSeamless(machine: String, on: Bool) async throws -> SeamlessState {
+        try await send(.setSeamless(machine: machine, on: on), "setSeamless") {
+            if case .seamless(let state) = $0 { state } else { nil }
+        }
+    }
+
     public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
         try await send(.guest(request, machine: id), "guest") { if case .guest(let reply) = $0 { reply } else { nil } }
     }

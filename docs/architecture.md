@@ -27,8 +27,8 @@ OSMates.app       osmates / osmates mcp       osmates-remoted
                            | authenticated XPC
                         osmatesd
                            | launches and assigns
-                  OSMatesWorker.app (one per machine)
-                           | selected engine
+                  OSMatesWorker.app (one per machine) ---- launchers (one per Windows app,
+                           | selected engine                     in the apps-only view)
              +-------------+----------------+
              |                              |
     Virtualization.framework       Hypervisor.framework
@@ -68,6 +68,7 @@ implement the ports, and executable entry points connect them. Package targets m
 | Host and guest services | `OSMatesPlatform`, `OSMatesProcess`, `OSMatesSSH` | `OSMatesGuestAgent` |
 | Agent tools and API | `OSMatesMCP`, `OSMatesClients`, `OSMatesAPI` | `OSMatesACP` |
 | Presentation | `OSMatesVision` | `OSMatesPresentation`, `OSMatesInterface`, `OSMatesLanguageModel` |
+| App windows and launchers | | `OSMatesSeamlessWire`, `OSMatesSeamlessHost`, `OSMatesLaunchers` |
 | Sound and video | | `OSMatesAudio`, `OSMatesAudioRealtime`, `OSMatesVideo` |
 | Remote access and reports | | `OSMatesRemote`, `OSMatesReports` |
 | Notices and build metadata | | `OSMatesSBOM`, `OSMatesThirdParty` |
@@ -80,7 +81,8 @@ OSMatesKit also contains the `CLibTPMS` and `CVirgl` binary targets and three sm
 package, `Packages/OSMatesEdition`, holds the official app's edition, which only `osmatesd` links
 ([OSMatesEdition](#osmatesedition)). A fourth, `Packages/OSMatesIntegration`, holds only the integration suites, which
 depend on OSMatesKit by path, so that no unit test build compiles them. The main app, daemon, worker, command line and
-remote helper are Xcode targets, each with its own composition root.
+remote helper are Xcode targets, each with its own composition root, and so is the launcher template, which links
+only `OSMatesSeamlessHost` and `OSMatesSeamlessWire`.
 
 ## Request flow
 
@@ -219,6 +221,22 @@ GPU thread, and starts virglrenderer's render server, `virgl_render_server`, fro
 Venus context's Vulkan driver, KosmicKrisp, in a process of its own, in a process group the worker ends with the
 machine ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
 [ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md), [ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
+
+In the apps-only view a Windows machine's worker hides its window and shows each window of the guest's apps as a Mac
+window of its own. It keeps the machine, the guest's window list and the display's frames, which it hands as
+IOSurfaces to each window host: its own, for apps without a launcher, and each app's launcher, which reaches it on an
+endpoint osmatesd hands over. Every host draws its windows' crops and sends back the person's pointer, keys and window
+actions, which the worker maps through the desktop's layout to the machine's input and the agent's window methods
+({L}).
+
+### Launchers
+
+Each app of a Windows machine's Start menu has a launcher in `~/Applications/OSMates/<machine>`, a copy of the
+template `OSMates App.app` that osmatesd writes, names, gives the app's icon and signs ad hoc. LaunchServices starts
+it from the Dock, Spotlight or the Apps view, and osmatesd starts it when its app's window shows. It asks osmatesd's
+launcher service for its machine's worker, which starts the machine if it is off, then owns its app's Dock tile, menu
+bar, app switcher entry and Mac windows, and quits when the app's last window closes. osmatesd knows each launcher by
+its code directory hash ({L}).
 
 ### `osmates`
 
@@ -738,6 +756,27 @@ dispatch and daemon authorization in their existing layers
 ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md),
 [ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md), [ADR-0174](adr/0174-remote-view-and-control.md)).
 
+### `OSMatesSeamlessWire`
+
+SeamlessWire holds the messages between a window host and its worker and a launcher's request to osmatesd, as checked
+`Codable` values in `XPCDictionary`s with an IOSurface or an endpoint beside them. It depends on no other module, as the
+launcher links no `OSMatesCore` ({L}).
+
+### `OSMatesSeamlessHost`
+
+SeamlessHost is the Mac side of the apps-only view: `SeamlessHost` keeps a set of borderless `SeamlessWindow`s as the
+worker's window specs say, draws each one's crop of the display's IOSurface with one Metal blit a frame, reports the
+windows' state and the person's input, and speaks through a `SeamlessHostTransport`: XPC in a launcher, a direct one in
+the worker. It depends only on SeamlessWire and system frameworks ({L}).
+
+### `OSMatesLaunchers`
+
+Launchers implements osmatesd's side of the launchers: `LauncherPlan` decides which to write, remove or rename,
+`LauncherStore` copies the template, writes its `Info.plist` and icon, signs it ad hoc with `codesign` and registers it
+with LaunchServices, `Launchers` keeps each machine's `launchers.json` and implements `LauncherCatalog` and
+`MachineLaunchers`, and `LauncherService` serves the launcher Mach service, checking each sender's code directory hash.
+It depends on Application, Domain and SeamlessWire. Only osmatesd links it ({L}).
+
 ### `OSMatesReports`
 
 Reports supplies `FileReportOutbox`, `URLSessionReportTransport` and `MetricKitHangs`. It depends on Application and
@@ -915,7 +954,8 @@ Each package reaches `osmates` through one transport with a fake beside it, so i
 ## Guest agent
 
 The guest service provides operations that cannot reliably be inferred from a display or virtual device: program
-execution, files, network status, clipboard and desktop accessibility. The worker connects over vsock to a Linux or
+execution, files, network status, clipboard, desktop accessibility and, for the apps-only view, a Windows desktop's
+windows and Start menu apps. The worker connects over vsock to a Linux or
 macOS guest, on Virtualization.framework's socket device or the engine's own, and over USB serial to Windows on the
 engine, avoiding a dependency on guest IP connectivity. A Linux machine's creation chooses its engine, and one table
 says what each engine gives it ([ADR-0187](adr/0187-linux-on-the-engine.md)). A FreeBSD machine has no agent: the worker

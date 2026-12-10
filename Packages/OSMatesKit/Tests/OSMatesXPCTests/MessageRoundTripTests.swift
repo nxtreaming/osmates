@@ -62,6 +62,8 @@ import Testing
             .changeSetting(.egress(.replace(try policy())), machine: "dev"),
             .changeSetting(.network(.shared(name: "lab")), machine: "dev"),
             .changeSetting(.processorName("Lab CPU"), machine: "dev"),
+            .changeSetting(.appLaunchers(false), machine: "win"),
+            .setSeamless(machine: "win", on: false),
             .changeSetting(.disc(.insert(URL(filePath: "/Users/me/x.iso"), drive: 2, force: true)), machine: "dev"),
             .log(.egress, machine: "dev", limit: 10), .pause(id), .resume(id),
             .showWindow(machine: id), .events(after: 4, machine: "uefi-ids", wait: .seconds(30)),
@@ -196,6 +198,8 @@ import Testing
                 ResourceLimits(
                     cpuCounts: 2...12, memorySizes: (4 << 30)...(24 << 30), hostProcessors: 12, hostMemory: 24 << 30)),
             .credentials([summary]), .credential(summary), .credentialRoutes(routes),
+            .seamless(SeamlessState(machine: "win", on: false, windows: 0, apps: 0, reason: "Nobody is signed in.")),
+            .launcherIconsWanted(LauncherIconsWanted(wanted: [String(repeating: "b", count: 64)], launchers: ["a"])),
         ] + trustStates.map(DaemonReply.credentialTrust)
     }
 
@@ -209,6 +213,8 @@ import Testing
                     filePath: "/Users/me/Library/Application Support/OSMates/Recordings/m/rec-0123456789ab/video-1.mp4"),
                 session: session, limits: VideoLimits(maxBytes: 1 << 30)),
             .stopVideo(session: session), .apply(.unshare(name: "work")), .applyEgress(try policy(), over: 3),
+            .setSeamless(on: true, opening: "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"), .seamlessState,
+            .seamlessEndpoint(app: nil, opened: false), .apply(.appLaunchers(true)),
             .settleEgress, .pause, .resume, .activity, .memory, .powerOff, .suspend, .stop, .showWindow,
             .perform(
                 [.keyDown(.shift), .buttonDown(.left, at: DisplayPoint(x: 3, y: 4))], by: client, origin: .agent,
@@ -238,6 +244,7 @@ import Testing
             boot: .firmware(FirmwareBoot(code: URL(filePath: "/code.fd"), variables: URL(filePath: "/vars.fd"))))
         return [
             .suspendRefusal(.memoryRefused(.controllersWithoutDriver(["0000:00:05.0"]))),
+            .seamless(SeamlessState(machine: "win", on: true, windows: 3, apps: 2)), .endpoint,
             .displayResize(
                 DisplayResizeResult(
                     display: display,

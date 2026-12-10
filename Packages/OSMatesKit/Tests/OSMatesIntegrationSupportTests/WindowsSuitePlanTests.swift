@@ -137,7 +137,7 @@ struct WindowsSuitePlanTests {
                 "firmware-update", "disk-grow",
                 "keyboard-layouts", "typing-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
                 "memory-snapshot", "memory-snapshot-loop", "guest-requests", "suspend", "settings-and-session", "clone",
-                "keyboard-bugcheck", "moved-bundle", "app-window", "install-choices", "servicing-stop",
+                "keyboard-bugcheck", "moved-bundle", "apps-only", "install-choices", "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -225,7 +225,7 @@ struct WindowsSuitePlanTests {
             steps, mode: .machine, selection: nil, settings: settings, madeTheMachine: false, base: Self.manifest())
         #expect(
             kept.filter { $0.decision != .run }.map(\.step.id) == [
-                "install", "first-desktop", "restarts", "memory-snapshot-loop", "app-window", "install-choices",
+                "install", "first-desktop", "restarts", "memory-snapshot-loop", "apps-only", "install-choices",
                 "servicing-stop",
             ])
     }
@@ -249,19 +249,18 @@ struct WindowsSuitePlanTests {
         #expect(decision(.iso, try Plan.select("snapshot-revert...suspend", from: ids)) == .run)
     }
 
-    // The app window spike runs on the desktop, only when named (ADR-0202).
-    @Test func runsTheAppWindowSpikeOnlyWhenNamed() throws {
+    // The apps-only view's checks run on the desktop, only when named (ADR-0249 point 16).
+    @Test func runsTheAppsOnlyChecksOnlyWhenNamed() throws {
         let steps = Plan.steps
         #expect(
-            try #require(steps.first { $0.id == "app-window" }) == Plan.Step("app-window", needs: [.desktop], modes: [])
-        )
+            try #require(steps.first { $0.id == "apps-only" }) == Plan.Step("apps-only", needs: [.desktop], modes: []))
         func decision(_ mode: Plan.Mode, _ selection: [String]?) -> Plan.Decision? {
             Plan.plan(steps, mode: mode, selection: selection, settings: [], madeTheMachine: true)
-                .first { $0.step.id == "app-window" }?.decision
+                .first { $0.step.id == "apps-only" }?.decision
         }
         for mode in [Plan.Mode.iso, .base, .machine] {
             #expect(decision(mode, nil) == .skipped("it runs only when OSMATES_WINDOWS_STEPS names it"))
-            #expect(decision(mode, ["app-window"]) == .run)
+            #expect(decision(mode, ["apps-only"]) == .run)
         }
     }
 

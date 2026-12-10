@@ -187,6 +187,9 @@ public final class TracedService: VirtualMachineService {
         try await current("resizeDisplay").resizeDisplay(
             of: machine, display: display, width: width, height: height, scale: scale)
     }
+    public func setSeamless(machine: String, on: Bool) async throws -> SeamlessState {
+        try await current("setSeamless").setSeamless(machine: machine, on: on)
+    }
     public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
         try await current("guest").guest(request, in: id)
     }

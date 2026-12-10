@@ -931,35 +931,95 @@ public final class GuestAgentClient: GuestAgent {
         return String(repeating: "0", count: 16 - digits.count) + digits
     }
 
-    #if DEBUG
-        // MARK: - An app's windows (ADR-0202)
+    // MARK: - The desktop's windows and apps (ADR-0249)
 
-        // The helper may hold the call 2 seconds past `wait`.
-        public func watchWindows(of app: AppWindowApp, after generation: UInt64?, waiting wait: Duration) async throws
-            -> AppWindowList
-        {
-            guard app.isValid, wait <= .seconds(10) else {
-                throw ServiceError.invalidGuestRequest(
-                    "A watch of windows takes an image name without a folder, or a process, "
-                        + "and waits 10 seconds at most.")
-            }
-            let params: WindowsWatchParams =
-                switch app {
-                case .image(let name):
-                    WindowsWatchParams(process: name, pid: nil, after: generation, waitMs: Self.milliseconds(wait))
-                case .process(let pid):
-                    WindowsWatchParams(process: nil, pid: pid, after: generation, waitMs: Self.milliseconds(wait))
-                }
-            let list: AppWindowList = try await channel.call(
-                "windows/watch", params, timeout: wait + GuestRequest.waitMargin * 2)
-            do {
-                try list.validate()
-            } catch {
-                throw channel.violation(error.description)
-            }
-            return list
+    // The helper may hold a parked call 2 seconds past `wait`.
+    static let longestDesktopWait = Duration.seconds(10)
+
+    public func watchWindows(after generation: UInt64?, waiting wait: Duration) async throws -> GuestWindowList {
+        guard (.zero...Self.longestDesktopWait).contains(wait) else {
+            throw ServiceError.invalidGuestRequest("A watch of windows waits 10 seconds at most.")
         }
-    #endif
+        let list: GuestWindowList = try await channel.call(
+            "windows/watch", DesktopWatchParams(after: generation, waitMs: Self.milliseconds(wait)),
+            timeout: wait + GuestRequest.waitMargin * 2)
+        do {
+            try list.validate()
+        } catch {
+            throw channel.violation(error.description)
+        }
+        return list
+    }
+
+    public func arrangeWindows(_ order: [UInt64]) async throws -> UInt64 {
+        guard (1...GuestWindowList.maximumWindows).contains(order.count), !order.contains(0),
+            Set(order).count == order.count
+        else {
+            throw ServiceError.invalidGuestRequest("An arrangement takes 1 to 128 different windows.")
+        }
+        let arranged: Arranged = try await channel.call("windows/arrange", ArrangeParams(order: order))
+        return arranged.generation
+    }
+
+    public func act(on window: UInt64, _ action: GuestWindowAction) async throws -> GuestWindowActResult {
+        let params: WindowActParams
+        switch action {
+        case .focus: params = WindowActParams(handle: window, action: "focus", outer: nil)
+        case .place(let outer): params = WindowActParams(handle: window, action: "place", outer: outer)
+        case .minimize: params = WindowActParams(handle: window, action: "minimize", outer: nil)
+        case .restore: params = WindowActParams(handle: window, action: "restore", outer: nil)
+        case .maximize: params = WindowActParams(handle: window, action: "maximize", outer: nil)
+        case .close: params = WindowActParams(handle: window, action: "close", outer: nil)
+        }
+        let coordinates = GuestWindowList.coordinates
+        guard window != 0,
+            params.outer.map({
+                [$0.left, $0.top, $0.right, $0.bottom].allSatisfy(coordinates.contains) && $0.width > 0
+                    && $0.height > 0
+            }) ?? true
+        else {
+            throw ServiceError.invalidGuestRequest("A window's action takes a window and a frame on the screen.")
+        }
+        return try await channel.call("windows/act", params)
+    }
+
+    public func listApps(after digest: String?, waiting wait: Duration) async throws -> GuestAppList {
+        guard (.zero...Self.longestDesktopWait).contains(wait), digest.map(GuestAppList.isHash) ?? true else {
+            throw ServiceError.invalidGuestRequest("A list of apps waits 10 seconds at most, after a digest.")
+        }
+        let list: GuestAppList = try await channel.call(
+            "apps/list", AppsListParams(after: digest, waitMs: Self.milliseconds(wait)),
+            timeout: wait + GuestRequest.waitMargin * 2)
+        do {
+            try list.validate()
+        } catch {
+            throw channel.violation(error.description)
+        }
+        return list
+    }
+
+    // The pixels come beside the answer, as a file's bytes do.
+    public func icon(ofApp id: String) async throws -> GuestAppIcon {
+        guard GuestApp.isID(id) else {
+            throw ServiceError.invalidGuestRequest("An app's id is 1 to 512 UTF-16 units.")
+        }
+        let (answer, pixels): (IconAnswer, Data) = try await channel.exchange(
+            "apps/icon", AppIconParams(id: id, size: GuestAppIcon.side))
+        let icon = GuestAppIcon(width: answer.width, height: answer.height, hash: answer.icon, pixels: pixels)
+        do {
+            try icon.validate()
+        } catch {
+            throw channel.violation(error.description)
+        }
+        return icon
+    }
+
+    public func openApp(_ id: String) async throws {
+        guard GuestApp.isID(id) else {
+            throw ServiceError.invalidGuestRequest("An app's id is 1 to 512 UTF-16 units.")
+        }
+        let _: Empty = try await channel.call("apps/open", AppIDParams(id: id))
+    }
 
     // MARK: - Tunnels (ADR-0084)
 
@@ -1072,14 +1132,44 @@ public final class GuestAgentClient: GuestAgent {
 
 // MARK: - Messages
 
-#if DEBUG
-    private struct WindowsWatchParams: Encodable {
-        let process: String?
-        let pid: UInt32?
-        let after: UInt64?
-        let waitMs: Int64
-    }
-#endif
+private struct DesktopWatchParams: Encodable {
+    let after: UInt64?
+    let waitMs: Int64
+}
+
+private struct ArrangeParams: Encodable {
+    let order: [UInt64]
+}
+
+private struct Arranged: Decodable {
+    let generation: UInt64
+}
+
+private struct WindowActParams: Encodable {
+    let handle: UInt64
+    let action: String
+    let outer: GuestWindowList.Frame?
+}
+
+private struct AppsListParams: Encodable {
+    let after: String?
+    let waitMs: Int64
+}
+
+private struct AppIconParams: Encodable {
+    let id: String
+    let size: Int
+}
+
+private struct IconAnswer: Decodable {
+    let width: Int
+    let height: Int
+    let icon: String
+}
+
+private struct AppIDParams: Encodable {
+    let id: String
+}
 
 private struct TunnelOpenParams: Encodable {
     let id: String

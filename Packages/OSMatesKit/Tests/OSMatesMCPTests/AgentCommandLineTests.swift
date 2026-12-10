@@ -251,6 +251,8 @@ import Testing
         Call(tool: "vm_write_clipboard", arguments: ["vm": "alpine", "text": "Xin chào"], succeeds: true),
         Call(tool: "vm_read_clipboard", arguments: ["vm": "alpine", "part": "text"], succeeds: true),
         Call(tool: "vm_resize", arguments: ["vm": "alpine", "width": 1280, "height": 800], succeeds: true),
+        // Only a Windows machine on the engine shows its apps alone.
+        Call(tool: "vm_apps_only", arguments: ["vm": "alpine", "on": true], succeeds: false),
         // A Linux machine has no tree of controls.
         Call(tool: "screen_elements", arguments: ["vm": "alpine"], succeeds: false),
         Call(tool: "element_action", arguments: ["vm": "alpine", "ref": "kq1", "action": "press"], succeeds: false),

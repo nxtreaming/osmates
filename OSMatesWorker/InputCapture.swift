@@ -495,7 +495,7 @@ final class InputCapture {
         .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
     ]
 
-    private static func routed(_ key: MacKeyEvent) -> KeyRouter<NSEvent>.Event {
+    static func routed(_ key: MacKeyEvent) -> KeyRouter<NSEvent>.Event {
         guard let named = key.key else { return .unnamed }
         switch key.event.type {
         case .keyDown: return .keyDown(named, isRepeat: key.event.isARepeat, characters: key.commandCharacters)

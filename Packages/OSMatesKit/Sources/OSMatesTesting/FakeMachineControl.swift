@@ -1329,6 +1329,36 @@ public final class FakeMachineControl: MachineControl {
         windowsBoots.withLock { $0.isEmpty ? .agentAnswered : $0.removeFirst() }
     }
 
+    // What a worker answers of a Windows machine's apps alone: each request in turn, the state it leaves, a refusal,
+    // and the endpoint it hands a launcher (ADR-0249).
+    public let seamlessRequests = Mutex<[(on: Bool, opening: String?)]>([])
+    public let seamlessEndpoints = Mutex<[(app: String?, opened: Bool)]>([])
+    public let seamless = Mutex(SeamlessState(machine: "", on: false, windows: 0, apps: 0))
+    public let seamlessRefusal = Mutex<String?>(nil)
+    public let seamlessEndpointValue = Mutex<SeamlessEndpoint?>(nil)
+
+    public func setSeamless(_ on: Bool, opening: String?) async throws -> SeamlessState {
+        seamlessRequests.withLock { $0.append((on, opening)) }
+        let refusal = seamlessRefusal.withLock { $0 }
+        return seamless.withLock { state in
+            state.on = on && refusal == nil
+            state.reason = on ? refusal : nil
+            return state
+        }
+    }
+
+    public func seamlessState() async throws -> SeamlessState {
+        seamless.withLock { $0 }
+    }
+
+    public func seamlessEndpoint(app: String?, opened: Bool) async throws -> SeamlessEndpoint {
+        seamlessEndpoints.withLock { $0.append((app, opened)) }
+        guard let endpoint = seamlessEndpointValue.withLock({ $0 }) else {
+            throw ServiceError.guestFeatureUnavailable("This fake hands out no endpoint.")
+        }
+        return endpoint
+    }
+
     // The views osmatesd asked for, by id and device name; a refusal the next ones meet; a hold the next ones wait in.
     public let openedViews = Mutex<[(UUID, String)]>([])
     public let viewRefusal = Mutex<ServiceError?>(nil)

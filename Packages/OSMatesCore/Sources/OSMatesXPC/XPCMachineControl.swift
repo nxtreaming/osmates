@@ -243,6 +243,41 @@ struct XPCMachineControl: MachineControl {
         }
     }
 
+    func setSeamless(_ on: Bool, opening: String?) async throws -> SeamlessState {
+        try await send(.setSeamless(on: on, opening: opening)) {
+            if case .seamless(let state) = $0 { state } else { nil }
+        }
+    }
+
+    func seamlessState() async throws -> SeamlessState {
+        try await send(.seamlessState) { if case .seamless(let state) = $0 { state } else { nil } }
+    }
+
+    // The worker's endpoint travels as the reply's attachment (ADR-0249 point 13).
+    func seamlessEndpoint(app: String?, opened: Bool) async throws -> SeamlessEndpoint {
+        let response: (reply: WorkerReply, attachment: XPCObject?)
+        do {
+            response = try await session.request(
+                WorkerRequest.seamlessEndpoint(app: app, opened: opened), replyType: WorkerReply.self, build: build)
+        } catch {
+            throw ServiceError.controlFailed(String(describing: error))
+        }
+        switch response.reply {
+        case .endpoint:
+            do {
+                return try MessageEnvelope.endpoint(from: response.attachment?.object)
+            } catch {
+                throw ServiceError.controlFailed(String(describing: error))
+            }
+        case .failure(let error):
+            throw error
+        case .rejected(let reason):
+            throw ServiceError.controlFailed(reason)
+        default:
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to an endpoint's request.")
+        }
+    }
+
     // The worker's end of the socket pair travels as the reply's attachment.
     func openGuestStream(port: UInt16) async throws -> FileHandle {
         let response: (reply: WorkerReply, attachment: XPCObject?)

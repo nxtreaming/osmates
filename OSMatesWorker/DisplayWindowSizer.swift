@@ -18,6 +18,8 @@ final class DisplayWindowSizer {
     private var screenChanges: ScreenChangeFollower?
     // Whether the window shows the display now, which a stopped machine's page does not.
     var showsDisplay: () -> Bool = { true }
+    // The apps-only view sizes the display meanwhile, and the window asks for nothing (ADR-0249 point 3).
+    private(set) var isHeld = false
     // The window takes a frame of its own choosing, as it follows a size the guest shows.
     private(set) var isResizing = false
     // The Mac's displays began to change, and settled with the window at its frame for them.
@@ -101,7 +103,29 @@ final class DisplayWindowSizer {
     }
 
     func shows(_ display: DisplaySpec) {
+        guard !isHeld else { return }
         perform(sizing.shows(display, content: contentSize, screen: screenSize))
+    }
+
+    func hold() {
+        isHeld = true
+        settleTimer?.invalidate()
+        settleTimer = nil
+    }
+
+    // The display the apps-only view left goes back to the window's size.
+    func resume(showing display: DisplaySpec?) {
+        guard isHeld else { return }
+        isHeld = false
+        if let display {
+            sizing.takes(display)
+        }
+        guard follows else { return }
+        perform(sizing.ask(for: contentSize))
+    }
+
+    private var follows: Bool {
+        !isHeld && showsDisplay()
     }
 
     // The display's first size, which a window without a frame of its own opens at and one with a frame asks to
@@ -117,7 +141,7 @@ final class DisplayWindowSizer {
             }
             return
         }
-        guard showsDisplay() else { return }
+        guard follows else { return }
         perform(sizing.ask(for: contentSize))
     }
 
@@ -135,26 +159,26 @@ final class DisplayWindowSizer {
     }
 
     func liveResizeEnded() {
-        guard showsDisplay() else { return }
+        guard follows else { return }
         perform(sizing.liveResizeEnded(content: contentSize))
     }
 
     func contentChanged() {
-        guard showsDisplay(), let deadline = sizing.contentChanged(to: contentSize, at: .now) else { return }
+        guard follows, let deadline = sizing.contentChanged(to: contentSize, at: .now) else { return }
         settleTimer?.invalidate()
         settleTimer = Timer.scheduledTimer(withTimeInterval: Self.seconds(deadline - .now), repeats: false) {
             [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.settleTimer = nil
-                guard self.showsDisplay() else { return }
+                guard self.follows else { return }
                 self.perform(self.sizing.settle(at: max(deadline, .now)))
             }
         }
     }
 
     func backingChanged() {
-        guard showsDisplay() else { return }
+        guard follows else { return }
         perform(sizing.screenScaleChanged(to: backingScale, content: contentSize))
     }
 
@@ -169,14 +193,14 @@ final class DisplayWindowSizer {
     // screen the window then fits its screen without asking the guest for a size (ADR-0170).
     private func screensChanging() {
         screensBegan()
-        guard showsDisplay() else { return }
+        guard follows else { return }
         settleTimer?.invalidate()
         settleTimer = nil
         sizing.screensChanging(isFullScreen: window.styleMask.contains(.fullScreen))
     }
 
     private func settleScreens() {
-        if showsDisplay() {
+        if follows {
             perform(sizing.screensSettled(content: contentSize, screen: screenSize))
         }
         screensSettled()
@@ -190,7 +214,7 @@ final class DisplayWindowSizer {
                 Task {
                     let result = await ask(display)
                     asking -= 1
-                    guard case .failed? = result?.outcome, showsDisplay() else { return }
+                    guard case .failed? = result?.outcome, follows else { return }
                     perform(sizing.requestFailed(content: contentSize, screen: screenSize))
                 }
             case .resizeWindow(let size):

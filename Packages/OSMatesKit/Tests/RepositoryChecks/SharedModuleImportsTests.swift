@@ -26,6 +26,7 @@ import Testing
         "OSMatesIntegrationSupport": ["OSMatesDomain"],
         "OSMatesInterface": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesLanguageModel": ["OSMatesApplication", "OSMatesDomain"],
+        "OSMatesLaunchers": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesPresentation": ["OSMatesApplication", "OSMatesDomain"],
         "OSMatesRemote": ["OSMatesApplication", "OSMatesDomain", "OSMatesProcess"],
         "OSMatesReports": ["OSMatesApplication", "OSMatesDomain"],
@@ -69,7 +70,16 @@ import Testing
         ],
         "OSMatesSBOMTool": ["OSMatesDomain"],
         "OSMatesUITests": ["OSMatesApplication", "OSMatesDomain", "OSMatesStorage"],
+        "OSMatesAppLauncher": [],
         "Packages/OSMatesEdition/Sources/OSMatesEdition": ["OSMatesApplication", "OSMatesDomain"],
+    ]
+
+    // A launcher is an app osmatesd signs ad hoc, which may load no framework of OSMates' team: it links the wire and
+    // the host alone, which link nothing else of OSMates (ADR-0220, ADR-0249 point 12). Each folder's modules of OSMates.
+    static let launcher: [String: Set<String>] = [
+        "Packages/OSMatesKit/Sources/OSMatesSeamlessWire": [],
+        "Packages/OSMatesKit/Sources/OSMatesSeamlessHost": ["OSMatesSeamlessWire"],
+        "OSMatesAppLauncher": ["OSMatesSeamlessHost", "OSMatesSeamlessWire"],
     ]
 
     // OSMatesCore's targets, from its manifest.
@@ -130,6 +140,37 @@ import Testing
             }
         }
         #expect(scanned > 150, "the scan found the programs' sources")
+    }
+
+    @Test func theLauncherReachesNoModuleOfOSMatesButTheWireAndTheHost() throws {
+        for (folder, allowed) in Self.launcher {
+            let files = Self.swiftFiles(in: Self.repository.appending(path: folder, directoryHint: .isDirectory))
+            #expect(!files.isEmpty, "\(folder) has Swift sources")
+            for file in files {
+                let outside = Self.imports(of: try String(contentsOf: file, encoding: .utf8))
+                    .filter { $0.hasPrefix("OSMates") || ["CLibTPMS", "CMuslCrypt", "CVirgl"].contains($0) }
+                    .subtracting(allowed)
+                #expect(outside.isEmpty, "\(folder)/\(file.lastPathComponent) imports \(outside.sorted())")
+            }
+        }
+        let manifest = try String(
+            contentsOf: Self.repository.appending(path: "Packages/OSMatesKit/Package.swift"), encoding: .utf8)
+        #expect(manifest.contains(#".target(name: "OSMatesSeamlessWire"),"#))
+        #expect(manifest.contains(#".target(name: "OSMatesSeamlessHost", dependencies: ["OSMatesSeamlessWire"]),"#))
+        let project = try String(
+            contentsOf: Self.repository.appending(path: "OSMates.xcodeproj/project.pbxproj"), encoding: .utf8)
+        let target = try #require(
+            project.firstMatch(of: /\/\* OSMatesAppLauncher \*\/ = \{\s*isa = PBXNativeTarget;(?<body>[^}]*)\};/))
+        let products = try #require(target.body.firstMatch(of: /packageProductDependencies = \((?<list>[^)]*)\);/))
+        let names = products.list.matches(of: /\/\* ([A-Za-z]+) \*\//).map { String($0.output.1) }
+        #expect(names == ["OSMatesSeamlessHost", "OSMatesSeamlessWire"], "the launcher's target links \(names)")
+        // A Debug build's program would load the code from `OSMates App.debug.dylib`, which keeps OSMates' team ID after
+        // osmatesd signs the launcher ad hoc, so macOS refuses it at launch.
+        let settings = project.components(separatedBy: "isa = XCBuildConfiguration;")
+            .map { $0.components(separatedBy: "name = ").first ?? "" }
+            .filter { $0.contains("PRODUCT_MODULE_NAME = OSMatesAppLauncher;") }
+        #expect(settings.count == 2, "the launcher's Debug and Release settings")
+        #expect(settings.allSatisfy { $0.contains("ENABLE_DEBUG_DYLIB = NO;") }, "the launcher builds one program")
     }
 
     @Test func readsImportsAsSwiftWritesThem() {
