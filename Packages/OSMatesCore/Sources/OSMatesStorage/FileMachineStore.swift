@@ -30,6 +30,8 @@ public struct FileMachineStore: MachineStore {
     let folders: LibraryFolders
     // Whether bundles go into Time Machine, which a library that comes back gets (ADR-0124, ADR-0159).
     let backsUpMachines: @Sendable () -> Bool
+    // A test puts a script in a tool's place (ADR-0244).
+    var tools = StorageTools()
 
     // `volume` reads the space of the volume that holds a folder.
     public init(
@@ -193,7 +195,7 @@ public struct FileMachineStore: MachineStore {
         let staged = bundle.url.appending(path: ".new-\(bundle.seed.lastPathComponent)")
         do {
             try? FileManager.default.removeItem(at: staged)
-            try await SeedImage.write(seed, guestAgent: guestAgent, to: staged)
+            try await SeedImage.write(seed, guestAgent: guestAgent, to: staged, hdiutil: tools.hdiutil)
             _ = try FileManager.default.replaceItemAt(bundle.seed, withItemAt: staged)
         } catch {
             try? FileManager.default.removeItem(at: staged)
@@ -303,7 +305,7 @@ public struct FileMachineStore: MachineStore {
                 try identifier.write(to: staging.machineIdentifier, options: .withoutOverwriting)
             }
             if let seed {
-                try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
+                try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed, hdiutil: tools.hdiutil)
             }
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
             try FileManager.default.moveItem(at: staging.url, to: bundle.url)
@@ -414,7 +416,7 @@ public struct FileMachineStore: MachineStore {
             discard(written, of: staging)
             try DiskImageFile.clone(baseImage, to: staging.rootDisk, size: configuration.diskSize)
             try Self.write(firmware, into: staging)
-            try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
+            try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed, hdiutil: tools.hdiutil)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
         } catch {
             abandon(staging, written: written)
@@ -553,13 +555,14 @@ public struct FileMachineStore: MachineStore {
             try variables.image().write(to: staging.variableStore)
             try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: false)
             try clock.encoded.write(to: staging.realTimeClock, options: .atomic)
-            let (agent, drivers) = (windowsGuestAgent, windowsDrivers)
+            let (agent, drivers, diskutil) = (windowsGuestAgent, windowsDrivers, tools.diskutil)
             // The answer disc boots Setup as the media would without its key (ADR-0051).
             try await DiscImage.write(
                 to: staging.answerFile, volumeName: WindowsAnswerFile.volumeName,
-                bootImage: WindowsInstallation.setupBootImage
+                bootImage: WindowsInstallation.setupBootImage, hdiutil: tools.hdiutil
             ) { folder in
-                try await MountedImage.copy(WindowsInstallation.setupFiles, from: staging.installationMedia, to: folder)
+                try await MountedImage.copy(
+                    WindowsInstallation.setupFiles, from: staging.installationMedia, to: folder, diskutil: diskutil)
                 guard FileManager.default.fileExists(atPath: folder.appending(path: bootImage).path) else {
                     throw WindowsMediaProblem.missingSetupFile(bootImage)
                 }
@@ -612,7 +615,9 @@ public struct FileMachineStore: MachineStore {
                 try FileManager.default.moveItem(at: incoming, to: staging.installationMedia)
             }
             let agent = guestAgent
-            try await DiscImage.write(to: staging.answerFile, volumeName: answers.volumeName) { folder in
+            try await DiscImage.write(
+                to: staging.answerFile, volumeName: answers.volumeName, hdiutil: tools.hdiutil
+            ) { folder in
                 for (name, text) in answers.files {
                     try Data(text.utf8).write(to: folder.appending(path: name))
                 }
@@ -621,7 +626,7 @@ public struct FileMachineStore: MachineStore {
                         at: agent, to: folder.appending(path: InstallerAnswers.agentFileName))
                 }
             }
-            try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
+            try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed, hdiutil: tools.hdiutil)
         } catch {
             abandon(staging, written: written)
             if let error = error as? StorageError { throw error }
@@ -680,7 +685,7 @@ public struct FileMachineStore: MachineStore {
     // This build's agents and the scripts, volume OSMATES.
     func writeAgentDisc(to iso: URL) async throws {
         let (agent, linuxAgent) = (windowsGuestAgent, guestAgent)
-        try await DiscImage.write(to: iso, volumeName: AgentDisc.volumeName) { folder in
+        try await DiscImage.write(to: iso, volumeName: AgentDisc.volumeName, hdiutil: tools.hdiutil) { folder in
             if let agent {
                 try FileManager.default.copyItem(at: agent, to: folder.appending(path: AgentDisc.agentFileName))
             }
@@ -988,10 +993,10 @@ public struct FileMachineStore: MachineStore {
                     try Self.makePrivateFolder(bundle.sshFolder, withParents: false)
                     try? FileManager.default.removeItem(at: publicKey)
                     _ = try await Tool.run(
-                        "/usr/bin/ssh-keygen",
+                        tools.sshKeygen,
                         ["-q", "-t", "ed25519", "-N", "", "-C", "osmates \(name)", "-f", identity.path])
                 } else if !exists(publicKey) {
-                    let derived = try await Tool.run("/usr/bin/ssh-keygen", ["-y", "-f", identity.path])
+                    let derived = try await Tool.run(tools.sshKeygen, ["-y", "-f", identity.path])
                     try derived.write(to: publicKey, options: .atomic)
                 }
                 return try Data(contentsOf: publicKey)

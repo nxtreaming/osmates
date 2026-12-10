@@ -67,10 +67,12 @@ date: 2026-12-08
    | `HostAgentPrograms` | the agent's program of a batch | its exit is the result, whatever it is | the `ToolFailure` of a program that cannot start |
    | `ASIFImage.convert` | `diskutil image create from` | none | `ImageError.unpackerFailed` with the failure |
 
-5. **Tests.** Each place has a unit test with a script in the tool's place: what its rule recognizes, and a failure it
-   does not, which keeps the command, the exit status and the words. #417 is
-   `MountedImageTests.aMountPointDiskutilRefusesIsItsFailureNotTheFiles`; the machine stopped with no reason is
-   `aDiscTheStartNeedsWithoutACloneFailsTheStart` and `aDiscTheStartNeedsThatDoesNotOpenFailsTheStart` (ADR-0204).
+5. **Tests.** Each place has a unit test of what its rule recognizes and of a failure it does not, which keeps the
+   command, the exit status and the words. A test puts a script in the tool's place: `FileMachineStore` runs
+   `hdiutil`, `diskutil` and `ssh-keygen` from its `tools`, and `MountedImage.copy` and the ASIF conversion take
+   `diskutil` as an argument. #417 is `MountedImageTests.aMountPointDiskutilRefusesIsItsFailureNotTheFiles`; the
+   machine stopped with no reason is `aDiscTheStartNeedsWithoutACloneFailsTheStart` and
+   `aDiscTheStartNeedsThatDoesNotOpenFailsTheStart` (ADR-0204).
 
 ## Consequences
 
