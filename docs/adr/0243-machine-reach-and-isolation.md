@@ -41,7 +41,8 @@ date: 2026-12-08
    written. `MachineSettingChange.dragAndDrop` applies at once; on is only for Windows and macOS guests, and the
    organization's `AllowDragAndDrop` refuses it. While it is off the worker refuses a drop on the window and carries
    nothing dragged off it, without an alert. The Sharing pane has a Drag and Drop switch, and `vm set` has
-   `--[no-]drag-and-drop`.
+   `--[no-]drag-and-drop`. A clone with the agent sandbox preset has it off, and turning it on is refused as the
+   sandbox's clipboard is (ADR-0082 point 12).
 4. **Isolation.** `isolate(machine:network:)`, the app's, the command line's and a worker's for the person, never an
    agent's. osmatesd takes a library machine's parts in this order, each through the change the person makes it with,
    so a running machine's worker applies it first and the configuration records it:

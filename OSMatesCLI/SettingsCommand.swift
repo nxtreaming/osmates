@@ -133,7 +133,7 @@ extension VirtualMachineCommand {
 
                 A machine from a spec file changes only while it runs. Then only its clipboard, drag and drop, \
                 shortcuts, shares, forwards and --keep-awake change, and on the OSMates engine its mute, microphone \
-                and camera. A clone made with --preset agent-sandbox takes no clipboard and no share.
+                and camera. A clone made with --preset agent-sandbox takes no clipboard, drag and drop or share.
 
                 Each setting in the app: https://osmates.com/docs/settings
 

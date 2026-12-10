@@ -1088,11 +1088,11 @@ extension VirtualMachineToolbox {
     public static func describe(_ preset: MachinePreset, of machine: some ConfiguredMachine) -> String {
         switch preset {
         case .agentSandbox:
-            "Agent sandbox: ephemeral, no shares, the clipboard off, agents' sessions recorded, network access never "
-                + "open; "
-                + (machine.operatingSystem == .linux
-                    ? "the library's Linux desktops never lock or blank their screen."
-                    : "its guest keeps its screen on and unlocked while idle.")
+            machine.operatingSystem == .linux
+                ? "Agent sandbox: ephemeral, no shares, the clipboard off, agents' sessions recorded, network access "
+                    + "never open; the library's Linux desktops never lock or blank their screen."
+                : "Agent sandbox: ephemeral, no shares, the clipboard and drag and drop off, agents' sessions recorded, "
+                    + "network access never open; its guest keeps its screen on and unlocked while idle."
         }
     }
 

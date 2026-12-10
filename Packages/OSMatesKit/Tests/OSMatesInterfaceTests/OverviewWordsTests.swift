@@ -126,8 +126,8 @@ struct OverviewWordsTests {
         #expect(OverviewWords.lifetime(sandbox) == "Agent Sandbox")
         #expect(
             OverviewWords.origin(sandbox)
-                == "Deleted when it stops. It shares no folders or clipboard with this Mac, and its network access is "
-                + "never open.")
+                == "Deleted when it stops. It shares no folders, clipboard or dragged files with this Mac, and its "
+                + "network access is never open.")
         sandbox.isInLibrary = false
         #expect(OverviewWords.lifetime(sandbox) == "Not in Library")
     }

@@ -117,6 +117,26 @@ extension VirtualMachineSupervisorTests {
         }
     }
 
+    // Stopped or running: the drop is refused in the worker while it is off (ADR-0243 point 3).
+    @Test func aWindowsSandboxHasDragAndDropOffForGood() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await windowsMachine(supervisor)
+        let sandbox = try await sandbox(of: "win", in: supervisor)
+        #expect(sandbox.dragAndDrop == false)
+        #expect(library.spec(for: sandbox).dragAndDrop == false)
+
+        for running in [false, true] {
+            if running { try await run(sandbox, in: supervisor, worker: 11) }
+            await #expect(throws: ServiceError.agentSandbox(machine: sandbox.name, refused: .dragAndDrop)) {
+                _ = try await supervisor.change(.dragAndDrop(true), of: sandbox.name)
+            }
+            #expect(control.appliedChanges.isEmpty)
+            #expect(try #require(await store.configurations[sandbox.id]).dragAndDrop == false)
+        }
+        let plain = try await supervisor.clone(CloneRequest(source: "win", name: "win-copy"))
+        #expect(plain.dragAndDrop == nil, "a plain clone keeps its source's")
+    }
+
     @Test func aSandboxTakesRulesAndBlocked() async throws {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)

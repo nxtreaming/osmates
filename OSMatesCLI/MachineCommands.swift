@@ -831,11 +831,12 @@ extension VirtualMachineCommand {
             help: ArgumentHelp(
                 "Settings the clone takes together: agent-sandbox.",
                 discussion: """
-                    agent-sandbox makes an ephemeral clone with no shares and the clipboard off, and keeps a Windows \
-                    or macOS screen on and unlocked while idle. Its network is never open. The clone of an open \
-                    source reaches package registries, GitHub and AI model APIs. The clone of a limited source keeps \
-                    its rules, minus those that reach this Mac or a local network. --egress and --allow set others. \
-                    The clipboard, shares and network can't be opened later.
+                    agent-sandbox makes an ephemeral clone with no shares and the clipboard off. A Windows or macOS \
+                    clone also has drag and drop off, and keeps its screen on and unlocked while idle. Its network is \
+                    never open. The clone of an open source reaches package registries, GitHub and AI model APIs. The \
+                    clone of a limited source keeps its rules, minus those that reach this Mac or a local network. \
+                    --egress and --allow set others. The clipboard, drag and drop, shares and network can't be opened \
+                    later.
                     """))
         var preset: PresetArgument?
 

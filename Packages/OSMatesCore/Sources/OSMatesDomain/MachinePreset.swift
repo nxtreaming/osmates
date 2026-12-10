@@ -1,7 +1,7 @@
 // Settings a clone takes together (ADR-0082 point 12). The agent sandbox is a throwaway machine an agent works in,
-// with no way to the Mac's files but its workspace, whose agents' sessions are recorded (ADR-0101) and whose sound the
-// Mac does not play (ADR-0099). Its network is never open and leaves out this Mac and local networks, and its guest
-// keeps its screen on and unlocked (SandboxScreen).
+// with no way to the Mac's files but its workspace, no drag and drop either (ADR-0243), whose agents' sessions are
+// recorded (ADR-0101) and whose sound the Mac does not play (ADR-0099). Its network is never open and leaves out this
+// Mac and local networks, and its guest keeps its screen on and unlocked (SandboxScreen).
 public enum MachinePreset: String, Codable, Hashable, Sendable, CaseIterable {
     case agentSandbox = "agent-sandbox"
 
@@ -21,6 +21,12 @@ public enum MachinePreset: String, Codable, Hashable, Sendable, CaseIterable {
 
     // An agent sandbox starts with no credential of the person's, even one granted for clones (ADR-0160).
     public var keepsCredentialGrants: Bool {
+        switch self {
+        case .agentSandbox: false
+        }
+    }
+
+    public var takesDragAndDrop: Bool {
         switch self {
         case .agentSandbox: false
         }
@@ -51,10 +57,11 @@ public enum MachinePreset: String, Codable, Hashable, Sendable, CaseIterable {
         return requested
     }
 
-    // What would open a sandbox to the Mac: a clipboard, a share or an open network, whoever asks.
+    // What would open a sandbox to the Mac: a clipboard, drag and drop, a share or an open network, whoever asks.
     public func refusal(of change: MachineSettingChange, policy: EgressPolicy) -> SandboxRefusal? {
         switch change {
         case .clipboard(let sharing) where sharing != .off: .clipboard
+        case .dragAndDrop(true): .dragAndDrop
         case .share: .share
         case .egress(let edit) where edit.applied(to: policy).mode == .open: .openNetwork
         default: nil
@@ -84,12 +91,14 @@ public struct SandboxEgress: Hashable, Sendable {
 // What an agent sandbox never takes.
 public enum SandboxRefusal: String, Codable, Hashable, Sendable, CaseIterable, Error, CustomStringConvertible {
     case clipboard
+    case dragAndDrop
     case share
     case openNetwork
 
     public var description: String {
         switch self {
         case .clipboard: "shares the clipboard with this Mac"
+        case .dragAndDrop: "takes files dragged to or from this Mac"
         case .share: "takes a shared folder of this Mac"
         case .openNetwork: "has open network access"
         }

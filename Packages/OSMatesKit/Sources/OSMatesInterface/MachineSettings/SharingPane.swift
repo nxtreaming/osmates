@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 // The clipboard, drag and drop on a Windows or macOS machine, and shares on every machine (ADR-0043, ADR-0045, ADR-0082,
 // ADR-0243). The worker opens a share's folder, so macOS may ask the person about OSMatesWorker. An agent sandbox offers
-// no clipboard or share (ADR-0082 point 12).
+// no clipboard, drag and drop or share (ADR-0082 point 12).
 struct SharingPane: View {
     @Bindable var model: MachineSettingsModel
     @Environment(ManagedPolicyModel.self) private var policy: ManagedPolicyModel?
@@ -50,7 +50,7 @@ struct SharingPane: View {
                         Text(MachineSettingsItem.dragAndDrop.title)
                         Text("Drag files between this Mac and the machine’s window.", bundle: .module)
                     }
-                    .disabled(dragAndDropManaged || model.applying.contains(.dragAndDrop))
+                    .disabled(model.isAgentSandbox || dragAndDropManaged || model.applying.contains(.dragAndDrop))
                     .accessibilityIdentifier("settings.dragAndDrop")
                     .settingsItem(.dragAndDrop)
                     SettingProblem(model.error(of: .dragAndDrop))
@@ -113,7 +113,7 @@ struct SharingPane: View {
                         ManagedFooter(identifier: "settings.sharing")
                     }
                     if model.isAgentSandbox {
-                        Text("An agent sandbox shares no folders or clipboard with this Mac.", bundle: .module)
+                        Text("An agent sandbox shares no folders, clipboard or dragged files with this Mac.", bundle: .module)
                             .accessibilityIdentifier("settings.sharing.sandbox")
                     }
                     Text("OSMatesWorker may ask for access to a folder you add.", bundle: .module)

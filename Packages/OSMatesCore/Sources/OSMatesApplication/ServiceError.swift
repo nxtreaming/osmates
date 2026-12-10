@@ -273,7 +273,7 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case usbDeviceNotRemembered(machine: String, device: String, remembered: [String])
     case ambiguousUSBDevice(device: String, serials: [String])
     case usbNotNow(machine: String, USBAvailability)
-    // An agent sandbox takes no clipboard, share or open network, from anyone (ADR-0082 point 12).
+    // An agent sandbox takes no clipboard, drag and drop, share or open network, from anyone (ADR-0082 point 12).
     case agentSandbox(machine: String, refused: SandboxRefusal)
     // What the organization turned off or narrowed through its MDM, by its managed key (ADR-0195).
     case managedByOrganization(ManagedRefusal)
