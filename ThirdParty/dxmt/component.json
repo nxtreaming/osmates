@@ -1,11 +1,11 @@
 {
   "name": "DXMT",
   "supplier": "Organization: TablePro",
-  "version": "50db4cc0fe1236ec4720ec9b419d8e059a094abb",
+  "version": "c93d9b7eb11df0fee726f1bc242ec2f1a8fb7372",
   "homepage": "https://github.com/3Shain/dxmt",
   "source": {
-    "url": "https://github.com/osmates/dxmt/archive/50db4cc0fe1236ec4720ec9b419d8e059a094abb.tar.gz",
-    "sha256": "08b60a9ceab1146f96d2c1ec389be6cb102410a2cd5b7c14bdddf52d380f6c5a"
+    "url": "https://github.com/osmates/dxmt/archive/c93d9b7eb11df0fee726f1bc242ec2f1a8fb7372.tar.gz",
+    "sha256": "1982f8b60fff34a12f341c6caefd83f0134376a384fd3eb4753d30bb67ed49c7"
   },
   "fork": {
     "repository": "https://github.com/osmates/dxmt",
@@ -14,7 +14,7 @@
       "supplier": "Person: Feifan He",
       "repository": "https://github.com/3Shain/dxmt",
       "branch": "main",
-      "commit": "0060b56d03e841f345dd6c261342b43a8cf8ad4a",
+      "commit": "ca4f7fb1865e8b5bf4e09026ed1763898b2e6709",
       "purl": "pkg:github/3shain/dxmt"
     }
   },
@@ -29,7 +29,7 @@
   },
   "purl": "pkg:github/osmates/dxmt",
   "license": "LGPL-2.1-or-later AND MIT AND Zlib",
-  "licenseComments": "libdxmt-native as built for macOS from OSMates' fork. DXMT's Direct3D 11, DXGI and Metal layers and its shader converter, airconv, are LGPL-2.1-or-later: LICENSE, with the license's text in COPYING.LIB. Code from DXMT's releases before it moved to the LGPL is MIT, LICENSE.OLD. The files based on DXVK are Zlib, LICENSE-dxvk, which is src/util/dxvk.LICENSE unchanged. src/util/util_md5 and util_svector come from dxbc-spirv under MIT, LICENSE-dxbc-spirv being that repository's LICENSE at 4d57904509a0; libs/DXBCParser comes from Microsoft's D3D12TranslationLayer under MIT, LICENSE-DXBCParser being that repository's LICENSE at 81f92db74cfc. src/util/bcdec/bcdec.h is offered under MIT or the Unlicense and taken under MIT; LICENSE-bcdec is its lines 1434 to 1489. airconv's SHA-256 is Brad Conte's, in the public domain. The mingw-w64 DirectX headers it compiles against declare types and interfaces and put no code of their own into it. LLVM's libraries and directx-native's are linked into it and are components of their own. It is a dynamic library apart, which the render server's Direct3D contexts load at run time and nothing of OSMates links; its source is GitHub's archive of this commit of OSMates' fork, which the source link points to.",
+  "licenseComments": "libdxmt-native as built for macOS from OSMates' fork. DXMT's Direct3D 11, Direct3D 12, DXGI and Metal layers and its shader converter, airconv, are LGPL-2.1-or-later: LICENSE, with the license's text in COPYING.LIB. Code from DXMT's releases before it moved to the LGPL is MIT, LICENSE.OLD. The files based on DXVK are Zlib, LICENSE-dxvk, which is src/util/dxvk.LICENSE unchanged. src/util/util_md5 and util_svector come from dxbc-spirv under MIT, LICENSE-dxbc-spirv being that repository's LICENSE at 4d57904509a0; libs/DXBCParser comes from Microsoft's D3D12TranslationLayer under MIT, LICENSE-DXBCParser being that repository's LICENSE at 81f92db74cfc. src/util/bcdec/bcdec.h is offered under MIT or the Unlicense and taken under MIT; LICENSE-bcdec is its lines 1434 to 1489. airconv's SHA-256 is Brad Conte's, in the public domain. The mingw-w64 DirectX headers it compiles against declare types and interfaces; Direct3D 12's, mingw-w64's at 57b59503 in the fork's include/native/mingw-w64, are generated from Wine's LGPL-2.1-or-later IDL and add inline wrappers that call through those interfaces. LLVM's libraries and directx-native's are linked into it and are components of their own. It is a dynamic library apart, which the render server's Direct3D contexts load at run time and nothing of OSMates links; its source is GitHub's archive of this commit of OSMates' fork, which the source link points to.",
   "copyright": "Copyright (c) 2023-2026 Feifan He for CodeWeavers, and the other holders its sources name; DXVK Copyright (c) 2017 Philip Rebohle, Copyright (c) 2019 Joshua Ashton; dxbc-spirv Copyright (c) 2025 Philip Rebohle; DXBCParser Copyright (c) Microsoft Corporation; bcdec Copyright (c) 2022 Sergii Kudlai",
   "notices": ["LICENSE", "COPYING.LIB", "LICENSE.OLD", "LICENSE-dxvk", "LICENSE-dxbc-spirv", "LICENSE-DXBCParser", "LICENSE-bcdec"],
   "usage": ["loadedByOSMates"],

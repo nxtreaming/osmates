@@ -568,10 +568,11 @@ Direct3D 12, and Direct3D 9 on it, wait for DXMT's own release of Direct3D 12. B
 the machines the worker's `DeveloperDirect3D12` default names, which only a Debug build reads:
 `defaults write com.osmates.OSMates.Worker DeveloperDirect3D12 -array <id>` before the clone starts, with the `id`
 of `osmates vm info <clone> --json`, and `defaults delete com.osmates.OSMates.Worker DeveloperDirect3D12` after. For
-such a machine the capability set offers Direct3D 12 and DXIL where the bundled DXMT exports `D3D12CreateDevice`, read
-from its exports without loading it, and the Direct3D contexts' processes bind DXMT's Direct3D 12. The worker's log
-says "Direct3D contexts may use Direct3D 12", or "Direct3D 12 stays off" with the library that exports none, which
-today's DXMT does. Any other machine has neither (ADR-0193, the Windows amendment's Direct3D 12).
+such a machine the capability set offers Direct3D 12 and DXIL, 0xF7 in place of 0xB6, as the bundled DXMT exports
+`D3D12CreateDevice`, which the worker reads from its exports without loading it, and the Direct3D contexts'
+processes bind DXMT's Direct3D 12: feature level 11_1 at most, shader model 6.0, DXBC and DXIL shaders. The worker's
+log says "Direct3D contexts may use Direct3D 12", or "Direct3D 12 stays off" with the library that exports none. Any
+other machine has neither (ADR-0193, the Windows amendment's Direct3D 12).
 
 A Windows 3D driver under development, such as OSMates' own viogpu3d, is test-signed, so it loads only with Secure
 Boot off and test signing on. A Debug build turns Secure Boot off on a shut-down clone:

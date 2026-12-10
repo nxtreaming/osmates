@@ -201,8 +201,8 @@ virgl: $(VIRGL) ## Build virglrenderer, libepoxy, ANGLE, the Vulkan loader and K
 $(VIRGL): scripts/build/build-virgl.sh $(VIRGL_INPUTS)
 	scripts/build/build-virgl.sh $@
 
-## DXMT, Direct3D 11 on Metal, which the render server's Direct3D contexts load, with the LLVM 15 libraries it links,
-## built from source and kept in .build/dxmt for the next build.
+## DXMT, Direct3D 11 and 12 on Metal, which the render server's Direct3D contexts load, with the LLVM 15 libraries it
+## links, built from source and kept in .build/dxmt for the next build.
 dxmt: $(DXMT) ## Build DXMT and the LLVM libraries it links.
 
 $(DXMT): scripts/build/build-dxmt.sh $(DXMT_INPUTS)

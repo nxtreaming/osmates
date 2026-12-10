@@ -75,6 +75,92 @@ struct RenderServerTests {
         }
     }
 
+    // DXMT's Direct3D 12 as a Direct3D context's process binds it behind the Debug switch: a device, the root
+    // signature serializer's own ABI, and the heap import, whose placed buffer maps the pages it was given.
+    @Test(.enabled(if: DXMTLibrary.path != nil)) func dxmtMakesADirect3D12DeviceForTheRenderer() throws {
+        setenv("DXMT_LOG_PATH", "none", 1)
+        let handle = try #require(
+            dlopen(try #require(DXMTLibrary.path), RTLD_NOW | RTLD_LOCAL),
+            "\(dlerror().map { String(cString: $0) } ?? "")")
+        typealias Object = UnsafeMutableRawPointer
+        typealias Out = UnsafeMutablePointer<Object?>
+        func function<T>(_ name: String, as type: T.Type) throws -> T {
+            unsafeBitCast(try #require(dlsym(handle, name), "\(name)"), to: type)
+        }
+        func method<T>(_ object: Object, _ slot: Int, as type: T.Type) -> T {
+            unsafeBitCast(object.load(as: UnsafePointer<UnsafeRawPointer>.self)[slot], to: type)
+        }
+        let device = DXMTLibrary.iid(0x1898_19F1, 0x1DB6, 0x4B57, [0xBE, 0x54, 0x18, 0x21, 0x33, 0x9B, 0x85, 0xF7])
+        let heap = DXMTLibrary.iid(0x6B3B_2502, 0x6E51, 0x45B3, [0x90, 0xEE, 0x98, 0x84, 0x26, 0x5E, 0x8D, 0xF3])
+        let resource = DXMTLibrary.iid(0x6964_42BE, 0xA72E, 0x4059, [0xBC, 0x79, 0x5B, 0x5C, 0x98, 0x04, 0x0F, 0xAD])
+
+        let create = try function(
+            "D3D12CreateDevice", as: (@convention(c) (Object?, UInt32, UnsafeRawPointer, Out) -> Int32).self)
+        var d3d12: Object?
+        #expect(create(nil, 0xB000, device, &d3d12) == 0, "D3D_FEATURE_LEVEL_11_0")
+        let made = try #require(d3d12)
+        defer { DXMTLibrary.release(made) }
+
+        // D3D12_ROOT_SIGNATURE_DESC with no parameters and ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT, at offset 32.
+        let serialize = try function(
+            "D3D12SerializeRootSignature", as: (@convention(c) (UnsafeRawPointer, UInt32, Out, Out) -> Int32).self)
+        let rootSignature: [UInt64] = [0, 0, 0, 0, 1]
+        var blob: Object?
+        var error: Object?
+        #expect(rootSignature.withUnsafeBytes { serialize($0.baseAddress!, 1, &blob, &error) } == 0)
+        let serialized = try #require(blob)
+        #expect(method(serialized, 4, as: (@convention(c) (Object) -> Int).self)(serialized) > 0, "GetBufferSize")
+        DXMTLibrary.release(serialized)
+
+        let page = Int(getpagesize())
+        var template = Array(
+            FileManager.default.temporaryDirectory.appending(path: "osmates-d3d12-XXXXXX").path.utf8CString)
+        let fd = mkstemp(&template)
+        try #require(fd >= 0)
+        unlink(template)
+        defer { close(fd) }
+        try #require(ftruncate(fd, off_t(16 * page)) == 0)
+        let mine: UnsafeMutableRawPointer = mmap(nil, 16 * page, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
+        try #require(mine != UnsafeMutableRawPointer(bitPattern: -1))
+        defer { munmap(mine, 16 * page) }
+
+        let open = try function(
+            "dxmt_open_existing_heap_from_fd",
+            as: (@convention(c) (Object, Int32, UInt64, UInt64, UInt32, UInt32, UnsafeRawPointer, Out) -> Int32).self)
+        var imported: Object?
+        // A window of 8 pages from page 4, D3D12_HEAP_TYPE_UPLOAD, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS.
+        #expect(open(made, fd, UInt64(4 * page), UInt64(8 * page), 2, 0xC0, heap, &imported) == 0)
+        let window = try #require(imported)
+        var refused: Object?
+        #expect(open(made, fd, UInt64(4 * page), UInt64(8 * page), 1, 0, heap, &refused) != 0, "DEFAULT")
+
+        // D3D12_RESOURCE_DESC of a 4 KiB row-major buffer: dimension, alignment, width, height, depth and mips,
+        // format and sample count, quality and layout, flags.
+        let buffer: [UInt64] = [1, 0, 4096, 1 | 1 << 32 | 1 << 48, 1 << 32, 1 << 32, 0]
+        typealias Place =
+            @convention(c) (Object, Object, UInt64, UnsafeRawPointer, UInt32, UnsafeRawPointer?, UnsafeRawPointer, Out)
+            -> Int32
+        let place = method(made, 29, as: Place.self)
+        var placed: Object?
+        // 64 KiB into the heap, GENERIC_READ.
+        let placing = buffer.withUnsafeBytes {
+            place(made, window, 65536, $0.baseAddress!, 0xAC3, nil, resource, &placed)
+        }
+        #expect(placing == 0)
+        DXMTLibrary.release(window)
+        let mapped = try #require(placed)
+        defer { DXMTLibrary.release(mapped) }
+        var pointer: Object?
+        let map = method(mapped, 8, as: (@convention(c) (Object, UInt32, UnsafeRawPointer?, Out) -> Int32).self)
+        #expect(map(mapped, 0, nil, &pointer) == 0)
+        let contents = try #require(pointer)
+        let alias = mine + 4 * page + 65536
+        memset(alias, 0x5A, 4096)
+        #expect(contents.load(fromByteOffset: 4095, as: UInt8.self) == 0x5A, "a write to the memory, seen through Map")
+        memset(contents, 0xA5, 4096)
+        #expect(alias.load(as: UInt8.self) == 0xA5, "a write through Map, seen in the memory")
+    }
+
     @Test func namesWhatKeepsVenusOff() throws {
         let server = try StandIn.server(script: "exit 0")
         let missing = RenderServer(executable: server.executable, driverManifest: server.driverManifest)
@@ -199,6 +285,12 @@ enum DXMTLibrary {
         else { return nil }
         return library.path
     }()
+
+    // A GUID's 16 bytes as the API takes them.
+    static func iid(_ data1: UInt32, _ data2: UInt16, _ data3: UInt16, _ data4: [UInt8]) -> [UInt8] {
+        withUnsafeBytes(of: data1.littleEndian, Array.init) + withUnsafeBytes(of: data2.littleEndian, Array.init)
+            + withUnsafeBytes(of: data3.littleEndian, Array.init) + data4
+    }
 
     // IUnknown::Release, the third entry of a COM object's table.
     static func release(_ object: UnsafeMutableRawPointer) {

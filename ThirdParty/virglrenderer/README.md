@@ -176,7 +176,7 @@ rpath; every build embeds it in the worker's `Contents/Frameworks`, and a bundle
     library slot, and the export lookup. On the real renderer and render server,
     `VirglRendererTests.offersDirect3D12WhereTheSwitchAndTheBackendHaveIt` reads the set a Windows guest's device
     offers for a library with and without `D3D12CreateDevice`, the switch on and off, and
-    `offersNoDirect3D12WithTodaysDXMT` the set for `make dxmt`'s library, which has no Direct3D 12 yet
+    `offersDXMTsDirect3D12OnlyWithTheSwitch` the set for `make dxmt`'s library, 0xF7 with the switch and 0xB6 without
     (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererDirect3DTests.swift`).
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) is superseded by upstream's
   eventfd emulation (!1727), which only a renderer started with `VIRGL_RENDERER_THREAD_SYNC` uses; the worker starts

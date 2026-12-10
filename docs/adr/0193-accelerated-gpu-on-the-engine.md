@@ -372,19 +372,23 @@ date: 2026-11-12
     builds DXMT from OSMates' fork with the LLVM 15 libraries it links, and every build embeds it in the worker's
     `Contents/Frameworks`, signed as the libraries beside it are, since the render server's library validation refuses
     any other.
-  - Direct3D 12 (2026-12-09): the package's user-mode driver has Direct3D 12, asks the set for it and runs Direct3D 9
-    on it. Every machine gets it once DXMT releases its Direct3D 12 and OSMates' fork of DXMT builds it. Until then a
-    Debug build's worker has a switch, its `DeveloperDirect3D12` default, a list of machine identifiers that only code
-    inside `#if DEBUG` reads. For a machine it names, the renderer starts virglrenderer with
-    `VIRGL_RENDERER_D3D12`, a flag of OSMates' fork, and names the bundled DXMT for the set. The set then has the
-    Direct3D 12 and DXIL bits where that library exports `D3D12CreateDevice`, which the worker reads from the
-    library's export trie without loading DXMT, and the context's process binds DXMT's Direct3D 12 entry points, its
-    heap import and `D3D11On12CreateDevice`. Every other run, every run of a Release build among
-    them, starts virglrenderer without the flag: the set has neither bit, whatever DXMT exports or the environment's
-    `NPT_CAPSET_*` overrides say, and the context's process binds none of them, so a guest that calls one anyway gets
-    a failure. Programs that need Direct3D 12 or Direct3D 9 then fail to start or fall back as on a PC without them.
-    `release.sh` refuses a Release app that carries the default's name, and `DebugOnlySwitchTests` reads where it is.
-    The worker's log says whether the switch's machine has Direct3D 12, or names the library that lacks it.
+  - Direct3D 12 (2026-12-09, 2026-12-10): the package's user-mode driver has Direct3D 12, asks the set for it and
+    runs Direct3D 9 on it. OSMates' fork of DXMT builds upstream's Direct3D 12, which upstream hasn't
+    released, into every build's `libdxmt-native.dylib`, with directx-native's heap import, which maps a window of a
+    guest's shared memory as a heap for its upload and readback buffers. It reports feature level 11_1, shader model
+    6.0 and resource binding tier 2, and takes DXIL as well as DXBC. Every machine gets it once DXMT releases Direct3D
+    12. Until then a Debug build's worker has a switch, its `DeveloperDirect3D12` default, a list of machine
+    identifiers that only code inside `#if DEBUG` reads. For a machine it names, the renderer starts virglrenderer
+    with `VIRGL_RENDERER_D3D12`, a flag of OSMates' fork, and names the bundled DXMT for the set. The set then has the
+    Direct3D 12 and DXIL bits, 0xF7 where it is otherwise 0xB6, as the bundled DXMT exports `D3D12CreateDevice`, which
+    the worker reads from the library's export trie without loading DXMT, and the context's process binds DXMT's
+    Direct3D 12 entry points, its heap import and `D3D11On12CreateDevice`, which DXMT answers with `E_NOTIMPL`. Every
+    other run, every run of a Release build among them, starts virglrenderer without the flag: the set has neither
+    bit, whatever DXMT exports or the environment's `NPT_CAPSET_*` overrides say, and the context's process binds
+    none of them, so a guest that calls one anyway gets a failure. Programs that need Direct3D 12 or Direct3D 9 then
+    fail to start or fall back as on a PC without them. `release.sh` refuses a Release app that carries the default's
+    name, and `DebugOnlySwitchTests` reads where it is. The worker's log says whether the switch's machine has
+    Direct3D 12, or names the library that lacks it.
   - The package: `ThirdParty/viogpu3d` pins its release's zip by SHA-256, and `scripts/build/build-guest-agent.sh`
     downloads it into the app's `WindowsDrivers/viogpu3d`; `WindowsGraphicsDriver.current` names the zip, where it
     keeps the INF and the INF's DriverVer version, by which Windows shows the package on a device. Windows checks each
