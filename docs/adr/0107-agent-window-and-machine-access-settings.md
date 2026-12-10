@@ -395,12 +395,14 @@ What the trail and recordings cost:
     paging to the 100,000-record cap with a filter that keeps nothing handled about 5 million rows.
   - The tail's rows join the model's at once and show together at the end of the 250 ms interval, unless a page or a
     filter shows them first. Batches whose rows come out of step bring every row of the range again.
+  - The section a person leaves keeps its table for the model's next one: opening Activity again shows the rows that
+    table has, and makes no row's views again. A section of another model makes its own table.
   - `ActivityTableTimingTests` hosts `ActivityView` itself under the toolbar's pickers, over 1,500 deleted clones and
-    the last hour's 1,500 calls: opening, opening again, a search a key at a time, Show Agent Activity, the Other
-    Machine… sheet's view, Range All with a search that keeps nothing, which pages every clone's rows, a search a key
-    at a time over that, and a clone Other Machine… chose, which the picker then shows, each under the main thread's
-    250 ms. It also pages to the cap with a filter that keeps nothing, each row filtered once, and answers
-    `auditMachines` over more than 100 files from the trail's index without reading a file
+    the last hour's 1,500 calls: opening, leaving for another section, opening again, a search a key at a time, Show
+    Agent Activity, the Other Machine… sheet's view, Range All with a search that keeps nothing, which pages every
+    clone's rows, a search a key at a time over that, and a clone Other Machine… chose, which the picker then shows,
+    each under the main thread's 250 ms. It also pages to the cap with a filter that keeps nothing, each row filtered
+    once, and answers `auditMachines` over more than 100 files from the trail's index without reading a file
     ([ADR-0098](0098-persistent-audit-trail-with-hash-chains.md) point 10).
 - Point 7's measure is amended on 2026-11-25 and 2026-12-08. `make test` runs `ActivityTableTimingTests` alone in
   `make test-timing`, and a step over the bound fails it. CI runs the same tests under the same bound in a Timing job of

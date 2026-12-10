@@ -55,7 +55,7 @@ public struct ActivityView: View {
                 ActivityTable(
                     listing: model.listing, selection: $selection, sort: $model.sort,
                     rowShown: { index in Task { await model.rowShown(at: index) } },
-                    showSession: { model.filter.session = $0 }, showMachine: { model.show($0) }
+                    showSession: { model.filter.session = $0 }, showMachine: { model.show($0) }, model: model
                 )
                 .overlay { empty }
                 if !model.rows.isEmpty {
