@@ -26,7 +26,7 @@ follow [Troubleshooting](troubleshooting.md).
 | `make update-variant` | Build the next app variant in `.build/xcode-update-variant` for update tests. |
 | `make libtpms` | Build libtpms and OpenSSL's libcrypto for the TPM. Swift build targets make it first. |
 | `make virgl` | Build the [renderer of accelerated Linux guests](#renderer-for-accelerated-linux-guests), with Vulkan. |
-| `make dxmt` | Build [DXMT](#direct3d-on-metal), Direct3D 11 on Metal, with the LLVM libraries it links. Swift build targets make it first. |
+| `make dxmt` | Build [DXMT](#direct3d-on-metal), Direct3D 11 and 12 on Metal, with the LLVM libraries it links. Swift build targets make it first. |
 | `make format` | Format Swift with `swift-format` and Rust with `cargo fmt` and `rustfmt` for fuzz targets. |
 | `make lint` | Check shell syntax, ADR indexing, formatting, interface rules, catalog keys, schemas, local links and the agent with clippy. |
 | `make docs-reference` | Generate `docs/reference`: CLI and MCP reference, `api.json`, schemas and feature codes. |
@@ -183,7 +183,8 @@ and replaces the outputs only once all of them are built.
 
 `make dxmt` runs `scripts/build/build-dxmt.sh`, which builds `libdxmt-native.xcframework` into
 `Packages/OSMatesKit/Frameworks`: DXMT, which a Direct3D context's process of the render server opens by name to replay
-a Windows guest's Direct3D 11 on Metal. The library is dynamic and signed ad hoc. The worker's bundle embeds it in
+a Windows guest's Direct3D on Metal. It has Direct3D 12 too, which a guest reaches only on a machine a Debug build's
+switch names (ADR-0193). The library is dynamic and signed ad hoc. The worker's bundle embeds it in
 `Contents/Frameworks`, signed with the bundle's identity, where the render server's rpath finds it. The revisions and
 checksums are in `ThirdParty/dxmt`, `ThirdParty/directx-native` and `ThirdParty/llvm`. DXMT comes from OSMates' fork
 with its changes as commits on its `osmates` branch ([Forks](../../ThirdParty/README.md#forks)).

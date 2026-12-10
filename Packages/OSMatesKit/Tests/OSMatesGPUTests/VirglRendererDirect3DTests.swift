@@ -109,14 +109,15 @@ extension VirglRendererTests {
         #expect(try direct3DCapabilities(direct3D11, direct3D12: true) == Self.dxmtCapabilities, "no Direct3D 12")
     }
 
-    // Today's DXMT has no Direct3D 12, so the switch changes nothing yet.
+    // `make dxmt`'s library has Direct3D 12, which the set offers only with the switch.
     @Test(.enabled(if: VenusBundle.server != nil && DXMTLibrary.path != nil))
-    func offersNoDirect3D12WithTodaysDXMT() throws {
+    func offersDXMTsDirect3D12OnlyWithTheSwitch() throws {
         let venus = try #require(VenusBundle.server)
         let server = RenderServer(
             executable: venus.executable, driverManifest: venus.driverManifest,
             direct3D: URL(filePath: try #require(DXMTLibrary.path)))
-        #expect(try direct3DCapabilities(server, direct3D12: true) == Self.dxmtCapabilities)
+        #expect(try direct3DCapabilities(server, direct3D12: true) == 0xF7)
+        #expect(try direct3DCapabilities(server, direct3D12: false) == Self.dxmtCapabilities)
     }
 
     // A bundle without DXMT offers no Direct3D, and a Windows guest's driver gets Venus alone.

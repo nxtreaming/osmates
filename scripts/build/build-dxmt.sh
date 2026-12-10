@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds DXMT, Direct3D 11 on Metal, as libdxmt-native.xcframework: the dynamic library, signed ad hoc, that a Direct3D
-# context's process of the render server opens by name. It links LLVM 15's libraries, which the script builds from
-# source first and keeps for the next build.
+# Builds DXMT, Direct3D 11 and 12 on Metal, as libdxmt-native.xcframework: the dynamic library, signed ad hoc, that a
+# Direct3D context's process of the render server opens by name. It links LLVM 15's libraries, which the script builds
+# from source first and keeps for the next build.
 # Needs meson, ninja, cmake and Xcode's Metal Toolchain.
 # Usage: scripts/build/build-dxmt.sh <path of libdxmt-native.xcframework>
 set -eu
@@ -139,8 +139,9 @@ fi
 
 rm -rf "$work/build/dxmt"
 step "building DXMT $DXMT_REVISION"
+# Direct3D 12 is in every build; only a Debug build's switch lets a guest reach it (ADR-0193's Windows amendment).
 logged dxmt-setup meson setup "$work/build/dxmt" "$work/source/dxmt" --buildtype release --wrap-mode nodownload \
-    -Dnative_llvm_path="$llvm"
+    -Dnative_llvm_path="$llvm" -Denable_d3d12=true
 logged dxmt-compile meson compile -C "$work/build/dxmt" dxmt-native
 
 step "packaging $output"
