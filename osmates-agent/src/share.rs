@@ -2,7 +2,9 @@
 // Linux and macOS see the shares, again when the host's set of shares changed unless something in the guest uses the
 // mount and it lists the new set already, and `share/replay` has the guest's watchers hear of the Mac's changes, which
 // virtio-fs carries no notice of. A replay sets a modification time only to
-// the one the guest reads, and only when it is the Mac's, so it never changes a file.
+// the one the guest reads, and only when it is the Mac's, so it never changes a file. Linux shows each share as a
+// bind mount in a tmpfs: Virtualization.framework's root of the device answers statx with its type, mode and inode
+// alone, and GLib, so GNOME Files, refuses such an answer with ERANGE.
 
 use serde::{Deserialize, Serialize};
 
@@ -73,8 +75,11 @@ trait Mounter {
     fn is_mounted(&self) -> std::io::Result<bool>;
     fn mount(&self) -> Result<(), RpcError>;
     fn unmount(&self) -> std::io::Result<()>;
-    // The names the mounted root lists now.
+    // The names the mounted device lists now.
     fn listed(&self) -> std::io::Result<Vec<String>>;
+    // A mount kept, in use or after a restore, shows what the device lists, but for a share in use the device no
+    // longer lists.
+    fn follow(&self) -> std::io::Result<()>;
     // The generation the device was last mounted with, kept where a restart of the guest forgets it.
     fn generation(&self) -> Option<String>;
     fn record(&self, generation: &str) -> std::io::Result<()>;
@@ -119,12 +124,18 @@ fn mount_with(mounter: &impl Mounter, params: &MountParams) -> Result<Mount, Rpc
         remounted: false,
     };
     if mounted && !params.force && mounter.generation().as_deref() == Some(&params.generation) {
+        mounter.follow().map_err(|error| {
+            RpcError::system(&format!("cannot show the shares at {root} again"), &error)
+        })?;
         return Ok(kept);
     }
     if mounted && let Err(error) = mounter.unmount() {
         let busy = error.kind() == std::io::ErrorKind::ResourceBusy;
         // A mounted share lists changes made while the machine runs without a remount.
         if busy && !params.force && lists(mounter, &params.names) {
+            mounter.follow().map_err(|error| {
+                RpcError::system(&format!("cannot show the new shares at {root}"), &error)
+            })?;
             record(mounter, &params.generation)?;
             return Ok(kept);
         }
@@ -252,6 +263,39 @@ fn names_below(root: &str, path: &str) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+// What is mounted at a point now, the last mount over it, as /proc/self/mounts lists it.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn kind_at(mounts: &str, point: &str) -> Option<String> {
+    mounts
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split(' ');
+            let at = crate::rosetta::unescaped(fields.nth(1)?);
+            (at == point).then(|| fields.next().map(str::to_string))?
+        })
+        .next_back()
+}
+
+// The folders right below the root that something is mounted on, the last mounted first, each once.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn bound_below(mounts: &str, root: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for line in mounts.lines().rev() {
+        let Some(point) = line.split(' ').nth(1).map(crate::rosetta::unescaped) else {
+            continue;
+        };
+        if let Some(name) = point
+            .strip_prefix(root)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .filter(|name| !name.is_empty() && !name.contains('/'))
+            && !names.iter().any(|known| known == name)
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
 #[cfg(unix)]
 mod platform {
     use std::ffi::CString;
@@ -266,12 +310,15 @@ mod platform {
     #[cfg(target_os = "linux")]
     const ROOT: &str = "/mnt/osmates";
     #[cfg(target_os = "linux")]
+    const DEVICE: &str = "/run/osmates/share-device";
+    #[cfg(target_os = "linux")]
     const STATE: &str = "/run/osmates/shares-generation";
     #[cfg(target_os = "macos")]
     const ROOT: &str = "/Volumes/osmates";
     #[cfg(target_os = "macos")]
     const STATE: &str = "/var/run/osmates/shares-generation";
 
+    #[cfg(target_os = "macos")]
     impl Mounter for System {
         fn root(&self) -> &'static str {
             ROOT
@@ -288,35 +335,240 @@ mod platform {
         }
 
         fn unmount(&self) -> io::Result<()> {
-            unmount()
+            unmount_point(ROOT)
         }
 
         fn listed(&self) -> io::Result<Vec<String>> {
-            std::fs::read_dir(ROOT)?
-                .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
-                .collect()
+            names(ROOT)
+        }
+
+        // The device's root is the shares' root.
+        fn follow(&self) -> io::Result<()> {
+            Ok(())
         }
 
         fn generation(&self) -> Option<String> {
-            std::fs::read_to_string(STATE).ok()
+            generation()
         }
 
         fn record(&self, generation: &str) -> io::Result<()> {
-            if let Some(folder) = Path::new(STATE).parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            std::fs::write(STATE, generation)
+            record(generation)
         }
     }
 
-    // A virtiofs mount at the root, as /proc/self/mounts lists it.
     #[cfg(target_os = "linux")]
-    fn is_mounted() -> io::Result<bool> {
-        let mounts = std::fs::read_to_string("/proc/self/mounts")?;
-        Ok(mounts.lines().any(|line| {
-            let mut fields = line.split(' ');
-            fields.nth(1) == Some(ROOT) && fields.next() == Some("virtiofs")
-        }))
+    impl Mounter for System {
+        fn root(&self) -> &'static str {
+            ROOT
+        }
+
+        fn is_mounted(&self) -> io::Result<bool> {
+            let mounts = std::fs::read_to_string("/proc/self/mounts")?;
+            Ok(
+                super::kind_at(&mounts, DEVICE).as_deref() == Some("virtiofs")
+                    && super::kind_at(&mounts, ROOT).as_deref() == Some("tmpfs"),
+            )
+        }
+
+        fn mount(&self) -> Result<(), RpcError> {
+            for folder in [DEVICE, ROOT] {
+                std::fs::create_dir_all(folder)
+                    .map_err(|error| RpcError::system(&format!("cannot make {folder}"), &error))?;
+            }
+            let mounts = std::fs::read_to_string("/proc/self/mounts")
+                .map_err(|error| RpcError::system("cannot list the guest's mounts", &error))?;
+            if super::kind_at(&mounts, ROOT).as_deref() != Some("tmpfs") {
+                mount_root()?;
+            }
+            if super::kind_at(&mounts, DEVICE).as_deref() != Some("virtiofs") {
+                mount()?;
+            }
+            self.follow().map_err(|error| {
+                RpcError::system(&format!("cannot show the shares at {ROOT}"), &error)
+            })
+        }
+
+        // Each share's bind mount, then the device; one in use leaves every share shown as it was.
+        fn unmount(&self) -> io::Result<()> {
+            let mut done: Vec<String> = Vec::new();
+            for name in bound()? {
+                if let Err(error) = unmount_point(&format!("{ROOT}/{name}")) {
+                    rebind(&done);
+                    return Err(error);
+                }
+                done.push(name);
+            }
+            if let Err(error) = unmount_point(DEVICE) {
+                rebind(&done);
+                return Err(error);
+            }
+            for name in &done {
+                let _ = std::fs::remove_dir(format!("{ROOT}/{name}"));
+            }
+            Ok(())
+        }
+
+        fn listed(&self) -> io::Result<Vec<String>> {
+            names(DEVICE)
+        }
+
+        fn follow(&self) -> io::Result<()> {
+            let served = names(DEVICE)?;
+            let bound = bound()?;
+            for name in bound.iter().filter(|name| !served.contains(name)) {
+                let point = format!("{ROOT}/{name}");
+                if unmount_point(&point).is_ok() {
+                    let _ = std::fs::remove_dir(&point);
+                }
+            }
+            // A device restored with the machine's memory knows none of the nodes the guest held, a bind mount's root
+            // among them. A program that held a file there keeps it; the share's new bind serves the next open.
+            for name in bound
+                .iter()
+                .filter(|name| served.contains(name) && is_stale(name))
+            {
+                let point = format!("{ROOT}/{name}");
+                if unmount_point(&point).is_err() {
+                    detach_point(&point)?;
+                }
+                bind(name)?;
+            }
+            for name in served.iter().filter(|name| !bound.contains(name)) {
+                match std::fs::create_dir(format!("{ROOT}/{name}")) {
+                    Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                        return Err(error);
+                    }
+                    _ => bind(name)?,
+                }
+            }
+            Ok(())
+        }
+
+        fn generation(&self) -> Option<String> {
+            generation()
+        }
+
+        fn record(&self, generation: &str) -> io::Result<()> {
+            record(generation)
+        }
+    }
+
+    fn names(folder: &str) -> io::Result<Vec<String>> {
+        std::fs::read_dir(folder)?
+            .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+            .collect()
+    }
+
+    fn generation() -> Option<String> {
+        std::fs::read_to_string(STATE).ok()
+    }
+
+    fn record(generation: &str) -> io::Result<()> {
+        if let Some(folder) = Path::new(STATE).parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        std::fs::write(STATE, generation)
+    }
+
+    // The names of the shares bound under the root, the last bound first.
+    #[cfg(target_os = "linux")]
+    fn bound() -> io::Result<Vec<String>> {
+        Ok(super::bound_below(
+            &std::fs::read_to_string("/proc/self/mounts")?,
+            ROOT,
+        ))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn bind(name: &str) -> io::Result<()> {
+        let source =
+            CString::new(format!("{DEVICE}/{name}")).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let point =
+            CString::new(format!("{ROOT}/{name}")).map_err(|_| io::ErrorKind::InvalidInput)?;
+        // SAFETY: the paths are NUL-terminated; a bind takes no type or data.
+        let bound = unsafe {
+            libc::mount(
+                source.as_ptr(),
+                point.as_ptr(),
+                std::ptr::null(),
+                libc::MS_BIND,
+                std::ptr::null(),
+            )
+        };
+        if bound != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    // The bind's root no longer answers while the device's folder does.
+    #[cfg(target_os = "linux")]
+    fn is_stale(name: &str) -> bool {
+        let answers = |path: String| {
+            let Ok(path) = CString::new(path) else {
+                return false;
+            };
+            // SAFETY: `statx` is plain data, which the call fills in.
+            let mut status: libc::statx = unsafe { std::mem::zeroed() };
+            // SAFETY: the path is NUL-terminated and `status` valid.
+            let read = unsafe {
+                libc::statx(
+                    libc::AT_FDCWD,
+                    path.as_ptr(),
+                    libc::AT_SYMLINK_NOFOLLOW | libc::AT_STATX_FORCE_SYNC,
+                    libc::STATX_TYPE,
+                    &mut status,
+                )
+            };
+            read == 0
+        };
+        !answers(format!("{ROOT}/{name}")) && answers(format!("{DEVICE}/{name}"))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn detach_point(point: &str) -> io::Result<()> {
+        let point = CString::new(point).map_err(|_| io::ErrorKind::InvalidInput)?;
+        // SAFETY: the path is NUL-terminated.
+        if unsafe { libc::umount2(point.as_ptr(), libc::MNT_DETACH) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn rebind(names: &[String]) {
+        for name in names {
+            let _ = bind(name);
+        }
+    }
+
+    // Small: it holds only the shares' folders.
+    #[cfg(target_os = "linux")]
+    fn mount_root() -> Result<(), RpcError> {
+        let (source, root, kind, options) = (
+            CString::new(super::TAG).expect("the tag holds no NUL"),
+            CString::new(ROOT).expect("the root holds no NUL"),
+            c"tmpfs",
+            c"mode=0755,size=1m,nr_inodes=1024",
+        );
+        // SAFETY: the strings are NUL-terminated.
+        let mounted = unsafe {
+            libc::mount(
+                source.as_ptr(),
+                root.as_ptr(),
+                kind.as_ptr(),
+                libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                options.as_ptr().cast(),
+            )
+        };
+        if mounted != 0 {
+            let error = io::Error::last_os_error();
+            return Err(RpcError::system(
+                &format!("cannot mount a tmpfs at {ROOT}"),
+                &error,
+            ));
+        }
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -348,7 +600,7 @@ mod platform {
     fn mount() -> Result<(), RpcError> {
         let (tag, root, kind) = (
             CString::new(super::TAG).expect("the tag holds no NUL"),
-            CString::new(ROOT).expect("the root holds no NUL"),
+            CString::new(DEVICE).expect("the device's folder holds no NUL"),
             c"virtiofs",
         );
         // SAFETY: the strings are NUL-terminated and the data pointer may be null.
@@ -368,7 +620,7 @@ mod platform {
                     "cannot mount the shares: the guest's kernel has no virtiofs, which its module virtiofs gives"
                         .to_string()
                 }
-                _ => format!("cannot mount the share device {} at {ROOT}", super::TAG),
+                _ => format!("cannot mount the share device {}", super::TAG),
             };
             return Err(RpcError::system(&context, &error));
         }
@@ -392,8 +644,8 @@ mod platform {
 
     // Never detached: Linux gives a new mount of the device the old one's superblock while anything still uses it,
     // with what it cached, so a mount in use stays until what uses it lets go.
-    fn unmount() -> io::Result<()> {
-        let root = CString::new(ROOT).expect("the root holds no NUL");
+    fn unmount_point(point: &str) -> io::Result<()> {
+        let root = CString::new(point).map_err(|_| io::ErrorKind::InvalidInput)?;
         #[cfg(target_os = "linux")]
         let unmounted = {
             // SAFETY: the path is NUL-terminated.
@@ -741,6 +993,11 @@ mod tests {
             Ok(self.listed.borrow().clone())
         }
 
+        fn follow(&self) -> std::io::Result<()> {
+            self.calls.borrow_mut().push("follow");
+            Ok(())
+        }
+
         fn generation(&self) -> Option<String> {
             self.generation.borrow().clone()
         }
@@ -777,16 +1034,19 @@ mod tests {
         );
         let same = mount_with(&mounter, &params("a", false)).unwrap();
         assert!(!same.remounted);
-        assert_eq!(*mounter.calls.borrow(), ["mount"]);
+        assert_eq!(*mounter.calls.borrow(), ["mount", "follow"]);
 
         let changed = mount_with(&mounter, &params("b", false)).unwrap();
         assert!(changed.remounted);
-        assert_eq!(*mounter.calls.borrow(), ["mount", "unmount", "mount"]);
+        assert_eq!(
+            *mounter.calls.borrow(),
+            ["mount", "follow", "unmount", "mount"]
+        );
         assert_eq!(mounter.generation().as_deref(), Some("b"));
 
         let forced = mount_with(&mounter, &params("b", true)).unwrap();
         assert!(forced.remounted);
-        assert_eq!(mounter.calls.borrow().len(), 5);
+        assert_eq!(mounter.calls.borrow().len(), 6);
     }
 
     // A shell's folder on one share keeps the mount busy; the Mac's next share shows in it all the same.
@@ -807,15 +1067,15 @@ mod tests {
             }
         );
         assert_eq!(mounter.generation().as_deref(), Some("b"));
-        assert_eq!(*mounter.calls.borrow(), ["mount", "unmount"]);
+        assert_eq!(*mounter.calls.borrow(), ["mount", "unmount", "follow"]);
         assert!(
             !mount_with(&mounter, &named("b", &["docs", "work"], false))
                 .unwrap()
                 .remounted
         );
         assert_eq!(
-            mounter.calls.borrow().len(),
-            2,
+            *mounter.calls.borrow(),
+            ["mount", "unmount", "follow", "follow"],
             "the same set mounts nothing"
         );
 
@@ -843,6 +1103,33 @@ mod tests {
             refused.message
         );
         assert_eq!(mounter.generation().as_deref(), Some("b"));
+    }
+
+    // Linux's root is a tmpfs over the device's own mount, and a share's folder in it a bind of the device's.
+    #[cfg(unix)]
+    #[test]
+    fn reads_what_is_mounted_at_the_root_and_below_it() {
+        let mounts = "\
+/dev/vda1 / ext4 rw,relatime 0 0
+osmates /mnt/osmates virtiofs rw,nosuid,nodev,relatime 0 0
+osmates /run/osmates/share-device virtiofs rw,nosuid,nodev,relatime 0 0
+osmates /mnt/osmates tmpfs rw,nosuid,nodev,noexec,relatime,size=1024k,mode=755 0 0
+osmates /mnt/osmates/work virtiofs rw,nosuid,nodev,relatime 0 0
+osmates /mnt/osmates/My\\040Files virtiofs rw,nosuid,nodev,relatime 0 0
+/dev/vdb /mnt/osmates/work/deep ext4 rw 0 0
+osmates /mnt/osmatesx virtiofs rw 0 0
+osmates /mnt/osmates/work virtiofs rw,nosuid,nodev,relatime 0 0
+";
+        assert_eq!(kind_at(mounts, "/mnt/osmates").as_deref(), Some("tmpfs"));
+        assert_eq!(
+            kind_at(mounts, "/run/osmates/share-device").as_deref(),
+            Some("virtiofs")
+        );
+        assert_eq!(kind_at(mounts, "/mnt/elsewhere"), None);
+        assert_eq!(
+            bound_below(mounts, "/mnt/osmates"),
+            ["work", "My Files"].map(str::to_string)
+        );
     }
 
     #[test]
