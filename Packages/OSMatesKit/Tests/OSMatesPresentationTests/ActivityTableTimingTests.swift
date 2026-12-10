@@ -590,23 +590,34 @@ struct ActivityTableTimingTests {
         defer { probe.stop() }
         var report: [String] = []
 
-        // AppKit loads its text input at a process's first focused text field, whichever it is (ADR-0107 point 7).
+        // Activity opens from the library window, which has drawn its sidebar's symbols and holds the window's search
+        // field, the first text field a person focuses. What a process's first of each costs is paid there: AppKit
+        // loads its text input and the search field's images, and the first SF Symbol since the Mac started waits on
+        // fontd (ADR-0107 point 7).
         try await Task.sleep(for: .milliseconds(20))
-        let typing = MainThreadProbe.now
-        let field = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.borderless], backing: .buffered,
+        let opening = MainThreadProbe.now
+        let libraryWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 40), styleMask: [.borderless], backing: .buffered,
             defer: false)
-        field.isReleasedWhenClosed = false
-        field.contentView = NSTextField()
-        field.makeFirstResponder(field.contentView)
-        field.close()
-        let typed = MainThreadProbe.now
-        try await probe.drain(after: typed)
-        let input = probe.held(from: typing, to: typed)
+        libraryWindow.isReleasedWhenClosed = false
+        let search = NSSearchField()
+        libraryWindow.contentView = NSStackView(views: [
+            NSHostingView(
+                rootView: Label(
+                    LibraryWords.title(of: .activity) ?? "", systemImage: LibraryWords.symbolName(of: .activity))),
+            search,
+        ])
+        libraryWindow.makeFirstResponder(search)
+        libraryWindow.layoutIfNeeded()
+        libraryWindow.displayIfNeeded()
+        libraryWindow.close()
+        let drawn = MainThreadProbe.now
+        try await probe.drain(after: drawn)
+        let firsts = probe.held(from: opening, to: drawn)
         report.append(
-            "AppKit's text input, at the first focused text field: busy \(Self.ms(input.busy)), blocked "
-                + "\(Self.ms(input.blocked)), uninterruptible \(Self.ms(input.uninterruptible)), late "
-                + "\(Self.ms(input.late)), \(Self.load)")
+            "the library window's sidebar symbol and search field, the process's first: busy \(Self.ms(firsts.busy)), "
+                + "blocked \(Self.ms(firsts.blocked)), uninterruptible \(Self.ms(firsts.uninterruptible)), late "
+                + "\(Self.ms(firsts.late)), \(Self.load)")
 
         func update() {
             host.layoutSubtreeIfNeeded()

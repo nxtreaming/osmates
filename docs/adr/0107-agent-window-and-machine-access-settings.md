@@ -420,14 +420,15 @@ What the trail and recordings cost:
   meanwhile. `theProbeReadsEachWayTheMainThreadIsHeld` holds the main thread 300 ms by computing, by one sleep, by a
   lock another thread holds and by a 1 ms polling sleep: each must read 250 ms or more, an idle main thread less, and
   the sampling thread must have its time constraint.
-- The open test makes a plain text field the focus in a window of its own before its steps, and reports what that
-  cost. AppKit loads its text input frameworks at the first text field that takes the focus in a process, and a
-  profile of Other Machine…'s first opening put most of its extra main-thread time there, as its search field took
-  the focus. In the app, the first text field a person focuses in a session pays it, which can be this sheet's. On a
-  hosted runner the Timing job's first opening also waits 300 to 700 ms on fontd, the font registry: a spindump of
-  that opening (2026-12-09) shows SwiftUI resolving an SF Symbol's font through a synchronous call to fontd, the
-  first since the runner started. A second test process on the same runner opens with no such wait, and no Mac shows
-  it.
+- Before its steps, the open test draws in a window of its own what the library window has shown by the time Activity
+  opens: the sidebar's Activity label with its SF Symbol, and the window's search field, which takes the focus. It
+  reports what that cost. A process pays for its first of each there: AppKit loads its text input frameworks at the
+  first text field that takes the focus and a search field's images at the first one made, and the first SF Symbol
+  since the Mac started waits on fontd, the font registry, through a synchronous call. Sampled on a hosted runner
+  (2026-12-10), Activity's first opening waited 263 ms in that call, and up to 1,488 ms in other runs, for the symbol
+  of its "No Activity" state, and Other Machine…'s first opening made the process's first search field. Activity shows
+  that state only once its range was read, never while the first read has yet to start, so its opening draws no
+  symbol of its own.
 - Under 12 busy loops besides other builds, every change and tail call showed within a second less the main
   thread's waits for a core.
 - Point 12 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 a recording's
