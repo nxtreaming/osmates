@@ -627,23 +627,18 @@ public actor ImageCache: ImageProvider {
         let stop = StopSignal()
         let box = HandleBox(handle)
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<FileDigest, any Error>) in
-                DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(
-                        with: Result {
-                            let input = try ImageInput(box.handle)
-                            var hasher = StreamingHasher(.sha256)
-                            var offset: UInt64 = 0
-                            while offset < size {
-                                if stop.isRaised { throw CancellationError() }
-                                let chunk = try input.read(at: offset, count: 4 << 20)
-                                guard !chunk.isEmpty else { throw ImageError.fileChanged("the file") }
-                                hasher.update(chunk)
-                                offset += UInt64(chunk.count)
-                            }
-                            return hasher.finalize()
-                        })
+            try await onThreadOfItsOwn {
+                let input = try ImageInput(box.handle)
+                var hasher = StreamingHasher(.sha256)
+                var offset: UInt64 = 0
+                while offset < size {
+                    if stop.isRaised { throw CancellationError() }
+                    let chunk = try input.read(at: offset, count: 4 << 20)
+                    guard !chunk.isEmpty else { throw ImageError.fileChanged("the file") }
+                    hasher.update(chunk)
+                    offset += UInt64(chunk.count)
                 }
+                return hasher.finalize()
             }
         } onCancel: {
             stop.raise()

@@ -12,6 +12,8 @@ public struct ActivityTable: NSViewRepresentable {
     let rowShown: (Int) -> Void
     let showSession: (String) -> Void
     let showMachine: (AuditMachine) -> Void
+    // The model whose rows it shows: its next section takes the table this one leaves.
+    let model: AnyObject
 
     static var columns: [ListingTable.Column] {
         [
@@ -33,21 +35,49 @@ public struct ActivityTable: NSViewRepresentable {
         ]
     }
 
-    public func makeCoordinator() -> ListingTable {
+    public final class Coordinator {
+        let table: ListingTable
+        weak var model: AnyObject?
+
+        init(_ table: ListingTable, model: AnyObject) {
+            self.table = table
+            self.model = model
+        }
+    }
+
+    private struct Kept {
+        weak var model: AnyObject?
+        let table: ListingTable
+    }
+
+    // The table of a section the person left, by its model: opening Activity again shows the rows that table has
+    // instead of making each row's views again.
+    @MainActor private static var kept: [ObjectIdentifier: Kept] = [:]
+
+    public func makeCoordinator() -> Coordinator {
+        if let kept = Self.kept.removeValue(forKey: ObjectIdentifier(model)), kept.model === model {
+            return Coordinator(kept.table, model: model)
+        }
         let table = ListingTable(
             columns: Self.columns, sortedBy: sort.key.rawValue, ascending: sort.ascending,
             autosaveName: "agents.activity.table")
         table.tableView.setAccessibilityLabel(LibraryWords.title(of: .activity))
         table.tableView.setAccessibilityIdentifier("agents.activity.table")
-        return table
+        return Coordinator(table, model: model)
     }
 
     public func makeNSView(context: Context) -> NSScrollView {
-        context.coordinator.scrollView
+        context.coordinator.table.scrollView
+    }
+
+    public static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
+        kept = kept.filter { $0.value.model != nil }
+        guard let model = coordinator.model else { return }
+        kept[ObjectIdentifier(model)] = Kept(model: model, table: coordinator.table)
     }
 
     public func updateNSView(_ view: NSScrollView, context: Context) {
-        let table = context.coordinator
+        let table = context.coordinator.table
         table.selected = { id in
             if selection != id {
                 selection = id

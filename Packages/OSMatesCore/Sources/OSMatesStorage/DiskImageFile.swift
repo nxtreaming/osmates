@@ -294,12 +294,15 @@ extension DiskImageFile {
         }
     }
 
-    // As copy(_:name:to:progress:) does: never .main, never the cooperative pool.
+    // Never .main, never the cooperative pool, never a global queue: GCD starts none of their work items while 64 of
+    // their threads block, as parallel copies can.
     static func offThread<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws
         -> Value
     {
         try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async { continuation.resume(with: Result { try work() }) }
+            let thread = Thread { continuation.resume(with: Result { try work() }) }
+            thread.qualityOfService = .utility
+            thread.start()
         }
     }
 }
@@ -326,12 +329,7 @@ extension DiskImageFile {
         let size = UInt64(max(try status(of: descriptor, name: name).st_size, 0))
         let copy = HandedCopy(size: size, progress: progress)
         try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(
-                        with: Result { try copy.run(from: descriptor, name: name, to: destination) })
-                }
-            }
+            try await offThread { try copy.run(from: descriptor, name: name, to: destination) }
         } onCancel: {
             copy.cancel()
         }

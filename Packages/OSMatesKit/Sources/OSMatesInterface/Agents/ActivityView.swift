@@ -55,7 +55,7 @@ public struct ActivityView: View {
                 ActivityTable(
                     listing: model.listing, selection: $selection, sort: $model.sort,
                     rowShown: { index in Task { await model.rowShown(at: index) } },
-                    showSession: { model.filter.session = $0 }, showMachine: { model.show($0) }
+                    showSession: { model.filter.session = $0 }, showMachine: { model.show($0) }, model: model
                 )
                 .overlay { empty }
                 if !model.rows.isEmpty {
@@ -80,7 +80,7 @@ public struct ActivityView: View {
                 } description: {
                     Text(verbatim: ActivityWords.capped)
                 }
-            } else if model.isLoading {
+            } else if model.isLoading || !model.isLoaded {
                 EmptyView()
             } else if model.loadedRows == 0 {
                 ContentUnavailableView {
