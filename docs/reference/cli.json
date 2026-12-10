@@ -248,7 +248,7 @@
               },
               {
                 "abstract": "Draw the display with the Mac's GPU: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and Vulkan on Windows. Default: on for Windows, ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso.",
-                "discussion": "A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and programs that draw with it can quit.",
+                "discussion": "A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and most open apps quit, as Windows' own apps draw with it too.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -268,7 +268,7 @@
               },
               {
                 "abstract": "Draw the display with the Mac's GPU: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and Vulkan on Windows. Default: on for Windows, ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso.",
-                "discussion": "A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and programs that draw with it can quit.",
+                "discussion": "A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and most open apps quit, as Windows' own apps draw with it too.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2571,7 +2571,7 @@
               },
               {
                 "abstract": "Draw the machine's display with the Mac's GPU: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and Vulkan on Windows.",
-                "discussion": "It changes only while the machine is shut down. --no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and programs that draw with it can quit. Windows machines have it unless it is turned off, and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines from their creation. With it off, Windows draws Direct3D on its processors.",
+                "discussion": "It changes only while the machine is shut down. --no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and most open apps quit, as Windows' own apps draw with it too. Windows machines have it unless it is turned off, and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines from their creation. With it off, Windows draws Direct3D on its processors.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -2591,7 +2591,7 @@
               },
               {
                 "abstract": "Draw the machine's display with the Mac's GPU: OpenGL ES 3.0 and Vulkan on Linux, Direct3D 11 and Vulkan on Windows.",
-                "discussion": "It changes only while the machine is shut down. --no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and programs that draw with it can quit. Windows machines have it unless it is turned off, and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines from their creation. With it off, Windows draws Direct3D on its processors.",
+                "discussion": "It changes only while the machine is shut down. --no-3d goes back to the engine's 2D display. A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend or a snapshot with memory restarts the GPU, and most open apps quit, as Windows' own apps draw with it too. Windows machines have it unless it is turned off, and so do ubuntu-26.04-desktop, debian-13-desktop, omarchy and fedora-44-workstation-iso machines from their creation. With it off, Windows draws Direct3D on its processors.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",

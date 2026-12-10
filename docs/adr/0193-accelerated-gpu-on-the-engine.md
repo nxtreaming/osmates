@@ -313,7 +313,8 @@ date: 2026-11-12
     as every hardware change, and a suspended one as its memory holds the GPU it ran with. The off switch is for
     troubleshooting: the Display pane's footer says to turn it off if Windows shows a black or frozen screen.
   - `vm set`, `vm info` and `vm_info` say "3D acceleration: on, Direct3D 11 and Vulkan on the Mac's GPU; a suspend or
-    a snapshot with memory restarts the GPU, and programs that draw with it can quit." (ADR-0248).
+    a snapshot with memory restarts the GPU, and most open apps quit, as Windows' own apps draw with it too."
+    (ADR-0248).
     `DeveloperAcceleratedGraphics` and its Debug-only switch are gone, and `release.sh` checks a Release app for
     `DeveloperSecureBoot` alone.
   - The device is point 1's, with the PCI revision of [ADR-0057](0057-device-ids.md)'s amendment of 2026-11-14, so
