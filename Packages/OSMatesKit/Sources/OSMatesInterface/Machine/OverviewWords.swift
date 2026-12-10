@@ -178,7 +178,7 @@ public enum OverviewWords {
         if entry.isAgentSandbox {
             return String(
                 localized:
-                    "Deleted when it stops. It shares no folders or clipboard with this Mac, and its network access is never open.",
+                    "Deleted when it stops. It shares no folders, clipboard or dragged files with this Mac, and its network access is never open.",
                 bundle: .module)
         }
         if entry.isTemporary {

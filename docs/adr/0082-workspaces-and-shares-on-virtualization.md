@@ -362,9 +362,10 @@ writable share, and `--no-events` turns it off for one; macOS guests' mount and 
     it but is never `open`, and an agent's narrows the sandbox's own (ADR-0086 decision 13).
   - A clone's first start is from its disk, never from saved memory, so the run is filtered from its first frame
     (ADR-0086 decision 1), with decision 10's link checks on a shared network.
-  - It stays a sandbox: osmatesd refuses, whoever asks, a clipboard other than off, a share and an egress change
-    whose result is `open`, with the error `agentSandbox`. The Sharing pane and the window's Clipboard menu offer
-    only Off, and Network Access has Open turned off.
+  - It stays a sandbox: a Windows or macOS sandbox starts with drag and drop off, and osmatesd refuses, whoever asks,
+    a clipboard other than off, drag and drop on, a share and an egress change whose result is `open`, with the error
+    `agentSandbox`. The Sharing pane and the window's Clipboard menu offer only Off, the Drag and Drop switch is
+    turned off, and Network Access has Open turned off.
   - Screen: once a run, osmatesd has the sandbox's agent turn the guest's idle timers and locks off.
     - Windows, as LocalSystem when the agent connects: a PowerShell script, by `powershell.exe`'s full path, runs
       `powercfg.exe /change` `monitor-timeout-ac`, `monitor-timeout-dc`, `standby-timeout-ac` and

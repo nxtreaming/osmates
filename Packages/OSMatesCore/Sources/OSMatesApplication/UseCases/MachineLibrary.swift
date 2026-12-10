@@ -871,6 +871,9 @@ public actor MachineLibrary {
         clone.clipboard = clipboard ?? source.clipboard
         clone.shares = shares ?? source.shares
         clone.preset = preset
+        if preset?.takesDragAndDrop == false {
+            clone.dragAndDrop = false
+        }
         // An agent's clone of a recorded machine is recorded too (ADR-0101 point 2).
         clone.recording = recording.map { $0 == .off ? nil : $0 } ?? source.recording
         // A clone is never wider than its source by default (ADR-0086).

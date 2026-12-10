@@ -1340,7 +1340,7 @@
                 "allValues": [
                   "agent-sandbox"
                 ],
-                "discussion": "agent-sandbox makes an ephemeral clone with no shares and the clipboard off, and keeps a Windows or macOS screen on and unlocked while idle. Its network is never open. The clone of an open source reaches package registries, GitHub and AI model APIs. The clone of a limited source keeps its rules, minus those that reach this Mac or a local network. --egress and --allow set others. The clipboard, shares and network can't be opened later.",
+                "discussion": "agent-sandbox makes an ephemeral clone with no shares and the clipboard off. A Windows or macOS clone also has drag and drop off, and keeps its screen on and unlocked while idle. Its network is never open. The clone of an open source reaches package registries, GitHub and AI model APIs. The clone of a limited source keeps its rules, minus those that reach this Mac or a local network. --egress and --allow set others. The clipboard, drag and drop, shares and network can't be opened later.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2810,7 +2810,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "Most settings change at once, also while the machine runs. --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, --hdr and --nested-virtualization change only while it's shut down, and so does --displays, except on a Linux machine, which plugs its displays in at once.\n\n--disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply once the disk has grown.\n\nA machine from a spec file changes only while it runs. Then only its clipboard, drag and drop, shortcuts, shares, forwards and --keep-awake change, and on the OSMates engine its mute, microphone and camera. A clone made with --preset agent-sandbox takes no clipboard and no share.\n\nEach setting in the app: https://osmates.com/docs/settings\n\nExamples:\n$ osmates vm set dev --cpus 8 --memory 16G\n$ osmates vm set dev --share code=$HOME/src --forward 8080:80\n$ osmates vm set dev --clipboard off",
+            "discussion": "Most settings change at once, also while the machine runs. --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, --hdr and --nested-virtualization change only while it's shut down, and so does --displays, except on a Linux machine, which plugs its displays in at once.\n\n--disk grows the disk of a shut-down machine as a job that Control-C cancels. The other options apply once the disk has grown.\n\nA machine from a spec file changes only while it runs. Then only its clipboard, drag and drop, shortcuts, shares, forwards and --keep-awake change, and on the OSMates engine its mute, microphone and camera. A clone made with --preset agent-sandbox takes no clipboard, drag and drop or share.\n\nEach setting in the app: https://osmates.com/docs/settings\n\nExamples:\n$ osmates vm set dev --cpus 8 --memory 16G\n$ osmates vm set dev --share code=$HOME/src --forward 8080:80\n$ osmates vm set dev --clipboard off",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

@@ -1144,7 +1144,7 @@
     "An agent sandbox shares no clipboard with this Mac." : {
 
     },
-    "An agent sandbox shares no folders or clipboard with this Mac." : {
+    "An agent sandbox shares no folders, clipboard or dragged files with this Mac." : {
 
     },
     "An agent sandbox’s network access is never open." : {
@@ -2216,7 +2216,7 @@
     "Deleted when it stops." : {
 
     },
-    "Deleted when it stops. It shares no folders or clipboard with this Mac, and its network access is never open." : {
+    "Deleted when it stops. It shares no folders, clipboard or dragged files with this Mac, and its network access is never open." : {
 
     },
     "Deletes" : {
