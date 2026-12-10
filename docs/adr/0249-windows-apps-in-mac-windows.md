@@ -56,8 +56,11 @@ date: 2026-12-09
 2. **Entering and leaving.** View > Show Apps Only (⌃⌘A) and the toolbar's Apps Only item in the machine window;
    View > Show Desktop (⌃⌘A) in the worker's and each launcher's menus and the worker's Dock menu;
    `osmates vm apps-only <machine> on|off`; the MCP tool `vm_apps_only` (operation `input`); and any launcher (point
-   12), which starts the machine in the apps-only view when it is off. The worker refuses, with the reason, when no agent answers, nobody is signed in, or the screen's visible area
-   is under 1,024 by 720 points. A machine in full screen leaves it first. Leaving closes every app window, quits
+   12), which starts the machine in the apps-only view when it is off. The worker refuses, with the reason, when no
+   agent answers, nobody is signed in, or the screen's visible area is under 1,024 by 720 points; for an app a
+   launcher opens, whose machine it may have just started with the machine window hidden, nobody signed in shows the
+   sign-in screen whole at the desktop's place instead, as point 14 has it, and the app opens once someone signed in.
+   A machine in full screen leaves it first. Leaving closes every app window, quits
    launchers that have none left, and shows the machine window, whose display follows it again. The mode is not
    saved: a machine starts in it only from a launcher.
 3. **The guest's desktop on the Mac's screen.** One screen: the one holding the machine window, or the main screen
@@ -98,8 +101,12 @@ date: 2026-12-09
      only on a visible top-level window of the person's desktop that point 4 would list.
    - `apps/list`: params `after` (a digest) and `waitMs`; it answers `digest` and `apps`, at most 512: `id` (the
      parsing name in `AppsFolder`), `name` cut to 128 units, and `icon`, the SHA-256 of its pixels. Only programs and
-     packaged apps, not documents or links. The helper reads `AppsFolder` again on a change to the Start menu's
-     folders or every 60 seconds while a call is parked.
+     packaged apps, not documents or links, and File Explorer (`Microsoft.Windows.Explorer`), whose item names the
+     shell location it opens (`::{52205FD8-...}`) rather than its program, explorer.exe in the Windows folder. That
+     program's windows carry no AppUserModelID of their own and take File Explorer's, also before the helper read
+     `AppsFolder`, as the taskbar groups them; a Control Panel window, which is one of them, goes with File Explorer
+     too. The helper reads `AppsFolder` again on a change to the Start menu's folders or every 60 seconds while a call
+     is parked.
    - `apps/icon`: `id` and `size` 256; it answers the width and height and, beside the JSON, 256 by 256 premultiplied
      BGRA pixels from `IShellItemImageFactory`.
    - `apps/open`: `id`; `ShellExecuteExW` of `shell:AppsFolder\<id>` in the person's session.
@@ -166,7 +173,9 @@ date: 2026-12-09
     machine window's paste does, and hands text, images and file URLs to the worker, which puts them in the guest and
     presses paste.
 12. **Launchers.** OSMates.app holds `Contents/Helpers/OSMates App.app`, a signed template that links only system
-    frameworks and two static modules of OSMates (`OSMatesSeamlessWire`, `OSMatesSeamlessHost`). For each app in the
+    frameworks and two static modules of OSMates (`OSMatesSeamlessWire`, `OSMatesSeamlessHost`), one program in a
+    Debug build too (`ENABLE_DEBUG_DYLIB` off), as the code library Xcode splits a Debug program into keeps OSMates'
+    team ID, which an ad hoc launcher may not load. For each app in the
     guest's list, osmatesd writes a copy to `~/Applications/OSMates/<machine name>/<app name>.app`:
     - its bundle identifier is `com.osmates.OSMates.App.` and 32 hexadecimal digits of the SHA-256 of the machine's
       identifier and the app's id, so no guest text is in it; its `Info.plist` names the app (`CFBundleName` and
@@ -247,7 +256,15 @@ date: 2026-12-09
 - Every frame is copied once into a surface, 22 MB at 2,940 by 1,838, which costs about one core's tenth at 60 frames
   a second on the 2D GPU; an accelerated scanout costs one GPU present more. Hosts blit only their windows' crops.
 - Focus that starts on the Mac (⌘Tab, the Dock, ⌘`) depends on `SetForegroundWindow` from the helper, which Windows
-  may refuse; then the first key beeps until the person clicks into the window. The guest checks measure it.
+  may refuse; then the first key beeps until the person clicks into the window. On a clone of the Windows base on
+  2026-12-10 Windows refused it for every window that was not already the foreground, so after ⌘Tab to another app
+  window its keys waited 1 second and were dropped until a click; a click into the window always moved the
+  foreground.
+- Measured on that clone, with keys through Notepad's launcher: input to frame on the Mac's screen (ScreenCaptureKit)
+  median 16 ms and p95 49 ms, against median 80 ms and p95 122 ms in the machine window with the view off; the worker
+  took 14% of a core with two app windows idle and 81% while typing, guest included, and each launcher 0 and 3%.
+  Restores from the Dock showed a frame 44 to 50 ms after the request, and no frame of any window was black. Frames
+  stop while every app window is covered on the Mac, as by another app's window, and go again once one shows.
 - Windows' taskbar, its system tray and notification area are not shown; their windows show only if they open as
   windows of their own.
 - The spike's Debug code (`AppWindowSpike`, the companion and keyed views, `KeyColour`, `InputLatency`,
