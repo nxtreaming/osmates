@@ -477,7 +477,11 @@ black frames, restores and input to frame. Its windows show on the Mac's screen 
 of the clone's apps stay in `~/Applications/OSMates` until the clone goes; run it on a clone of a base with
 `OSMATES_WINDOWS_ISO=<iso> OSMATES_WINDOWS_BASE=auto OSMATES_WINDOWS_STEPS=apps-only
 INTEGRATION_FILTER=IntegrationTests/Windows/checksWindows make integration`
-([ADR-0249](../adr/0249-windows-apps-in-mac-windows.md)).
+([ADR-0249](../adr/0249-windows-apps-in-mac-windows.md)). For checks by hand, the same default also takes `watch`,
+`apps`, `icon <app>`, `act <window> <action>` and `arrange <windows>`, which answer with the agent's own
+`windows/watch`, `apps/list`, `apps/icon`, `windows/act` and `windows/arrange`; `type-desktop <text>`, which sends keys
+straight into the machine's keyboard as the machine window does, for a baseline; and `marks`, which gives the times
+inputs went to the machine in `mach_absolute_time` nanoseconds, so a screen recording of a window can time each one.
 The `trim` step writes 5 GiB on C: and frees it, 4
 GiB with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
 room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails

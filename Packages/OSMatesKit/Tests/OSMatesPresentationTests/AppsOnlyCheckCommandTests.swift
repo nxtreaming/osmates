@@ -24,6 +24,17 @@
             #expect(Self.command("7 minimise 655") == .minimise(655))
             #expect(Self.command("8 restore 655") == .restore(655))
             #expect(Self.command("9 close 655") == .close(655))
+            #expect(Self.command("10 watch") == .watch)
+            #expect(Self.command("11 apps") == .apps)
+            #expect(Self.command("12 icon Microsoft.Windows.Explorer") == .icon(app: "Microsoft.Windows.Explorer"))
+            #expect(Self.command("13 act 655 focus") == .act(window: 655, .focus))
+            #expect(
+                Self.command("14 act 655 place 10 20 810 620")
+                    == .act(window: 655, .place(GuestWindowList.Frame(left: 10, top: 20, right: 810, bottom: 620))))
+            #expect(Self.command("15 act 655 maximize") == .act(window: 655, .maximize))
+            #expect(Self.command("16 arrange 655 700 12") == .arrange([655, 700, 12]))
+            #expect(Self.command("17 type-desktop abc 1") == .typeDesktop(text: "abc 1"))
+            #expect(Self.command("18 marks") == .marks)
         }
 
         @Test func refusesWhatItCannotDo() {
@@ -31,7 +42,8 @@
             #expect(AppsOnlyCheckCommand.parse("x state") == nil)
             for line in [
                 "1 open results.jsonl", "2 type 655 Hello", "3 type 655", "4 click 655 1", "5 minimise", "6 launch",
-                "7 state now", "8 wave 655",
+                "7 state now", "8 wave 655", "9 act 655", "10 act 655 place 1 2 3", "11 act 655 wave", "12 arrange",
+                "13 arrange 655 x", "14 type-desktop Hi", "15 watch now", "16 icon",
             ] {
                 #expect(Self.command(line) == nil, "\(line)")
                 #expect(AppsOnlyCheckCommand.parse(line) != nil, "\(line) has its sequence")

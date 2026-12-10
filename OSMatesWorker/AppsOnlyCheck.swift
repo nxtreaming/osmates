@@ -1,6 +1,8 @@
 #if DEBUG
     import AppKit
+    import CryptoKit
     import IOSurface
+    import OSMatesApplication
     import OSMatesDomain
     import OSMatesHypervisor
     import OSMatesPresentation
@@ -42,6 +44,9 @@
         private var counts: [UInt64: Counts] = [:]
         private var restoring: [UInt64: ContinuousClock.Instant] = [:]
         private var restores: [(window: UInt64, time: Duration, black: Bool)] = []
+        // When each input went to the machine, in nanoseconds of mach_absolute_time, which a screen recording of the
+        // windows shares; whether it held a key or button going down.
+        private var handed: [(nanoseconds: UInt64, down: Bool)] = []
         // Far from the serials a host gives its own keys.
         private var serial: UInt64 = 1 << 62
 
@@ -117,7 +122,55 @@
                 return [:]
             case .report:
                 return report()
+            case .watch:
+                return try Self.object(await controller.runnerForCheck.watchDesktop(after: nil, waiting: .zero))
+            case .apps:
+                return try Self.object(await controller.runnerForCheck.guestApps(after: nil, waiting: .zero))
+            case .icon(let app):
+                let icon = try await controller.runnerForCheck.guestAppIcon(app)
+                return [
+                    "width": icon.width, "height": icon.height, "hash": icon.hash,
+                    "pixelsHash": SHA256.hash(data: icon.pixels).map { String(format: "%02x", $0) }.joined(),
+                ]
+            case .act(let window, let action):
+                return try Self.object(await controller.runnerForCheck.act(onGuestWindow: window, action))
+            case .arrange(let order):
+                return ["generation": try await controller.runnerForCheck.arrangeDesktop(order)]
+            case .typeDesktop(let text):
+                return ["typed": try await typeDesktop(text, of: controller)]
+            case .marks:
+                defer { handed = [] }
+                return ["handed": handed.map { ["ns": $0.nanoseconds, "down": $0.down] }]
             }
+        }
+
+        private static func object(_ value: some Encodable) throws -> [String: Any] {
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any] ?? [:]
+        }
+
+        static func machNanoseconds() -> UInt64 {
+            var base = mach_timebase_info_data_t()
+            mach_timebase_info(&base)
+            return mach_absolute_time() * UInt64(base.numer) / UInt64(base.denom)
+        }
+
+        // Each key down and up straight into the machine's keyboard, as the machine window's input hands them, one
+        // every 150 ms so a screen recording tells each one's frame apart.
+        private func typeDesktop(_ text: String, of controller: AppsOnlyController) async throws -> Int {
+            var typed = 0
+            for character in text {
+                guard let key = Key(rawValue: character == " " ? "space" : String(character)) else {
+                    throw AppsOnlyCheckRefusal(what: "no key types \(character)")
+                }
+                handed.append((Self.machNanoseconds(), true))
+                controller.keysForCheck(.down(key))
+                try await Task.sleep(for: Self.keyHold)
+                handed.append((Self.machNanoseconds(), false))
+                controller.keysForCheck(.up(key))
+                typed += 1
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            return typed
         }
 
         private func state(of controller: AppsOnlyController) -> [String: Any] {
@@ -215,7 +268,10 @@
         // MARK: - Frames and inputs
 
         // The worker handed the machine an input: the next frame whose crop of the window changed shows it.
-        func inputHanded() {
+        func inputHanded(down: Bool = true) {
+            if results != nil {
+                handed.append((Self.machNanoseconds(), down))
+            }
             guard results != nil, let window = expected, waiting == nil else { return }
             expected = nil
             guard let latest, let crop = shownCrop(of: window) else { return }

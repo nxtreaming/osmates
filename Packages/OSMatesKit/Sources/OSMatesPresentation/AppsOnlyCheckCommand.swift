@@ -15,6 +15,17 @@
         case restore(UInt64)
         case close(UInt64)
         case report
+        // The agent's own answers, as the view gets them: windows/watch, apps/list, apps/icon, windows/act and
+        // windows/arrange (point 5).
+        case watch
+        case apps
+        case icon(app: String)
+        case act(window: UInt64, GuestWindowAction)
+        case arrange([UInt64])
+        // Keys straight into the machine's keyboard, as the machine window hands them, for the latency baseline.
+        case typeDesktop(text: String)
+        // The times inputs went to the machine since the last marks, and clears them.
+        case marks
 
         // Nil for a line without a sequence; else the command or what is wrong with it.
         public static func parse(_ line: String) -> (sequence: Int, command: Result<Self, AppsOnlyCheckRefusal>)? {
@@ -34,6 +45,30 @@
                 return .success(.state)
             case "report" where arguments.isEmpty:
                 return .success(.report)
+            case "watch" where arguments.isEmpty:
+                return .success(.watch)
+            case "apps" where arguments.isEmpty:
+                return .success(.apps)
+            case "marks" where arguments.isEmpty:
+                return .success(.marks)
+            case "icon":
+                return rest.isEmpty ? refused("icon takes an app id") : .success(.icon(app: rest))
+            case "act":
+                guard let handle, arguments.count >= 2, let action = action(arguments[1], Array(arguments.dropFirst(2)))
+                else {
+                    return refused(
+                        "act takes a window and focus, place with four edges, minimize, restore, maximize or close")
+                }
+                return .success(.act(window: handle, action))
+            case "arrange":
+                let order = arguments.compactMap(UInt64.init)
+                guard !order.isEmpty, order.count == arguments.count else { return refused("arrange takes windows") }
+                return .success(.arrange(order))
+            case "type-desktop":
+                guard !rest.isEmpty, rest.allSatisfy({ typeable.contains($0) }) else {
+                    return refused("type-desktop takes lowercase letters, digits and spaces")
+                }
+                return .success(.typeDesktop(text: rest))
             case "launch":
                 return rest.isEmpty ? refused("launch takes an app id") : .success(.launch(app: rest))
             case "type":
@@ -58,6 +93,23 @@
         }
 
         static let typeable = Set("abcdefghijklmnopqrstuvwxyz0123456789 ")
+
+        // `place` takes the outer frame's left, top, right and bottom.
+        private static func action(_ name: String, _ edges: [String]) -> GuestWindowAction? {
+            switch (name, edges.count) {
+            case ("focus", 0): return .focus
+            case ("minimize", 0): return .minimize
+            case ("restore", 0): return .restore
+            case ("maximize", 0): return .maximize
+            case ("close", 0): return .close
+            case ("place", 4):
+                let values = edges.compactMap(Int.init)
+                guard values.count == 4 else { return nil }
+                return .place(
+                    GuestWindowList.Frame(left: values[0], top: values[1], right: values[2], bottom: values[3]))
+            default: return nil
+            }
+        }
 
         private static func refused(_ what: String) -> Result<Self, AppsOnlyCheckRefusal> {
             .failure(AppsOnlyCheckRefusal(what: what))

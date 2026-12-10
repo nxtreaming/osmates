@@ -7,7 +7,7 @@ import Testing
     // The channel's names, then the hooks the view and its frames give it.
     static let names = [
         "AppsOnlyCheck", "AppsOnlyCheckCommands", "AppsOnlyCheckCommand", "AppsOnlyCheckRefusal", "AppsOnlyCheckPixels",
-        "appsOnlyCheck", "appsOnlyCheckFrame", "openForCheck",
+        "appsOnlyCheck", "appsOnlyCheckFrame", "openForCheck", "runnerForCheck", "keysForCheck",
     ]
 
     @Test func theChannelIsInDebugBuildsAlone() throws {

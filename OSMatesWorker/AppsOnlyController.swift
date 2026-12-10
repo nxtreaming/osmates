@@ -264,7 +264,7 @@ final class AppsOnlyController {
         case .pointer(let input): send(input)
         case .keys(let transitions):
             #if DEBUG
-                appsOnlyCheck?.inputHanded()
+                appsOnlyCheck?.inputHanded(down: transitions.contains(where: \.isDown))
             #endif
             transitions.forEach(keys)
         case .keySteps(let host, let serial, let menus): sessions[host]?.send(.keySteps(serial: serial, menus: menus))
@@ -794,6 +794,14 @@ final class AppsOnlyController {
         // The guest checks open an app through apps/open, as the view does for a launcher.
         func openForCheck(_ app: String) async throws {
             try await runner.openGuestApp(app)
+        }
+
+        // The agent's methods, as the view calls them, for the checks of point 5.
+        var runnerForCheck: VirtualMachineRunner { runner }
+
+        // A key into the machine's keyboard as the machine window's input hands it, for the latency baseline.
+        func keysForCheck(_ transition: KeyTransition) {
+            keys(transition)
         }
     #endif
 
