@@ -100,11 +100,18 @@ import Testing
                 input, into: folder, options: ImageUnpacker.Options(format: nil, limit: .max, check: false))
         }
         var pid: Int32?
-        try await eventually(every: .milliseconds(50)) {
-            pid = (try? String(contentsOf: marker, encoding: .utf8)).flatMap {
-                Int32($0.trimmingCharacters(in: .whitespacesAndNewlines))
+        do {
+            try await eventually(every: .milliseconds(50)) {
+                pid = (try? String(contentsOf: marker, encoding: .utf8)).flatMap {
+                    Int32($0.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+                return pid != nil
             }
-            return pid != nil
+        } catch {
+            // The unpack still reads `input`, which the test closes as it ends.
+            run.cancel()
+            _ = try? await run.value
+            throw error
         }
         let started = try #require(pid)
         run.cancel()
