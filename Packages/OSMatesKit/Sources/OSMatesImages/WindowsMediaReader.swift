@@ -54,11 +54,7 @@ public struct WindowsMediaReader: Sendable {
             }
         case .inProcess:
             let box = HandleBox(input)
-            return try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(with: Result { try Self.reading(box.handle) })
-                }
-            }
+            return try await onThreadOfItsOwn { try Self.reading(box.handle) }
         }
     }
 

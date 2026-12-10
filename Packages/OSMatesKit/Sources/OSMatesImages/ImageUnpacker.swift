@@ -125,20 +125,14 @@ public struct ImageUnpacker: Sendable {
         let stop = StopSignal()
         let box = HandleBox(input)
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<DiskImageInfo, any Error>) in
-                DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(
-                        with: Result {
-                            do {
-                                return try Self.unpack(
-                                    box.handle, into: folder, options: options, diskutil: diskutil, stop: stop)
-                            } catch let error as CancellationError {
-                                throw error
-                            } catch {
-                                // As the child's line says it.
-                                return try Outcome(error).result()
-                            }
-                        })
+            try await onThreadOfItsOwn {
+                do {
+                    return try Self.unpack(box.handle, into: folder, options: options, diskutil: diskutil, stop: stop)
+                } catch let error as CancellationError {
+                    throw error
+                } catch {
+                    // As the child's line says it.
+                    return try Outcome(error).result()
                 }
             }
         } onCancel: {
@@ -419,5 +413,14 @@ final class HandleBox: @unchecked Sendable {
 
     init(_ handle: FileHandle) {
         self.handle = handle
+    }
+}
+
+// Not a global queue's: GCD starts none of their work items while 64 of their threads block, as parallel reads can.
+func onThreadOfItsOwn<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws -> Value {
+    try await withCheckedThrowingContinuation { continuation in
+        let thread = Thread { continuation.resume(with: Result { try work() }) }
+        thread.qualityOfService = .utility
+        thread.start()
     }
 }
