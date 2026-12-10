@@ -27,7 +27,9 @@ public struct SystemCodeIdentity: CodeIdentityReader {
         guard status == errSecSuccess, let code else {
             throw CodeIdentityError.unreadable(path, Self.message(status))
         }
-        let validity = SecStaticCodeCheckValidity(code, [], nil)
+        // As a running program's check does, only what establishes its identity: Homebrew's Python.app is signed ad
+        // hoc without the resources its signature names.
+        let validity = SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSDoNotValidateResources), nil)
         return Self.signature(of: code, validity: validity, path: path)
     }
 
