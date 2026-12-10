@@ -167,6 +167,32 @@ struct GuestDiskLoad {
             print('%.0f' % (count / took))
 
 
+        def sequential_reads(path):
+            buffer = aligned(MIB)
+            source = os.open(path, os.O_RDONLY | os.O_DIRECT)
+            size = os.fstat(source).st_size
+            start = time.monotonic()
+            for index in range(size // MIB):
+                os.preadv(source, [buffer], index * MIB)
+            took = time.monotonic() - start
+            os.close(source)
+            print('%.1f' % (size / took / 1e6))
+
+
+        def random_reads(path):
+            buffer = aligned(MIB)
+            block = memoryview(buffer)[:4096]
+            source = os.open(path, os.O_RDONLY | os.O_DIRECT)
+            blocks = os.fstat(source).st_size // 4096
+            count, start = 0, time.monotonic()
+            while time.monotonic() - start < 15:
+                os.preadv(source, [block], random.randrange(blocks) * 4096)
+                count += 1
+            took = time.monotonic() - start
+            os.close(source)
+            print('%.0f' % (count / took))
+
+
         mode, arguments = sys.argv[1], sys.argv[2:]
         if mode == 'cut':
             cut(*arguments)
@@ -181,6 +207,10 @@ struct GuestDiskLoad {
             sequential(arguments[0])
         elif mode == 'random':
             random_writes(arguments[0])
+        elif mode == 'sequential-read':
+            sequential_reads(arguments[0])
+        elif mode == 'random-read':
+            random_reads(arguments[0])
         else:
             sys.exit('unknown mode %s' % mode)
         """#
@@ -215,6 +245,13 @@ struct GuestDiskLoad {
             sysseek($handle, $offset, SEEK_SET) or die "seek: $!";
             my $wrote = syswrite($handle, $data);
             die "write: $!" unless defined $wrote && $wrote == length($data);
+        }
+
+        sub read_at {
+            my ($handle, $size, $offset) = @_;
+            sysseek($handle, $offset, SEEK_SET) or die "seek: $!";
+            my $read = sysread($handle, my $data, $size);
+            die "read: $!" unless defined $read && $read == $size;
         }
 
         sub full_sync {
@@ -347,6 +384,30 @@ struct GuestDiskLoad {
             close($handle);
         }
 
+        sub sequential_reads {
+            my ($path) = @_;
+            my $handle = open_file($path, O_RDONLY, 1);
+            my $size = -s $path;
+            my $start = time;
+            read_at($handle, MIB, $_ * MIB) for 0 .. $size / MIB - 1;
+            my $took = time - $start;
+            close($handle);
+            printf "%.1f\n", $size / $took / 1e6;
+        }
+
+        sub random_reads {
+            my ($path) = @_;
+            my $handle = open_file($path, O_RDONLY, 1);
+            my $blocks = int((-s $path) / 4096);
+            my ($count, $start) = (0, time);
+            while (time - $start < 15) {
+                read_at($handle, 4096, int(rand($blocks)) * 4096);
+                $count++;
+            }
+            printf "%.0f\n", $count / (time - $start);
+            close($handle);
+        }
+
         my $mode = shift(@ARGV) // '';
         if ($mode eq 'cut') { cut(@ARGV) }
         elsif ($mode eq 'check') { my ($count, $whole) = acked($ARGV[0]); print "$count ", ($whole ? 'whole' : 'torn'), "\n" }
@@ -354,6 +415,8 @@ struct GuestDiskLoad {
         elsif ($mode eq 'day') { day(@ARGV) }
         elsif ($mode eq 'sequential') { sequential(@ARGV) }
         elsif ($mode eq 'random') { random_writes(@ARGV) }
+        elsif ($mode eq 'sequential-read') { sequential_reads(@ARGV) }
+        elsif ($mode eq 'random-read') { random_reads(@ARGV) }
         else { die "unknown mode $mode\n" }
         """#
 }
