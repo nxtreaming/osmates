@@ -268,7 +268,7 @@ fn on_share(path: &str, mounts: &str) -> bool {
 
 // /proc/self/mounts writes a space, a tab, a newline and a backslash as octal escapes.
 #[cfg(any(target_os = "linux", all(test, unix)))]
-fn unescaped(field: &str) -> String {
+pub(crate) fn unescaped(field: &str) -> String {
     let bytes = field.as_bytes();
     let mut result = Vec::with_capacity(bytes.len());
     let mut index = 0;

@@ -80,20 +80,29 @@ writable share, and `--no-events` turns it off for one; macOS guests' mount and 
    fails with the empty device too, the device is added only at a cold boot of a machine that has shares, so a machine
    without shares stays suspendable, and the first share of a running machine waits for its next start. On Linux both
    saves worked, so neither applies there.
-2. **The guest mounts them.** The agent mounts the tag as root: Linux at `/mnt/osmates` with `mount(2)`, type
-   `virtiofs`; macOS at `/Volumes/osmates` with `mount_virtiofs`. The host asks with `share/mount {generation, names}`
-   after the start, after a restore and after each change; `generation` is a 64-bit FNV-1a of the served shares' names,
-   folders and read-only flags, and `names` are their names. The agent mounts again when it differs from the one it
-   mounted with, which it keeps under `/run` (Linux) or `/var/run` (macOS). It never detaches the old mount: Linux
-   gives a new mount of the device the old one's superblock while anything in the guest still uses it, with what it
-   cached. So the unmount fails while something uses the mount point, on Linux as on macOS. A mount in use still lists
-   a share set while the machine runs (the day 0 probe): when its root lists exactly `names`, the agent keeps it,
-   records the new generation and answers mounted, not remounted; otherwise the mount fails, naming why. It answers
-   `{root, mounted, remounted}`, and `guest/info` `sharesRoot` is the mount point. Windows answers with its drive and
-   changes nothing. Until a mount covers a share, `vm info` and the Settings window's Sharing pane give it no path in
-   the guest and name why, and a failed mount is an event. `osmates vm remount-shares <vm>` mounts again whatever the
-   generation, for content the guest keeps stale, and fails while something uses the mount point. This amends point 9
-   of ADR-0043.
+2. **The guest mounts them.** The agent mounts the tag as root. macOS mounts it at `/Volumes/osmates` with
+   `mount_virtiofs`, and that is the shares' root. Linux mounts it with `mount(2)`, type `virtiofs`, at
+   `/run/osmates/share-device`, out of sight, and the shares' root `/mnt/osmates` is a 1 MiB tmpfs (`nosuid`, `nodev`,
+   `noexec`, mode 0755) holding a folder per share, each a bind mount of that share's folder on the device. The
+   framework's root of the device answers `statx` with its type, mode, inode and mount id alone, which GLib refuses with
+   ERANGE, so GNOME Files and `gio` could not open `/mnt/osmates`; each share's folder answers in full. The host asks
+   with `share/mount {generation, names}` after the start, after a restore and after each change; `generation` is a
+   64-bit FNV-1a of the served shares' names, folders and read-only flags, and `names` are their names. The agent mounts
+   again when it differs from the one it mounted with, which it keeps under `/run` (Linux) or `/var/run` (macOS): on
+   Linux it unmounts each share's bind mount and then the device, on macOS the device. It never detaches the device's
+   mount: Linux gives a new mount of the device the old one's superblock while anything in the guest still uses it, with
+   what it cached. So the unmount fails while something uses a share, on Linux as on macOS, and on Linux the shares
+   unmounted before it are bound again. A mount in use still lists a share set while the machine runs: when the device's
+   root lists exactly `names`, the agent keeps it, records the new generation and answers mounted, not remounted; on
+   Linux it then binds each share the device lists that has no folder yet, and unbinds each one the device no longer
+   lists unless something uses it. Otherwise the mount fails, naming why. A device restored with the machine's memory
+   knows none of the nodes the guest held, a bind mount's root among them, so at each request a Linux share whose folder
+   no longer answers a forced `statx` while the device's does is bound again, the old bind detached when something still
+   holds a file there; that program keeps its file. It answers `{root, mounted, remounted}`, and `guest/info`
+   `sharesRoot` is the shares' root. Windows answers with its drive and changes nothing. Until a mount covers a share,
+   `vm info` and the Settings window's Sharing pane give it no path in the guest and name why, and a failed mount is an
+   event. `osmates vm remount-shares <vm>` mounts again whatever the generation, for content the guest keeps stale, and
+   fails while something uses a share. This amends point 9 of ADR-0043.
 3. **The guest account owns the Mac user's files.** A new Linux machine's account gets the Mac user's ID through
    cloud-init's `uid`, written as a YAML integer, so files the Mac user owns in a share are the account's in the
    guest. This amends point 7 of ADR-0015.
@@ -422,3 +431,6 @@ writable share, and `--no-events` turns it off for one; macOS guests' mount and 
   runner hears the login screen, so after a restart the account's settings wait for the runner's next `signedIn`. The
   runner forgets the session it last heard at the restart too, so the first session after it says `loginScreen` or
   `signedIn`, also when the same account signed in again between two heartbeats.
+- Point 2 is amended on 2026-12-11: Linux mounts the device at `/run/osmates/share-device` and shows each share at
+  `/mnt/osmates/<name>` as a bind mount in a tmpfs, on either engine. GLib refused the framework's root of the device
+  with ERANGE, so GNOME Files could not open `/mnt/osmates`.
