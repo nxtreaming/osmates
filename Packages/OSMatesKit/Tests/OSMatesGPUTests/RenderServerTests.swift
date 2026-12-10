@@ -77,10 +77,10 @@ struct RenderServerTests {
 
     // DXMT's Direct3D 12 as a Direct3D context's process binds it behind the Debug switch: a device, the root
     // signature serializer's own ABI, and the heap import, whose placed buffer maps the pages it was given.
-    @Test(.enabled(if: DXMTLibrary.path != nil)) func dxmtMakesADirect3D12DeviceForTheRenderer() throws {
+    @Test(.enabled(if: DXMTLibrary.direct3D12Path != nil)) func dxmtMakesADirect3D12DeviceForTheRenderer() throws {
         setenv("DXMT_LOG_PATH", "none", 1)
         let handle = try #require(
-            dlopen(try #require(DXMTLibrary.path), RTLD_NOW | RTLD_LOCAL),
+            dlopen(try #require(DXMTLibrary.direct3D12Path), RTLD_NOW | RTLD_LOCAL),
             "\(dlerror().map { String(cString: $0) } ?? "")")
         typealias Object = UnsafeMutableRawPointer
         typealias Out = UnsafeMutablePointer<Object?>
@@ -284,6 +284,15 @@ enum DXMTLibrary {
             device.supportsFamily(.apple7) || device.supportsFamily(.mac2)
         else { return nil }
         return library.path
+    }()
+
+    // DXMT's Direct3D 12 device keeps its resources in a residency set, which a paravirtual GPU, as on CI's runners,
+    // can't make.
+    static let direct3D12Path: String? = {
+        guard let path, let device = MTLCreateSystemDefaultDevice(),
+            (try? device.makeResidencySet(descriptor: MTLResidencySetDescriptor())) != nil
+        else { return nil }
+        return path
     }()
 
     // A GUID's 16 bytes as the API takes them.
