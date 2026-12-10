@@ -659,8 +659,15 @@ struct ActivityTableTimingTests {
         try await step("open", { stage.opened += 1 }, until: opened)
         #expect(model.machines.choices.count == 4, "\(model.machines.choices.count) choices")
         #expect(clones.allSatisfy { !model.machines.lists($0) })
+        // In the app a person leaves Activity for another section before opening it again, each its own step.
+        try await step("leave", { stage.isShown = false }, until: { true })
         asked = model.newestListing
-        try await step("open again", { stage.opened += 1 }, until: opened)
+        try await step(
+            "open again",
+            {
+                stage.isShown = true
+                stage.opened += 1
+            }, until: opened)
         #expect(model.machines.choices.count == 4, "\(model.machines.choices.count) choices")
         for (index, text) in ["t", "to", "tod", "toda", "today"].enumerated() {
             try await step("search, key \(index + 1)", { model.filter.search = text }, until: { true })
@@ -853,11 +860,13 @@ struct ActivityTableTimingTests {
     }
 }
 
-// What the open test shows: Activity once opened, again for each opening, and the Other Machine… sheet's view over it.
+// What the open test shows: Activity once opened, none while the person is elsewhere, Activity again for each opening,
+// and the Other Machine… sheet's view over it.
 @MainActor
 @Observable
 private final class ActivityStage {
     var opened = 0
+    var isShown = true
     var isChoosingOther = false
 }
 
@@ -875,7 +884,7 @@ private struct ActivityStageView: View {
                 ActivityFromPicker()
             }
             .labelsHidden()
-            if stage.opened > 0 {
+            if stage.opened > 0, stage.isShown {
                 ActivityView(isInspectorShown: .constant(false))
                     .id(stage.opened)
                     .overlay {
