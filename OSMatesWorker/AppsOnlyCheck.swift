@@ -191,6 +191,15 @@
                 ]
             }
             var answer: [String: Any] = ["mode": mode, "windows": windows, "sessions": state.sessions.sorted()]
+            answer["frames"] = state.framesOn
+            answer["reports"] = state.reports.flatMap { host, reports in
+                reports.values.map { report -> [String: Any] in
+                    [
+                        "host": Self.name(of: host), "handle": report.id, "visible": report.isVisible,
+                        "miniaturized": report.isMiniaturized, "key": report.isKey,
+                    ]
+                }
+            }
             answer["key"] = state.keyAppWindow
             answer["reason"] = state.reason
             return answer

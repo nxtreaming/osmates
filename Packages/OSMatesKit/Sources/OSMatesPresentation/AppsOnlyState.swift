@@ -165,7 +165,7 @@ public struct AppsOnlyState {
     var silentAt: ContinuousClock.Instant?
     var opening: String?
 
-    var reports: [Host: [UInt64: AppWindowReport]] = [:]
+    public internal(set) var reports: [Host: [UInt64: AppWindowReport]] = [:]
     var sent: [Host: [AppWindowSpec]] = [:]
     var activeHost: Host?
     var keyWindow: UInt64?
@@ -173,7 +173,7 @@ public struct AppsOnlyState {
     var keyHost: Host?
     var pendingFront: Set<UInt64> = []
     var placements: [UInt64: Placement] = [:]
-    var framesOn = false
+    public internal(set) var framesOn = false
 
     // Apps with a launcher, connected launcher sessions, apps waiting for theirs, and apps whose launcher did not
     // answer (ADR-0249 point 13).
