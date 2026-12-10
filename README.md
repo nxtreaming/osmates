@@ -9,14 +9,13 @@ OSMates is open source under the [MIT License](LICENSE).
 fact.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/images/showcase-dark.png">
-  <img src=".github/images/showcase-light.png" alt="OSMates library with a macOS preview beside Ubuntu and Windows machine windows.">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/showcase-dark.jpg">
+  <img src=".github/images/showcase-light.jpg" alt="Windows 11, Omarchy and macOS machine windows in OSMates.">
 </picture>
 
 Used with permission from Microsoft. Microsoft and Windows are trademarks of the Microsoft group of companies.<br>
 Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries and regions.<br>
-Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.<br>
-Ubuntu is a registered trademark of Canonical Ltd.
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries.
 
 ## Run your machines
 
