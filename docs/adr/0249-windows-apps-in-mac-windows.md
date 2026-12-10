@@ -40,10 +40,12 @@ date: 2026-12-09
 - In Windows, `DWMWA_EXTENDED_FRAME_BOUNDS` is the frame a person sees and `GetWindowRect` adds the invisible resize
   borders. Windows 11 rounds a top-level window's corners by 8 pixels at 96 DPI and a menu's by 4, and not a maximised
   window's; Windows 10 rounds none. `SetForegroundWindow` works only for a process that may set the foreground, such
-  as the one that had the last input. UIPI keeps a medium integrity process from moving or raising an elevated
-  window. The shell's `AppsFolder` lists the Start menu's apps by parsing name, which is the AppUserModelID for
-  packaged apps and shortcuts that carry one. `IShellItemImageFactory` draws an item's icon. The elevation prompt
-  shows on the secure desktop, and the agent answers -32008 there, on the lock screen and with nobody signed in.
+  as the one that sent the last input, and `SendInput` makes its caller that process. Until the window's thread takes
+  the activation, `GetForegroundWindow` names no window. UIPI keeps a medium integrity process from moving or
+  ordering an elevated window. The shell's `AppsFolder` lists the Start menu's apps by parsing name, which is the
+  AppUserModelID for packaged apps and shortcuts that carry one. `IShellItemImageFactory` draws an item's icon. The
+  elevation prompt shows on the secure desktop, and the agent answers -32008 there, on the lock screen and with
+  nobody signed in.
 - Other apps' window modes are known for dialogs that open behind their window, drop-downs that take several clicks,
   and launchers named with codes that break automation tools
   (osmates-internal `research/2026-12-07-desktop-vm-apps.md`).
@@ -89,16 +91,17 @@ date: 2026-12-09
      `ownedBy`, kind (`main`, `owned`, `popup`, `tool`, `menu` or `tip`), `topmost`, `activates` (false for
      `WS_EX_NOACTIVATE`, menus and tooltips), `enabled`, `corners` (`round`, `small` or `square`, from the build, the
      state and `DWMWA_WINDOW_CORNER_PREFERENCE`) and `elevated` (above the helper's integrity, which UIPI keeps from
-     acting on it). The lock screen, the elevation prompt and no
+     moving or ordering it). The lock screen, the elevation prompt and no
      one signed in answer -32008 as `accessibility/tree` does. It replaces ADR-0202's `windows/watch`.
    - `windows/arrange`: `order`, at most 128 handles front to back, placed with `SetWindowPos` after one another
      without activating; it answers the generation after. Before it moves a window, here and for `place`, the helper
      sends its thread `WM_NULL` with a limit of 250 ms, once a thread; a window whose thread does not answer is placed
      with `SWP_ASYNCWINDOWPOS`, so a busy app never holds the helper.
-   - `windows/act`: `handle` and `action`: `focus` (`SetForegroundWindow`, answering whether the window is then the
-     foreground), `place` with an `outer` frame (`SetWindowPos` without activating or reordering), `minimize`,
-     `restore`, `maximize` or `close` (`WM_SYSCOMMAND` with `SC_CLOSE`, as the close button sends). The helper acts
-     only on a visible top-level window of the person's desktop that point 4 would list.
+   - `windows/act`: `handle` and `action`: `focus` (point 9's mouse input that moves nothing, then
+     `SetForegroundWindow`, answering whether the window is the foreground once Windows names one, within 250 ms),
+     `place` with an `outer` frame (`SetWindowPos` without activating or reordering), `minimize`, `restore`,
+     `maximize` or `close` (`WM_SYSCOMMAND` with `SC_CLOSE`, as the close button sends). The helper acts only on a
+     visible top-level window of the person's desktop that point 4 would list.
    - `apps/list`: params `after` (a digest) and `waitMs`; it answers `digest` and `apps`, at most 512: `id` (the
      parsing name in `AppsFolder`), `name` cut to 128 units, and `icon`, the SHA-256 of its pixels. Only programs and
      packaged apps, not documents or links, and File Explorer (`Microsoft.Windows.Explorer`), whose item names the
@@ -144,19 +147,30 @@ date: 2026-12-09
    drop-down opens and picks with one click each. A `main` or `owned` window that activates is in the Window and Dock
    menus under its escaped title. Tooltips ignore input and pass the pointer through. Full screen and tab joining are
    off.
-9. **Order and focus.** The Mac's order wins. Whenever it changes among app windows (a window becomes key or
-   main, an app activates or hides), the worker reads it with `windowNumbers(options: .allApplications)` and sends it
-   with `windows/arrange`. A window owned by another is always ordered right above it on the Mac, so a dialog never
-   opens behind its window. When the guest's foreground moves on its own (an app opened a window, a dialog came up),
-   the window's host orders it to the front of its app's windows. If a launcher or the worker is the active app, that
-   app activates the window's host itself with `NSRunningApplication.activate(from:options:)`, in one step, so no
-   activation races another, and the window is key once its host is active; otherwise the window's host bounces its
-   Dock tile once (`requestUserAttention(.informationalRequest)`), as macOS has background apps do, and nothing
-   activates. A press on a window that another
-   guest window covers at that point in the latest list waits for `windows/arrange` to answer before it reaches the
-   guest. A key reaches the guest only while the guest's foreground is the key Mac window's guest window, one it owns,
-   or a window of its process; else the worker asks `windows/act focus` and holds keys for up to one second, then drops
-   them with the system's beep. Elevated windows cannot be arranged or focused; a click still reaches them.
+9. **Order and focus.** The Mac's order wins, and the guest's foreground follows the person.
+   - Order: whenever the order changes among app windows (a window becomes key or main, an app activates or hides),
+     the worker reads it with `windowNumbers(options: .allApplications)` and sends it with `windows/arrange`. A window
+     owned by another is always ordered right above it on the Mac, so a dialog never opens behind its window. A press
+     on a window that another guest window covers at that point in the latest list waits for `windows/arrange` to
+     answer before it reaches the guest. UIPI keeps the helper from ordering elevated windows, which stay where they
+     are in the guest.
+   - Focus from the Mac: the worker asks `windows/act focus` when the guest's foreground is another window and an app
+     window becomes key on the Mac (as ⌘Tab, the Dock, ⌘` or a click makes it), is restored from the Dock, has its app
+     opened, or gets a key or a paste. Windows lets only the process that sent the last input set the foreground, so
+     the helper first sends one relative mouse move of 0 by 0 (`SendInput`), which moves nothing and makes it that
+     process, then calls `SetForegroundWindow`. Windows names no foreground while the window's thread takes the
+     activation, so the helper waits up to 250 ms for `GetForegroundWindow` to name one and answers whether it is the
+     window. The helper sends that input only inside `focus`, and only when the window is not the foreground already;
+     it never sends one on its own. An elevated window takes the focus as any other does.
+   - Keys: a key reaches the guest only while the guest's foreground is the key Mac window's guest window, one it
+     owns, or a window of its process. Else the worker asks `focus` and holds keys for up to one second, then drops
+     them with the system's beep, which a hung window or one Windows still refuses gets.
+   - Focus from the guest: when the guest's foreground moves on its own (an app opened a window, a dialog came up),
+     the window's host orders it to the front of its app's windows. If a launcher or the worker is the active app,
+     that app activates the window's host itself with `NSRunningApplication.activate(from:options:)`, in one step, so
+     no activation races another, and the window is key once its host is active; otherwise the window's host bounces
+     its Dock tile once (`requestUserAttention(.informationalRequest)`), as macOS has background apps do, and nothing
+     activates.
 10. **Moving, resizing, minimising, closing.** The guest's own title bar and borders move and resize its windows, and
     each Mac window follows the next list with the frame it came with. A frame the Mac changes itself, such as window
     tiling, goes to the guest with `windows/act place`. A window minimised in the guest is miniaturised on the Mac with
@@ -235,10 +249,11 @@ date: 2026-12-09
 16. **What the guest checks measure.** On a clone of the current Windows base: Notepad and File Explorer each in Mac
     windows of their own, under their own Dock tiles; typing and clicks reach the window under the pointer; a drag of
     each title bar and border, a minimise and a restore show no black frame; a drop-down opens and picks with one
-    click each; a dialog opens above its window; ⌘Tab between the two moves the guest's foreground (`focus` answers
-    true); the elevation prompt and the lock screen show the whole display; input to frame in an app window, median
-    and p95, against the machine window's, as ADR-0202 point 10 set the bar: at most one refresh of the Mac's screen
-    more.
+    click each; a dialog opens above its window; ⌘Tab between the two, to and from an elevated window, and right after
+    the lock screen moves the guest's foreground (`focus` answers true), and a key typed into an app window that is not
+    the foreground reaches it without a beep; the elevation prompt and the lock screen show the whole display; input
+    to frame in an app window, median and p95, against the machine window's, as ADR-0202 point 10 set the bar: at most
+    one refresh of the Mac's screen more.
 
 ## Consequences
 
@@ -255,11 +270,15 @@ date: 2026-12-09
   a guest can still draw something that looks like a Mac dialog inside its window. The threat model lists it.
 - Every frame is copied once into a surface, 22 MB at 2,940 by 1,838, which costs about one core's tenth at 60 frames
   a second on the 2D GPU; an accelerated scanout costs one GPU present more. Hosts blit only their windows' crops.
-- Focus that starts on the Mac (⌘Tab, the Dock, ⌘`) depends on `SetForegroundWindow` from the helper, which Windows
-  may refuse; then the first key beeps until the person clicks into the window. On a clone of the Windows base on
-  2026-12-10 Windows refused it for every window that was not already the foreground, so after ⌘Tab to another app
-  window its keys waited 1 second and were dropped until a click; a click into the window always moved the
-  foreground.
+- Focus that starts on the Mac rests on Windows letting the process that sent the last input set the foreground. On
+  a clone of the Windows base on 2026-12-10, each try right after a click made another app window the foreground:
+  `SetForegroundWindow` alone was refused for every window that was not the foreground already, so after ⌘Tab keys
+  waited 1 second and were dropped until a click. With the input first, `focus` answered true 30 times in 30 over
+  Notepad, File Explorer and Edge, 10 each; 10 in 10 each way to and from Registry Editor run as administrator; and
+  10 in 10 right after the lock screen. A key typed into Notepad while another app had the foreground reached it 10
+  times in 10, input to frame median 33 ms and p95 73 ms. Read at once after the call, `GetForegroundWindow` named no
+  window in 26 of 30 tries, which the 250 ms wait covers. A window whose thread does not take the activation within
+  it still gets the beep.
 - Measured on that clone, with keys through Notepad's launcher: input to frame on the Mac's screen (ScreenCaptureKit)
   median 16 ms and p95 49 ms, against median 80 ms and p95 122 ms in the machine window with the view off; the worker
   took 14% of a core with two app windows idle and 81% while typing, guest included, and each launcher 0 and 3%.
@@ -284,9 +303,10 @@ date: 2026-12-09
   view read the bundle on disk, and a changed bundle's signature no longer holds.
 - Each window captured in the guest (Windows.Graphics.Capture): covered windows would show their own pixels, at a
   guest copy of each window every frame over the agent's channel.
-- A UIAccess helper or `AttachThreadInput` for focus: the first lets other programs of the person reach a process
-  that drives elevated windows, unless it is installed and signed as Windows requires; the second works around the
-  foreground rules.
+- A UIAccess helper, `AttachThreadInput`, or a shorter foreground lock (`ForegroundLockTimeout` in the registry or
+  `SPI_SETFOREGROUNDLOCKTIMEOUT`) for focus: the first lets other programs of the person reach a process that drives
+  elevated windows, unless it is installed and signed as Windows requires; the second works around the foreground
+  rules; the third changes a setting of the person's whole session, so any program could take the foreground.
 - Copying the template with its quarantine: Gatekeeper would refuse every launcher, and nothing on the person's Mac
   can notarize one.
 - Mac title bars around the guest's client area: many apps draw tabs and ribbons in their own title bars.

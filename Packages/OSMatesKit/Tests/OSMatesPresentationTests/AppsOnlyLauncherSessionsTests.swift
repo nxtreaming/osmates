@@ -89,7 +89,7 @@ import Testing
         #expect(!state.appWindowIsKey)
     }
 
-    // A paste focuses the key window first when keys would not reach it, never an elevated one.
+    // A paste focuses the key window first when keys would not reach it, an elevated one too.
     @Test func aPasteFocusesTheKeyWindowFirst() {
         var (state, _) = Tests.on([Tests.window(1, z: 0), Tests.window(2, z: 1, process: 900)])
         #expect(state.pasteFocus == nil, "no window is key")
@@ -104,6 +104,6 @@ import Testing
             FakeGuestDesktop.window(2, z: 1, process: 900, elevated: true),
         ])
         _ = elevated.hostReported(.worker, [AppWindowReport(id: 2, windowNumber: 12, isKey: true)], at: Tests.at(20))
-        #expect(elevated.pasteFocus == nil)
+        #expect(elevated.pasteFocus == 2)
     }
 }
