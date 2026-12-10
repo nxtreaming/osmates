@@ -80,7 +80,7 @@ public struct ActivityView: View {
                 } description: {
                     Text(verbatim: ActivityWords.capped)
                 }
-            } else if model.isLoading {
+            } else if model.isLoading || !model.isLoaded {
                 EmptyView()
             } else if model.loadedRows == 0 {
                 ContentUnavailableView {
