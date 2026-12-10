@@ -125,16 +125,18 @@ user cannot already do.
    - A machine a client made from an image gives it every scope but `host_transfer` and `network`, while it may make
      machines. A clone it made gives it its scopes on the source, as they are now. An agent's clone has no shared
      folders and its clipboard off.
-   - The app's sheet and `osmates agents allow` grant; `allow` names a client by its key, by a name only one client
-     has, or by its program's path, whose signature osmatesd reads, so the build there now. An ad hoc program gets a
-     new key with each build and keeps its name, so `allow` refuses a name several clients have, and `revoke` takes
-     every client a name or a path names. A grant from `allow` answers each open question of the client that what the
-     client then holds covers, by the test the operation's next try makes, as a client waits for the answer before it
-     calls again: a copy in an allowed folder too, and a question on a machine the client made from the grant's
-     target. On a machine it stands for the person's answer after End Session or Undo, on that machine only. The
-     app's Agents settings, `osmates agents revoke` and deleting the machine take grants away, at the client's next
-     call. An unidentified client is never kept, but shows with its session's grants while the session runs. End
-     Session and Undo make every client ask again for that machine.
+   - The app's sheet and `osmates agents allow` grant; `allow` names a client by its key, by a name only one client has,
+     or by its program's path, so the build there now. osmatesd checks that file's signature as a running program's is
+     checked, without its bundle's resources, so a bundle signed ad hoc without them, as Homebrew's `Python.app`, gets
+     the key it runs with rather than its path. An ad hoc program gets a new key with each build and keeps its name, so
+     `allow` refuses a name several clients have, and `revoke` takes every client a name or a path names. A grant from
+     `allow` answers each open question of the client that what the client then holds covers, by the test the
+     operation's next try makes, as a client waits for the answer before it calls again: a copy in an allowed folder
+     too, and a question on a machine the client made from the grant's target. On a machine it stands for the person's
+     answer after End Session or Undo, on that machine only. The app's Agents settings, `osmates agents revoke` and
+     deleting the machine take grants away, at the client's next call. An unidentified client is never kept, but shows
+     with its session's grants while the session runs. End Session and Undo make every client ask again for that
+     machine.
    - Grants and the clients seen are kept in `~/Library/Application Support/OSMates/Permissions.json`, written whole.
      It is not secret: a process of the person could change it, as it could run `osmates`.
 5. **Profiles.** `openAgentSession` carries the profile `osmates mcp` was started with. The daemon refuses what the
