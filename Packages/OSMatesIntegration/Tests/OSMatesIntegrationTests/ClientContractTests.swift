@@ -237,7 +237,9 @@ extension IntegrationTests {
 
         // Claude Code gives a tool's structured content to the model as JSON text, and to Code Mode's script as that
         // text, so a script chains OSMates' calls although tools/list carries no outputSchema (ADR-0130). A result's
-        // text past 50,000 characters would go to a file unless its tool set `anthropic/maxResultSizeChars`.
+        // text past 50,000 characters would go to a file unless its tool set `anthropic/maxResultSizeChars`. Code Mode
+        // runs only on Opus 5.5, Sonnet 5.5 and later, and otherwise starts with the ordinary tools, whatever model the
+        // account defaults to (code.claude.com/docs/en/code-mode).
         @Test(
             .enabled(if: clients.contains("claude")), .enabled(if: installed("claude"), "claude is not on PATH"),
             .timeLimit(.minutes(10)))
@@ -257,7 +259,7 @@ extension IntegrationTests {
             let ended = try IntegrationEnvironment.finished(
                 claude,
                 [
-                    "-p", Self.codeModePrompt(spec.name), "--settings",
+                    "-p", Self.codeModePrompt(spec.name), "--model", "claude-opus-5-5", "--settings",
                     #"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#, "--mcp-config",
                     try claudeConfiguration(server: teed(sending: sent, receiving: received)), "--strict-mcp-config",
                     "--allowedTools", "REPL,mcp__osmates__screen_capture,mcp__osmates__screen_wait",
@@ -366,6 +368,89 @@ extension IntegrationTests {
             #expect(
                 try await environment.eventually { try questions(on: spec.name, in: environment).isEmpty },
                 "a question on \(spec.name) outlived the run")
+        }
+
+        // Claude Code loads a server's skills only in an interactive session (ADR-0241), so `claude` runs in a terminal
+        // of its own and opens /skills. Without the person's user settings it loads none of their plugins, the OSMates
+        // plugin among them. It types nothing into a dialog, so no answer of the run becomes the person's setting.
+        @Test(
+            .enabled(if: clients.contains("claude")), .enabled(if: installed("claude"), "claude is not on PATH"),
+            .timeLimit(.minutes(5)))
+        func claudeCodeListsTheSkillInAnInteractiveSession() throws {
+            let environment = try #require(environment)
+            let claude = try program("claude")
+            // Under the checkout, which the person trusts in Claude Code; a folder it does not trust asks first.
+            let directory = environment.workDirectory.resolvingSymlinksInPath().appending(
+                path: "contract-claude-skills", directoryHint: .isDirectory)
+            let sent = environment.workDirectory.appending(path: "contract-claude-skills.requests")
+            let received = environment.workDirectory.appending(path: "contract-claude-skills.responses")
+            for file in [directory, sent, received] { try? FileManager.default.removeItem(at: file) }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer {
+                for file in [directory, sent, received] { try? FileManager.default.removeItem(at: file) }
+            }
+            let settings = try claudeSettings()
+            func exchanged() -> (requests: [[String: Any]], responses: [[String: Any]]) {
+                (
+                    Self.events(in: (try? String(contentsOf: sent, encoding: .utf8)) ?? ""),
+                    Self.events(in: (try? String(contentsOf: received, encoding: .utf8)) ?? "")
+                )
+            }
+            func answer(to method: String) -> [String: Any]? {
+                let (requests, responses) = exchanged()
+                return requests.first { $0["method"] as? String == method }.flatMap {
+                    Self.response(to: $0, in: responses)?["result"] as? [String: Any]
+                }
+            }
+
+            let session = try TerminalSession(
+                claude,
+                [
+                    "--mcp-config", try claudeConfiguration(server: teed(sending: sent, receiving: received)),
+                    "--strict-mcp-config", "--setting-sources", "project,local", "--no-chrome",
+                ], in: directory)
+            defer { session.end(within: .seconds(20)) }
+            try #require(
+                session.waitFor(.seconds(90)) { _ in answer(to: "skills/list") != nil },
+                "Claude Code did not list the server's skills: \(session.text)")
+            Thread.sleep(forTimeInterval: 2)
+            try #require(!session.text.contains("Enter to confirm"), "Claude Code asks first: \(session.text)")
+            session.type("/skills")
+            Thread.sleep(forTimeInterval: 1)
+            session.type("\r")
+
+            #expect(session.waitFor(.seconds(30)) { $0.contains(#/osmates:osmates\s*mcp/#) }, "\(session.text)")
+            session.type("\u{1B}")
+            Thread.sleep(forTimeInterval: 1)
+            session.type("/exit")
+            Thread.sleep(forTimeInterval: 1)
+            session.type("\r")
+            #expect(session.end(within: .seconds(20)), "claude did not end at /exit")
+            let extensions = (answer(to: "server/discover")?["capabilities"] as? [String: Any])?["extensions"]
+            #expect(
+                (extensions as? [String: Any])?["io.modelcontextprotocol/skills"] != nil,
+                "\(exchanged().requests.compactMap { $0["method"] })")
+            let skills = (answer(to: "skills/list")?["skills"] as? [[String: Any]]) ?? []
+            #expect(skills.map { $0["uri"] as? String } == ["skill://osmates/SKILL.md"], "\(skills)")
+            #expect(try claudeSettings() == settings, "the run changed what the person set in Claude Code")
+        }
+
+        // The person's Claude Code settings file, by SHA-256, and the choices its first-run dialogs keep in
+        // .claude.json, such as Claude in Chrome's.
+        func claudeSettings() throws -> [String: String] {
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            let folder = IntegrationEnvironment.setting("CLAUDE_CONFIG_DIR").map { URL(filePath: $0) }
+            let settings = (folder ?? home.appending(path: ".claude")).appending(path: "settings.json")
+            var values: [String: String] = [:]
+            if let data = try? Data(contentsOf: settings) {
+                values["settings.json"] = "\(SHA256.hash(data: data))"
+            }
+            let state = try Data(contentsOf: (folder ?? home).appending(path: ".claude.json"))
+            let keys = try #require(try JSONSerialization.jsonObject(with: state) as? [String: Any])
+            for key in ["claudeInChromeDefaultEnabled", "theme", "autoUpdates"] {
+                values[key] = keys[key].map { "\($0)" }
+            }
+            return values
         }
 
         // What a stream-json run printed, an event a line, and how it ended.
@@ -599,6 +684,77 @@ extension IntegrationTests {
         static func toml(_ words: [String]) -> String {
             let quoted = words.map { "\"" + $0.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\"" }
             return "[" + quoted.joined(separator: ", ") + "]"
+        }
+
+        static func stopPrompt(_ machine: String) -> String {
+            """
+            Use only the osmates MCP tools. Call vm_stop once for the virtual machine named \(machine), with force \
+            true. If it fails, do not call it again and do not try another way: reply with its error text exactly and \
+            nothing else. If it works, reply with STOPPED and nothing else.
+            """
+        }
+
+        // `codex exec` cancels a call that needs approval, as no one answers there: a tool annotated destructive or
+        // open-world, such as vm_stop, reaches OSMates only once the server's tools are set to approve, and then
+        // OSMates' own grant decides (codex-rs/core/src/mcp_tool_call.rs, 0.175.0).
+        enum CodexApproval: String, CaseIterable, Sendable {
+            case installed
+            case approve
+
+            var flags: [String] {
+                switch self {
+                case .installed: []
+                case .approve: ["-c", "mcp_servers.osmates.default_tools_approval_mode=\"approve\""]
+                }
+            }
+        }
+
+        @Test(
+            .enabled(if: clients.contains("codex")), .enabled(if: installed("codex"), "codex is not on PATH"),
+            .timeLimit(.minutes(10)), arguments: CodexApproval.allCases)
+        func codexExecRunsAToolThatChangesAMachine(_ approval: CodexApproval) async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine("contract-codex-\(approval.rawValue)", in: environment)
+            defer { environment.stop(spec) }
+            try environment.allowAgents(
+                on: spec.name, scopes: [.observe, .lifecycle], client: try program("codex").path)
+            let sent = environment.workDirectory.appending(path: "\(spec.name).requests")
+            try? FileManager.default.removeItem(at: sent)
+            defer { try? FileManager.default.removeItem(at: sent) }
+            let launch = ["-c", "/usr/bin/tee -a \"$0\" | \"$1\" mcp", sent.path, environment.cli.path]
+
+            let ended = try IntegrationEnvironment.finished(
+                try program("codex"),
+                ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json"] + approval.flags
+                    + [
+                        "-c", "mcp_servers.osmates.command=\"/bin/sh\"", "-c",
+                        "mcp_servers.osmates.args=\(Self.toml(launch))", Self.stopPrompt(spec.name),
+                    ], input: "", timeout: .seconds(420))
+
+            #expect(ended.worked, "\(ended.errors)")
+            let items = Self.events(in: ended.output).filter { $0["type"] as? String == "item.completed" }
+                .compactMap { $0["item"] as? [String: Any] }
+            let calls = items.filter { $0["type"] as? String == "mcp_tool_call" && $0["tool"] as? String == "vm_stop" }
+            #expect(calls.count == 1, "\(ended.output)")
+            #expect(!items.contains { $0["type"] as? String == "command_execution" }, "\(ended.output)")
+            let reached = Self.events(in: (try? String(contentsOf: sent, encoding: .utf8)) ?? "").filter {
+                $0["method"] as? String == "tools/call"
+                    && ($0["params"] as? [String: Any])?["name"] as? String == "vm_stop"
+            }
+            switch approval {
+            case .installed:
+                let error = (calls.first?["error"] as? [String: Any])?["message"] as? String ?? ""
+                #expect(calls.first?["status"] as? String == "failed" && error.contains("approval"), "\(calls)")
+                #expect(reached.isEmpty, "\(reached)")
+                #expect(try environment.status(of: spec)?.state == .running)
+            case .approve:
+                #expect(calls.first?["status"] as? String == "completed", "\(calls)")
+                #expect(reached.count == 1, "\(reached)")
+                #expect(
+                    try await environment.eventually(timeout: .seconds(60)) {
+                        try environment.status(of: spec)?.state == .stopped
+                    })
+            }
         }
 
         // Gemini CLI, which shares its MCP client with Antigravity, reads the workspace's settings once trusted.

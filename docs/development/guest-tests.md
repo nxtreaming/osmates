@@ -709,21 +709,35 @@ parameters breaks the four shortcuts; make them again.
 ## Client contract tests
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor,hermes` by default), each through its
-own command-line tool, which must be installed and signed in; a client whose tool is not on `PATH` is skipped. Claude
-Code's task row makes a library Debian machine and runs `claude -p` reading stream-json with
-`CLAUDE_AUTO_BACKGROUND_TASKS=1`, its input open until the answer comes, through `/bin/sh` and `tee`, which record what
-each side sends. Its question row runs `claude -p` with no built-in tools and leaves it a question nobody answers:
-OSMates asks you on the Mac as it would, and the question ends with the run. Codex runs twice, with its feature
-`mcp_connection_sharing` off and then on, whatever your `config.toml` says, each through `/bin/sh` and `tee`. Hermes
-Agent runs in a throwaway `HERMES_HOME` with its own `XDG_STATE_HOME`, whose `config.yaml` stops Hermes from using your
-Claude Code and Codex logins before `osmates mcp install hermes` adds the entry. Your Hermes `.env` is linked in, never
-its `auth.json`, so it needs a
-provider key there and a model that reads images; `OSMATES_CONTRACT_HERMES_MODEL` and
-`OSMATES_CONTRACT_HERMES_PROVIDER` pick them. The first `screen_text` or `vm text` of a new build
-takes minutes, while the system prepares Vision's text model for the binary. A worker readies Vision in the background
-when a Windows machine starts, for the screens it reads during a stop and after a restart
-([ADR-0060](../adr/0060-stops-wait-for-windows-servicing.md)). Vision reads no text in a virtual Mac,
-so its unit test runs only on a real one, not in CI. A virtual Mac has no hardware HEVC encoder either, so the
+own command-line tool, which must be installed and signed in. A client whose tool isn't on `PATH` is skipped. Most rows
+start `osmates mcp` through `/bin/sh` and `tee`, which keep what each side sends.
+
+- `claude` reads the test pattern's square through `claude -p`, and chains `screen_capture` and `screen_wait` in one
+  Code Mode script. That row asks for `claude-opus-5-5`, since Code Mode runs only on Opus 5.5, Sonnet 5.5 and later.
+- Its task row makes a library Debian machine and runs `claude -p` reading stream-json with
+  `CLAUDE_AUTO_BACKGROUND_TASKS=1`, its input open until the answer comes.
+- Its question row runs `claude -p` with no built-in tools and leaves it a question nobody answers. OSMates asks you on
+  the Mac as it would, and the question ends with the run.
+- Its skill row runs `claude` in a terminal that `script` opens, since only an interactive session loads a server's
+  skills, and checks that `/skills` lists `osmates:osmates` from the server. The session reads none of your user
+  settings, so none of your plugins load, Chrome integration is off, and the row types nothing into a dialog. Run it
+  from a checkout in a folder you've trusted in `claude`; otherwise it stops at the trust question. It fails if your
+  `settings.json`, or a choice kept in `.claude.json` such as Chrome integration's, changed during the run.
+- `codex` reads the square three times: with its feature `mcp_connection_sharing` off, on, and as your `config.toml`
+  has it.
+- Two more `codex exec` runs call `vm_stop`. `codex exec` cancels every call that needs approval, and it needs one for
+  a tool marked destructive or open-world. As `osmates mcp install codex` registers the server, the call never reaches
+  OSMates. With `default_tools_approval_mode = "approve"` on the server's entry it does, and the grant you gave in
+  OSMates decides.
+- Hermes Agent runs in a throwaway `HERMES_HOME` with its own `XDG_STATE_HOME`, whose `config.yaml` stops it from using
+  your `claude` and `codex` logins before `osmates mcp install hermes` adds the entry. Your Hermes `.env` is linked in,
+  never its `auth.json`, so it needs a provider key there and a model that reads images;
+  `OSMATES_CONTRACT_HERMES_MODEL` and `OSMATES_CONTRACT_HERMES_PROVIDER` pick them.
+
+The first `screen_text` or `vm text` of a new build takes minutes, while the system prepares Vision's text model for the
+binary. A worker readies Vision in the background when a Windows machine starts, for the screens it reads during a stop
+and after a restart ([ADR-0060](../adr/0060-stops-wait-for-windows-servicing.md)). Vision reads no text in a virtual
+Mac, so its unit test runs only on a real one, not in CI. A virtual Mac has no hardware HEVC encoder either, so the
 `OSMatesVideoTests` that write a video run only on a real one; CI runs the writer's rules
 ([ADR-0101](../adr/0101-recording-and-exporting-agent-sessions.md)).
 
