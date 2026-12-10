@@ -31,15 +31,18 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, ResetEvent, SetEvent};
 use windows_sys::Win32::UI::Shell::{
-    FOLDERID_CommonPrograms, FOLDERID_Programs, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
-    SHELLEXECUTEINFOW, SHGetKnownFolderPath, ShellExecuteExW,
+    FOLDERID_CommonPrograms, FOLDERID_Programs, FOLDERID_Windows, SEE_MASK_FLAG_NO_UI,
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHGetKnownFolderPath, ShellExecuteExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
     PeekMessageW, QS_ALLINPUT, SW_SHOWNORMAL, TranslateMessage,
 };
 
-use super::{App, AppList, Found, ICON_BYTES, ICON_SIDE, fitted_icon, icon_hash, kept, launches};
+use super::{
+    App, AppList, FILE_EXPLORER, Found, ICON_BYTES, ICON_SIDE, fitted_icon, icon_hash, kept,
+    launches,
+};
 use crate::protocol::RpcError;
 
 // While a list call is parked the apps folder is read this often, as installing a packaged app changes no folder.
@@ -397,6 +400,10 @@ fn enumerate() -> windows::core::Result<Vec<Found<IShellItem>>> {
                     shortcut.clone()
                 }) {
                     continue;
+                }
+                if id == FILE_EXPLORER {
+                    shortcut = known_folder_path(&FOLDERID_Windows)
+                        .map(|windows| format!(r"{windows}\explorer.exe"));
                 }
                 let name = item
                     .GetDisplayName(SIGDN_NORMALDISPLAY)

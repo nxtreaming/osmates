@@ -75,9 +75,16 @@ fn is_program(path: &str) -> bool {
     bytes.len() > 4 && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b".exe")
 }
 
+// File Explorer's item names the shell location it opens first (`::{52205FD8-...}`) as its target, not a program, and
+// its windows carry no AppUserModelID of their own: its program is explorer.exe in the Windows folder.
+pub const FILE_EXPLORER: &str = "Microsoft.Windows.Explorer";
+
 // A shortcut with its own AppUserModelID hides its target behind the id, so `target` reads it only then.
 pub fn launches(id: &str, target: impl FnOnce() -> Option<String>) -> bool {
-    is_packaged(id) || is_program(id) || target().is_some_and(|target| is_program(&target))
+    is_packaged(id)
+        || is_program(id)
+        || id == FILE_EXPLORER
+        || target().is_some_and(|target| is_program(&target))
 }
 
 // Each id once, at most 512 units, names cut to 128, by name without case; at most 512.
@@ -172,9 +179,8 @@ mod tests {
             r"{6D809377-6AF0-444B-8957-A3773F02200E}\Paint\PAINT.EXE",
             never
         ));
-        assert!(launches("Microsoft.Windows.Explorer", || {
-            Some(r"C:\Windows\explorer.exe".into())
-        }));
+        // Windows 11 gives File Explorer's item the target `::{52205FD8-5DFB-447D-801A-D0B52F2E83E1}`.
+        assert!(launches(FILE_EXPLORER, never));
         assert!(!launches("Microsoft.Windows.ControlPanel", || None));
         assert!(!launches(
             r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\compmgmt.msc",
