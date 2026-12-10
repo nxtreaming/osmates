@@ -34,11 +34,14 @@ extension IntegrationTests {
             var afterDayTrim: UInt64 = 0
             var sequential = 0.0
             var random = 0.0
+            var sequentialRead = 0.0
+            var randomRead = 0.0
+            var discard = ""
 
             static let header =
                 "system,format,guest,mac,date,disk_bytes,start_bytes,written_bytes,after_write_bytes,after_delete_bytes,"
                 + "after_trim_bytes,given_back_bytes,trim,day_written_bytes,after_day_bytes,after_day_trim_bytes,"
-                + "sequential_mb_s,random_iops"
+                + "sequential_mb_s,random_iops,sequential_read_mb_s,random_read_iops,discard_max_bytes"
 
             func line(mac: String, date: String) -> String {
                 let givenBack = Int64(afterWrite) - Int64(afterTrim)
@@ -46,6 +49,7 @@ extension IntegrationTests {
                     system, format.rawValue, guest, mac, date, "\(diskSize)", "\(start)", "\(written)", "\(afterWrite)",
                     "\(afterDelete)", "\(afterTrim)", "\(givenBack)", trim, "\(dayWritten)", "\(afterDay)",
                     "\(afterDayTrim)", String(format: "%.1f", sequential), String(format: "%.0f", random),
+                    String(format: "%.1f", sequentialRead), String(format: "%.0f", randomRead), discard,
                 ]
                 return fields.map { $0.replacing(",", with: ";") }.joined(separator: ",")
             }
@@ -142,7 +146,13 @@ extension IntegrationTests {
                 let image = format == .asif ? asif : machine.bundle.rootDisk
                 var row = Row(system: "\(machine.system)", format: format, guest: guest, diskSize: diskSize)
                 let bundleDisk = try IntegrationEnvironment.allocatedBytes(of: machine.bundle.rootDisk)
+                // `diskutil image info` on an ASIF image leaves APFS objects in the kernel; the machine's own
+                // attachment of the image is counted here, RAW's row being the control.
+                let objects = KernelObjects.count()
                 try await measure(&row, machine, image: image, in: environment)
+                print(
+                    "Disk formats \(machine.system) \(format.rawValue): kernel objects across the row: "
+                        + KernelObjects.change(from: objects, to: KernelObjects.count()))
                 if format == .asif {
                     #expect(
                         try IntegrationEnvironment.allocatedBytes(of: machine.bundle.rootDisk) == bundleDisk,
@@ -216,17 +226,50 @@ extension IntegrationTests {
             row.afterDayTrim = try await taken(image, by: machine, in: environment)
 
             let file = "\(load.measure)/bench.bin"
-            var sequential: [Double] = []
-            var random: [Double] = []
+            var runs: [String: [Double]] = [:]
             for _ in 1...3 {
-                sequential.append(Double(try environment.guestOutput(name, load.command("sequential", file))) ?? 0)
-                _ = try environment.guestOutput(name, "/bin/rm", "-f", file)
-                random.append(Double(try environment.guestOutput(name, load.command("random", file))) ?? 0)
-                _ = try environment.guestOutput(name, "/bin/rm", "-f", file)
+                for mode in ["sequential", "sequential-read", "rm", "random", "random-read", "rm"] {
+                    guard mode != "rm" else {
+                        _ = try environment.guestOutput(name, "/bin/rm", "-f", file)
+                        continue
+                    }
+                    runs[mode, default: []].append(
+                        Double(try environment.guestOutput(name, load.command(mode, file))) ?? 0)
+                }
             }
-            row.sequential = sequential.sorted()[1]
-            row.random = random.sorted()[1]
+            for (mode, values) in runs.sorted(by: { $0.key < $1.key }) {
+                print("Disk formats \(machine.system) \(row.format.rawValue) \(mode): \(values)")
+            }
+            let median = { (mode: String) in runs[mode, default: [0, 0, 0]].sorted()[1] }
+            (row.sequential, row.random) = (median("sequential"), median("random"))
+            (row.sequentialRead, row.randomRead) = (median("sequential-read"), median("random-read"))
+            if machine.system == .linux {
+                row.discard = try environment.guestOutput(
+                    name, "/bin/sh", "-c",
+                    "cat /sys/block/$(lsblk -no PKNAME \"$(findmnt -no SOURCE /)\" | head -1)/queue/discard_max_bytes")
+            }
             try await environment.stopsAndWaits(name)
+        }
+
+        // Counts of the kernel's APFS objects, which ioclasscount(1) reads without root.
+        enum KernelObjects {
+            static let classes = ["AppleAPFSContainer", "AppleAPFSVolume", "APFSOSNumberAtomic"]
+
+            static func count() -> [String: Int] {
+                let said = (try? IntegrationEnvironment.run(URL(filePath: "/usr/sbin/ioclasscount"), classes)) ?? ""
+                var counts: [String: Int] = [:]
+                for match in said.matches(of: /(\w+) = (\d+)/) {
+                    counts[String(match.output.1)] = Int(match.output.2)
+                }
+                return counts
+            }
+
+            static func change(from before: [String: Int], to after: [String: Int]) -> String {
+                classes.map { name in
+                    guard let first = before[name], let last = after[name] else { return "\(name) unread" }
+                    return "\(name) \(last - first >= 0 ? "+" : "")\(last - first)"
+                }.joined(separator: ", ")
+            }
         }
 
         func write(_ rows: [Row], system: GuestOperatingSystem, in environment: IntegrationEnvironment) throws {

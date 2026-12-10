@@ -227,6 +227,11 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
   as a person's machine would run them, with Defender on its defaults and no exclusion: Run as administrator on
   Windows' own `cmd.exe` copied into a share raises the prompt and runs it elevated, writing the share, and
   `GetFinalPathNameByHandleW` names a share's file on the drive `MountPoint` gives.
+- Each open of a share's file goes through `virtiofs.exe` to the worker and back. On 2026-12-11 (Mac16,11 on macOS
+  27.0.1, a clone of the Windows base), the `shares` step hashed 1,000 small files in 6.7 s and then 6.1 s in a share,
+  and in 1.6 s and then 0.6 s on the machine's disk. A folder of 5,000 entries in a share listed in `dir` in 0.5 s and
+  in Explorer, the worker ran on, and Explorer's window answered within 157 ms at the longest while it opened This PC,
+  the shares' root and that folder. The step fails at a longest stop over 1 s.
 - The Mount Manager's letter is global: a drive another program defines at that letter later hides the share in that
   program's session. A machine on the previous driver set gets `MountPoint` at its next driver pass, after the
   snapshot the pass takes ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md)).

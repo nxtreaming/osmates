@@ -69,6 +69,8 @@ struct Extraction {
     owner: Option<GiveOwner>,
     // A macOS guest's names as the Mac gives them, where Windows' have : * ? " < > | as _ and are composed.
     keeps_names: bool,
+    // A macOS guest's links as the Mac packs them, such as those of an app's frameworks.
+    keeps_links: bool,
 }
 
 type GiveOwner = Box<dyn Fn(&Path) -> io::Result<()>>;
@@ -77,6 +79,7 @@ type GiveOwner = Box<dyn Fn(&Path) -> io::Result<()>>;
 fn extraction<'a>(arguments: &[&'a str]) -> io::Result<(Extraction, &'a str)> {
     let mut options = Extraction {
         keeps_names: cfg!(target_os = "macos"),
+        keeps_links: cfg!(target_os = "macos"),
         ..Extraction::default()
     };
     let mut arguments = arguments.iter();
@@ -103,16 +106,18 @@ fn extract(input: &mut impl Read, folder: &Path) -> io::Result<()> {
     extract_with(input, folder, &Extraction::default())
 }
 
-// Files and folders only, and links as files when asked, never over what is there.
+// Files and folders, and links as files or as links when asked, never over what is there. Links come last, so that
+// no entry is written through one.
 fn extract_with(input: &mut impl Read, folder: &Path, options: &Extraction) -> io::Result<()> {
     fs::create_dir_all(folder).map_err(|error| about(folder, error))?;
     let mut long_name: Option<String> = None;
     let mut long_link: Option<String> = None;
     let mut long_size: Option<u64> = None;
+    let mut links: Vec<(PathBuf, String)> = Vec::new();
     let mut header = [0u8; BLOCK];
     loop {
         if !fill(input, &mut header)? || header.iter().all(|&byte| byte == 0) {
-            return Ok(());
+            return make_links(folder, &links);
         }
         if checksum(&header) != octal(&header[148..156])? {
             return Err(invalid("a header's checksum does not match".to_string()));
@@ -177,6 +182,17 @@ fn extract_with(input: &mut impl Read, folder: &Path, options: &Extraction) -> i
                 skip(input, size + padding(size))?;
                 give(options, &target)?;
             }
+            b'2' if options.keeps_links => {
+                let destination = match link {
+                    Some(link) => link,
+                    None => utf8(until_nul(&header[157..257]))?,
+                };
+                if destination.is_empty() || destination.contains('\0') {
+                    return Err(invalid(format!("{name} is a link to no file")));
+                }
+                skip(input, size + padding(size))?;
+                links.push((inside, destination));
+            }
             0 | b'0' | b'7' => {
                 make_parents(folder, &inside, options)?;
                 let mut file = File::create_new(&target).map_err(|error| about(&target, error))?;
@@ -215,6 +231,44 @@ fn extract_with(input: &mut impl Read, folder: &Path, options: &Extraction) -> i
                 )));
             }
         }
+    }
+}
+
+// Each link where the archive put it, below folders the extraction made and through no link, never over an entry.
+#[cfg(unix)]
+fn make_links(folder: &Path, links: &[(PathBuf, String)]) -> io::Result<()> {
+    for (inside, destination) in links {
+        let mut current = folder.to_path_buf();
+        for name in inside.parent().into_iter().flat_map(Path::components) {
+            current.push(name);
+            match fs::symlink_metadata(&current) {
+                Ok(metadata) if metadata.is_dir() => {}
+                Ok(_) => {
+                    return Err(invalid(format!(
+                        "{} is on the way to a link and is no folder",
+                        current.display()
+                    )));
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    fs::create_dir(&current).map_err(|error| about(&current, error))?;
+                }
+                Err(error) => return Err(about(&current, error)),
+            }
+        }
+        let target = folder.join(inside);
+        std::os::unix::fs::symlink(destination, &target).map_err(|error| about(&target, error))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn make_links(_folder: &Path, links: &[(PathBuf, String)]) -> io::Result<()> {
+    match links.first() {
+        Some((inside, _)) => Err(invalid(format!(
+            "{} is a link, which the archive does not make here",
+            inside.display()
+        ))),
+        None => Ok(()),
     }
 }
 
@@ -841,6 +895,130 @@ mod tests {
         let refused = scratch("links-refused");
         let error = extract(&mut bytes.as_slice(), &refused).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[cfg(unix)]
+    fn with_links(files: &[(&str, u8, &[u8])], links: &[(&str, &str)]) -> Vec<u8> {
+        let mut bytes = archive(files);
+        bytes.truncate(bytes.len() - 2 * BLOCK);
+        for (name, target) in links {
+            bytes.extend(link_entry(name, target));
+        }
+        bytes.extend_from_slice(&[0u8; 2 * BLOCK]);
+        bytes
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_links_last_and_through_no_link() {
+        let keeps = Extraction {
+            keeps_names: true,
+            keeps_links: true,
+            ..Extraction::default()
+        };
+        let framework = "A.app/Contents/Frameworks/F.framework";
+        let bytes = with_links(
+            &[(&format!("{framework}/Versions/A/F"), b'0', b"binary")],
+            &[
+                (&format!("{framework}/F"), "Versions/Current/F"),
+                (&format!("{framework}/Versions/Current"), "A"),
+            ],
+        );
+        let target = scratch("links-kept");
+        extract_with(&mut bytes.as_slice(), &target, &keeps).unwrap();
+        let link = target.join(framework).join("F");
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            Path::new("Versions/Current/F")
+        );
+        assert_eq!(fs::read(&link).unwrap(), b"binary");
+        assert_eq!(
+            fs::read_link(target.join(framework).join("Versions/Current")).unwrap(),
+            Path::new("A")
+        );
+
+        // An entry below a link's name, after it in the archive, lands in a folder, and the link then fails over it.
+        let outside = scratch("links-outside");
+        let mut through = link_entry("a", outside.to_str().unwrap());
+        through.extend(archive(&[("a/evil", b'0', b"x")]));
+        let error =
+            extract_with(&mut through.as_slice(), &scratch("links-through"), &keeps).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists, "{error}");
+        assert!(!outside.join("evil").exists());
+        // A link below another link is refused.
+        let nested = with_links(&[], &[("a", outside.to_str().unwrap()), ("a/b", "x")]);
+        let error =
+            extract_with(&mut nested.as_slice(), &scratch("links-nested"), &keeps).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{error}");
+        assert!(fs::symlink_metadata(outside.join("b")).is_err());
+        // A link's name stays inside the folder.
+        let escaping = with_links(&[], &[("../out", "x")]);
+        assert!(extract_with(&mut escaping.as_slice(), &scratch("links-escape"), &keeps).is_err());
+    }
+
+    // An app bundle dropped on a macOS guest, packed as HostFiles packs it, unpacks with its frameworks' links.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn unpacks_an_app_bundle_as_bsdtar_packs_it() {
+        use std::os::unix::fs::symlink;
+        let source = scratch("bundle");
+        let framework = source.join("Tệp 😀.app/Contents/Frameworks/F.framework");
+        fs::create_dir_all(framework.join("Versions/A/Resources")).unwrap();
+        fs::write(framework.join("Versions/A/F"), "binary").unwrap();
+        fs::write(framework.join("Versions/A/Resources/Info.plist"), "plist").unwrap();
+        symlink("A", framework.join("Versions/Current")).unwrap();
+        symlink("Versions/Current/F", framework.join("F")).unwrap();
+        symlink("Versions/Current/Resources", framework.join("Resources")).unwrap();
+        fs::create_dir_all(source.join("Tệp 😀.app/Contents/MacOS")).unwrap();
+        fs::write(source.join("Tệp 😀.app/Contents/MacOS/app"), "main").unwrap();
+        let packed = std::process::Command::new("/usr/bin/tar")
+            .args([
+                "-c",
+                "-f",
+                "-",
+                "--no-mac-metadata",
+                "--no-xattrs",
+                "--no-read-sparse",
+            ])
+            .args(["-C", source.to_str().unwrap(), "./Tệp 😀.app"])
+            .env("LC_ALL", "en_US.UTF-8")
+            .output()
+            .unwrap();
+        assert!(packed.status.success());
+        let keeps = Extraction {
+            keeps_names: true,
+            keeps_links: true,
+            ..Extraction::default()
+        };
+        let target = scratch("bundle-target");
+        extract_with(&mut packed.stdout.as_slice(), &target, &keeps).unwrap();
+        let copied = target.join("Tệp 😀.app/Contents/Frameworks/F.framework");
+        for (link, destination) in [
+            ("Versions/Current", "A"),
+            ("F", "Versions/Current/F"),
+            ("Resources", "Versions/Current/Resources"),
+        ] {
+            assert_eq!(
+                fs::read_link(copied.join(link)).unwrap(),
+                Path::new(destination)
+            );
+        }
+        assert_eq!(fs::read(copied.join("F")).unwrap(), b"binary");
+        assert_eq!(
+            fs::read(copied.join("Resources/Info.plist")).unwrap(),
+            b"plist"
+        );
+        assert_eq!(
+            fs::read(target.join("Tệp 😀.app/Contents/MacOS/app")).unwrap(),
+            b"main"
+        );
+        // Without links kept, as in Windows, the bundle is refused whole.
+        let refused =
+            extract(&mut packed.stdout.as_slice(), &scratch("bundle-refused")).unwrap_err();
+        assert!(
+            refused.to_string().contains("a link or a special file"),
+            "{refused}"
+        );
     }
 
     #[test]

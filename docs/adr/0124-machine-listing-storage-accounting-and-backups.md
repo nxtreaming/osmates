@@ -188,28 +188,56 @@ at its next start ([ADR-0033](0033-clones-and-runs.md) point 5), but:
   a library that comes back gets both at the listing that finds it, and a move carries the bundle's exclusion and
   then takes the current setting.
 
-- Point 2 is amended on 2026-11-10: machine disks stay RAW, and each
-  system's format follows this rule once `IntegrationTests.DiskFormats` has run on it.
+- Point 2 is amended on 2026-11-10 and on 2026-12-11: machine disks stay RAW on every system. Each system's format
+  follows this rule, and the 2026-12-11 measurement keeps all three on RAW.
   - Windows stays RAW: the engine reads and writes its disks with `pread` and `pwrite`, and DiskImageKit has no block
     I/O.
   - A Linux or macOS machine on Virtualization.framework gets ASIF only if, against RAW on the same system, ASIF:
     gives back at least 90% of what RAW gives back after the guest deletes 4 GiB and trims (fstrim on Linux, a
     restart on macOS, whose APFS trims its free space as it mounts); grows by no more than RAW plus 1 GiB over the
     day's loop; and writes at least 90% as fast, in order and at random. `IntegrationTests.ForcedStops` must also
-    pass on it with `OSMATES_DISK_FORMAT=asif`.
-  - Any other result keeps that system on RAW. A report says ASIF keeps what a macOS guest frees; a macOS row that
-    shows it keeps macOS on RAW.
+    pass on it with `OSMATES_DISK_FORMAT=asif`. Any other result keeps that system on RAW.
   - What ASIF would bring, an image whose length is what it takes when copied off APFS and a base DiskImageKit can
     stack layers on, counts only once all of these hold.
   - The ADR that switches a system also gives ASIF what RAW has today: a macOS disk's growth moves its recovery
     container on the host and needs block I/O (ADR-0088 point 5), a growth truncates with
     `DiskImage.truncate(blockCount:)`, and compaction, layout counts (ADR-0053) and exports (ADR-0147) read RAW.
     Sizes already come from the configuration (point 2).
-  - `TestASIFRootDisks`, a Debug worker's default of machine identifiers to an image's path, attaches that image in
-    place of the machine's root disk, `cached` with `.full` synchronization, through
-    `VZDiskImageStorageDeviceAttachment(diskImage:)`; Release builds have none. The suites write the RAW's data
-    ranges into a blank ASIF attached without mounting: on 2026-11-10 `diskutil image create from --format ASIF`
-    turned a sparse 1 GiB RAW holding 4 MiB into an ASIF that took 1 GiB.
+  - `IntegrationTests.DiskFormats` (`OSMATES_DISK_FORMATS=1`) measures one machine per system, its RAW disk and an
+    ASIF copy of it made before either runs. `TestASIFRootDisks`, a Debug worker's default of machine identifiers to
+    an image's path, attaches that image in place of the machine's root disk, `cached` with `.full` synchronization,
+    through `VZDiskImageStorageDeviceAttachment(diskImage:)`; Release builds have none. The copy is the RAW's data
+    ranges written into a blank ASIF attached without mounting: `diskutil image create from --format ASIF` turned a
+    sparse 1 GiB RAW holding 4 MiB into an ASIF that took 1 GiB. Each row also reads in order and at random, uncached,
+    records the guest's `discard_max_bytes` on Linux, prints each of its three runs, and counts the kernel's
+    `AppleAPFSContainer`, `AppleAPFSVolume` and `APFSOSNumberAtomic` objects across it.
+  - Results of 2026-12-11, Mac16,11 with 24 GiB on macOS 27.0.1 (26A434), Debian 13 with 4 CPUs and 2 GiB on a 16 GiB
+    disk, two runs one after the other with the Mac's 1-minute load between 4 and 10. Given back is what the image
+    held after writing 4 GiB less what it held after deleting it and trimming; growth is the day's loop of 12.2 GiB
+    written; speeds are the median of three runs.
+
+    | Run | Format | Given back | Growth | Write in order | Write at random | Read in order | Read at random |
+    |---|---|---|---|---|---|---|---|
+    | 1 | RAW | 4.00 GiB | 1.06 GiB | 625 MB/s | 9,966 IOPS | 10,621 MB/s | 26,418 IOPS |
+    | 1 | ASIF | 4.00 GiB | 1.06 GiB | 2,171 MB/s | 8,723 IOPS (88%) | 10,252 MB/s | 27,854 IOPS |
+    | 2 | RAW | 4.00 GiB | 1.06 GiB | 1,414 MB/s | 12,210 IOPS | 11,617 MB/s | 35,466 IOPS |
+    | 2 | ASIF | 4.00 GiB | 1.06 GiB | 2,586 MB/s | 14,989 IOPS (123%) | 8,718 MB/s | 33,755 IOPS |
+
+    Both formats offered the guest 16 GiB of discard, gave back each deleted block with `fstrim`, and grew alike over
+    the day. ASIF took about 95 MiB more on the Mac than RAW throughout. ASIF wrote at random under 90% of RAW's
+    speed in the first run and over it in the second, while RAW's own writes in order ranged from 238 to 1,700 MB/s
+    within one row: the Mac's other work moves these speeds more than the format does. The rule did not hold in the
+    first run, so Linux stays RAW, and `ForcedStops` with ASIF was not run.
+  - macOS was not measured: a macOS machine takes Apple's 25.6 GB restore image and up to 33 GiB while it installs,
+    and the Mac had 48 to 68 GB free, so one would have left it under the 20 GB it keeps free. macOS stays RAW: a
+    report says an ASIF disk does not give back what a macOS guest frees, and RAW does.
+  - The kernel keeps no APFS object from OSMates' ASIF paths. On a 1 GB ASIF holding an APFS container and volume,
+    200 rounds each of DiskImageKit's open read-only and read-write, reading the image's format, block count and
+    size, then letting it go; the same open with a `VZDiskImageStorageDeviceAttachment` and a virtio-blk
+    configuration; and the import's `diskutil image create from --format RAW` changed none of the three counts.
+    Three `diskutil image info` calls on the same image left 3 containers, 3 volumes and 330 atomic numbers. A Debian
+    machine running a whole row on an ASIF root disk through DiskImageKit left none either. No OSMates path runs
+    `diskutil image info`.
 - Point 7 is amended by [ADR-0217](0217-settings-sidebar-and-search.md) on 2026-12-03: the switch is in Settings >
   Storage > Backups.
 - Amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): the Debug measurement's ASIF root disk opens

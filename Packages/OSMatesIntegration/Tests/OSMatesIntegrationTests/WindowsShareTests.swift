@@ -8,7 +8,8 @@ import Testing
 // runs as the service upstream sets up, restarted when it fails, after a stop and a start; shares come and go while the
 // machine runs, under a drive the agent names, for the service and for the user's desktop alike; a 1 GiB file round
 // trips, a rename stays inside its share, names are found ignoring case, Run as administrator elevates a program in a
-// share, 1,000 small files read as on the machine's disk, and a read-only share answers Access denied.
+// share, 1,000 small files read as on the machine's disk, a folder of 5,000 entries lists in dir and Explorer while
+// Explorer answers within a second and the worker runs on, and a read-only share answers Access denied.
 // shares-reads: two readers and an agent copy of one file at once, every read hash-checked (ADR-0062).
 extension IntegrationTests.Windows {
     static let viofsReads: Comment =
@@ -73,6 +74,7 @@ extension IntegrationTests.Windows {
             try readsTheShare(name, ["cmd.exe", "/c", "type", "\(root)work\\readme.txt"], in: environment) == "read me")
         try await elevatesAProgramInTheShare(run, root: root, folder: work)
         try readsSmallFiles(name, root: root, folder: work, in: environment)
+        try listsAFolderOfManyEntries(run, root: root, folder: work)
 
         try environment.run(
             environment.cli, "vm", "set", name, "--share", "docs=\(docs.path(percentEncoded: false))", "--read-only")
@@ -263,6 +265,59 @@ extension IntegrationTests.Windows {
             "1,000 small files: the share in \(share[0]) then \(share[1]) ms, the machine's disk in \(disk[0]) then "
                 + "\(disk[1]) ms."
         )
+    }
+
+    // Another app's virtio-fs server crashed its host on a share of over 3,000 entries, and its guests' Explorer stopped
+    // for 2 to 4 s with the shares' drive mapped. Explorer opens This PC, the shares' root and the folder, while
+    // SendMessageTimeout to its window times its answers: the longest is Explorer's longest stop.
+    func listsAFolderOfManyEntries(_ run: WindowsRun, root: String, folder: URL) throws {
+        let (environment, name) = (run.environment, run.name)
+        let many = folder.appending(path: "many", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: many, withIntermediateDirectories: true)
+        for index in 0..<Self.manyEntries {
+            try Data("\(index)".utf8).write(to: many.appending(path: String(format: "entry-%05d.txt", index)))
+        }
+        let id = try #require(run.machine?.id)
+        let workers = environment.workers(of: id)
+        let started = ContinuousClock.now
+        let listed = try readsTheShare(name, ["cmd.exe", "/c", "dir", "/b", "\(root)work\\many"], in: environment)
+            .split(whereSeparator: \.isNewline).count
+        let dir = ContinuousClock.now - started
+        #expect(listed == Self.manyEntries, "dir listed \(listed) entries")
+        let explorer = try environment.guestOutput(
+            name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+            Self.explorerAnswers(root: root, folder: "\(root)work\\many"))
+        let fields = explorer.split(separator: " ").compactMap { Int($0) }
+        #expect(fields.count == 2, "Explorer's check said \(explorer)")
+        let (longest, items) = (fields.first ?? -1, fields.last ?? -1)
+        #expect(items == Self.manyEntries, "Explorer's folder holds \(items) items")
+        #expect((0...1000).contains(longest), "Explorer did not answer for \(longest) ms")
+        let after = environment.workers(of: id)
+        #expect(after == workers && !after.isEmpty, "the worker was \(workers), then \(after)")
+        print(
+            "\(Self.manyEntries) entries: dir in \(dir); Explorer listed \(items) and answered its window within "
+                + "\(longest) ms at the longest, on This PC, the shares' root and the folder.")
+    }
+
+    static let manyEntries = 5000
+
+    // Prints the longest answer in milliseconds, then how many items Explorer's folder holds.
+    static func explorerAnswers(root: String, folder: String) -> String {
+        "$ErrorActionPreference = 'Stop'; Add-Type -Namespace OSMates -Name Answers -MemberDefinition "
+            + "'[DllImport(\"user32.dll\")] public static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, "
+            + "IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);'; "
+            + "$shell = New-Object -ComObject Shell.Application; $before = @($shell.Windows() | ForEach-Object { $_.HWND }); "
+            + "Start-Process explorer.exe -ArgumentList 'shell:MyComputerFolder'; $window = $null; "
+            + "for ($i = 0; $i -lt 150 -and -not $window; $i++) { Start-Sleep -Milliseconds 100; "
+            + "$window = @($shell.Windows() | Where-Object { $before -notcontains $_.HWND })[0] }; "
+            + "if (-not $window) { 'no Explorer window'; exit 1 }; $handle = [IntPtr]$window.HWND; $script:longest = 0; "
+            + "function Watch([int]$milliseconds) { $end = (Get-Date).AddMilliseconds($milliseconds); "
+            + "while ((Get-Date) -lt $end) { $watch = [Diagnostics.Stopwatch]::StartNew(); $answer = [IntPtr]::Zero; "
+            + "[void][OSMates.Answers]::SendMessageTimeoutW($handle, 0, [IntPtr]::Zero, [IntPtr]::Zero, 0, 20000, "
+            + "[ref]$answer); $took = $watch.ElapsedMilliseconds; if ($took -gt $script:longest) { $script:longest = $took }; "
+            + "Start-Sleep -Milliseconds 20 } }; "
+            + "Watch 4000; $window.Navigate('\(root)'); Watch 4000; $window.Navigate('\(folder)'); Watch 6000; "
+            + "$items = $window.Document.Folder.Items().Count; $window.Quit(); \"$script:longest $items\""
     }
 
     func checksTheShareReads(_ name: String, in environment: IntegrationEnvironment) async throws {
