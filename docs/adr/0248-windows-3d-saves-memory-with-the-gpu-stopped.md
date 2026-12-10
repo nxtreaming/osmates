@@ -69,19 +69,26 @@ date: 2026-12-09
 7. **Automatic snapshots leave the GPU running.** A policy that keeps memory takes the disks alone for such a machine
    and says why in its event, as stopping the GPU under the person's programs each hour is not theirs to expect.
 8. **Words.** `vm info`, `vm_info`, `vm set`, `vm create --3d` and Machine Settings' Display pane say that a suspend
-   or a snapshot with memory restarts the GPU and that programs drawing with it can quit. The engine facts list
-   snapshots with memory and suspend for Windows with 3D, and keep them out for Linux with 3D.
+   or a snapshot with memory restarts the GPU and that most open apps quit, as Windows' own apps draw with it too.
+   The engine facts list snapshots with memory and suspend for Windows with 3D, and keep them out for Linux with 3D.
 
 ## Consequences
 
 - Suspend, snapshots with memory, reverts to them, an update's suspend and the quit's suspend work for Windows
-  machines with 3D on. On 8 GiB clones on 2026-12-09, over 9 suspends and a snapshot with memory: a suspend in 3 to 11
-  seconds, a resume in 2 to 4, a snapshot with memory in 6; the desktop drew on the GPU again 12 to 27 seconds after 7
-  of the resumes, and after about 55 and 90 seconds in the other two; Direct3D 11 and Vulkan programs started after
-  each ran at the display's rate; Windows logged no timeout, no live kernel report and no bug check.
-- Each save costs a stop and a start of the GPU. Programs that draw on it lose their device, and with the signed
-  package many quit with an access violation in its user-mode drivers; Windows restarts its own, such as Start,
-  Search and DWM. Nothing of the renderer's is saved, so none of it can come back wrong.
+  machines with 3D on. On 8 GiB clones on 2026-12-09 and 2026-12-10, over 27 suspends and a snapshot with memory: a
+  suspend in 3 to 11 seconds, a resume in 2 to 4, a snapshot with memory in 6. At every resume Winlogon starts the
+  shell again, and the desktop drew again 4 to 27 seconds after the resume, except 4 times out of 27, after 45 to 90
+  seconds: there Explorer's taskbar setup waited 45 and 48 seconds (Shell-Core's `ImmersiveShellAndTaskbar` phase,
+  under 4 seconds in the other restarts), and a key or a pointer move meanwhile did not end it. Direct3D 11 and Vulkan
+  programs started after each resume ran at the display's rate; Windows logged no timeout, no live kernel report and
+  no bug check.
+- Each save costs a stop and a start of the GPU. Every program that draws with Direct3D or Vulkan loses its device,
+  and that is most open apps, as Windows' own draw with Direct3D: on 2026-12-10 Notepad, Paint, Settings, Windows
+  Terminal and File Explorer's windows quit at each resume, as did a Direct3D 11 sample and vkcube, most with an access
+  violation in the package's user-mode drivers, and Windows restarted Start, Search, DWM and Explorer. Edge kept
+  running: its GPU process starts again while the GPU is stopped, on Windows' Basic Render Driver, and stays there until
+  Edge restarts, so its pages draw WebGL with the processors meanwhile, and a page that drew WebGL loses its context.
+  Nothing of the renderer's is saved, so none of it can come back wrong.
 - A snapshot with memory stops the running machine's GPU for its save, which the person sees.
 - A machine restored while its agent cannot connect runs on the basic display until the agent connects or Windows
   restarts.
@@ -109,3 +116,9 @@ date: 2026-12-09
   `CM_DISABLE_PERSIST` lasts until the restart.
 - **Stopping the GPU for automatic snapshots too.** A schedule would take the GPU from the person's programs every
   hour.
+
+## Amendments
+
+- Point 8's words and the first two consequences are rewritten in place on 2026-12-10, after Windows guest runs with
+  a busy desktop and Edge found that most open apps quit at a resume, not only programs that draw 3D, and that Edge
+  stays on Windows' software renderer until it restarts.

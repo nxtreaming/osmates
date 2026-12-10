@@ -91,7 +91,8 @@ extension VirtualMachineCommand {
                     + "fedora-44-workstation-iso.",
                 discussion: """
                     A Linux machine with 3D can't be suspended or keep its memory in a snapshot. On Windows, a suspend \
-                    or a snapshot with memory restarts the GPU, and programs that draw with it can quit.
+                    or a snapshot with memory restarts the GPU, and most open apps quit, as Windows' own apps draw \
+                    with it too.
                     """))
         var graphics3D: Bool?
 
