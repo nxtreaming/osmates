@@ -164,6 +164,13 @@ import Testing
         let products = try #require(target.body.firstMatch(of: /packageProductDependencies = \((?<list>[^)]*)\);/))
         let names = products.list.matches(of: /\/\* ([A-Za-z]+) \*\//).map { String($0.output.1) }
         #expect(names == ["OSMatesSeamlessHost", "OSMatesSeamlessWire"], "the launcher's target links \(names)")
+        // A Debug build's program would load the code from `OSMates App.debug.dylib`, which keeps OSMates' team ID after
+        // osmatesd signs the launcher ad hoc, so macOS refuses it at launch.
+        let settings = project.components(separatedBy: "isa = XCBuildConfiguration;")
+            .map { $0.components(separatedBy: "name = ").first ?? "" }
+            .filter { $0.contains("PRODUCT_MODULE_NAME = OSMatesAppLauncher;") }
+        #expect(settings.count == 2, "the launcher's Debug and Release settings")
+        #expect(settings.allSatisfy { $0.contains("ENABLE_DEBUG_DYLIB = NO;") }, "the launcher builds one program")
     }
 
     @Test func readsImportsAsSwiftWritesThem() {
