@@ -374,13 +374,15 @@ public struct AppsOnlyState {
     }
 
     // A watch failed: the lock screen, the elevation prompt, the sign-in screen and an agent that does not answer show
-    // the desktop whole until a list comes again; nobody signed in refuses a start; any other failure ends the view
-    // with its reason. Only the machine pausing, suspending or stopping and the person end it otherwise.
+    // the desktop whole until a list comes again; nobody signed in refuses a start, but for an app a launcher opens,
+    // whose machine it may have just started with its window hidden, the person signs in on the desktop shown whole;
+    // any other failure ends the view with its reason. Only the machine pausing, suspending or stopping and the person
+    // end it otherwise.
     public mutating func watchFailed(_ failure: WatchFailure, at now: ContinuousClock.Instant) -> [Effect] {
         guard phase != .off, !waitsForFullScreen else { return [] }
         silentAt = nil
         switch (phase, failure) {
-        case (.starting, .notSignedIn):
+        case (.starting, .notSignedIn) where opening == nil:
             return leave(reason: Refusal.notSignedIn.description)
         case (_, .failed(let why)):
             return leave(reason: why)

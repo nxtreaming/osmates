@@ -219,6 +219,22 @@ import Testing
         #expect(state.reason == AppsOnlyState.Refusal.notSignedIn.description)
     }
 
+    // A launcher that started its machine finds the sign-in screen: the desktop shows whole there, and the app opens
+    // once someone signed in.
+    @Test func aLauncherWaitsForASignInOnTheWholeDesktop() {
+        var state = AppsOnlyState()
+        _ = state.start(Self.conditions(), opening: "Notepad", at: Self.at(0))
+        #expect(
+            state.watchFailed(.notSignedIn, at: Self.at(10)) == [
+                .hideMachineWindow, .settled, .showDesktop(MacRect(x: 0, y: 0, width: 1472, height: 912)),
+            ])
+        #expect(state.isOn && state.cover == .signIn)
+        _ = state.displayShown(width: 2944, height: 1920, at: Self.at(20))
+        let effects = state.listed(FakeGuestDesktop.list([]), at: Self.at(30))
+        #expect(state.cover == nil)
+        #expect(effects.contains(.hideDesktop) && effects.contains(.openApp("Notepad")), "\(effects)")
+    }
+
     @Test func aFailedWatchEndsItWithItsReason() {
         var (state, _) = Self.on([Self.window(1, z: 0)])
         #expect(
