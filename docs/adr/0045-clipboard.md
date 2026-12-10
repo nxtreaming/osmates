@@ -124,7 +124,8 @@ person copies passwords and tokens on the same Mac.
      does not go into junctions, symbolic links or mount points, and takes OneDrive's files as files. It names paths
      past `MAX_PATH` in their `\\?\` form, and a walk that cannot list an item gives the count so far and no
      digest, which the host leaves out with that reason. The agent's archive leaves those links out too, and
-     unpacks only files and folders, inside its folder and never over an entry. The Mac does not take what the
+     unpacks only files and folders, and in a macOS guest the Mac's symbolic links (point 12), inside its folder,
+     never over an entry and never through a link. The Mac does not take what the
      guest sends past the files' size and their headers, and puts nothing on the pasteboard unless each listed name
      is a file or a folder holding only files and folders: no symbolic link, hard link, device, pipe or socket.
    - The agent's archive composes names (NFC), as a Mac may give them decomposed, and turns `: * ? " < > |` into
@@ -277,9 +278,12 @@ person copies passwords and tokens on the same Mac.
       one that took a second or more. Before, the agent ran `launchctl asuser`, `sudo -u` and `pbcopy` for each set
       and gave the three 10 seconds, which ran out while the Mac swapped.
     - Files unpack into the user's `$TMPDIR/OSMates Clipboard` through the agent's own archive on the desktop
-      (ADR-0041), which keeps a Mac's names as they are. The Mac's bsdtar packs no extended attribute, so the Mac's
-      quarantine does not reach the guest, and the archive writes none. The helper's walk follows no link, and a
-      path that holds a line end gives no digest.
+      (ADR-0041), which keeps a Mac's names as they are, and its symbolic links with the targets the Mac's bsdtar
+      packed, as an app bundle's frameworks hold them (`Versions/Current`, and each framework's binary and
+      `Resources` through it). The archive makes the links after every file and folder, below folders it made and
+      through no link, so no entry lands through one; a link where an entry already is fails the copy. The Mac's
+      bsdtar packs no extended attribute, so the Mac's quarantine does not reach the guest, and the archive writes
+      none. The helper's walk follows no link, and a path that holds a line end gives no digest.
     - macOS asks the person before a program reads the general pasteboard programmatically (`accessBehavior`, from
       macOS 15.4). A guest that asks shows that alert for OSMates Agent at the helper's first read, and reads without
       asking once the person allows it in System Settings. A set asks nothing.
@@ -385,3 +389,6 @@ Point 5's archive was tried on the `tar` crate 0.4.46 on 2026-11-03 and stays th
   with it on Xfce, which has no clipboard manager. Before it ends a Linux desktop program's group that still runs, the
   agent reads the clipboard's text, unless it is concealed; once the group has ended, it puts the text back with its own
   `xclip` or `wl-copy` if the clipboard lost it.
+- Points 5 and 12 are amended on 2026-12-11: a macOS guest's archive unpacks the symbolic links the Mac packs, so an
+  app bundle a person drops or pastes keeps its frameworks' links. Before, it refused the whole copy at the first
+  link. Windows guests still refuse links. A copy from the guest to the Mac still leaves them out.
