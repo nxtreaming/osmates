@@ -1571,8 +1571,20 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     // Records go out in batches, at most 200 a second; past that, one `suppressed` record counts the rest, at once in
     // the last batch.
     private func flush(last: Bool = false) {
+        let batch = nextBatch(last: last)
+        if !batch.isEmpty { continuation.yield(batch) }
+    }
+
+    public func takePending() -> [EgressRecord] {
+        nextBatch(releasingRefusals: true)
+    }
+
+    private func nextBatch(last: Bool = false, releasingRefusals: Bool = false) -> [EgressRecord] {
         let now = clock()
-        let batch = state.withLock { state -> [EgressRecord] in
+        return state.withLock { state -> [EgressRecord] in
+            if releasingRefusals {
+                releaseRefusals(&state)
+            }
             let second = now / 1_000_000_000
             var out: [EgressRecord] = []
             if second != state.recordSecond {
@@ -1588,7 +1600,6 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             if last, let record = suppressedRecord(&state) { out.append(record) }
             return out
         }
-        if !batch.isEmpty { continuation.yield(batch) }
     }
 
     private func suppressedRecord(_ state: inout State) -> EgressRecord? {

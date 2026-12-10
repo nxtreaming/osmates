@@ -12,6 +12,7 @@ public final class FakeEgressControl: EgressControl {
         var routes: [CredentialRoutes?] = []
         var admit: CredentialAdmission?
         var dnsQueries: [(message: [UInt8], overTCP: Bool)] = []
+        var pending: [EgressRecord] = []
     }
 
     private let state = Mutex(State())
@@ -64,6 +65,18 @@ public final class FakeEgressControl: EgressControl {
 
     public func send(_ records: [EgressRecord]) {
         continuation.yield(records)
+    }
+
+    // Records the filter holds until `takePending` takes them, as a refusal held to the end of its second.
+    public func hold(_ records: [EgressRecord]) {
+        state.withLock { $0.pending += records }
+    }
+
+    public func takePending() -> [EgressRecord] {
+        state.withLock { state in
+            defer { state.pending = [] }
+            return state.pending
+        }
     }
 
     // A batch the filter sends as it stops, after those before it and before its records finish.

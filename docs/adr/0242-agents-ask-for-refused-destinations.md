@@ -34,9 +34,14 @@ date: 2026-12-08
 2. **In the result of the program that met it.** A finished `vm_exec`, and `job_status` of one, lists before its
    output the refusals the machine's events recorded from a second before the job was created to a second after it
    last changed, with the same sentence, and in structured content as `egressRefused`, each destination marked as
-   the guest's (ADR-0102). The window is by time: a refusal of another program running then shows too. The result
-   reads the events across machines, which leaves out a machine the session doesn't hold `observe` on, so a session
-   with only `exec_user` or `exec_admin` gets no list and the person no question for `observe`.
+   the guest's (ADR-0102).
+   - The filter holds a refusal to the end of its second to count its repeats, and its records reach the worker
+     every 250 ms, while a program that meets a refusal often ends at once, as `curl` does on a name it can't
+     resolve. So before the worker answers that a program ended, it takes what the filter holds and records the
+     events, and osmatesd has them when it writes the result.
+   - The window is by time: a refusal of another program running then shows too.
+   - The result reads the events across machines, which leaves out a machine the session doesn't hold `observe` on,
+     so a session with only `exec_user` or `exec_admin` gets no list and the person no question for `observe`.
 3. **`vm_egress` `request`.** `request` is one rule for one destination: a name, a wildcard name, one address, or
    `host` with its ports. A preset or a range of addresses is refused, since the person answers for one destination at
    a time. `reason` says why the task needs it, 1 to 500 characters, and a request goes alone, without `mode` or

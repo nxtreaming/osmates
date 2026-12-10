@@ -277,6 +277,30 @@ import Testing
         await run.value
     }
 
+    // A refusal the filter still holds reaches osmatesd before the end of the program that met it (ADR-0242 point 2).
+    @Test func aProgramsEndComesAfterTheRefusalsHeldForIt() async throws {
+        let (runner, machine, run, coordinator) = try await running(Self.spec(Self.allowlist))
+        try await eventually { (try? await runner.waitForAgent(upTo: .zero))?.agent != nil }
+        let process = GuestProcessID.makeProcess()
+        _ = try await runner.guest(
+            .startProcess(GuestProcessRequest(["curl", "example.org"]), id: process, again: false))
+        filter.hold([
+            .connection(
+                transport: "tcp", source: "192.168.65.2", address: "93.184.215.14", port: 443, decision: .refused,
+                reason: .noRule, machine: machine.spec.id)
+        ])
+
+        let reply = try await runner.guest(.waitForProcess(process: process, wait: .seconds(5)))
+        guard case .processState(let state) = reply else { throw ServiceError.controlFailed("no state") }
+
+        #expect(!state.isRunning)
+        let blocks = coordinator.events.compactMap { if case .egressBlocked(let block) = $0 { block } else { nil } }
+        #expect(blocks.map(\.destination) == ["93.184.215.14"])
+        #expect(filter.takePending().isEmpty)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     // A rejoin brings the applied policy, and an answer that has an older one does not take it back.
     @Test func aRejoinBringsTheAppliedPolicy() async throws {
         let (runner, machine, run, coordinator) = try await running(Self.spec())
