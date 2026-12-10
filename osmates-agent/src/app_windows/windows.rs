@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
@@ -24,7 +25,9 @@ use windows_sys::Win32::System::Threading::{
     QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_MOUSE, IsWindowEnabled, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
+};
 use windows_sys::Win32::UI::Shell::{
     FOLDERID_LocalAppData, FOLDERID_ProgramData, FOLDERID_ProgramFiles,
     FOLDERID_ProgramFilesCommon, FOLDERID_ProgramFilesX64, FOLDERID_ProgramFilesX86,
@@ -53,6 +56,8 @@ use crate::protocol::RpcError;
 // Bumped by the hooks' callback, which takes no context, and by an arrangement.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 const MAX_CHAIN: usize = 4096;
+// A window whose thread does not take the activation by then is a refused focus.
+const FOCUS_WAIT: Duration = Duration::from_millis(250);
 // PKEY_AppUserModel_ID.
 const APP_USER_MODEL_ID: windows::Win32::Foundation::PROPERTYKEY =
     windows::Win32::Foundation::PROPERTYKEY {
@@ -231,10 +236,7 @@ impl Watcher {
             // SAFETY: the window was listed just now; a gone one fails each call.
             && unsafe {
                 match (params.action, params.outer) {
-                    (Action::Focus, _) => {
-                        SetForegroundWindow(window);
-                        GetForegroundWindow() == window
-                    }
+                    (Action::Focus, _) => focus(window),
                     (Action::Place, Some(outer)) => {
                         let flags = position_flags(SWP_NOZORDER | SWP_NOACTIVATE, answers(window));
                         SetWindowPos(
@@ -313,6 +315,38 @@ unsafe extern "system" fn moved(
         unsafe { (raw == GetDesktopWindow(), GetAncestor(raw, GA_ROOT) == raw) };
     if moves(event, object, child, is_root, is_desktop) {
         GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+// The host asks only for what the person did on the Mac. Windows lets the process that sent the last input set the
+// foreground, and names none while the window's thread takes the activation.
+fn focus(window: *mut c_void) -> bool {
+    // SAFETY: no memory requirements.
+    if unsafe { GetForegroundWindow() } == window {
+        return true;
+    }
+    let nothing = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: MOUSEEVENTF_MOVE,
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: the input outlives the call, which is told its size; a gone window fails SetForegroundWindow.
+    unsafe {
+        SendInput(1, &nothing, size_of::<INPUT>() as i32);
+        SetForegroundWindow(window);
+    }
+    let asked = Instant::now();
+    loop {
+        // SAFETY: no memory requirements.
+        let foreground = unsafe { GetForegroundWindow() };
+        if !foreground.is_null() || asked.elapsed() >= FOCUS_WAIT {
+            return foreground == window;
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
