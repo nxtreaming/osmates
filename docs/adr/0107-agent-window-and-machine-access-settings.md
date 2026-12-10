@@ -425,12 +425,13 @@ What the trail and recordings cost:
 - Before its steps, the open test draws in a window of its own what the library window has shown by the time Activity
   opens: the sidebar's Activity label with its SF Symbol, and the window's search field, which takes the focus. It
   reports what that cost. A process pays for its first of each there: AppKit loads its text input frameworks at the
-  first text field that takes the focus and a search field's images at the first one made, and the first SF Symbol
-  since the Mac started waits on fontd, the font registry, through a synchronous call. Sampled on a hosted runner
-  (2026-12-10), Activity's first opening waited 263 ms in that call, and up to 1,488 ms in other runs, for the symbol
-  of its "No Activity" state, and Other Machine…'s first opening made the process's first search field. Activity shows
-  that state only once its range was read, never while the first read has yet to start, so its opening draws no
-  symbol of its own.
+  first text field that takes the focus and a search field's images at the first one made. An empty state's symbol
+  resolves the large font it draws at through a synchronous call to fontd, the font registry, which a loaded hosted
+  runner answers late. Sampled there, Activity's first opening waited 263 ms in that call, and up to 1,488 ms in other
+  runs, for its "No Activity" state (2026-12-10), and 256 ms for "No Record Selected" in its hidden inspector
+  (2026-12-11); Other Machine…'s first opening made the process's first search field. Activity shows "No Activity" only
+  once its range was read, never while the first read has yet to start, and its inspector makes its content only while
+  it shows, so an opening with the inspector hidden draws no symbol of its own.
 - Under 12 busy loops besides other builds, every change and tail call showed within a second less the main
   thread's waits for a core.
 - Point 12 is amended by [ADR-0221](0221-current-and-previous-macos.md) (2026-12-03): before macOS 27 a recording's
