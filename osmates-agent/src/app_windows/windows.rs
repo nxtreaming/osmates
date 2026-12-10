@@ -111,7 +111,7 @@ impl Watcher {
             hooks,
             programs: HashMap::new(),
             folders: known_folders(),
-            shortcuts: Shortcuts::default(),
+            shortcuts: Shortcuts::new([]),
             build: crate::info::windows_build().unwrap_or(0),
             // SAFETY: the pseudo handle needs no closing.
             own_integrity: crate::accessibility::windows::integrity_of(unsafe {

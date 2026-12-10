@@ -472,12 +472,22 @@ pub struct Shortcuts {
     targets: Vec<(String, String)>,
 }
 
+// File Explorer's windows carry no AppUserModelID of their own, and its apps folder item names a shell location, not
+// its program: explorer.exe in the Windows folder takes File Explorer's id, as the taskbar groups its windows, also
+// before the agent read the apps folder.
+const FILE_EXPLORER: (&str, &str) = (
+    r"{F38BF404-1D43-42F2-9305-67DE0B28FC23}\explorer.exe",
+    "Microsoft.Windows.Explorer",
+);
+
 impl Shortcuts {
     // `targets`: each target's path in the apps folder's form, with its shortcut's id.
     pub fn new(targets: impl IntoIterator<Item = (String, String)>) -> Shortcuts {
+        let explorer = (FILE_EXPLORER.0.to_string(), FILE_EXPLORER.1.to_string());
         Shortcuts {
             targets: targets
                 .into_iter()
+                .chain([explorer])
                 .map(|(target, id)| (lowercase(&target), id))
                 .collect(),
         }
@@ -1147,6 +1157,19 @@ mod tests {
 
     fn program(path: &str) -> String {
         format!("{LOCAL}\\{path}")
+    }
+
+    #[test]
+    fn file_explorers_windows_take_its_id_before_any_list() {
+        for shortcuts in [
+            Shortcuts::new([]),
+            shortcuts(&[(r"Programs\Obsidian\Obsidian.exe", "md.obsidian")]),
+        ] {
+            assert_eq!(
+                shortcuts.app(r"{F38BF404-1D43-42F2-9305-67DE0B28FC23}\EXPLORER.EXE"),
+                Some("Microsoft.Windows.Explorer")
+            );
+        }
     }
 
     #[test]
