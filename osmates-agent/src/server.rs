@@ -12,9 +12,9 @@ use crate::protocol::{self, NoParams, Request, RpcError};
 use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
-    accessibility, app_windows, bitlocker, clipboard, clock, device, disks, display, dragdrop,
-    files, grow, host, info, keyboard, locale, logon, network, power, rosetta, session, share,
-    trust, usb,
+    accessibility, app_windows, apps, bitlocker, clipboard, clock, device, disks, display,
+    dragdrop, files, grow, host, info, keyboard, locale, logon, network, power, rosetta, session,
+    share, trust, usb,
 };
 
 pub const MAX_IN_FLIGHT: usize = 64;
@@ -52,6 +52,11 @@ const METHODS: &[&str] = &[
     "accessibility/tree",
     "accessibility/act",
     "windows/watch",
+    "windows/arrange",
+    "windows/act",
+    "apps/list",
+    "apps/icon",
+    "apps/open",
     "tunnel/open",
     "tunnel/send",
     "tunnel/read",
@@ -457,6 +462,11 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "accessibility/tree" => answer(accessibility::tree(serde_json::from_value(params)?)),
         "accessibility/act" => answer(accessibility::act(serde_json::from_value(params)?)),
         "windows/watch" => answer(app_windows::watch(serde_json::from_value(params)?)),
+        "windows/arrange" => answer(app_windows::arrange(serde_json::from_value(params)?)),
+        "windows/act" => answer(app_windows::act(serde_json::from_value(params)?)),
+        "apps/list" => answer(apps::list(serde_json::from_value(params)?)),
+        "apps/icon" => answer_with(apps::icon(serde_json::from_value(params)?)),
+        "apps/open" => done(apps::open(serde_json::from_value(params)?)),
         "tunnel/open" => answer(TUNNELS.open(serde_json::from_value(params)?)),
         "tunnel/send" => answer(TUNNELS.send(serde_json::from_value(params)?, data)),
         "tunnel/read" => answer_with(TUNNELS.read(serde_json::from_value(params)?)),
@@ -644,6 +654,11 @@ mod tests {
             "device/stop",
             "device/start",
             "windows/watch",
+            "windows/arrange",
+            "windows/act",
+            "apps/list",
+            "apps/icon",
+            "apps/open",
             "display/layout",
             "display/watch",
             "display/arrange",
@@ -657,7 +672,7 @@ mod tests {
         assert_eq!(METHODS.contains(&"dns/open"), linux);
         assert_eq!(
             METHODS.len(),
-            56 + usize::from(captures) + 2 * usize::from(linux)
+            61 + usize::from(captures) + 2 * usize::from(linux)
         );
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
@@ -713,7 +728,12 @@ mod tests {
             ("drag/ready", json!({})),
             ("accessibility/tree", json!({ "scope": "window" })),
             ("accessibility/act", json!({ "ref": 1 })),
-            ("windows/watch", json!({ "pid": "one" })),
+            ("windows/watch", json!({ "after": "now" })),
+            ("windows/arrange", json!({ "order": "front" })),
+            ("windows/act", json!({ "handle": "one" })),
+            ("apps/list", json!({ "after": 1 })),
+            ("apps/icon", json!({ "id": 1 })),
+            ("apps/open", json!({ "id": 1 })),
             ("tunnel/open", json!({ "id": 1 })),
             ("tunnel/send", json!({ "tunnel": 1 })),
             ("tunnel/read", json!({ "tunnel": 1 })),

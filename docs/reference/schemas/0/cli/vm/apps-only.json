@@ -1,0 +1,28 @@
+{
+  "$id": "https://osmates.com/schemas/0/cli/vm/apps-only.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "apps": {
+      "type": "integer"
+    },
+    "machine": {
+      "type": "string"
+    },
+    "on": {
+      "type": "boolean"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "windows": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "apps",
+    "machine",
+    "on",
+    "windows"
+  ],
+  "type": "object"
+}

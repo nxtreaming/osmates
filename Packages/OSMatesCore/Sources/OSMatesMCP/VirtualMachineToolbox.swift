@@ -145,6 +145,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 return try await runJob(.suspend(machine: try Self.string(arguments, "vm")), arguments, context)
             case "vm_sign_in": return .result(try await signIn(arguments))
             case "vm_resize": return .result(try await resizeDisplay(arguments))
+            case "vm_apps_only": return .result(try await setAppsOnly(arguments))
             case "vm_snapshot": return try await snapshot(arguments, context)
             case "vm_snapshots": return .result(try await listSnapshots(arguments))
             case "vm_revert":

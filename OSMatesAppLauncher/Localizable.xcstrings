@@ -1,0 +1,63 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ could not open" : {
+
+    },
+    "%@ is part of OSMates" : {
+
+    },
+    "Bring All to Front" : {
+
+    },
+    "Close" : {
+
+    },
+    "Edit" : {
+
+    },
+    "Hide %@" : {
+
+    },
+    "Hide Others" : {
+
+    },
+    "Minimize" : {
+
+    },
+    "Open OSMates, then open this app again." : {
+
+    },
+    "OSMates did not answer" : {
+
+    },
+    "OSMates is not installed" : {
+
+    },
+    "OSMates makes one for each Windows app, in the OSMates folder in Applications." : {
+
+    },
+    "Paste" : {
+
+    },
+    "Quit %@" : {
+
+    },
+    "Show All" : {
+
+    },
+    "Show Desktop" : {
+
+    },
+    "This app opens in a machine of OSMates. Install OSMates, then open it again." : {
+
+    },
+    "View" : {
+
+    },
+    "Window" : {
+
+    }
+  },
+  "version" : "1.0"
+}

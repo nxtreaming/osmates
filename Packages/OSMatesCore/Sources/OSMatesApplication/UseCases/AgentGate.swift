@@ -250,6 +250,12 @@ extension AgentGate: VirtualMachineService {
             of: machine, display: display, width: width, height: height, scale: scale)
     }
 
+    public func setSeamless(machine: String, on: Bool) async throws -> SeamlessState {
+        let facts = try await lookUp(machine)
+        try await authorize(.input(facts), facts)
+        return try await supervisor.setSeamless(machine: machine, on: on)
+    }
+
     public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
         let facts = try await lookUp(id)
         switch request {

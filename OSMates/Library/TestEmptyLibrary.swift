@@ -99,6 +99,10 @@
             try await service.resizeDisplay(of: machine, display: display, width: width, height: height, scale: scale)
         }
 
+        func setSeamless(machine: String, on: Bool) async throws -> SeamlessState {
+            try await service.setSeamless(machine: machine, on: on)
+        }
+
         func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
             try await service.guest(request, in: id)
         }

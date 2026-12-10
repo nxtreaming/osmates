@@ -8,6 +8,9 @@ import OSMatesPresentation
 enum MachineText {
     static let networkAccess = String(localized: "Network Access")
 
+    // View > Show Apps Only, when the machine keeps its desktop in its window (ADR-0249 point 2).
+    static let appsOnlyRefused = String(localized: "The machine’s apps cannot show in windows of their own")
+
     static func mode(_ mode: EgressMode) -> String {
         switch mode {
         case .open: String(localized: "Open")

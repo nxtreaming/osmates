@@ -313,6 +313,9 @@ extension VirtualMachineToolbox {
             }
             lines.append(HostText(host: describe(machine.recording ?? .off)))
             lines.append(HostText(host: describe(keepsMacAwake: machine.keepsMacAwake == true)))
+            if machine.takesAppLaunchers {
+                lines.append(HostText(host: describe(appLaunchers: machine.appLaunchers != false)))
+            }
             if machine.startsAtLogin == true {
                 lines.append(HostText(host: describe(startsAtLogin: true)))
             }
@@ -369,6 +372,9 @@ extension VirtualMachineToolbox {
             if let grant = credential.grants.first {
                 lines.append(HostText(host: describe(credential, grant)))
             }
+        }
+        if let seamless = info.seamless {
+            lines.append(HostText(host: describe(seamless)))
         }
         if let reach = info.reach {
             lines += describe(reach, of: info.status.name).map { HostText(host: $0) }
@@ -561,6 +567,26 @@ extension VirtualMachineToolbox {
             ? "Keeps the Mac awake while it runs; closing a laptop's lid, the Apple menu's Sleep and a low battery "
                 + "still sleep the Mac."
             : "Lets the Mac sleep; the machine pauses while it sleeps."
+    }
+
+    // A Windows machine's apps alone, as `vm apps-only`, `vm info` and their tools say it (ADR-0249 point 2).
+    public static func describe(_ state: SeamlessState) -> String {
+        if state.on {
+            let windows = state.windows == 1 ? "1 window" : "\(state.windows) windows"
+            let apps = state.apps == 1 ? "1 app" : "\(state.apps) apps"
+            return "\(state.machine) shows its apps alone, in Mac windows of their own: \(windows) of \(apps)."
+        }
+        if let reason = state.reason {
+            return "\(state.machine) keeps its desktop in its window: \(reason)"
+        }
+        return "\(state.machine) shows its desktop in its window."
+    }
+
+    // `vm info`, `vm_info` and `vm set` say it for a Windows machine on the engine (ADR-0249 point 15).
+    public static func describe(appLaunchers: Bool) -> String {
+        appLaunchers
+            ? "Adds its apps to the Applications folder, where each opens in Mac windows of its own."
+            : "Doesn't add its apps to the Applications folder."
     }
 
     // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0123).
@@ -1755,6 +1781,14 @@ extension VirtualMachineToolbox {
                     "verification": try JSONValue(encoding: verification),
                 ]),
             verification)
+    }
+
+    func setAppsOnly(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let name = try Self.string(arguments, "vm")
+        guard let on = arguments["on"]?.boolValue else { throw ToolError("vm_apps_only needs on, true or false.") }
+        let state = try await service.setSeamless(machine: name, on: on)
+        return MCPToolResult(
+            content: [.text(Self.describe(state))], structuredContent: ["appsOnly": try JSONValue(encoding: state)])
     }
 
     func signIn(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

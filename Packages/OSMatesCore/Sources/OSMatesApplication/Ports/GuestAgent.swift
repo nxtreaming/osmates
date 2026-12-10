@@ -143,6 +143,19 @@ public protocol GuestAgent: Sendable {
     func stopDevices(matching id: String) async throws -> [String]
     // Starts the present devices of `id` that such a stop left disabled, and names them.
     func startDevices(matching id: String) async throws -> [String]
+
+    // A Windows guest's desktop for the apps-only view (ADR-0249 point 5); other agents answer
+    // `guestFeatureUnavailable`, as these methods do by default. A locked screen, the elevation prompt or nobody signed
+    // in is `guestScreenLocked`, `guestPromptShows` or `guestNotSignedIn`.
+    // The windows once their generation is other than `after`, or `wait` has passed, at most 10 seconds.
+    func watchWindows(after generation: UInt64?, waiting wait: Duration) async throws -> GuestWindowList
+    // Orders listed windows front to back without activating them; answers the generation after.
+    func arrangeWindows(_ order: [UInt64]) async throws -> UInt64
+    func act(on window: UInt64, _ action: GuestWindowAction) async throws -> GuestWindowActResult
+    // The Start menu's apps once their digest is other than `after`, or `wait` has passed, at most 10 seconds.
+    func listApps(after digest: String?, waiting wait: Duration) async throws -> GuestAppList
+    func icon(ofApp id: String) async throws -> GuestAppIcon
+    func openApp(_ id: String) async throws
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is
@@ -175,5 +188,35 @@ public protocol GuestAgentUpdater: Sendable {
 extension GuestAgent {
     public func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState {
         try await setDisplay(display, on: 0, mayShowAnotherSize: mayShowAnotherSize)
+    }
+}
+
+extension GuestAgent {
+    public func watchWindows(after generation: UInt64?, waiting wait: Duration) async throws -> GuestWindowList {
+        throw Self.noDesktop
+    }
+
+    public func arrangeWindows(_ order: [UInt64]) async throws -> UInt64 {
+        throw Self.noDesktop
+    }
+
+    public func act(on window: UInt64, _ action: GuestWindowAction) async throws -> GuestWindowActResult {
+        throw Self.noDesktop
+    }
+
+    public func listApps(after digest: String?, waiting wait: Duration) async throws -> GuestAppList {
+        throw Self.noDesktop
+    }
+
+    public func icon(ofApp id: String) async throws -> GuestAppIcon {
+        throw Self.noDesktop
+    }
+
+    public func openApp(_ id: String) async throws {
+        throw Self.noDesktop
+    }
+
+    private static var noDesktop: ServiceError {
+        .guestFeatureUnavailable("only a Windows guest's agent lists its windows and apps")
     }
 }

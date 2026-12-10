@@ -56,7 +56,8 @@ import XPC
         #expect(Self.launchAgentPlist["BundleProgram"] as? String == UpdateBootstrap.bundleProgram)
         let listed = try #require(Self.launchAgentPlist["MachServices"] as? [String: Bool])
         #expect(Set(listed.keys) == Set(services.values))
-        #expect(listed.count == 5)
+        #expect(listed.count == 6)
+        #expect(services["launcher"] == UpdateBootstrap.launcherService)
         #expect(Self.section("envelope") as? [String: String] == ["build": "build", "bootstrap": "bootstrap"])
     }
 

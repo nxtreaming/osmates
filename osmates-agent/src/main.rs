@@ -1,5 +1,6 @@
 mod accessibility;
 mod app_windows;
+mod apps;
 #[cfg(any(windows, target_os = "macos", test))]
 mod archive;
 mod bitlocker;

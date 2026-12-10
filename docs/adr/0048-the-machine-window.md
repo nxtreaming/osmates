@@ -420,6 +420,9 @@ size, as the test guest's does.
 - Point 17 is amended by [ADR-0202](0202-app-window-spike.md) (2026-11-13): a Debug worker's app window spike shows
   companions of the engine's display view, which the display wakes once per frame each has not taken, as it wakes this
   window's view, and which share one image a frame with it while any exist. This window's view is unchanged.
+- Point 17 is amended by [ADR-0249](0249-windows-apps-in-mac-windows.md) (2026-12-09): the spike's companions are gone. View > Show Apps Only and the
+  toolbar's Apps Only item hide this window while a Windows machine's apps show in Mac windows of their own, and
+  View > Show Desktop shows it again; the display then follows it as before.
 - Points 3 and 4 are amended by [ADR-0198](0198-usb-camera-on-the-engine.md) (2026-11-13): the toolbar's Camera item,
   filled and green while the Mac's camera reaches the guest, and I/O > Camera, both with the camera's switch and its
   state.

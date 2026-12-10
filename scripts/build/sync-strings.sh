@@ -19,6 +19,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CATALOGS=(
     "OSMates/Localizable.xcstrings OSMates/AppShortcuts.xcstrings" "OSMates.build" OSMates
     "OSMatesWorker/Localizable.xcstrings" "OSMates.build" OSMatesWorker
+    "OSMatesAppLauncher/Localizable.xcstrings" "OSMates.build" OSMatesAppLauncher
     "Packages/OSMatesKit/Sources/OSMatesInterface/Resources/Localizable.xcstrings" "OSMatesKit.build" OSMatesInterface
 )
 

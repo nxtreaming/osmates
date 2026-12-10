@@ -249,7 +249,12 @@ mod pipe {
     use crate::accessibility::queue::Queue;
     use crate::accessibility::{ActParams, TreeParams};
     use crate::app_windows::windows::Watcher;
-    use crate::app_windows::{Answer as WindowsAnswer, WatchParams as WindowsParams, Woke};
+    use crate::app_windows::{
+        ActParams as WindowActParams, Answer as WindowsAnswer, ArrangeParams,
+        WatchParams as WindowsParams, Woke,
+    };
+    use crate::apps::windows::{Done as AppsDone, Job as AppsJob, Shell};
+    use crate::apps::{AppList, IconParams, ListParams, OpenParams};
     use crate::clipboard::windows::Service;
     use crate::clipboard::{ReadParams, SetParams, WatchParams};
     use crate::display;
@@ -270,9 +275,18 @@ mod pipe {
     // fails while the helper reads. A watch hears of a change once the clipboard has been still this long.
     const SETTLE: Duration = Duration::from_millis(300);
     const MAX_PARKED: usize = 64;
-    // An app's windows: at most this many long polls, each read again this often, beside the hooks.
+    // The desktop's windows: at most this many long polls, each read again this often, beside the hooks.
     const MAX_PARKED_WINDOWS: usize = 8;
     const REREAD: Duration = Duration::from_millis(100);
+    // The Start menu's apps: at most this many long polls, and the shell thread's answers wait in line.
+    const MAX_PARKED_APPS: usize = 8;
+    const MAX_ASKED: usize = 16;
+    // A first read of every app and icon may outlast a call's wait by this much.
+    const FIRST_READ: Duration = Duration::from_secs(8);
+    // A list this old is read again for the next call.
+    const APPS_STALE: Duration = Duration::from_secs(60);
+    const ICON_DEADLINE: Duration = Duration::from_secs(10);
+    const OPEN_DEADLINE: Duration = Duration::from_secs(15);
     const PIPE_BUFFER: u32 = 64 * 1024;
     const STILL_ACTIVE: u32 = 259;
 
@@ -1380,19 +1394,57 @@ mod pipe {
         until: Instant,
     }
 
-    // A watch of an app's windows, answered once they differ from `last`, or at `until`.
+    // A watch of the desktop's windows, answered once they differ from `last`, or at `until`.
     struct ParkedWindows {
         id: u64,
-        params: WindowsParams,
         after: u64,
         until: Instant,
         last: WindowsAnswer,
+    }
+
+    // A list of apps, answered once its digest is not `after`, or at `until` once there is a list.
+    struct ParkedApps {
+        id: u64,
+        after: Option<String>,
+        until: Instant,
     }
 
     fn windows_result(
         outcome: Result<WindowsAnswer, RpcError>,
     ) -> Result<(Value, Vec<u8>), RpcError> {
         Ok((serde_json::to_value(outcome?)?, Vec::new()))
+    }
+
+    fn apps_result(list: &AppList) -> Result<(Value, Vec<u8>), RpcError> {
+        Ok((serde_json::to_value(list)?, Vec::new()))
+    }
+
+    // Started at the first windows request, with the shortcuts of the apps list read last.
+    fn watcher<'a>(windows: &'a mut Option<Watcher>, apps: Option<&AppList>) -> &'a mut Watcher {
+        windows.get_or_insert_with(|| {
+            let mut watcher = Watcher::start();
+            if let Some(apps) = apps {
+                watcher.follow_shortcuts(&apps.targets);
+            }
+            watcher
+        })
+    }
+
+    // Started at the first apps request and again once it ended; it sets `answered` as each answer waits.
+    fn started<'a>(
+        shell: &'a mut Option<Shell>,
+        answered: &Arc<OwnedHandle>,
+    ) -> Result<&'a Shell, RpcError> {
+        if shell.as_ref().is_none_or(|shell| !shell.alive()) {
+            let event = Arc::clone(answered);
+            // SAFETY: the closure keeps the event open.
+            let started = Shell::start(move || unsafe {
+                SetEvent(event.as_raw_handle());
+            })
+            .map_err(|error| RpcError::system("cannot start the shell thread", &error))?;
+            *shell = Some(started);
+        }
+        Ok(shell.as_ref().expect("started above"))
     }
 
     // One thread waits on the pipe, the window's messages and the UIA thread's answers together, so a parked watch or a
@@ -1435,10 +1487,20 @@ mod pipe {
         // Started at the first accessibility request, so the clipboard alone does not start UI Automation.
         let mut accessibility: Option<Accessible> = None;
         let mut last_accessibility: Option<Instant> = None;
-        // Hooked at the first watch of an app's windows, and unhooked as the helper ends.
+        // Hooked at the first windows request, and unhooked as the helper ends.
         let mut windows: Option<Watcher> = None;
         let mut parked_windows: Vec<ParkedWindows> = Vec::new();
         let mut next_read = Instant::now();
+        // Started at the first apps request; the list is the latest it read, `listing` while it reads one asked for.
+        let mut shell: Option<Shell> = None;
+        let mut apps: Option<AppList> = None;
+        let mut apps_read = Instant::now();
+        let mut apps_failure: Option<RpcError> = None;
+        let mut listing = false;
+        let mut watching = false;
+        let mut parked_apps: Vec<ParkedApps> = Vec::new();
+        // Icon and open calls the shell thread has, each with its deadline.
+        let mut asked: Vec<(u64, Instant)> = Vec::new();
         let mut reader = Reader::new(&pipe, &reading);
         if !reader.start()? {
             return Ok(());
@@ -1464,6 +1526,14 @@ mod pipe {
                 .chain(last_accessibility.map(|last| last + osmates_agent::tree::walk::KEEP))
                 .chain(parked_windows.iter().map(|parked| parked.until))
                 .chain((!parked_windows.is_empty()).then_some(next_read))
+                .chain(parked_apps.iter().map(|parked| {
+                    if apps.is_some() {
+                        parked.until
+                    } else {
+                        parked.until + FIRST_READ
+                    }
+                }))
+                .chain(asked.iter().map(|(_, deadline)| *deadline))
                 .min()
                 .unwrap_or(now);
             let milliseconds = until.saturating_duration_since(now).as_millis().min(60_000) as u32;
@@ -1546,9 +1616,9 @@ mod pipe {
                                 .and_then(|params| params.check().map(|()| params));
                             match checked {
                                 Ok(params) => {
-                                    let watcher = windows.get_or_insert_with(Watcher::start);
+                                    let watcher = watcher(&mut windows, apps.as_ref());
                                     let generation = watcher.generation();
-                                    let read = watcher.read(&params, Woke::Now);
+                                    let read = watcher.read(Woke::Now);
                                     let waits = params.after == Some(generation)
                                         && params.wait_ms > 0
                                         && parked_windows.len() < MAX_PARKED_WINDOWS;
@@ -1561,7 +1631,6 @@ mod pipe {
                                                 id: call.id,
                                                 until: Instant::now()
                                                     + Duration::from_millis(params.wait_ms),
-                                                params,
                                                 after: generation,
                                                 last,
                                             });
@@ -1570,6 +1639,109 @@ mod pipe {
                                     }
                                 }
                                 Err(error) => answer(call.id, Err(error))?,
+                            }
+                        }
+                        "arrange" => {
+                            let outcome = serde_json::from_value::<ArrangeParams>(call.params)
+                                .map_err(RpcError::from)
+                                .and_then(|params| params.check().map(|()| params))
+                                .and_then(|params| {
+                                    watcher(&mut windows, apps.as_ref()).arrange(&params.order)
+                                })
+                                .map(|generation| {
+                                    (json!({ "generation": generation }), Vec::new())
+                                });
+                            answer(call.id, outcome)?;
+                        }
+                        "window" => {
+                            let outcome = serde_json::from_value::<WindowActParams>(call.params)
+                                .map_err(RpcError::from)
+                                .and_then(|params| params.check().map(|()| params))
+                                .and_then(|params| {
+                                    watcher(&mut windows, apps.as_ref()).act(&params)
+                                })
+                                .map(|result| (result, Vec::new()));
+                            answer(call.id, outcome)?;
+                        }
+                        "apps" => {
+                            let checked = serde_json::from_value::<ListParams>(call.params)
+                                .map_err(RpcError::from)
+                                .and_then(|params| params.check().map(|()| params))
+                                .and_then(|params| Ok((params, started(&mut shell, &answered)?)));
+                            match checked {
+                                Ok((params, shell)) => {
+                                    let stale = apps.is_none() || apps_read.elapsed() >= APPS_STALE;
+                                    if stale && !listing {
+                                        shell.send(AppsJob::List);
+                                        listing = true;
+                                        apps_failure = None;
+                                    }
+                                    let full = parked_apps.len() >= MAX_PARKED_APPS;
+                                    match &apps {
+                                        Some(list)
+                                            if params.after.as_deref() != Some(&list.digest)
+                                                || params.wait_ms == 0
+                                                || full =>
+                                        {
+                                            answer(call.id, apps_result(list))?;
+                                        }
+                                        _ if full => answer(
+                                            call.id,
+                                            Err(RpcError::new(
+                                                RpcError::BUSY,
+                                                format!(
+                                                    "{MAX_PARKED_APPS} lists of apps already wait"
+                                                ),
+                                            )),
+                                        )?,
+                                        _ => parked_apps.push(ParkedApps {
+                                            id: call.id,
+                                            after: params.after,
+                                            until: Instant::now()
+                                                + Duration::from_millis(params.wait_ms),
+                                        }),
+                                    }
+                                }
+                                Err(error) => answer(call.id, Err(error))?,
+                            }
+                        }
+                        "icon" | "open" => {
+                            let job = if call.method == "icon" {
+                                serde_json::from_value::<IconParams>(call.params)
+                                    .map_err(RpcError::from)
+                                    .and_then(|params| params.check().map(|()| params))
+                                    .map(|params| {
+                                        let job = AppsJob::Icon {
+                                            call: call.id,
+                                            id: params.id,
+                                        };
+                                        (job, ICON_DEADLINE)
+                                    })
+                            } else {
+                                serde_json::from_value::<OpenParams>(call.params)
+                                    .map_err(RpcError::from)
+                                    .and_then(|params| params.check().map(|()| params))
+                                    .map(|params| {
+                                        let job = AppsJob::Open {
+                                            call: call.id,
+                                            id: params.id,
+                                        };
+                                        (job, OPEN_DEADLINE)
+                                    })
+                            };
+                            let sent = job.and_then(|(job, deadline)| {
+                                if asked.len() >= MAX_ASKED {
+                                    return Err(RpcError::new(
+                                        RpcError::BUSY,
+                                        format!("{MAX_ASKED} requests already wait for the shell"),
+                                    ));
+                                }
+                                started(&mut shell, &answered)?.send(job);
+                                asked.push((call.id, Instant::now() + deadline));
+                                Ok(())
+                            });
+                            if let Err(error) = sent {
+                                answer(call.id, Err(error))?;
                             }
                         }
                         "tree" | "act" => {
@@ -1612,9 +1784,48 @@ mod pipe {
             } else if waited == WAIT_FAILED {
                 return Err(io::Error::last_os_error());
             }
+            // SAFETY: the event is open. Reset before the polls, so an answer after them sets it again.
+            unsafe { ResetEvent(answered.as_raw_handle()) };
+            let ended = shell.as_ref().is_some_and(|shell| !shell.alive());
+            if let Some(shell) = &shell {
+                for done in shell.take() {
+                    match done {
+                        AppsDone::Listed(list) => {
+                            if let Some(watcher) = &mut windows {
+                                watcher.follow_shortcuts(&list.targets);
+                            }
+                            apps = Some(list);
+                            apps_read = Instant::now();
+                            apps_failure = None;
+                            listing = false;
+                        }
+                        AppsDone::Failed(error) => {
+                            apps_failure = apps.is_none().then_some(error);
+                            listing = false;
+                        }
+                        AppsDone::Answer(id, outcome) => {
+                            if let Some(index) = asked.iter().position(|(asked, _)| *asked == id) {
+                                asked.remove(index);
+                                answer(id, outcome)?;
+                            }
+                        }
+                    }
+                }
+            }
+            if ended {
+                shell = None;
+                watching = false;
+                if listing {
+                    listing = false;
+                    apps_failure = apps
+                        .is_none()
+                        .then(|| RpcError::failed("the shell thread ended"));
+                }
+                for (id, _) in asked.drain(..) {
+                    answer(id, Err(RpcError::failed("the shell thread ended")))?;
+                }
+            }
             if let Some(uia) = &accessibility {
-                // SAFETY: the event is open. Reset before the poll, so an answer after it sets it again.
-                unsafe { ResetEvent(answered.as_raw_handle()) };
                 for (id, outcome) in uia.queue.poll(Instant::now()) {
                     answer(id, outcome.map(|result| (result, Vec::new())))?;
                 }
@@ -1663,7 +1874,7 @@ mod pipe {
                     answer(id, state.clone().map(|state| (state, Vec::new())))?;
                 }
             }
-            if let Some(watcher) = &windows
+            if let Some(watcher) = &mut windows
                 && !parked_windows.is_empty()
             {
                 let now = Instant::now();
@@ -1682,7 +1893,7 @@ mod pipe {
                     } else {
                         None
                     };
-                    let read = woke.map(|woke| watcher.read(&parked.params, woke));
+                    let read = woke.map(|woke| watcher.read(woke));
                     match read {
                         Some(Ok(mut read)) if read.same_windows(&parked.last) => {
                             if now < parked.until {
@@ -1695,7 +1906,7 @@ mod pipe {
                         }
                         Some(read) => due.push((parked.id, read)),
                         None if now >= parked.until => {
-                            due.push((parked.id, watcher.read(&parked.params, Woke::Time)));
+                            due.push((parked.id, watcher.read(Woke::Time)));
                         }
                         None => waiting.push(parked),
                     }
@@ -1705,13 +1916,52 @@ mod pipe {
                     answer(id, windows_result(read))?;
                 }
             }
+            let now = Instant::now();
+            let mut due = Vec::new();
+            parked_apps.retain(|parked| {
+                let outcome = match (&apps, &apps_failure) {
+                    (Some(list), _)
+                        if parked.after.as_deref() != Some(&list.digest) || now >= parked.until =>
+                    {
+                        apps_result(list)
+                    }
+                    (None, Some(error)) => Err(error.clone()),
+                    (None, None) if now >= parked.until + FIRST_READ => Err(RpcError::failed(
+                        "the Start menu's apps took too long to read",
+                    )),
+                    _ => return true,
+                };
+                due.push((parked.id, outcome));
+                false
+            });
+            asked.retain(|(id, deadline)| {
+                let late = now >= *deadline;
+                if late {
+                    due.push((
+                        *id,
+                        Err(RpcError::failed("the shell did not answer in time")),
+                    ));
+                }
+                !late
+            });
+            for (id, outcome) in due {
+                answer(id, outcome)?;
+            }
+            if let Some(shell) = &shell
+                && watching == parked_apps.is_empty()
+            {
+                watching = !parked_apps.is_empty();
+                shell.send(AppsJob::Watch(watching));
+            }
             let holds_refs = accessibility.as_ref().is_some_and(Accessible::holds_refs);
-            let busy = accessibility.as_ref().is_some_and(|uia| uia.queue.busy());
+            let busy = accessibility.as_ref().is_some_and(|uia| uia.queue.busy())
+                || listing
+                || !asked.is_empty();
             // A call that came as the time ran out is served rather than lost.
             if !calls.is_open()
                 && idles(
                     last_call.elapsed(),
-                    !parked.is_empty() || !parked_windows.is_empty(),
+                    !parked.is_empty() || !parked_windows.is_empty() || !parked_apps.is_empty(),
                     busy,
                     holds_refs,
                     last_accessibility.map(|last| last.elapsed()),

@@ -9,7 +9,7 @@ extension VirtualMachineToolbox {
         "screen_wait": [.observe], "screen_text": [.observe], "screen_elements": [.observe], "job_status": [.observe],
         "job_output": [.observe], "vm_read_file": [.readFiles],
         "vm_start": [.start], "vm_stop": [.stop], "vm_suspend": [.stop], "vm_grow_disk": [.growDisk],
-        "vm_sign_in": [.input], "vm_resize": [.input],
+        "vm_sign_in": [.input], "vm_resize": [.input], "vm_apps_only": [.input],
         "vm_write_clipboard": [.input], "input_actions": [.input], "type_text": [.input], "element_action": [.input],
         "vm_snapshot": [.snapshot], "vm_revert": [.revert], "vm_exec": [.execute], "vm_write_file": [.writeFiles],
         "vm_push": [.copy], "vm_pull": [.copy], "vm_workspace_push": [.copy], "vm_workspace_diff": [.copy],
