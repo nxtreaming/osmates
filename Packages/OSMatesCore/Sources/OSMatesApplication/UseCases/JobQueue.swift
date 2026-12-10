@@ -496,7 +496,8 @@ public actor JobQueue {
         }
     }
 
-    // A start the line puts back waits again without a limit; `lookUp` defaults to the listing.
+    // The limit counts on osmatesd's clock from the worker's launch; a start the line puts back waits again without a
+    // limit. `lookUp` defaults to the listing.
     static func waitWhileStarting(
         _ started: VirtualMachineStatus, within limit: Duration, in service: VirtualMachineSupervisor,
         lookUp: ((VirtualMachineStatus) async throws -> VirtualMachineStatus)? = nil,
@@ -514,10 +515,10 @@ public actor JobQueue {
             while status.state == .starting {
                 if status.startWait != nil {
                     deadline = nil
-                } else if deadline == nil {
-                    deadline = .now + limit
+                } else if deadline == nil, await service.hasLaunched(status.id) {
+                    deadline = service.now + limit
                 }
-                if let deadline, SuspendingClock.now >= deadline { break }
+                if let deadline, service.now >= deadline { break }
                 try await Task.sleep(for: .milliseconds(250))
                 status = try await lookUp(status)
                 if status.startWait != shown {

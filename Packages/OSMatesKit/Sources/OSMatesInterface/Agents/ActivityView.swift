@@ -28,8 +28,13 @@ public struct ActivityView: View {
                     .presentationSizing(.fitted)
             }
             .inspector(isPresented: $isInspectorShown) {
-                RecordInspector(row: model.listing[selection])
-                    .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
+                // A hidden inspector still makes its content, whose empty state's symbol waited on fontd at opening.
+                Group {
+                    if isInspectorShown {
+                        RecordInspector(row: model.listing[selection])
+                    }
+                }
+                .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
             }
             .background(WindowVisibility(isVisible: $isWindowVisible))
             .task(id: model.filter.range) { await model.load() }
