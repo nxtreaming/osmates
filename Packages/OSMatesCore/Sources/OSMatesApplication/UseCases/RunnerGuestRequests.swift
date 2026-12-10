@@ -81,7 +81,11 @@ extension VirtualMachineRunner {
                     try await $0.readOutput(stream, of: process, at: offset, length: length, waiting: wait)
                 })
         case .waitForProcess(let process, let wait):
-            return .processState(try await aboutProcess(process) { try await $0.waitForProcess(process, upTo: wait) })
+            let state = try await aboutProcess(process) { try await $0.waitForProcess(process, upTo: wait) }
+            if !state.isRunning {
+                await takePendingEgress()
+            }
+            return .processState(state)
         case .releaseProcess(let process):
             // A program the agent no longer holds has nothing left to release.
             do {

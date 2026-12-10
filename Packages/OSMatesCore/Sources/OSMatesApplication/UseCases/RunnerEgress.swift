@@ -101,6 +101,16 @@ extension VirtualMachineRunner {
         }
     }
 
+    // A program's end reaches osmatesd after the refusals the filter still held, so that its result lists them
+    // (ADR-0242 point 2).
+    func takePendingEgress() async {
+        guard let egress, egressState.records != nil else { return }
+        let batch = egress.takePending()
+        if !batch.isEmpty {
+            await take(batch)
+        }
+    }
+
     func writeEgressLog(_ records: [EgressRecord]) {
         guard !records.isEmpty, let log = egressLog, let file = assignment?.spec.egressLog else { return }
         do {

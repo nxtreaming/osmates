@@ -9,6 +9,9 @@ public protocol EgressControl: Sendable {
     func status() -> EgressFilterStatus
     // Its decisions, in batches, as they come; a filter has one stream for its life.
     var records: AsyncStream<[EgressRecord]> { get }
+    // The decisions `records` has not sent yet, refusals it holds to the end of their second among them, which then
+    // never reach `records` (ADR-0242 point 2).
+    func takePending() -> [EgressRecord]
     // The run's end: its flows end, the connections it relays close, and `records` finishes with the last ones.
     func stop()
     // TLS flows whose hello names a route's host and port go to osmatesd's listener on 127.0.0.1, each admitted by

@@ -357,6 +357,23 @@ struct EgressFilterTests {
         #expect(records.filter { $0.decision == .allowed && $0.type == .connection }.count == 1)
     }
 
+    // A program's end takes the refusals held for their second at once, and they don't come again (ADR-0242 point 2).
+    @Test func takesTheRefusalsItHoldsBeforeTheirSecondEnds() async {
+        let rig = FilterRig(policy: Self.policy(.allowlist, "tcp 93.184.215.14:443"))
+        rig.lease()
+        for _ in 0..<3 { rig.send(Self.tcpFrame(to: Self.other4, port: 443)) }
+        let taken = rig.filter.takePending().filter { $0.decision == .refused }
+        #expect(taken.count == 1 && taken.first?.count == 3 && taken.first?.reason == .noRule)
+        #expect(rig.filter.takePending().isEmpty)
+        rig.clock.advance(seconds: 1.5)
+        rig.filter.stop()
+        var records: [EgressRecord] = []
+        for await batch in rig.filter.records {
+            records += batch
+        }
+        #expect(!records.contains { $0.decision == .refused })
+    }
+
     // The run's end: the flows end, the refusals of a second not over yet go out, then the records finish and nothing
     // passes.
     @Test func stopFinishesItsRecordsWithTheLastOnes() async {
