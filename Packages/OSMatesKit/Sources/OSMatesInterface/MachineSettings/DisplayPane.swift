@@ -94,9 +94,6 @@ struct DisplayPane: View {
                 if model.hasAcceleratedGraphics {
                     accelerationSection
                 }
-                if model.offersAppLaunchers {
-                    appLaunchersSection
-                }
             }
             .formStyle(.grouped)
             .sheet(isPresented: Binding(get: { custom != nil }, set: { if !$0 { custom = nil } })) {
@@ -147,29 +144,6 @@ struct DisplayPane: View {
             Text(verbatim: MachineSettingsWords.oneDisplay(reason))
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("settings.displayCountFooter")
-        }
-    }
-
-    private var appLaunchersSection: some View {
-        Section {
-            Toggle(
-                isOn: Binding(
-                    get: { model.appLaunchers },
-                    set: { on in Task { await model.setAppLaunchers(on) } })
-            ) {
-                Text(MachineSettingsItem.appLaunchers.title)
-            }
-            .disabled(model.applying.contains(.appLaunchers))
-            .accessibilityIdentifier("settings.appLaunchers")
-            .settingsItem(.appLaunchers)
-            SettingProblem(model.error(of: .appLaunchers))
-        } footer: {
-            Text(
-                "Each app in the machine’s Start menu gets an app in the Applications folder, with its own Dock icon, that opens it in Mac windows of its own. Turning this off removes them.",
-                bundle: .module
-            )
-            .foregroundStyle(.primary)
-            .accessibilityIdentifier("settings.appLaunchersFooter")
         }
     }
 

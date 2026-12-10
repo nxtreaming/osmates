@@ -32,8 +32,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var clipboard: ClipboardSharing
     // Absent is on; only off is written (ADR-0243).
     public var dragAndDrop: Bool?
-    // A Windows machine's apps get launchers in Applications; absent is on, only off is written (ADR-0249 point 15).
-    public var appLaunchers: Bool?
     // Folders of the Mac the guest sees (ADR-0043, ADR-0082).
     public var shares: [SharedFolder]
     // How Command reaches a Windows or Linux guest from its window; unset is Mac Style (ADR-0054).
@@ -156,7 +154,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         origin: MachineOrigin? = nil,
         clipboard: ClipboardSharing = .off,
         dragAndDrop: Bool? = nil,
-        appLaunchers: Bool? = nil,
         shares: [SharedFolder] = [],
         shortcuts: ShortcutProfile? = nil,
         generation: MachineGeneration? = nil,
@@ -219,7 +216,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.origin = origin
         self.clipboard = clipboard
         self.dragAndDrop = dragAndDrop
-        self.appLaunchers = appLaunchers
         self.shares = shares
         self.shortcuts = shortcuts
         self.generation = generation
@@ -294,7 +290,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         var spec = bootSpec(in: bundle)
         spec.clipboard = clipboard
         spec.dragAndDrop = dragAndDrop
-        spec.appLaunchers = appLaunchers
         spec.shares = shares
         spec.shortcuts = shortcuts
         spec.generation = generation

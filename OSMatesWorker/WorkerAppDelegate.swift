@@ -22,7 +22,7 @@ import Synchronization
 import Virtualization
 import os
 
-final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
+final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let logger = Logger(subsystem: "com.osmates.OSMates", category: "worker")
     private var runner: VirtualMachineRunner?
     private var model: MachineWindowModel?
@@ -60,10 +60,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
     // The app in use before the worker, which the log names when the worker becomes active without the person.
     private var appBefore = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     private var activations: (any NSObjectProtocol)?
-    // View > Show Apps Only of a Windows machine on the engine (ADR-0249).
-    private var appsOnly: AppsOnlyController?
-    // osmatesd's launchers of the guest's apps, which the worker reports the apps to and asks to open.
-    private var launcherCatalog: (any LauncherCatalog)?
+    #if DEBUG
+        private var spike: AppWindowSpike?
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A worker macOS relaunched at login would have no machine; a suspended one waits for its start (ADR-0064).
@@ -80,7 +79,6 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
             return
         }
         let coordinator = XPCWorkerCoordinator(connection: connection)
-        launcherCatalog = coordinator
         // The worker is a client of osmatesd on the same connection, for what osmatesd owns (ADR-0048).
         let service = XPCVirtualMachineService(connection: connection)
         // The worker runs from OSMates.app/Contents/Helpers.
@@ -230,6 +228,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
             let testSerialPortID: @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }
         #endif
         #if DEBUG
+            // The app window spike of ADR-0202.
+            let spikeAgent = SpikeAgent()
             // A check's images of the worker's windows and menus in one appearance, with `defaults write
             // com.osmates.OSMates.Worker TestAppearance dark` or `light`, read as the worker starts.
             if let look = UserDefaults.standard.string(forKey: "TestAppearance") {
@@ -243,17 +243,23 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         let engine = EngineRouter([
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
-                presentDisplay: { [weak self] view, _, keys in
+                presentDisplay: { [weak self] view, spec, keys in
                     self?.machineKeys = keys
                     self?.present(view, input: RoutedDisplayInput(view: view, keys: keys))
                     self?.hook(view.hooks, display: 0, window: { [weak self] in self?.windowController?.window })
-                    self?.makeAppsOnly(view, keys: keys)
+                    #if DEBUG
+                        self?.startSpike(spec, view: view, keys: keys, agent: spikeAgent)
+                    #endif
                 },
                 bindNetwork: networks.link,
                 guestAgent: HypervisorEngine.GuestAgentEndpoint(
                     port: GuestAgentChannel.port,
                     connect: { connection, frozenTime in
-                        try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
+                        let connected = try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
+                        #if DEBUG
+                            spikeAgent.take(connected)
+                        #endif
+                        return connected
                     },
                     openDNS: { connection in try await GuestDNSConnection.open(over: connection) }),
                 makeFileServer: Self.makeFileServer,
@@ -302,21 +308,6 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
             build: build, listening: LoopbackListeners(), socketPairs: SocketPairs.make,
             viewChannels: SocketPairs.views,
             showWindow: { [weak self] in await self?.personAskedForTheWindow() },
-            seamless: SeamlessWindows(
-                set: { [weak self] on, opening in
-                    await self?.appsOnlyRequested(on, opening: opening)
-                        ?? SeamlessState(
-                            machine: id.description, on: false, windows: 0, apps: 0)
-                },
-                state: { [weak self] in
-                    await self?.appsOnlyRequested(nil, opening: nil)
-                        ?? SeamlessState(
-                            machine: id.description, on: false, windows: 0, apps: 0)
-                },
-                endpoint: { [weak self] app, opened in
-                    guard let self else { throw ServiceError.workerNotReady(id) }
-                    return try await appsOnlyEndpoint(app, opened: opened)
-                }),
             shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files),
             idleSleep: ActivityIdleSleepPrevention(), internetPath: PathMonitorInternetPath(),
             windowsDriverFiles: WindowsDriverFolder(
@@ -375,8 +366,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
                 let tile = DockTileModel(source: DockPresence.source(runner))
                 Task { await tile.follow(await runner.reports()) }
                 DockPresence.show(tile)
-                NSApp.mainMenu = MainMenu.make(
-                    traits: model.traits, offersAppsOnly: AppLaunchers.takes(assignment.spec), submenuDelegate: self)
+                NSApp.mainMenu = MainMenu.make(traits: model.traits, submenuDelegate: self)
                 // App Nap throttles a hidden worker; without .latencyCritical it still clamps it (ADR-0053).
                 let activity = ProcessInfo.processInfo.beginActivity(
                     options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
@@ -406,8 +396,6 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
             _ = try? await model?.learnTraits()
         }
         let isRunning = await model?.machineIsRunning ?? false
-        appsOnly?.stop()
-        appsOnly = nil
         guard let model, let windowController, let window = windowController.window,
             StopPolicy.keepsWindow(
                 isTerminating: isTerminating || endsWorker, windowIsVisible: window.isVisible && !window.isMiniaturized,
@@ -573,8 +561,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         let controller = MachineWindowController(
             model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts,
             attended: attentionAsked, screens: screens, feignedScreen: feignedScreen,
-            feignedPointScale: feignedPointScale, offersAllDisplays: hostMacOS != nil && oneDisplay == nil,
-            offersAppsOnly: AppLaunchers.takes(model.spec))
+            feignedPointScale: feignedPointScale, offersAllDisplays: hostMacOS != nil && oneDisplay == nil)
         let logger = logger
         controller.displaySizer.readingChanged = { logger.notice("\($0, privacy: .public)") }
         controller.openLink = { link in Self.open(link) }
@@ -634,64 +621,16 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         allDisplays = controller
     }
 
-    // A Windows machine on the engine shows its apps in Mac windows of their own on request (ADR-0249).
-    private func makeAppsOnly(_ view: any HypervisorDisplayView, keys: @escaping @Sendable (KeyTransition) -> Void) {
-        guard let model, let runner, let windowController, AppLaunchers.takes(model.spec) else { return }
-        let logger = logger
-        let controller = AppsOnlyController(
-            runner: runner, model: model, machine: windowController, display: view, keys: keys,
-            build: own.signature, catalog: launcherCatalog, pasteboard: pasteboard,
-            log: { logger.notice("\($0, privacy: .public)") })
-        controller.changed = { [weak windowController] in windowController?.window?.toolbar?.validateVisibleItems() }
-        windowController.appsOnly = controller
-        appsOnly = controller
-    }
-
-    // osmatesd's setSeamless, or with nil its state: a machine whose display has yet to show has none.
-    private func appsOnlyRequested(_ on: Bool?, opening: String?) async -> SeamlessState {
-        guard let appsOnly else {
-            let name = model?.name ?? ""
-            let reason =
-                if let model, !AppLaunchers.takes(model.spec) {
-                    AppLaunchersError.notOnThisMachine.description
-                } else {
-                    "\(name) shows no display yet."
-                }
-            return SeamlessState(machine: name, on: false, windows: 0, apps: 0, reason: on == true ? reason : nil)
+    #if DEBUG
+        private func startSpike(
+            _ spec: VirtualMachineSpec, view: any HypervisorDisplayView,
+            keys: @escaping @Sendable (KeyTransition) -> Void, agent: SpikeAgent
+        ) {
+            spike = AppWindowSpike(
+                machine: spec, view: view, keys: keys, style: model?.shortcuts, agent: agent,
+                machineWindow: { [weak self] in self?.windowController?.window })
         }
-        guard let on else { return appsOnly.current }
-        return await appsOnly.request(on, opening: opening)
-    }
-
-    // A launcher's session: the view's endpoint for its app (ADR-0249 point 13).
-    private func appsOnlyEndpoint(_ app: String?, opened: Bool) throws -> SeamlessEndpoint {
-        guard let appsOnly else {
-            throw ServiceError.guestFeatureUnavailable("\(model?.name ?? "The machine") shows no display yet.")
-        }
-        return try appsOnly.endpoint(app: app, opened: opened)
-    }
-
-    // View > Show Apps Only or Show Desktop while an app window is key, and the Dock menu's Show Desktop.
-    @objc func toggleAppsOnly(_ sender: Any?) {
-        appsOnly?.toggle()
-    }
-
-    // Edit > Paste in one of the worker's own app windows, whose responder chain ends here.
-    @objc func paste(_ sender: Any?) {
-        appsOnly?.pasteInWorkerWindow()
-    }
-
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        switch menuItem.action {
-        case #selector(toggleAppsOnly(_:)):
-            menuItem.title = appsOnly?.title ?? MachineWindowWords.showAppsOnly
-            return appsOnly?.isAvailable == true
-        case #selector(paste(_:)):
-            return appsOnly.map { $0.workerWindowIsKey && $0.canPaste } ?? false
-        default:
-            return true
-        }
-    }
+    #endif
 
     // Each opens once the guest sets it up while its port is connected (ADR-0188, ADR-0226).
     private func present(_ displays: [DisplayWindowSource]) {
@@ -778,10 +717,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         AppLinkOpener.open(link.url, in: app)
     }
 
-    // The library's Show Window ends the apps-only view, whose machine window then shows.
     private func personAskedForTheWindow() {
         attentionAsked = true
-        appsOnly?.leave()
         windowController?.personAskedForTheWindow()
     }
 
@@ -789,7 +726,6 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
     // brings back a window that was closed (ADR-0047). Activated otherwise, by a click, ⌘Tab or macOS, a window the
     // person has yet to come to says how to type in it, and the log names the app in use before (ADR-0074).
     func applicationDidBecomeActive(_ notification: Notification) {
-        guard appsOnly?.isOn != true else { return }
         windowController?.show(activating: true)
         if windowController?.becameActive() == true {
             logger.notice(
@@ -797,9 +733,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         }
     }
 
-    // While the apps show in windows of their own, activation brings them forward and the machine window stays hidden.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard appsOnly?.isOn != true else { return false }
         apply(displayWindows.personReopened())
         windowController?.personCame()
         windowController?.show(activating: true)

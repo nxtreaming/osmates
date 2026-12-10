@@ -162,13 +162,6 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
-        "identifier" : "OSMatesSeamlessTests",
-        "name" : "OSMatesSeamlessTests"
-      }
-    },
-    {
-      "target" : {
-        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesSSHTests",
         "name" : "OSMatesSSHTests"
       }

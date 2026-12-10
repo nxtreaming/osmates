@@ -23,7 +23,6 @@ VIRGL_INPUTS  := scripts/build/virgl-requirements.txt \
 DXMT          := $(PACKAGE)/Frameworks/libdxmt-native.xcframework
 DXMT_INPUTS   := $(foreach id,dxmt directx-native llvm,ThirdParty/$(id)/component.json)
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
-	OSMatesAppLauncher \
 	Packages/OSMatesCore/Package.swift Packages/OSMatesCore/Sources $(PACKAGE)/Package.swift $(PACKAGE)/Sources \
 	$(PACKAGE)/Tests $(INTEGRATION)/Package.swift $(INTEGRATION)/Tests Packages/OSMatesEdition/Package.swift \
 	Packages/OSMatesEdition/Sources osmates-agent/macos/capture \

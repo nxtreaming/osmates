@@ -1392,9 +1392,9 @@ extension IntegrationTests {
                 "clone": { try await clonesWhileItWrites($0) },
                 "keyboard-bugcheck": { try await bugchecksFromTheKeyboard($0) },
                 "moved-bundle": { try await unlocksAMovedBundle($0) },
-                "apps-only": { try await showsAppsInWindowsOfTheirOwn($0) },
                 "install-choices": { try await installsTheChoices($0) },
                 "servicing-stop": { try await stopsOverAStagedUpdate($0) },
+                "app-window": { try await showsNotepadInItsOwnWindow($0) },
             ]
         }
 

@@ -71,10 +71,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         var shown: (resource: UInt32, rectangle: Rectangle)?
         // Whether a flush to it showed anything but black since the driver set it up on its resource.
         var isDrawn = false
-        // Counts its flushes and its cursor's moves, so that a view knows when there is something new to show, and
-        // the flushes alone, for frames without the cursor.
+        // Counts its flushes and its cursor's moves, so that a view knows when there is something new to show.
         var frames = 0
-        var pictures = 0
         var cursor: Cursor?
     }
 
@@ -280,11 +278,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     // With `deviceLock` held.
-    private func newFrame(on index: Int, picture: Bool = true) {
+    private func newFrame(on index: Int) {
         scanouts[index].frames += 1
-        if picture {
-            scanouts[index].pictures += 1
-        }
         changed(index)
     }
 
@@ -636,7 +631,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         guard let index = scanoutIndex(update.scanout) else { return }
         let x = Int(update.x)
         let y = Int(update.y)
-        defer { newFrame(on: index, picture: false) }
+        defer { newFrame(on: index) }
         guard shape else {
             scanouts[index].cursor?.x = x
             scanouts[index].cursor?.y = y
@@ -984,10 +979,6 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
 
     func frameCount(of index: Int) -> Int { deviceLock.withLock { scanouts[index].frames } }
 
-    var pictureCount: Int { pictureCount(of: 0) }
-
-    func pictureCount(of index: Int) -> Int { deviceLock.withLock { scanouts[index].pictures } }
-
     private static func image(of resource: Resource, in rectangle: Rectangle, alpha: Bool) -> CGImage? {
         guard let info = bitmapInfo(resource.format, alpha: alpha) else { return nil }
         let stride = resource.width * 4
@@ -1039,7 +1030,6 @@ final class VirtioGPUScanout: PresentedDisplay {
     var isDrawn: Bool { gpu.isDrawn(of: index) }
     var drawnSize: (width: Int, height: Int)? { gpu.drawnSize(of: index) }
     var frameCount: Int { gpu.frameCount(of: index) }
-    var pictureCount: Int { gpu.pictureCount(of: index) }
 }
 
 extension Data {

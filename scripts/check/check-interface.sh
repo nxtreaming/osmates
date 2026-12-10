@@ -118,7 +118,6 @@ fi
 CATALOGS=(
     OSMates OSMates/Localizable.xcstrings
     OSMatesWorker OSMatesWorker/Localizable.xcstrings
-    OSMatesAppLauncher OSMatesAppLauncher/Localizable.xcstrings
     "$INTERFACE" "$INTERFACE/Resources/Localizable.xcstrings"
 )
 for ((i = 0; i < ${#CATALOGS[@]}; i += 2)); do

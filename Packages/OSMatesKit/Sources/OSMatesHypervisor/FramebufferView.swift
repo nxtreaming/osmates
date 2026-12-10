@@ -64,11 +64,21 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     // What the worker tells it of the machine's other windows (ADR-0226).
     let hooks = DisplayWindowHooks()
     nonisolated private let promises = OperationQueue()
-    // Another view of the same display, which the display wakes as a watcher of its own (ADR-0249 point 14).
-    private var isCompanion = false
-    private var watcher: Int?
-    private var madeSurfaces: FrameSurfaces?
-    private var madePointer: DisplayPointer?
+    #if DEBUG
+        // A companion of the window's view, for the app window spike (ADR-0202).
+        private var isCompanion = false
+        private var companionToken: Int?
+        private var keyer: KeyColour?
+        // How far ahead of the step the display link's frame shows.
+        private var target = Duration.zero
+        var cut = DisplayCut.whole {
+            didSet {
+                guard cut != oldValue else { return }
+                applyCut()
+            }
+        }
+        var onShown: ((ShownFrame) -> Void)?
+    #endif
 
     private enum Leaving {
         case inside, asking, declined, dragging
@@ -220,21 +230,25 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         let wake: @Sendable () -> Void = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.woke() } }
         }
-        guard !isCompanion else {
-            if watcher == nil {
-                watcher = display.addWatcher(wake)
+        #if DEBUG
+            guard !isCompanion else {
+                if companionToken == nil {
+                    companionToken = display.addCompanion(wake)
+                }
+                return
             }
-            return
-        }
+        #endif
         display.onChange(wake)
     }
 
     private func stopWaking() {
-        guard !isCompanion else {
-            watcher.map(display.removeWatcher)
-            watcher = nil
-            return
-        }
+        #if DEBUG
+            guard !isCompanion else {
+                companionToken.map(display.removeCompanion)
+                companionToken = nil
+                return
+            }
+        #endif
         display.onChange(nil)
     }
 
@@ -263,6 +277,10 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     @objc private func step(_ link: CADisplayLink) {
+        #if DEBUG
+            target = .seconds(max(0, link.targetTimestamp - CACurrentMediaTime()))
+            defer { target = .zero }
+        #endif
         refresh()
         apply()
     }
@@ -270,7 +288,11 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     // Draws the newest frame once it is another, and takes the wake it answers. The link runs on while a scanout's
     // present waits or is on its way.
     func refresh() {
-        let isWoken = isCompanion ? watcher.map(display.takeWake(of:)) ?? false : display.takeWake()
+        #if DEBUG
+            let isWoken = isCompanion ? companionToken.map(display.takeWake(of:)) ?? false : display.takeWake()
+        #else
+            let isWoken = display.takeWake()
+        #endif
         followFramebuffer()
         let frame = display.frame
         let presenting = presentScanout()
@@ -285,13 +307,38 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     private func show(_ frame: FrameID) {
-        layer?.contents = display.image(cursor: look.drawsCursorIn)
-        shownFrame = frame
+        #if DEBUG
+            let started = ContinuousClock.now
+            let image = display.image(of: frame, cursor: look.drawsCursorIn || isCompanion)
+            let made = ContinuousClock.now
+            var keying: Duration?
+            if cut == .keyed, let image {
+                let keyer = keyer ?? KeyColour()
+                self.keyer = keyer
+                layer?.contents = keyer.key(image)
+                keying = made.duration(to: .now)
+            } else {
+                layer?.contents = image
+            }
+            shownFrame = frame
+            guard let onShown, let image else { return }
+            onShown(
+                ShownFrame(
+                    image: image, shownAt: .now + target, imageTime: started.duration(to: made),
+                    keyingTime: keying, isVisible: window?.occlusionState.contains(.visible) == true))
+        #else
+            layer?.contents = display.image(cursor: look.drawsCursorIn)
+            shownFrame = frame
+        #endif
     }
 
     // Nil while the window draws an image; else whether the presenter has a frame still to present. The layer keeps
     // the last frame while the driver replaces the scanout.
     private func presentScanout() -> Bool? {
+        #if DEBUG
+            // A companion cuts the frame's image, which an accelerated scanout's layer has not.
+            guard !isCompanion else { return nil }
+        #endif
         guard case .scanout(let source, let isLive) = display.windowSource else {
             if let scanout, !scanout.view.isHidden {
                 scanout.view.isHidden = true
@@ -372,6 +419,9 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         schedule.showsGPU = shown.isGPU
         guard shownFramebuffer.map({ $0 != shown }) ?? true else { return }
         shownFramebuffer = shown
+        #if DEBUG
+            applyCut()
+        #endif
         placeScanout()
         followPointerPlace()
         recentrePointer()
@@ -397,35 +447,59 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
     // How the view maps its points to the display's pixels.
     private var mapping: DisplayMapping? {
-        display.size.map { DisplayMapping(width: $0.width, height: $0.height) }
+        guard let size = display.size else { return nil }
+        #if DEBUG
+            if case .crop(let rect) = cut {
+                return .crop(rect)
+            }
+        #endif
+        return .whole(width: size.width, height: size.height)
     }
 
-    // MARK: - Other views of the display
+    #if DEBUG
+        // MARK: - A companion's cut (ADR-0202)
 
-    // The whole display and the same input, without drops, drags or Capture Pointer, for the desktop window of the
-    // apps-only view (ADR-0249 point 14).
-    func companion() -> any HypervisorDisplayView {
-        let view = FramebufferView(
-            display: display, index: index, input: input, wheelResolution: wheelResolution, guestCursor: guestCursor,
-            cursorShapes: cursorShapes, macPointer: macPointer)
-        view.isCompanion = true
-        return view
-    }
+        private func applyCut() {
+            guard let layer else { return }
+            switch cut {
+            case .whole:
+                layer.contentsGravity = .resizeAspect
+                layer.backgroundColor = NSColor.black.cgColor
+            case .crop:
+                layer.contentsGravity = .resize
+                layer.backgroundColor = NSColor.black.cgColor
+            case .keyed:
+                layer.contentsGravity = .resize
+                layer.backgroundColor = nil
+            }
+            let size = display.size ?? (0, 0)
+            layer.contentsRect =
+                mapping?.contentsRect(width: size.width, height: size.height)
+                ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+            followPointerPlace()
+        }
 
-    func surfaces() -> any DisplaySurfaces {
-        if let madeSurfaces { return madeSurfaces }
-        let made = FrameSurfaces(display: display)
-        madeSurfaces = made
-        return made
-    }
+        func companion(_ cut: DisplayCut) -> any DisplayCompanionView {
+            let view = FramebufferView(
+                display: display, index: index, input: input, wheelResolution: wheelResolution,
+                guestCursor: guestCursor, macPointer: macPointer)
+            view.isCompanion = true
+            view.cut = cut
+            return view
+        }
 
-    func pointer() -> DisplayPointer {
-        if let madePointer { return madePointer }
-        let made = DisplayPointer(
-            display: display, index: index, input: input, wheelResolution: wheelResolution, cursorShapes: cursorShapes)
-        madePointer = made
-        return made
-    }
+        var displaySize: (width: Int, height: Int)? {
+            display.size
+        }
+
+        func point(of pixel: DisplayPoint) -> CGPoint? {
+            mapping?.point(of: pixel, in: bounds)
+        }
+
+        func pixel(at point: CGPoint) -> DisplayPoint? {
+            mapping?.pixel(at: point, in: bounds)
+        }
+    #endif
 
     // MARK: - The person's keys
 
@@ -722,7 +796,9 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
     func holdPointer(_ holds: Bool) -> Bool {
         guard holds != holdsPointer else { return true }
-        guard !isCompanion else { return false }
+        #if DEBUG
+            guard !isCompanion else { return false }
+        #endif
         guard holds else {
             releasePointer()
             return true
@@ -959,3 +1035,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         return max(0, Double(seconds) + Double(attoseconds) / 1e18)
     }
 }
+
+#if DEBUG
+    extension FramebufferView: DisplayCompanionView {}
+#endif

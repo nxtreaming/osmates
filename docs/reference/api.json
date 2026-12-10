@@ -562,14 +562,6 @@
         "output": "schemas/0/cli/vm/act.json"
       },
       {
-        "command": "vm apps-only",
-        "exitStatuses": [
-          "checkFailed"
-        ],
-        "form": "value",
-        "output": "schemas/0/cli/vm/apps-only.json"
-      },
-      {
         "command": "vm clone",
         "exitStatuses": [],
         "form": "value",
@@ -1162,11 +1154,6 @@
         "input": "schemas/0/mcp/tools/type_text/input.json",
         "name": "type_text",
         "output": "schemas/0/mcp/tools/type_text/output.json"
-      },
-      {
-        "input": "schemas/0/mcp/tools/vm_apps_only/input.json",
-        "name": "vm_apps_only",
-        "output": "schemas/0/mcp/tools/vm_apps_only/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_clone/input.json",

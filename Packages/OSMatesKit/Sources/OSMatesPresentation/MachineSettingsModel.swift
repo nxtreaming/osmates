@@ -12,7 +12,7 @@ public final class MachineSettingsModel {
     public enum Field: Hashable, Sendable {
         case name, hostName
         case processors, memory, processorName, display, network, clipboard, dragAndDrop, policy, recording, mute,
-            microphone, isolate, appLaunchers
+            microphone, isolate
         case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, displayCount, secureBoot, egress
         case securityKey
         case camera, cameraDevice
@@ -767,19 +767,6 @@ public final class MachineSettingsModel {
 
     public func setDragAndDrop(_ on: Bool) async {
         await enqueue(.setting(.dragAndDrop(on)), field: .dragAndDrop)
-    }
-
-    // A Windows machine on the engine adds its apps to Applications; absent is on (ADR-0249 point 15).
-    public var offersAppLaunchers: Bool {
-        configuration?.takesAppLaunchers == true
-    }
-
-    public var appLaunchers: Bool {
-        configuration?.appLaunchers != false
-    }
-
-    public func setAppLaunchers(_ on: Bool) async {
-        await enqueue(.setting(.appLaunchers(on)), field: .appLaunchers)
     }
 
     // MARK: - What it reaches (ADR-0243)

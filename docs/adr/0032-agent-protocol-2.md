@@ -143,6 +143,3 @@ copy into the guest ran at 4 MB/s, and often stopped.
   configuration flags lack `CONFIGFLAG_DISABLED`. Both answer `instances`, the instances they changed, at most 64 in
   order, and fail on the first device the configuration manager refuses; the host closes the connection on an
   answer out of that shape.
-- [ADR-0249](0249-windows-apps-in-mac-windows.md) on 2026-12-09: `windows/watch` lists every window of the person's desktop for the apps-only view, and the
-  Windows agent adds `windows/arrange`, `windows/act`, `apps/list`, `apps/icon` (with its pixels beside the JSON) and
-  `apps/open`; the Linux and macOS agents answer them with -32007.

@@ -260,15 +260,6 @@ fn kernel() -> io::Result<String> {
     ))
 }
 
-#[cfg(windows)]
-pub fn windows_build() -> Option<u32> {
-    version_value("CurrentBuildNumber")
-        .and_then(|value| value.text())
-        .ok()?
-        .parse()
-        .ok()
-}
-
 // Windows 11 still names itself Windows 10 in ProductName; its builds start at 22000.
 #[cfg(windows)]
 fn operating_system() -> String {
@@ -276,7 +267,9 @@ fn operating_system() -> String {
     let Some(product) = text("ProductName") else {
         return "Windows".to_string();
     };
-    let build = windows_build().unwrap_or(0);
+    let build: u32 = text("CurrentBuildNumber")
+        .and_then(|build| build.parse().ok())
+        .unwrap_or(0);
     let product = if build >= 22000 {
         product.replacen("Windows 10", "Windows 11", 1)
     } else {

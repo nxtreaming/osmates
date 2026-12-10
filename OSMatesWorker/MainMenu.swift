@@ -14,12 +14,12 @@ enum MainMenu {
     static let cameraMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.camera")
 
     @MainActor
-    static func make(traits: MachineTraits, offersAppsOnly: Bool, submenuDelegate: NSMenuDelegate) -> NSMenu {
+    static func make(traits: MachineTraits, submenuDelegate: NSMenuDelegate) -> NSMenu {
         let menu = NSMenu()
         menu.addItem(item(with: applicationMenu()))
         menu.addItem(item(with: fileMenu()))
         menu.addItem(item(with: editMenu()))
-        menu.addItem(item(with: viewMenu(offersAppsOnly: offersAppsOnly)))
+        menu.addItem(item(with: viewMenu()))
         let machine = NSMenu(title: String(localized: "Machine"))
         machine.identifier = machineMenu
         machine.delegate = submenuDelegate
@@ -92,10 +92,9 @@ enum MainMenu {
     }
 
     // AppKit words Show/Hide Toolbar and Enter/Exit Full Screen as the window's state is, and the window the All
-    // Displays item as the mode is; ⌃⌘F stays the one window's (ADR-0226). Show Apps Only becomes Show Desktop while
-    // the apps show in windows of their own, ⌃⌘A either way (ADR-0249 point 2).
+    // Displays item as the mode is; ⌃⌘F stays the one window's (ADR-0226).
     @MainActor
-    private static func viewMenu(offersAppsOnly: Bool) -> NSMenu {
+    private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: String(localized: "View"))
         add(
             String(localized: "Show Toolbar"), #selector(NSWindow.toggleToolbarShown(_:)), "t", [.command, .option],
@@ -113,12 +112,6 @@ enum MainMenu {
         add(
             String(localized: "Always Show Toolbar in Full Screen"),
             #selector(MachineWindowController.toggleToolbarInFullScreen(_:)), to: menu)
-        if offersAppsOnly {
-            menu.addItem(.separator())
-            add(
-                MachineWindowWords.showAppsOnly, #selector(MachineWindowController.toggleAppsOnly(_:)), "a",
-                [.control, .command], to: menu)
-        }
         return menu
     }
 

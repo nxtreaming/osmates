@@ -1,5 +1,5 @@
 ---
-status: superseded by ADR-0249
+status: proposed
 date: 2026-11-13
 ---
 
@@ -151,6 +151,4 @@ date: 2026-11-13
   tests of that code and the `windows/watch` call of `agent-replies` sit behind the same condition, and
   `AppWindowSpikeSwitchTests` checks that these names appear only on Debug lines. The agent's `windows/watch`
   (point 2) stays in every build.
-- Superseded on 2026-12-09 by [ADR-0249](0249-windows-apps-in-mac-windows.md): the apps-only view ships with way one's
-  crop, chosen because each app gets its own Mac windows and Dock tile, which a keyed desktop cannot give. `windows/watch`
-  lists every app's windows, and the spike's Debug code and its `app-window` step are removed.
+

@@ -4,7 +4,7 @@ import OSMatesContracts
 import OSMatesDomain
 import Synchronization
 
-public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink, LauncherCatalog {
+public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
     private let connection: DaemonConnection
     private let networkObjects = Mutex<[UUID: XPCObject]>([:])
 
@@ -149,10 +149,6 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink, L
                     let socket = try await control.openView(view, viewer: viewer)
                     return (.view, XPCObject(try MessageEnvelope.attachment(for: socket)))
                 }
-                if case .seamlessEndpoint(let app, let opened) = request {
-                    let endpoint = try await control.seamlessEndpoint(app: app, opened: opened)
-                    return (.endpoint, XPCObject(try MessageEnvelope.attachment(for: endpoint)))
-                }
                 return (try await Self.reply(to: request, from: control), nil)
             } catch let error as ServiceError {
                 return (.failure(error), nil)
@@ -278,12 +274,6 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink, L
             return .bitLocker(try await control.bitLocker(request))
         case .waitForWindowsBoot(let timeout):
             return .windowsBoot(try await control.waitForWindowsBoot(timeout: timeout))
-        case .setSeamless(let on, let opening):
-            return .seamless(try await control.setSeamless(on, opening: opening))
-        case .seamlessState:
-            return .seamless(try await control.seamlessState())
-        case .seamlessEndpoint:
-            throw ServiceError.controlFailed("An endpoint goes as the reply's attachment.")
         }
     }
 
@@ -294,32 +284,6 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink, L
         case .done: return
         case .failure(let error): throw error
         default: throw XPCTransportError.unexpectedReply("remoteViewEnded")
-        }
-    }
-
-    public func launcherApps(_ apps: [GuestApp], digest: String, of machine: VirtualMachineID) async throws
-        -> LauncherIconsWanted
-    {
-        switch try await connection.send(.launcherApps(machine: machine, apps: apps, digest: digest)).reply {
-        case .launcherIconsWanted(let wanted): return wanted
-        case .failure(let error): throw error
-        default: throw XPCTransportError.unexpectedReply("launcherApps")
-        }
-    }
-
-    public func launcherIcon(_ icon: String, pixels: Data, of machine: VirtualMachineID) async throws {
-        switch try await connection.send(.launcherIcon(machine: machine, icon: icon, pixels: pixels)).reply {
-        case .done: return
-        case .failure(let error): throw error
-        default: throw XPCTransportError.unexpectedReply("launcherIcon")
-        }
-    }
-
-    public func openLauncher(of app: String, on machine: VirtualMachineID) async throws {
-        switch try await connection.send(.openLauncher(machine: machine, app: app)).reply {
-        case .done: return
-        case .failure(let error): throw error
-        default: throw XPCTransportError.unexpectedReply("openLauncher")
         }
     }
 

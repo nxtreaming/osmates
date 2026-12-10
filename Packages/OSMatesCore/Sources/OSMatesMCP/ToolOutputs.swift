@@ -60,8 +60,6 @@ public enum ToolOutputs {
             root = try parts.handle(.suspended)
         case "vm_sign_in":
             root = .object(["verification": try parts.plain(Verification.self)], required: ["verification"])
-        case "vm_apps_only":
-            root = .object(["appsOnly": try parts.plain(SeamlessState.self)], required: ["appsOnly"])
         case "vm_resize":
             root = .object(
                 [

@@ -380,5 +380,3 @@ Tools on this platform:
   with the seed `device-drivers`.
 - Point 7 is amended by [ADR-0248](0248-windows-3d-saves-memory-with-the-gpu-stopped.md) on 2026-12-09: the Windows
   program of `agent-replies` and its seed `device-drivers` gain `device/stop` and `device/start`.
-- Point 7 is amended by [ADR-0249](0249-windows-apps-in-mac-windows.md) on 2026-12-09: `agent-replies` reads the desktop's window list, the app list and an
-  app's icon in place of the spike's window list, with the seeds `desktop`, `desktop-inverted` and `desktop-locked`.

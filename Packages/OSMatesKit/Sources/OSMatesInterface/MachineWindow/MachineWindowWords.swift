@@ -104,38 +104,6 @@ public enum MachineWindowWords {
             bundle: .module)
     }
 
-    // View > Show Apps Only and Show Desktop, and the toolbar's Apps Only item (ADR-0249 point 2).
-    public static var showAppsOnly: String {
-        String(localized: "Show Apps Only", bundle: .module)
-    }
-
-    public static var showDesktop: String {
-        String(localized: "Show Desktop", bundle: .module)
-    }
-
-    public static var appsOnlyLabel: String {
-        String(
-            localized: "Apps Only", bundle: .module,
-            comment: "A toolbar item's label: the guest's apps in Mac windows of their own, without its desktop")
-    }
-
-    public static var showAppsOnlyHelp: String {
-        String(
-            localized: "Show each app of the machine in a Mac window of its own, without the Windows desktop.",
-            bundle: .module)
-    }
-
-    public static var showDesktopHelp: String {
-        String(localized: "Show the machine’s whole desktop in its window again.", bundle: .module)
-    }
-
-    // The worker's Dock menu, over the guest's apps by name.
-    public static var openApp: String {
-        String(
-            localized: "Open App", bundle: .module,
-            comment: "A Dock menu's submenu of the apps in the machine, which opens the one chosen")
-    }
-
     // View > Enter Full Screen on All Displays and its toolbar item (ADR-0226).
     public static var enterFullScreenOnAllDisplays: String {
         String(localized: "Enter Full Screen on All Displays", bundle: .module)

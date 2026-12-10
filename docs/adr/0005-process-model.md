@@ -63,6 +63,3 @@ own restart is still to be implemented.
   [ADR-0093](0093-daemon-updates-restore-running-machines.md): the app registers a
   third LaunchAgent, Remote's helper `osmates-remoted`, which exits 0 at each start until Remote serves
   something.
-- [ADR-0249](0249-windows-apps-in-mac-windows.md) (2026-12-09): a launcher osmatesd writes for each app of a Windows machine runs as a process of its own,
-  started by LaunchServices or by osmatesd for the worker, and holds that app's Mac windows; the machine stays in its
-  worker.

@@ -9,8 +9,7 @@
       "commandLine": "com.osmates.OSMates.Daemon.cli",
       "worker": "com.osmates.OSMates.Daemon.worker",
       "login": "com.osmates.OSMates.Daemon.login",
-      "remote": "com.osmates.OSMates.Daemon.remote",
-      "launcher": "com.osmates.OSMates.Daemon.launcher"
+      "remote": "com.osmates.OSMates.Daemon.remote"
     },
     "signingIdentifiers": {
       "app": "com.osmates.OSMates",
