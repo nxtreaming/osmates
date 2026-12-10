@@ -146,9 +146,6 @@
     "Finish updating OSMates" : {
 
     },
-    "Force ${machine} to stop" : {
-
-    },
     "Force Stop Machine" : {
 
     },
@@ -266,13 +263,7 @@
     "Shut Down Machine" : {
 
     },
-    "Shut down ${machine}" : {
-
-    },
     "Shutting Down" : {
-
-    },
-    "Start ${machine}" : {
 
     },
     "Start Machine" : {
@@ -290,9 +281,6 @@
     "Stopped" : {
 
     },
-    "Suspend ${machine}" : {
-
-    },
     "Suspend Machine" : {
 
     },
@@ -303,9 +291,6 @@
 
     },
     "Take Snapshot" : {
-
-    },
-    "Take a snapshot of ${machine}" : {
 
     },
     "Takes a snapshot of a machine, with its memory while it has some, as the Snapshots view does." : {

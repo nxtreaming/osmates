@@ -237,7 +237,9 @@ extension IntegrationTests {
 
         // Claude Code gives a tool's structured content to the model as JSON text, and to Code Mode's script as that
         // text, so a script chains OSMates' calls although tools/list carries no outputSchema (ADR-0130). A result's
-        // text past 50,000 characters would go to a file unless its tool set `anthropic/maxResultSizeChars`.
+        // text past 50,000 characters would go to a file unless its tool set `anthropic/maxResultSizeChars`. Code Mode
+        // runs only on Opus 5.5, Sonnet 5.5 and later, and otherwise starts with the ordinary tools, whatever model the
+        // account defaults to (code.claude.com/docs/en/code-mode).
         @Test(
             .enabled(if: clients.contains("claude")), .enabled(if: installed("claude"), "claude is not on PATH"),
             .timeLimit(.minutes(10)))
@@ -257,7 +259,7 @@ extension IntegrationTests {
             let ended = try IntegrationEnvironment.finished(
                 claude,
                 [
-                    "-p", Self.codeModePrompt(spec.name), "--settings",
+                    "-p", Self.codeModePrompt(spec.name), "--model", "claude-opus-5-5", "--settings",
                     #"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#, "--mcp-config",
                     try claudeConfiguration(server: teed(sending: sent, receiving: received)), "--strict-mcp-config",
                     "--allowedTools", "REPL,mcp__osmates__screen_capture,mcp__osmates__screen_wait",

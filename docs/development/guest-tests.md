@@ -713,7 +713,7 @@ own command-line tool, which must be installed and signed in. A client whose too
 start `osmates mcp` through `/bin/sh` and `tee`, which keep what each side sends.
 
 - `claude` reads the test pattern's square through `claude -p`, and chains `screen_capture` and `screen_wait` in one
-  Code Mode script.
+  Code Mode script. That row asks for `claude-opus-5-5`, since Code Mode runs only on Opus 5.5, Sonnet 5.5 and later.
 - Its task row makes a library Debian machine and runs `claude -p` reading stream-json with
   `CLAUDE_AUTO_BACKGROUND_TASKS=1`, its input open until the answer comes.
 - Its question row runs `claude -p` with no built-in tools and leaves it a question nobody answers. OSMates asks you on
