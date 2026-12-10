@@ -113,8 +113,11 @@ struct SharingPane: View {
                         ManagedFooter(identifier: "settings.sharing")
                     }
                     if model.isAgentSandbox {
-                        Text("An agent sandbox shares no folders, clipboard or dragged files with this Mac.", bundle: .module)
-                            .accessibilityIdentifier("settings.sharing.sandbox")
+                        Text(
+                            "An agent sandbox shares no folders, clipboard or dragged files with this Mac.",
+                            bundle: .module
+                        )
+                        .accessibilityIdentifier("settings.sharing.sandbox")
                     }
                     Text("OSMatesWorker may ask for access to a folder you add.", bundle: .module)
                     if model.error(of: .newShare) != nil {
