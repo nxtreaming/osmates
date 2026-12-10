@@ -6,12 +6,14 @@ import OSMatesTesting
 import Testing
 
 // ADR-0104: a throwaway run of a macOS machine waits in line with `queue`, its time to start counting from the clone's
-// launch; without it, the refusal names the source, whose clone no start can take.
+// launch on osmatesd's clock, which the test moves; without it, the refusal names the source, whose clone no start can
+// take.
 @Suite(.timeLimit(.minutes(1))) struct DisposableRunQueueTests {
     let launcher = FakeWorkerLauncher()
     let store = FakeMachineStore()
     let control = FakeMachineControl(guest: FakeGuestAgent { _ in GuestCommandResult(exitCode: 0) })
     let processes = FakeProcessMonitor()
+    let clock = ManualClock()
     let supervisor: VirtualMachineSupervisor
     let jobs: JobQueue
 
@@ -19,7 +21,7 @@ import Testing
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: .fake(store: store),
             hostNetwork: FakeHostNetwork(), processes: processes, processIdentifier: 1, version: "1",
-            timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
+            timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10), clock: clock))
         jobs = JobQueue(
             service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(), startTimeout: .seconds(1))
     }
@@ -65,7 +67,10 @@ import Testing
         let job = try await run(queue: true)
         try await waits(job)
 
-        try await Task.sleep(for: .seconds(2))
+        clock.advance(by: .seconds(2))
+        // Time for the job to look at the clock while in line; the clock stands still from here, so a busy runner's
+        // delays between the launch and the report count for nothing.
+        try await Task.sleep(for: .milliseconds(500))
 
         #expect(try await jobs.job(job.id, waiting: .zero).state == .running, "a wait in line counts for nothing")
         let mac1 = try await supervisor.info(of: "mac1").status.id
@@ -119,7 +124,7 @@ import Testing
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "ana"))
         try await store.update(base)
 
-        _ = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["true"]))))
+        let job = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["true"]))))
 
         var clone: MachineDetails?
         try await eventually {
@@ -129,5 +134,7 @@ import Testing
         #expect(clone?.owner?.processIdentifier == 1)
         #expect(clone?.ownedByRun == true)
         #expect(processes.watches(of: 1) == 0)
+        // No worker reports, and the clock that would end its start stands still.
+        try await jobs.cancelJob(job.id)
     }
 }

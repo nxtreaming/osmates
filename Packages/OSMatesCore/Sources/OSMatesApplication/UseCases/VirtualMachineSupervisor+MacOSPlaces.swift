@@ -97,6 +97,12 @@ extension VirtualMachineSupervisor {
         return nil
     }
 
+    // Whether a start's worker was launched, which its time to start counts from: not a wait in line, nor the start
+    // the line hands on before its launch (ADR-0104 point 9).
+    func hasLaunched(_ id: VirtualMachineID) -> Bool {
+        records[id].map { !$0.status.state.isFinal } ?? false
+    }
+
     private func lineWait(of id: VirtualMachineID, besides excluded: VirtualMachineID? = nil) -> StartWait? {
         startLine.wait(for: id, running: ownHolderNames(besides: excluded))
     }
