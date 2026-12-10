@@ -6,13 +6,17 @@ import os
 enum SeedImage {
     static let volumeName = CloudInitSeed.volumeName
 
-    static func write(_ seed: CloudInitSeed, guestAgent: URL?, to iso: URL) async throws {
-        try await write(.cloudInit(seed), guestAgent: guestAgent, to: iso)
+    static func write(
+        _ seed: CloudInitSeed, guestAgent: URL?, to iso: URL, hdiutil: String = DiscImage.hdiutil
+    ) async throws {
+        try await write(.cloudInit(seed), guestAgent: guestAgent, to: iso, hdiutil: hdiutil)
     }
 
-    static func write(_ seed: MachineSeed, guestAgent: URL?, to iso: URL) async throws {
+    static func write(
+        _ seed: MachineSeed, guestAgent: URL?, to iso: URL, hdiutil: String = DiscImage.hdiutil
+    ) async throws {
         do {
-            try await DiscImage.write(to: iso, volumeName: volumeName) { folder in
+            try await DiscImage.write(to: iso, volumeName: volumeName, hdiutil: hdiutil) { folder in
                 for (name, text) in seed.files {
                     try Data(text.utf8).write(to: folder.appending(path: name))
                 }
@@ -36,8 +40,11 @@ struct DiscImageError: Error {
 // An ISO 9660 image with Joliet names, which `hdiutil` writes from a folder. A disc that boots has `bootImage`, a file
 // of the folder, as its El Torito image for UEFI, without emulation, as Microsoft's oscdimg masters Windows media.
 enum DiscImage {
+    static let hdiutil = "/usr/bin/hdiutil"
+
     static func write(
-        to iso: URL, volumeName: String, bootImage: String? = nil, files populate: (URL) async throws -> Void
+        to iso: URL, volumeName: String, bootImage: String? = nil, hdiutil: String = hdiutil,
+        files populate: (URL) async throws -> Void
     ) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(
             path: "osmates-disc-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -70,7 +77,7 @@ enum DiscImage {
                 "-no-emul-boot", "-eltorito-platform", "0xEF", "-boot-load-size", String((size + 511) / 512),
             ]
         }
-        _ = try await Tool.run("/usr/bin/hdiutil", arguments + ["-o", iso.path, folder.path])
+        _ = try await Tool.run(hdiutil, arguments + ["-o", iso.path, folder.path])
     }
 }
 
@@ -153,6 +160,13 @@ enum MountedImage {
             throw WindowsMediaProblem.missingSetupFile(name)
         }
     }
+}
+
+// The Mac's tools the library runs.
+struct StorageTools: Sendable {
+    var hdiutil = DiscImage.hdiutil
+    var diskutil = MountedImage.diskutil
+    var sshKeygen = "/usr/bin/ssh-keygen"
 }
 
 enum Tool {
