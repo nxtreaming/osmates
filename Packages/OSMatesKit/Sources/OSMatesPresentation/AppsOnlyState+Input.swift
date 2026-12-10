@@ -169,11 +169,9 @@ extension AppsOnlyState {
     }
 
     // A paste presses the guest's paste keys, which reach the key window's guest window only once it has the focus: the
-    // window to focus first, nil when keys reach it already or Windows keeps it from the helper.
+    // window to focus first, nil when keys reach it already.
     public var pasteFocus: UInt64? {
-        guard phase == .on, let keyWindow, !keysReach(keyWindow), list?.window(keyWindow)?.elevated == false else {
-            return nil
-        }
+        guard phase == .on, let keyWindow, !keysReach(keyWindow) else { return nil }
         return keyWindow
     }
 

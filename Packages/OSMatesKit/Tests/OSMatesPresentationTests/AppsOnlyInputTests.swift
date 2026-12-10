@@ -219,6 +219,18 @@ import Testing
         #expect(state.hostActive(.worker, false).isEmpty)
     }
 
+    // Windows lets the helper focus an elevated window, which it cannot order.
+    @Test func anElevatedKeyWindowAsksTheFocus() {
+        var (state, _) = Tests.on([
+            Tests.window(1, z: 0), FakeGuestDesktop.window(2, z: 1, process: 900, elevated: true),
+        ])
+        let key = state.hostReported(
+            .worker,
+            [AppWindowReport(id: 1, windowNumber: 11), AppWindowReport(id: 2, windowNumber: 12, isKey: true)],
+            at: Tests.at(20))
+        #expect(key == [.readMacOrder, .act(2, .focus)])
+    }
+
     // MARK: - What the Mac does to a window (ADR-0249 point 10)
 
     @Test func theMacsMinimiseRestoreAndMoveGoToTheGuest() {

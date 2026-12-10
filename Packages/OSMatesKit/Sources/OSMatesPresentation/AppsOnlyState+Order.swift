@@ -35,7 +35,7 @@ extension AppsOnlyState {
         keyHost = hostWithKey
         if key != keyWindow {
             keyWindow = key
-            if let key, !keysReach(key), focusAsked != key, list?.window(key)?.elevated == false {
+            if let key, !keysReach(key), focusAsked != key {
                 focusAsked = key
                 effects.append(.act(key, .focus))
             }
