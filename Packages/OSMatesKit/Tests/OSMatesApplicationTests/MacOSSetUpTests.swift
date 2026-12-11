@@ -470,12 +470,15 @@ import Testing
         #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
     }
 
+    // Each poll of the screen is a round of the test's real time, so 3 seconds of 5 ms polls took over 30 seconds on a
+    // loaded runner.
     @Test func theSettleEndsWithTheBudget() async throws {
         let clock = ManualClock()
         let guest = Guest(clock: clock)
         var timing = Self.timing
         timing.budget = .seconds(3)
         timing.settle = .seconds(30)
+        timing.screenPoll = .milliseconds(100)
         timing.clock = clock
         let started = clock.now
         let setUp = guest.running(timing)
