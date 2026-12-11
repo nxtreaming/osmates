@@ -591,8 +591,14 @@ mod platform {
                     CStr::from_ptr(mount.f_fstypename.as_ptr()),
                 )
             };
-            point.to_bytes() == ROOT.as_bytes() && kind.to_bytes() == b"virtiofs"
+            is_share_mount(point.to_bytes(), kind.to_bytes())
         }))
+    }
+
+    // macOS's mount table names virtio-fs AppleVirtIOFS, where Linux's says virtiofs.
+    #[cfg(target_os = "macos")]
+    pub(super) fn is_share_mount(point: &[u8], kind: &[u8]) -> bool {
+        point == ROOT.as_bytes() && kind == b"AppleVirtIOFS"
     }
 
     // The kernel loads the virtiofs module for the mount; an image without it fails here, naming it.
@@ -1398,5 +1404,20 @@ osmates /mnt/osmates/work virtiofs rw,nosuid,nodev,relatime 0 0
         let params: ReplayParams =
             serde_json::from_value(serde_json::json!({ "items": items })).unwrap();
         assert_eq!(replay(params).unwrap_err().code, RpcError::INVALID_PARAMS);
+    }
+
+    // As getmntinfo lists the agent's mount in a macOS 27.2.1 guest.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sees_the_share_device_mounted_as_macos_names_it() {
+        assert!(platform::is_share_mount(
+            b"/Volumes/osmates",
+            b"AppleVirtIOFS"
+        ));
+        assert!(!platform::is_share_mount(b"/Volumes/osmates", b"apfs"));
+        assert!(!platform::is_share_mount(
+            b"/Volumes/My Shared Files",
+            b"AppleVirtIOFS"
+        ));
     }
 }
