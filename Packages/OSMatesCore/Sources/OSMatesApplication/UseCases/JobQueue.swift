@@ -618,14 +618,14 @@ extension JobQueue: JobService {
         guard wait >= .zero, wait <= Self.maximumWait else {
             throw ServiceError.invalidInput("A wait for a job lasts at most \(Self.maximumWait).")
         }
-        let deadline = ContinuousClock.now + wait
+        let deadline = service.now + wait
         while true {
             guard let status = entries[id]?.status else { throw ServiceError.noSuchJob(id.description) }
             if status.state.isFinal {
                 entries[id]?.isRead = true
                 return status
             }
-            if ContinuousClock.now >= deadline {
+            if service.now >= deadline {
                 return status
             }
             try await Task.sleep(for: .milliseconds(100))
@@ -639,14 +639,14 @@ extension JobQueue: JobService {
             throw ServiceError.invalidInput(
                 "Read 1 to \(GuestProcessLimits.maximumChunk) bytes, waiting at most \(Self.maximumWait).")
         }
-        let deadline = ContinuousClock.now + wait
+        let deadline = service.now + wait
         while true {
             guard let status = entries[id]?.status else { throw ServiceError.noSuchJob(id.description) }
             let total = status.output[stream] ?? 0
             guard offset <= total else {
                 throw ServiceError.invalidInput("The job has written \(total) bytes there, not \(offset).")
             }
-            if offset < total || status.state.isFinal || ContinuousClock.now >= deadline {
+            if offset < total || status.state.isFinal || service.now >= deadline {
                 let data =
                     offset < total
                     ? try await output.read(
