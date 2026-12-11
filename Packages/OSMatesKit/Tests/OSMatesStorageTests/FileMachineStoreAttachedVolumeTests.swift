@@ -118,7 +118,7 @@ extension FileMachineStoreTests {
 
         // The move is made in a clone, which a volume of another file system cannot make at once.
         @Test func refusesAMacOSDiskOnAVolumeThatCannotClone() async throws {
-            try await AttachedVolume.attach(in: fixture.root, size: "32m", fileSystem: "ExFAT") { volume in
+            try await AttachedVolume.attach(in: fixture.root, size: "32m", fileSystem: .exFAT) { volume in
                 let store = libraryStore(on: volume)
                 let id = VirtualMachineID()
                 let bundle = store.bundle(for: id)

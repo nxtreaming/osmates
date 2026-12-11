@@ -2,10 +2,17 @@ import Foundation
 import OSMatesApplication
 import OSMatesStorage
 
-// An APFS disk image attached for a test: another volume than the library's, and one whose space nothing else
-// changes, as the Mac's data volume's swings by gigabytes while other work runs.
+// A disk image's volume attached for a test: another volume than the library's, and one whose space nothing else
+// changes, as the Mac's data volume's swings by gigabytes while other work runs. Never APFS: macOS keeps each APFS
+// container a disk image brings in the kernel after its eject, until the Mac restarts.
 public struct AttachedVolume: Sendable {
     public static let name = "OSMatesTest"
+
+    public enum FileSystem: String, Sendable {
+        case hfsPlus = "HFS+"
+        // Allocates a file's whole size when it is set.
+        case exFAT = "ExFAT"
+    }
 
     public let image: URL
     private let point: PrivateMountPoint
@@ -17,10 +24,11 @@ public struct AttachedVolume: Sendable {
 
     // hdiutil once failed beside other disk image tools in the unit plan, so these run one at a time, with one retry.
     private static let tools = TurnQueue()
+    private static let hdiutil = "/usr/bin/hdiutil"
+    private static let diskutil = "/usr/sbin/diskutil"
 
-    // ExFAT for a volume that clones nothing and allocates a file's whole size when it is set.
     public nonisolated(nonsending) static func attach<Value>(
-        in folder: URL, size: String = "32m", fileSystem: String = "APFS",
+        in folder: URL, size: String = "32m", fileSystem: FileSystem = .hfsPlus,
         _ body: (AttachedVolume) async throws -> Value
     ) async throws -> Value {
         let volume = try await AttachedVolume(in: folder, size: size, fileSystem: fileSystem)
@@ -35,17 +43,17 @@ public struct AttachedVolume: Sendable {
         return value
     }
 
-    private init(in folder: URL, size: String, fileSystem: String) async throws {
+    private init(in folder: URL, size: String, fileSystem: FileSystem) async throws {
         image = folder.appending(path: "volume-\(UUID().uuidString).dmg")
-        try await Self.diskutil([
-            "image", "create", "blank", "--size", size, "--fs", fileSystem, "--volumeName", Self.name, image.path,
-        ])
+        // diskutil image create blank makes no HFS+ volume.
+        try await Self.run(
+            Self.hdiutil,
+            ["create", "-quiet", "-ov", "-size", size, "-fs", fileSystem.rawValue, "-volname", Self.name, image.path])
         let point = try PrivateMountPoint(in: folder)
         let attached: String
         do {
-            attached = try await Self.diskutil([
-                "image", "attach", "--nobrowse", "--mountPoint", point.url.path, image.path,
-            ])
+            attached = try await Self.run(
+                Self.diskutil, ["image", "attach", "--nobrowse", "--mountPoint", point.url.path, image.path])
         } catch {
             try? point.remove()
             throw error
@@ -59,27 +67,28 @@ public struct AttachedVolume: Sendable {
     }
 
     private func detach() async throws {
-        try await Self.diskutil(["eject", disk])
+        try await Self.run(Self.diskutil, ["eject", disk])
         try point.remove()
     }
 
     @discardableResult
-    private static func diskutil(_ arguments: [String]) async throws -> String {
+    private static func run(_ tool: String, _ arguments: [String]) async throws -> String {
         try await tools.run {
             do {
-                return try await run(arguments)
+                return try await once(tool, arguments)
             } catch {
-                return try await run(arguments)
+                return try await once(tool, arguments)
             }
         }
     }
 
-    private static func run(_ arguments: [String]) async throws -> String {
-        let ran = try await HostTool.run("/usr/sbin/diskutil", arguments, errorsInOutput: true)
+    private static func once(_ tool: String, _ arguments: [String]) async throws -> String {
+        let ran = try await HostTool.run(tool, arguments, errorsInOutput: true)
         let said = String(decoding: ran.output, as: UTF8.self)
         guard ran.status == 0 else {
             throw ToolFailure(
-                command: (["diskutil"] + arguments).joined(separator: " "), status: ran.status, output: said)
+                command: ([URL(filePath: tool).lastPathComponent] + arguments).joined(separator: " "),
+                status: ran.status, output: said)
         }
         return said
     }

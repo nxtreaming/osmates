@@ -2,7 +2,7 @@ import Foundation
 import OSMatesTesting
 import Testing
 
-// One APFS volume for a suite, attached before its first test and ejected after its last; its tests reach it as
+// One volume for a suite, attached before its first test and ejected after its last; its tests reach it as
 // `SharedVolume.current` and leave it as they found it.
 struct SharedVolume: SuiteTrait, TestScoping {
     @TaskLocal static var current: AttachedVolume?

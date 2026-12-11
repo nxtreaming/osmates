@@ -185,9 +185,15 @@ The integration suites are in `Packages/OSMatesIntegration`, which no unit test 
 
 Swift Testing runs a target's suites, and the tests of a suite, at once, unless `.serialized` puts a suite's tests in
 turn. The Images suites that download, unpack and convert disks stay in turn: run at once on CI's 3 cores, their waits
-for a partial download or a stub diskutil ran past their bounds. The `AttachedVolumes` suite shares one attached APFS
-volume through its `SharedVolume` trait, its tests one at a time, rather than attaching one for each test. A test that
-changes the process's signal dispositions does it in an exit test's process of its own.
+for a partial download or a stub diskutil ran past their bounds. A test that changes the process's signal dispositions
+does it in an exit test's process of its own.
+
+A unit test that needs a volume of its own attaches a small HFS+ disk image, or an ExFAT one for a volume that allocates
+a file's whole size when it is set. None is APFS: macOS keeps each APFS container a disk image brings in the kernel
+after its eject, until the Mac restarts, so every run would add more. `AttachedVolume` attaches a writable one, another
+volume than the library's, and the `AttachedVolumes` suite shares one through its `SharedVolume` trait, its tests one at
+a time, rather than attaching one for each test. The launch agent and app signature tests mount a read-only one, as a
+downloaded release is.
 
 `ScanoutHDRLookTests` shows an HDR test pattern in EDR for you to look at, with `make virgl`'s libraries.
 `make hdr-look` runs it for `HDR_SECONDS` (20); it runs only with `OSMATES_HDR_LOOK` set to the seconds to show it
