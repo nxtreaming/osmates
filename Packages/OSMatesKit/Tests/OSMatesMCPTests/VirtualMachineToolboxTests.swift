@@ -9,6 +9,8 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineToolboxTests {
     let control: FakeMachineControl
+    // A call's wait for its job and a held key count on it, so a slow runner can't run a wait out.
+    let clock = ManualClock()
     let harness: Harness
 
     init() throws {
@@ -23,7 +25,7 @@ import Testing
             control: control,
             recognizer: FakeTextRecognizer([
                 ScreenText(text: "Save", confidence: 0.9, x: 100, y: 200, width: 80, height: 20)
-            ]))
+            ]), clock: clock)
     }
 
     func startMachine(on harness: Harness? = nil) async throws {
@@ -129,7 +131,7 @@ import Testing
 
     @Test func saysWhyAStartWasRefused() async throws {
         let store = FakeMachineStore()
-        let harness = Harness(store: store)
+        let harness = Harness(store: store, clock: clock)
         try await store.update(
             MachineConfiguration(
                 name: "dev", operatingSystem: .linux, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
@@ -259,7 +261,8 @@ import Testing
     @Test func startsAMachineWithItsWindowClosed() async throws {
         let machine = try await harness.supervisor.createMachine(
             MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
-        _ = try await harness.callTool("vm_start", ["name": "dev", "open_window": false, "wait_seconds": 1])
+        _ = try await harness.callTool("vm_start", ["name": "dev", "open_window": false, "wait_seconds": 0])
+        #expect(await harness.launcher.untilLaunches(1))
 
         let assignment = try await harness.supervisor.checkIn(machine.id, worker: 9, control: control)
         #expect(!assignment.opensWindow)
@@ -1141,7 +1144,10 @@ extension VirtualMachineToolboxTests {
         control.refuseInput(
             with: .controlPausedByPerson(machine: "alpine", since: Self.tenFortyOne, interruptedInput: false), after: 1)
 
-        let result = try await act([["action": "hold_key", "text": "shift", "duration": 0.1]])
+        async let held = act([["action": "hold_key", "text": "shift", "duration": 0.1]])
+        #expect(await clock.untilSleepers(1))
+        clock.advance(by: .milliseconds(100))
+        let result = try await held
 
         #expect(result["isError"] == true)
         #expect(text(result).contains("Keys and buttons this session held were let go."), "\(text(result))")

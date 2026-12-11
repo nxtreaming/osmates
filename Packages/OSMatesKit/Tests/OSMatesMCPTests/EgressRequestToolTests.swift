@@ -14,9 +14,13 @@ extension VirtualMachineToolboxTests {
             for: id)
     }
 
+    // Recorded while the program runs: the result counts only refusals from a second before the job's start.
     @Test func aRefusalWhileAProgramRanIsThePersonsChoice() async throws {
         try await startMachine()
-        try await refuse("example.com", port: 443)
+        control.guest.responder = { _ in
+            try? await self.refuse("example.com", port: 443)
+            return GuestCommandResult(exitCode: 0)
+        }
 
         let result = try await harness.callTool("vm_exec", ["vm": "alpine", "argv": ["curl", "https://example.com"]])
 

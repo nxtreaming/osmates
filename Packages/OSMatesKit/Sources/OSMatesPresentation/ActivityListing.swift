@@ -42,6 +42,8 @@ public struct ActivityListing: Sendable {
         case rows
         // The same rows in the same order; these changed, as a call its result joined.
         case contents(IndexSet)
+        // The same rows in the same order with others above and below, as the tail and a page further back bring.
+        case added(above: Int, below: Int, changed: IndexSet)
     }
 
     // A machine with an identifier in loaded rows: its names, newest first, and its newest row that made or deleted it.
@@ -149,12 +151,13 @@ public struct ActivityListing: Sendable {
             matching.sort(by: sort.ordered)
         }
         guard !Task.isCancelled else { return nil }
+        let positions = positions(of: matching)
         return ActivityListing(
             rows: matching, today: today, generation: generation,
-            change: change(from: shown, to: matching, today: today), after: shown.generation, clients: seen.clients,
-            machines: seen.machines, filter: filter, sort: sort, epoch: epoch, pages: loaded.history.count,
-            freshCount: loaded.freshCount, replaced: loaded.replaced, rowsRead: read, positions: positions(of: matching)
-        )
+            change: change(from: shown, to: matching, at: positions, today: today), after: shown.generation,
+            clients: seen.clients, machines: seen.machines, filter: filter, sort: sort, epoch: epoch,
+            pages: loaded.history.count, freshCount: loaded.freshCount, replaced: loaded.replaced, rowsRead: read,
+            positions: positions)
     }
 
     // Pages read back in time after the shown listing's, whose rows come after its rows in the trail's order.
@@ -178,20 +181,23 @@ public struct ActivityListing: Sendable {
         }
         var rows = shown.rows
         var positions = shown.positions
+        var change = Change.contents([])
         if !added.isEmpty, shown.sort == .newestFirst {
             positions.reserveCapacity(rows.count + added.count)
             for (offset, row) in added.enumerated() {
                 positions[row.id] = rows.count + offset
             }
             rows += added
+            change = .added(above: 0, below: added.count, changed: [])
         } else if !added.isEmpty {
             rows = merged(rows, added.sorted(by: shown.sort.ordered), by: shown.sort)
             positions = Self.positions(of: rows)
+            change = .rows
         }
         guard !Task.isCancelled else { return nil }
         return ActivityListing(
             rows: rows, today: shown.today, generation: generation,
-            change: added.isEmpty ? .contents([]) : .rows, after: shown.generation, clients: seen.clients,
+            change: change, after: shown.generation, clients: seen.clients,
             machines: seen.machines, filter: shown.filter, sort: shown.sort, epoch: shown.epoch,
             pages: shown.pages + pages.count, freshCount: shown.freshCount, replaced: shown.replaced, rowsRead: read,
             positions: positions)
@@ -225,11 +231,18 @@ public struct ActivityListing: Sendable {
         return positions
     }
 
-    private static func change(from shown: ActivityListing, to rows: [ActivityRow], today: Date) -> Change {
-        guard shown.rows.count == rows.count, zip(shown.rows, rows).allSatisfy({ $0.id == $1.id }) else {
-            return .rows
-        }
-        guard Calendar.current.isDate(today, inSameDayAs: shown.today) else { return .contents(IndexSet(rows.indices)) }
-        return .contents(IndexSet(rows.indices.filter { shown.rows[$0] != rows[$0] }))
+    // The shown rows, when all of them are still here in a run of their own, keep their places in the table.
+    private static func change(
+        from shown: ActivityListing, to rows: [ActivityRow], at positions: [ActivityRow.ID: Int], today: Date
+    ) -> Change {
+        guard let first = shown.rows.first else { return rows.isEmpty ? .contents([]) : .rows }
+        guard let start = positions[first.id], start + shown.rows.count <= rows.count,
+            zip(shown.rows, rows[start...]).allSatisfy({ $0.id == $1.id })
+        else { return .rows }
+        let kept = start..<(start + shown.rows.count)
+        let sameDay = Calendar.current.isDate(today, inSameDayAs: shown.today)
+        let changed = IndexSet(kept.filter { !sameDay || rows[$0] != shown.rows[$0 - start] })
+        guard kept != rows.indices else { return .contents(changed) }
+        return .added(above: start, below: rows.count - kept.upperBound, changed: changed)
     }
 }

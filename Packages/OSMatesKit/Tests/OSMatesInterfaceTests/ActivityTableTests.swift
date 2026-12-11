@@ -20,8 +20,8 @@ import Testing
         await model.waitForRows()
         let next = ActivityTable.rows(of: model.listing)
         #expect(next.generation != shown.generation)
-        #expect(next.changed?.after == shown.generation)
-        #expect(next.changed?.rows == IndexSet(model.rows.indices))
+        #expect(next.change?.after == shown.generation)
+        #expect(next.change?.1 == .contents(IndexSet(model.rows.indices)))
         #expect(next.cell(index, "time").text.hasPrefix("Yesterday"))
         #expect(next.label(index).hasPrefix("Yesterday"))
     }

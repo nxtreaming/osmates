@@ -100,13 +100,15 @@ public struct ActivityTable: NSViewRepresentable {
     // Time reads against the listing's day, so a new day reloads every row's cells and label.
     public static func rows(of listing: ActivityListing) -> ListingTable.Rows {
         let (rows, today) = (listing.rows, listing.today)
-        let changed: (after: Int, rows: IndexSet)? =
+        let change: (after: Int, ListingTable.Change)? =
             switch listing.change {
             case .rows: nil
-            case .contents(let indexes): (listing.after, indexes)
+            case .contents(let indexes): (listing.after, .contents(indexes))
+            case .added(let above, let below, let changed):
+                (listing.after, .added(above: above, below: below, changed: changed))
             }
         return ListingTable.Rows(
-            generation: listing.generation, count: rows.count, changed: changed, id: { rows[$0].id },
+            generation: listing.generation, count: rows.count, change: change, id: { rows[$0].id },
             index: { listing.index(of: $0) }, cell: { index, column in cell(rows[index], column, today: today) },
             label: { index in label(of: rows[index], today: today) })
     }

@@ -129,7 +129,7 @@ struct SnapshotsTable: NSViewRepresentable {
             let offset = offset
             let pending = pending
             return ListingTable.Rows(
-                generation: generation, count: snapshots.count + offset, changed: nil,
+                generation: generation, count: snapshots.count + offset, change: nil,
                 id: { index in
                     index < offset ? SnapshotsTable.pendingRow : snapshots[index - offset].id.uuidString
                 },
