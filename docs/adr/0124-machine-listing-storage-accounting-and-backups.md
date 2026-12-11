@@ -228,9 +228,18 @@ at its next start ([ADR-0033](0033-clones-and-runs.md) point 5), but:
     speed in the first run and over it in the second, while RAW's own writes in order ranged from 238 to 1,700 MB/s
     within one row: the Mac's other work moves these speeds more than the format does. The rule did not hold in the
     first run, so Linux stays RAW, and `ForcedStops` with ASIF was not run.
-  - macOS was not measured: a macOS machine takes Apple's 25.6 GB restore image and up to 33 GiB while it installs,
-    and the Mac had 48 to 68 GB free, so one would have left it under the 20 GB it keeps free. macOS stays RAW: a
-    report says an ASIF disk does not give back what a macOS guest frees, and RAW does.
+  - macOS, measured the same evening on the same Mac: macOS 27.2.1 (26B131) with 4 CPUs and 8 GiB on a 64 GiB disk,
+    one run while the Mac's 1-minute load was about 29. A restart stands in for `fstrim`.
+
+    | Run | Format | Given back | Growth | Write in order | Write at random | Read in order | Read at random |
+    |---|---|---|---|---|---|---|---|
+    | 1 | RAW | 3.90 GiB | 1.21 GiB | 1,107 MB/s | 5,873 IOPS | 3,580 MB/s | 14,605 IOPS |
+    | 1 | ASIF | 3.89 GiB | 1.23 GiB | 810 MB/s (73%) | 5,448 IOPS (93%) | 6,386 MB/s | 17,309 IOPS |
+
+    Both formats gave the 4 GiB back as the guest deleted it, before the restart, so the report that an ASIF disk
+    keeps what a macOS guest frees did not hold here. ASIF wrote in order at 73% of RAW's speed, while RAW's own writes
+    in order ranged from 319 to 1,325 MB/s within the row. The rule did not hold, so macOS stays RAW, and `ForcedStops`
+    with ASIF was not run.
   - The kernel keeps no APFS object from OSMates' ASIF paths. On a 1 GB ASIF holding an APFS container and volume,
     200 rounds each of DiskImageKit's open read-only and read-write, reading the image's format, block count and
     size, then letting it go; the same open with a `VZDiskImageStorageDeviceAttachment` and a virtio-blk
