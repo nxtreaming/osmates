@@ -1,4 +1,5 @@
-// What `windows/watch` lists from GetTopWindow's chain, the WinEvents that move its generation, and arrangements.
+// What `windows/watch` lists from GetTopWindow's chain and the foreground, the WinEvents that move its generation, and
+// arrangements.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
@@ -226,6 +227,18 @@ pub struct Chained {
     pub corner_preference: Option<u32>,
     // The rectangle of the monitor MonitorFromWindow names.
     pub monitor: Frame,
+}
+
+// The Start menu, Search and the other windows of the shell's own bands are in neither GetTopWindow's chain nor
+// EnumWindows. The one that holds the foreground lies above every window of the desktop, so it goes first.
+pub fn with_foreground(mut chain: Vec<Chained>, foreground: Option<Chained>) -> Vec<Chained> {
+    if let Some(window) = foreground
+        && window.handle != 0
+        && !chain.iter().any(|chained| chained.handle == window.handle)
+    {
+        chain.insert(0, window);
+    }
+    chain
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -709,6 +722,28 @@ mod tests {
         assert_eq!(windows[1].frame, rect(100, 80, 1300, 900));
         assert_eq!(windows[1].outer, rect(92, 80, 1308, 908));
         assert_eq!(windows[1].dpi, 192);
+    }
+
+    #[test]
+    fn the_foreground_of_another_band_goes_first_and_one_in_the_chain_stays() {
+        let chain = vec![
+            window(4, 20, (900, 500, 2100, 1300)),
+            window(5, 10, (100, 80, 1300, 900)),
+        ];
+        let mut start = window(9, 40, (640, 204, 2240, 1704));
+        start.class = "Windows.UI.Core.CoreWindow".into();
+        let listed = select_all(&with_foreground(chain.clone(), Some(start)));
+        assert_eq!(
+            listed.iter().map(|w| (w.handle, w.z)).collect::<Vec<_>>(),
+            [(9, 0), (4, 1), (5, 2)]
+        );
+        let again = with_foreground(chain.clone(), Some(window(5, 10, (100, 80, 1300, 900))));
+        assert_eq!(again.iter().map(|w| w.handle).collect::<Vec<_>>(), [4, 5]);
+        assert_eq!(with_foreground(chain.clone(), None).len(), 2);
+        assert_eq!(
+            with_foreground(chain, Some(window(0, 40, (0, 0, 10, 10)))).len(),
+            2
+        );
     }
 
     #[test]

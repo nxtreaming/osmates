@@ -2273,13 +2273,14 @@ extension IntegrationTests {
                         name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
                         "@(Get-Process powershell | ? MainWindowTitle -eq 'Click Target').Count") == "1"
                 }, "the window to click")
-            let stream = try? SignpostStream(into: environment.workDirectory.appending(path: "\(name)-click.ndjson"))
+            var stream: SignpostStream?
             defer { stream?.stop() }
-            var streamed = false
             do {
+                stream = try SignpostStream(into: environment.workDirectory.appending(path: "\(name)-click.ndjson"))
                 try await stream?.waitUntilLive()
-                streamed = stream != nil
             } catch {
+                stream?.stop()
+                stream = nil
                 print("Click split: not recorded: \(error)")
             }
             let session = try MCPSession(environment: environment, machine: name)
@@ -2313,7 +2314,7 @@ extension IntegrationTests {
                         "\($0.offset + 1): \(milliseconds($0.element.took)), \($0.element.said)"
                     }
                     .joined(separator: "\n"))
-            guard streamed, let stream else { return }
+            guard let stream else { return }
             stream.stop()
             do {
                 let intervals = try stream.intervals().closed

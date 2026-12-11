@@ -58,7 +58,10 @@ ADR-0011 gave machines a display, screenshots and input; this builds on it.
 ## Consequences
 
 - An agent waits for the screen instead of sleeping, and knows when input had no visible effect. On Windows a
-  click shows in a new frame well within 200 ms.
+  click shows in a new frame well within 200 ms: on 2026-12-11, on fresh clones of the Windows base at loads 20 to 45,
+  the suite's first click took 58, 66 and 50 ms with the 2D GPU and 128 ms with 3D on. Most of a first click is its
+  delivery (43 to 123 ms), and its new frame is the pointer's move, 2 to 5 ms later; the clicks after it, with the
+  pointer in place, show the window's repaint 17 to 75 ms after delivery, 42 to 114 ms in all.
 - Counting frames on Virtualization.framework costs a capture stream while someone watches the display.
 - A shift-click costs 100 ms more on Virtualization.framework, for the two pauses.
 - macOS does not tell whether its screen is locked, and its privacy prompts come from a process that stays, so

@@ -281,11 +281,13 @@ final class FrameSurfaces: DisplaySurfaces {
         Task { [weak self] in self?.everySurfaceHeld?() }
     }
 
+    // A present that ends after the stop goes to no reader, so none holds its surface.
     private func hand(_ slot: Int, number: UInt64) {
+        guard let handler else { return }
         ring.filled(slot, number: number)
         let frame = DisplaySurfaceFrame(
             surface: ring.slots[slot].surface, slot: slot, number: number, width: ring.width, height: ring.height)
-        handler?(frame)
+        handler(frame)
     }
 
     private func texture(of slot: Int, on device: any MTLDevice) -> (any MTLTexture)? {

@@ -47,7 +47,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::{
     ActParams, Action, After, Answer, Chained, Display, Frame, HOOKS, Program, ROUNDED_BUILD,
     Shortcuts, ThreadAnswers, Window, Woke, guid_text, known_folder_form, moves, placements,
-    position_flags, select, work_area,
+    position_flags, select, with_foreground, work_area,
 };
 use crate::accessibility::windows::answers;
 use crate::apps::windows::{Apartment, known_folder_path, taken};
@@ -355,7 +355,8 @@ fn thread_of(window: *mut c_void) -> u32 {
     unsafe { GetWindowThreadProcessId(window, ptr::null_mut()) }
 }
 
-// The visible top-level windows, top first, as GetTopWindow's chain gives them.
+// The visible top-level windows, top first, as GetTopWindow's chain gives them, and the foreground when it is in
+// another band.
 fn chain(corners: bool) -> Vec<Chained> {
     let mut windows = Vec::new();
     // SAFETY: a null window asks for the top of the z-order.
@@ -371,7 +372,15 @@ fn chain(corners: bool) -> Vec<Chained> {
         // SAFETY: as above.
         handle = unsafe { GetWindow(handle, GW_HWNDNEXT) };
     }
-    windows
+    // SAFETY: a null or gone foreground fails each check, and the handle is read only after them.
+    let foreground = unsafe {
+        let foreground = GetForegroundWindow();
+        (!foreground.is_null()
+            && IsWindowVisible(foreground) != 0
+            && GetAncestor(foreground, GA_ROOT) == foreground)
+            .then(|| chained(foreground, corners))
+    };
+    with_foreground(windows, foreground)
 }
 
 fn chained(handle: *mut c_void, corners: bool) -> Chained {

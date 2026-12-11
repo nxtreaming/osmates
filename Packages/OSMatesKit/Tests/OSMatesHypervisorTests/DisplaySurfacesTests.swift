@@ -342,6 +342,35 @@ extension MachineDisplayTests {
         surfaces.stop()
     }
 
+    // Frames stop while every app window is covered; a present the GPU ends after that leaves its surface free, so the
+    // three surfaces still take three frames once frames go again.
+    @Test func aPresentThatEndsAfterTheStopHoldsNoSurface() async throws {
+        let source = FakeScanoutSource()
+        guard source.metalDevice != nil else { return }
+        let display = MachineDisplay(ramfb: nil)
+        let shown = AcceleratedDisplays(displays: [display], sources: [source])
+        shown.take(
+            .scanout(OSMatesGPU.GPUScanout(resource: 1, rectangle: GPURectangle(x: 0, y: 0, width: 320, height: 200))),
+            on: 0)
+        shown.take(.flushed, on: 0)
+        let surfaces = FrameSurfaces(display: display)
+        _ = surfaces.addReader()
+        start(surfaces)
+        surfaces.stop()
+        await source.settled()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(received.frames.isEmpty)
+        start(surfaces)
+        for count in 1...3 {
+            if count > 1 {
+                shown.take(.flushed, on: 0)
+            }
+            try await eventually(every: .milliseconds(5)) { received.frames.count == count }
+        }
+        #expect(Set(received.frames.map(\.slot)).count == 3, "each surface took a frame")
+        surfaces.stop()
+    }
+
     // A present the GPU never finishes holds its surface for a second at most.
     @Test func givesUpAPresentTheGPUNeverFinishes() async throws {
         let source = FakeScanoutSource()
