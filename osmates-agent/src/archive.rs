@@ -195,7 +195,8 @@ fn extract_with(input: &mut impl Read, folder: &Path, options: &Extraction) -> i
             }
             0 | b'0' | b'7' => {
                 make_parents(folder, &inside, options)?;
-                let mut file = File::create_new(&target).map_err(|error| about(&target, error))?;
+                let mode = octal(&header[100..108])?;
+                let mut file = create_file(&target, mode).map_err(|error| about(&target, error))?;
                 // Windows 11 takes CON or LPT1 in a folder as a name, and NUL still as its device.
                 if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
                     return Err(invalid(format!("{name} names a device in Windows")));
@@ -296,6 +297,23 @@ fn make_parents(folder: &Path, inside: &Path, options: &Extraction) -> io::Resul
         }
     }
     Ok(())
+}
+
+// The entry's permission bits less the umask, as bsdtar unpacks for an account, so an app's executables still run; no
+// set-ID or sticky bit.
+#[cfg(unix)]
+fn create_file(path: &Path, mode: u64) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    File::options()
+        .write(true)
+        .create_new(true)
+        .mode((mode & 0o777) as u32)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn create_file(path: &Path, _mode: u64) -> io::Result<File> {
+    File::create_new(path)
 }
 
 fn give(options: &Extraction, path: &Path) -> io::Result<()> {
@@ -956,11 +974,12 @@ mod tests {
         assert!(extract_with(&mut escaping.as_slice(), &scratch("links-escape"), &keeps).is_err());
     }
 
-    // An app bundle dropped on a macOS guest, packed as HostFiles packs it, unpacks with its frameworks' links.
+    // An app bundle dropped on a macOS guest, packed as HostFiles packs it, unpacks with its frameworks' links and its
+    // executables' permission bits.
     #[cfg(target_os = "macos")]
     #[test]
     fn unpacks_an_app_bundle_as_bsdtar_packs_it() {
-        use std::os::unix::fs::symlink;
+        use std::os::unix::fs::{PermissionsExt, symlink};
         let source = scratch("bundle");
         let framework = source.join("Tệp 😀.app/Contents/Frameworks/F.framework");
         fs::create_dir_all(framework.join("Versions/A/Resources")).unwrap();
@@ -971,6 +990,19 @@ mod tests {
         symlink("Versions/Current/Resources", framework.join("Resources")).unwrap();
         fs::create_dir_all(source.join("Tệp 😀.app/Contents/MacOS")).unwrap();
         fs::write(source.join("Tệp 😀.app/Contents/MacOS/app"), "main").unwrap();
+        for (file, mode) in [
+            ("Tệp 😀.app/Contents/MacOS/app", 0o755),
+            (
+                "Tệp 😀.app/Contents/Frameworks/F.framework/Versions/A/F",
+                0o4755,
+            ),
+            (
+                "Tệp 😀.app/Contents/Frameworks/F.framework/Versions/A/Resources/Info.plist",
+                0o644,
+            ),
+        ] {
+            fs::set_permissions(source.join(file), fs::Permissions::from_mode(mode)).unwrap();
+        }
         let packed = std::process::Command::new("/usr/bin/tar")
             .args([
                 "-c",
@@ -1012,6 +1044,16 @@ mod tests {
             fs::read(target.join("Tệp 😀.app/Contents/MacOS/app")).unwrap(),
             b"main"
         );
+        let mode = |path: PathBuf| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        let app = mode(target.join("Tệp 😀.app/Contents/MacOS/app"));
+        let library = mode(copied.join("Versions/A/F"));
+        assert!(app & 0o111 == 0o111, "the app's executable is {app:o}");
+        assert!(
+            library & 0o111 == 0o111 && library & 0o7000 == 0,
+            "the library is {library:o}"
+        );
+        let plist = mode(copied.join("Versions/A/Resources/Info.plist"));
+        assert_eq!(plist & 0o111, 0, "Info.plist is {plist:o}");
         // Without links kept, as in Windows, the bundle is refused whole.
         let refused =
             extract(&mut packed.stdout.as_slice(), &scratch("bundle-refused")).unwrap_err();
