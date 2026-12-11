@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import Synchronization
 import Testing
 
@@ -136,6 +137,7 @@ import Testing
         #expect(monitor.currentInterval == .milliseconds(250))
     }
 
+    // Three reads of 100 ms polled every 10 ms, none while another runs, however long a loaded Mac takes for them.
     @Test func keepsOneReadInFlight() async throws {
         let inFlight = Mutex((now: 0, most: 0, reads: 0))
         let monitor = VolumeMonitor(
@@ -154,11 +156,9 @@ import Testing
             }, base: { HostRoom.reserve }, interval: .milliseconds(10), liftedInterval: .milliseconds(5),
             report: { _ in })
         monitor.start()
-        try await Task.sleep(for: .milliseconds(500))
+        try await eventually { inFlight.withLock { $0.reads } >= 3 }
         monitor.stop()
-        let counts = inFlight.withLock { $0 }
-        #expect(counts.most == 1)
-        #expect(counts.reads >= 2 && counts.reads <= 6, "\(counts.reads) reads of 100 ms in 500 ms")
+        #expect(inFlight.withLock { $0.most } == 1)
     }
 
     @Test func endsReportsAtItsStop() {
