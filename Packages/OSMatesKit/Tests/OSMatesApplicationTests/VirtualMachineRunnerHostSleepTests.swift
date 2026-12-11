@@ -249,7 +249,8 @@ import Testing
     }
 
     // The grace counts only the time the guest ran, on both stop paths; Windows' agent refuses, so the button is
-    // pressed. 200 ms before the sleep and 250 after it leave the guest short of its 500.
+    // pressed. 200 ms before the sleep and 250 after it leave the guest short of its 500. The sleep's second passes at
+    // once, before the stop's loop looks again: the pause itself dates it.
     @Test(arguments: [false, true]) func aShutdownsGraceLeavesTheSleepOut(windows: Bool) async throws {
         let world = RunnerWorld(windows: windows, clock: clock)
         let (machine, run) = try await world.run()
@@ -261,7 +262,7 @@ import Testing
         try await eventually { machine.guest.powerOffs == 1 }
         try await pass(.milliseconds(200))
         await sleep(world)
-        try await pass(.seconds(1))
+        clock.advance(by: .seconds(1))
         await world.runner.hostAwoke()
         try await pass(.milliseconds(250))
         #expect(machine.stops == 0, "the sleep did not count")

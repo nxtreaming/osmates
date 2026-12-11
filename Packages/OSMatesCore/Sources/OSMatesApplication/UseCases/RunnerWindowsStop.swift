@@ -35,8 +35,10 @@ extension VirtualMachineRunner {
     // The runner's clock, so the Mac's sleep counts toward neither the grace, the stall nor the cap.
     struct WindowsStop {
         let started: SuspendingClock.Instant
-        // Nil once the stop waits for Windows.
+        // Nil once the stop waits for Windows. `graceSlept` is the guest's sleep when it was set: the end moves out by
+        // every pause for the Mac's sleep since (ADR-0109).
         var graceEnds: SuspendingClock.Instant?
+        var graceSlept: Duration
         var asked = false
         var accepted = false
         var pressed = false
@@ -46,11 +48,9 @@ extension VirtualMachineRunner {
         var update: WindowsScreen.UpdateWork?
         var readEnded: SuspendingClock.Instant?
         var clearReads = 0
-        // Neither the stall nor the cap counts the host's holds, and the grace's end moves out by a hold for the Mac's
-        // sleep (ADR-0109).
+        // Neither the stall nor the cap counts the host's holds.
         var held = Duration.zero
         var heldSince: SuspendingClock.Instant?
-        var sleepSince: SuspendingClock.Instant?
         var lastProgress = Duration.zero
         var writes: UInt64?
         var nextWatch: SuspendingClock.Instant?
@@ -71,12 +71,6 @@ extension VirtualMachineRunner {
                 held += now - since
                 heldSince = nil
             }
-            if reason == .hostAsleep, sleepSince == nil {
-                sleepSince = now
-            } else if reason != .hostAsleep, let since = sleepSince {
-                graceEnds = graceEnds.map { $0 + (now - since) }
-                sleepSince = nil
-            }
         }
     }
 
@@ -87,7 +81,7 @@ extension VirtualMachineRunner {
         _ machine: any RunningMachine, _ grace: Grace, started: SuspendingClock.Instant, since: Date,
         shown: WindowsScreen.UpdateWork?
     ) async -> String? {
-        var stop = WindowsStop(started: started, graceEnds: grace.ends, update: shown)
+        var stop = WindowsStop(started: started, graceEnds: grace.ends, graceSlept: grace.sleptBefore, update: shown)
         while !hasLetGo, !isForcingStop {
             let now = guestNow
             stop.noteHold(pauseReason, at: now)
@@ -144,7 +138,7 @@ extension VirtualMachineRunner {
             if stop.asked, await askAgain(&stop, at: now) {
                 continue
             }
-            if let ends = stop.graceEnds {
+            if let ends = stop.graceEnds.map({ $0 + (sleptTime - stop.graceSlept) }) {
                 if stop.pressed, !stopReadInFlight, stop.readEnded.map({ now - $0 >= timing.stopReadPause }) ?? true {
                     startStopRead()
                 }
@@ -206,6 +200,7 @@ extension VirtualMachineRunner {
         await report(.stopping, detail: Self.pressingAgain)
         try? await pressPowerButton(machine)
         stop.graceEnds = guestNow + grace.timeout
+        stop.graceSlept = sleptTime
         return true
     }
 

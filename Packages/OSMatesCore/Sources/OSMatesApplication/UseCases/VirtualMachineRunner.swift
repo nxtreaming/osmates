@@ -921,7 +921,9 @@ public actor VirtualMachineRunner {
         pauseReason = reason
         hostSleep.pauseChanges += 1
         let change = hostSleep.pauseChanges
-        quiet.hold(reason.description, at: guestNow)
+        let now = guestNow
+        quiet.hold(reason.description, at: now)
+        hostSleep.paused(reason, at: now)
         holdReadinessCheck()
         if reason.refusesWaitsForTheGuest {
             agentChanged()
@@ -938,7 +940,9 @@ public actor VirtualMachineRunner {
     func leavePause() async {
         guard pauseReason != nil else { return }
         pauseReason = nil
-        quiet.hold(isTakingSnapshot ? Self.takingSnapshot : nil, at: guestNow)
+        let now = guestNow
+        quiet.hold(isTakingSnapshot ? Self.takingSnapshot : nil, at: now)
+        hostSleep.paused(nil, at: now)
         await clipboard.sync?.observePause(nil)
         guard !isShuttingDown else { return }
         await forEachResizing { await $0.guestResumed() }
@@ -1148,7 +1152,8 @@ public actor VirtualMachineRunner {
         unansweredNotice = nil
         shutdownWait = nil
         let snapshotEnded = await waitForSnapshot()
-        var deadline = guestNow + (snapshotEnded ? timeout : .zero)
+        let deadline = guestNow + (snapshotEnded ? timeout : .zero)
+        let sleptBefore = sleptTime
         var isHeldPastTheGrace = false
         if pauseReason == .person || isPausing {
             isHeldPastTheGrace = await !liftPersonsPause(before: deadline)
@@ -1160,7 +1165,8 @@ public actor VirtualMachineRunner {
             await liftRoomHold(within: deadline - guestNow)
         }
         var grace = Grace(
-            timeout: timeout, ends: deadline, snapshotEnded: snapshotEnded, isHeldPastTheGrace: isHeldPastTheGrace)
+            timeout: timeout, ends: deadline, sleptBefore: sleptBefore, snapshotEnded: snapshotEnded,
+            isHeldPastTheGrace: isHeldPastTheGrace)
         let reason: String?
         if isWindowsOnEngine {
             reason = await stopWindows(machine, grace, started: started, since: since, shown: shownWork)
@@ -1169,22 +1175,16 @@ public actor VirtualMachineRunner {
                 await report(.stopping, detail: "Turning the paused machine off.")
             }
             var asked = false
-            var sleepHeldSince: SuspendingClock.Instant?
             while !hasLetGo, !isForcingStop {
                 if pauseReason == .hostAsleep {
-                    sleepHeldSince = sleepHeldSince ?? guestNow
                     try? await Task.sleep(for: .milliseconds(100))
                     continue
                 }
-                if let since = sleepHeldSince {
-                    deadline = deadline + (guestNow - since)
-                    sleepHeldSince = nil
-                }
-                guard guestNow < deadline else { break }
+                guard guestNow < grace.end(after: sleptTime) else { break }
                 if let pauseReason {
                     guard case .volumeLow = pauseReason, !hasLiftedRoom else { break }
                     hasLiftedRoom = true
-                    await liftRoomHold(within: deadline - guestNow)
+                    await liftRoomHold(within: grace.end(after: sleptTime) - guestNow)
                     if self.pauseReason != nil { break }
                 } else if !asked, await machine.canRequestStop {
                     // A pause that ends the wait for the agent's yes leaves the guest to be asked again.
@@ -1193,7 +1193,7 @@ public actor VirtualMachineRunner {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
             }
-            grace.hasRunOut = asked && guestNow >= deadline
+            grace.hasRunOut = asked && guestNow >= grace.end(after: sleptTime)
             reason = hasLetGo || isForcingStop ? nil : cutReason(asked: asked, grace)
         }
         if let reason, !hasLetGo, !isForcingStop {
@@ -1213,11 +1213,17 @@ public actor VirtualMachineRunner {
     struct Grace {
         var timeout: Duration
         var ends: SuspendingClock.Instant
+        // The guest's sleep before `ends` was set; the grace ends later by every pause for the Mac's sleep since.
+        var sleptBefore: Duration
         var snapshotEnded: Bool
         var isHeldPastTheGrace: Bool
         // The guest was asked and the grace ended. The lift for room ends with it and holds the machine again, so a
         // hold by then is the grace's end, not the volume's.
         var hasRunOut = false
+
+        func end(after slept: Duration) -> SuspendingClock.Instant {
+            ends + (slept - sleptBefore)
+        }
     }
 
     // Why a machine still running after the grace, or held by the host, is turned off (ADR-0049).
@@ -1971,6 +1977,9 @@ public actor VirtualMachineRunner {
 
     // Now on `timing.clock`, which every wait and age of the run counts.
     nonisolated var guestNow: SuspendingClock.Instant { clockNow() }
+
+    // All the time the guest was paused for the Mac's sleep, from each pause's start to its end (ADR-0109).
+    var sleptTime: Duration { hostSleep.slept(at: guestNow) }
 
     nonisolated func sleep(for duration: Duration) async throws {
         try await timing.clock.sleep(for: duration)
