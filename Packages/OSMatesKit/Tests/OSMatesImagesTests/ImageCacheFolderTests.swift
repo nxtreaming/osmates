@@ -63,7 +63,8 @@ extension ImageDownloadTests {
         #expect(a == b && ImageServer.requests(for: "/restore.ipsw") == 1)
     }
 
-    // A download that runs keeps its folder, and holds the cache against a move.
+    // A download that runs keeps its folder, and holds the cache against a move. Its partial file is made before its
+    // request goes out: the test waits for the bytes, so that no request of its own reaches the next test's server.
     @Test func findsItsFolderAgainOnlyWhileNothingUsesIt() async throws {
         ImageServer.reset(files: ["/restore.ipsw": disk])
         ImageServer.stall("/restore.ipsw", after: 1 << 20)
@@ -72,7 +73,7 @@ extension ImageDownloadTests {
         let image = restoreImage
         let download = Task { try await cache.restoreImage(image) { _ in } }
         let partial = folder("Images").appending(path: "macos-25A354.download")
-        try await eventually { FileManager.default.fileExists(atPath: partial.path) }
+        try await eventually { Self.size(of: partial) == 1 << 20 }
 
         place.url = folder("Drive Images")
         #expect(!(await cache.isCached(image)))
