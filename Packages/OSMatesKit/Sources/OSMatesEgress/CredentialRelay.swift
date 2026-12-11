@@ -111,11 +111,12 @@ final class CredentialRelay: DivertedConnection, @unchecked Sendable {
         else { return end(reset: true) }
         let connection = NWConnection(host: .ipv4(.loopback), port: port, using: .tcp)
         other = connection
+        // A refused connection waits for another path instead of failing.
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
                 self?.admit(connection, host: host, filter: filter, queue: queue)
-            case .failed, .cancelled:
+            case .waiting, .failed, .cancelled:
                 self?.end(reset: true)
             default:
                 break
@@ -167,7 +168,7 @@ final class CredentialRelay: DivertedConnection, @unchecked Sendable {
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready: self?.splice(connection)
-            case .failed: self?.end(reset: true)
+            case .waiting, .failed: self?.end(reset: true)
             case .cancelled: self?.end(reset: false)
             default: break
             }

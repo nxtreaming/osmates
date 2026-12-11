@@ -245,12 +245,12 @@ public struct DisposableRun: Sendable {
     private static let signInAttempts = 3
 
     // A Windows clone sets up its new devices, and may restart, while its agent answers and before any login screen
-    // shows. The wait counts only the time the guest writes nothing to its disks and its session stays as it was, up
-    // to `startTimeout`, and 10 minutes in all (ADR-0071). A Linux desktop's account has no password: its login screen
-    // waits for the autologin, and one that stays is refused (ADR-0136). A Linux clone with a display waits for a
-    // session with a user, through answers early in its boot that are not graphical yet.
+    // shows. The wait counts, on osmatesd's clock, only the time the guest writes nothing to its disks and its session
+    // stays as it was, up to `startTimeout`, and 10 minutes in all (ADR-0071). A Linux desktop's account has no
+    // password: its login screen waits for the autologin, and one that stays is refused (ADR-0136). A Linux clone with
+    // a display waits for a session with a user, through answers early in its boot that are not graphical yet.
     private func settledSession(of clone: MachineConfiguration, source: String) async throws -> GuestSessionState {
-        let started = SuspendingClock.now
+        let started = service.now
         var counted = Duration.zero
         var last = started
         var previous: GuestSessionState?
@@ -278,7 +278,7 @@ public struct DisposableRun: Sendable {
             } catch {
                 silence = nil
             }
-            let now = SuspendingClock.now
+            let now = service.now
             let wrote = silence?.sinceWrite.map { $0 < max(now - last, Self.writeWindow) } ?? false
             if !changed, !wrote {
                 counted += now - last

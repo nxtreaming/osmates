@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesExpectations
 import OSMatesTesting
@@ -56,17 +57,38 @@ final class Loopback: @unchecked Sendable {
         return connection
     }
 
+    struct Read: Sendable {
+        var data: Data?
+        // The connection ended or failed.
+        var ended: Bool
+        var error: NWError?
+    }
+
+    // One read of at most `maximum` bytes. Network never ends a read that nothing answers, and a time limit's cancel
+    // does not reach it, so past `limit` or at the test's cancel the read records an issue and cancels the connection.
+    static func read(_ connection: NWConnection, maximum: Int, limit: Duration = .seconds(10)) async -> Read? {
+        do {
+            return try await withDeadline(limit) {
+                await withCheckedContinuation { done in
+                    connection.receive(minimumIncompleteLength: 1, maximumLength: maximum) { data, _, complete, error in
+                        done.resume(returning: Read(data: data, ended: complete || error != nil, error: error))
+                    }
+                }
+            }
+        } catch {
+            connection.cancel()
+            Issue.record("Nothing came on the connection within \(limit): \(error)")
+            return nil
+        }
+    }
+
     // What arrives until `count` bytes or the end; the end comes as nil data with the connection ended or failed.
     static func receive(_ connection: NWConnection, count: Int) async -> (bytes: [UInt8], ended: Bool) {
         var bytes: [UInt8] = []
         while bytes.count < count {
-            let (data, ended) = await withCheckedContinuation { done in
-                connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, complete, error in
-                    done.resume(returning: (data, complete || error != nil))
-                }
-            }
-            bytes += data.map(Array.init) ?? []
-            if ended { return (bytes, true) }
+            guard let read = await read(connection, maximum: 65536) else { return (bytes, false) }
+            bytes += read.data.map(Array.init) ?? []
+            if read.ended { return (bytes, true) }
         }
         return (bytes, false)
     }
@@ -201,13 +223,9 @@ final class Loopback: @unchecked Sendable {
         let relay = try await Self.relay(on: guest, to: refusing.port) { _ in ended.set(true) }
 
         Loopback.send(Self.request, on: client)
-        let error: NWError? = await withCheckedContinuation { done in
-            client.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, error in
-                done.resume(returning: error)
-            }
-        }
+        let read = await Loopback.read(client, maximum: 1)
 
-        #expect(error == .posix(.ECONNRESET), "reset, not a clean end")
+        #expect(read?.error == .posix(.ECONNRESET), "reset, not a clean end")
         try await eventually("the relay ended", timeout: .seconds(3)) { ended.value }
         _ = relay
     }

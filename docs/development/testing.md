@@ -112,8 +112,11 @@ Work that blocks runs on a thread of its own, never on Swift's cooperative pool.
 a runner with few cores, a handful of blocked threads stop every test in the process, and a `.timeLimit` trait, which
 needs the pool to fire, never ends them. `OSMatesTesting` has `TestThread` for blocking work, `LoopbackPeer` for a
 socket whose reads and writes wait on a dispatch source, and `FakeGate` for a fake's hold. `PlayedAgent` in
-`OSMatesGuestAgentTests` plays the agent's end of a socket pair on a `Thread`, with a read limit (`SO_RCVTIMEO`). Every
-wait has a bound and passes a cancel on ([Code conventions](conventions.md#rules-every-change-follows)).
+`OSMatesGuestAgentTests` plays the agent's end of a socket pair on a `Thread`, with a read limit (`SO_RCVTIMEO`). A
+time limit's cancel does not end a continuation that ignores it either: Network.framework never ends a read that
+nothing answers, so `Loopback.read` in `OSMatesEgressTests` ends at its bound or the test's cancel and cancels its
+connection. Every wait has a bound and passes a cancel on
+([Code conventions](conventions.md#rules-every-change-follows)).
 
 A system call can block too. With low-latency rate control, VideoToolbox's first compression session makes a reaction
 observer that lists the Mac's cameras through CoreMediaIO, and on hosted runners that list sometimes never comes:
@@ -136,12 +139,14 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
 - Code that waits on time takes the clock it counts, as a `Clock` parameter or its `Timing`'s or `Limits`' `clock`, and
   the real one by default. `VirtualMachineRunner` and `VirtualMachineSupervisor` count every wait, deadline and age of a
   run on their `Timing.clock`, the suspending clock unless a test gives another (ADR-0109), and the runner hands its
-  clock to a macOS set-up and to its displays' changes, whose tries after a sign-in last 5 seconds of it. Guest agent
-  replies, MCP limits, Virtualization.framework's start limit, vmnet calls, a pairing dial, keyboard turns and
-  handovers, a network link's cycle, a recording's looks, the notices' hang and memory waits, the summary of a guest's
-  refused requests, Activity's tail interval, a forward's UDP idle, retries and notices, and a diagnostics collection's
-  bounds wait the same way. Leases and the agent pointer's pace stay on the Mac's time, and so do the runner's
-  re-checks of its own state every 50 to 100 ms, whose deadlines count on its clock.
+  clock to a macOS set-up and to its displays' changes, whose tries after a sign-in last 5 seconds of it. A job's wait
+  for its end or its output, and a throwaway run's waits for its clone's start and desktop, count on the supervisor's
+  clock. Guest agent replies, MCP limits, Virtualization.framework's start limit, vmnet calls, a pairing dial, keyboard
+  turns and handovers, a network link's cycle, a recording's looks, the notices' hang and memory waits, the summary of
+  a guest's refused requests, Activity's tail interval, a forward's UDP idle, retries and notices, and a diagnostics
+  collection's bounds wait the same way. Leases, the agent pointer's pace and a sign-in's verification and focus
+  rounds stay on the Mac's time, and so do the runner's re-checks of its own state every 50 to 100 ms, whose deadlines
+  count on its clock.
 - A test hands such code a `ManualClock` from `OSMatesTesting`, waits until `sleepers` says the code waits on it, with
   `untilSleepers(_:)` rather than a timed `eventually`, and moves it with `advance(by:)`. A limit is checked on that clock: moved to just short of it, the
   waiter still sleeps; moved the rest of the way, it answers. "Nothing happens meanwhile" moves the clock past the time
@@ -156,8 +161,9 @@ the Mac's clock fails there and nowhere else. Time a test needs passes on a cloc
   take, and counts those waits.
 - A test that waits for something to happen, not for time to pass, waits for the event: a scripted guest agent holds
   its reply until the test signals it, a download's cancel waits until the partial file has its bytes, a stop that
-  waits for a snapshot is seen waiting by the runner's `agentWaiters`, and a machine's second setting change by the
-  supervisor's `turns`. A model's observable state is waited for with `observing(until:)` from
+  waits for a snapshot is seen waiting by the runner's `agentWaiters`, a machine's second setting change by the
+  supervisor's `turns`, and a throwaway clone's desktop changes at the run's waits for its agent, through the fake
+  machine control's `onAgentWait`. A model's observable state is waited for with `observing(until:)` from
   `OSMatesExpectations`, which looks again at each change of what its condition read: a target's `@MainActor` suites
   share one main thread, and on CI's 3 cores a library model's load waited more than 3 seconds for its turns. A fake's
   count is waited for the same way, through a `CountWatch` it keeps: the clock's sleepers, the Dock tile's pictures,

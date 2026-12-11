@@ -311,8 +311,18 @@ public final class FakeMachineControl: MachineControl {
 
     private let agentRefusal = Mutex<ServiceError?>(nil)
 
+    private let agentWaitHook = Mutex<@Sendable () -> Void>({})
+
+    // What the guest does at each wait for its agent, before the wait answers, as a clone that sets up its devices
+    // and then shows its login screen.
+    public var onAgentWait: @Sendable () -> Void {
+        get { agentWaitHook.withLock { $0 } }
+        set { agentWaitHook.withLock { $0 = newValue } }
+    }
+
     public func waitForAgent(upTo wait: Duration) async throws -> GuestAgentWait {
         await pass("waitForAgent")
+        agentWaitHook.withLock { $0 }()
         if let refusal = agentWaitRefusal { throw refusal }
         if let since = agentSilentSince {
             try await Task.sleep(for: wait)

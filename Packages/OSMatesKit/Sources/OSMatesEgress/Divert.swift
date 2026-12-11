@@ -340,9 +340,14 @@ final class HTTPRelay: DivertedConnection, @unchecked Sendable {
         let connection = NWConnection(host: host, port: port, using: connector.parameters())
         upstream = connection
         // A connection closed both ways fails too ("irrecoverably closed") while its last bytes wait to be read, so the
-        // server's reads decide: its end closes the guest's side, its error resets it.
+        // server's reads decide: its end closes the guest's side, its error resets it. A refused connection waits for
+        // another path instead, and a read asked for once it waits never ends, so the wait resets the guest.
         connection.stateUpdateHandler = { [weak self] state in
-            if case .cancelled = state { self?.end(reset: false) }
+            switch state {
+            case .cancelled: self?.end(reset: false)
+            case .waiting: self?.end(reset: true)
+            default: break
+            }
         }
         connection.start(queue: queue)
         readUpstream(connection)
