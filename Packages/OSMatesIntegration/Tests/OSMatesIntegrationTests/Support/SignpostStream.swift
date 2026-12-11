@@ -51,6 +51,7 @@ final class SignpostStream: @unchecked Sendable {
 
     init(into file: URL) throws {
         self.file = file
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: file.path, contents: nil)
         process.executableURL = URL(filePath: "/usr/bin/log")
         process.arguments = [
