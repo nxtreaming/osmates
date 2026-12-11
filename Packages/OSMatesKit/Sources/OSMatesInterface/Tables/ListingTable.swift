@@ -42,12 +42,20 @@ public final class ListingTable: NSObject {
         }
     }
 
+    // How rows differ from the ones shown before them.
+    public enum Change: Equatable, Sendable {
+        // The same rows in the same order; these changed.
+        case contents(IndexSet)
+        // The same rows in the same order with others above and below them; `changed` indexes all the rows.
+        case added(above: Int, below: Int, changed: IndexSet)
+    }
+
     // The rows to show. Their cells are asked for only while on screen.
     public struct Rows {
         public var generation: Int
         public var count: Int
-        // The same rows in the same order as the listing of generation `after`, these changed; nil for any other rows.
-        public var changed: (after: Int, rows: IndexSet)?
+        // How these rows differ from the listing of generation `after`; nil for other rows.
+        public var change: (after: Int, Change)?
         public var id: (Int) -> String
         public var index: (String) -> Int?
         public var cell: (Int, _ column: String) -> Cell
@@ -59,7 +67,7 @@ public final class ListingTable: NSObject {
         public var isSelectable: (Int) -> Bool
 
         public init(
-            generation: Int, count: Int, changed: (after: Int, rows: IndexSet)?, id: @escaping (Int) -> String,
+            generation: Int, count: Int, change: (after: Int, Change)?, id: @escaping (Int) -> String,
             index: @escaping (String) -> Int?, cell: @escaping (Int, String) -> Cell, label: @escaping (Int) -> String,
             value: @escaping (Int) -> String? = { _ in nil },
             help: @escaping (Int, String) -> String? = { _, _ in nil },
@@ -67,7 +75,7 @@ public final class ListingTable: NSObject {
         ) {
             self.generation = generation
             self.count = count
-            self.changed = changed
+            self.change = change
             self.id = id
             self.index = index
             self.cell = cell
@@ -78,7 +86,7 @@ public final class ListingTable: NSObject {
         }
 
         @MainActor static let none = Rows(
-            generation: -1, count: 0, changed: nil, id: { _ in "" }, index: { _ in nil }, cell: { _, _ in .text("") },
+            generation: -1, count: 0, change: nil, id: { _ in "" }, index: { _ in nil }, cell: { _, _ in .text("") },
             label: { _ in "" })
     }
 
@@ -177,38 +185,42 @@ public final class ListingTable: NSObject {
         guard rows.generation != self.rows.generation else { return }
         let previous = self.rows
         self.rows = rows
-        if let changed = rows.changed, changed.after == previous.generation, rows.count == previous.count {
-            // Every changed row: the table keeps views for rows it prepared off screen too.
-            tableView.reloadData(forRowIndexes: changed.rows, columnIndexes: IndexSet(tableView.tableColumns.indices))
-            tableView.enumerateAvailableRowViews { rowView, row in
-                if changed.rows.contains(row) {
-                    describe(rowView, row: row)
-                }
+        switch rows.change {
+        case (previous.generation, .contents(let changed))? where rows.count == previous.count:
+            reload(changed)
+        case (previous.generation, .added(let above, let below, let changed))?
+        where rows.count == previous.count + above + below:
+            // The rows shown keep their row views, and only the added ones that come on screen are made.
+            let anchor = topRow(of: previous)
+            resize {
+                tableView.insertRows(
+                    at: IndexSet(0..<above).union(IndexSet((rows.count - below)..<rows.count)), withAnimation: [])
             }
-            return
+            reload(changed)
+            restoreSelection()
+            keep(anchor)
+        default:
+            replace(previous)
         }
+    }
+
+    // The row views the table has, off screen too, and their cells show the new rows: reloadData drops them all with
+    // the cells it keeps for reuse. Rows removed at the end keep their cells for reuse, which noteNumberOfRowsChanged
+    // does not; a selection they drop is not the person's. Rows added at the end come with their cells.
+    private func replace(_ previous: Rows) {
         let anchor = topRow(of: previous)
-        // The row views the table has, off screen too, and their cells show the new rows: reloadData drops them all
-        // with the cells it keeps for reuse. Rows removed at the end keep their cells for reuse, which
-        // noteNumberOfRowsChanged does not; a selection they drop is not the person's.
         let shown = tableView.numberOfRows
         var kept = IndexSet()
-        // A change of the row count resizes the table through its animator, whose animation would start a display
-        // link, a wait on the window server each time.
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            context.allowsImplicitAnimation = false
-            adjusting = true
+        tableView.enumerateAvailableRowViews { _, row in
+            if row < rows.count {
+                kept.insert(row)
+            }
+        }
+        resize {
             if rows.count < shown {
                 tableView.removeRows(at: IndexSet(rows.count..<shown), withAnimation: [])
             } else if rows.count > shown {
                 tableView.insertRows(at: IndexSet(shown..<rows.count), withAnimation: [])
-            }
-            adjusting = false
-            tableView.enumerateAvailableRowViews { _, row in
-                if row < rows.count {
-                    kept.insert(row)
-                }
             }
             tableView.reloadData(forRowIndexes: kept, columnIndexes: IndexSet(tableView.tableColumns.indices))
         }
@@ -219,6 +231,33 @@ public final class ListingTable: NSObject {
             }
         }
         restoreSelection()
+        keep(anchor)
+    }
+
+    // A change of the row count resizes the table through its animator, whose animation would start a display link, a
+    // wait on the window server each time. The selection the rows move is not the person's.
+    private func resize(_ change: () -> Void) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            adjusting = true
+            change()
+            adjusting = false
+        }
+    }
+
+    // Every changed row: the table keeps views for rows it prepared off screen too.
+    private func reload(_ changed: IndexSet) {
+        guard !changed.isEmpty else { return }
+        tableView.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(tableView.tableColumns.indices))
+        tableView.enumerateAvailableRowViews { rowView, row in
+            if changed.contains(row) {
+                describe(rowView, row: row)
+            }
+        }
+    }
+
+    private func keep(_ anchor: (id: String, offset: CGFloat)?) {
         if let anchor, let index = rows.index(anchor.id) {
             tableView.scroll(
                 NSPoint(x: tableView.visibleRect.minX, y: tableView.rect(ofRow: index).minY + anchor.offset))

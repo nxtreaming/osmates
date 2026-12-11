@@ -860,8 +860,10 @@ import Testing
         try await calls(30)
         let model = await model(paging: ActivityModel.Paging(pageSize: 10, nearEnd: 2, wanted: 4))
         let first = model.listing.generation
+        let before = model.rows.count
         await model.loadMore()
-        #expect(model.listing.generation > first && model.rows.count > 5 && model.listing.change == .rows)
+        #expect(model.listing.generation > first && model.rows.count > 5)
+        #expect(model.listing.change == .added(above: 0, below: model.rows.count - before, changed: []))
         let paged = model.listing.generation
         model.filter.problemsOnly = true
         model.filter.problemsOnly = true
@@ -877,6 +879,35 @@ import Testing
         #expect(index == 3 && model.listing[model.rows[3].id] == model.rows[3])
     }
 
+    // The rows shown, all still there in a run of their own, keep their places: a cleared search adds the others above
+    // and below them. Rows that come between them replace them.
+    @Test func rowsAroundTheShownOnesAreAddedAndOthersReplaceThem() async throws {
+        await trail.open()
+        try await call("vm_info", "1", op: "info")
+        try await call("vm_exec", "2", op: "exec", outcome: AuditOutcome(.refused, reason: "profile"))
+        try await call("vm_info", "3", op: "info")
+        try await call("vm_exec", "4", op: "exec", outcome: AuditOutcome(.refused, reason: "profile"))
+        try await call("vm_info", "5", op: "info")
+        let model = await model()
+        let all = model.rows.map(\.id)
+        let index = try #require(model.rows.firstIndex { $0.tool?.call == "3" })
+        model.filter.search = "3"
+        await model.waitForRows()
+        #expect(model.rows.compactMap(\.tool?.call) == ["3"])
+
+        model.filter.search = ""
+        await model.waitForRows()
+        #expect(model.rows.map(\.id) == all)
+        #expect(model.listing.change == .added(above: index, below: all.count - index - 1, changed: []))
+
+        model.filter.problemsOnly = true
+        await model.waitForRows()
+        #expect(model.rows.compactMap(\.tool?.call) == ["4", "2"])
+        model.filter.problemsOnly = false
+        await model.waitForRows()
+        #expect(model.listing.change == .rows)
+    }
+
     // A call's result that joins it changes its row and no other: the table reloads only that row.
     @Test func aJoinedResultReloadsOnlyItsRow() async throws {
         try await calls(3)
@@ -888,6 +919,7 @@ import Testing
             tool: AuditToolCall(name: "input_actions", call: "live"))
         try await eventually(timeout: .seconds(20)) { model.rows.first?.tool?.call == "live" }
         #expect(model.rows.first?.outcome == .pending)
+        #expect(model.listing.change == .added(above: 1, below: 0, changed: []), "the tail's row comes above")
         let before = model.listing
         await trail.end(ticket, AuditOutcome(.refused, reason: "profile"), detail: [:])
         try await eventually(timeout: .seconds(20)) { model.rows.first?.outcome == .refused }

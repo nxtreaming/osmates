@@ -207,7 +207,7 @@ struct OtherMachineTable: NSViewRepresentable {
             positions[machine.id.description] = index
         }
         return ListingTable.Rows(
-            generation: generation, count: rows.count, changed: nil, id: { rows[$0].id.description },
+            generation: generation, count: rows.count, change: nil, id: { rows[$0].id.description },
             index: { positions[$0] }, cell: { index, column in .text(cell(rows[index], column)) },
             label: { index in
                 OtherMachineList.Key.allCases.map { cell(rows[index], $0.rawValue) }.filter { !$0.isEmpty }

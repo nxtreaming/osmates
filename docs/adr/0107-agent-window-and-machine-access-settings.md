@@ -285,15 +285,19 @@ What the trail and recordings cost:
 - Point 7 is amended again (2026-11-06), and point 2 of [ADR-0047](0047-library-window-and-machine-creator.md): the
   table is a standard `NSTableView`, `ListingTable` in `OSMatesPlatform`, which imports no model, so package tests run
   it; `ActivityTable` hands it the rows in the app. `ActivityModel` filters, searches and sorts every loaded row off the
-  main actor into an `ActivityListing`, shows only the newest one asked for, and says whether its rows are others or the
-  same with some changed; the table reloads without animation, keeps the selected row and the top row on screen by
-  identity, and reloads only the changed rows, those it made off screen too, when a result joins its call. Since
-  2026-12-08 other rows take the row views the table has, off screen too, and their cells: `reloadData` dropped them all
-  with the cells it kept for reuse and made each again, most of each step's main-thread time. A new row count removes or
-  inserts rows at the end, so the cells of rows that go wait for the rows that come, and no animation resizes the table:
-  the animator's started a display link, which waits on the window server. Since 2026-12-11 the cells place their views
-  by frame where their constraints did: the constraints of a first screen's 140 cells took 14 of its 32 ms on a Mac.
-  Rows load as their row views come on screen.
+  main actor into an `ActivityListing`, shows only the newest one asked for, and says whether its rows are others, the
+  same with some changed, or the same with others above and below them, as the tail and a page read further back bring.
+  The table changes without animation and keeps the selected row and the top row on screen by identity. It reloads only
+  the changed rows, those it made off screen too, when a result joins its call. Rows that come above and below the
+  shown ones go in at their places (2026-12-11): the shown rows keep their row views and cells, and the tail makes only
+  its own rows' cells, where it gave every row on screen the row above's. Other rows take the row views the table had,
+  off screen too, and their cells (2026-12-08): `reloadData` dropped them all with the cells it kept for reuse and made
+  each again, most of each step's main-thread time. A new row count removes or inserts rows at the end, so the cells of
+  rows that go wait for the rows that come. The rows it inserts come with their cells, and only the row views the table
+  had before take the new rows (2026-12-11): it took them again in every row it had just made. No animation resizes the
+  table: the animator's started a display link, which waits on the window server. Since 2026-12-11 the cells place
+  their views by frame where their constraints did: the constraints of a first screen's 140 cells took 14 of its 32 ms
+  on a Mac. Rows load as their row views come on screen.
   Columns sort through sort descriptors, keep their widths, order and visibility under an autosave name, and the
   header's menu hides any but Time; a row has a VoiceOver label, type-select, Edit > Copy and a context menu (Copy
   Records, Show This Session, Show This Machine's Records). The tail's changes come at most every 250 ms. Other Machine…
@@ -406,14 +410,19 @@ What the trail and recordings cost:
     each under the main thread's 250 ms. It also pages to the cap with a filter that keeps nothing, each row filtered
     once, and answers `auditMachines` over more than 100 files from the trail's index without reading a file
     ([ADR-0098](0098-persistent-audit-trail-with-hash-chains.md) point 10).
-- Point 7's measure is amended on 2026-11-25 and 2026-12-08. `make test` runs `ActivityTableTimingTests` alone in
-  `make test-timing`, and a step over the bound fails it. CI runs the same tests under the same bound in a Timing job of
-  its own, which is not a required check: a hosted runner's speed varies from run to run, and on GitHub's 3-core runner
-  a step read up to 7 times what it read on a Mac. The job's log shows every step's figures. With the table's views kept
-  (2026-12-08), the runner read each change of the table's rows at 36 ms or less, from up to 397, the rows that come
-  after a search that kept one at 126 ms, opening Activity again at 197 ms, from 359, and Range All with a search that
-  keeps nothing at 46 ms, from 742. `ActivityTableTimingTests` bounds the main thread's own time
-  while a ping waits for it, and no longer how late it answers, which also counts time it waits for a core other
+- Point 7's measure is amended on 2026-11-25, 2026-12-08 and 2026-12-11. `make test` runs `ActivityTableTimingTests`
+  alone in `make test-timing`, and a step over the bound fails it. CI runs the same tests under the same bound in a
+  Timing job of its own, which is not a required check: a hosted runner's speed varies from run to run, and on GitHub's
+  3-core runner a step read up to 7 times what it read on a Mac. The job's log shows every step's figures. With the
+  table's views kept (2026-12-08), the runner read each change of the table's rows at 36 ms or less, from up to 397,
+  opening Activity again at 197 ms, from 359, and Range All with a search that keeps nothing at 46 ms, from 742. The
+  change test first shows the range's first page, as Activity opens on it, and reports that first screen apart: the open
+  test bounds what an opening holds. Its search then drops rows whose cells the clear takes back, as a person's does
+  (2026-12-11). Before, it searched before the table showed a row, so the clear made the table's first screen, 27 row
+  views and 135 cells, which the runner read at 61 to 298 ms and once at 494; on a Mac the clear went from 34 to 51 ms
+  to 20 to 29, and the tail from 12 to 39 ms to 3 to 10, which the runner had read at up to 340.
+  `ActivityTableTimingTests` bounds the main thread's own time while a ping waits for it, and no longer how late it
+  answers, which also counts time it waits for a core other
   processes have. Own time is its CPU time and the time it waits on something else: a lock, a sleep, a poll, a page-in.
   Uninterruptible waits, page-ins among them, are reported apart. A ping's wait counts from its sample, or from the
   answer to the ping before it when that came later. The thread that samples the main thread every 5 ms runs with a time

@@ -283,13 +283,15 @@ struct ActivityTableTimingTests {
 
     static func rows(of listing: ActivityListing) -> ListingTable.Rows {
         let rows = listing.rows
-        let changed: (after: Int, rows: IndexSet)? =
+        let change: (after: Int, ListingTable.Change)? =
             switch listing.change {
             case .rows: nil
-            case .contents(let indexes): (listing.after, indexes)
+            case .contents(let indexes): (listing.after, .contents(indexes))
+            case .added(let above, let below, let changed):
+                (listing.after, .added(above: above, below: below, changed: changed))
             }
         return ListingTable.Rows(
-            generation: listing.generation, count: rows.count, changed: changed, id: { rows[$0].id },
+            generation: listing.generation, count: rows.count, change: change, id: { rows[$0].id },
             index: { listing.index(of: $0) },
             cell: { index, column in
                 let row = rows[index]
@@ -403,6 +405,16 @@ struct ActivityTableTimingTests {
             return start
         }
 
+        // Activity opens on its rows before a search, so the clear reuses their cells. The open test bounds an
+        // opening's first screen; here it is only reported (ADR-0107 point 7).
+        try await Task.sleep(for: .milliseconds(20))
+        let opening = MainThreadProbe.now
+        update()
+        let opened = MainThreadProbe.now
+        try await probe.drain(after: opened)
+        report.append(
+            "the first screen of \(model.rows.count) rows, which an opening holds: "
+                + Self.words(probe.held(from: opening, to: opened)))
         model.filter.search = "vm_needle"
         await model.fill()
         try await step("search for the oldest call", {}, until: { model.rows.count == 1 && !model.hasMore })

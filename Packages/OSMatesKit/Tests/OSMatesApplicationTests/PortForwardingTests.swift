@@ -27,6 +27,10 @@ import Testing
         return timing
     }()
 
+    // Reads wait as long as the agent allows, as in the app: 24 idle tunnels polling every 50 ms kept a loaded runner
+    // too busy to open all 24 within 10 s.
+    static let idleReads = GuestTunnelLimits.maximumWait
+
     static let web = PortForward(hostPort: 18_080, guestPort: 80)
     static let dns = PortForward(transport: .udp, hostPort: 15_353, guestPort: 53)
     static let mac = HostPeer(address: .ipv4(IPv4Address(0x7F00_0001)), port: 50_000)
@@ -178,6 +182,7 @@ import Testing
             timing: {
                 var timing = Self.quick
                 timing.slotWait = .seconds(5)
+                timing.readWait = Self.idleReads
                 return timing
             }())
         await forwarding.start([Self.web, echo])
@@ -196,7 +201,12 @@ import Testing
 
     @Test func the25thConnectionIsResetWhenNoSlotFrees() async throws {
         guest.tunnels.serve(.sink(capacity: 1 << 20), on: 80)
-        let forwarding = forwarding()
+        let forwarding = forwarding(
+            timing: {
+                var timing = Self.quick
+                timing.readWait = Self.idleReads
+                return timing
+            }())
         await forwarding.start([Self.web])
         let held = try (1...PortForwarding.maximumTunnels).map { _ in try connect() }
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {

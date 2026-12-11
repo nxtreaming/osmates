@@ -21,10 +21,11 @@ import Testing
     }
 
     // Rows named by `ids`, whose State reads `state` and whose label reads both.
-    func show(_ ids: [String], generation: Int, state: String = "ok", changed: (after: Int, rows: IndexSet)? = nil) {
+    func show(_ ids: [String], generation: Int, state: String = "ok", change: (after: Int, ListingTable.Change)? = nil)
+    {
         table.show(
             ListingTable.Rows(
-                generation: generation, count: ids.count, changed: changed, id: { ids[$0] },
+                generation: generation, count: ids.count, change: change, id: { ids[$0] },
                 index: { ids.firstIndex(of: $0) },
                 cell: { index, column in column == "name" ? .text(ids[index]) : .text(state) },
                 label: { "\(ids[$0]), \(state)" }))
@@ -78,12 +79,12 @@ import Testing
     @Test func reloadsOnlyTheRowsWhoseContentsChanged() {
         show(["a", "b", "c"], generation: 1)
         let kept = table.tableView.view(atColumn: 1, row: 0, makeIfNecessary: false)
-        show(["a", "b", "c"], generation: 2, state: "failed", changed: (after: 1, rows: IndexSet(integer: 2)))
+        show(["a", "b", "c"], generation: 2, state: "failed", change: (after: 1, .contents(IndexSet(integer: 2))))
         #expect(text(row: 2, column: 1) == "failed")
         #expect(table.tableView.view(atColumn: 1, row: 0, makeIfNecessary: false) === kept)
         #expect(text(row: 0, column: 1) == "ok")
         // A change against a listing this table never showed reloads it all.
-        show(["a", "b", "c"], generation: 4, state: "failed", changed: (after: 3, rows: IndexSet(integer: 2)))
+        show(["a", "b", "c"], generation: 4, state: "failed", change: (after: 3, .contents(IndexSet(integer: 2))))
         #expect(text(row: 0, column: 1) == "failed")
     }
 
@@ -94,7 +95,7 @@ import Testing
         let below = NSMaxRange(table.tableView.rows(in: table.tableView.visibleRect)) + 2
         _ = table.tableView.rowView(atRow: below, makeIfNecessary: true)
         try #require(text(row: below, column: 1) == "ok", "the row below is prepared")
-        show(ids, generation: 2, state: "failed", changed: (after: 1, rows: IndexSet(integer: below)))
+        show(ids, generation: 2, state: "failed", change: (after: 1, .contents(IndexSet(integer: below))))
         #expect(text(row: below, column: 1) == "failed")
         #expect(
             table.tableView.rowView(atRow: below, makeIfNecessary: false)?.accessibilityLabel()
@@ -116,6 +117,51 @@ import Testing
         #expect(table.tableView.rowView(atRow: 0, makeIfNecessary: false) === rowView)
         #expect(text(row: 0, column: 0) == "b-0" && text(row: 0, column: 1) == "failed")
         #expect(rowView.accessibilityLabel() == "b-0, failed")
+    }
+
+    // Rows that come above and below the shown ones go in at their places: the shown rows keep their row views and
+    // cells, and only a changed one is made again.
+    @Test func rowsThatComeAboveAndBelowKeepTheShownRowsViews() throws {
+        show(["b", "c"], generation: 1)
+        let rowView = try #require(table.tableView.rowView(atRow: 0, makeIfNecessary: false))
+        let cell = try #require(view(row: 0, column: 1))
+
+        show(
+            ["a", "b", "c", "d"], generation: 2, state: "failed",
+            change: (after: 1, .added(above: 1, below: 1, changed: IndexSet(integer: 2))))
+
+        #expect(table.tableView.numberOfRows == 4)
+        #expect(table.tableView.rowView(atRow: 1, makeIfNecessary: false) === rowView)
+        #expect(view(row: 1, column: 1) === cell && text(row: 1, column: 1) == "ok")
+        #expect(text(row: 0, column: 0) == "a" && text(row: 3, column: 0) == "d")
+        #expect(text(row: 2, column: 1) == "failed")
+        #expect(table.tableView.rowView(atRow: 2, makeIfNecessary: false)?.accessibilityLabel() == "c, failed")
+    }
+
+    @Test func rowsThatComeAboveKeepTheTopRowOnScreen() {
+        let ids = (0..<200).map { "row-\($0)" }
+        show(ids, generation: 1)
+        let rowHeight = table.tableView.rect(ofRow: 1).minY - table.tableView.rect(ofRow: 0).minY
+        table.tableView.scroll(NSPoint(x: 0, y: table.tableView.rect(ofRow: 50).minY + rowHeight / 2))
+        let before = table.tableView.visibleRect.minY - table.tableView.rect(ofRow: 50).minY
+        show(
+            (0..<5).map { "new-\($0)" } + ids, generation: 2,
+            change: (after: 1, .added(above: 5, below: 0, changed: [])))
+        #expect(table.tableView.rows(in: table.tableView.visibleRect).location == 55)
+        #expect(abs(table.tableView.visibleRect.minY - table.tableView.rect(ofRow: 55).minY - before) < 1)
+    }
+
+    // Rows added at the end come with their cells: each row a new screen shows is shown once, never made again.
+    @Test func eachNewRowIsShownOnce() {
+        show(["a"], generation: 1)
+        var shown: [Int: Int] = [:]
+        table.rowShown = { shown[$0, default: 0] += 1 }
+
+        show((0..<50).map { "b-\($0)" }, generation: 2)
+
+        let onScreen = table.tableView.rows(in: table.tableView.visibleRect)
+        #expect(onScreen.length > 1)
+        #expect((onScreen.location..<NSMaxRange(onScreen)).allSatisfy { shown[$0] == 1 }, "\(shown)")
     }
 
     @Test func fewerRowsDropTheViewsPastThem() {
@@ -177,7 +223,7 @@ import Testing
     @Test func aProblemsSymbolTakesItsOwnColorsAndNoRed() {
         table.show(
             ListingTable.Rows(
-                generation: 1, count: 2, changed: nil, id: { "\($0)" }, index: { Int($0) },
+                generation: 1, count: 2, change: nil, id: { "\($0)" }, index: { Int($0) },
                 cell: { index, _ in
                     index == 0
                         ? .symbol("xmark.octagon.fill", text: "Failed", isProblem: true)
@@ -200,7 +246,7 @@ import Testing
         let long = String(repeating: "a long name ", count: 40)
         table.show(
             ListingTable.Rows(
-                generation: 1, count: 2, changed: nil, id: { "\($0)" }, index: { Int($0) },
+                generation: 1, count: 2, change: nil, id: { "\($0)" }, index: { Int($0) },
                 cell: { index, column in
                     column == "name"
                         ? .text(index == 0 ? "short" : long)
@@ -241,7 +287,7 @@ import Testing
         window.contentView = wide.scrollView
         wide.show(
             ListingTable.Rows(
-                generation: 1, count: 1, changed: nil, id: { _ in "a" }, index: { _ in 0 },
+                generation: 1, count: 1, change: nil, id: { _ in "a" }, index: { _ in 0 },
                 cell: { _, _ in .text("a") },
                 label: { _ in "a" }))
         window.layoutIfNeeded()
@@ -287,7 +333,7 @@ import Testing
         table.selected = { chosen.append($0) }
         table.show(
             ListingTable.Rows(
-                generation: 1, count: 2, changed: nil, id: { ["pending", "a"][$0] },
+                generation: 1, count: 2, change: nil, id: { ["pending", "a"][$0] },
                 index: { ["pending", "a"].firstIndex(of: $0) }, cell: { _, _ in .progress("Saving") },
                 label: { _ in "" }, isSelectable: { $0 > 0 }))
         window.layoutIfNeeded()
@@ -303,7 +349,7 @@ import Testing
         let ids = ["a", "b"]
         table.show(
             ListingTable.Rows(
-                generation: 1, count: 2, changed: nil, id: { ids[$0] }, index: { ids.firstIndex(of: $0) },
+                generation: 1, count: 2, change: nil, id: { ids[$0] }, index: { ids.firstIndex(of: $0) },
                 cell: { row, column in
                     column == "state" ? .toggle(isOn: row == 0, label: "Keep \(ids[row])") : .text(ids[row])
                 },

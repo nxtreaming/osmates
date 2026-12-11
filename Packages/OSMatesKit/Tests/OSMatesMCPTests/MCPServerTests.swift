@@ -55,6 +55,7 @@ actor Client {
 
 struct Harness {
     let client = Client()
+    let launcher = FakeWorkerLauncher()
     let server: MCPServer
     let supervisor: VirtualMachineSupervisor
     let jobs: JobQueue
@@ -72,7 +73,7 @@ struct Harness {
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(),
+            networks: FakeNetworkProvider(), launcher: launcher,
             library: .fake(store: store, images: images, host: host, importer: importer),
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(running: [99]), processIdentifier: 1,
             version: "1",
