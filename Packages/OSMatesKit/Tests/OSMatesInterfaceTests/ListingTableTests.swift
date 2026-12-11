@@ -195,7 +195,7 @@ import Testing
     }
 
     // Once drawn: the text's alignment rect 2 points in, or 4 after a 16-point symbol 2 points in, each centered in the
-    // row, the text as wide as its string or as the cell allows.
+    // row, the text to 2 points short of the cell's edge whatever its string, so a row's new text moves nothing.
     @Test func cellsPlaceTheirSymbolAndText() throws {
         let long = String(repeating: "a long name ", count: 40)
         table.show(
@@ -215,7 +215,7 @@ import Testing
         let shortText = try #require(short.textField)
         #expect(abs(alignment(shortText).minX - 2) <= 0.5)
         #expect(abs(alignment(shortText).midY - short.bounds.midY) <= 0.5)
-        #expect(abs(alignment(shortText).width - shortText.intrinsicContentSize.width) <= 0.5)
+        #expect(abs(alignment(shortText).maxX - (short.bounds.maxX - 2)) <= 0.5)
 
         let wide = try #require(view(row: 1, column: 0) as? NSTableCellView)
         let wideText = try #require(wide.textField)
