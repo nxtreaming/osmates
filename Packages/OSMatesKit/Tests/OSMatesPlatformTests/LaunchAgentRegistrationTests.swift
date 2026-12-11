@@ -99,6 +99,8 @@ import Testing
         #expect(LaunchAgentRegistration.hasPropertyList(plist, in: app))
     }
 
+    // HFS+, which hdiutil makes from a folder: diskutil makes APFS, and macOS keeps each APFS container a disk image
+    // brings in the kernel after its eject, until the Mac restarts.
     enum DiskImage {
         static func withMounted(_ body: (URL) throws -> Void) async throws {
             let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-volume-\(UUID().uuidString)")
@@ -107,24 +109,26 @@ import Testing
             defer { try? FileManager.default.removeItem(at: folder) }
             try Data("OSMates".utf8).write(to: contents.appending(path: "PkgInfo"))
             let image = folder.appending(path: "image.dmg")
-            try await diskutil([
-                "image", "create", "from", "--volumeName", "OSMatesTest", folder.appending(path: "source").path,
-                image.path,
-            ])
+            try await run(
+                "/usr/bin/hdiutil",
+                [
+                    "create", "-quiet", "-srcfolder", folder.appending(path: "source").path, "-fs", "HFS+",
+                    "-volname", "OSMatesTest", image.path,
+                ])
             let mount = try PrivateMountPoint(in: folder)
-            try await diskutil([
-                "image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount.url.path, image.path,
-            ])
+            try await run(
+                "/usr/sbin/diskutil",
+                ["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount.url.path, image.path])
             let used = Result { try body(mount.url.appending(path: "OSMates.app")) }
-            try? await diskutil(["eject", mount.url.path])
+            try? await run("/usr/sbin/diskutil", ["eject", mount.url.path])
             try? mount.remove()
             try used.get()
         }
 
         // DiskArbitration can stall an attach or an eject.
-        private static func diskutil(_ arguments: [String]) async throws {
-            let ran = try await HostTool.run("/usr/sbin/diskutil", arguments, within: .seconds(30))
-            try #require(ran.status == 0, "diskutil \(arguments.joined(separator: " "))")
+        private static func run(_ tool: String, _ arguments: [String]) async throws {
+            let ran = try await HostTool.run(tool, arguments, within: .seconds(30))
+            try #require(ran.status == 0, "\(tool) \(arguments.joined(separator: " "))")
         }
     }
 }
