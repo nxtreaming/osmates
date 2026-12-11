@@ -688,7 +688,8 @@ public actor VirtualMachineRunner {
                     machine: machine, display: display, engine: assignment.spec.boot.engine,
                     system: assignment.spec.guestSystem,
                     timing: DisplayResizing.Timing(
-                        guestStep: timing.displayGuestStep, shownWithin: timing.displayShownWithin),
+                        guestStep: timing.displayGuestStep, shownWithin: timing.displayShownWithin,
+                        clock: timing.clock),
                     agent: { [weak self] in await self?.readyAgent() },
                     placePointer: { [weak self] display in await self?.placePointer(on: display) }, log: log)
             }
@@ -1676,7 +1677,8 @@ public actor VirtualMachineRunner {
             scale: entry?.scale ?? base.scale)
         let further = DisplayResizing(
             machine: machine, index: index, display: shown, engine: spec.boot.engine, system: spec.guestSystem,
-            timing: DisplayResizing.Timing(guestStep: timing.displayGuestStep, shownWithin: timing.displayShownWithin),
+            timing: DisplayResizing.Timing(
+                guestStep: timing.displayGuestStep, shownWithin: timing.displayShownWithin, clock: timing.clock),
             agent: { [weak self] in await self?.readyAgent() }, placePointer: { _ in }, log: log)
         furtherResizing[index] = further
         if readyAgent() != nil {
