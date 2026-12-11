@@ -125,9 +125,11 @@ person copies passwords and tokens on the same Mac.
      past `MAX_PATH` in their `\\?\` form, and a walk that cannot list an item gives the count so far and no
      digest, which the host leaves out with that reason. The agent's archive leaves those links out too, and
      unpacks only files and folders, and in a macOS guest the Mac's symbolic links (point 12), inside its folder,
-     never over an entry and never through a link. The Mac does not take what the
-     guest sends past the files' size and their headers, and puts nothing on the pasteboard unless each listed name
-     is a file or a folder holding only files and folders: no symbolic link, hard link, device, pipe or socket.
+     never over an entry and never through a link. A macOS guest's files keep the Mac's permission bits less the
+     umask, as bsdtar unpacks for an account, so an app's executables still run; no set-ID or sticky bit. The Mac
+     does not take what the guest sends past the files' size and their headers, and puts nothing on the pasteboard
+     unless each listed name is a file or a folder holding only files and folders: no symbolic link, hard link,
+     device, pipe or socket.
    - The agent's archive composes names (NFC), as a Mac may give them decomposed, and turns `: * ? " < > |` into
      `_`, as Windows' tar does, so `CF_HDROP` names the files that way. A Mac name
      Windows cannot represent, with a backslash or a control character, a dot or a space at its end, or a device name such
