@@ -96,3 +96,6 @@ Linux lets only root listen on vsock ports below 1024.
   programs' requests for the host's `host/next`.
 - Point 2 is amended by [ADR-0187](0187-linux-on-the-engine.md): a Linux machine on OSMates' own engine answers on
   the same port, through the engine's virtio socket device, so the agent keeps one transport on both engines.
+- Points 2 and 4 are amended by [ADR-0250](0250-agent-keeps-its-vsock-port.md): after it listens, the agent checks
+  that the kernel still has the port as its listener's and listens again when macOS took it, and on Apple
+  Virtualization a connection the guest has not answered within 5 seconds fails and is tried again.

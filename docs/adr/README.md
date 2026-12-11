@@ -257,3 +257,4 @@ and 0137 to 0140 were never used.
 | 0247 | [CI runs the host-side tests on GitHub's macOS 26 runner, from the build on macOS 27](0247-host-tests-on-macos-26-in-ci.md) | accepted |
 | 0248 | [A Windows machine with 3D saves its memory with its GPU stopped by its agent](0248-windows-3d-saves-memory-with-the-gpu-stopped.md) | accepted |
 | 0249 | [Windows apps show in Mac windows of their own, and each app gets a launcher in Applications](0249-windows-apps-in-mac-windows.md) | accepted |
+| 0250 | [The agent listens again when macOS takes its vsock port, and a host connection waits 5 seconds for an answer](0250-agent-keeps-its-vsock-port.md) | accepted |
