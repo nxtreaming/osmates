@@ -37,7 +37,8 @@ extension VirtualMachineRunnerTests {
     static func windowsTiming(
         stall: Duration = .seconds(2), cap: Duration = .seconds(30), lateAgentEvery: Duration = .seconds(60),
         restartReadWait: Duration = .milliseconds(300), screenReadWait: Duration = .seconds(1),
-        restartQuickBoot: Duration = .seconds(180), shutdownWatch: Duration = .milliseconds(200)
+        restartQuickBoot: Duration = .seconds(180), shutdownWatch: Duration = .milliseconds(200),
+        clock: any Clock<Duration> = SuspendingClock()
     ) -> VirtualMachineRunner.Timing {
         VirtualMachineRunner.Timing(
             heartbeatInterval: .milliseconds(20), heartbeatTimeout: .milliseconds(200),
@@ -45,7 +46,7 @@ extension VirtualMachineRunnerTests {
             shutDownRequestShown: .milliseconds(400), snapshotWait: .seconds(1), shutdownWatch: shutdownWatch,
             windowsShutdownStall: stall, windowsShutdownCap: cap, lateAgentEvery: lateAgentEvery,
             screenReadWait: screenReadWait, restartReadWait: restartReadWait, stopReadPause: .milliseconds(20),
-            restartQuickBoot: restartQuickBoot, displayWake: .zero)
+            restartQuickBoot: restartQuickBoot, displayWake: .zero, clock: clock)
     }
 
     func windowsMachine(
@@ -263,16 +264,30 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
+    // The runner's clock moves only as the test moves it: a watch at a time once the read before it landed, so two
+    // clear reads take 400 ms of the 2-second stall however slowly the reads run.
     @Test func pressesAgainOnceTheUpdateScreenIsGone() async throws {
+        let clock = ManualClock()
         let recognizer = FakeTextRecognizer([FakeTextRecognizer.line("Working on updates 40%")])
-        let (runner, machine, run, coordinator) = try await windowsMachine(recognizer: recognizer) {
-            $0.isReachable = false
-        }
+        let (runner, machine, run, coordinator) = try await windowsMachine(
+            recognizer: recognizer, timing: Self.windowsTiming(clock: clock)
+        ) { $0.isReachable = false }
         machine.ignoreStopRequests()
+        let reads = recognizer.reads
 
         let stop = Task { await runner.shutDown(timeout: .seconds(1)) }
-        try await waitFor(coordinator, Self.isWaiting(.installingUpdates))
+        try await eventually { recognizer.reads > reads }
+        clock.advance(by: .seconds(1))
+        try await eventually { coordinator.reports.contains(where: Self.isWaiting(.installingUpdates)) }
         recognizer.answers = [.lines([FakeTextRecognizer.line("Shutting down")])]
+        while machine.stopRequests == 1 {
+            try await eventually { await !runner.stopReadInFlight }
+            let before = recognizer.reads
+            clock.advance(by: .milliseconds(200))
+            try await eventually { recognizer.reads > before || machine.stopRequests == 2 }
+        }
+        try await eventually { await !runner.stopReadInFlight }
+        clock.advance(by: .seconds(1))
         await stop.value
         await run.value
 

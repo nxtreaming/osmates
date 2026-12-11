@@ -17,20 +17,22 @@ actor DisplayResizing {
         var shownWithin: Duration
         var pollInterval: Duration
         // Windows' welcome screen holds the screen for a moment after a sign-in; the agent step tries again that
-        // often for that long.
+        // often for that long, as long counted on the runner's clock (ADR-0109).
         var desktopRetry: Duration
         var signInSettles: Duration
+        var clock: any Clock<Duration>
 
         init(
             guestStep: Duration = .seconds(10), shownWithin: Duration = .seconds(5),
             pollInterval: Duration = .milliseconds(20), desktopRetry: Duration = .milliseconds(250),
-            signInSettles: Duration = .seconds(5)
+            signInSettles: Duration = .seconds(5), clock: any Clock<Duration> = SuspendingClock()
         ) {
             self.guestStep = guestStep
             self.shownWithin = shownWithin
             self.pollInterval = pollInterval
             self.desktopRetry = desktopRetry
             self.signInSettles = signInSettles
+            self.clock = clock
         }
     }
 
@@ -66,7 +68,8 @@ actor DisplayResizing {
     // Why the device's driver has not read the target yet.
     private var devicePending: String?
     private var guestWaits: DisplayResizePending?
-    private var lastSignIn: ContinuousClock.Instant?
+    private let now: @Sendable () -> SuspendingClock.Instant
+    private var lastSignIn: SuspendingClock.Instant?
     // A Linux guest's agent restarts after an update; one that never connected is none (ADR-0136).
     private var agentHasConnected = false
     private enum Outcome {
@@ -94,6 +97,7 @@ actor DisplayResizing {
         self.engine = engine
         self.system = system
         self.timing = timing
+        now = suspendingInstants(on: timing.clock)
         self.agent = agent
         self.placePointer = placePointer
         self.log = log
@@ -187,7 +191,7 @@ actor DisplayResizing {
 
     // Every account gets the machine's scale; one that has it sees nothing change.
     func userSignedIn() {
-        lastSignIn = .now
+        lastSignIn = now()
         enqueue(.guestStep, waiter: nil)
     }
 
@@ -353,7 +357,7 @@ actor DisplayResizing {
                 refusals.append(said)
             }
             guard desktopShows, case .waits(.noDesktop, _) = step, queued == nil,
-                let lastSignIn, ContinuousClock.now - lastSignIn < timing.signInSettles
+                let lastSignIn, now() - lastSignIn < timing.signInSettles
             else { return (step, tries, refusals) }
             try? await Task.sleep(for: timing.desktopRetry)
             tries += 1

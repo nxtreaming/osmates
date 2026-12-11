@@ -420,8 +420,9 @@ import Testing
         }
     }
 
+    // The programs' bound is an hour, so a restart that comes at all came at the program's exit, however slow the Mac.
     @Test func aRestartLetsTheProgramThatAskedReportItsExit() async throws {
-        _ = await requests()
+        _ = await requests(followers: .seconds(3600))
         let machine = try await running()
         try await allow()
         let (program, follower) = try await follow("sudo osmates-agent host restart", on: machine)
@@ -432,9 +433,7 @@ import Testing
         world.control.guest.end(program, exitCode: 0, output: Data("Restarting dev.".utf8))
 
         #expect(try await follower.value.exitCode == 0)
-        let exited = ContinuousClock.now
         try await eventually(timeout: .seconds(10)) { world.control.stopCount > 0 }
-        #expect(ContinuousClock.now - exited < .seconds(2), "the restart waited on for a program whose exit was read")
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         world.launcher.exit(7)
         try await eventually(timeout: .seconds(10)) { try await restartEvents(of: machine) == ["restarted"] }

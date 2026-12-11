@@ -463,19 +463,21 @@ import Testing
     }
 
     // Windows' welcome screen refuses the mode for a moment after a sign-in: display/set tries again soon, not at the
-    // session's next poll, and the log says what the agent answered.
+    // session's next poll, and the log says what the agent answered. The runner's clock moves only until the session's
+    // poll sees the sign-in, so the tries after it never outlast the sign-in's 5 seconds, however slowly they run.
     @Test func retriesDisplaySetSoonAfterASignIn() async throws {
+        let clock = ManualClock()
         let (_, coordinator, run) = try await running(
             heartbeat: .seconds(3),
             prepare: {
                 $0.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-            })
-        try await agentConnected(coordinator)
+            }, clock: clock)
+        try await drive(clock) { coordinator.events.contains { if case .agentConnected = $0 { true } else { false } } }
         let guest = try machine.guest
         guest.desktopRefusals = 2
 
         guest.signIn("me")
-        try await eventually(timeout: .seconds(30)) { coordinator.events.contains(.signedIn(user: "me")) }
+        try await drive(clock) { coordinator.events.contains(.signedIn(user: "me")) }
         try await eventually { !guest.displays.isEmpty }
 
         #expect(guest.displays == [DisplaySpec(width: 1920, height: 1200)])
