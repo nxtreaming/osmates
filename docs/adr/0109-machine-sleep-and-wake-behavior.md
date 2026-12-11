@@ -79,9 +79,9 @@ Sleep and assertions:
    person's pause. The window's Shut Down and the person's Quit end it first. Only a full wake shows them, so the Mac is
    awake. A script's `vm resume` in a dark wake runs the guest until the next full wake; agents have no resume tool.
 5. **Stops.** A stop through osmatesd (`vm stop`, `vm_stop`, the library's Shut Down) waits while the Mac sleeps,
-   without "Turning the paused machine off.", and counts its grace without that time; one asked while the hold stands
-   asks the guest after the wake, on both stop paths. A hold that starts during a stop is not reported: the machine
-   shows stopping through it.
+   without "Turning the paused machine off.", and counts its grace without that time, from the pause's own start to
+   its end however late the stop's loop sees them; one asked while the hold stands asks the guest after the wake, on
+   both stop paths. A hold that starts during a stop is not reported: the machine shows stopping through it.
 6. **Clock.** After every full wake, held or not, the worker sets the guest's clock through `clock/set` and reads it
    back ([ADR-0078](0078-network-start-and-readiness.md) point 9): a held machine's resume does, as after any pause, and
    a machine that was not held gets the same step at the wake. A person's pause that outlasts the sleep sets it at its

@@ -18,6 +18,23 @@ struct RunnerHostSleep {
     var pauseChanges = 0
     var answeredPauseChanges = 0
     var reportWaiters: [CheckedContinuation<Void, Never>] = []
+    // The pauses for the Mac's sleep, each from its own start to its end, however late a loop sees them.
+    private var sleptBefore = Duration.zero
+    private var asleepSince: SuspendingClock.Instant?
+
+    mutating func paused(_ reason: PauseReason?, at now: SuspendingClock.Instant) {
+        if reason == .hostAsleep {
+            asleepSince = asleepSince ?? now
+        } else if let since = asleepSince {
+            sleptBefore += now - since
+            asleepSince = nil
+        }
+    }
+
+    // All the time the guest was paused for the Mac's sleep, which only grows.
+    func slept(at now: SuspendingClock.Instant) -> Duration {
+        sleptBefore + (asleepSince.map { now - $0 } ?? .zero)
+    }
 }
 
 extension VirtualMachineRunner {
