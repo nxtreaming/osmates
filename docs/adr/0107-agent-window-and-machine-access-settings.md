@@ -291,7 +291,9 @@ What the trail and recordings cost:
   2026-12-08 other rows take the row views the table has, off screen too, and their cells: `reloadData` dropped them all
   with the cells it kept for reuse and made each again, most of each step's main-thread time. A new row count removes or
   inserts rows at the end, so the cells of rows that go wait for the rows that come, and no animation resizes the table:
-  the animator's started a display link, which waits on the window server. Rows load as their row views come on screen.
+  the animator's started a display link, which waits on the window server. Since 2026-12-11 the cells place their views
+  by frame where their constraints did: the constraints of a first screen's 140 cells took 14 of its 32 ms on a Mac.
+  Rows load as their row views come on screen.
   Columns sort through sort descriptors, keep their widths, order and visibility under an autosave name, and the
   header's menu hides any but Time; a row has a VoiceOver label, type-select, Edit > Copy and a context menu (Copy
   Records, Show This Session, Show This Machine's Records). The tail's changes come at most every 250 ms. Other Machine…
