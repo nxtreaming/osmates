@@ -250,7 +250,21 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
     // With `registers` held: a new generation, without queues or what waits for room. `dropped` finishes the commands
     // that waited for a write of an earlier generation; the caller runs it once `registers` is free.
     private func resetQueues(notifying: Bool) -> (generation: Int, dropped: [@Sendable () -> Void]) {
-        let next = generation.wrappingAdd(1, ordering: .sequentiallyConsistent).newValue
+        // The generation and the stall change in one hold: a retry whose write the new generation dropped found nothing
+        // held and the stall still on, and reported it over, after a close too.
+        let next = progress.withLock { () -> Int in
+            let next = generation.wrappingAdd(1, ordering: .sequentiallyConsistent).newValue
+            active.subtract(heldCommands, ordering: .sequentiallyConsistent)
+            heldCommands = 0
+            held = []
+            if notifying {
+                markStalled(false)
+            } else {
+                isStalled = false
+            }
+            progress.broadcast()
+            return next
+        }
         let dropped = writes.reset(to: next)
         for queue in submissionQueues.values {
             queue.deactivate()
@@ -262,17 +276,6 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         completionQueues = [:]
         features = Features()
         writeCache.store(true, ordering: .relaxed)
-        progress.withLock {
-            active.subtract(heldCommands, ordering: .sequentiallyConsistent)
-            heldCommands = 0
-            held = []
-            if notifying {
-                markStalled(false)
-            } else {
-                isStalled = false
-            }
-            progress.broadcast()
-        }
         return (next, dropped)
     }
 
