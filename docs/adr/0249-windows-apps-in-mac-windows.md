@@ -77,8 +77,10 @@ date: 2026-12-09
 4. **Which windows.** Every visible top-level window of the person's desktop that is on the GPU's display and not
    cloaked, minimised ones included, except the shell's desktop and taskbar (`Progman`, `WorkerW`, `Shell_TrayWnd`,
    `Shell_SecondaryTrayWnd`). Main windows, windows owned by another (dialogs), popups, tool windows, menus and
-   tooltips each become one. The Start menu shows if Windows opens it. A window with no frame is left out. The agent
-   lists at most 128; the worker shows the 64 nearest the top and logs the rest.
+   tooltips each become one. The Start menu, Search and the shell's other windows sit in bands of their own, which
+   neither `GetTopWindow`'s chain nor `EnumWindows` reaches; the one that holds the foreground is listed first, above
+   every desktop window, so the Start menu shows while Windows has it open. A window with no frame is left out. The
+   agent lists at most 128; the worker shows the 64 nearest the top and logs the rest.
 5. **The agent's methods** (Windows, through the resident helper; unknown fields refused):
    - `windows/watch`: params `after` (a generation) and `waitMs` up to 10,000, parked as ADR-0202 point 3 has it. It
      answers `generation`, `woke`, `display` (the GPU source's rectangle and DPI), `workArea`, `foreground` and
@@ -134,7 +136,8 @@ date: 2026-12-09
    holds two gets no newer frame, and once it lets one go the display's frame is filled again, so every host ends on
    the latest. A host that still holds a frame a second after a newer one came is hung or gone: it stops holding any,
    checked every 250 ms while frames go and whenever a frame finds every surface held, so one hung launcher never
-   stops the other windows' frames. Frames stop while no app window is visible.
+   stops the other windows' frames. Frames stop while no app window is visible; a present the GPU ends after they
+   stopped goes to no host, so no host holds its surface.
 8. **App windows.** Each Mac window that shows a guest window is a borderless `NSWindow` whose frame is the part of the
    guest window's `outer` rectangle that point 6 keeps. Its content is the crop of `frame` in that part, inset by the
    borders, with corners of 8 or 4 pixels at the window's DPI for `round`
