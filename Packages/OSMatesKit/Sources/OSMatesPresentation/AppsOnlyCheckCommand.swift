@@ -26,6 +26,9 @@
         case typeDesktop(text: String)
         // The times inputs went to the machine since the last marks, and clears them.
         case marks
+        // What the view did since the worker started, each with its time: requests, the watch's failures and first
+        // lists, the apps it opened and the agent's answers, and launchers' sessions.
+        case events
 
         // Nil for a line without a sequence; else the command or what is wrong with it.
         public static func parse(_ line: String) -> (sequence: Int, command: Result<Self, AppsOnlyCheckRefusal>)? {
@@ -51,6 +54,8 @@
                 return .success(.apps)
             case "marks" where arguments.isEmpty:
                 return .success(.marks)
+            case "events" where arguments.isEmpty:
+                return .success(.events)
             case "icon":
                 return rest.isEmpty ? refused("icon takes an app id") : .success(.icon(app: rest))
             case "act":

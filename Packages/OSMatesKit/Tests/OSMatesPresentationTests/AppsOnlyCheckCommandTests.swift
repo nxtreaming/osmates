@@ -35,6 +35,7 @@
             #expect(Self.command("16 arrange 655 700 12") == .arrange([655, 700, 12]))
             #expect(Self.command("17 type-desktop abc 1") == .typeDesktop(text: "abc 1"))
             #expect(Self.command("18 marks") == .marks)
+            #expect(Self.command("19 events") == .events)
         }
 
         @Test func refusesWhatItCannotDo() {
@@ -43,7 +44,7 @@
             for line in [
                 "1 open results.jsonl", "2 type 655 Hello", "3 type 655", "4 click 655 1", "5 minimise", "6 launch",
                 "7 state now", "8 wave 655", "9 act 655", "10 act 655 place 1 2 3", "11 act 655 wave", "12 arrange",
-                "13 arrange 655 x", "14 type-desktop Hi", "15 watch now", "16 icon",
+                "13 arrange 655 x", "14 type-desktop Hi", "15 watch now", "16 icon", "17 events now",
             ] {
                 #expect(Self.command(line) == nil, "\(line)")
                 #expect(AppsOnlyCheckCommand.parse(line) != nil, "\(line) has its sequence")

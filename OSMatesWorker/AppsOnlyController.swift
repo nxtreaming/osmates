@@ -57,6 +57,8 @@ final class AppsOnlyController {
     #if DEBUG
         // The guest checks' channel, which reads the frames and drives the hosts as their own events do.
         private(set) var appsOnlyCheck: AppsOnlyCheck?
+        // The watch's last outcome the channel noted, so that it notes each change once.
+        private var watchNoted: String?
     #endif
 
     static let watchWait = Duration.seconds(10)
@@ -134,6 +136,9 @@ final class AppsOnlyController {
 
     // osmatesd's setSeamless, and the person's: once on, or refused with the reason.
     func request(_ on: Bool, opening: String? = nil) async -> SeamlessState {
+        #if DEBUG
+            appsOnlyCheck?.note("asked \(on ? "on" : "off")\(opening.map { ", opening \($0)" } ?? "")")
+        #endif
         if on {
             let starting = conditions(agentAnswers: await runner.desktopAgentAnswers)
             run { $0.start(starting, opening: opening, at: .now) }
@@ -443,6 +448,13 @@ final class AppsOnlyController {
                     guard !Task.isCancelled, let self else { return }
                     generation = list.generation
                     noteLeftOut(list)
+                    #if DEBUG
+                        appsOnlyCheck?.listed(list)
+                        if watchNoted != "listed" {
+                            watchNoted = "listed"
+                            appsOnlyCheck?.note("listed \(list.windows.count) windows, the first in a while")
+                        }
+                    #endif
                     if let size = pointer.size {
                         run { $0.displayShown(width: size.width, height: size.height, at: .now) }
                     }
@@ -450,6 +462,12 @@ final class AppsOnlyController {
                 } catch {
                     guard !Task.isCancelled, let self else { return }
                     let failure = AppsOnlyState.WatchFailure(error)
+                    #if DEBUG
+                        if watchNoted != "\(failure)" {
+                            watchNoted = "\(failure)"
+                            appsOnlyCheck?.note("watch failed: \(failure)")
+                        }
+                    #endif
                     switch failure {
                     case .failed(let reason):
                         log("The app windows end: \(reason)")
@@ -526,6 +544,9 @@ final class AppsOnlyController {
         }
         sessions[host] = session
         frames.add(host)
+        #if DEBUG
+            appsOnlyCheck?.note("launcher session of \(session.app)")
+        #endif
         run { $0.sessionConnected(app: session.app, at: .now) }
     }
 
@@ -591,7 +612,11 @@ final class AppsOnlyController {
         case .paste(let paste):
             pasted(paste, from: host)
         case .windows(let windows):
-            run { $0.hostReported(host, windows.map(AppsOnlyWire.report), at: .now) }
+            let reports = windows.map(AppsOnlyWire.report)
+            #if DEBUG
+                appsOnlyCheck?.hostReported(reports)
+            #endif
+            run { $0.hostReported(host, reports, at: .now) }
         case .active(let isActive):
             // While the desktop is not the person's, its window takes the keys, so a launcher made active hands over.
             if isActive, host != .worker, desktop.isShown {
@@ -649,17 +674,29 @@ final class AppsOnlyController {
             } catch {
                 self?.log("The guest's window did not take \(action): \(error)")
             }
+            #if DEBUG
+                self?.appsOnlyCheck?.acted(on: window, action, done: result?.done)
+            #endif
             self?.run { $0.acted(on: window, action, result) }
         }
     }
 
     private func open(_ app: String) {
         let runner = runner
+        #if DEBUG
+            appsOnlyCheck?.note("apps/open \(app)")
+        #endif
         Task { [weak self] in
             do {
                 try await runner.openGuestApp(app)
+                #if DEBUG
+                    self?.appsOnlyCheck?.note("apps/open \(app) answered")
+                #endif
             } catch {
                 self?.log("The guest did not open the app: \(error)")
+                #if DEBUG
+                    self?.appsOnlyCheck?.note("apps/open \(app) failed: \(error)")
+                #endif
             }
         }
     }
