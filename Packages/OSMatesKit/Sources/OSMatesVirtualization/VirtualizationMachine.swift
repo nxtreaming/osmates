@@ -1545,25 +1545,17 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         guard let device = virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
             throw VirtualizationError.guestAgentUnreachable("the machine has no socket device")
         }
-        let descriptor: Int32
-        do {
-            descriptor = try await withCheckedThrowingContinuation { continuation in
-                device.connect(toPort: port) { result in
-                    // The duplicate outlives the connection object, which closes its own descriptor.
-                    continuation.resume(
-                        with: result.map { connection in
-                            defer { connection.close() }
-                            return dup(connection.fileDescriptor)
-                        })
+        return try await GuestSocket.open(toPort: port, on: .main) { answer in
+            device.connect(toPort: port) { result in
+                switch result {
+                case .success(let connection):
+                    defer { connection.close() }
+                    answer(GuestSocket.duplicate(connection.fileDescriptor))
+                case .failure(let error):
+                    answer(.failure(error))
                 }
             }
-        } catch {
-            throw VirtualizationError.guestAgentUnreachable(error.localizedDescription)
         }
-        guard descriptor >= 0 else {
-            throw VirtualizationError.guestAgentUnreachable(String(cString: strerror(errno)))
-        }
-        return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
