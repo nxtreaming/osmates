@@ -408,7 +408,7 @@ extension VirtualMachineSupervisor {
         // A paused machine's worker takes the change at once, and its guest sees it once it runs (ADR-0046).
         if let record, !record.status.state.isFinal {
             guard record.status.state == .running || record.status.state == .paused, let control = record.control
-            else { throw ServiceError.workerNotReady(record.status.id) }
+            else { throw ServiceError.workerNotReady(record.status.name) }
             switch change {
             // A bind that meets a port in use probes it, with a 1 s limit for each address (ADR-0084).
             case .forward, .unforward:
@@ -487,7 +487,7 @@ extension VirtualMachineSupervisor {
             default: throw ServiceError.discNotNow(machine: name, .stopping)
             }
             if record.installation != nil { throw ServiceError.discNotNow(machine: name, .creating) }
-            guard let control = record.control else { throw ServiceError.workerNotReady(id) }
+            guard let control = record.control else { throw ServiceError.workerNotReady(name) }
             do {
                 try await answered(by: id, call: "the disc change", within: Self.discChangeAnswer) {
                     try await control.apply(.disc(change))
@@ -553,7 +553,7 @@ extension VirtualMachineSupervisor {
         if let record, !record.status.state.isFinal {
             let id = record.status.id
             guard record.status.state == .running || record.status.state == .paused, let control = record.control
-            else { throw ServiceError.workerNotReady(id) }
+            else { throw ServiceError.workerNotReady(record.status.name) }
             if configuration == nil, policy.mode == .allowlist {
                 let status = try await answered(by: id, call: "the network access", within: timing.quickAnswer) {
                     try await control.egressStatus()

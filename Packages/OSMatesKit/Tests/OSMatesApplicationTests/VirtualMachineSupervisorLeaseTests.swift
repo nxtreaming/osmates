@@ -99,7 +99,7 @@ import Testing
     @Test func aFailedSnapshotRefusesTheLease() async throws {
         let machine = try await world.machine()
         try await world.run(machine)
-        let refusal = ServiceError.machinePaused(machine.id, "the volume holding disk.img is full")
+        let refusal = ServiceError.machinePaused(machine.name, "the volume holding disk.img is full")
         world.control.snapshotRefusal = refusal
 
         await #expect(throws: refusal) { try await supervisor.takeControl(of: machine.id, for: holder()) }

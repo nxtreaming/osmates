@@ -233,7 +233,7 @@ extension VirtualMachineRunnerTests {
         }
         machine.finish(with: .stopped)
         await run.value
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) {
+        await #expect(throws: ServiceError.workerNotReady(spec.name)) {
             try await runner.startVideo(into: Self.videoFile, session: self.session, limits: Self.videoLimits)
         }
     }

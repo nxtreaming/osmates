@@ -721,15 +721,16 @@ public actor VirtualMachineSupervisor {
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
         if record.status.state == .paused, !allowingPaused {
             throw ServiceError.machinePaused(
-                id, record.status.detail ?? "it waits for its host", reason: record.status.pauseReason)
+                record.status.name, record.status.detail ?? "it waits for its host",
+                reason: record.status.pauseReason)
         }
         // The stop of an ephemeral machine with a workspace runs its diff in the guest first (ADR-0082).
         let takesDiff = record.status.state == .stopping && takingDiffs[id] != nil
-        if record.status.state == .stopping, !takesDiff { throw ServiceError.machineStopping(id) }
+        if record.status.state == .stopping, !takesDiff { throw ServiceError.machineStopping(record.status.name) }
         guard record.status.state == .running || record.status.state == .paused || takesDiff,
             let control = record.control
         else {
-            throw ServiceError.workerNotReady(id)
+            throw ServiceError.workerNotReady(record.status.name)
         }
         return control
     }
@@ -786,7 +787,7 @@ public actor VirtualMachineSupervisor {
         -> any MachineControl
     {
         let control = try await startedMachine(id, allowingPaused: allowingPaused)
-        guard records[id]?.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
+        guard records[id]?.spec.display != nil else { throw ServiceError.displayUnavailable(name(of: id)) }
         return control
     }
 
@@ -1031,7 +1032,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try library.checkShares(spec.shares ?? [])
         if isActive(spec.id) {
-            throw ServiceError.alreadyRunning(spec.id)
+            throw ServiceError.alreadyRunning(spec.name)
         }
         try refuseWhileBusy(spec.id, name: spec.name, except: firmwareUpdate)
         // A machine never runs in two workers: one still starting in the framework ends with its worker (ADR-0078).
@@ -1041,7 +1042,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             // A compaction, a revert or a delete may have begun meanwhile.
             if isActive(spec.id) {
-                throw ServiceError.alreadyRunning(spec.id)
+                throw ServiceError.alreadyRunning(spec.name)
             }
             try refuseWhileBusy(spec.id, name: spec.name, except: firmwareUpdate)
         }
@@ -1177,7 +1178,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         defer { endTurn(turn) }
         try refuseWhileBusy(machine.id, name: machine.name)
         if isActive(machine.id) {
-            throw ServiceError.alreadyRunning(machine.id)
+            throw ServiceError.alreadyRunning(machine.name)
         }
         try await refuseHeldElsewhere(machine)
         try await library.discardSuspension(of: machine)
@@ -1222,7 +1223,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard let record = records[machine.id], !record.status.state.isFinal else {
             throw ServiceError.unknownMachine(machine.id)
         }
-        guard record.status.workerProcessIdentifier != nil else { throw ServiceError.workerNotReady(machine.id) }
+        guard record.status.workerProcessIdentifier != nil else { throw ServiceError.workerNotReady(machine.name) }
         guard let sync = workspaceSync else { return nil }
         if let path = takingDiffs[machine.id] { return path }
         let pause = record.status.state == .paused ? record.status.pauseReason : nil
@@ -1285,7 +1286,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // The person's pause ends before the diff, as it does before any stop (ADR-0048 point 15).
     private func endPersonsPause(of id: VirtualMachineID, within wait: Duration) async throws {
-        guard let control = records[id]?.control else { throw ServiceError.workerNotReady(id) }
+        guard let control = records[id]?.control else { throw ServiceError.workerNotReady(name(of: id)) }
         do {
             try await answered(by: id, call: "the resume", within: wait) { try await control.resume() }
         } catch ServiceError.notPaused {
@@ -1314,7 +1315,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     func requestStop(_ id: VirtualMachineID) async throws {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
-        guard let worker = record.status.workerProcessIdentifier else { throw ServiceError.workerNotReady(id) }
+        guard let worker = record.status.workerProcessIdentifier else {
+            throw ServiceError.workerNotReady(record.status.name)
+        }
         // A stopped machine shows the screen it had last.
         await keepFinalThumbnail(of: id)
         update(id) { $0.state = .stopping }
@@ -1327,7 +1330,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
         guard let worker = record.status.workerProcessIdentifier, let control = record.control else {
-            throw ServiceError.workerNotReady(id)
+            throw ServiceError.workerNotReady(record.status.name)
         }
         if case .macOS(let boot) = record.spec.boot, boot.restoreImage != nil {
             throw ServiceError.controlFailed(
@@ -1397,7 +1400,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     public func resume(_ id: VirtualMachineID) async throws {
         guard records[id]?.status.state == .paused else {
             _ = try runningMachine(id)
-            throw ServiceError.notPaused(id)
+            throw ServiceError.notPaused(name(of: id))
         }
         try await startedMachine(id, allowingPaused: true).resume()
     }
@@ -2138,7 +2141,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let record = records[id], record.status.state == .stopping, record.status.shutdownWait != nil,
             let control = record.control
         {
-            guard record.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
+            guard record.spec.display != nil else { throw ServiceError.displayUnavailable(record.status.name) }
             try checkDisplay(display, of: id)
             return control
         }
@@ -2263,7 +2266,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         reapExitedWorkers()
         let control: any MachineControl
         if let record = records[id], record.status.state == .stopping, let stopping = record.control {
-            guard record.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
+            guard record.spec.display != nil else { throw ServiceError.displayUnavailable(record.status.name) }
             control = stopping
         } else {
             control = try await controllableMachine(id, allowingPaused: true)
@@ -2288,7 +2291,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard let spec = active?.spec ?? configuration.map(library.spec(for:)) else {
             throw ServiceError.noSuchMachine(name)
         }
-        guard let current = spec.display else { throw ServiceError.displayUnavailable(spec.id) }
+        guard let current = spec.display else { throw ServiceError.displayUnavailable(spec.name) }
         do {
             try spec.checkDisplay(index)
         } catch {
@@ -2925,7 +2928,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if let notNow = Self.usbNotNow(record) {
                 return .remembered(keys, machine: machine, availability: .notNow(notNow))
             }
-            guard let control = record.control else { throw ServiceError.workerNotReady(record.status.id) }
+            guard let control = record.control else { throw ServiceError.workerNotReady(record.status.name) }
             return try await answered(by: record.status.id, call: "the USB devices", within: timing.quickAnswer) {
                 try await control.usbDevices()
             }
@@ -2953,7 +2956,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.usbNotNow(machine: machine, .notRunning)
         }
         if let notNow = Self.usbNotNow(record) { throw ServiceError.usbNotNow(machine: machine, .notNow(notNow)) }
-        guard let control = record.control else { throw ServiceError.workerNotReady(record.status.id) }
+        guard let control = record.control else { throw ServiceError.workerNotReady(record.status.name) }
         let id = record.status.id
         let turn = Turn(machine: id, kind: .settings)
         await waitForTurn(turn)
@@ -2980,7 +2983,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let machine = configuration?.name ?? record?.status.name ?? name
         if let record, !record.status.state.isFinal {
             if let notNow = Self.usbNotNow(record) { throw ServiceError.usbNotNow(machine: machine, .notNow(notNow)) }
-            guard let control = record.control else { throw ServiceError.workerNotReady(record.status.id) }
+            guard let control = record.control else { throw ServiceError.workerNotReady(record.status.name) }
             let id = record.status.id
             let turn = Turn(machine: id, kind: .settings)
             await waitForTurn(turn)

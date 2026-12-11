@@ -395,7 +395,7 @@ import Testing
         #expect(activation.broughtForward.isEmpty)
         let failure = try #require(model.failure)
         #expect(failure.action == .showWindow && failure.machine == "desk")
-        #expect(failure.error as? ServiceError == .workerNotReady(desk.id))
+        #expect(failure.error as? ServiceError == .workerNotReady(desk.id.description))
         #expect(model.selection == desk.id)
         running.cancel()
     }

@@ -148,7 +148,7 @@ extension VirtualMachineRunnerTests {
         try await eventually { machine.guest.powerOffs == 1 }
         machine.guest.holdsUSBControllers = false
 
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await snapshot.value }
+        await #expect(throws: ServiceError.workerNotReady(spec.name)) { try await snapshot.value }
         #expect(machine.snapshots.isEmpty)
         await shutDown.value
         await run.value

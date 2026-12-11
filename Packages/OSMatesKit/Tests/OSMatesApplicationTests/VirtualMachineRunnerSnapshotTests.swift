@@ -193,7 +193,7 @@ extension VirtualMachineRunnerTests {
         let shutDown = Task { await runner.shutDown(timeout: .milliseconds(500)) }
         try await eventually { machine.guest.powerOffs == 1 }
 
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) {
+        await #expect(throws: ServiceError.workerNotReady(spec.name)) {
             try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole
         }
         #expect(machine.snapshots.isEmpty)

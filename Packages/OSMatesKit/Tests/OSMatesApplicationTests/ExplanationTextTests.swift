@@ -318,7 +318,7 @@ import Testing
         #expect(explanation.suggestion == "Free \(shortfall) on Macintosh HD, then try again.")
         #expect(explanation.actions.isEmpty)
         let paused = ServiceError.machinePaused(
-            VirtualMachineID(), "the volume is nearly full", reason: .volumeLow(path: "/v", resumesAt: 1))
+            "dev", "the volume is nearly full", reason: .volumeLow(path: "/v", resumesAt: 1))
         #expect(paused.explanation.kind == .temporary)
         #expect(paused.explanation.suggestion?.contains("continues by itself once the volume has room") == true)
     }

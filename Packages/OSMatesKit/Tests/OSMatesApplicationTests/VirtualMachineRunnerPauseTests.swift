@@ -59,7 +59,7 @@ extension VirtualMachineRunnerTests {
         _ = try await runner.guest(.startProcess(GuestProcessRequest(["cat"]), id: process, again: false))
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
-        let paused = ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)
+        let paused = ServiceError.machinePaused(spec.name, Self.fullVolume, reason: Self.volumeFull)
 
         await #expect(throws: paused) { try await runner.guest(.clipboardState) }
         await #expect(throws: paused) {
@@ -112,7 +112,7 @@ extension VirtualMachineRunnerTests {
         try await eventually { await runner.agentStatus().guest != nil }
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
-        let paused = ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)
+        let paused = ServiceError.machinePaused(spec.name, Self.fullVolume, reason: Self.volumeFull)
         let report = GuestDraggedFile(path: "C:\\report.pdf", isFolder: false, count: 1, bytes: 3)
         machine.guest.dragged = [report]
 
@@ -153,7 +153,7 @@ extension VirtualMachineRunnerTests {
         release.finish()
         await holding.value
 
-        let paused = ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)
+        let paused = ServiceError.machinePaused(spec.name, Self.fullVolume, reason: Self.volumeFull)
         await #expect(throws: paused) { try await drop.value }
         await #expect(throws: paused) { try await input.value }
         await paste.value

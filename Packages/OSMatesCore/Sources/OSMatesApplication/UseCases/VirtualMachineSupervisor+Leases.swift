@@ -191,7 +191,7 @@ extension VirtualMachineSupervisor {
         let id = machine.id
         if records[id]?.status.state == .starting {
             _ = try? await startedMachine(id, allowingPaused: true)
-            if records[id]?.status.state == .starting { throw ServiceError.workerNotReady(id) }
+            if records[id]?.status.state == .starting { throw ServiceError.workerNotReady(machine.name) }
         }
         // A lease that already ended, as a killed session's late first request, would leave Undo its snapshot.
         try await refuseUnlessHeld(lease)

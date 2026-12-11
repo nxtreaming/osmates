@@ -272,9 +272,9 @@ public struct DisposableRun: Sendable {
             }
             do {
                 silence = try await service.waitForGuestAgent(of: clone.id, upTo: .zero).silence
-            } catch ServiceError.machinePaused(let id, let detail, let reason) {
+            } catch ServiceError.machinePaused(let name, let detail, let reason) {
                 // Only a hold of the host's, which may outlast the settle, refuses the wait (ADR-0073 point 2).
-                throw ServiceError.machinePaused(id, detail, reason: reason)
+                throw ServiceError.machinePaused(name, detail, reason: reason)
             } catch {
                 silence = nil
             }

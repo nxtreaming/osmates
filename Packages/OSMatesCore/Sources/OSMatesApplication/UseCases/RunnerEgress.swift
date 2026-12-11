@@ -127,7 +127,7 @@ extension VirtualMachineRunner {
     // A settling waits for a change still attaching, so the policy it names is the one the run has.
     public func settleEgress() async throws -> AppliedEgress {
         try await withEgressTurn {
-            guard assignment != nil else { throw ServiceError.workerNotReady(id) }
+            guard assignment != nil else { throw ServiceError.workerNotReady(machineName) }
             egressState.revision += 1
             return AppliedEgress(policy: egressPolicy, revision: egressState.revision)
         }
@@ -149,7 +149,7 @@ extension VirtualMachineRunner {
     // A policy for the running machine, as its path takes it (ADR-0086 decision 4): in the filter on a filtered run; on a direct
     // run, the attachment off for blocked and allowlist and back on for open.
     private func changeEgress(to policy: EgressPolicy, ifAt revision: Int?) async throws -> EgressApplied {
-        guard assignment != nil else { throw ServiceError.workerNotReady(id) }
+        guard assignment != nil else { throw ServiceError.workerNotReady(machineName) }
         if let revision, revision != egressState.revision {
             throw ServiceError.egressChangedMeanwhile
         }

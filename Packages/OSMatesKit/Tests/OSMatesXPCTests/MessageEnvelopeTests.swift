@@ -66,13 +66,13 @@ import XPC
 
     @Test func carriesServiceErrors() throws {
         let id = VirtualMachineID()
-        let dictionary = try MessageEnvelope.encode(DaemonReply.failure(.alreadyRunning(id)))
+        let dictionary = try MessageEnvelope.encode(DaemonReply.failure(.alreadyRunning("dev")))
 
         guard case .failure(let error) = try MessageEnvelope.decode(DaemonReply.self, from: dictionary).body else {
             Issue.record("Expected a failure")
             return
         }
-        #expect(error == .alreadyRunning(id))
+        #expect(error == .alreadyRunning("dev"))
     }
 }
 

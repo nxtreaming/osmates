@@ -124,7 +124,7 @@ import Testing
         try await eventually { machine.guest.clockSettings.count == before + 1 }
         machine.emit(.paused(Self.volumeFull))
         try await eventually { world.coordinator.reports.last?.pauseReason == Self.volumeFull }
-        await #expect(throws: ServiceError.notPausedByPerson(world.spec.id, Self.volumeFull.description)) {
+        await #expect(throws: ServiceError.notPausedByPerson(world.spec.name, Self.volumeFull.description)) {
             try await world.runner.resume()
         }
         machine.finish(with: .stopped)
@@ -192,7 +192,7 @@ import Testing
         let world = RunnerWorld(clock: clock) { $0.guestAgentWait = .seconds(20) }
         let (machine, run) = try await world.run { $0.isReachable = false }
         let volumeLow = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30)
-        let paused = ServiceError.machinePaused(world.spec.id, volumeLow.description, reason: volumeLow)
+        let paused = ServiceError.machinePaused(world.spec.name, volumeLow.description, reason: volumeLow)
 
         let request = Task { try await world.runner.guest(.info) }
         try await eventually { await !world.runner.agentWaiters.isEmpty }

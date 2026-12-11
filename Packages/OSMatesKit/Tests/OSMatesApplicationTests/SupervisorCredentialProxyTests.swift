@@ -80,7 +80,7 @@ import Testing
         try await add(supervisor)
         try await add(supervisor, "api", uses: [Self.api])
         _ = try await supervisor.grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev"))
-        control.credentialRoutesRefusal.withLock { $0 = .workerNotReady(dev.id) }
+        control.credentialRoutesRefusal.withLock { $0 = .workerNotReady(dev.name) }
         await #expect(throws: ServiceError.self) {
             try await supervisor.grantCredential(CredentialGrantRequest(credential: "api", machine: "dev"))
         }

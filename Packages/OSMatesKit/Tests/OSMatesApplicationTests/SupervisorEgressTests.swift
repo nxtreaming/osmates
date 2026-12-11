@@ -115,7 +115,7 @@ import Testing
         let machine = try await machine(supervisor)
         _ = try await supervisor.startMachine(named: "dev")
         _ = try await supervisor.checkIn(machine.id, worker: 4242, control: control)
-        await #expect(throws: ServiceError.workerNotReady(machine.id)) {
+        await #expect(throws: ServiceError.workerNotReady(machine.name)) {
             try await supervisor.change(.egress(.mode(.blocked)), of: "dev")
         }
     }
@@ -253,7 +253,7 @@ import Testing
     @Test func recordsAChangeWhoseAnswerWasLostWhenItsWorkerRejoins() async throws {
         let supervisor = makeSupervisor()
         let machine = try await running(supervisor)
-        control.lostEgressAnswer = .workerNotReady(machine.id)
+        control.lostEgressAnswer = .workerNotReady(machine.name)
         await #expect(throws: (any Error).self) { try await supervisor.change(.egress(.mode(.blocked)), of: "dev") }
         #expect(control.appliedEgress == [.blocked])
         #expect(try await supervisor.egressPolicy(of: "dev") == .open)
@@ -291,7 +291,7 @@ import Testing
         let machine = try await running(supervisor)
         let before = library.spec(for: machine)
         control.hang("applyEgress")
-        control.lostEgressAnswer = .workerNotReady(machine.id)
+        control.lostEgressAnswer = .workerNotReady(machine.name)
         let change = Task { try await supervisor.change(.egress(.mode(.blocked)), of: "dev") }
         try await eventually(timeout: .seconds(10)) { control.held("applyEgress") == 1 }
         let rejoin = Task {
@@ -331,7 +331,7 @@ import Testing
     @Test func checksAnAgentsEditAgainstTheWorkersPolicyAfterALostAnswer() async throws {
         let supervisor = makeSupervisor()
         let machine = try await running(supervisor)
-        control.lostEgressAnswer = .workerNotReady(machine.id)
+        control.lostEgressAnswer = .workerNotReady(machine.name)
         await #expect(throws: (any Error).self) { try await supervisor.change(.egress(.mode(.blocked)), of: "dev") }
         #expect(try await supervisor.egressPolicy(of: "dev") == .open)
         await #expect {

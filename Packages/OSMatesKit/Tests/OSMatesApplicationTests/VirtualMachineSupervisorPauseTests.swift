@@ -12,7 +12,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor)
         try await supervisor.report(.paused, detail: Self.fullVolume, for: machine.id)
-        let paused = ServiceError.machinePaused(machine.id, Self.fullVolume)
+        let paused = ServiceError.machinePaused(machine.name, Self.fullVolume)
 
         await #expect(throws: paused) { try await supervisor.guest(.clipboardState, in: machine.id) }
         await #expect(throws: paused) {
@@ -35,7 +35,7 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor)
         try await supervisor.report(.paused, detail: Self.fullVolume, for: machine.id)
 
-        await #expect(throws: ServiceError.machinePaused(machine.id, Self.fullVolume)) {
+        await #expect(throws: ServiceError.machinePaused(machine.name, Self.fullVolume)) {
             try await resize(supervisor, to: 2560, 1600, scale: 2)
         }
         #expect(control.displayResizes.isEmpty)

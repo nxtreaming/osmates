@@ -314,7 +314,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
                             machine: id.description, on: false, windows: 0, apps: 0)
                 },
                 endpoint: { [weak self] app, opened in
-                    guard let self else { throw ServiceError.workerNotReady(id) }
+                    guard let self else { throw ServiceError.workerNotReady(id.description) }
                     return try await appsOnlyEndpoint(app, opened: opened)
                 }),
             shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files),

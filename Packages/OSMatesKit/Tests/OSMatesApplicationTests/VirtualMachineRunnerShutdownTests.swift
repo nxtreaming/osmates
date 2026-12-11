@@ -344,8 +344,8 @@ extension VirtualMachineRunnerTests {
         let shutDown = Task { await runner.shutDown(timeout: .milliseconds(500)) }
         try await eventually { machine.guest.powerOffs == 1 }
 
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await runner.pause() }
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await runner.resume() }
+        await #expect(throws: ServiceError.workerNotReady(spec.name)) { try await runner.pause() }
+        await #expect(throws: ServiceError.workerNotReady(spec.name)) { try await runner.resume() }
         await shutDown.value
         await run.value
 
