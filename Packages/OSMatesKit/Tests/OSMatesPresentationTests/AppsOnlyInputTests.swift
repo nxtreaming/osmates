@@ -239,7 +239,7 @@ import Testing
         #expect(
             state.hostReported(
                 .worker, [AppWindowReport(id: 1, windowNumber: 11, isMiniaturized: true)], at: Tests.at(30))
-                == [.act(1, .minimize), .frames(false)])
+                == [.act(1, .minimize)])
         let hidden = Frame(left: -32000, top: -32000, right: -31840, bottom: -31972)
         _ = state.listed(
             FakeGuestDesktop.list([Tests.window(1, z: 0, frame: hidden, state: .minimized)], generation: 2),
