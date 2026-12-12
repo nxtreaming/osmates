@@ -370,7 +370,6 @@ public final class ListingTable: NSObject {
             let image = Self.image(symbol, isProblem: isProblem)
             if view.imageView?.image !== image {
                 view.imageView?.image = image
-                (view as? ListingCellView)?.symbolChanged()
             }
             let tint: NSColor? = isProblem ? nil : .labelColor
             if view.imageView?.contentTintColor != tint {
@@ -422,8 +421,9 @@ public final class ListingTable: NSObject {
 
     private static var symbols: [SymbolKey: NSImage] = [:]
 
+    // NSTableCellView places its text field and image view itself, at each layout and again before each draw.
     private static func makeCell(_ identifier: NSUserInterfaceItemIdentifier, symbol: Bool) -> NSTableCellView {
-        let view = ListingCellView()
+        let view = NSTableCellView()
         view.identifier = identifier
         view.textField = label(in: view)
         if symbol {
@@ -431,31 +431,45 @@ public final class ListingTable: NSObject {
             image.setAccessibilityElement(false)
             view.addSubview(image)
             view.imageView = image
-            view.lead = (image, width: 16, gap: 4)
         }
         return view
     }
 
     private func makeToggleCell() -> NSTableCellView {
-        let view = ListingCellView()
+        let view = NSTableCellView()
         view.identifier = Self.toggleCell
         let checkbox = NSButton(checkboxWithTitle: "", target: self, action: #selector(checkboxClicked))
+        checkbox.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(checkbox)
-        view.centered = checkbox
+        NSLayoutConstraint.activate([
+            checkbox.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            checkbox.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
         return view
     }
 
     private static func makeProgressCell() -> NSTableCellView {
-        let view = ListingCellView()
+        let view = NSTableCellView()
         view.identifier = progressCell
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isIndeterminate = true
+        spinner.translatesAutoresizingMaskIntoConstraints = false
         spinner.setAccessibilityElement(false)
         view.addSubview(spinner)
-        view.lead = (spinner, width: nil, gap: 6)
-        view.textField = label(in: view)
+        let text = label(in: view)
+        view.textField = text
+        // Constraints keep the text field after the spinner: NSTableCellView would move it to the leading edge.
+        text.translatesAutoresizingMaskIntoConstraints = false
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        NSLayoutConstraint.activate([
+            spinner.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 2),
+            spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            text.leadingAnchor.constraint(equalTo: spinner.trailingAnchor, constant: 6),
+            text.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -2),
+            text.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
         return view
     }
 
@@ -559,48 +573,6 @@ private final class MenuAction: NSObject {
 
     init(_ perform: @escaping @MainActor () -> Void) {
         self.perform = perform
-    }
-}
-
-// Laid out by frame where constraints put them, which took 14 of the 32 ms a first screen's 140 cells took: a symbol or
-// spinner 2 points in, the text after it to 2 points short of the edge, a checkbox in the middle, centered vertically.
-private final class ListingCellView: NSTableCellView {
-    var lead: (view: NSView, width: CGFloat?, gap: CGFloat)?
-    var centered: NSView?
-    // A row's new text moves nothing, so a cell filled again measures nothing.
-    private var placed: (size: NSSize, font: NSFont?)?
-
-    func symbolChanged() {
-        placed = nil
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        guard placed.map({ $0.size != bounds.size || $0.font != textField?.font }) ?? true else { return }
-        placed = (bounds.size, textField?.font)
-        var x: CGFloat = 2
-        if let lead {
-            let size = lead.view.intrinsicContentSize
-            let width = lead.width ?? size.width
-            place(lead.view, x: x, width: width, height: size.height)
-            x += width + lead.gap
-        }
-        if let textField {
-            place(textField, x: x, width: max(bounds.width - x - 2, 0), height: textField.intrinsicContentSize.height)
-        }
-        if let centered {
-            let size = centered.intrinsicContentSize
-            place(centered, x: (bounds.width - size.width) / 2, width: size.width, height: size.height)
-        }
-    }
-
-    // `x` from the leading edge, of the view's alignment rectangle.
-    private func place(_ view: NSView, x: CGFloat, width: CGFloat, height: CGFloat) {
-        guard height > 0 else { return }
-        let leading = userInterfaceLayoutDirection == .rightToLeft ? bounds.width - x - width : x
-        let alignment = NSRect(x: leading, y: (bounds.height - height) / 2, width: width, height: height)
-        view.frame = backingAlignedRect(view.frame(forAlignmentRect: alignment), options: .alignAllEdgesNearest)
     }
 }
 

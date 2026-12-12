@@ -295,9 +295,12 @@ What the trail and recordings cost:
   each again, most of each step's main-thread time. A new row count removes or inserts rows at the end, so the cells of
   rows that go wait for the rows that come. The rows it inserts come with their cells, and only the row views the table
   had before take the new rows (2026-12-11): it took them again in every row it had just made. No animation resizes the
-  table: the animator's started a display link, which waits on the window server. Since 2026-12-11 the cells place
-  their views by frame where their constraints did: the constraints of a first screen's 140 cells took 14 of its 32 ms
-  on a Mac. Rows load as their row views come on screen.
+  table: the animator's started a display link, which waits on the window server. Since 2026-12-11 a text or symbol
+  cell's text field and symbol have no constraints, whose layout took 14 of the 32 ms a first screen's 140 cells took
+  on a Mac: `NSTableCellView` places them, at each layout and again before each draw, where the table style's own
+  cells have them. A spinner or a checkbox, which the cell view does not know, and the text field after a spinner keep
+  their constraints, without which the cell view moves that text field over the spinner as it draws. Rows load as
+  their row views come on screen.
   Columns sort through sort descriptors, keep their widths, order and visibility under an autosave name, and the
   header's menu hides any but Time; a row has a VoiceOver label, type-select, Edit > Copy and a context menu (Copy
   Records, Show This Session, Show This Machine's Records). The tail's changes come at most every 250 ms. Other Machine…

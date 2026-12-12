@@ -240,40 +240,57 @@ import Testing
         #expect(ok?.imageView?.contentTintColor == .labelColor)
     }
 
-    // Once drawn: the text's alignment rect 2 points in, or 4 after a 16-point symbol 2 points in, each centered in the
-    // row, the text to 2 points short of the cell's edge whatever its string, so a row's new text moves nothing.
-    @Test func cellsPlaceTheirSymbolAndText() throws {
+    // Drawing again, as while a spinner turns, leaves each cell's views in place: the text 2 points in, after the
+    // symbol, or 6 points after a spinner 2 points in, to 2 points short of the edge whatever its string, each centered
+    // in the row. On #573's cells the second draw moved the text over the spinner.
+    @Test func cellsDrawTheirViewsWhereTheyArePlaced() throws {
         let long = String(repeating: "a long name ", count: 40)
         table.show(
             ListingTable.Rows(
                 generation: 1, count: 2, change: nil, id: { "\($0)" }, index: { Int($0) },
                 cell: { index, column in
-                    column == "name"
-                        ? .text(index == 0 ? "short" : long)
-                        : .symbol("checkmark.circle", text: "OK", isProblem: false)
+                    switch (index, column) {
+                    case (0, "name"): .text("short")
+                    case (1, "name"): .progress(long)
+                    case (0, _): .symbol("checkmark.circle", text: "OK", isProblem: false)
+                    default: .toggle(isOn: true, label: "Keep")
+                    }
                 },
                 label: { "\($0)" }))
         window.layoutIfNeeded()
-        window.displayIfNeeded()
+        window.display()
+        let cells = try [(0, 0), (1, 0), (0, 1), (1, 1)].map { try #require(view(row: $0.0, column: $0.1)) }
+        let placed = cells.map { $0.subviews.map(\.frame) }
 
+        window.contentView?.needsDisplay = true
+        window.display()
+
+        #expect(cells.map { $0.subviews.map(\.frame) } == placed)
         func alignment(_ view: NSView) -> NSRect { view.alignmentRect(forFrame: view.frame) }
-        let short = try #require(view(row: 0, column: 0) as? NSTableCellView)
-        let shortText = try #require(short.textField)
-        #expect(abs(alignment(shortText).minX - 2) <= 0.5)
-        #expect(abs(alignment(shortText).midY - short.bounds.midY) <= 0.5)
-        #expect(abs(alignment(shortText).maxX - (short.bounds.maxX - 2)) <= 0.5)
+        func isCentered(_ view: NSView, in cell: NSView) -> Bool { abs(alignment(view).midY - cell.bounds.midY) <= 0.5 }
+        func reachesTheEnd(_ text: NSView, of cell: NSView) -> Bool {
+            abs(alignment(text).maxX - (cell.bounds.maxX - 2)) <= 0.5
+        }
 
-        let wide = try #require(view(row: 1, column: 0) as? NSTableCellView)
-        let wideText = try #require(wide.textField)
-        #expect(abs(alignment(wideText).maxX - (wide.bounds.maxX - 2)) <= 0.5)
+        let text = try #require((cells[0] as? NSTableCellView)?.textField)
+        #expect(abs(alignment(text).minX - 2) <= 0.5)
+        #expect(reachesTheEnd(text, of: cells[0]) && isCentered(text, in: cells[0]))
 
-        let symbol = try #require(view(row: 0, column: 1) as? NSTableCellView)
+        let progress = try #require((cells[1] as? NSTableCellView)?.textField)
+        let spinner = try #require(cells[1].subviews.first { $0 is NSProgressIndicator })
+        #expect(abs(alignment(spinner).minX - 2) <= 0.5 && isCentered(spinner, in: cells[1]))
+        #expect(abs(alignment(progress).minX - (alignment(spinner).maxX + 6)) <= 0.5)
+        #expect(reachesTheEnd(progress, of: cells[1]) && isCentered(progress, in: cells[1]))
+
+        let symbol = try #require(cells[2] as? NSTableCellView)
         let image = try #require(symbol.imageView)
         let symbolText = try #require(symbol.textField)
-        #expect(abs(alignment(image).minX - 2) <= 0.5 && abs(alignment(image).width - 16) <= 0.5)
-        #expect(abs(alignment(image).midY - symbol.bounds.midY) <= 0.5)
-        #expect(abs(alignment(symbolText).minX - 22) <= 0.5)
-        #expect(abs(alignment(symbolText).midY - symbol.bounds.midY) <= 0.5)
+        #expect(alignment(image).minX >= 2 && alignment(image).maxX < alignment(symbolText).minX)
+        #expect(isCentered(image, in: symbol))
+        #expect(reachesTheEnd(symbolText, of: symbol) && isCentered(symbolText, in: symbol))
+
+        let checkbox = try #require(cells[3].subviews.first { $0 is NSButton })
+        #expect(abs(alignment(checkbox).midX - cells[3].bounds.midX) <= 0.5 && isCentered(checkbox, in: cells[3]))
     }
 
     // #187's narrow window kept 800 points of columns and hid the last behind the scroller.
