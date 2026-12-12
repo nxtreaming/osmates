@@ -72,6 +72,14 @@ final class AcceleratedScanout: PresentedDisplay {
         return image
     }
 
+    // Not kept for `image()`, which stands for the whole scanout.
+    func read(maxPixelSize: Int) async -> CGImage? {
+        guard let size else { return nil }
+        let fitted = MachineThumbnail.fitted(width: size.width, height: size.height, maxPixelSize: maxPixelSize)
+        guard fitted != size else { return await read() }
+        return await source.read(width: fitted.width, height: fitted.height)?.image
+    }
+
     var size: (width: Int, height: Int)? {
         state.withLock { state in
             state.shown.map { (width: Int($0.rectangle.width), height: Int($0.rectangle.height)) }

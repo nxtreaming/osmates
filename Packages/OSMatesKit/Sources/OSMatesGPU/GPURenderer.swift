@@ -48,6 +48,13 @@ public protocol GPURenderer: AnyObject {
     func copy(
         _ pixels: UnsafeRawBufferPointer, toScanout index: Int, width: Int, height: Int, order: GPUPixelOrder
     ) -> Bool
+    // The blob's host memory as the picture of the scanout `index` in place of a copy: `width` by `height` pixels in
+    // `order` from `offset`, rows `rowBytes` apart, read where the guest draws them until the next copy, show,
+    // `dropCopy` or a reset. False when the renderer holds no memory of the blob that Metal reads in place.
+    func show(
+        blob id: UInt32, length: Int, offset: Int, rowBytes: Int, width: Int, height: Int, order: GPUPixelOrder,
+        onScanout index: Int
+    ) -> Bool
     func dropCopy(ofScanout index: Int)
     func poll()
     // Destroys every context and resource, and drops the scanouts' copies.

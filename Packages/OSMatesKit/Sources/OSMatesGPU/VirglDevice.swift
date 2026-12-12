@@ -250,6 +250,8 @@ final class VirglDevice {
     private var stream: UnsafeMutableRawBufferPointer?
     // What each scanout that shows a blob shows of it, and the rows copied out of it before the renderer takes them.
     private var blobScanouts: [Int: GPUScanoutBlob] = [:]
+    // Scanouts whose blob the renderer shows in place, which nothing copies.
+    private var shownInPlace: Set<Int> = []
     private var staging: UnsafeMutableRawBufferPointer?
     private(set) var counters = GPUCounters()
 
@@ -587,6 +589,7 @@ final class VirglDevice {
             renderer.dropCopy(ofScanout: index)
         }
         blobScanouts.removeAll()
+        shownInPlace.removeAll()
         resources.removeAll()
         contexts.removeAll()
         scanouts = Array(repeating: nil, count: displays.count)
@@ -737,7 +740,8 @@ final class VirglDevice {
             let reached = displays.indices.filter { index in
                 scanouts[index].map { $0.resource == id && $0.rectangle.meets(rectangle) } ?? false
             }
-            for index in reached where blobScanouts[index] != nil && !copyBlob(onScanout: index) {
+            for index in reached
+            where blobScanouts[index] != nil && !shownInPlace.contains(index) && !copyBlob(onScanout: index) {
                 rendererFailed("a copy of a scanout's blob", context: nil)
             }
             if !reached.isEmpty {
@@ -1056,8 +1060,9 @@ final class VirglDevice {
     // MARK: - Scanouts of blobs (ADR-0193)
 
     // A blob in a linear layout of one plane, in guest memory or in host memory the worker reads, as a Venus driver
-    // that scans out its own memory sets it up. Its rectangle is copied for the renderer now and at each flush that
-    // reaches it; the display draws the copy as it draws a resource.
+    // that scans out its own memory sets it up. Host memory the renderer reads in place is shown as it lies and never
+    // copied; any other has its rectangle copied for the renderer now and at each flush that reaches it. The display
+    // draws either as it draws a resource.
     private func setScanout(_ layout: GPUScanoutBlob) -> UInt32 {
         guard let index = scanoutIndex(layout.scanout) else { return GPUResponse.invalidScanout }
         guard layout.resource != 0 else {
@@ -1072,12 +1077,12 @@ final class VirglDevice {
             return GPUResponse.invalidParameter
         }
         let previous = blobScanouts[index]
+        let wasInPlace = shownInPlace.contains(index)
         blobScanouts[index] = layout
-        guard copyBlob(onScanout: index) else {
-            if let previous {
-                blobScanouts[index] = previous
-            } else {
-                blobScanouts[index] = nil
+        guard show(onScanout: index) || copyBlob(onScanout: index) else {
+            blobScanouts[index] = previous
+            if wasInPlace {
+                shownInPlace.insert(index)
             }
             return GPUResponse.unspecified
         }
@@ -1103,6 +1108,24 @@ final class VirglDevice {
             UInt64(layout.offsets[0]) + (UInt64(rectangle.y) + UInt64(rectangle.height) - 1) * stride
             + (UInt64(rectangle.x) + UInt64(rectangle.width)) * 4
         return end <= size
+    }
+
+    // Host memory the renderer reads in place needs no copy, now or at a flush.
+    private func show(onScanout index: Int) -> Bool {
+        shownInPlace.remove(index)
+        guard let layout = blobScanouts[index], let resource = resources[layout.resource], let blob = resource.blob,
+            let order = Self.blobFormats[layout.format], GPUBlob.Memory(rawValue: blob.memory)?.isHost == true
+        else { return false }
+        let rectangle = layout.rectangle
+        let stride = Int(layout.strides[0])
+        guard
+            renderer.show(
+                blob: layout.resource, length: Int(blob.size),
+                offset: Int(layout.offsets[0]) + Int(rectangle.y) * stride + Int(rectangle.x) * 4, rowBytes: stride,
+                width: Int(rectangle.width), height: Int(rectangle.height), order: order, onScanout: index)
+        else { return false }
+        shownInPlace.insert(index)
+        return true
     }
 
     // The scanout's rectangle of its blob, row by row, into the renderer's copy; false when the blob's memory is none
@@ -1138,6 +1161,7 @@ final class VirglDevice {
     }
 
     private func stopCopying(onScanout index: Int) {
+        shownInPlace.remove(index)
         guard blobScanouts.removeValue(forKey: index) != nil else { return }
         renderer.dropCopy(ofScanout: index)
     }

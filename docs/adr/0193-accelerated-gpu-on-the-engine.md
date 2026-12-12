@@ -170,16 +170,19 @@ date: 2026-11-12
     R8G8B8A8, R8G8B8X8 or R10G10B10A2, on either engine; a Windows 3D driver scans out R10G10B10A2 for a 10-bit mode.
     Resource 0 turns the scanout off. A blob that is not one, another format, a rectangle outside the framebuffer or of
     a side past 4096 pixels, rows shorter than the framebuffer's width, or a last shown byte past the blob's size get
-    `ERR_INVALID_PARAMETER`. The device copies the shown rectangle, row by row, out of the blob's memory: guest memory
-    from its backing, or host memory the worker reads only as the shared memory object the renderer exports,
-    read-only, never vrend's own map or another kind of descriptor (ADR-0166 point 5). Memory it cannot read gets
-    `ERR_UNSPEC`. The renderer keeps the copy as a texture of the scanout, of 8-bit channels or, for R10G10B10A2, of
-    all 10 bits, and draws it as it draws a resource, with the cursor; a flush whose rectangle meets the scanout copies
-    it again. The scanout reports the copy's format, B8G8R8A8 or R10G10B10A2, which the window's layer follows
-    ([ADR-0206](0206-retina-and-hdr-displays-for-windows.md)). The copy goes when the scanout shows something else or
-    nothing, when its blob goes, and at a reset. A Venus driver's copy into a vrend resource with
-    `VIRGL_CCMD_RESOURCE_COPY_REGION` finds no texture of the Venus blob on macOS, so such a driver scans the blob out
-    instead.
+    `ERR_INVALID_PARAMETER`. Host memory the worker reads only as the shared memory object the renderer exports,
+    read-only, never vrend's own map or another kind of descriptor (ADR-0166 point 5), is shown where it lies: the
+    renderer maps the object read-only into a Metal buffer and makes a texture of the shown rectangle over it, where
+    the rectangle's first byte and its rows fall on Metal's linear alignment, so a set or a flush copies nothing and a
+    present reads what the guest drew last. The buffer unmaps the memory once no present reads it. Any other blob, guest
+    memory or host memory off that alignment, the device copies, row by row: guest memory from its backing, host
+    memory from that object; memory it cannot read gets `ERR_UNSPEC`, and a flush whose rectangle meets the scanout
+    copies it again. Either is a texture of the scanout, of 8-bit channels or, for R10G10B10A2, of all 10 bits, which
+    the renderer draws as it draws a resource, with the cursor. The scanout reports the format, B8G8R8A8 or
+    R10G10B10A2, which the window's layer follows ([ADR-0206](0206-retina-and-hdr-displays-for-windows.md)). The
+    texture goes when the scanout shows something else or nothing, when its blob goes, and at a reset. A Venus
+    driver's copy into a vrend resource with `VIRGL_CCMD_RESOURCE_COPY_REGION` finds no texture of the Venus blob on
+    macOS, so such a driver scans the blob out instead.
 11. **A Debug build's Secure Boot switch.** In a Debug build, `vm set --no-secure-boot` on a shut-down clone of a
     Windows machine, or of its snapshot, that is not a template, writes `SecureBootEnable` 0 into the clone's
     `nvram.bin` and records `secureBoot` false; `--secure-boot` writes 1. Every key stays, and a suspended clone is
@@ -239,8 +242,15 @@ date: 2026-11-12
 - A Linux machine with 3D has no suspend and no snapshot with memory until the person turns 3D acceleration off. A
   Windows machine saves its memory with its GPU stopped by its agent
   ([ADR-0248](0248-windows-3d-saves-memory-with-the-gpu-stopped.md)).
-- A driver that scans out a blob costs a copy of its rectangle at each flush on the renderer's thread, up to 64 MiB,
-  and the upload of it; a scanout of a vrend resource costs nothing more.
+- A scanout of host memory in place costs nothing on the renderer's thread at a flip or a flush; the GPU reads it at
+  each present. One of guest memory, or of host memory off Metal's alignment, costs a copy of its rectangle at each
+  flush on the renderer's thread, up to 64 MiB, and the upload of it; a scanout of a vrend resource costs nothing more.
+  The Windows 3D driver flips among three host blobs, setting each as the scanout and flushing it whole at every
+  present. Copied, at 5120 by 2724 on a Mac mini M4 Pro on 2026-12-12, that held the renderer's thread for two copies
+  of 6.8 ms (median) each frame, and every request of the guest's other programs waited behind them: Notepad's paint
+  of its 3840 by 1934 window, about 20 requests, waited 41 ms of its 83 (ADR-0249). Shown in place, it waited 5 ms of
+  56, nearly all behind the Dock tile's picture, which read the whole scanout once a second in 49 to 97 ms; the tile
+  now has the renderer draw the scanout at most twice its size before reading it.
 - A test-signed driver loads in a Debug build's clone, never in a Release build's machine. Every build installs the
   Microsoft-signed Windows 3D driver package on a Windows machine's accelerated GPU (the amendment of 2026-12-07),
   but on a Debug build's clone with Secure Boot off, which keeps its developer's driver.

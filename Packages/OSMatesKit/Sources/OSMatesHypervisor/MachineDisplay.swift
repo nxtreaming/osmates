@@ -25,6 +25,9 @@ protocol PresentedDisplay: AnyObject, Sendable {
     var pictureCount: Int { get }
     // What it shows now, for a screenshot, a video or a view; an accelerated GPU's from its renderer.
     func read() async -> CGImage?
+    // The same for a thumbnail, at most `maxPixelSize` on its long side or larger: an accelerated GPU's renderer draws
+    // it that small before reading it.
+    func read(maxPixelSize: Int) async -> CGImage?
     // An accelerated GPU's scanout, which the window presents through Metal; nil for a framebuffer the host has.
     var scanoutSource: (any ScanoutSource)? { get }
 }
@@ -32,6 +35,7 @@ protocol PresentedDisplay: AnyObject, Sendable {
 extension PresentedDisplay {
     func image(cursor: Bool) -> CGImage? { image() }
     func read() async -> CGImage? { image() }
+    func read(maxPixelSize: Int) async -> CGImage? { await read() }
     var scanoutSource: (any ScanoutSource)? { nil }
     var pictureCount: Int { frameCount }
 }
@@ -686,9 +690,26 @@ final class MachineDisplay: Sendable {
         image().flatMap { Self.encoded($0, maxPixelSize: maxPixelSize) }
     }
 
-    // The same, with an accelerated GPU's scanout read from its renderer.
+    // The same, with an accelerated GPU's scanout read from its renderer; a thumbnail's drawn at most twice its size
+    // there first, so a 256-pixel Dock tile does not read a whole 5K frame on the renderer's thread, which the guest's
+    // drawing waits behind, and the rest scaled here.
     func readPNG(maxPixelSize: Int? = nil) async -> (data: Data, width: Int, height: Int)? {
-        await readImage().flatMap { Self.encoded($0, maxPixelSize: maxPixelSize) }
+        guard let maxPixelSize else { return await readImage().flatMap { Self.encoded($0, maxPixelSize: nil) } }
+        return await readImage(fitting: maxPixelSize * 2).flatMap { Self.encoded($0, maxPixelSize: maxPixelSize) }
+    }
+
+    // A smaller picture stands for no last frame.
+    private func readImage(fitting maxPixelSize: Int) async -> CGImage? {
+        switch decide()?.source {
+        case .drawnScanout?, .scanout?:
+            let gpu = state.withLock { $0.gpu }
+            if let image = await gpu?.read(maxPixelSize: maxPixelSize) {
+                return image
+            }
+        case .ramfb?, .lastFrame?, .nothing?, nil:
+            break
+        }
+        return await readImage()
     }
 
     private static func encoded(_ shown: CGImage, maxPixelSize: Int?) -> (data: Data, width: Int, height: Int)? {

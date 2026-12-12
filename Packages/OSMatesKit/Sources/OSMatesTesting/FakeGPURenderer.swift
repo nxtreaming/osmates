@@ -29,6 +29,21 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         public var pixels: [UInt8]
     }
 
+    // A blob's host memory a scanout shows in place, as the renderer would read it without a copy.
+    public struct Shown: Equatable, Sendable {
+        public var blob: UInt32
+        public var offset: Int
+        public var rowBytes: Int
+        public var width: Int
+        public var height: Int
+        public var order: GPUPixelOrder
+
+        public init(blob: UInt32, offset: Int, rowBytes: Int, width: Int, height: Int, order: GPUPixelOrder) {
+            (self.blob, self.offset, self.rowBytes, self.width, self.height, self.order) =
+                (blob, offset, rowBytes, width, height, order)
+        }
+    }
+
     public struct State: Sendable {
         public var resources: [UInt32: GPUResourceDescription] = [:]
         // The lengths of each backing's vectors.
@@ -71,6 +86,11 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         public var copiesMade = 0
         // Blobs whose host memory the display may read, as shared memory the renderer exports.
         public var displayable: Set<UInt32> = []
+        // Whether the displayable blobs' memory reads in place, as Metal reads exported shared memory.
+        public var showsInPlace = false
+        // Each scanout's blob shown in place, and how many times one was set up.
+        public var shown: [Int: Shown] = [:]
+        public var showsMade = 0
     }
 
     // `state` is guarded by itself; `vectors` and `fenceSignaled` are used on the device's thread alone.
@@ -356,13 +376,35 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         let copy = Copy(width: width, height: height, order: order, pixels: Array(pixels.prefix(width * height * 4)))
         state.withLock { state in
             state.copies[index] = copy
+            state.shown[index] = nil
             state.copiesMade += 1
         }
         return true
     }
 
+    public func show(
+        blob id: UInt32, length: Int, offset: Int, rowBytes: Int, width: Int, height: Int, order: GPUPixelOrder,
+        onScanout index: Int
+    ) -> Bool {
+        state.withLock { state in
+            guard state.showsInPlace, state.displayable.contains(id), state.blobs[id] != nil else { return false }
+            guard offset + (height - 1) * rowBytes + width * 4 <= length else {
+                state.violations.append("blob \(id) shown past its \(length) bytes")
+                return false
+            }
+            state.shown[index] = Shown(
+                blob: id, offset: offset, rowBytes: rowBytes, width: width, height: height, order: order)
+            state.copies[index] = nil
+            state.showsMade += 1
+            return true
+        }
+    }
+
     public func dropCopy(ofScanout index: Int) {
-        state.withLock { _ = $0.copies.removeValue(forKey: index) }
+        state.withLock { state in
+            state.copies[index] = nil
+            state.shown[index] = nil
+        }
     }
 
     public func poll() {
@@ -427,6 +469,7 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
             state.fences.removeAll()
             state.contextFences.removeAll()
             state.copies.removeAll()
+            state.shown.removeAll()
             state.resets += 1
         }
         for bytes in displayMemory.values {
