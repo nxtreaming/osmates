@@ -291,6 +291,16 @@ date: 2026-12-09
   took 14% of a core with two app windows idle and 81% while typing, guest included, and each launcher 0 and 3%.
   No frame of any window was black. Frames stop while every app window is covered on the Mac, as by another app's
   window, and go again once one shows.
+- A launcher's keys reach the guest whole and in order, yet an app may drop them. On a clone of the Windows base with
+  3D on, on 2026-12-12, Notepad lost 1 to 7 letters, mostly the first of a word, in 11 of 70 phrases typed through its
+  launcher at 15 keys a second, while Windows' low-level keyboard hook saw every key in order with Notepad's text box
+  focused; keys sent inside the guest at that pace and `vm type` lost letters the same way. Notepad lost none in its
+  window at 2600 by 1600 pixels or smaller, rather than its own 3840 by 1934 on the view's 5120 by 2724 display, none
+  without spaces, none with keys 150 ms apart, none at the machine window's 2880 by 1800, and none on the 2D display.
+  None of the guest's processors, the worker's renderer thread, the render server's processes or the Mac's GPU was
+  saturated meanwhile, and taking the renderer thread's two largest costs at that size off it (the Dock tile's picture
+  read whole each second, each flipped frame copied twice) did not change the loss: it comes from the accelerated GPU's
+  latency for a window that large, which the key path does not change.
 - A restore the guest makes reaches the Mac after the guest round trip. Measured on a clone of the Windows base on
   2026-12-12 with Notepad in its launcher, the Mac's load average at 8: the agent answered `restore` 9 to 21 ms after
   the request (the helper lists the desktop's windows before it acts), the list with the window restored came 30 to
