@@ -149,6 +149,23 @@ import Testing
         #expect(display.frame.changed(since: before) && display.frame.epoch == before.epoch)
     }
 
+    // The worker's Dock tile takes a 256-pixel thumbnail each second while the guest draws: the renderer draws the 5K
+    // scanout at twice that before reading it, where reading it whole held its thread up to 97 ms, which the guest's
+    // drawing waited behind. Screenshots and the last frame stay whole.
+    @Test func aThumbnailReadsTheScanoutAtTwiceItsSize() async throws {
+        setRamfbMode()
+        draw(1, 5120, 2724)
+        let tile = try #require(await display.readPNG(maxPixelSize: 256))
+        #expect(tile.width == 256 && tile.height == 136)
+        #expect(source.current.reads.map(\.width) == [512] && source.current.reads.map(\.height) == [272])
+        let capture = try #require(await display.capture())
+        #expect(capture.width == 5120 && capture.height == 2724 && source.current.reads.last?.width == 5120)
+
+        draw(2, 320, 200)
+        _ = try #require(await display.readPNG(maxPixelSize: 256))
+        #expect(source.current.reads.last?.width == 320, "a scanout within twice the size is read as it is")
+    }
+
     // A read the renderer fails is no screenshot, rather than another frame's.
     @Test func aFailedReadIsNoScreenshot() async {
         setRamfbMode()

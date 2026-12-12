@@ -68,6 +68,8 @@ static struct {
     GLuint texture;
     GLsizei width, height;
     GLenum internal_format;
+    // A texture over the guest's memory, which the slot shows in place of a copy.
+    EGLImageKHR image;
 } copies[OSM_VIRGL_COPY_SLOTS];
 static bool has_bgra_textures;
 
@@ -347,6 +349,10 @@ static void end_view(void)
     view_root = EGL_NO_CONTEXT;
     read_width = read_height = 0;
     read_format = 0;
+    for (uint32_t slot = 0; slot < OSM_VIRGL_COPY_SLOTS; slot++) {
+        if (copies[slot].image != EGL_NO_IMAGE_KHR)
+            eglDestroyImageKHR(display, copies[slot].image);
+    }
     memset(copies, 0, sizeof(copies));
 }
 
@@ -689,6 +695,16 @@ int osm_virgl_read(const struct osm_virgl_frame *frame, uint32_t width, uint32_t
     return result;
 }
 
+// With the view's context current.
+static void release_copy(uint32_t slot)
+{
+    if (copies[slot].texture)
+        glDeleteTextures(1, &copies[slot].texture);
+    if (copies[slot].image != EGL_NO_IMAGE_KHR)
+        eglDestroyImageKHR(display, copies[slot].image);
+    memset(&copies[slot], 0, sizeof(copies[slot]));
+}
+
 // A host without BGRA textures gets the copy's red and blue swapped on the way, into memory of its own.
 int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t height, uint32_t layout)
 {
@@ -719,6 +735,8 @@ int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t h
         }
         source = swapped;
     }
+    if (copies[slot].image != EGL_NO_IMAGE_KHR)
+        release_copy(slot);
     // GLES 3 uploads R10G10B10A2 as RGBA words of 2_10_10_10_REV, red in the low bits, and keeps all 10 bits.
     bool ten_bit = layout == OSM_VIRGL_COPY_RGB10A2;
     bool as_bgra = bgra && has_bgra_textures;
@@ -745,12 +763,58 @@ int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t h
     free(swapped);
     GLenum error = glGetError();
     if (error != GL_NO_ERROR) {
-        glDeleteTextures(1, &copies[slot].texture);
-        memset(&copies[slot], 0, sizeof(copies[slot]));
+        release_copy(slot);
         result = fail(-61, "copying scanout %u failed: 0x%x", slot, error);
     }
     leave_view(previous);
     return result;
+}
+
+int osm_virgl_show(uint32_t slot, void *texture, uint32_t width, uint32_t height)
+{
+    if (!started)
+        return fail(-1, "the renderer has not started");
+    if (slot >= OSM_VIRGL_COPY_SLOTS || !texture || !width || !height)
+        return fail(-2, "nothing to show for scanout %u", slot);
+    EGLContext previous;
+    int result = use_view(&previous);
+    if (result != 0)
+        return result;
+    EGLint none[] = { EGL_NONE };
+    EGLImageKHR image = eglCreateImageKHR(display, EGL_NO_CONTEXT, OSM_METAL_TEXTURE, (EGLClientBuffer)texture, none);
+    if (image == EGL_NO_IMAGE_KHR) {
+        result = fail(-62, "scanout %u's memory is not an image: 0x%x", slot, eglGetError());
+        leave_view(previous);
+        return result;
+    }
+    GLuint shown;
+    glGenTextures(1, &shown);
+    glBindTexture(GL_TEXTURE_2D, shown);
+    glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, (GLeglImageOES)image);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    // A present and a read take the slot as their framebuffer's source.
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, source_framebuffer);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shown, 0);
+    GLenum status = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    GLenum error = glGetError();
+    if (status != GL_FRAMEBUFFER_COMPLETE || error != GL_NO_ERROR) {
+        glDeleteTextures(1, &shown);
+        eglDestroyImageKHR(display, image);
+        result = fail(-63, "scanout %u's memory cannot be read as a picture: 0x%x, 0x%x", slot, status, error);
+        leave_view(previous);
+        return result;
+    }
+    release_copy(slot);
+    copies[slot].texture = shown;
+    copies[slot].image = image;
+    copies[slot].width = (GLsizei)width;
+    copies[slot].height = (GLsizei)height;
+    leave_view(previous);
+    return 0;
 }
 
 void osm_virgl_drop_copy(uint32_t slot)
@@ -760,8 +824,7 @@ void osm_virgl_drop_copy(uint32_t slot)
     EGLContext previous;
     if (use_view(&previous) != 0)
         return;
-    glDeleteTextures(1, &copies[slot].texture);
-    memset(&copies[slot], 0, sizeof(copies[slot]));
+    release_copy(slot);
     leave_view(previous);
 }
 

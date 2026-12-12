@@ -76,6 +76,13 @@ public final class VirglRenderer: GPURenderer {
     private var mappings: [UInt32: (bytes: UnsafeMutableRawPointer, length: Int, isOwn: Bool)] = [:]
     // Shared memory of blobs a scanout shows, mapped for reading alone, until the resource goes.
     private var displayMappings: [UInt32: (bytes: UnsafeMutableRawPointer, length: Int)] = [:]
+    // The same memory as a Metal buffer, which a scanout's texture reads in place; the buffer unmaps it once Metal and
+    // ANGLE let go of it, as a present may still read it when the resource goes.
+    private var shownBuffers: [UInt32: any MTLBuffer] = [:]
+    // Each scanout's texture over a blob, kept while the bridge's slot shows it.
+    private var shownTextures: [Int: any MTLTexture] = [:]
+    // Blobs ANGLE could not take in place, which the device copies from then on.
+    private var unshowable: Set<UInt32> = []
     private var renderServer: RenderServer?
     // A renderer that failed before it claimed the process's one renderer leaves the running one alone as it goes.
     private var holdsClaim = false
@@ -270,6 +277,8 @@ public final class VirglRenderer: GPURenderer {
         if let mapping = displayMappings.removeValue(forKey: id) {
             munmap(mapping.bytes, mapping.length)
         }
+        shownBuffers[id] = nil
+        unshowable.remove(id)
         virgl_renderer_resource_unref(id)
     }
 
@@ -412,6 +421,7 @@ public final class VirglRenderer: GPURenderer {
         guard let base = pixels.baseAddress, let slot = UInt32(exactly: index), width > 0, height > 0,
             pixels.count >= width * height * 4
         else { return false }
+        shownTextures[index] = nil
         let layout: UInt32 =
             switch order {
             case .bgra: OSM_VIRGL_COPY_BGRA
@@ -421,9 +431,68 @@ public final class VirglRenderer: GPURenderer {
         return noted(osm_virgl_copy(slot, base, UInt32(clamping: width), UInt32(clamping: height), layout))
     }
 
+    // Exported shared memory alone, as `displayBytes` reads it, in a texture Metal reads where the guest draws, at
+    // offsets and row lengths of Metal's linear alignment.
+    public func show(
+        blob id: UInt32, length: Int, offset: Int, rowBytes: Int, width: Int, height: Int, order: GPUPixelOrder,
+        onScanout index: Int
+    ) -> Bool {
+        guard let device = metalDevice, let slot = UInt32(exactly: index), width > 0, height > 0, length > 0,
+            !unshowable.contains(id)
+        else { return false }
+        let format: MTLPixelFormat =
+            switch order {
+            case .bgra: .bgra8Unorm
+            case .rgba: .rgba8Unorm
+            case .rgb10a2: .rgb10a2Unorm
+            }
+        let alignment = device.minimumLinearTextureAlignment(for: format)
+        guard offset >= 0, offset % alignment == 0, rowBytes % alignment == 0, rowBytes >= width * 4,
+            offset + (height - 1) * rowBytes + width * 4 <= length,
+            let buffer = shownBuffers[id] ?? sharedBuffer(ofBlob: id, length: length, on: device)
+        else { return false }
+        shownBuffers[id] = buffer
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: format, width: width, height: height, mipmapped: false)
+        descriptor.storageMode = .shared
+        descriptor.usage = .shaderRead
+        guard let texture = buffer.makeTexture(descriptor: descriptor, offset: offset, bytesPerRow: rowBytes),
+            noted(
+                osm_virgl_show(
+                    slot, Unmanaged.passUnretained(texture as AnyObject).toOpaque(), UInt32(clamping: width),
+                    UInt32(clamping: height)))
+        else {
+            unshowable.insert(id)
+            Self.logger.notice(
+                "Blob \(id, privacy: .public) is copied at each flush: \(self.lastError ?? "Metal made no texture of it", privacy: .public)"
+            )
+            return false
+        }
+        shownTextures[index] = texture
+        return true
+    }
+
+    private func sharedBuffer(ofBlob id: UInt32, length: Int, on device: any MTLDevice) -> (any MTLBuffer)? {
+        var type: UInt32 = 0
+        var descriptor: Int32 = -1
+        guard virgl_renderer_resource_export_blob(id, &type, &descriptor) == 0, descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        guard let bytes = mapShared(descriptor, type: type, length: length, protection: PROT_READ) else { return nil }
+        guard
+            let buffer = device.makeBuffer(
+                bytesNoCopy: bytes, length: length, options: .storageModeShared,
+                deallocator: { bytes, length in munmap(bytes, length) })
+        else {
+            munmap(bytes, length)
+            return nil
+        }
+        return buffer
+    }
+
     public func dropCopy(ofScanout index: Int) {
         guard let slot = UInt32(exactly: index) else { return }
         osm_virgl_drop_copy(slot)
+        shownTextures[index] = nil
     }
 
     public func unmapBlob(_ id: UInt32) {
@@ -452,6 +521,9 @@ public final class VirglRenderer: GPURenderer {
         }
         displayMappings.removeAll()
         osm_virgl_drop_copies()
+        shownTextures.removeAll()
+        shownBuffers.removeAll()
+        unshowable.removeAll()
         virgl_renderer_reset()
     }
 

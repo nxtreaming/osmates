@@ -56,6 +56,9 @@ struct osm_virgl_frame {
 // `width` by `height` pixels as `layout` has them, rows from the top `width` * 4 bytes apart, kept in the slot until
 // the next copy, a drop or a stop.
 int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t height, uint32_t layout);
+// `texture`, an id<MTLTexture> over the guest's own memory, kept as the slot's picture in place of a copy until the
+// next copy, show, drop or stop: a frame that names the slot reads the memory as the guest last wrote it.
+int osm_virgl_show(uint32_t slot, void *texture, uint32_t width, uint32_t height);
 void osm_virgl_drop_copy(uint32_t slot);
 void osm_virgl_drop_copies(void);
 

@@ -291,16 +291,21 @@ date: 2026-12-09
   took 14% of a core with two app windows idle and 81% while typing, guest included, and each launcher 0 and 3%.
   No frame of any window was black. Frames stop while every app window is covered on the Mac, as by another app's
   window, and go again once one shows.
-- A launcher's keys reach the guest whole and in order, yet an app may drop them. On a clone of the Windows base with
-  3D on, on 2026-12-12, Notepad lost 1 to 7 letters, mostly the first of a word, in 11 of 70 phrases typed through its
-  launcher at 15 keys a second, while Windows' low-level keyboard hook saw every key in order with Notepad's text box
-  focused; keys sent inside the guest at that pace and `vm type` lost letters the same way. Notepad lost none in its
-  window at 2600 by 1600 pixels or smaller, rather than its own 3840 by 1934 on the view's 5120 by 2724 display, none
-  without spaces, none with keys 150 ms apart, none at the machine window's 2880 by 1800, and none on the 2D display.
-  None of the guest's processors, the worker's renderer thread, the render server's processes or the Mac's GPU was
-  saturated meanwhile, and taking the renderer thread's two largest costs at that size off it (the Dock tile's picture
-  read whole each second, each flipped frame copied twice) did not change the loss: it comes from the accelerated GPU's
-  latency for a window that large, which the key path does not change.
+- A launcher's keys reach the guest whole and in order, and Notepad keeps them as long as its text box paints faster
+  than keys come. Notepad (11.2605 on Windows 26H2) handles the WM_CHAR of a space with a COM call to another of its
+  threads. While it waits, COM's modal loop paints the text box, Notepad's message filter takes the next key press out
+  of the queue and posts it again, and COM's loop takes the key messages after it and drops them. A spy in Notepad on
+  a clone of the Windows base with 3D on, on 2026-12-12, found the WM_KEYDOWN of every lost letter taken there by
+  combase, and a Win32 edit box, a RichEdit and a WPF text box of Notepad's 3840 by 1934 pixels lost none. That paint
+  takes 14 ms on the 2D display. On the accelerated GPU it took 74 to 77 ms (median), 42 to 56 ms at 2600 by 1600:
+  its 20 or so requests to the GPU each waited for the renderer's thread, which copied the 5120 by 2724 scanout twice
+  a frame (ADR-0193), 41 ms of each paint, so keys queued 79 ms behind it and, typed through the launcher at 15 keys a
+  second, 11 of 70 phrases lost 29 letters. With the scanout shown in place and the Dock tile drawn small, the paint
+  takes 45 ms (31 ms at 2600 by 1600), keys reach Notepad 0.4 ms after the press, and 133 of 140 phrases came whole
+  in 20 runs through the launcher, 7 letters lost, at a load average of 7 to 26; the machine window's 2880 by 1800
+  typed 21 of 21 whole. The drop is Notepad's and COM's. The 31 ms the paint still takes over the 2D display's is the
+  3D driver's, which maps Notepad's whole window out of the GPU and back at each paint, and the render server's copy
+  of it each way.
 - A restore the guest makes reaches the Mac after the guest round trip. Measured on a clone of the Windows base on
   2026-12-12 with Notepad in its launcher, the Mac's load average at 8: the agent answered `restore` 9 to 21 ms after
   the request (the helper lists the desktop's windows before it acts), the list with the window restored came 30 to

@@ -114,6 +114,57 @@ import Testing
         #expect(Array(copy.pixels.prefix(8)) == [1, 2, 3, 4, 0, 0, 0, 0])
     }
 
+    // A Windows 3D driver flips among three host blobs and flushes the whole display at each present: shown in place,
+    // nothing is copied at the flip or the flush, where a 5120 by 2724 copy held the renderer's thread for 5 to 11 ms,
+    // twice a frame, and every request of the guest's waited behind it. Guest memory, and host memory the renderer
+    // cannot read in place, are copied as before.
+    @Test func showsAHostBlobInPlaceAndCopiesNothingAtItsFlips() throws {
+        let device = makeDevice()
+        renderer.update { $0.showsInPlace = true }
+        #expect(type(device, R.contextCreate(1, contextInit: 2)) == 0x1100)
+        for id: UInt32 in 2...4 {
+            #expect(type(device, R.createBlob(id, flags: 0, blob: UInt64(id), size: 32768)) == 0x1100)
+            renderer.update { $0.displayable.insert(id) }
+        }
+        func flip(to id: UInt32, rectangle: [UInt32] = [0, 0, 32, 16]) -> UInt32? {
+            type(
+                device,
+                Self.setScanoutBlob(
+                    0, resource: id, rectangle: rectangle, width: 32, height: 16, format: 1, stride: 128,
+                    offset: 4096))
+        }
+        for id: UInt32 in [2, 3, 4, 2] {
+            #expect(flip(to: id) == 0x1100)
+            #expect(type(device, VirglDeviceScanoutTests.flush(id, x: 0, width: 32, height: 16)) == 0x1100)
+        }
+        #expect(renderer.current.copiesMade == 0, "nothing copied at a flip or a flush")
+        #expect(renderer.current.showsMade == 4)
+        let inPlace = FakeGPURenderer.Shown(blob: 2, offset: 4096, rowBytes: 128, width: 32, height: 16, order: .bgra)
+        #expect(renderer.current.shown[0] == inPlace)
+        #expect(device.scanouts[0]?.isCopy == true && device.frame(of: 0).copy == 0)
+        #expect(changes.taken().filter { $0.change == .flushed }.count == 4, "each flush is a frame")
+
+        #expect(flip(to: 3, rectangle: [4, 2, 8, 8]) == 0x1100)
+        #expect(renderer.current.shown[0]?.offset == 4096 + 2 * 128 + 4 * 4, "from the rectangle's first pixel")
+
+        renderer.update { $0.showsInPlace = false }
+        #expect(flip(to: 4) == 0x1100)
+        #expect(type(device, VirglDeviceScanoutTests.flush(4, x: 0, width: 32, height: 16)) == 0x1100)
+        #expect(renderer.current.copiesMade == 2 && renderer.current.shown[0] == nil, "copied at the set and flush")
+
+        renderer.update { $0.showsInPlace = true }
+        writeFramebuffer(frame: 1)
+        guestBlob(device, id: 5)
+        #expect(type(device, Self.setScanoutBlob(1, resource: 5, rectangle: [0, 0, 64, 64])) == 0x1100)
+        #expect(renderer.current.copiesMade == 3 && renderer.current.shown[1] == nil, "guest memory is copied")
+
+        #expect(flip(to: 2) == 0x1100)
+        #expect(renderer.current.shown[0]?.blob == 2)
+        #expect(type(device, Self.setScanoutBlob(0, resource: 0, rectangle: [0, 0, 0, 0])) == 0x1100)
+        #expect(renderer.current.shown[0] == nil && device.scanouts[0] == nil, "the scanout off")
+        #expect(renderer.current.violations.isEmpty)
+    }
+
     // Only what the display can read whole: a known format, the rectangle inside the framebuffer, rows of at least
     // its width, and the last shown byte inside the blob.
     @Test func refusesALayoutTheBlobDoesNotHold() {
