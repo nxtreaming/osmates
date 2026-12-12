@@ -1524,13 +1524,15 @@ mod socket_tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let tunnel = open(table, Transport::Tcp, "127.0.0.1", port);
-        let (peer, _) = listener.accept().unwrap();
-        let chunk = vec![7u8; MAX_CHUNK];
+        let (mut peer, _) = listener.accept().unwrap();
+        // Each byte is its offset in the stream modulo 251, so the peer would see one taken twice or skipped.
+        let pattern: Vec<u8> = (0..MAX_CHUNK + 251).map(|at| (at % 251) as u8).collect();
+        let chunk = |offset: u64| &pattern[(offset % 251) as usize..][..MAX_CHUNK];
         let mut taken = 0;
         let started = Instant::now();
         // The peer reads nothing, so the socket's buffers and then the queue fill.
         for _ in 0..64 {
-            let answer = send_answer(table, &tunnel, &chunk, taken, false);
+            let answer = send_answer(table, &tunnel, chunk(taken), taken, false);
             let now = answer.taken;
             assert!(now >= taken && now <= taken + MAX_CHUNK as u64);
             if now == taken {
@@ -1553,9 +1555,18 @@ mod socket_tests {
             })
             .unwrap();
         assert_eq!(answer.taken, taken);
-        // Sent again from an earlier offset, nothing is taken twice.
-        assert_eq!(send(table, &tunnel, &chunk, taken - 10, false), taken);
-        drop(peer);
+        // Sent again from an earlier offset: no byte twice, and new ones only as far as the pump has made room since.
+        let again = send(table, &tunnel, chunk(taken - 10), taken - 10, false);
+        assert!(again >= taken && again <= taken - 10 + MAX_CHUNK as u64);
+        assert_eq!(send(table, &tunnel, &[], again, true), again);
+        let mut received = Vec::new();
+        peer.read_to_end(&mut received).unwrap();
+        assert_eq!(received.len() as u64, again);
+        let first_wrong = received
+            .chunks(MAX_CHUNK)
+            .enumerate()
+            .position(|(at, part)| part != &chunk((at * MAX_CHUNK) as u64)[..part.len()]);
+        assert_eq!(first_wrong, None, "each byte once, in order");
     }
 
     #[test]
