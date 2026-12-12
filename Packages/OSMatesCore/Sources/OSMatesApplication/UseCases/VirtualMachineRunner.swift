@@ -1517,9 +1517,11 @@ public actor VirtualMachineRunner {
     // first, since only a full wake shows the window (ADR-0109), and a hold for room is lifted while the notice shows
     // (ADR-0073); a hold of a guest that cannot answer refuses it, and Force Stop is left.
     public func requestShutDown() async throws {
-        guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
+        guard let machine, await machine.isRunning, !isShuttingDown else {
+            throw ServiceError.workerNotReady(machineName)
+        }
         if let pauseReason, !pauseReason.letsTheGuestShutDown {
-            throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
+            throw ServiceError.machinePaused(machineName, pauseReason.description, reason: pauseReason)
         }
         if pauseReason == .person || pauseReason == .hostAsleep {
             try await resume()
@@ -1528,7 +1530,7 @@ public actor VirtualMachineRunner {
             do {
                 try await withLifecycleTurn { try await machine.resumeForShutdown(within: shown) }
             } catch {
-                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
+                throw ServiceError.machinePaused(machineName, pauseReason.description, reason: pauseReason)
             }
             await leavePause()
         }
@@ -1659,7 +1661,7 @@ public actor VirtualMachineRunner {
     // shows at the machine's scale. Throws for a display the machine has no monitor on, also one unplugged since.
     func resizing(of index: Int) async throws -> DisplayResizing {
         guard index != 0 else {
-            guard let resizing else { throw ServiceError.displayUnavailable(id) }
+            guard let resizing else { throw ServiceError.displayUnavailable(machineName) }
             return resizing
         }
         guard let resizing, let machine, let spec = assignment?.spec, hasDisplayPorts,
@@ -1828,7 +1830,9 @@ public actor VirtualMachineRunner {
 
     // What waits for the guest to answer, or for its screen, fails at once while it is held.
     func refuseWhilePaused() throws {
-        if let pauseReason { throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason) }
+        if let pauseReason {
+            throw ServiceError.machinePaused(machineName, pauseReason.description, reason: pauseReason)
+        }
     }
 
     private func delay(afterFailedAttempts attempts: Int) -> Duration {
@@ -2004,13 +2008,13 @@ public actor VirtualMachineRunner {
         waiting wait: Duration? = nil, throughUpdates: Bool = false,
         _ body: (any GuestAgent) async throws -> Result
     ) async throws -> Result {
-        guard let machine else { throw ServiceError.workerNotReady(id) }
+        guard let machine else { throw ServiceError.workerNotReady(machineName) }
         try refuseWithoutGuestAgent()
         let wait = wait ?? timing.guestAgentWait
         let started = guestNow
         let steps = finishedConnectSteps
         while true {
-            guard await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+            guard await machine.isRunning else { throw ServiceError.workerNotReady(machineName) }
             var left = wait - guestTime(since: started)
             let problem: String
             switch agent {
@@ -2042,7 +2046,7 @@ public actor VirtualMachineRunner {
                 problem = "The connection to the guest agent closed, and it has not answered again."
             }
             if let pauseReason, pauseReason.refusesWaitsForTheGuest {
-                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
+                throw ServiceError.machinePaused(machineName, pauseReason.description, reason: pauseReason)
             }
             guard left > .zero else {
                 throw ServiceError.guestAgentUnavailable("\(problem) \(silence())")
@@ -2663,7 +2667,7 @@ extension VirtualMachineRunner: MachineControl {
     public func apply(_ change: MachineSettingChange) async throws {
         await changeTurns.take()
         defer { changeTurns.pass() }
-        guard let current = assignment else { throw ServiceError.workerNotReady(id) }
+        guard let current = assignment else { throw ServiceError.workerNotReady(machineName) }
         switch change {
         // The window's title; Virtualization.framework's label keeps the name the run started with (ADR-0235).
         case .rename(let name, _):
@@ -2721,7 +2725,7 @@ extension VirtualMachineRunner: MachineControl {
 
     // Only display 0's size is the machine's (ADR-0226).
     public func resizeDisplay(_ requested: DisplaySpec, on index: Int) async throws -> DisplayResizeResult {
-        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(machineName) }
         try refuseWhilePaused()
         if assignment?.spec.basicDisplay == true {
             throw ServiceError.invalidInput(
@@ -2916,7 +2920,7 @@ extension VirtualMachineRunner: MachineControl {
     func withRunningMachine<Result: Sendable>(
         _ body: (any RunningMachine) async throws -> Result
     ) async throws -> Result {
-        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(machineName) }
         do {
             return try await body(machine)
         } catch let error as ServiceError {

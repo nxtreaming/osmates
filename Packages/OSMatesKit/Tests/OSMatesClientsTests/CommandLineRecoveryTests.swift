@@ -65,7 +65,7 @@ import Testing
     // It ends by itself, so nothing is offered and a script tries again (ADR-0109).
     @Test func aPauseForTheMacsSleepIsTemporaryWithNoAction() {
         let explanation = ServiceError.machinePaused(
-            VirtualMachineID(), PauseReason.hostAsleep.description, reason: .hostAsleep
+            "dev", PauseReason.hostAsleep.description, reason: .hostAsleep
         ).explanation
         #expect(explanation.kind == .temporary && explanation.actions.isEmpty)
         #expect(explanation.suggestion == "It continues by itself once the Mac is awake; try again then.")

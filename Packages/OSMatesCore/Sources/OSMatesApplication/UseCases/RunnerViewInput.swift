@@ -88,7 +88,7 @@ extension VirtualMachineRunner {
                 }
                 // Not through withRunningMachine, which words an expiry as a failed control.
                 guard let machine = self.machine, await machine.isRunning else {
-                    throw ServiceError.workerNotReady(self.id)
+                    throw ServiceError.workerNotReady(self.machineName)
                 }
                 try await machine.performViewInput(actions, shown: frame, deadline: deadline)
                 for action in actions where action.isRelease {

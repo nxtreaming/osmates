@@ -200,7 +200,7 @@ import Testing
         try await supervisor.pause(machine.id)
         try await supervisor.report(
             .paused, detail: PauseReason.person.description, pauseReason: .person, for: machine.id)
-        control.pauseRefusal = .notPaused(machine.id)
+        control.pauseRefusal = .notPaused(machine.name)
 
         let path = try #require(try await supervisor.stop(machine.id, force: false, workspace: .take))
 
@@ -400,7 +400,7 @@ import Testing
             try await library.machine(named: "sbx").workspace?.outstanding != nil
         }
         let hold = PauseReason.volumeLow(path: "/Users/me/Library", resumesAt: 6 << 30)
-        let paused = ServiceError.machinePaused(machine.id, hold.description)
+        let paused = ServiceError.machinePaused(machine.name, hold.description)
         control.agentWaitRefusal = paused
 
         let diff = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/me/out/sbx.patch") { _ in } }

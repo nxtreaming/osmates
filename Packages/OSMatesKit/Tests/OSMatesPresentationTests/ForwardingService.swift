@@ -308,7 +308,7 @@ final class ForwardingService: VirtualMachineService {
             if !held { continuation.resume() }
         }
         if refusesWindowShows {
-            throw ServiceError.workerNotReady(id)
+            throw ServiceError.workerNotReady(id.description)
         }
         try await service.showWindow(of: id)
     }

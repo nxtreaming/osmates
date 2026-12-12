@@ -124,7 +124,7 @@ import Testing
         let spec = Fixtures.spec()
         _ = try await supervisor.start(spec)
 
-        await #expect(throws: ServiceError.alreadyRunning(spec.id)) { try await supervisor.start(spec) }
+        await #expect(throws: ServiceError.alreadyRunning(spec.name)) { try await supervisor.start(spec) }
     }
 
     @Test func marksTheMachineFailedWhenTheWorkerCannotLaunch() async throws {
@@ -229,7 +229,7 @@ import Testing
         let spec = Fixtures.spec()
         _ = try await supervisor.start(spec)
 
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await supervisor.stop(spec.id) }
+        await #expect(throws: ServiceError.workerNotReady(spec.name)) { try await supervisor.stop(spec.id) }
     }
 
     @Test func allowsRestartingAMachineThatHasStopped() async throws {
@@ -490,7 +490,9 @@ import Testing
         _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
         try await supervisor.report(.running, detail: nil, for: spec.id)
 
-        await #expect(throws: ServiceError.displayUnavailable(spec.id)) { try await supervisor.screenshot(of: spec.id) }
+        await #expect(throws: ServiceError.displayUnavailable(spec.name)) {
+            try await supervisor.screenshot(of: spec.id)
+        }
     }
 
     // The request waits out the start's 30 seconds on a clock only the test moves.
@@ -508,7 +510,7 @@ import Testing
         try await Self.looksAgain(at: clock)
         clock.advance(by: .milliseconds(1))
 
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await Self.value(of: screenshot) }
+        await #expect(throws: ServiceError.workerNotReady(spec.name)) { try await Self.value(of: screenshot) }
     }
 
     // A task's value, which the test's time limit ends by cancelling the task, as awaiting it alone would not.
@@ -1069,10 +1071,10 @@ extension VirtualMachineSupervisorTests {
         try await run(source, in: supervisor)
         try await supervisor.stop(source.id)
 
-        await #expect(throws: ServiceError.machineStopping(source.id)) {
+        await #expect(throws: ServiceError.machineStopping(source.name)) {
             try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         }
-        #expect(ServiceError.machineStopping(source.id).description.contains("is stopping"))
+        #expect(ServiceError.machineStopping(source.name).description.contains("is stopping"))
         #expect(control.snapshots.isEmpty)
         #expect(await store.clones.isEmpty)
     }
@@ -1945,7 +1947,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(try await supervisor.screenshot(of: spec.id).width == 1024)
         #expect(try await supervisor.displayState(of: spec.id).width == 1024)
-        let paused = ServiceError.machinePaused(spec.id, Self.fullVolume)
+        let paused = ServiceError.machinePaused(spec.name, Self.fullVolume)
         await #expect(throws: paused) { try await supervisor.perform([.type("a")], on: spec.id) }
         await #expect(throws: paused) {
             try await supervisor.waitForDisplay(
@@ -1959,7 +1961,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await libraryMachine(supervisor)
         try await run(machine, in: supervisor)
         try await supervisor.report(.paused, detail: Self.fullVolume, for: machine.id)
-        let paused = ServiceError.machinePaused(machine.id, Self.fullVolume)
+        let paused = ServiceError.machinePaused(machine.name, Self.fullVolume)
 
         await #expect(throws: paused) { try await supervisor.guest(.info, in: machine.id) }
         // The worker refuses a snapshot while its host holds the guest.
@@ -1999,7 +2001,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let spec = try await runningMachine(supervisor)
 
-        await #expect(throws: ServiceError.notPaused(spec.id)) { try await supervisor.resume(spec.id) }
+        await #expect(throws: ServiceError.notPaused(spec.name)) { try await supervisor.resume(spec.id) }
         #expect(control.pauseCalls.isEmpty)
     }
 
@@ -2008,9 +2010,9 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let spec = try await runningMachine(supervisor)
         try await supervisor.report(.paused, detail: Self.fullVolume, for: spec.id)
-        control.pauseRefusal = ServiceError.notPausedByPerson(spec.id, Self.fullVolume)
+        control.pauseRefusal = ServiceError.notPausedByPerson(spec.name, Self.fullVolume)
 
-        await #expect(throws: ServiceError.notPausedByPerson(spec.id, Self.fullVolume)) {
+        await #expect(throws: ServiceError.notPausedByPerson(spec.name, Self.fullVolume)) {
             try await supervisor.resume(spec.id)
         }
         #expect(control.pauseCalls == ["resume"])
@@ -2052,7 +2054,7 @@ extension VirtualMachineSupervisorTests {
         #expect(control.guest.signals(of: process.process) == [.terminate])
         try await supervisor.releaseProcess(process)
         #expect(control.guest.releasedProcesses == [process.process])
-        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
+        await #expect(throws: ServiceError.machinePaused(spec.name, Self.fullVolume)) {
             try await supervisor.startFollowing(GuestProcessRequest(["true"]), in: spec.id, machine: spec.name)
         }
     }

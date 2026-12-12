@@ -58,18 +58,18 @@ public enum ServiceErrorSamples {
     public static func samples(of code: ServiceError.EncodedCase) -> [ServiceError] {
         switch code {
         case .invalidSpecification: [.invalidSpecification("the spec names no disk")]
-        case .alreadyRunning: [.alreadyRunning(id)]
+        case .alreadyRunning: [.alreadyRunning(machine)]
         case .unknownMachine: [.unknownMachine(id)]
-        case .workerNotReady: [.workerNotReady(id)]
-        case .machineStopping: [.machineStopping(id)]
+        case .workerNotReady: [.workerNotReady(machine)]
+        case .machineStopping: [.machineStopping(machine)]
         case .machinePaused:
             [
                 .machinePaused(
-                    id, PauseReason.volumeLow(path: "/Volumes/Data", resumesAt: 20 << 30).description,
+                    machine, PauseReason.volumeLow(path: "/Volumes/Data", resumesAt: 20 << 30).description,
                     reason: .volumeLow(path: "/Volumes/Data", resumesAt: 20 << 30))
             ]
-        case .notPausedByPerson: [.notPausedByPerson(id, "the volume holding /Volumes/Data is full")]
-        case .notPaused: [.notPaused(id)]
+        case .notPausedByPerson: [.notPausedByPerson(machine, "the volume holding /Volumes/Data is full")]
+        case .notPaused: [.notPaused(machine)]
         case .machineSuspended: [.machineSuspended(machine)]
         case .recoveryRefused:
             [
@@ -83,7 +83,7 @@ public enum ServiceErrorSamples {
         case .previousWorkerRunning: [.previousWorkerRunning(machine, worker: 4242)]
         case .launchFailed: [.launchFailed("the worker application is missing.")]
         case .installationFailed: [.installationFailed("macOS was not installed in time.")]
-        case .displayUnavailable: [.displayUnavailable(id)]
+        case .displayUnavailable: [.displayUnavailable(machine)]
         case .invalidInput: [.invalidInput("a key name is empty.")]
         case .controlFailed: [.controlFailed("the machine did not stop.")]
         case .unknownImage: [.unknownImage("debian-99")]

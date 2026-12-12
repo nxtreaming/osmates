@@ -29,6 +29,23 @@
             var black = 0
         }
 
+        // A restore through a host, and when each step after it came: the agent's answers to the restore and the focus
+        // after it, the first list with the window restored, the first frame the hosts got with it shown, the first
+        // frame whose crop changed from the one before the request, and the host's report of its Mac window shown.
+        private struct Restore {
+            var window: UInt64
+            var asked: ContinuousClock.Instant
+            var crop: DisplayRect?
+            var before: Data?
+            var restored: Duration?
+            var focused: Duration?
+            var listed: Duration?
+            var frame: Duration?
+            var black = false
+            var changed: Duration?
+            var shown: Duration?
+        }
+
         private let machine: VirtualMachineID
         private weak var controller: AppsOnlyController?
         private let log: (String) -> Void
@@ -42,8 +59,8 @@
         private var latencies: [Duration] = []
         private var missed = 0
         private var counts: [UInt64: Counts] = [:]
-        private var restoring: [UInt64: ContinuousClock.Instant] = [:]
-        private var restores: [(window: UInt64, time: Duration, black: Bool)] = []
+        private var restores: [Restore] = []
+        private var events: [(at: Date, what: String)] = []
         // When each input went to the machine, in nanoseconds of mach_absolute_time, which a screen recording of the
         // windows shares; whether it held a key or button going down.
         private var handed: [(nanoseconds: UInt64, down: Bool)] = []
@@ -53,6 +70,8 @@
         nonisolated static let key = "AppsOnlyCheck"
         static let inputLimit = Duration.seconds(1)
         static let keyHold = Duration.milliseconds(30)
+        static let restoreLimit = Duration.seconds(3)
+        static let mostEvents = 1000
 
         init(machine: VirtualMachineID, controller: AppsOnlyController, log: @escaping (String) -> Void) {
             self.machine = machine
@@ -97,7 +116,7 @@
             switch command {
             case .open(let path):
                 results = URL(filePath: path)
-                (latencies, missed, counts, restoring, restores) = ([], 0, [:], [:], [])
+                (latencies, missed, counts, restores) = ([], 0, [:], [])
                 (expected, waiting) = (nil, nil)
                 return ["opened": path]
             case .state:
@@ -114,7 +133,17 @@
                 try act(.minimize, on: window, of: controller)
                 return [:]
             case .restore(let window):
-                restoring[window] = .now
+                var restore = Restore(window: window, asked: .now)
+                if let crop = controller.state.shownWindows.first(where: { $0.spec.id == window })?.spec.crop,
+                    let latest
+                {
+                    restore.crop = crop
+                    restore.before =
+                        read(latest) { bytes, bytesPerRow in
+                            AppsOnlyCheckPixels.copy(bytes, bytesPerRow: bytesPerRow, of: crop)
+                        } ?? nil
+                }
+                restores.append(restore)
                 try act(.restore, on: window, of: controller)
                 return [:]
             case .close(let window):
@@ -141,6 +170,60 @@
             case .marks:
                 defer { handed = [] }
                 return ["handed": handed.map { ["ns": $0.nanoseconds, "down": $0.down] }]
+            case .events:
+                let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+                return ["events": events.map { ["at": $0.at.formatted(format), "what": $0.what] }]
+            }
+        }
+
+        // MARK: - What the view did
+
+        func note(_ what: String) {
+            events.append((Date(), what))
+            if events.count > Self.mostEvents {
+                events.removeFirst(events.count - Self.mostEvents)
+            }
+        }
+
+        // The agent answered a window's action the view asked.
+        func acted(on window: UInt64, _ action: GuestWindowAction, done: Bool?) {
+            let now = ContinuousClock.now
+            for index in restores.indices where restores[index].window == window {
+                guard now - restores[index].asked < Self.restoreLimit else { continue }
+                switch action {
+                case .restore where restores[index].restored == nil:
+                    restores[index].restored = restores[index].asked.duration(to: now)
+                case .focus where restores[index].focused == nil:
+                    restores[index].focused = restores[index].asked.duration(to: now)
+                default:
+                    break
+                }
+            }
+            if done != true {
+                note("windows/act \(action) on \(window): \(done.map { "done \($0)" } ?? "failed")")
+            }
+        }
+
+        // A list from the agent's watch.
+        func listed(_ list: GuestWindowList) {
+            let now = ContinuousClock.now
+            for index in restores.indices where restores[index].listed == nil {
+                guard now - restores[index].asked < Self.restoreLimit,
+                    let window = list.window(restores[index].window), window.state != .minimized
+                else { continue }
+                restores[index].listed = restores[index].asked.duration(to: now)
+            }
+        }
+
+        // A host's report of its Mac windows.
+        func hostReported(_ windows: [AppWindowReport]) {
+            let now = ContinuousClock.now
+            for index in restores.indices where restores[index].shown == nil {
+                guard now - restores[index].asked < Self.restoreLimit,
+                    let report = windows.first(where: { $0.id == restores[index].window }),
+                    !report.isMiniaturized, report.isVisible
+                else { continue }
+                restores[index].shown = restores[index].asked.duration(to: now)
             }
         }
 
@@ -309,9 +392,7 @@
                 if black {
                     counts[window, default: Counts()].black += 1
                 }
-                if let asked = restoring.removeValue(forKey: window) {
-                    restores.append((window, asked.duration(to: now), black))
-                }
+                followRestores(of: window, in: frame, at: now, black: black)
                 guard let waiting, waiting.window == window else { continue }
                 guard now - waiting.since <= Self.inputLimit else {
                     missed += 1
@@ -326,6 +407,27 @@
                 if width >= AppsOnlyCheckPixels.changeWidth {
                     latencies.append(waiting.since.duration(to: now))
                     self.waiting = nil
+                }
+            }
+        }
+
+        private func followRestores(
+            of window: UInt64, in frame: DisplaySurfaceFrame, at now: ContinuousClock.Instant, black: Bool
+        ) {
+            for index in restores.indices where restores[index].window == window {
+                let restore = restores[index]
+                guard now - restore.asked < Self.restoreLimit else { continue }
+                if restore.frame == nil {
+                    restores[index].frame = restore.asked.duration(to: now)
+                    restores[index].black = black
+                }
+                guard restore.changed == nil, let before = restore.before, let crop = restore.crop else { continue }
+                let width =
+                    read(frame) { bytes, bytesPerRow in
+                        AppsOnlyCheckPixels.changedWidth(from: before, to: bytes, bytesPerRow: bytesPerRow, in: crop)
+                    } ?? 0
+                if width >= AppsOnlyCheckPixels.changeWidth {
+                    restores[index].changed = restore.asked.duration(to: now)
                 }
             }
         }
@@ -370,13 +472,22 @@
                     + sorted.map { "\($0.key) \($0.value.shown)/\($0.value.held)/\($0.value.black)" }
                     .joined(separator: ", "),
                 "restores to the first frame, ms: "
-                    + restores.map { "\(Int(milliseconds($0.time)))\($0.black ? " black" : "")" }
+                    + restores.filter { $0.frame != nil }.map {
+                        "\(Int(milliseconds($0.frame)))\($0.black ? " black" : "")"
+                    }
                     .joined(separator: ", "),
             ].joined(separator: "\n")
             log(text)
             return [
                 "report": text, "windows": windows, "latency": latency,
-                "restores": restores.map { ["handle": $0.window, "ms": milliseconds($0.time), "black": $0.black] },
+                "restores": restores.map { restore in
+                    [
+                        "handle": restore.window, "ms": milliseconds(restore.frame), "black": restore.black,
+                        "restored": milliseconds(restore.restored), "focused": milliseconds(restore.focused),
+                        "listed": milliseconds(restore.listed), "changed": milliseconds(restore.changed),
+                        "shown": milliseconds(restore.shown),
+                    ] as [String: Any]
+                },
             ]
         }
 

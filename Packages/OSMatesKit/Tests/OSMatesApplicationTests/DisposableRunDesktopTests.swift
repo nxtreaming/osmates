@@ -229,7 +229,7 @@ import Testing
         let reason = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30).description
         atAgentWaits { [control] wait in
             if wait == 2 {
-                control.agentWaitRefusal = .machinePaused(VirtualMachineID(), reason)
+                control.agentWaitRefusal = .machinePaused("dev", reason)
             }
         }
 

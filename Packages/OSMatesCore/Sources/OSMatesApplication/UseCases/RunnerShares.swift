@@ -28,7 +28,7 @@ extension VirtualMachineRunner {
     func applyShares(_ change: MachineSettingChange, to current: [SharedFolder], outside protected: [URL])
         async throws
     {
-        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(machineName) }
         let statuses: [ShareStatus]
         do {
             statuses = try await machine.setShares(change.applied(to: current), outside: protected)
@@ -124,7 +124,7 @@ extension VirtualMachineRunner {
     }
 
     public func remountShares() async throws -> ShareMount {
-        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(machineName) }
         try refuseWhilePaused()
         do {
             return try await mountShares(force: true)
@@ -146,10 +146,11 @@ extension VirtualMachineRunner {
     private func shareEventReplay() -> ShareEventReplay? {
         if let shareReplay { return shareReplay }
         guard let shareEvents, let spec = assignment?.spec, let system = spec.system else { return nil }
+        let name = spec.name
         let replay = ShareEventReplay(
             host: shareEvents, engine: spec.boot.engine, system: system,
             send: { [weak self] items in
-                guard let self else { throw ServiceError.workerNotReady(VirtualMachineID()) }
+                guard let self else { throw ServiceError.workerNotReady(name) }
                 return try await self.replayShareChanges(items)
             },
             record: { [weak self] event in await self?.record(event) }, log: log)

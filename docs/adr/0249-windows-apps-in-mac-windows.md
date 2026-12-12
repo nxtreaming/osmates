@@ -136,8 +136,9 @@ date: 2026-12-09
    holds two gets no newer frame, and once it lets one go the display's frame is filled again, so every host ends on
    the latest. A host that still holds a frame a second after a newer one came is hung or gone: it stops holding any,
    checked every 250 ms while frames go and whenever a frame finds every surface held, so one hung launcher never
-   stops the other windows' frames. Frames stop while no app window is visible; a present the GPU ends after they
-   stopped goes to no host, so no host holds its surface.
+   stops the other windows' frames. Frames go while an app window is visible, and while the guest restored a window
+   its host still has minimised, so that a frame waits for it as the Mac shows it; they stop while no app window is
+   visible, and a present the GPU ends after they stopped goes to no host, so no host holds its surface.
 8. **App windows.** Each Mac window that shows a guest window is a borderless `NSWindow` whose frame is the part of the
    guest window's `outer` rectangle that point 6 keeps. Its content is the crop of `frame` in that part, inset by the
    borders, with corners of 8 or 4 pixels at the window's DPI for `round`
@@ -285,8 +286,25 @@ date: 2026-12-09
 - Measured on that clone, with keys through Notepad's launcher: input to frame on the Mac's screen (ScreenCaptureKit)
   median 16 ms and p95 49 ms, against median 80 ms and p95 122 ms in the machine window with the view off; the worker
   took 14% of a core with two app windows idle and 81% while typing, guest included, and each launcher 0 and 3%.
-  Restores from the Dock showed a frame 44 to 50 ms after the request, and no frame of any window was black. Frames
-  stop while every app window is covered on the Mac, as by another app's window, and go again once one shows.
+  No frame of any window was black. Frames stop while every app window is covered on the Mac, as by another app's
+  window, and go again once one shows.
+- A restore the guest makes reaches the Mac after the guest round trip. Measured on a clone of the Windows base on
+  2026-12-12 with Notepad in its launcher, the Mac's load average at 8: the agent answered `restore` 9 to 21 ms after
+  the request (the helper lists the desktop's windows before it acts), the list with the window restored came 30 to
+  38 ms after it, the first frame with the window 34 to 162 ms after it (median 55 ms, 2 to 10 refreshes of a 60 Hz
+  screen), and AppKit's animation out of the Dock showed the Mac window 584 to 602 ms after it with its last frame.
+  As the list alone takes about 2 refreshes, a new frame within 2 is the fastest case, not the rule; a restore from
+  the Dock shows the window's last frame at once, as AppKit restores it before the guest does.
+- An app a launcher opens at a cold start opens after the sign-in: the worker sends `apps/open` with the first list
+  after it, and the helper answers once it read every app of the Start menu and drew its icon, 4 to 13 s later on a
+  clone of the Windows base. Notepad showed 7 to 11 s after the sign-in began in 12 cold starts of 12 on 2026-12-12.
+  An open sent without that read, 0.35 s after the first list, failed with "Class not registered", as the shell had
+  not registered its handlers yet.
+- A launcher's window made while another app's window covers it wholly is black for 33 to 150 ms when it first comes
+  forward, until the host draws it once it shows. On 2026-12-12 a host that drew the window's first frame while it was
+  covered, into a drawable, a drawable presented with Core Animation's commit, or a layer's contents, still had it come
+  forward black, and a picture of the covered window was black; a window that drew while it showed kept its frame
+  through a later cover (osmates-internal `orchestration/evidence/apps-only-win/fix-1212`).
 - Windows' taskbar, its system tray and notification area are not shown; their windows show only if they open as
   windows of their own.
 - The spike's Debug code (`AppWindowSpike`, the companion and keyed views, `KeyColour`, `InputLatency`,

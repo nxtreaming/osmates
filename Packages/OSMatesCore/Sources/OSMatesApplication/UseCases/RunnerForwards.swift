@@ -5,11 +5,11 @@ import OSMatesDomain
 extension VirtualMachineRunner {
     func startForwards(_ forwards: [PortForward]) async {
         if forwarding == nil, let listening {
-            let id = id
+            let name = machineName
             forwarding = PortForwarding(
                 listening: listening,
                 agent: { [weak self] in
-                    guard let self else { throw ServiceError.workerNotReady(id) }
+                    guard let self else { throw ServiceError.workerNotReady(name) }
                     return try await self.tunnelAgent()
                 },
                 record: { [weak self] in await self?.record($0) }, log: log, timing: forwardTiming)
@@ -46,7 +46,7 @@ extension VirtualMachineRunner {
         guard let forwarding, let socketPairs else {
             throw ServiceError.forwardUnavailable("This worker cannot make streams to the guest.")
         }
-        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(machineName) }
         try refuseWhilePaused()
         let pair: (local: any HostStream, remote: FileHandle)
         do {

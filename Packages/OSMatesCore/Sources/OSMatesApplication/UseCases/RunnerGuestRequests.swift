@@ -220,11 +220,12 @@ extension VirtualMachineRunner {
     // snapshot's hold and the Mac's sleep do not count (ADR-0084, ADR-0109).
     func tunnelAgent(waiting wait: Duration = .seconds(10)) async throws -> any GuestAgent {
         let started = guestNow
+        let name = machineName
         while true {
             let left = wait - guestTime(since: started)
             guard left > .zero else { throw ServiceError.guestAgentSilent(silence()) }
             let answering = try await answeringAgent(
-                within: min(left, .seconds(1)), stopped: { _ in .workerNotReady(self.id) },
+                within: min(left, .seconds(1)), stopped: { _ in .workerNotReady(name) },
                 refused: ServiceError.guestFeatureUnavailable)
             if let answering { return answering.agent }
         }
@@ -250,7 +251,7 @@ extension VirtualMachineRunner {
         within wait: Duration, stopped: (String) -> ServiceError,
         refused: (String) -> ServiceError, refusingHostHolds: Bool = false
     ) async throws -> (agent: any GuestAgent, identity: GuestAgentIdentity)? {
-        guard let machine else { throw ServiceError.workerNotReady(id) }
+        guard let machine else { throw ServiceError.workerNotReady(machineName) }
         guard hasGuestAgent else { throw refused(GuestOperatingSystem.noGuestAgentReason) }
         let deadline = guestNow + wait
         let steps = finishedConnectSteps
@@ -259,7 +260,7 @@ extension VirtualMachineRunner {
                 throw stopped("\(assignment?.spec.name ?? id.description) has stopped.")
             }
             if refusingHostHolds, let pauseReason, pauseReason.refusesWaitsForTheGuest {
-                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
+                throw ServiceError.machinePaused(machineName, pauseReason.description, reason: pauseReason)
             }
             hearAgent()
             switch agent {

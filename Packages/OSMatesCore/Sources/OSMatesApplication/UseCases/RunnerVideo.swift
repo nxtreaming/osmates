@@ -25,7 +25,9 @@ extension VirtualMachineRunner {
     }
 
     private func beginVideo(into file: URL, session: AgentSessionID, limits: VideoLimits) async throws {
-        guard let machine, !state.isFinal, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        guard let machine, !state.isFinal, await machine.isRunning else {
+            throw ServiceError.workerNotReady(machineName)
+        }
         // One a session: one an osmatesd before this one left ends first.
         if let left = videos.removeValue(forKey: session) {
             _ = await left.recording.finish(.osmatesdLost)

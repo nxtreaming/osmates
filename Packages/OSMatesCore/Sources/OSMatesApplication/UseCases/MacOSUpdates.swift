@@ -259,7 +259,7 @@ public actor MacOSUpdates: MachineEventSink {
         guard let status = await supervisor.state(of: machine.id), status.state == .running else {
             if let status = await supervisor.state(of: machine.id), status.state == .paused {
                 throw ServiceError.machinePaused(
-                    machine.id, status.detail ?? "it waits for its host", reason: status.pauseReason)
+                    machine.name, status.detail ?? "it waits for its host", reason: status.pauseReason)
             }
             throw ServiceError.machineNotRunning(name)
         }

@@ -324,7 +324,7 @@ import Testing
                             state.heldSince = now
                         }
                         guard state.heldSince == nil else {
-                            throw ServiceError.machinePaused(VirtualMachineID(), "The person paused the machine.")
+                            throw ServiceError.machinePaused("mac", "The person paused the machine.")
                         }
                         state.input += actions
                         state.lastInput = now

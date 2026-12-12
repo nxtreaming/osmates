@@ -10,9 +10,9 @@ extension VirtualMachineRunner {
             // Asked first, so that a stop or a hold that comes while the guest answers meets the checks below.
             let refusal = includingMemory ? await savedMemoryRefusal() : nil
             // The guest's grace has started, and a hold would take from it.
-            guard !isShuttingDown else { throw ServiceError.workerNotReady(id) }
+            guard !isShuttingDown else { throw ServiceError.workerNotReady(machineName) }
             if let pauseReason, pauseReason != .person {
-                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
+                throw ServiceError.machinePaused(machineName, pauseReason.description, reason: pauseReason)
             }
             if includingMemory {
                 // An engine that cannot save this run's memory, such as a run on the basic display (ADR-0114).
@@ -121,7 +121,9 @@ extension VirtualMachineRunner {
     // but not of the pointer (ADR-0054).
     public func pause() async throws {
         try await withLifecycleTurn {
-            guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
+            guard let machine, await machine.isRunning, !isShuttingDown else {
+                throw ServiceError.workerNotReady(machineName)
+            }
             guard pauseReason != .person else { return }
             isPausing = true
             defer { isPausing = false }
@@ -139,7 +141,7 @@ extension VirtualMachineRunner {
     // Ends the person's pause and a hold for the Mac's sleep, whichever stand (ADR-0109).
     public func resume() async throws {
         try await withLifecycleTurn {
-            guard !isShuttingDown else { throw ServiceError.workerNotReady(id) }
+            guard !isShuttingDown else { throw ServiceError.workerNotReady(machineName) }
             try await liftPersonsPause(endingSleepHold: true)
         }
     }
@@ -147,10 +149,10 @@ extension VirtualMachineRunner {
     // Inside a lifecycle turn: the host's other holds stay. The sleep's hold goes first, so that the person's resume
     // reports the machine running at once.
     func liftPersonsPause(endingSleepHold: Bool) async throws {
-        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
-        guard let reason = pauseReason else { throw ServiceError.notPaused(id) }
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(machineName) }
+        guard let reason = pauseReason else { throw ServiceError.notPaused(machineName) }
         let lifts: Set<PauseReason> = endingSleepHold ? [.person, .hostAsleep] : [.person]
-        guard lifts.contains(reason) else { throw ServiceError.notPausedByPerson(id, reason.description) }
+        guard lifts.contains(reason) else { throw ServiceError.notPausedByPerson(machineName, reason.description) }
         if endingSleepHold {
             await releaseSleepHold(of: machine)
         }

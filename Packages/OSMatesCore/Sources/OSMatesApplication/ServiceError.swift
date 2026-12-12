@@ -4,15 +4,15 @@ import OSMatesDomain
 // Codable because it crosses process boundaries. Each case is worded once, in `explanation` (ADR-0104).
 public enum ServiceError: Error, Codable, Hashable, Sendable {
     case invalidSpecification(String)
-    case alreadyRunning(VirtualMachineID)
+    case alreadyRunning(String)
     case unknownMachine(VirtualMachineID)
-    case workerNotReady(VirtualMachineID)
-    case machineStopping(VirtualMachineID)
+    case workerNotReady(String)
+    case machineStopping(String)
     // The guest is held, for the reason given, and answers nothing until it resumes.
-    case machinePaused(VirtualMachineID, String, reason: PauseReason? = nil)
+    case machinePaused(String, String, reason: PauseReason? = nil)
     // Resume lifts only the person's pause; the host holds the guest for the reason given (ADR-0048).
-    case notPausedByPerson(VirtualMachineID, String)
-    case notPaused(VirtualMachineID)
+    case notPausedByPerson(String, String)
+    case notPaused(String)
     // Its memory is saved in its bundle: a start resumes it, a stop that discards the memory turns it off (ADR-0064).
     case machineSuspended(String)
     // A start in macOS Recovery that the machine doesn't take now, and why (ADR-0237).
@@ -28,7 +28,7 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case launchFailed(String)
     // What a set-up in the guest said is a guest piece (ADR-0136).
     case installationFailed(HostText)
-    case displayUnavailable(VirtualMachineID)
+    case displayUnavailable(String)
     case invalidInput(String)
     case controlFailed(String)
     case unknownImage(String)
@@ -823,20 +823,20 @@ extension ServiceError: CustomStringConvertible {
         switch self {
         case .invalidSpecification(let reason):
             Self.said("The virtual machine specification is invalid: \(reason)")
-        case .alreadyRunning(let id):
-            Self.said("Virtual machine \(id) is already running.")
+        case .alreadyRunning(let name):
+            Self.said("\(name) is already running.")
         case .unknownMachine(let id):
             Self.said("There is no virtual machine \(id).")
-        case .workerNotReady(let id):
-            Self.waits("Virtual machine \(id) is still starting.", "Try again in a moment.")
-        case .machineStopping(let id):
-            Self.said("Virtual machine \(id) is stopping.")
-        case .machinePaused(let id, let detail, let reason):
-            Self.waits("Virtual machine \(id) is paused: \(Self.ending(detail)).", Self.whilePaused(reason))
-        case .notPausedByPerson(let id, let reason):
-            Self.said("Virtual machine \(id) cannot resume while \(reason).")
-        case .notPaused(let id):
-            Self.said("Virtual machine \(id) is not paused.")
+        case .workerNotReady(let name):
+            Self.waits("\(name) is still starting.", "Try again in a moment.")
+        case .machineStopping(let name):
+            Self.said("\(name) is stopping.")
+        case .machinePaused(let name, let detail, let reason):
+            Self.waits("\(name) is paused: \(Self.ending(detail)).", Self.whilePaused(reason))
+        case .notPausedByPerson(let name, let reason):
+            Self.said("\(name) cannot resume while \(reason).")
+        case .notPaused(let name):
+            Self.said("\(name) is not paused.")
         case .networkUnavailable(let machine, let problem):
             problem.explanation(machine: machine)
         case .previousWorkerRunning(let name, let worker):
@@ -846,8 +846,8 @@ extension ServiceError: CustomStringConvertible {
             Self.said("The worker could not be launched: \(reason)")
         case .installationFailed(let reason):
             Self.said("The installation failed: " + reason)
-        case .displayUnavailable(let id):
-            Self.said("Virtual machine \(id) has no display.")
+        case .displayUnavailable(let name):
+            Self.said("\(name) has no display.")
         case .invalidInput(let reason):
             Self.said("The input is invalid: \(reason)")
         case .controlFailed(let reason):

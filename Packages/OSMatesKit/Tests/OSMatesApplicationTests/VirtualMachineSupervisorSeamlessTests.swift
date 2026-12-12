@@ -86,6 +86,21 @@ extension VirtualMachineSupervisorTests {
             ])
     }
 
+    // A launcher opened while its machine stops is refused with the machine's name, as the person knows it.
+    @Test func aLauncherWhileItsMachineStopsNamesIt() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        try await supervisor.stop(machine.id)
+
+        await #expect {
+            _ = try await supervisor.seamlessEndpoint(forLauncherOf: machine.id, app: "a", opened: true)
+        } throws: { error in
+            (error as? ServiceError)?.description == "win is stopping."
+        }
+        #expect(control.seamlessEndpoints.withLock { $0 }.isEmpty)
+    }
+
     @Test func aRefusalOfTheWorkerReachesTheLauncher() async throws {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)

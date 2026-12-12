@@ -278,14 +278,15 @@ extension AppsOnlyState {
         return Placement(frame: frame, outer: frame)
     }
 
-    // Frames go while an app window shows on the Mac; one not yet reported shows unless it is minimised.
+    // Frames go while an app window shows on the Mac, and while the guest restored one its host still has minimised, so
+    // that a frame waits for it as the Mac shows it; one not yet reported shows unless it is minimised.
     mutating func followFrames() -> [Effect] {
         let wanted =
             phase == .on
             && sent.contains { host, specs in
                 specs.contains { spec in
                     guard let report = reports[host]?[spec.id] else { return !spec.minimized }
-                    return report.isVisible && !report.isMiniaturized
+                    return (report.isVisible && !report.isMiniaturized) || (report.isMiniaturized && !spec.minimized)
                 }
             }
         guard wanted != framesOn else { return [] }

@@ -154,7 +154,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await sshMachine(supervisor)
         try await supervisor.report(.paused, detail: Self.fullVolume, for: machine.id)
 
-        await #expect(throws: ServiceError.machinePaused(machine.id, Self.fullVolume)) {
+        await #expect(throws: ServiceError.machinePaused(machine.name, Self.fullVolume)) {
             _ = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
         }
     }
@@ -170,7 +170,7 @@ extension VirtualMachineSupervisorTests {
             _ = try await supervisor.guest(.clipboardState, in: machine.id)
             Issue.record("the clipboard was read")
         } catch let error as ServiceError {
-            #expect(error == .machinePaused(machine.id, hold.description, reason: hold))
+            #expect(error == .machinePaused(machine.name, hold.description, reason: hold))
             #expect(error.explanation.kind == .temporary)
             #expect(error.explanation.suggestion?.contains("continues by itself once the volume has room") == true)
         }
@@ -181,7 +181,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor(sshAddressWait: .seconds(30))
         let machine = try await sshMachine(supervisor)
         let hold = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30)
-        let paused = ServiceError.machinePaused(machine.id, hold.description)
+        let paused = ServiceError.machinePaused(machine.name, hold.description)
         control.agentWaitRefusal = paused
 
         let asked = ContinuousClock.now

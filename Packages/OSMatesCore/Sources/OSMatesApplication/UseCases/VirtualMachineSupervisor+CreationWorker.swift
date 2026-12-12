@@ -216,7 +216,7 @@ extension VirtualMachineSupervisor {
         try library.checkLimits(of: machine)
         if isActive(machine.id) {
             if options.inRecovery { throw ServiceError.recoveryRefused(machine: machine.name, .running) }
-            throw ServiceError.alreadyRunning(machine.id)
+            throw ServiceError.alreadyRunning(machine.name)
         }
         try Self.refuse(options, of: machine)
         try await library.checkHardware(of: machine)
@@ -551,7 +551,7 @@ extension VirtualMachineSupervisor {
 
     private func refreshSeed(of machine: MachineConfiguration) async throws {
         if isActive(machine.id) {
-            throw ServiceError.alreadyRunning(machine.id)
+            throw ServiceError.alreadyRunning(machine.name)
         }
         try await library.refreshSeed(of: machine)
     }

@@ -182,7 +182,7 @@ extension VirtualMachineRunner {
             throw ServiceError.usbNotNow(machine: machineName, notNow)
         }
         if let reason = usb.unavailable { throw ServiceError.usbNotNow(machine: machineName, .unavailable(reason)) }
-        guard let machine else { throw ServiceError.workerNotReady(id) }
+        guard let machine else { throw ServiceError.workerNotReady(machineName) }
         let device = try pick(selector)
         let label = device.label(among: usb.given)
         if usb.attached.contains(device.registryID) {

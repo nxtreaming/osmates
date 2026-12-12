@@ -231,4 +231,16 @@ import Testing
             state.hostReported(.worker, [AppWindowReport(id: 1, windowNumber: 11)], at: Tests.at(30)) == [.frames(true)]
         )
     }
+
+    // A window the guest restores while its host still has it minimised has frames waiting as the Mac shows it.
+    @Test func framesGoOnceTheGuestRestoresAWindowItsHostHasMinimised() {
+        let hidden = Frame(left: -32000, top: -32000, right: -31840, bottom: -31972)
+        var (state, _) = Tests.on([Tests.window(1, z: 0, frame: hidden, state: .minimized)])
+        _ = state.hostReported(
+            .worker, [AppWindowReport(id: 1, windowNumber: 11, isMiniaturized: true, isVisible: false)],
+            at: Tests.at(20))
+        #expect(!state.framesOn)
+        let restored = state.listed(FakeGuestDesktop.list([Tests.window(1, z: 0)], generation: 2), at: Tests.at(30))
+        #expect(restored.contains(.frames(true)))
+    }
 }

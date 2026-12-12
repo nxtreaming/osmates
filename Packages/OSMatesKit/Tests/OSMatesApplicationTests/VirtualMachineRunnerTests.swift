@@ -761,7 +761,7 @@ import Testing
         machine.guest.holdsDiskFlushes = true
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
-        let paused = ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)
+        let paused = ServiceError.machinePaused(spec.name, Self.fullVolume, reason: Self.volumeFull)
 
         await #expect(throws: paused) {
             try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false).isWhole
@@ -819,7 +819,7 @@ import Testing
 
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates == [.running, .paused, .running, .paused] }
-        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)) {
+        await #expect(throws: ServiceError.machinePaused(spec.name, Self.fullVolume, reason: Self.volumeFull)) {
             try await runner.perform([.type("a")], by: .agent)
         }
         machine.emit(.resumed)
@@ -897,10 +897,11 @@ import Testing
         }
     }
 
+    // Before its assignment the runner knows the machine by its identifier alone.
     @Test func cannotBeControlledBeforeTheMachineRuns() async {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
 
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) {
+        await #expect(throws: ServiceError.workerNotReady(spec.id.description)) {
             try await makeRunner(coordinator).screenshot(maxPixelSize: nil)
         }
     }

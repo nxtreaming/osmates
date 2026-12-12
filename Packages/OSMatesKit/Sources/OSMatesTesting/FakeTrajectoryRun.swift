@@ -99,7 +99,7 @@ public final class FakeTrajectoryMachines: TrajectoryMachines, Sendable {
         if delay > .zero {
             try await clock.sleep(for: delay)
         }
-        if fails { throw ServiceError.workerNotReady(VirtualMachineID()) }
+        if fails { throw ServiceError.workerNotReady("run") }
         state.withLock { _ = $0.started.insert(machine) }
     }
 

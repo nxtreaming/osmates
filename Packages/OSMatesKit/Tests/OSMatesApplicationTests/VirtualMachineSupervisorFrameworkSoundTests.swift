@@ -85,7 +85,7 @@ import Testing
 
         let desktops = try await start(desktop, control: control)
         let servers = try await start(server, worker: 8)
-        control.soundStatusFailure = .workerNotReady(desktop.id)
+        control.soundStatusFailure = .workerNotReady(desktop.name)
 
         #expect(desktops.spec.sound == .standard)
         #expect(desktops.spec.frameworkSound == FrameworkSound(plays: true, records: false))
@@ -145,7 +145,7 @@ import Testing
         let control = FakeMachineControl()
         _ = try await start(mac, control: control)
         _ = try await supervisor.change(.microphone(false), of: "mac")
-        control.soundStatusFailure = .workerNotReady(mac.id)
+        control.soundStatusFailure = .workerNotReady(mac.name)
 
         let sound = try #require(try await supervisor.info(of: "mac").sound)
 
