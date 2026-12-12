@@ -230,15 +230,18 @@ date: 2026-12-09
     off, and writes every launcher again when its build is not osmatesd's.
 13. **Launcher sessions.** osmatesd serves `com.osmates.OSMates.Daemon.launcher`, which takes any process; each
     message must satisfy `CodeDirectoryHash` of a launcher in `launchers.json` as last saved, read without waiting for
-    launchers being written, else the session ends. A launcher sends its machine, app and build. osmatesd starts the machine if it is off, has the worker show apps only, and hands
-    back an endpoint of the worker's for that app. Started by the person, the launcher asks the worker to open the app
-    (`apps/open`) unless it has windows, which come to the front. When a window of an app with a launcher appears and
-    the launcher is not running, the worker asks osmatesd to open it (`NSWorkspace`, without activating) and gives it
-    that app's windows; windows of an app without one, or whose launcher has not answered within 2 seconds, stay in the
-    worker under the machine's Dock tile, as with the setting off. A launcher quits 2 seconds after its app's last
-    window closes, when the apps-only view ends or the machine stops, and with an alert when OSMates is not installed.
-    Quit asks `close` for each main window and quits once they are gone, or cancels after 10 seconds while one still
-    shows.
+    launchers being written, else the session ends. A launcher sends its machine, app and build. osmatesd starts the
+    machine if it is off, has the worker show apps only, and hands back an endpoint of the worker's for that app.
+    Started by the person, the launcher asks the worker to open the app (`apps/open`) unless it has windows, which come
+    to the front. When a window of an app with a launcher appears and the launcher is not running, the worker asks
+    osmatesd to open it (`NSWorkspace`, without activating, with `--shown-by-osmates`) and gives it that app's windows;
+    windows of an app without one, or whose launcher has not answered within 2 seconds, stay in the worker under the
+    machine's Dock tile, as with the setting off. A launcher quits 2 seconds after its app's last window closes, and
+    when the apps-only view ends or the machine stops. Quit asks `close` for each main window and quits once they are
+    gone, or cancels after 10 seconds while one still shows. A launcher that cannot host its app, as osmatesd refused
+    it, did not answer or is not installed, says why in an alert when the person opened it, and quits; one osmatesd
+    opened for windows the guest shows quits with the reason in its log and no alert, as nobody waits on it, an alert
+    would take the activation from the app the person is in, and those windows stay in the worker.
 14. **When the desktop is not the person's.** On the lock screen, the elevation prompt and the sign-in screen, when
     `windows/watch` has not answered for 5 seconds, and when the agent does not answer or its connection closed, as
     point 6's refusals close it, the worker shows the whole display in one borderless window at the desktop's place

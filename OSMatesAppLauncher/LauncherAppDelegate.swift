@@ -145,6 +145,10 @@ final class LauncherAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     private func stop(_ message: String, _ information: String) {
+        guard identity.opening.alertsWhenItCannotOpen else {
+            Self.logger.notice("\(message, privacy: .public): \(information, privacy: .public)")
+            return NSApp.terminate(nil)
+        }
         let alert = NSAlert()
         alert.messageText = message
         alert.informativeText = information
