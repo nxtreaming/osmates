@@ -189,6 +189,15 @@ import XPC
         #expect(!host.send(.pointer(WirePointer(kind: .move, x: .nan, y: 0, window: 1))))
         #expect(host.send(.leave) && log.items.last == .leave)
     }
+
+    // osmatesd opens a launcher for windows the guest shows with its argument; nobody waits on that one's alert.
+    @Test func onlyALauncherThePersonOpenedAlertsWhenItCannotOpen() {
+        let program = "/Users/someone/Applications/OSMates/Windows/Notepad.app/Contents/MacOS/OSMates App"
+        let byThePerson = LauncherOpening(arguments: [program])
+        let forShownWindows = LauncherOpening(arguments: [program, WireKeys.shownArgument])
+        #expect(byThePerson == .byThePerson && byThePerson.alertsWhenItCannotOpen)
+        #expect(forShownWindows == .forShownWindows && !forShownWindows.alertsWhenItCannotOpen)
+    }
 }
 
 // A launcher's session over XPC with an endpoint, as the worker's anonymous listener hands it out.

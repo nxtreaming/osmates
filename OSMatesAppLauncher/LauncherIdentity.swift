@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesSeamlessHost
 import OSMatesSeamlessWire
 
 // What osmatesd wrote into this launcher's Info.plist, and how it was opened.
@@ -9,8 +10,7 @@ struct LauncherIdentity {
     var app: String
     var build: String
     var team: String?
-    // The person opened it, not osmatesd for windows the guest already shows.
-    var opened: Bool
+    var opening: LauncherOpening
 
     init(bundle: Bundle, arguments: [String]) {
         func value(_ key: String) -> String {
@@ -23,7 +23,11 @@ struct LauncherIdentity {
         build = value(WireKeys.buildInfoKey)
         let team = value(WireKeys.teamInfoKey)
         self.team = team.isEmpty || team.hasPrefix("$(") ? nil : team
-        opened = !arguments.contains(WireKeys.shownArgument)
+        opening = LauncherOpening(arguments: arguments)
+    }
+
+    var opened: Bool {
+        opening == .byThePerson
     }
 
     // Nil for the template, which names no machine or app.

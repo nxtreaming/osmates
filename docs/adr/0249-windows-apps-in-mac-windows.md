@@ -230,15 +230,18 @@ date: 2026-12-09
     off, and writes every launcher again when its build is not osmatesd's.
 13. **Launcher sessions.** osmatesd serves `com.osmates.OSMates.Daemon.launcher`, which takes any process; each
     message must satisfy `CodeDirectoryHash` of a launcher in `launchers.json` as last saved, read without waiting for
-    launchers being written, else the session ends. A launcher sends its machine, app and build. osmatesd starts the machine if it is off, has the worker show apps only, and hands
-    back an endpoint of the worker's for that app. Started by the person, the launcher asks the worker to open the app
-    (`apps/open`) unless it has windows, which come to the front. When a window of an app with a launcher appears and
-    the launcher is not running, the worker asks osmatesd to open it (`NSWorkspace`, without activating) and gives it
-    that app's windows; windows of an app without one, or whose launcher has not answered within 2 seconds, stay in the
-    worker under the machine's Dock tile, as with the setting off. A launcher quits 2 seconds after its app's last
-    window closes, when the apps-only view ends or the machine stops, and with an alert when OSMates is not installed.
-    Quit asks `close` for each main window and quits once they are gone, or cancels after 10 seconds while one still
-    shows.
+    launchers being written, else the session ends. A launcher sends its machine, app and build. osmatesd starts the
+    machine if it is off, has the worker show apps only, and hands back an endpoint of the worker's for that app.
+    Started by the person, the launcher asks the worker to open the app (`apps/open`) unless it has windows, which come
+    to the front. When a window of an app with a launcher appears and the launcher is not running, the worker asks
+    osmatesd to open it (`NSWorkspace`, without activating, with `--shown-by-osmates`) and gives it that app's windows;
+    windows of an app without one, or whose launcher has not answered within 2 seconds, stay in the worker under the
+    machine's Dock tile, as with the setting off. A launcher quits 2 seconds after its app's last window closes, and
+    when the apps-only view ends or the machine stops. Quit asks `close` for each main window and quits once they are
+    gone, or cancels after 10 seconds while one still shows. A launcher that cannot host its app, as osmatesd refused
+    it, did not answer or is not installed, says why in an alert when the person opened it, and quits; one osmatesd
+    opened for windows the guest shows quits with the reason in its log and no alert, as nobody waits on it, an alert
+    would take the activation from the app the person is in, and those windows stay in the worker.
 14. **When the desktop is not the person's.** On the lock screen, the elevation prompt and the sign-in screen, when
     `windows/watch` has not answered for 5 seconds, and when the agent does not answer or its connection closed, as
     point 6's refusals close it, the worker shows the whole display in one borderless window at the desktop's place
@@ -288,6 +291,16 @@ date: 2026-12-09
   took 14% of a core with two app windows idle and 81% while typing, guest included, and each launcher 0 and 3%.
   No frame of any window was black. Frames stop while every app window is covered on the Mac, as by another app's
   window, and go again once one shows.
+- A launcher's keys reach the guest whole and in order, yet an app may drop them. On a clone of the Windows base with
+  3D on, on 2026-12-12, Notepad lost 1 to 7 letters, mostly the first of a word, in 11 of 70 phrases typed through its
+  launcher at 15 keys a second, while Windows' low-level keyboard hook saw every key in order with Notepad's text box
+  focused; keys sent inside the guest at that pace and `vm type` lost letters the same way. Notepad lost none in its
+  window at 2600 by 1600 pixels or smaller, rather than its own 3840 by 1934 on the view's 5120 by 2724 display, none
+  without spaces, none with keys 150 ms apart, none at the machine window's 2880 by 1800, and none on the 2D display.
+  None of the guest's processors, the worker's renderer thread, the render server's processes or the Mac's GPU was
+  saturated meanwhile, and taking the renderer thread's two largest costs at that size off it (the Dock tile's picture
+  read whole each second, each flipped frame copied twice) did not change the loss: it comes from the accelerated GPU's
+  latency for a window that large, which the key path does not change.
 - A restore the guest makes reaches the Mac after the guest round trip. Measured on a clone of the Windows base on
   2026-12-12 with Notepad in its launcher, the Mac's load average at 8: the agent answered `restore` 9 to 21 ms after
   the request (the helper lists the desktop's windows before it acts), the list with the window restored came 30 to
