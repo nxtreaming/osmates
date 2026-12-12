@@ -15,8 +15,7 @@ extension VirtualMachineSupervisorTests {
         let timing = VirtualMachineSupervisor.Timing(
             signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
             rejoinGrace: .milliseconds(50), thumbnailReuse: thumbnailReuse, screenshotAnswer: .milliseconds(300),
-            quickAnswer: .milliseconds(100), logAnswer: .seconds(1), signInUndrawnBefore: .milliseconds(100),
-            signInUndrawnAfter: .milliseconds(300), signInFocus: .milliseconds(500),
+            quickAnswer: .milliseconds(100), logAnswer: .seconds(1), signInFocus: .milliseconds(500),
             signInFocusRound: .milliseconds(20), clock: clock)
         return VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
@@ -297,30 +296,41 @@ extension VirtualMachineSupervisorTests {
         }
     }
 
-    // Nothing of the screen can be seen, so fixed waits stand in for its frames; the agent still verifies.
+    // Nothing of the screen can be seen, so fixed waits stand in for its frames; the agent still verifies. The domain's
+    // waits end apart from the bounds of the calls between them, on a clock only the test moves.
     @Test func signsInWithFixedWaitsWhileUndrawn() async throws {
-        let supervisor = answeringSupervisor()
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(clock: clock)
+        let timing = await supervisor.timing
+        let (before, after) = (timing.signInUndrawnBefore, timing.signInUndrawnAfter)
         let machine = try await macOSMachine()
         try await run(machine, in: supervisor, worker: 11)
         control.undrawn = "macOS drew no frame of mac's window for 9 s: the Mac's displays are asleep."
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-        let before = control.performed.count
-        let waits = control.displayWaits.count
-        let signingIn = Task {
-            try await eventually(every: .milliseconds(10)) {
-                control.performed.contains(.type("secret"))
+        let guest = control.guest
+        control.onPerform = { actions in
+            if actions.contains(.press(Keystroke(.return))) {
+                guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
             }
-            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
-        defer { signingIn.cancel() }
+        let performed = control.performed.count
+        let waits = control.displayWaits.count
+        let started = clock.now
 
-        let started = ContinuousClock.now
-        let verification = try await supervisor.signIn("mac", assumingLocked: false)
+        let signingIn = Task { try await supervisor.signIn("mac", assumingLocked: false) }
+        defer { signingIn.cancel() }
+        #expect(await clock.untilSleeper(dueAt: started.advanced(by: before)))
+        #expect(control.performed.count == performed, "nothing before the first wait")
+        clock.advance(by: before)
+        #expect(await clock.untilSleeper(dueAt: started.advanced(by: before + after)))
+        #expect(Array(control.performed.dropFirst(performed)) == [.press(Keystroke(.control))])
+        clock.advance(by: after)
+        let verification = try await Self.value(of: signingIn)
 
         #expect(verification.status == .verified)
-        #expect(ContinuousClock.now - started >= .milliseconds(400))
+        #expect(started.duration(to: clock.now) == before + after)
         #expect(
-            Array(control.performed.dropFirst(before))
+            Array(control.performed.dropFirst(performed))
                 == [.press(Keystroke(.control)), .type("secret"), .press(Keystroke(.return))])
         #expect(control.displayWaits.count == waits)
     }

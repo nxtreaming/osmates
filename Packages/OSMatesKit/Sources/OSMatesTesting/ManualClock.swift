@@ -27,6 +27,7 @@ public final class ManualClock: Clock {
         var now = Instant(offset: .zero)
         var looks = 0
         var sleepers: [UUID: (deadline: Instant, continuation: CheckedContinuation<Void, any Error>)] = [:]
+        var sleeperWaits: [UUID: (deadline: Instant, continuation: CheckedContinuation<Void, Never>)] = [:]
     }
 
     private let state = Mutex(State())
@@ -59,16 +60,43 @@ public final class ManualClock: Clock {
         await sleeperCount.until { $0 == count }
     }
 
+    // Returns once a sleep waits until `deadline`: a wait the test moves the clock past, told from an answer's bound
+    // that comes and goes beside it. False only when the test's time limit or its cancel ended the wait.
+    public func untilSleeper(dueAt deadline: Instant) async -> Bool {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let isThere = state.withLock { state in
+                    guard !state.sleepers.values.contains(where: { $0.deadline == deadline }), !Task.isCancelled
+                    else { return true }
+                    state.sleeperWaits[id] = (deadline, continuation)
+                    return false
+                }
+                if isThere { continuation.resume() }
+            }
+        } onCancel: {
+            state.withLock { $0.sleeperWaits.removeValue(forKey: id) }?.continuation.resume()
+        }
+        return state.withLock { $0.sleepers.values.contains { $0.deadline == deadline } }
+    }
+
     public func sleep(until deadline: Instant, tolerance: Duration? = nil) async throws {
         let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                let isDue: Bool? = state.withLock { state in
-                    if Task.isCancelled { return nil }
-                    if deadline <= state.now { return true }
+                let (isDue, waits): (Bool?, [CheckedContinuation<Void, Never>]) = state.withLock { state in
+                    if Task.isCancelled { return (nil, []) }
+                    if deadline <= state.now { return (true, []) }
                     state.sleepers[id] = (deadline, continuation)
                     sleeperCount.set(state.sleepers.count)
-                    return false
+                    let waits = state.sleeperWaits.filter { $0.value.deadline == deadline }
+                    for wait in waits.keys {
+                        state.sleeperWaits[wait] = nil
+                    }
+                    return (false, waits.values.map(\.continuation))
+                }
+                for wait in waits {
+                    wait.resume()
                 }
                 switch isDue {
                 case true?: continuation.resume()

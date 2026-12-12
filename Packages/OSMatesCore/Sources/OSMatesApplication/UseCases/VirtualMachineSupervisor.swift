@@ -2557,10 +2557,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     of: id, with: control, until: .changed(since: lifting), timeout: timing.signInSettle)
                 _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
             } else {
-                try await Task.sleep(for: timing.signInUndrawnBefore)
+                try await timing.clock.sleep(for: timing.signInUndrawnBefore)
                 try await perform(
                     [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
-                try await Task.sleep(for: timing.signInUndrawnAfter)
+                try await timing.clock.sleep(for: timing.signInUndrawnAfter)
                 unseen = " The password was typed while OSMates could not see the screen."
             }
             try await type(password, after: [], to: machine, with: control, origin: origin)
@@ -2569,8 +2569,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             return Verification(
                 .unverified, "The password was typed; the guest agent cannot tell who is signed in.\(unseen)")
         }
+        // Asks at least once, however late this runs after the typing.
         let deadline = SuspendingClock.now + timing.signInVerification
-        while SuspendingClock.now < deadline {
+        repeat {
             if let state = try? await session(of: control, in: id), state.user != nil, !state.showsLoginScreen {
                 let user = Self.who(state.user, account: account)
                 switch state.isLocked {
@@ -2586,7 +2587,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 }
             }
             try await Task.sleep(for: .milliseconds(200))
-        }
+        } while SuspendingClock.now < deadline
         return Verification(
             .failed, "The guest agent still reports no one signed in; the password may be wrong.\(unseen)")
     }

@@ -125,9 +125,11 @@ date: 2026-11-10
   2026-11-12: !1685 landed upstream as ec7b7cd9 with the same change, so OSMates' fork of virglrenderer has no commit
   for it, and Venus imports its shared memory as host memory as upstream does.
 - Point 2 is amended on 2026-11-13: the server exits once the renderer closes its sockets, so its exit at a stop
-  was logged as one by itself at every `vm stop`. The worker now marks the server as stopping before the renderer
-  closes them, takes no exit after that for the server's own, and reaps it in the stop. Only an exit while the server
-  is running is logged as "ended by itself".
+  was logged as one by itself at every `vm stop`. Before the renderer closes them, the worker reaps a server that has
+  already exited, whose end is its own, then marks it as stopping; it takes no exit after that for the server's own
+  and reaps it in the stop. Only an exit while the server is running is logged as "ended by itself". A read of whether
+  the server ended reaps it as well, so neither waits for the exit source, whose utility queue a busy Mac holds back
+  (2026-12-12).
 - Point 3 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-11-14: KosmicKrisp comes from
   OSMates' fork of Mesa, upstream's `main` after 26.3.0 with transform feedback, behind the same loader
   ([ADR-0183](0183-third-party-changes-in-forks.md)).

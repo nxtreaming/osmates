@@ -74,7 +74,7 @@ public final class RenderServerProcess: @unchecked Sendable {
     }
 
     public let pid: pid_t
-    // `phase` guards itself; the exit source reaps the server when it ends on its own.
+    // `phase` guards itself; the exit source, or a reader that looks first, reaps the server when it ends on its own.
     private let phase = OSAllocatedUnfairLock(initialState: Phase.running)
     private let exits: any DispatchSourceProcess
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "gpu")
@@ -158,8 +158,10 @@ public final class RenderServerProcess: @unchecked Sendable {
         )
     }
 
+    // Readers look at the process themselves: the exit source's utility queue may not have run yet on a busy Mac.
     public var hasEnded: Bool {
-        phase.withLock { phase in
+        reapIfEnded()
+        return phase.withLock { phase in
             if case .running = phase { return false }
             return true
         }
@@ -167,7 +169,8 @@ public final class RenderServerProcess: @unchecked Sendable {
 
     // Its status when it ended before anyone stopped it, which the log names.
     public var endedByItself: Int32? {
-        phase.withLock { phase in
+        reapIfEnded()
+        return phase.withLock { phase in
             if case .ended(let status) = phase { return status }
             return nil
         }
@@ -175,6 +178,7 @@ public final class RenderServerProcess: @unchecked Sendable {
 
     // Before the renderer closes its sockets: the server's exit after that is the stop's, and `stop` reaps it.
     public func willStop() {
+        reapIfEnded()
         phase.withLock { phase in
             if case .running = phase { phase = .stopping }
         }
