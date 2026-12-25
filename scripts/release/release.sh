@@ -286,6 +286,7 @@ gate() {
     local output
     if ! output="$( ("$@") 2>&1)"; then
         REFUSED=1
+        printf '%s\n' "$output" >&2
         output="$(sed -n 's/^error: //p' <<<"$output" | head -1)"
         REFUSALS+=("${output:-$1 failed}")
         echo "A release would refuse: ${output:-$1 failed}" >&2

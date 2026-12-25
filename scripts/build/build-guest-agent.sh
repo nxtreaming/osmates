@@ -84,9 +84,9 @@ release_file() {
     if ! echo "$sha256  $file" | shasum -a 256 -c -s 2>/dev/null; then
         mkdir -p "$(dirname "$file")"
         # Late in a release's build, so a broken download gets a second try.
-        curl --fail --silent --show-error --location --retry 3 --output "$file.download" "$url"
+        curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output "$file.download" "$url"
         echo "$sha256  $file.download" | shasum -a 256 -c -s ||
-            curl --fail --silent --show-error --location --retry 3 --output "$file.download" "$url"
+            curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output "$file.download" "$url"
         if ! echo "$sha256  $file.download" | shasum -a 256 -c -s; then
             echo "error: $url does not have the SHA-256 ThirdParty/$1/component.json names" >&2
             rm -f "$file.download"
