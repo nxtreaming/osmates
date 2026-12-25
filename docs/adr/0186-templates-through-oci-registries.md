@@ -46,10 +46,10 @@ date: 2026-11-12
 2. **What it carries.** The files a clone takes ([ADR-0033](0033-clones-and-runs.md)): `disk.img`, `disk-2.img` and
    on, `nvram.bin`, `auxiliary-storage.bin`, `hardware-model.bin`, `firmware.fd`, `clock` and `tpm/`'s files. Never
    the machine identifier, the password, snapshots, logs, the seed, user-data, the SSH key, the workspace or a disc.
-   `MachineConfiguration.forImage()` leaves out what is the person's or this Mac's: shares, credential grants,
-   forwards, the workspace, the owner, start at login, keep-awake, the watchdog, the disc, the recording, the creator,
-   the preset, the origin, the generation and a network this Mac names. The guest's accounts, keys and files go with
-   the disk.
+   `MachineConfiguration.forImage()` leaves out what is the person's or this Mac's: shares, credential grants, forwards,
+   the workspace, the owner, start at login, keep-awake, the watchdog, the disc, the recording, the USB devices, the
+   creator, the preset, the origin, the generation and a network this Mac names. The guest's accounts, keys and files go
+   with the disk.
 3. **Push.** `osmates template push <template> <registry/repository[:tag]> [--username <user>] [--json]`.
    - It needs `EditionFeature.templatePush`, which Pro adds, through `editions.require`: the one check.
    - Only a template, else `notATemplate`. In its settings turn, which Turn Back into Machine takes too, osmatesd

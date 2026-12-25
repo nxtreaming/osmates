@@ -550,7 +550,8 @@ date: 2026-12-17
       settings that travel come from the manifest. This Mac's own stay: its name and host name, which its library knows
       it by, and its network, shares, credentials, forwards, workspace, owner, start at login, keep-awake, watchdog,
       disc, recording, camera, security key and USB devices, which `forImage()` leaves out or turns to NAT. A new
-      bundle's own settings start as `forImage()` leaves them, under the name step 4 gave it.
+      bundle's own settings start as `forImage()` leaves them, applied again on this Mac whatever the sender did, under
+      the name step 4 gave it.
    7. **A new VM Generation ID,** always, for a machine on the engine.
    8. **The local key protector,** sealed to this Mac, the roster's Macs and the store's recovery recipient
       (point 15), the TPM's state of every older epoch sealed again with the newest epoch's `tpmKey` (point 16), and

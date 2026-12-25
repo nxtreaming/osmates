@@ -713,6 +713,35 @@ import Testing
     }
 
     // A move that fails before its commit takes away the bundle it made, so that no empty parked machine stays.
+    // What another Mac left in the settings that name folders, devices and logins isn't this Mac's (ADR-0260 point 8
+    // step 6).
+    @Test func aMachineNewToThisMacBringsNoAccessToIt() async throws {
+        let b = await place("Air")
+        var sent = MachineConfiguration(
+            name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "me"))
+        sent.shares = [SharedFolder(name: "home", folder: URL(filePath: "/Users/me"))]
+        sent.camera = CameraSettings(on: true, device: "Camera")
+        sent.startsAtLogin = true
+        sent.usbDevices = [USBDeviceKey(vendorID: 0x1050, productID: 0x0407)]
+        let roaming = MachineRoaming(store: "store", roamingID: "machine", mac: nil)
+        let manifest = RoamingManifest(
+            roamingID: roaming.roamingID, epoch: 1, sequence: 1, previous: nil, chunkSize: Self.chunk, disks: [],
+            files: [], oldestReader: "1", libtpmsProfile: nil, hardware: sent.hardware, madeAt: Date())
+        let bundles = LibraryRoamingBundles(
+            supervisor: b.supervisor, files: FileRoamingBundleFiles(store: b.store), libtpmsProfile: "default-v1")
+
+        _ = try await bundles.receive(
+            RoamingArrival(manifest: manifest, configuration: sent, name: nil, volume: nil, roaming: roaming),
+            into: nil)
+
+        let arrived = try await b.machine("win")
+        #expect(arrived.id == sent.id && arrived.network == sent.network && arrived.roaming == roaming)
+        #expect(arrived.shares.isEmpty && arrived.camera == nil && arrived.startsAtLogin == nil)
+        #expect(arrived.usbDevices == nil)
+    }
+
     @Test func aMoveThatFailsTakesAwayTheBundleItMade() async throws {
         let a = await place("Studio")
         let b = await place("Air")
