@@ -143,6 +143,58 @@ import Testing
         #expect(response.value("Proxy-Status")?.contains("http_response_content_coding") == true)
     }
 
+    // A value cut in two passes the scan, so the service is asked for whole answers (ADR-0160 point 8).
+    @Test func aGuestGetsNoPartOfAnAnswer() async throws {
+        let seen = Mutex<[ProxyField]>([])
+        let service = Self.echo { head, _ in
+            seen.withLock { $0 = head.fields }
+            let echoed = Array(head.fields.first { $0.isNamed("Authorization") }?.value ?? [])
+            guard head.fields.contains(where: { $0.isNamed("Range") || $0.isNamed("A-IM") }) else {
+                return "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: \(echoed.count)\r\n\r\n"
+                    + String(decoding: echoed, as: UTF8.self)
+            }
+            return "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-14/\(echoed.count)\r\n"
+                + "Content-Length: 15\r\n\r\n" + String(decoding: echoed.prefix(15), as: UTF8.self)
+        }
+        let rig = ExchangeRig(service: service)
+        try await rig.guest.write(
+            "GET /echo HTTP/1.1\r\nHost: api.example.com\r\nAuthorization: \(Self.bearer)\r\nRANGE: bytes=0-14\r\n"
+                + "If-Range: \"tag\"\r\nA-IM: range\r\nAccept: */*\r\n\r\n")
+        let response = try #require(try await GuestResponse.read(from: rig.guest))
+        #expect(response.head.status == 200)
+        #expect(response.text == Self.bearer)
+        #expect(response.value("Accept-Ranges") == nil)
+        #expect(
+            seen.withLock { $0 }.map { $0.name.lowercased() } == ["host", "authorization", "accept", "accept-encoding"])
+    }
+
+    @Test(arguments: [206, 226]) func aPartNobodyAskedForGets502(status: Int) async throws {
+        let part = String(decoding: F.tokenValue.prefix(8), as: UTF8.self)
+        let service = Self.echo { _, _ in
+            "HTTP/1.1 \(status) Part\r\nContent-Range: bytes 0-7/20\r\nContent-Length: 8\r\n\r\n\(part)"
+        }
+        // Without the placeholder too: the service may have kept the value from an earlier request.
+        for field in ["Authorization: \(Self.bearer)\r\n", ""] {
+            let rig = ExchangeRig(service: service)
+            try await rig.guest.write("GET / HTTP/1.1\r\nHost: api.example.com\r\n\(field)\r\n")
+            let response = try #require(try await GuestResponse.read(from: rig.guest))
+            #expect(response.head.status == 502)
+            #expect(!response.text.contains(part))
+            #expect(response.value("Proxy-Status")?.contains("http_protocol_error") == true)
+        }
+    }
+
+    // There is no value to look for once the grant ended.
+    @Test func partsOfAHostWithoutAnActiveGrantGoOn() async throws {
+        let service = Self.echo { head, _ in
+            let ranged = head.fields.contains { $0.isNamed("Range") }
+            return "HTTP/1.1 \(ranged ? 206 : 200) OK\r\nContent-Length: 2\r\n\r\nok"
+        }
+        let rig = ExchangeRig(plan: F.plan(F.entries(tokenEnds: .now.addingTimeInterval(-1))), service: service)
+        try await rig.guest.write("GET / HTTP/1.1\r\nHost: api.example.com\r\nRange: bytes=0-1\r\n\r\n")
+        #expect(try await GuestResponse.read(from: rig.guest)?.head.status == 206)
+    }
+
     @Test func aReasonOrCodingThatEchoesTheValueNeverReachesTheGuest() async throws {
         let value = String(decoding: F.tokenValue, as: UTF8.self)
         @Sendable func sent(_ head: ProxyRequestHead) -> String {

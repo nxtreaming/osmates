@@ -471,10 +471,14 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   admitted its source port, and closes it when its server name is not the admitted host or it chose a protocol other
   than HTTP/1.1. `osmatesd` then reads the guest's requests and the service's answers, both untrusted: strict HTTP/1.1
   (RFC 9112), heads of at most 64 KiB and 100 fields, a value put only in its use's place, values in responses, trailers
-  and WebSocket messages turned back into placeholders, compressed bodies refused, and the service reached by the
-  grant's name with the system's trust and the machine's address rules. Values live in `osmatesd` alone; the worker and
+  and WebSocket messages turned back into placeholders, compressed bodies and answers in parts refused, no part asked
+  for, and the service reached by the grant's name with the system's trust and the machine's address rules. When a
+  grant ends, so does every connection to the service that used it. Values live in `osmatesd` alone; the worker and
   the guest hold placeholders, routes and the authority's certificate. A crash of the proxy costs `osmatesd`, every
   machine's requests through it and its other work.
+- Left in credential flows: a value the service itself cuts, encodes or keeps until the grant has ended passes the
+  scan; a guest can sign in to a granted host with an account of its own, and keeps the tokens a service issues for the
+  granted login.
 - Left: an open Virtualization.framework run keeps its vmnet attachment, which the worker does not see; macOS drops its
   packets to `127.0.0.0/8`, but services on `::1` can receive its datagrams and services on other `lo0` addresses its
   connections, as `vm info` says (ADR-0153). Port forwards

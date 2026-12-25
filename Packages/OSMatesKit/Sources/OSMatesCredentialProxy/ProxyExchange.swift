@@ -48,19 +48,25 @@ final class ProxyExchange: @unchecked Sendable {
     private let machine: VirtualMachineID
     private let plan: @Sendable () async -> ProxyPlan?
     private let connector: any UpstreamConnecting
+    // Returns once a credential given is no longer granted for the host, or the caller is cancelled.
+    private let grantEnd: @Sendable (Set<CredentialID>) async -> Void
     private let emit: @Sendable (CredentialExchange) -> Void
     private let timing: Timing
     private var upstream: (channel: any ByteChannel, reader: ChannelReader)?
+    // Of the exchange under way.
+    private var cut = ExchangeCut()
 
     init(
         guest: any ByteChannel, host: CredentialHost, machine: VirtualMachineID,
-        plan: @escaping @Sendable () async -> ProxyPlan?, connector: any UpstreamConnecting,
+        plan: @escaping @Sendable () async -> ProxyPlan?,
+        grantEnd: @escaping @Sendable (Set<CredentialID>) async -> Void, connector: any UpstreamConnecting,
         emit: @escaping @Sendable (CredentialExchange) -> Void, timing: Timing = Timing()
     ) {
         self.guest = guest
         self.host = host
         self.machine = machine
         self.plan = plan
+        self.grantEnd = grantEnd
         self.connector = connector
         self.emit = emit
         self.timing = timing
@@ -129,6 +135,17 @@ final class ProxyExchange: @unchecked Sendable {
         case .success(let success):
             forward = success
         }
+        let cut = ExchangeCut()
+        self.cut = cut
+        let watch = Task { [grantEnd] in
+            guard !forward.used.isEmpty else { return }
+            await grantEnd(Set(forward.used))
+            if !Task.isCancelled { cut.end() }
+        }
+        defer {
+            watch.cancel()
+            cut.finish()
+        }
         let service: (channel: any ByteChannel, reader: ChannelReader)
         if let open = upstream {
             service = open
@@ -148,12 +165,22 @@ final class ProxyExchange: @unchecked Sendable {
                 return false
             }
         }
+        guard cut.sends(on: service.channel) else {
+            service.channel.cancel()
+            upstream = nil
+            await refuseEnded(head, forward)
+            return false
+        }
         let webSocket = upgrade == .webSocket
         do {
             try await service.channel.write(
                 HTTPMessageWriter.upstreamRequest(
                     forward.head, host: host, framing: framing, upgradesToWebSocket: webSocket))
         } catch {
+            guard !cut.isEnded else {
+                await refuseEnded(head, forward)
+                return false
+            }
             await answer(
                 502, ProxyStatus.error(.destinationUnavailable, details: "The service's connection ended."),
                 "The service's connection ended.", version: head.version)
@@ -164,9 +191,10 @@ final class ProxyExchange: @unchecked Sendable {
         }
         let pump = BodyPump(from: reader, to: service.channel, framing: framing, finder: PlaceholderFinder(entries))
         let pumping = Task { await pump.run() }
-        let outcome = await respond(
+        var outcome = await respond(
             to: head, forward: forward, service: service, pump: pump, webSocket: webSocket)
-        if !pump.isFinished || outcome.closesService {
+        outcome.grantEnded = cut.isEnded
+        if !pump.isFinished || outcome.grantEnded || outcome.closesService {
             service.channel.cancel()
             upstream = nil
         }
@@ -177,7 +205,7 @@ final class ProxyExchange: @unchecked Sendable {
         }
         let sent = await pumping.value
         record(head.method, forward, outcome, bodyMisplaced: sent.misplaced, bytesOut: sent.bytes)
-        return !outcome.closesGuest && sent.complete
+        return !outcome.closesGuest && !outcome.grantEnded && sent.complete
     }
 
     // MARK: - The response
@@ -187,6 +215,7 @@ final class ProxyExchange: @unchecked Sendable {
         var redactions = 0
         var bytesIn: UInt64 = 0
         var failure: String?
+        var grantEnded = false
         var closesGuest = true
         var closesService = true
     }
@@ -239,6 +268,12 @@ final class ProxyExchange: @unchecked Sendable {
                     request: request)
             }
         }
+        // None was asked for, so a part comes on the service's own account.
+        if framing != .none, !forward.responsePatterns.isEmpty, [206, 226].contains(head.status) {
+            return await fail(
+                &outcome, .protocolError, "The service answered with a part of a whole, which the proxy cannot scan.",
+                request: request)
+        }
         // The coding's name stays out of the answer, as the service chose it.
         if framing != .none,
             head.values(of: "Content-Encoding").flatMap(Self.codings).contains(where: { $0 != "identity" })
@@ -251,7 +286,10 @@ final class ProxyExchange: @unchecked Sendable {
         // ends the guest's connection after its answer.
         _ = await pump.finished(within: Self.bodyGrace)
         var scanner = ValueScanner(forward.responsePatterns)
-        let fields = Self.scanned(head.fields, with: &scanner)
+        // The proxy asks for no parts, so it doesn't offer them (RFC 9110 14.3).
+        let offered =
+            forward.responsePatterns.isEmpty ? head.fields : head.fields.filter { !$0.isNamed("Accept-Ranges") }
+        let fields = Self.scanned(offered, with: &scanner)
         outcome.redactions += scanner.replacements
         let guestCloses =
             request.version == "HTTP/1.0" || Self.asksToClose(request.fields) || !pump.isFinished
@@ -260,6 +298,9 @@ final class ProxyExchange: @unchecked Sendable {
             + pump.misplacedSoFar.map {
                 CredentialSubstitution.Misplacement(credential: $0, location: .body)
             }
+        guard cut.answers(on: guest) else {
+            return await fail(&outcome, .requestDenied, "", request: request)
+        }
         do {
             try await guest.write(
                 HTTPMessageWriter.guestResponse(
@@ -381,10 +422,28 @@ final class ProxyExchange: @unchecked Sendable {
     private func fail(
         _ outcome: inout Outcome, _ type: ProxyStatus.ErrorType, _ detail: String, request: ProxyRequestHead
     ) async -> Outcome {
+        guard !cut.isEnded else {
+            outcome.status = Self.ended.status
+            await answer(
+                Self.ended.status, ProxyStatus.refusal(Self.ended), Self.ended.reason.sentence, version: request.version
+            )
+            return outcome
+        }
         outcome.status = 502
         outcome.failure = detail
         await answer(502, ProxyStatus.error(type, details: detail), detail, version: request.version)
         return outcome
+    }
+
+    // What an ended grant's placeholder gets, for one that ended before the service answered.
+    private static let ended = CredentialSubstitution.Refusal(403, .grantEnded)
+
+    private func refuseEnded(_ head: ProxyRequestHead, _ forward: CredentialSubstitution.Forward) async {
+        await answer(
+            Self.ended.status, ProxyStatus.refusal(Self.ended), Self.ended.reason.sentence, version: head.version)
+        record(
+            method: head.method, target: forward.head.target, status: Self.ended.status, used: forward.used,
+            misplaced: forward.misplaced, outcome: .refused(.grantEnded))
     }
 
     static let bodyGrace = Duration.seconds(2)
@@ -409,7 +468,8 @@ final class ProxyExchange: @unchecked Sendable {
         record(
             method: method, target: forward.head.target, status: outcome.status, used: forward.used,
             misplaced: misplaced, bytesOut: bytesOut, bytesIn: outcome.bytesIn, redactions: outcome.redactions,
-            outcome: outcome.failure.map(CredentialExchange.Outcome.failed) ?? .forwarded)
+            outcome: outcome.grantEnded
+                ? .refused(.grantEnded) : outcome.failure.map(CredentialExchange.Outcome.failed) ?? .forwarded)
     }
 
     private func record(
@@ -464,6 +524,51 @@ final class ProxyExchange: @unchecked Sendable {
 
     static func scanned(_ fields: [ProxyField], with scanner: inout ValueScanner) -> [ProxyField] {
         fields.map { ProxyField(name: $0.name, value: scanner.whole($0.value)) }
+    }
+}
+
+// Ends an exchange at once when a grant it used does: the service's connection, and the guest's too once its answer
+// began. Before that the guest is still to be told why.
+final class ExchangeCut: Sendable {
+    private struct State {
+        var ended = false
+        var finished = false
+        var channels: [any ByteChannel] = []
+    }
+
+    private let state = Mutex(State())
+
+    var isEnded: Bool { state.withLock { $0.ended } }
+
+    // False when the grant ended before the value went.
+    func sends(on service: any ByteChannel) -> Bool { add(service) }
+
+    // False when the grant ended before the answer began.
+    func answers(on guest: any ByteChannel) -> Bool { add(guest) }
+
+    private func add(_ channel: any ByteChannel) -> Bool {
+        state.withLock { state in
+            guard !state.ended else { return false }
+            state.channels.append(channel)
+            return true
+        }
+    }
+
+    func end() {
+        let channels = state.withLock { state -> [any ByteChannel] in
+            guard !state.finished else { return [] }
+            state.ended = true
+            return state.channels
+        }
+        for channel in channels { channel.cancel() }
+    }
+
+    // The exchange is over: its channels may carry the next one.
+    func finish() {
+        state.withLock { state in
+            state.finished = true
+            state.channels = []
+        }
     }
 }
 

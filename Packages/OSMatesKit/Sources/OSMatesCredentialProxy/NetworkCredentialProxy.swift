@@ -176,7 +176,8 @@ public final class NetworkCredentialProxy: CredentialProxy, @unchecked Sendable 
         let continuation = continuation
         let exchange = ProxyExchange(
             guest: ConnectionChannel(connection, queue: queue), host: host, machine: machine,
-            plan: { await machines.plan(of: machine) }, connector: connector,
+            plan: { await machines.plan(of: machine) },
+            grantEnd: { await machines.grantEnd(of: $0, on: host, machine: machine) }, connector: connector,
             emit: { continuation.yield($0) }, timing: timing.exchange)
         await exchange.run()
     }
@@ -279,6 +280,8 @@ actor ProxyMachines {
     }
 
     private var machines: [VirtualMachineID: Served] = [:]
+    // Told at each change of their machine's plan.
+    private var watchers: [VirtualMachineID: [UUID: AsyncStream<Void>.Continuation]] = [:]
 
     // The plan changes in place while the hosts, the gateway and the leaf stay; nil when a new listener is needed.
     func update(
@@ -290,6 +293,7 @@ actor ProxyMachines {
         else { return nil }
         served.plan = plan
         machines[machine] = served
+        tellWatchers(of: machine)
         return CredentialListener(port: served.current.port, hosts: hosts, leafEnds: served.current.leafEnds)
     }
 
@@ -310,17 +314,66 @@ actor ProxyMachines {
         served.gateway = gateway
         served.plan = plan
         machines[machine] = served
+        tellWatchers(of: machine)
         return [old]
     }
 
     func remove(_ machine: VirtualMachineID) -> [ServedListener] {
         guard let served = machines.removeValue(forKey: machine) else { return [] }
+        tellWatchers(of: machine)
         for waiter in served.waiting.values { waiter.resume(returning: nil) }
         return [served.current] + served.draining
     }
 
     func plan(of machine: VirtualMachineID) -> ProxyPlan? {
         machines[machine]?.plan
+    }
+
+    // Returns once a credential of `used` is no longer granted for `host`, by its end's time or a change of the plan, or
+    // the caller is cancelled.
+    func grantEnd(of used: Set<CredentialID>, on host: CredentialHost, machine: VirtualMachineID) async {
+        let id = UUID()
+        defer {
+            watchers[machine]?[id] = nil
+            if watchers[machine]?.isEmpty == true { watchers[machine] = nil }
+        }
+        while !Task.isCancelled {
+            // A cancelled wait ends its stream, so each has its own.
+            let (changes, change) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            watchers[machine, default: [:]][id] = change
+            guard let wait = grantLeft(of: used, on: host, machine: machine, at: .now) else { return }
+            await Self.wait(for: changes, atMost: wait)
+        }
+    }
+
+    // How long every one of them still holds, a day at most; nil once one doesn't.
+    private func grantLeft(
+        of used: Set<CredentialID>, on host: CredentialHost, machine: VirtualMachineID, at date: Date
+    ) -> Duration? {
+        let entries = machines[machine]?.plan.entries.map { $0.asOf(date) } ?? []
+        var left: TimeInterval = 24 * 60 * 60
+        for credential in used {
+            guard
+                let entry = entries.first(where: {
+                    $0.credential == credential && $0.isActive && $0.hosts.contains(host)
+                })
+            else { return nil }
+            left = min(left, entry.expires?.timeIntervalSince(date) ?? left)
+        }
+        return .seconds(left)
+    }
+
+    private static func wait(for changes: AsyncStream<Void>, atMost limit: Duration) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { for await _ in changes { return } }
+            group.addTask { try? await Task.sleep(for: limit) }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+
+    private func tellWatchers(of machine: VirtualMachineID) {
+        for watcher in watchers[machine, default: [:]].values { watcher.yield() }
     }
 
     func admit(_ port: UInt16, host: CredentialHost, machine: VirtualMachineID, until: ContinuousClock.Instant)

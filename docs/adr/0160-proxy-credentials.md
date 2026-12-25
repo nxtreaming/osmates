@@ -172,6 +172,9 @@ grants doesn't become open.
      another version; HTTP/2's preface closes without an answer.
    - A placeholder outside its place goes on as it came, the body's and the trailers' too, and the response's
      Proxy-Status names where.
+   - While the host has an active grant, a request goes on without `Range`, `If-Range` and `A-IM`, whether or not it
+     carries the credential: a value cut in two by a part's edge would pass the scan of point 9. A server may ignore
+     `Range` (RFC 9110 14.2), so the guest's program gets the whole answer with 200.
    - The service's connection is by the grant's name with the system's trust, TLS 1.2 or later, ALPN `http/1.1`, never
      over loopback, and its address passes the machine's address rules before a byte of the request goes; any failure
      is 502 with Proxy-Status.
@@ -184,9 +187,14 @@ grants doesn't become open.
      HTTP/1.1 guest and up to the close to an HTTP/1.0 one, with its trailers. An empty body on a status that can
      have one carries `Content-Length: 0`, and a response to HEAD keeps the service's length. A content coding other
      than identity gets 502.
+   - While the host has an active grant, a part that comes unasked, as 206 or 226 (RFC 3229) with a body, gets 502, and
+     an answer goes on without `Accept-Ranges`.
    - Scanning holds back only a tail that could still begin a value. A WebSocket upgrade goes on without
      Sec-WebSocket-Extensions; the guest's frames pass as they came, and the service's messages are scanned across
      their frames and framed again.
+   - The scan finds a value the service sends whole, in one of the forms above. It doesn't find one the service itself
+     cuts, spreads over fields, answers or WebSocket messages, or writes in another form, such as base64 or JSON's
+     escapes, nor one the service kept and sends once the grant has ended.
 10. **Records.** Each request with a substitution, a misplaced placeholder or a refusal is a record in the machine's
     egress log, with no value. `osmatesd` hands its records to the machine's worker, whose egress log takes them in
     every mode, as the filter's own. A refusal is an `egressBlocked` event too.
@@ -199,8 +207,13 @@ grants doesn't become open.
     - A machine gets a new listener on a new port when its hosts or its gateway change or its leaf ends within 7
       days; the old one takes nothing new and closes its connections after 120 seconds. A listener takes at most 256
       connections, and a connection closes after 120 seconds without a byte.
-    - A timed grant's end applies to the next request at once, and `osmatesd` records it as `.endCredential` with an
-      `ended` event.
+    - A timed grant's end applies at once, and `osmatesd` records it as `.endCredential` with an `ended` event.
+    - A grant that ends, by its time, a revoke, the removal of its credential or of the host, or the machine's stop,
+      also ends every exchange that used it: a WebSocket, a stream, an answer or a request on its way. The service's
+      connection closes. A guest whose answer hadn't begun gets 403 with the reason an ended placeholder gets; one
+      whose answer had begun loses its connection, without the last chunk that would make the answer look whole. The
+      record's outcome is that refusal.
+    - An exchange goes on when its grant is renewed, its credential gets a new value, or another grant ends.
 
 ## Consequences
 
@@ -213,6 +226,12 @@ grants doesn't become open.
   service and grants kept short.
 - Until agents' permissions cover them, a program with a shell on the Mac can add credentials whose value it knows and
   grant existing ones. It can't read a value or point one at a host of its choice.
+- A service that reflects requests in a form the scan doesn't know can give a guest the value: grant a credential
+  only for hosts that don't.
+- A guest can still send a service a login of its own, beside the granted one or instead of it, and so carry data to
+  another account at a granted host. A token the service issues for the granted login is the guest's, and lasts as long
+  as the service says, past the grant's end.
+- A download from a granted host starts over instead of resuming, and a program that insists on parts fails there.
 - Programs with a trust list of their own need the authority's file; clients that pin certificates, need HTTP/2 or
   speak only HTTP/3 fail on a granted host. One that tries HTTP/3 first gets port unreachable and goes on over TCP.
 - On an engine machine with Open access, a program that looks up names itself, as with DNS over HTTPS, or a VPN in the
@@ -236,6 +255,15 @@ grants doesn't become open.
   swift-certificates and swift-asn1 are in the package already.
 - One-label wildcards, request rules per credential, decoding compressed responses and HTTP/2: each adds parsing in
   osmatesd for what scoped tokens and identity encoding already cover.
+- Refusing or removing a login of the guest's own on a granted host: container registries, OAuth and Git LFS answer the
+  granted login with a token that the client sends next in `Authorization`, which looks the same as another account's.
+  Refusing it breaks those clients, removing it gives them a false 401, and a rule narrow enough to spare them is
+  passed by another scheme, field, query parameter or body.
+- Refusing a request that asks for parts: a program that resumes a download fails, where the whole answer serves it.
+- Joining parts for the scan: the proxy would keep what it gave each guest of each resource, which can change between
+  two requests.
+- Letting open connections outlive their grant: a WebSocket keeps the service signed in for as long as the guest
+  sends.
 - The revocation list on the gateway's port 80: a `host:80` rule for a web server on the Mac would stop reaching it
   while the machine has grants.
 
