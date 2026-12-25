@@ -40,14 +40,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Xcode resolves every package of the project, and the Mac's name these frameworks. The app links none of them.
-      - name: Build libtpms, the GPU renderer and DXMT
-        run: |
-          brew install autoconf automake libtool meson ninja pkgconf cmake python@3.14 llvm spirv-llvm-translator \
-            spirv-tools bison
-          xcodebuild -downloadComponent MetalToolchain
-          make libtpms virgl dxmt
-          rm -rf .build/virgl .build/dxmt
+      # Xcode wants them for the project's Mac targets. None is in the app.
+      - name: Restore the Mac's frameworks
+        timeout-minutes: 15
+        uses: ./.github/actions/mac-frameworks-from-main
+      # SwiftTerm has a Metal shader, and the runner image can lack the component that compiles it.
+      - name: Install the Metal toolchain
+        timeout-minutes: 20
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Archive
         run: scripts/release/mobile.sh build --dry-run "$BUILD"
 
@@ -84,14 +84,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # Before any signing material is on the runner, and from source, as in release.yml.
-      - name: Build libtpms, the GPU renderer and DXMT
-        run: |
-          brew install autoconf automake libtool meson ninja pkgconf cmake python@3.14 llvm spirv-llvm-translator \
-            spirv-tools bison
-          xcodebuild -downloadComponent MetalToolchain
-          make libtpms virgl dxmt
-          rm -rf .build/virgl .build/dxmt
+      # Xcode wants them for the project's Mac targets. None is in the app, so a cache does, unlike in release.yml.
+      - name: Restore the Mac's frameworks
+        timeout-minutes: 15
+        uses: ./.github/actions/mac-frameworks-from-main
+      # SwiftTerm has a Metal shader, and the runner image can lack the component that compiles it.
+      - name: Install the Metal toolchain
+        timeout-minutes: 20
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
 
       - name: Install the provisioning profiles
         env:
