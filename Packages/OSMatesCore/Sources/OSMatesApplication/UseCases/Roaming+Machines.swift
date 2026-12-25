@@ -904,7 +904,7 @@ extension Roaming {
 
     private func noteForced(_ reason: String, in context: inout MachineContext) {
         let roster = (try? context.session.chain().newest.number) ?? 0
-        try? noteNow(
+        _ = try? noteNow(
             RoamingSecurityEvent(
                 store: context.store, kind: .forcedMove, roster: roster, reason: reason, roamingID: context.roamingID,
                 sequence: context.record.pointer?.sequence),
