@@ -54,7 +54,7 @@ public final class FilesModel {
     }
 
     private func readPage(after cursor: String?) async throws(MacFailure) -> MachineFilePage {
-        try await library.library.read(reference.macID) {
+        try await library.library.readGuest(reference) {
             [id = reference.machineID, place] link throws(MacFailure) in
             try await link.files(in: place, of: id, after: cursor)
         }

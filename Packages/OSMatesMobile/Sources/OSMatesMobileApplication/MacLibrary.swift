@@ -189,6 +189,29 @@ public actor MacLibrary {
         return try await keeper.read(body)
     }
 
+    // What goes through the machine's agent. A machine that only just started has it soon, and the Mac says until when
+    // it waits for one.
+    public func readGuest<Value: Sendable>(
+        _ machine: MachineReference, _ body: @Sendable (any MacLink) async throws(MacFailure) -> Value
+    ) async throws(MacFailure) -> Value {
+        while true {
+            do throws(MacFailure) { return try await read(machine.macID, body) } catch {
+                guard error.isRefusal(MacProblem.guestUnavailable), await isStartingUp(machine),
+                    (try? await clock.sleep(for: Self.guestDelay)) != nil
+                else { throw error }
+            }
+        }
+    }
+
+    static let guestDelay = Duration.seconds(2)
+
+    private func isStartingUp(_ machine: MachineReference) async -> Bool {
+        let details = try? await read(machine.macID) { link throws(MacFailure) in
+            try await link.machine(machine.machineID)
+        }
+        return details?.guestAgent == .starting
+    }
+
     public func link(to id: String) async throws(MacFailure) -> any MacLink {
         guard let keeper = keepers[id] else { throw .unreachable }
         return try await keeper.currentLink()

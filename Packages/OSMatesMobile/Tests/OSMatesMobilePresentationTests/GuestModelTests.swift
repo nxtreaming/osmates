@@ -9,6 +9,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct GuestModelTests {
     let connector = ScriptedConnector()
     let shells = FakeShells()
+    let clock = ManualClock()
     let reference = MachineReference(macID: "studio", machineID: "m1")
     let link = FakeLink(machines: [MachineSummary(id: "m1", name: "Debian", state: .running)])
     let size = TerminalSize(columns: 80, rows: 24)
@@ -18,7 +19,7 @@ import Testing
         let library = LibraryModel(
             desk: QuestionDesk(
                 MacLibrary(
-                    store: MemoryStore([.sample()]), connector: connector, paths: FakePaths(), clock: ManualClock())),
+                    store: MemoryStore([.sample()]), connector: connector, paths: FakePaths(), clock: clock)),
             shells: shells)
         library.start()
         connector.answer(link)
@@ -156,6 +157,39 @@ import Testing
         #expect(shell.sizes == [size, TerminalSize(columns: 40, rows: 20)] && shell.written == Data("ls\r".utf8))
         shell.end(.exited(1))
         #expect(try await eventually { model.phase == .over(.exited(1)) })
+        await library.stop()
+    }
+
+    static let noAgent = MacFailure.refused(MacProblem(code: MacProblem.guestUnavailable, title: "No agent."))
+
+    @Test func aShellWaitsForAMachineThatJustStarted() async throws {
+        let library = try await library()
+        let model = terminal(library)
+        link.set(guestAgent: .starting)
+        link.answerTerminals(.failure(Self.noAgent), .failure(Self.noAgent))
+        model.fit(size)
+        for _ in 0..<2 {
+            while await clock.nextSleep() != .seconds(2) {}
+            #expect(model.phase == .opening)
+            clock.advance(by: .seconds(2))
+        }
+        #expect(try await eventually { model.phase == .open })
+        await library.stop()
+    }
+
+    @Test func aShellDoesNotWaitForAnAgentThatIsMissing() async throws {
+        let library = try await library()
+        let model = terminal(library)
+        link.answerTerminals(.failure(Self.noAgent))
+        model.fit(size)
+        #expect(
+            try await eventually {
+                if case .over(.refused(let problem)) = model.phase {
+                    problem.code == MacProblem.guestUnavailable
+                } else {
+                    false
+                }
+            })
         await library.stop()
     }
 

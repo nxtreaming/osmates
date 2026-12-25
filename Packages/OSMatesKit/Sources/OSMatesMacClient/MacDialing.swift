@@ -55,7 +55,10 @@ public struct MacDialing: Sendable {
         case .pair(let text, let keys, let model):
             let app = lines(local, MacRelay.longestCall)
             await withTaskCancellationHandler {
-                guard let address = await Self.address(text) else { return await relay.refuse(app) }
+                let address: MacAddress
+                do throws(MacFailure) { address = try await Self.address(text) } catch {
+                    return await relay.refuse(app, error)
+                }
                 await relay.pair(
                     at: address, as: DeviceDescription(name: name, kind: .mac, model: model), showing: keys, over: app)
             } onCancel: {
@@ -103,18 +106,18 @@ public struct MacDialing: Sendable {
     }
 
     // A Mac as Bonjour announces it is found first.
-    static func address(_ text: String) async -> MacAddress? {
+    static func address(_ text: String) async throws(MacFailure) -> MacAddress {
         switch try? DeviceAddress(text) {
         case .host(let host, let port): MacAddress(host: host, port: Int(port))
-        case .service(let name): await BonjourAddress.find(name)
-        case nil: nil
+        case .service(let name): try await BonjourAddress.find(name)
+        case nil: throw .unreachable
         }
     }
 }
 
 extension MacRelay {
-    func refuse(_ app: any LineChannel) async {
-        await app.send(RelayLine.encode(PairingRelay.failed(.mac(.unreachable))))
+    func refuse(_ app: any LineChannel, _ failure: MacFailure) async {
+        await app.send(RelayLine.encode(PairingRelay.failed(.mac(failure))))
         app.close()
     }
 }
@@ -163,7 +166,7 @@ extension PairingFailure {
 enum BonjourAddress {
     static let limit = DispatchTimeInterval.seconds(8)
 
-    static func find(_ name: String) async -> MacAddress? {
+    static func find(_ name: String) async throws(MacFailure) -> MacAddress {
         let tcp = NWParameters.tcp
         // A link-local IPv6 address needs its interface, which a URL can't carry.
         (tcp.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = .v4
@@ -176,18 +179,28 @@ enum BonjourAddress {
             queue.asyncAfter(deadline: .now() + limit) { continuation.finish() }
             connection.start(queue: queue)
         }
+        return try await address(
+            in: states, reason: { connection.currentPath?.unsatisfiedReason },
+            endpoint: { connection.currentPath?.remoteEndpoint })
+    }
+
+    // macOS denies the network until the person answers its question, so a denial counts once the states end.
+    static func address(
+        in states: AsyncStream<NWConnection.State>, reason: () -> NWPath.UnsatisfiedReason?,
+        endpoint: () -> NWEndpoint?
+    ) async throws(MacFailure) -> MacAddress {
+        var isDenied = false
         for await state in states {
             switch state {
             case .ready:
-                guard case .hostPort(.ipv4(let host), let port)? = connection.currentPath?.remoteEndpoint else {
-                    return nil
-                }
+                guard case .hostPort(.ipv4(let host), let port)? = endpoint() else { throw .unreachable }
                 let octets = host.rawValue.map(String.init).joined(separator: ".")
                 return MacAddress(host: octets, port: Int(port.rawValue), kind: .localNetwork)
-            case .failed, .cancelled: return nil
+            case .waiting(let error): isDenied = LocalNetworkCheck.isDenial(error, reason())
+            case .failed, .cancelled: throw .unreachable
             default: continue
             }
         }
-        return nil
+        throw isDenied ? .localNetworkDenied : .unreachable
     }
 }

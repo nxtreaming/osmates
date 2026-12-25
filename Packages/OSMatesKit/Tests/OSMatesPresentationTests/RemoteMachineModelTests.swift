@@ -190,6 +190,9 @@ import Testing
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             if case .refused = away.phase { true } else { false }
         }
+        // The other Mac refuses a machine that is off too, which is no trouble.
+        away.update(RemoteMachine(id: away.machine.id, name: "win", state: .stopped, system: .windows))
+        #expect(away.phase == .ended(.machineStopped) && away.canStart)
     }
 
     @Test func takeControlAndResumeAgentFollowTheOtherMacsLease() async throws {

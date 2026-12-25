@@ -289,6 +289,11 @@ public enum DeviceAddress: Hashable, Sendable, CustomStringConvertible {
         return .service(name)
     }
 
+    // For a sentence, where a Mac goes by the name it announces.
+    public var name: String {
+        if case .service(let name) = self { name } else { description }
+    }
+
     public var description: String {
         switch self {
         case .host(let host, let port):

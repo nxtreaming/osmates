@@ -155,7 +155,7 @@ public final class TerminalModel {
         do throws(KeyFailure) { key = try await library.shells.publicKey() } catch { throw .mac(.keys(error)) }
         let route: TerminalRoute
         do throws(MacFailure) {
-            route = try await library.library.read(reference.macID) {
+            route = try await library.library.readGuest(reference) {
                 [id = reference.machineID] link throws(MacFailure) in
                 try await link.openTerminal(of: id, for: key)
             }

@@ -72,17 +72,18 @@ private struct KeptPairing: OtherMacPairing {
     let service: any KnownMacService
 
     func ask(_ address: String) async throws -> any OtherMacConversation {
+        let name = (try? DeviceAddress(address))?.name ?? address
         do throws(PairingFailure) {
-            return Conversation(asked: try await pairing.ask(address), service: service, address: address)
+            return Conversation(asked: try await pairing.ask(address), service: service, name: name)
         } catch {
-            throw ServiceError.remoteUnavailable(error.reason(address))
+            throw ServiceError.remoteUnavailable(error.reason(name))
         }
     }
 
     private struct Conversation: OtherMacConversation {
         let asked: any PairingConversation
         let service: any KnownMacService
-        let address: String
+        let name: String
 
         var digits: String { asked.digits }
 
@@ -90,10 +91,10 @@ private struct KeptPairing: OtherMacPairing {
             defer { asked.close() }
             let paired: OSMatesMobileDomain.PairedMac
             do throws(PairingFailure) { paired = try await asked.allowed() } catch {
-                throw ServiceError.remoteUnavailable(error.reason(address))
+                throw ServiceError.remoteUnavailable(error.reason(name))
             }
             guard let mac = KnownMac(paired) else {
-                throw ServiceError.remoteUnavailable(PairingFailure.notSaved.reason(address))
+                throw ServiceError.remoteUnavailable(PairingFailure.notSaved.reason(name))
             }
             try await service.addKnownMac(mac)
             return mac.reference

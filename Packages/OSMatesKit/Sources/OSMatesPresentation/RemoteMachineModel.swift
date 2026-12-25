@@ -106,7 +106,12 @@ public final class RemoteMachineModel {
 
     var screen: ScreenViewer { connection.screen }
 
-    public var phase: Phase { isClosed ? .ended(.closed) : Phase(screen, machine: machine.name) }
+    public var phase: Phase {
+        if isClosed { return .ended(.closed) }
+        // The other Mac opens no view of a machine that is off.
+        if screen.phase == .ended(.notOpened), isMachineOff { return .ended(.machineStopped) }
+        return Phase(screen, machine: machine.name)
+    }
 
     public var lease: ControlSummary? { machine.control }
 

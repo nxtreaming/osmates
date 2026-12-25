@@ -123,6 +123,7 @@ public final class FakeLink: MacLink {
         var transferHold: AsyncStream<Void>?
         var transferEnd: AsyncStream<Void>.Continuation?
         var continued: [String?] = []
+        var guestAgent = MachineDetails.GuestAgent.missing
         var routes: [Result<TerminalRoute, MacFailure>] = []
         var acceptedKeys: [[String]] = []
         var acceptFailures: [MacFailure] = []
@@ -201,7 +202,7 @@ public final class FakeLink: MacLink {
         guard let machine = state.withLock({ $0.machines.first { $0.id == id } }) else {
             throw .refused(MacProblem(code: "noSuchMachine", title: "This machine isn't on this Mac."))
         }
-        return MachineDetails(summary: machine)
+        return MachineDetails(summary: machine, guestAgent: state.withLock { $0.guestAgent })
     }
 
     public func usage(of machineID: String) async throws(MacFailure) -> MachineUsage {
@@ -288,6 +289,7 @@ public final class FakeLink: MacLink {
     public var uploads: [SentFile] { state.withLock { $0.uploads } }
     // The version each download went on with.
     public var continued: [String?] { state.withLock { $0.continued } }
+    public func set(guestAgent: MachineDetails.GuestAgent) { state.withLock { $0.guestAgent = guestAgent } }
     public func answerTerminals(_ routes: Result<TerminalRoute, MacFailure>...) {
         state.withLock { $0.routes += routes }
     }
