@@ -177,8 +177,7 @@ done
 # The archive turns iCloud on, and only a signed one names certificates and profiles. No other build has the container.
 takes mobile_archive
 for argument in OSMATES_MOBILE_ICLOUD=YES CURRENT_PROJECT_VERSION=7 -onlyUsePackageVersionsFromResolvedFile \
-    "$ROOT/Configs/MobileDevice.xcconfig" \
-    'CODE_SIGN_IDENTITY=Apple Distribution' 'OSMATES_MOBILE_PROFILE=OSMates App Store $(PRODUCT_BUNDLE_IDENTIFIER)'; do
+    "$ROOT/Configs/MobileRelease.xcconfig"; do
     grep -qxF -- "$argument" "$WORK/xcodebuild" || fail "the archive's xcodebuild has no $argument"
 done
 rm "$WORK/xcodebuild"
@@ -188,7 +187,12 @@ dry_archive() {
 }
 takes dry_archive
 grep -qx CODE_SIGNING_ALLOWED=NO "$WORK/xcodebuild" || fail "a dry run signs"
-! grep -q "Apple Distribution\|OSMATES_MOBILE_PROFILE" "$WORK/xcodebuild" || fail "a dry run names a certificate"
+grep -qxF "$ROOT/Configs/MobileDevice.xcconfig" "$WORK/xcodebuild" || fail "a dry run names a certificate"
+# xcodebuild gives a package's targets no team of their own, and signed by hand each needs one.
+for line in 'DEVELOPMENT_TEAM = D7HJ5TFYCU' 'CODE_SIGN_IDENTITY = Apple Distribution' \
+    'OSMATES_MOBILE_PROFILE = OSMates App Store $(PRODUCT_BUNDLE_IDENTIFIER)'; do
+    grep -qxF "$line" "$ROOT/Configs/MobileRelease.xcconfig" || fail "MobileRelease.xcconfig has no $line"
+done
 grep -qx 'OSMATES_MOBILE_ICLOUD = NO' "$ROOT/Configs/Shared.xcconfig" || fail "Shared.xcconfig turns iCloud on"
 grep -qx 'OSMATES_MOBILE_PROFILE =' "$ROOT/Configs/Shared.xcconfig" || fail "Shared.xcconfig names an App Store profile"
 
