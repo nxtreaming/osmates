@@ -19,8 +19,9 @@ final class ExpandingImage {
     let clusterSectors: UInt32
     let isOpen: Bool
     private let input: ImageInput
-    // Each cluster's first byte in the file, 0 for none.
-    private let table: [UInt64]
+    // Each cluster's place in the file in `unit`s, 0 for none.
+    private let table: [UInt32]
+    private let unit: UInt64
 
     var clusterBytes: UInt64 { UInt64(clusterSectors) * 512 }
 
@@ -58,6 +59,8 @@ final class ExpandingImage {
         let needed = (sectors + UInt64(tracks) - 1) / UInt64(tracks)
         guard entries >= needed, entries * 4 <= Self.largestTable else { throw .malformed(.bat) }
         let tableEnd = UInt64(Self.headerSize) + entries * 4
+        // Entries count sectors under the first magic and clusters under the extended one.
+        let unit: UInt64 = extended ? UInt64(tracks) * 512 : 512
         // Where the data starts: data_off, or for an image without one, after the table, rounded up to a sector, or
         // to a cluster for the extended magic.
         let dataStart: UInt64
@@ -65,10 +68,9 @@ final class ExpandingImage {
             dataStart = dataOffset * 512
             guard dataStart >= tableEnd, !extended || dataOffset % UInt64(tracks) == 0 else { throw .malformed(.bat) }
         } else {
-            let unit: UInt64 = extended ? UInt64(tracks) * 512 : 512
             dataStart = (tableEnd + unit - 1) / unit * unit
         }
-        var table = [UInt64](repeating: 0, count: Int(needed))
+        var table = [UInt32](repeating: 0, count: Int(needed))
         // The Empty flag reads every cluster as unallocated.
         if flags & 1 == 0 {
             let bytes: [UInt8]
@@ -77,27 +79,26 @@ final class ExpandingImage {
             } catch {
                 throw .malformed(.bat)
             }
-            // Entries count sectors under the first magic and clusters under the extended one.
-            let unit: UInt64 = extended ? UInt64(tracks) * 512 : 512
             for index in 0..<Int(needed) {
-                let entry = UInt64(LittleEndian.read32(bytes, index * 4))
+                let entry = LittleEndian.read32(bytes, index * 4)
                 guard entry != 0 else { continue }
-                let offset = entry * unit
+                let offset = UInt64(entry) * unit
                 guard offset >= dataStart, offset < input.size else { throw .malformed(.bat) }
-                table[index] = offset
+                table[index] = entry
             }
         }
         self.size = size
         clusterSectors = tracks
         isOpen = inUse == Self.open
         self.table = table
+        self.unit = unit
     }
 
     // The file offset of the cluster that holds guest byte `offset`, nil when it is not allocated.
     func cluster(at offset: UInt64) -> UInt64? {
         let index = Int(offset / clusterBytes)
         guard index < table.count, table[index] != 0 else { return nil }
-        return table[index]
+        return UInt64(table[index]) * unit
     }
 
     // Bytes of an allocated cluster, zeros past the file's end, as QEMU's file driver pads them.
@@ -114,18 +115,14 @@ final class ExpandingImage {
         return bytes
     }
 
-    func allocatedRanges() -> [Range<UInt64>] {
-        var ranges: [Range<UInt64>] = []
-        for (index, entry) in table.enumerated() where entry != 0 {
-            let start = UInt64(index) * clusterBytes
-            let end = min(start + clusterBytes, size)
-            if let last = ranges.last, last.upperBound == start {
-                ranges[ranges.count - 1] = last.lowerBound..<end
-            } else {
-                ranges.append(start..<end)
-            }
-        }
-        return ranges
+    var tableBytes: Int { table.count * 4 }
+
+    // The first run of allocated clusters that ends after `offset`.
+    func nextAllocated(from offset: UInt64) -> Range<UInt64>? {
+        guard offset < size else { return nil }
+        guard let first = table[Int(offset / clusterBytes)...].firstIndex(where: { $0 != 0 }) else { return nil }
+        let end = table[first...].firstIndex(of: 0) ?? table.count
+        return UInt64(first) * clusterBytes..<min(UInt64(end) * clusterBytes, size)
     }
 }
 
@@ -172,6 +169,7 @@ final class ExpandingDisk: VirtualDisk {
                 layers.append(.plain(input, name: name))
             case .expanding:
                 let expanding = try ExpandingImage(input, name: name)
+                guard files.holds(tableBytes: expanding.tableBytes) else { throw .malformed(.bat) }
                 guard expanding.clusterSectors == descriptor.blockSize, expanding.size == descriptor.size else {
                     throw .malformed(.diskDescriptor)
                 }
@@ -218,14 +216,16 @@ final class ExpandingDisk: VirtualDisk {
         return result
     }
 
-    func allocatedRanges() throws -> [Range<UInt64>] {
-        var ranges: [Range<UInt64>] = []
-        for layer in layers {
-            switch layer {
-            case .expanding(let image): ranges += image.allocatedRanges()
-            case .plain(let input, _): ranges += try input.dataExtents().map { $0.clamped(to: 0..<size) }
-            }
-        }
-        return Ranges.merged(ranges)
+    func forEachAllocatedRange(_ body: (Range<UInt64>) throws -> Void) throws {
+        try Ranges.union(
+            of: layers.count,
+            next: { index, offset in
+                switch layers[index] {
+                case .expanding(let image): return image.nextAllocated(from: offset)
+                case .plain(let input, _):
+                    guard let extent = input.nextExtent(from: offset), extent.lowerBound < size else { return nil }
+                    return extent.clamped(to: 0..<size)
+                }
+            }, body: body)
     }
 }

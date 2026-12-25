@@ -240,22 +240,32 @@ final class VMDKSparseExtent {
         return b << 16 | a
     }
 
-    // The sectors of the extent its grain tables give data or zeros, as ranges of its own sectors.
-    func allocatedSectors() throws(ImportProblem) -> [Range<UInt64>] {
-        var ranges: [Range<UInt64>] = []
-        for (tableIndex, entry) in directory.enumerated() where entry != 0 {
-            let table = try self.table(tableIndex)
-            for (index, grain) in table.enumerated() where grain != 0 {
-                let first = (UInt64(tableIndex) * UInt64(header.gtesPerGT) + UInt64(index)) * header.grainSize
-                guard first < header.capacity else { break }
-                let end = min(first + header.grainSize, header.capacity)
-                if let last = ranges.last, last.upperBound == first {
-                    ranges[ranges.count - 1] = last.lowerBound..<end
-                } else {
-                    ranges.append(first..<end)
-                }
+    var tableBytes: Int { directory.count * 4 }
+
+    // Lets the cached tables and grain go, which come back at the next read.
+    func forget() {
+        tables.removeAll()
+        lastGrain = nil
+    }
+
+    // The first run of grains, in one table, that hold data or zeros and end after the sector `sector`.
+    func nextAllocated(from sector: UInt64) throws(ImportProblem) -> Range<UInt64>? {
+        let perTable = UInt64(header.gtesPerGT)
+        var index = sector / header.grainSize
+        while index * header.grainSize < header.capacity {
+            let tableIndex = Int(index / perTable)
+            guard let named = directory[tableIndex...].firstIndex(where: { $0 != 0 }) else { return nil }
+            if named > tableIndex { index = UInt64(named) * perTable }
+            let table = try self.table(named)
+            guard let first = table[Int(index % perTable)...].firstIndex(where: { $0 != 0 }) else {
+                index = UInt64(named + 1) * perTable
+                continue
             }
+            let end = table[first...].firstIndex(of: 0) ?? table.count
+            let start = (UInt64(named) * perTable + UInt64(first)) * header.grainSize
+            guard start < header.capacity else { return nil }
+            return start..<min((UInt64(named) * perTable + UInt64(end)) * header.grainSize, header.capacity)
         }
-        return ranges
+        return nil
     }
 }

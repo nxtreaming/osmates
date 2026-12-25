@@ -45,7 +45,7 @@ public struct DiskExport: DiskExporter {
             let needed = try disk.allocatedBytes() + SparseFileWriter.filledGap
             return (disk.size, min(needed, disk.size))
         case .qcow2:
-            let clusters = QCOW2Writer.clusters(of: try disk.allocatedRanges(), size: disk.size)
+            let clusters = try QCOW2Writer.clusters(of: disk)
             return (disk.size, QCOW2Writer.needed(size: disk.size, data: clusters.bytes))
         }
     }

@@ -109,9 +109,11 @@ OSMates' agent answers. The agent needs only Windows' own USB serial driver.
 7. **Bounds.** As ADR-0090's:
    - descriptors and settings files at most 64 KiB and 1 MiB;
    - at most 1,024 extents; chains at most 32 and 256 deep;
-   - grain directories and block tables at most 32 MiB;
+   - a grain directory, block table or L1 table at most 32 MiB, and those of one import's disks at most 256 MiB
+     together, counted at each time a file is named;
+   - allocated ranges walked in order and never held together, since tables can name one place many times;
    - disks at most 2 TiB and a multiple of 512;
-   - every table and grain inside its file;
+   - every table and grain inside its file; a flat extent's offset and length below 2^64;
    - a compressed grain checked by its marker, its zlib header, its length and its Adler-32;
    - XML in UTF-8 only, a DOCTYPE or any declaration refused, the root's name not read;
    - arithmetic reports overflow.

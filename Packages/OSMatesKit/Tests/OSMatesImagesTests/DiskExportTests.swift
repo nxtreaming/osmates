@@ -330,7 +330,7 @@ import Testing
 
         let made = try written(raw: raw, size: size) { reports.append(($0, $1)) }
 
-        #expect(QCOW2Writer.clusters(of: ranges, size: size).ranges == [base..<base + 131072])
+        #expect(try QCOW2Writer.clusters(of: RawDisk(ImageInput(source))).ranges == [base..<base + 131072])
         let file = [UInt8](try Data(contentsOf: made.url))
         #expect(Self.references(in: file).allSatisfy { $0 == 1 })
         // Header, L1, two data clusters, one L2 table, the refcount table and one block.
@@ -343,11 +343,12 @@ import Testing
         #expect(reports.last.map { $0 == (131072, 131072) } == true && reports.allSatisfy { $0.0 <= $0.1 })
     }
 
-    @Test func countsTheClustersRangesTouch() {
+    @Test func countsTheClustersRangesTouch() throws {
         let cluster = UInt64(QCOW2Writer.clusterSize)
-        let touched = QCOW2Writer.clusters(
-            of: [0..<4096, 32768..<36864, cluster + 4096..<cluster + 8192, 5 * cluster..<6 * cluster + 512],
-            size: 6 * cluster + 1024)
+        let touched = try QCOW2Writer.clusters(
+            of: RangesDisk(
+                size: 6 * cluster + 1024,
+                ranges: [0..<4096, 32768..<36864, cluster + 4096..<cluster + 8192, 5 * cluster..<6 * cluster + 512]))
         #expect(touched.ranges == [0..<2 * cluster, 5 * cluster..<6 * cluster + 1024])
         #expect(touched.bytes == 3 * cluster + 1024)
     }
@@ -359,6 +360,22 @@ import Testing
         #expect(throws: ImageError.self) { _ = try QCOW2Writer(handed: -1, path: "x", size: 0) }
         #expect(QCOW2Writer.l1Size(for: QCOW2Writer.largestDisk) == 4096)
         #expect(QCOW2Writer.needed(size: 1 << 30, data: 0) >= 3 * UInt64(QCOW2Writer.clusterSize))
+    }
+}
+
+private final class RangesDisk: VirtualDisk {
+    let size: UInt64
+    private let ranges: [Range<UInt64>]
+
+    init(size: UInt64, ranges: [Range<UInt64>]) {
+        self.size = size
+        self.ranges = ranges
+    }
+
+    func read(at offset: UInt64, count: Int) throws -> Data { Data(count: count) }
+
+    func forEachAllocatedRange(_ body: (Range<UInt64>) throws -> Void) throws {
+        try ranges.forEach(body)
     }
 }
 

@@ -43,13 +43,13 @@ final class QCOW2Writer {
 
     // The whole clusters the disk's ranges touch, merged, the last cut at the disk's end, and the bytes they cover:
     // two extents in one cluster make one cluster, read and placed once.
-    static func clusters(of ranges: [Range<UInt64>], size: UInt64) -> (ranges: [Range<UInt64>], bytes: UInt64) {
+    static func clusters(of disk: any VirtualDisk) throws -> (ranges: [Range<UInt64>], bytes: UInt64) {
         let cluster = UInt64(clusterSize)
         var touched: [Range<UInt64>] = []
-        for range in ranges where !range.isEmpty {
+        try disk.forEachAllocatedRange { range in
             let lower = range.lowerBound / cluster * cluster
-            let upper = min((range.upperBound + cluster - 1) / cluster * cluster, size)
-            guard lower < upper else { continue }
+            let upper = min((range.upperBound + cluster - 1) / cluster * cluster, disk.size)
+            guard lower < upper else { return }
             if let last = touched.last, last.upperBound >= lower {
                 touched[touched.count - 1] = last.lowerBound..<max(last.upperBound, upper)
             } else {
@@ -59,7 +59,7 @@ final class QCOW2Writer {
         return (touched, touched.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) })
     }
 
-    // What a file takes at most whose data clusters cover `data` bytes, as `clusters(of:size:)` counts them: those
+    // What a file takes at most whose data clusters cover `data` bytes, as `clusters(of:)` counts them: those
     // clusters, the header, L1, an L2 table a region and the refcounts.
     static func needed(size: UInt64, data: UInt64) -> UInt64 {
         let cluster = UInt64(clusterSize)
@@ -72,7 +72,7 @@ final class QCOW2Writer {
     // The clusters the disk's ranges touch, each once; `progress` gets the bytes read and their total. Returns the
     // file's size.
     func write(_ disk: any VirtualDisk, progress: (UInt64, UInt64) -> Void) throws -> UInt64 {
-        let (clusters, total) = Self.clusters(of: try disk.allocatedRanges(), size: size)
+        let (clusters, total) = try Self.clusters(of: disk)
         let cluster = UInt64(Self.clusterSize)
         var read: UInt64 = 0
         var cursor = clusters.startIndex

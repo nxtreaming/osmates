@@ -67,7 +67,7 @@ final class ImportTestFolder {
         return HandedSource(folder: root.path, chosen: chosen, entries: entries, files: files)
     }
 
-    func named(chosen: String? = nil) throws -> NamedFiles {
+    func named(chosen: String? = nil, largestTables: Int = NamedFiles.largestTables) throws -> NamedFiles {
         let source = try source(chosen: chosen)
         var inputs: [String: ImageInput] = [:]
         for file in source.files {
@@ -75,7 +75,7 @@ final class ImportTestFolder {
         }
         return NamedFiles(
             folder: root.path, sourceName: chosen ?? root.lastPathComponent, chosen: chosen, entries: source.entries,
-            inputs: inputs)
+            inputs: inputs, largestTables: largestTables)
     }
 
     // The platform files' bounds stand in for Virtualization.framework's initializers, which MacPlatformFilesTests run.
@@ -124,6 +124,12 @@ extension VirtualDisk {
     // The whole disk as its copy writes it.
     func contents() throws -> Data {
         try read(at: 0, count: Int(size))
+    }
+
+    func allocatedRanges() throws -> [Range<UInt64>] {
+        var ranges: [Range<UInt64>] = []
+        try forEachAllocatedRange { ranges.append($0) }
+        return ranges
     }
 
     func sha256() throws -> String {

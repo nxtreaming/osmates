@@ -23,6 +23,8 @@ final class VMDKDisk: VirtualDisk {
     // Top first.
     let layers: [Layer]
     let size: UInt64
+    // The sparse extent each layer read last, the only one of it that keeps tables and a grain.
+    private var current: [VMDKSparseExtent?]
 
     var format: ImportFormat { layers[0].descriptor.format }
     var snapshotsBelow: Int { layers.count - 1 }
@@ -61,6 +63,7 @@ final class VMDKDisk: VirtualDisk {
             throw .malformed(.chain)
         }
         self.layers = layers
+        current = Array(repeating: nil, count: layers.count)
         size = layers[0].size
     }
 
@@ -95,6 +98,7 @@ final class VMDKDisk: VirtualDisk {
         var own: VMDKSparseExtent?
         if VMDKSparseExtent.isSparse(head) {
             let sparse = try VMDKSparseExtent(input, name: name)
+            guard files.holds(tableBytes: sparse.tableBytes) else { throw .malformed(.grainTable) }
             own = sparse
             if let text = try sparse.descriptor() {
                 descriptor = try VMDKDescriptor(text)
@@ -133,6 +137,7 @@ final class VMDKDisk: VirtualDisk {
                 } else {
                     guard let extentInput = files.input(resolved) else { throw .missingFile(resolved) }
                     sparse = try VMDKSparseExtent(extentInput, name: resolved)
+                    guard files.holds(tableBytes: sparse.tableBytes) else { throw .malformed(.grainTable) }
                 }
                 guard sparse.header.capacity == item.sectors else { throw .malformed(.extentSizes) }
                 extents.append((start, end, .sparse(sparse)))
@@ -142,7 +147,9 @@ final class VMDKDisk: VirtualDisk {
                 }
                 guard let extentInput = files.input(resolved) else { throw .missingFile(resolved) }
                 let (offset, overflow) = item.offset.multipliedReportingOverflow(by: 512)
-                guard !overflow else { throw .malformed(.extentSizes) }
+                guard !overflow, !offset.addingReportingOverflow(end - start).overflow else {
+                    throw .malformed(.extentSizes)
+                }
                 extents.append((start, end, .flat(extentInput, offset: offset)))
             }
             start = end
@@ -183,6 +190,7 @@ final class VMDKDisk: VirtualDisk {
                 }
                 result.append(bytes)
             case .sparse(let sparse):
+                use(sparse, layer: index)
                 let grainBytes = UInt64(sparse.header.grainBytes)
                 let inExtent = position - start
                 let grainStart = inExtent / grainBytes * grainBytes
@@ -203,6 +211,12 @@ final class VMDKDisk: VirtualDisk {
         return result
     }
 
+    private func use(_ sparse: VMDKSparseExtent, layer: Int) {
+        guard current[layer] !== sparse else { return }
+        current[layer]?.forget()
+        current[layer] = sparse
+    }
+
     private static func extent(at position: UInt64, in layer: Layer) -> Int? {
         var low = 0
         var high = layer.extents.count - 1
@@ -220,29 +234,33 @@ final class VMDKDisk: VirtualDisk {
         return nil
     }
 
-    func allocatedRanges() throws -> [Range<UInt64>] {
-        var ranges: [Range<UInt64>] = []
-        for layer in layers {
-            for (start, end, extent) in layer.extents {
-                switch extent {
-                case .zero:
-                    break
-                case .sparse(let sparse):
-                    ranges += try sparse.allocatedSectors().map {
-                        start + $0.lowerBound * 512..<start + $0.upperBound * 512
-                    }
-                case .flat(let input, let base):
-                    let length = end - start
-                    for data in try input.dataExtents() {
-                        let lower = max(data.lowerBound, base)
-                        let upper = min(data.upperBound, base + length)
-                        if lower < upper {
-                            ranges.append(start + (lower - base)..<start + (upper - base))
-                        }
-                    }
+    func forEachAllocatedRange(_ body: (Range<UInt64>) throws -> Void) throws {
+        try Ranges.union(of: layers.count, next: nextAllocated, body: body)
+    }
+
+    // A layer's first range that ends after `offset`, within one extent.
+    private func nextAllocated(layer index: Int, from offset: UInt64) throws(ImportProblem) -> Range<UInt64>? {
+        let layer = layers[index]
+        guard offset < size, let first = Self.extent(at: offset, in: layer) else { return nil }
+        for (start, end, extent) in layer.extents[first...] {
+            let inside = max(offset, start) - start
+            var found: Range<UInt64>?
+            switch extent {
+            case .zero:
+                break
+            case .sparse(let sparse):
+                use(sparse, layer: index)
+                found = try sparse.nextAllocated(from: inside / 512).map { $0.lowerBound * 512..<$0.upperBound * 512 }
+            case .flat(let input, let base):
+                if let data = input.nextExtent(from: base + inside), data.lowerBound - base < end - start {
+                    found = data.lowerBound - base..<min(data.upperBound - base, end - start)
                 }
             }
+            if let found {
+                guard start + found.lowerBound < size else { return nil }
+                return start + found.lowerBound..<min(start + found.upperBound, size)
+            }
         }
-        return Ranges.merged(ranges.map { $0.clamped(to: 0..<size) })
+        return nil
     }
 }

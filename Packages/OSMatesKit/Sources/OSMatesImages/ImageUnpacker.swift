@@ -246,7 +246,7 @@ public struct ImageUnpacker: Sendable {
                 throw DiskImageProblem.rawSize(input.size)
             }
             guard input.size <= SparseFileWriter.largestDisk else { throw DiskImageProblem.tooLarge(input.size) }
-            let extents = try input.dataExtents()
+            let extents = input.dataExtents()
             let allocated = extents.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) }
             try checkRoom(allocated, options.limit)
             if options.check {
