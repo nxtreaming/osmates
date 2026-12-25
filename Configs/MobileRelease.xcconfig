@@ -1,0 +1,8 @@
+// For the App Store archive's -xcconfig, which reaches the packages' targets too: signed by hand, each needs the team.
+#include "MobileDevice.xcconfig"
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = Apple Distribution
+// The tools a package builds with run on this Mac and never ship.
+CODE_SIGN_IDENTITY[sdk=macosx*] = -
+DEVELOPMENT_TEAM = D7HJ5TFYCU
+OSMATES_MOBILE_PROFILE = OSMates App Store $(PRODUCT_BUNDLE_IDENTIFIER)

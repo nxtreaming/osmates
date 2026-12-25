@@ -65,6 +65,7 @@ public final class RoamingIndexes: Sendable {
         return count
     }
 
+    @discardableResult
     private func count(_ machine: VirtualMachineID) -> Int {
         state.withLock { state in
             state.changes[machine, default: 0] += 1

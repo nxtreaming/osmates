@@ -191,7 +191,7 @@ public final class TypeSchema {
     // The case a string decodes as, when its name alone is the case.
     private static func named(_ type: any (EncodedCases & Decodable).Type, _ name: String) -> (any EncodedCases)? {
         guard let data = try? JSONEncoder().encode(name),
-            let value = (try? JSONDecoder().decode(type, from: data)) as? any EncodedCases, caseName(of: value) == name
+            let value = try? JSONDecoder().decode(type, from: data), caseName(of: value) == name
         else { return nil }
         return value
     }

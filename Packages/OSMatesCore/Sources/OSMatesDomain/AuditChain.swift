@@ -164,7 +164,7 @@ public enum AuditChain {
             Line(
                 position: Position(file: file.name, line: index + 1), parsed: AuditLine.parse(raw), complete: true)
         }
-        if let rest {
+        if rest != nil {
             result.append(
                 Line(
                     position: Position(file: file.name, line: lines.count + 1), parsed: .failure(.incomplete),

@@ -33,14 +33,13 @@ plist_value() {
 }
 
 mobile_archive() {
-    local signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution"
-        OSMATES_MOBILE_PROFILE="$MOBILE_PROFILE \$(PRODUCT_BUNDLE_IDENTIFIER)")
-    [[ -z "$DRY_RUN" ]] || signing=(CODE_SIGNING_ALLOWED=NO)
+    local config=MobileRelease signing=()
+    [[ -z "$DRY_RUN" ]] || config=MobileDevice signing=(CODE_SIGNING_ALLOWED=NO)
     xcodebuild archive -skipPackagePluginValidation -project "$ROOT/OSMates.xcodeproj" -scheme OSMatesMobile -configuration Release \
         -destination "generic/platform=iOS" -derivedDataPath "$MOBILE_DERIVED" -archivePath "$MOBILE_ARCHIVE" \
-        -xcconfig "$ROOT/Configs/MobileDevice.xcconfig" \
+        -xcconfig "$ROOT/Configs/$config.xcconfig" \
         -onlyUsePackageVersionsFromResolvedFile OSMATES_MOBILE_ICLOUD=YES CURRENT_PROJECT_VERSION="$BUILD" \
-        "${signing[@]}" -quiet
+        ${signing[@]+"${signing[@]}"} -quiet
 }
 
 mobile_export_options() {
