@@ -10,18 +10,33 @@ final class NamedFiles {
     let chosen: String?
     let entries: [String]
     private let inputs: [String: ImageInput]
+    // What the grain directories and block tables of the disks opened by name may still take: a descriptor can name one
+    // file many times.
+    private var tableBytesLeft: Int
 
-    init(folder: String?, sourceName: String, chosen: String?, entries: [String], inputs: [String: ImageInput]) {
+    static let largestTables = 256 << 20
+
+    init(
+        folder: String?, sourceName: String, chosen: String?, entries: [String], inputs: [String: ImageInput],
+        largestTables: Int = largestTables
+    ) {
         self.folder = folder
         self.sourceName = sourceName
         self.chosen = chosen
         self.entries = entries
         self.inputs = inputs
+        tableBytesLeft = largestTables
     }
 
     func has(_ name: String) -> Bool { inputs[name] != nil }
 
     func input(_ name: String) -> ImageInput? { inputs[name] }
+
+    func holds(tableBytes: Int) -> Bool {
+        guard tableBytes <= tableBytesLeft else { return false }
+        tableBytesLeft -= tableBytes
+        return true
+    }
 
     var handed: [String] { inputs.keys.sorted() }
 
@@ -440,6 +455,7 @@ enum MachineImportSurveyor {
         }
         if ExpandingImage.isExpanding(head) {
             let image = try ExpandingImage(input, name: name)
+            guard files.holds(tableBytes: image.tableBytes) else { throw .malformed(.bat) }
             if image.isOpen { throw .stillOpen(file: name) }
             let disk = ExpandingDisk(single: image)
             return (.disk(disk), disk.format)
@@ -452,13 +468,16 @@ enum MachineImportSurveyor {
         }
         switch format {
         case .qcow2?:
+            let reader: QCOW2Reader
             do {
-                return (.disk(try QCOW2Reader(input)), .qcow2)
+                reader = try QCOW2Reader(input)
             } catch ImageError.unsupportedImage(let problem) {
                 throw Self.problem(problem)
             } catch {
                 throw .malformed(.qcow2Image)
             }
+            guard files.holds(tableBytes: reader.tableBytes) else { throw .malformed(.qcow2Image) }
+            return (.disk(reader), .qcow2)
         case .asif?:
             guard input.size <= SparseFileWriter.largestDisk else { throw .tooLarge(input.size) }
             return (.asif(input), .asif)

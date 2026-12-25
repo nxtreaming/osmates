@@ -472,6 +472,38 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 
+    // An ASIF's table can name one block many times, so its RAW may take far more than its file (ADR-0090 point 6).
+    @Test func aConversionPastTheRoomLeftEndsWhileItWrites() async throws {
+        let pids = root.appending(path: "pids")
+        let diskutil = root.appending(path: "diskutil.sh")
+        try Data(
+            """
+            #!/bin/sh
+            echo $$ >> '\(pids.path)'
+            for disk; do :; done
+            /bin/dd if=/dev/urandom of="$disk" bs=1048576 count=8 2>/dev/null
+            exec /bin/sleep 5
+
+            """.utf8
+        ).write(to: diskutil)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: diskutil.path)
+        let folder = try folder()
+        let source = try FileHandle(forReadingFrom: file(Data("shdw".utf8) + Data(repeating: 1, count: (1 << 20) - 4)))
+        defer { try? source.close() }
+        let limit: UInt64 = 4 << 20
+
+        #expect {
+            try ASIFImage.convert(
+                from: ImageInput(source), copy: folder.appending(path: "source.asif"),
+                to: folder.appending(path: "disk.img"), diskutil: diskutil, limit: limit, stop: nil)
+        } throws: { error in
+            if case ImageError.roomExceeded(let needed, limit) = error { needed > limit } else { false }
+        }
+
+        try await expectEnded(pids)
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "source.asif").path))
+    }
+
     // osmatesd's cancel sends the child SIGTERM, which ends the diskutil it runs and the child.
     @Test func aCancelEndsTheChildAndItsDiskutil() async throws {
         let (diskutil, pids) = try sleeper()

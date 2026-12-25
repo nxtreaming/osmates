@@ -17,6 +17,9 @@ import Testing
     let queue = DispatchQueue(label: "proxy-tests")
     let authority: KeychainAuthority
     let service = Mutex<NWListener?>(nil)
+    // The targets of the open answers the service began or holds back, and of those whose connection it saw end.
+    let held = SeenTargets()
+    let ended = SeenTargets()
 
     init() throws {
         authority = KeychainAuthority(folder: folder, key: try MemoryAuthorityKey())
@@ -39,6 +42,8 @@ import Testing
         let listener = try NWListener(using: parameters)
         service.withLock { $0 = listener }
         let queue = queue
+        let held = held
+        let ended = ended
         listener.newConnectionHandler = { connection in
             connection.start(queue: queue)
             let channel = ConnectionChannel(connection, queue: queue)
@@ -47,6 +52,25 @@ import Testing
                 while let (head, _) = try? await reader.head({ bytes throws(HTTPRefusal) in
                     try HTTPMessageReader.requestHead(bytes).map { (($0.head, $0.framing), $0.consumed) }
                 }) {
+                    switch head.target {
+                    case "/ws":
+                        try? await channel.write(
+                            Array(
+                                ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                                    + "Sec-WebSocket-Accept: x\r\n\r\n").utf8)
+                                + WebSocketScanner.frame(fin: true, opcode: 1, payload: Array("hello".utf8)))
+                    case "/stream":
+                        try? await channel.write(
+                            Array("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n".utf8))
+                    default: break
+                    }
+                    if ["/ws", "/stream", "/wait"].contains(head.target) {
+                        held.add(head.target)
+                        // Open until the proxy ends it.
+                        while (try? await reader.fill()) == true {}
+                        ended.add(head.target)
+                        break
+                    }
                     let authorized = head.fields.contains {
                         $0.isNamed("Authorization") && $0.value == Array("Bearer ".utf8) + Array(F.tokenValue)
                     }
@@ -299,6 +323,102 @@ import Testing
         await proxy.stop(machine: F.machine)
     }
 
+    // An open answer at `target`, whose first bytes the guest read.
+    private func open(_ target: String, through proxy: NetworkCredentialProxy, port: UInt16) async throws
+        -> (channel: ConnectionChannel, reader: ChannelReader)
+    {
+        let local = try await freePort()
+        try await proxy.admit(sourcePort: local, host: F.host, machine: F.machine)
+        let channel = try #require(try await connect(to: port, from: local).channel)
+        let upgrade =
+            target == "/ws"
+            ? "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: a\r\nSec-WebSocket-Version: 13\r\n" : ""
+        try await channel.write(
+            Array(
+                ("GET \(target) HTTP/1.1\r\nHost: api.example.com\r\nAuthorization: Bearer \(F.tokenPlaceholder)\r\n"
+                    + upgrade + "\r\n").utf8))
+        let reader = ChannelReader(channel, wait: .seconds(4))
+        guard target != "/wait" else { return (channel, reader) }
+        while !String(decoding: reader.buffer, as: UTF8.self).contains("hello") {
+            try #require(try await reader.fill())
+        }
+        _ = reader.takeAll()
+        return (channel, reader)
+    }
+
+    // True once the connection ended, false when `limit` passed with it open.
+    private func ends(_ reader: ChannelReader) async -> Bool {
+        do {
+            while try await reader.fill() {}
+            return true
+        } catch {
+            return !(error is ChannelTimeout)
+        }
+    }
+
+    private func expect(_ seen: SeenTargets, toBe targets: [String]) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while seen.sorted != targets.sorted(), .now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(seen.sorted == targets.sorted())
+    }
+
+    // The grant's end reaches what is open, not only the next request (ADR-0160 point 12).
+    @Test func whatIsOpenEndsWithItsTimedGrant() async throws {
+        let proxy = try proxy(servicePort: try await startService())
+        var plan = plan()
+        plan.entries = F.entries(tokenEnds: .now.addingTimeInterval(3))
+        let listener = try await proxy.serve(plan)
+        let socket = try await open("/ws", through: proxy, port: listener.port)
+        let stream = try await open("/stream", through: proxy, port: listener.port)
+        #expect(await ends(socket.reader))
+        #expect(await ends(stream.reader))
+        // Cut, so without the last chunk that would make it whole.
+        #expect(stream.reader.isEmpty)
+        try await expect(ended, toBe: ["/stream", "/ws"])
+        var exchanges = proxy.exchanges.makeAsyncIterator()
+        for _ in 0..<2 {
+            #expect(await exchanges.next()?.outcome == .refused(.grantEnded))
+        }
+        await proxy.stop(machine: F.machine)
+    }
+
+    // Taken back beside another grant, whose host stays: the listener changes, and the old one drains.
+    @Test func whatIsOpenEndsWhenItsGrantIsTakenBack() async throws {
+        let proxy = try proxy(servicePort: try await startService())
+        let listener = try await proxy.serve(plan())
+        let socket = try await open("/ws", through: proxy, port: listener.port)
+        let waiting = try await open("/wait", through: proxy, port: listener.port)
+        // Before the service has it, the value wouldn't be sent at all.
+        try await expect(held, toBe: ["/wait", "/ws"])
+        var without = plan()
+        without.entries.removeFirst()
+        _ = try await proxy.serve(without)
+        #expect(await ends(socket.reader))
+        // No answer had begun, so the guest is told why.
+        let refused = try #require(try await GuestResponse.read(from: waiting.reader))
+        #expect(refused.head.status == 403)
+        #expect(refused.text.contains("grant"))
+        try await expect(ended, toBe: ["/wait", "/ws"])
+        await proxy.stop(machine: F.machine)
+    }
+
+    // A longer grant, a new value and another credential's end leave it open.
+    @Test func whatIsOpenGoesOnWhileItsGrantDoes() async throws {
+        let proxy = try proxy(servicePort: try await startService())
+        var plan = plan()
+        plan.entries = F.entries(tokenEnds: .now.addingTimeInterval(2))
+        let listener = try await proxy.serve(plan)
+        let stream = try await open("/stream", through: proxy, port: listener.port)
+        plan.entries = F.entries(tokenEnds: .now.addingTimeInterval(3600))
+        plan.entries[0].value = Data("another-value-1".utf8)
+        plan.entries[1].value = nil
+        _ = try await proxy.serve(plan)
+        #expect(await !ends(stream.reader))
+        await proxy.stop(machine: F.machine)
+    }
+
     @Test func aServiceAtAnAddressTheRulesRefuseGets502() async throws {
         let servicePort = try await startService()
         let anchor = try authority.load().certificate
@@ -319,5 +439,15 @@ import Testing
         #expect(response.head.status == 502)
         #expect(response.value("Proxy-Status")?.contains("destination_ip_prohibited") == true)
         await proxy.stop(machine: F.machine)
+    }
+}
+
+final class SeenTargets: Sendable {
+    private let list = Mutex<[String]>([])
+
+    var sorted: [String] { list.withLock { $0.sorted() } }
+
+    func add(_ target: String) {
+        list.withLock { $0.append(target) }
     }
 }

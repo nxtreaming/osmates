@@ -99,6 +99,17 @@ import Testing
         #expect(template.camera == nil && template.securityKey == nil)
     }
 
+    // The USB devices are this Mac's, by vendor, product and serial number (ADR-0191), whoever wrote the image.
+    @Test func theImageCarriesNoUSBDevices() throws {
+        var machine = Self.machine()
+        machine.usbDevices = [USBDeviceKey(vendorID: 0x1050, productID: 0x0407, serial: "0012", name: "Key")]
+        #expect(machine.forImage().usbDevices == nil)
+        let template = machine.pulledTemplate(
+            named: MachineNames(name: "web", hostName: "web"), from: try RegistryReference(parsing: Self.reference),
+            digest: OCIDigest.of(Data("m".utf8)), at: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(template.usbDevices == nil)
+    }
+
     @Test func aManifestPushedTwiceIsTheSame() throws {
         let config = try Self.config()
         let layout = MachineImageLayout(

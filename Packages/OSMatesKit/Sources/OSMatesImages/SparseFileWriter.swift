@@ -18,7 +18,7 @@ final class SparseFileWriter {
     // Whether it closes the descriptor, which a handed one stays with its owner.
     private let owns: Bool
     let url: URL
-    // The ranges written, merged when they touch, in write order.
+    // The blocks written, whole ones of `holeAlignment`, merged when they touch, in write order.
     private var dataRanges: [Range<UInt64>] = []
     // The furthest any write reached.
     private var end: UInt64 = 0
@@ -98,10 +98,12 @@ final class SparseFileWriter {
             try punchHole(from: end, to: position)
         }
         end = max(end, range.upperBound)
-        if let last = dataRanges.last, last.upperBound == range.lowerBound {
-            dataRanges[dataRanges.count - 1] = last.lowerBound..<range.upperBound
+        let lower = range.lowerBound / Self.holeAlignment * Self.holeAlignment
+        let upper = (range.upperBound + Self.holeAlignment - 1) / Self.holeAlignment * Self.holeAlignment
+        if let last = dataRanges.last, last.lowerBound <= lower, last.upperBound >= lower {
+            dataRanges[dataRanges.count - 1] = last.lowerBound..<max(last.upperBound, upper)
         } else {
-            dataRanges.append(range)
+            dataRanges.append(lower..<upper)
         }
     }
 

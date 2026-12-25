@@ -281,13 +281,14 @@ public struct PulledImage: Codable, Hashable, Sendable {
 extension MachineConfiguration {
     // What an image carries of a template: its system, hardware and the guest's settings. What is the person's or this
     // Mac's stays behind, as a clone leaves it: shares, grants, forwards, the workspace, the owner, login and keep-awake
-    // settings, the disc, the recording, the camera, the security key, the network this Mac names, where it came
-    // from, its sealed TPM and where it roams.
+    // settings, the disc, the recording, the camera, the security key, the USB devices, the network this Mac names,
+    // where it came from, its sealed TPM and where it roams.
     public func forImage() -> MachineConfiguration {
         var image = self
         image.network = network.map { .nat(macAddress: $0.macAddress) }
         image.camera = nil
         image.securityKey = nil
+        image.usbDevices = nil
         image.shares = []
         image.credentials = nil
         image.forwards = nil

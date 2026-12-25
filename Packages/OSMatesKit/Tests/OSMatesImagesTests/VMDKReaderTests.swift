@@ -217,6 +217,26 @@ import Testing
                 && !ranges.contains { $0.contains(UInt64(2 * quarter + 10)) })
     }
 
+    @Test func aFlatExtentPastTheLargestOffsetIsRefused() throws {
+        let folder = try ImportTestFolder()
+        try folder.write(
+            "disk.vmdk",
+            Data(
+                """
+                # Disk DescriptorFile
+                version=1
+                CID=12345678
+                parentCID=ffffffff
+                createType="monolithicFlat"
+                RW 4096 FLAT "disk-flat.vmdk" \(UInt64.max / 512)
+
+                """.utf8))
+        try folder.write("disk-flat.vmdk", Data(count: 4096))
+        #expect(throws: ImportProblem.malformed(.extentSizes)) {
+            try VMDKDisk(top: "disk.vmdk", files: folder.named())
+        }
+    }
+
     @Test func aMissingExtentIsAMissingFile() throws {
         let folder = try ImportTestFolder()
         let (descriptor, _) = ImportFixtures.flatVMDK(ImportFixtures.patterned(), flatName: "disk-flat.vmdk")

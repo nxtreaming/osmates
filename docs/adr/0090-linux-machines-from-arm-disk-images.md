@@ -117,10 +117,11 @@ The qcow2, tar and xz fuzz targets follow
      volume until its unpack ends, so the unpack has the room the download left.
 6. **ASIF.** The image is copied into the cache entry's staging folder, where `diskutil` reads it, and
    `diskutil image --stdinpassphrase create from --format RAW`, with standard input empty, writes the RAW disk, so an
-   encrypted image fails instead of asking. The disk is at most 2 TiB and a multiple of 512. Zero blocks the
-   conversion allocated are punched out. diskutil writes what a file system it knows uses: free FAT clusters and
-   bytes outside every partition come back as zeros. An overlay layer alone converts into its own blocks; the boot
-   check refuses it.
+   encrypted image fails instead of asking. The disk is at most 2 TiB and a multiple of 512. An ASIF's table can name
+   one block many times, so 8 MiB of it can write gigabytes: the unpacker reads what the RAW takes every 20 ms and ends
+   `diskutil` once the copy and the RAW take more than `--limit`. Zero blocks the conversion allocated are punched out.
+   diskutil writes what a file system it knows uses: free FAT clusters and bytes outside every partition come back as
+   zeros. An overlay layer alone converts into its own blocks; the boot check refuses it.
 7. **A process of its own.** Every image, the catalog's too, unpacks in `osmatesd --unpack-image --output <folder>
    --limit <bytes> [--format <catalog format>] [--check]`. Its standard input is the downloaded or handed file. It
    detects the format, counts what the disk will allocate, refuses more than `--limit`, writes `disk.img` sparse,

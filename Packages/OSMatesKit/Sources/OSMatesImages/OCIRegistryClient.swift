@@ -447,7 +447,8 @@ actor OCIRegistryClient: ImageRegistry {
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         let (data, response): (Data, HTTPURLResponse)
         do {
-            (data, response) = try await Self.exchange(limit: Self.tokenLimit, origin: url).run(request, in: session)
+            (data, response) = try await Self.exchange(limit: Self.tokenLimit, origin: url, keepsBody: true)
+                .run(request, in: session)
         } catch let error as ServiceError {
             throw error
         } catch is CancellationError {
@@ -480,11 +481,11 @@ actor OCIRegistryClient: ImageRegistry {
         return token
     }
 
-    // A credential goes in the clear only to this Mac.
+    // Plain HTTP stays on this Mac, for a registry that is on it: a remote one names no service here.
     private func checkSecure(_ url: URL) throws {
         let scheme = url.scheme?.lowercased()
         if scheme == "https" { return }
-        if scheme == "http", let host = url.host(), Self.isLoopback(host) { return }
+        if scheme == "http", reference.isLoopback, let host = url.host(), Self.isLoopback(host) { return }
         throw ServiceError.imageTransfer(.insecure(registry: registry, url: url.absoluteString))
     }
 
@@ -494,8 +495,8 @@ actor OCIRegistryClient: ImageRegistry {
     }
 
     // A redirect keeps the Authorization field only on the same origin and never goes from HTTPS to plain HTTP away from
-    // this Mac.
-    static func exchange(limit: Int, origin: URL) -> BoundedExchange {
+    // this Mac. With `keepsBody`, a body goes to no other origin: a token request's holds the identity token.
+    static func exchange(limit: Int, origin: URL, keepsBody: Bool = false) -> BoundedExchange {
         let registry = origin.host() ?? ""
         return BoundedExchange(
             limit: limit, errorLimit: errorBodyLimit,
@@ -511,6 +512,12 @@ actor OCIRegistryClient: ImageRegistry {
                 }
                 var redirected = request
                 if !sameOrigin(target, origin) {
+                    if keepsBody, request.httpBody != nil || request.httpBodyStream != nil {
+                        throw ServiceError.imageTransfer(
+                            .registryFailed(
+                                registry: registry, status: 307,
+                                message: "it redirects the sign-in to another host"))
+                    }
                     redirected.setValue(nil, forHTTPHeaderField: "Authorization")
                 }
                 return redirected

@@ -140,7 +140,7 @@ public struct LibraryRoamingBundles: RoamingBundles {
             configuration =
                 found.hasTPM ? try await supervisor.updateRoaming(of: machine) { $0.sealedTPM = true } : found
         } else {
-            var arrived = arrival.configuration
+            var arrived = arrival.configuration.forImage()
             if let name = arrival.name {
                 let names = try await library.names(name, hostName: nil, system: arrived.operatingSystem)
                 arrived.name = names.name

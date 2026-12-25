@@ -47,21 +47,22 @@ struct ImageInput {
     }
 
     // The bytes of the file's data extents, an upper bound of what its copy allocates.
-    func dataExtents() throws -> [Range<UInt64>] {
+    func dataExtents() -> [Range<UInt64>] {
         var ranges: [Range<UInt64>] = []
-        var position: off_t = 0
-        while UInt64(position) < size {
-            let data = lseek(descriptor, position, SEEK_DATA)
-            guard data >= 0 else {
-                if errno == ENXIO { break }
-                // A file system without SEEK_DATA has one extent.
-                return [0..<size]
-            }
-            var hole = lseek(descriptor, data, SEEK_HOLE)
-            if hole < 0 { hole = off_t(size) }
-            ranges.append(UInt64(data)..<UInt64(hole))
-            position = hole
+        while let extent = nextExtent(from: ranges.last?.upperBound ?? 0) {
+            ranges.append(extent)
         }
         return ranges
+    }
+
+    // The first bytes of a data extent at or after `offset`; nil past the last.
+    func nextExtent(from offset: UInt64) -> Range<UInt64>? {
+        guard offset < size else { return nil }
+        let data = lseek(descriptor, off_t(offset), SEEK_DATA)
+        // A file system without SEEK_DATA has one extent.
+        guard data >= 0 else { return errno == ENXIO ? nil : offset..<size }
+        let hole = lseek(descriptor, data, SEEK_HOLE)
+        let end = hole > data ? UInt64(hole) : size
+        return UInt64(data) < end ? UInt64(data)..<end : nil
     }
 }

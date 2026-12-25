@@ -15,16 +15,27 @@ enum ASIFImage {
         stop: StopSignal?
     ) throws {
         defer { try? FileManager.default.removeItem(at: copy) }
-        try SparseFileWriter(creating: copy, stop: stop, limit: limit).copy(
-            from: input, short: DiskImageProblem.truncated)
-        try convert(copy, to: disk, diskutil: diskutil, stop: stop)
+        let writer = try SparseFileWriter(creating: copy, stop: stop, limit: limit)
+        try writer.copy(from: input, short: DiskImageProblem.truncated)
+        try convert(copy, of: writer.written, to: disk, diskutil: diskutil, limit: limit, stop: stop)
     }
 
-    static func convert(_ source: URL, to disk: URL, diskutil: URL = diskutil, stop: StopSignal?) throws {
+    // An ASIF's table can name one block many times, so its RAW may take far more than its file: diskutil ends once
+    // the two, the source with its `taken` bytes, take more than `limit`.
+    static func convert(
+        _ source: URL, of taken: UInt64 = 0, to disk: URL, diskutil: URL = diskutil, limit: UInt64? = nil,
+        stop: StopSignal?
+    ) throws {
+        func checkRoom() throws {
+            var info = stat()
+            guard let limit, stat(disk.path, &info) == 0 else { return }
+            let needed = taken + UInt64(max(info.st_blocks, 0)) * 512
+            guard needed <= limit else { throw ImageError.roomExceeded(needed: needed, available: limit) }
+        }
         // With standard input empty, an encrypted image fails instead of asking for its passphrase.
         let arguments = ["image", "--stdinpassphrase", "create", "from", "--format", "RAW", source.path, disk.path]
         do {
-            try RunningTool.run(diskutil, arguments, stop: stop)
+            try RunningTool.run(diskutil, arguments, stop: stop, whileRunning: checkRoom)
         } catch let failure as ToolFailure {
             throw ImageError.unpackerFailed("The ASIF image could not be converted: \(failure)")
         }
@@ -36,6 +47,7 @@ enum ASIFImage {
         guard size <= SparseFileWriter.largestDisk else { throw ImageError.unsupportedImage(.tooLarge(size)) }
         guard size % 512 == 0, size > 0 else { throw ImageError.unsupportedImage(.rawSize(size)) }
         try SparseFileWriter.sparsify(disk, stop: stop)
+        try checkRoom()
     }
 }
 
@@ -49,8 +61,10 @@ enum RunningTool {
         }
     }
 
-    // Both pipes are read while it runs, so that neither fills.
-    static func run(_ tool: URL, _ arguments: [String], stop: StopSignal?) throws {
+    // Both pipes are read while it runs, so that neither fills. What `whileRunning` throws ends it.
+    static func run(
+        _ tool: URL, _ arguments: [String], stop: StopSignal?, whileRunning: () throws -> Void = {}
+    ) throws {
         let process = Process()
         process.executableURL = tool
         process.arguments = arguments
@@ -82,14 +96,24 @@ enum RunningTool {
             }.start()
         }
         var stopped = false
-        while ended.wait(timeout: .now() + .milliseconds(100)) == .timedOut {
-            if stop?.isRaised == true, !stopped {
+        var refusal: (any Error)?
+        while ended.wait(timeout: .now() + .milliseconds(20)) == .timedOut {
+            guard !stopped, refusal == nil else { continue }
+            if stop?.isRaised == true {
                 stopped = true
                 process.terminate()
+            } else {
+                do {
+                    try whileRunning()
+                } catch {
+                    refusal = error
+                    process.terminate()
+                }
             }
         }
         read.wait()
         if stopped || stop?.isRaised == true { throw CancellationError() }
+        if let refusal { throw refusal }
         let status = process.terminationStatus
         let signalled = process.terminationReason == .uncaughtSignal
         guard status == 0, !signalled else {

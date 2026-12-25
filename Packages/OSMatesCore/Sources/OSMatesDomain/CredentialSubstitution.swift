@@ -231,6 +231,9 @@ public enum CredentialSubstitution {
         }
     }
 
+    // They ask for an answer in parts (RFC 9110 14.2, RFC 3229 10.5.3), and a value cut in two passes the scan.
+    static let partialFields: Set<String> = ["range", "if-range", "a-im"]
+
     private static func forward(
         _ head: ProxyRequestHead, on connection: CredentialHost, entries: [CredentialPlanEntry]
     ) throws(Refusal) -> Forward {
@@ -281,6 +284,9 @@ public enum CredentialSubstitution {
                 request.target = RequestTarget.origin(path: path, query: replaced).text
                 used.append(entry.credential)
             }
+        }
+        if !patterns.isEmpty {
+            request.fields.removeAll { partialFields.contains($0.name.lowercased()) }
         }
         return Forward(
             head: request, used: used,

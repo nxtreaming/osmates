@@ -144,19 +144,22 @@ final class QCOW2Reader {
     }
 
     // The guest ranges of the clusters with data.
-    func allocatedRanges() throws -> [Range<UInt64>] {
-        var ranges: [Range<UInt64>] = []
+    func forEachAllocatedRange(_ body: (Range<UInt64>) throws -> Void) throws {
+        var pending: Range<UInt64>?
         try forEachCluster { guest, cluster in
             guard cluster != .zeros else { return }
             let end = min(guest + UInt64(header.clusterSize), header.size)
-            if let last = ranges.last, last.upperBound == guest {
-                ranges[ranges.count - 1] = last.lowerBound..<end
+            if let last = pending, last.upperBound == guest {
+                pending = last.lowerBound..<end
             } else {
-                ranges.append(guest..<end)
+                if let pending { try body(pending) }
+                pending = guest..<end
             }
         }
-        return ranges
+        if let pending { try body(pending) }
     }
+
+    var tableBytes: Int { l1.count * 8 }
 
     static let largestSnapshotCount: UInt32 = 1024
 

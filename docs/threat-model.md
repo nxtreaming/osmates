@@ -471,10 +471,14 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   admitted its source port, and closes it when its server name is not the admitted host or it chose a protocol other
   than HTTP/1.1. `osmatesd` then reads the guest's requests and the service's answers, both untrusted: strict HTTP/1.1
   (RFC 9112), heads of at most 64 KiB and 100 fields, a value put only in its use's place, values in responses, trailers
-  and WebSocket messages turned back into placeholders, compressed bodies refused, and the service reached by the
-  grant's name with the system's trust and the machine's address rules. Values live in `osmatesd` alone; the worker and
+  and WebSocket messages turned back into placeholders, compressed bodies and answers in parts refused, no part asked
+  for, and the service reached by the grant's name with the system's trust and the machine's address rules. When a
+  grant ends, so does every connection to the service that used it. Values live in `osmatesd` alone; the worker and
   the guest hold placeholders, routes and the authority's certificate. A crash of the proxy costs `osmatesd`, every
   machine's requests through it and its other work.
+- Left in credential flows: a value the service itself cuts, encodes or keeps until the grant has ended passes the
+  scan; a guest can sign in to a granted host with an account of its own, and keeps the tokens a service issues for the
+  granted login.
 - Left: an open Virtualization.framework run keeps its vmnet attachment, which the worker does not see; macOS drops its
   packets to `127.0.0.0/8`, but services on `::1` can receive its datagrams and services on other `lo0` addresses its
   connections, as `vm info` says (ADR-0153). Port forwards
@@ -506,8 +510,10 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   byte is written, each chunk against its digest before it is written, and the template joins the library only once
   every chunk is in. Only a `401` from the registry's own origin is answered with the credential, at the realm its
   challenge names, which may be another HTTPS host such as Docker Hub's `auth.docker.io`. A `401` from a host a
-  redirect led to, such as a blob store, is `unauthorized` and sends nothing, whatever realm it names. A credential
-  goes in the clear only to a registry on this Mac, and never past a redirect to another origin.
+  redirect led to, such as a blob store, is `unauthorized` and sends nothing, whatever realm it names. A remote
+  registry's realm, upload location and redirects are HTTPS only, so it reaches no plain service on this Mac. A
+  credential goes in the clear only to a registry on this Mac, and never past a redirect to another origin, in a
+  header or in a token request's body.
 - An organization's images and their signatures ([ADR-0197](adr/0197-organization-images-and-their-signatures.md)):
   tag lists, referrer indexes, referrers' manifests and cosign bundles from the registry, in `osmatesd`, at a listing
   and a pull. Each is read up to its limit (1 MiB for a tag page, 4 MiB for an index, 64 KiB for a referrer's

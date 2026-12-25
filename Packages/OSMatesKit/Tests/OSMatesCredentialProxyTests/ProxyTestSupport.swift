@@ -270,7 +270,8 @@ final class ExchangeRig: Sendable {
         guest = guestSide
         let recorder = recorder
         let exchange = ProxyExchange(
-            guest: proxySide, host: host, machine: ProxyFixtures.machine, plan: { plan }, connector: service,
+            guest: proxySide, host: host, machine: ProxyFixtures.machine, plan: { plan },
+            grantEnd: { _ in try? await Task.sleep(for: .seconds(3600)) }, connector: service,
             emit: { record in recorder.list.withLock { $0.append(record) } }, timing: timing)
         run = Task { await exchange.run() }
     }

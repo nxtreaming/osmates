@@ -162,6 +162,42 @@ public enum ImportFixtures {
         return header
     }
 
+    // A bare sparse extent of `capacity` bytes: every directory entry names one table, and every other
+    // of its 4 KiB grains is allocated, all at one place in the file.
+    public static func sharedTableVMDK(capacity: Int) -> Data {
+        let (grain, perTable) = (8, 512)
+        let entries = capacity / sector / (grain * perTable)
+        let table = 1 + (entries * 4 + sector - 1) / sector
+        let data = table + perTable * 4 / sector
+        var file = sparseHeader(
+            capacity: capacity / sector, grainSectors: grain, gtesPerGT: perTable, descriptor: (0, 0), gd: 1, flags: 1,
+            unclean: false, compressed: false, version: 1)
+        for _ in 0..<entries { append(&file, UInt32(table)) }
+        pad(&file)
+        for index in 0..<perTable { append(&file, UInt32(index % 2 == 0 ? data : 0)) }
+        file.append(Data(repeating: 1, count: grain * sector))
+        return file
+    }
+
+    // A qcow2 image of `size` bytes in 512-byte clusters: every L1 entry names one L2 table, and every other of its
+    // clusters is allocated, all at one place in the file.
+    public static func sharedTableQCOW2(size: Int) -> Data {
+        let (cluster, perTable) = (512, 64)
+        let entries = size / (cluster * perTable)
+        let table = cluster + (entries * 8 + cluster - 1) / cluster * cluster
+        func big<Value: FixedWidthInteger>(_ value: Value) -> Data {
+            withUnsafeBytes(of: value.bigEndian) { Data($0) }
+        }
+        var file = Data([0x51, 0x46, 0x49, 0xFB]) + big(UInt32(2)) + big(UInt64(0)) + big(UInt32(0)) + big(UInt32(9))
+        file += big(UInt64(size)) + big(UInt32(0)) + big(UInt32(entries)) + big(UInt64(cluster))
+        file.append(Data(count: cluster - file.count))
+        for _ in 0..<entries { file += big(UInt64(table)) }
+        pad(&file, to: cluster)
+        for index in 0..<perTable { file += big(index % 2 == 0 ? UInt64(table + cluster) : 0) }
+        file.append(Data(repeating: 1, count: cluster))
+        return file
+    }
+
     public static func descriptorText(
         capacity: Int, type: String, file: String, createType: String, cid: UInt32 = 0x1234_5678,
         parentCID: UInt32 = 0xFFFF_FFFF, parentHint: String? = nil, encryption: Bool = false,
