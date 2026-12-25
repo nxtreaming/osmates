@@ -47,7 +47,8 @@ fetch_sources() {
         commit="$(field "$manifest" sourceArchive.commit)"
         archive="$WORK/sources/$name"
         if ! echo "$digest  $archive" | shasum -a 256 -c -s 2>/dev/null; then
-            curl --fail --silent --show-error --location --output "$archive.download" "$url"
+            curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+                --output "$archive.download" "$url"
             echo "$digest  $archive.download" | shasum -a 256 -c -s ||
                 die "$url is not the archive whose SHA-256 $manifest names"
             mv "$archive.download" "$archive"

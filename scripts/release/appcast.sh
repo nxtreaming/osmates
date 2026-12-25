@@ -102,7 +102,8 @@ download_previous() {
         if [[ ! -f "$folder/$name" ]]; then
             echo "Downloading $name for Sparkle's deltas."
             curl --fail --silent --show-error --location --proto =https --proto-redir =https --retry 3 \
-                --max-time 1800 --output "$folder/$name.download" "$url" || die "cannot download $url"
+                --retry-all-errors --max-time 1800 --output "$folder/$name.download" "$url" ||
+                die "cannot download $url"
             mv "$folder/$name.download" "$folder/$name"
         fi
         length="$(xpath "string(//item/enclosure[@url='$url']/@length)" "$folder/appcast.xml")"

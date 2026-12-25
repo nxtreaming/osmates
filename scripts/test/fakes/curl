@@ -52,7 +52,7 @@ while [[ $# -gt 0 ]]; do
         shift 2
         ;;
     --retry | --max-time) shift 2 ;;
-    --fail | --silent | --show-error | --location) shift ;;
+    --fail | --silent | --show-error | --location | --retry-all-errors) shift ;;
     https://*) url="$1" && shift ;;
     *)
         echo "fake curl: $1 is not an option the release scripts use" >&2
