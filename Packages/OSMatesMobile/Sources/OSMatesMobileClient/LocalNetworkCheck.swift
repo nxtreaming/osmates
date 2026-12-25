@@ -28,7 +28,7 @@ public struct LocalNetworkCheck: Sendable {
     }
 
     // An IP address has it in its path. A `.local` name isn't looked up, and its path says nothing.
-    static func isDenial(_ error: NWError, _ reason: NWPath.UnsatisfiedReason?) -> Bool {
+    public static func isDenial(_ error: NWError, _ reason: NWPath.UnsatisfiedReason?) -> Bool {
         if case .dns(let code) = error, code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) { return true }
         return reason == .localNetworkDenied
     }

@@ -1,5 +1,6 @@
 import Foundation
 import HTTPTypes
+import Network
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesExpectations
@@ -104,6 +105,23 @@ import Testing
     @Test func aStatusThatIsNoneIsNoAnswer() {
         #expect(HTTPResponse(status: 204, fields: [])?.status == .noContent)
         for status in [-1, 0, 1000, .max] { #expect(HTTPResponse(status: status, fields: []) == nil) }
+    }
+
+    // macOS denies the local network while its question is open too, and lets the connection on once it is answered.
+    @Test func aDeniedNetworkIsSaidUnlessThePersonAllowsItInTime() async throws {
+        let studio = NWEndpoint.hostPort(host: .ipv4(IPv4Address("192.168.1.20")!), port: 7331)
+        func address(_ states: [NWConnection.State]) async throws(MacFailure) -> MacAddress {
+            let (stream, state) = AsyncStream.makeStream(of: NWConnection.State.self)
+            for each in states { state.yield(each) }
+            state.finish()
+            return try await BonjourAddress.address(in: stream, reason: { nil }, endpoint: { studio })
+        }
+        let denied = NWConnection.State.waiting(.dns(-65570))
+        await #expect(throws: MacFailure.localNetworkDenied) { try await address([.preparing, denied]) }
+        await #expect(throws: MacFailure.unreachable) { try await address([.preparing]) }
+        #expect(
+            try await address([denied, .preparing, .ready])
+                == MacAddress(host: "192.168.1.20", port: 7331, kind: .localNetwork))
     }
 
     // A question is shown here only when every part of it can be.
