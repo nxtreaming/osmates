@@ -506,8 +506,10 @@ refused by the Vagrant provider before `osmates vm clone` sees it.
   byte is written, each chunk against its digest before it is written, and the template joins the library only once
   every chunk is in. Only a `401` from the registry's own origin is answered with the credential, at the realm its
   challenge names, which may be another HTTPS host such as Docker Hub's `auth.docker.io`. A `401` from a host a
-  redirect led to, such as a blob store, is `unauthorized` and sends nothing, whatever realm it names. A credential
-  goes in the clear only to a registry on this Mac, and never past a redirect to another origin.
+  redirect led to, such as a blob store, is `unauthorized` and sends nothing, whatever realm it names. A remote
+  registry's realm, upload location and redirects are HTTPS only, so it reaches no plain service on this Mac. A
+  credential goes in the clear only to a registry on this Mac, and never past a redirect to another origin, in a
+  header or in a token request's body.
 - An organization's images and their signatures ([ADR-0197](adr/0197-organization-images-and-their-signatures.md)):
   tag lists, referrer indexes, referrers' manifests and cosign bundles from the registry, in `osmatesd`, at a listing
   and a pull. Each is read up to its limit (1 MiB for a tag page, 4 MiB for an index, 64 KiB for a referrer's

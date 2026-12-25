@@ -105,6 +105,59 @@ import Testing
         #expect(fake.requests.contains { $0.path == "/token" && $0.method == "POST" && $0.authorization == nil })
     }
 
+    // A remote registry can't have this Mac ask one of its own services for a token, or send a chunk to one (ADR-0186
+    // point 5).
+    @Test func aRemoteRegistryNamesNoPlainServiceOnThisMac() async throws {
+        let login = RegistryCredential(username: "me", secret: "s3cret")
+        let blob = Data("bytes".utf8)
+        let fake = FakeOCIRegistry(access: .bearer(user: "me", password: "s3cret"))
+        fake.moveTokenServer(to: "127.77.0.1", scheme: "http")
+        await #expect(
+            throws: ServiceError.imageTransfer(.insecure(registry: fake.host, url: "http://127.77.0.1/token"))
+        ) {
+            _ = try await repository(fake, login).hasBlob(OCIDigest.of(blob))
+        }
+        #expect(!fake.requests.contains { $0.host == "127.77.0.1" })
+
+        let open = FakeOCIRegistry()
+        open.moveUploads(to: "http://127.77.0.2")
+        await #expect {
+            try await repository(open).upload(blob, digest: OCIDigest.of(blob))
+        } throws: { error in
+            if case ServiceError.imageTransfer(.insecure(open.host, _)) = error { true } else { false }
+        }
+        #expect(!open.requests.contains { $0.host == "127.77.0.2" })
+    }
+
+    @Test func aRegistryOnThisMacNamesItsOwnServices() async throws {
+        let blob = Data("bytes".utf8)
+        let fake = FakeOCIRegistry(access: .bearer(user: "me", password: "s3cret"), host: "127.77.0.3")
+        fake.moveTokenServer(to: "127.77.0.4", scheme: "http")
+        let registry = repository(fake, RegistryCredential(username: "me", secret: "s3cret"))
+        #expect(try await !registry.hasBlob(OCIDigest.of(blob)))
+        #expect(fake.requests.contains { $0.host == "127.77.0.4" })
+
+        let open = FakeOCIRegistry(host: "127.77.0.5")
+        open.moveUploads(to: "http://127.77.0.6")
+        try await repository(open).upload(blob, digest: OCIDigest.of(blob))
+        #expect(open.requests.contains { $0.host == "127.77.0.6" })
+    }
+
+    // The identity token is in the body, which a 307 sends again.
+    @Test func anIdentityTokenStaysWithItsTokenServer() async throws {
+        let token = RegistryCredential(username: RegistryCredential.identityTokenUser, secret: "refresh-1")
+        let fake = FakeOCIRegistry(access: .bearer(user: token.username, password: token.secret))
+        let other = FakeOCIRegistry(access: .bearer(user: token.username, password: token.secret))
+        fake.redirectTokens(to: other.host)
+        await #expect(
+            throws: ServiceError.imageTransfer(
+                .registryFailed(registry: fake.host, status: 307, message: "it redirects the sign-in to another host"))
+        ) {
+            _ = try await repository(fake, token).hasBlob(OCIDigest.of(Data()))
+        }
+        #expect(other.requests.isEmpty)
+    }
+
     @Test func aWrongLoginIsUnauthorized() async throws {
         let fake = FakeOCIRegistry(access: .bearer(user: "me", password: "s3cret"))
         let wrong = repository(fake, RegistryCredential(username: "me", secret: "nope"))

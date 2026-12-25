@@ -44,6 +44,9 @@ public final class FakeOCIRegistry: Sendable {
         var tokens: [String: Set<String>] = [:]
         var blobsRedirectTo: String?
         var tokenHost: String?
+        var tokenScheme = "https"
+        var tokensRedirectTo: String?
+        var uploadsBase = ""
         var completedUploads = 0
         var servesReferrers = true
         var tagPage: Int?
@@ -52,10 +55,11 @@ public final class FakeOCIRegistry: Sendable {
     public let host: String
     private let state: Mutex<State>
 
-    public init(access: Access = .open) {
-        host = "registry-\(UUID().uuidString.lowercased().prefix(12)).test"
+    // `host` is a loopback address for a registry on this Mac, one of its own in 127.0.0.0/8.
+    public init(access: Access = .open, host: String? = nil) {
+        self.host = host ?? "registry-\(UUID().uuidString.lowercased().prefix(12)).test"
         state = Mutex(State(access: access))
-        Self.served.withLock { $0[host] = self }
+        Self.served.withLock { $0[self.host] = self }
     }
 
     // What a URLSession reaches every fake registry through.
@@ -89,9 +93,25 @@ public final class FakeOCIRegistry: Sendable {
     }
 
     // Challenges name a token server on this host instead, as Docker Hub's name auth.docker.io.
-    public func moveTokenServer(to host: String) {
+    public func moveTokenServer(to host: String, scheme: String = "https") {
         Self.served.withLock { $0[host] = self }
-        state.withLock { $0.tokenHost = host }
+        state.withLock {
+            $0.tokenHost = host
+            $0.tokenScheme = scheme
+        }
+    }
+
+    // The token server answers 307 to this host, which a second fake registry serves.
+    public func redirectTokens(to host: String) {
+        state.withLock { $0.tokensRedirectTo = host }
+    }
+
+    // Uploads go on at this origin, such as "http://127.0.0.2", which this registry serves too.
+    public func moveUploads(to origin: String) {
+        if let host = URL(string: origin)?.host() {
+            Self.served.withLock { $0[host] = self }
+        }
+        state.withLock { $0.uploadsBase = origin }
     }
 
     // A registry without the referrers API answers 404 there, as the distribution spec says it must.
@@ -147,6 +167,9 @@ public final class FakeOCIRegistry: Sendable {
             if path == "/token" || asked == state.tokenHost {
                 guard path == "/token", asked == state.tokenHost ?? host else {
                     return Self.error(404, "NAME_UNKNOWN", "no such endpoint")
+                }
+                if let other = state.tokensRedirectTo, let target = URL(string: "https://\(other)/token") {
+                    return Response(status: 307, headers: ["Location": target.absoluteString], redirect: target)
                 }
                 return Self.token(&state, method: method, url: url, authorization: authorization, body: body)
             }
@@ -227,7 +250,7 @@ public final class FakeOCIRegistry: Sendable {
                 status: 401,
                 headers: [
                     "WWW-Authenticate":
-                        "Bearer realm=\"https://\(state.tokenHost ?? host)/token\",service=\"\(host)\",scope=\"repository:"
+                        "Bearer realm=\"\(state.tokenScheme)://\(state.tokenHost ?? host)/token\",service=\"\(host)\",scope=\"repository:"
                         + "\(route.repository):\(actions)\""
                 ],
                 body: errorBody("UNAUTHORIZED", "authentication required"))
@@ -298,7 +321,8 @@ public final class FakeOCIRegistry: Sendable {
             return Response(
                 status: 202,
                 headers: [
-                    "Location": "/v2/\(repository)/blobs/uploads/\(id)?_state=fake", "Docker-Upload-UUID": id,
+                    "Location": "\(state.uploadsBase)/v2/\(repository)/blobs/uploads/\(id)?_state=fake",
+                    "Docker-Upload-UUID": id,
                     "Range": "0-0", "Content-Length": "0",
                 ])
         case (.upload(let id), "PATCH"):

@@ -79,9 +79,11 @@ date: 2026-11-12
 5. **The registry client.** OSMates' own, on URLSession, which takes the Mac's proxies and trust settings.
    - HTTPS to every registry; plain HTTP only to one on this Mac (`localhost`, `127.0.0.0/8`, `[::1]`), as Docker
      allows. Docker Hub is `docker.io` with `library/` for a name without a namespace, at `registry-1.docker.io`.
-   - A `401` is answered once per request with the registry's challenge: a bearer token from its realm, or Basic. A
-     realm over plain HTTP away from this Mac is `insecure`. A redirect to another origin drops `Authorization`, and
-     one from HTTPS to plain HTTP away from this Mac is `insecure`.
+   - A `401` is answered once per request with the registry's challenge: a bearer token from its realm, or Basic.
+   - A remote registry's realm, upload location and redirects are HTTPS, or `insecure`: it can't point this Mac at a
+     service of its own. Only a registry on this Mac names others here over plain HTTP.
+   - A redirect to another origin drops `Authorization`, and a token request that holds an identity token in its body
+     follows none.
    - `GET`, `HEAD` and a manifest's `PUT` are tried again after a failed connection, a `429` or a `5xx`, up to 4 times,
      1, 2 and 4 seconds apart; an upload starts again with a new `POST`. A body is read up to its limit: the blob's
      size, 4 MiB for a manifest, 64 KiB for an error or a token.
