@@ -291,7 +291,8 @@ public struct ImageUnpacker: Sendable {
             // The copy and the RAW's data.
             try checkRoom(input.size * 2, options.limit)
             try ASIFImage.convert(
-                from: input, copy: folder.appending(path: asifCopyName), to: disk, diskutil: diskutil, stop: stop)
+                from: input, copy: folder.appending(path: asifCopyName), to: disk, diskutil: diskutil,
+                limit: options.limit, stop: stop)
             return try checked(disk, format: .asif, allocated: nil)
         }
     }
