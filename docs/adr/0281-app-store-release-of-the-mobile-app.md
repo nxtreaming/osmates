@@ -28,6 +28,8 @@ date: 2026-12-24
    build, writes what is new and submits it.
 2. **`scripts/release/mobile.sh` holds the steps,** which run the same on a Mac. xcodebuild archives and exports,
    altool validates and uploads. The version is `MARKETING_VERSION`, and the build number the workflow's run number.
+   Xcode wants the Mac's frameworks to open the project. The app links none of them, so they come from the caches of
+   `main`'s CI, and the Mac's release alone builds them from source.
 3. **The signing is manual.** The environment `app-store`, which only `main` and `v*` tags reach, has the Apple
    Distribution certificate, a profile for each program and a key of the Developer role. Whoever takes the key can
    upload a build, and can't sign one, make a certificate or change an App ID.

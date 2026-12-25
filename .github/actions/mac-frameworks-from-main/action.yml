@@ -1,0 +1,10 @@
+name: Restore the Mac's frameworks from main
+description: For a build outside ci.yml. The keys are its Frameworks job's, whose run on main keeps the caches.
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/frameworks
+      with:
+        libtpms: libtpms-${{ hashFiles('scripts/build/build-libtpms.sh', 'ThirdParty/openssl/component.json', 'ThirdParty/libtpms/component.json') }}
+        virgl: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'scripts/build/virgl-requirements.txt', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/venus-protocol/component.json', 'ThirdParty/directx-native/component.json', 'ThirdParty/mesa/component.json', 'ThirdParty/vulkan-loader/component.json') }}
+        dxmt: dxmt-${{ hashFiles('scripts/build/build-dxmt.sh', 'ThirdParty/dxmt/component.json', 'ThirdParty/directx-native/component.json', 'ThirdParty/llvm/component.json') }}
