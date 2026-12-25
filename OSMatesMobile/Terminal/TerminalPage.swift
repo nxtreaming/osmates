@@ -60,6 +60,8 @@ private struct TerminalContent: View {
                     }
                 }
             }
+            // The system's keyboard is see-through, and the tabs would show behind it.
+            .toolbarVisibility(session.isTyping ? .hidden : .automatic, for: .tabBar)
             .focusedSceneValue(\.machine, model.reference)
             .onChange(of: model.phase, initial: true) { phaseChanged() }
             .onChange(of: app.library.isCurrent(model.reference.macID)) { model.didWake() }
