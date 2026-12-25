@@ -82,7 +82,8 @@ You can check the work in the [decision records](docs/adr/README.md), the [tests
 ## Free and Pro
 
 Free is for any use, work included, and needs no account. It runs every system.
-[Pro and Team](https://osmates.com/docs/editions) add features such as credentials that never enter the machine.
+[Pro and Team](https://osmates.com/docs/editions) add features such as credentials that never enter the
+machine, and [moving a machine between your Macs](https://osmates.com/docs/roaming).
 
 This repository holds all of it except `Packages/OSMatesEdition/Pro`, the private package that signs in to an account.
 A build from source has no account. It runs everything until OSMates 1.0, then runs as Free.
