@@ -65,7 +65,7 @@ builds and publishes, with repository secrets while the repository is private.
    would change the image. If `IntegrationTests.ReleaseInstall` finds a copied app refused offline, the app is
    notarized and stapled before the image is made, and this point says so. The same image is the first download and
    Sparkle's update.
-5. **Sparkle.** Sparkle 2.11.0, pinned exactly, as a package of the app target only. `OSMates/Info.plist` has
+5. **Sparkle.** Sparkle 2.11.1, pinned exactly, as a package of the app target only. `OSMates/Info.plist` has
    `SUFeedURL` from the build setting `OSMATES_FEED_URL`, `SUPublicEDKey` from the build setting
    `SPARKLE_PUBLIC_ED_KEY`, `SUVerifyUpdateBeforeExtraction`, `SURequireSignedFeed`, `SUAllowsPackageUpdates` off and
    `SUEnableAutomaticChecks`. Only `scripts/release/release.sh` sets the settings, the key to the public key it holds
