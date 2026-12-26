@@ -11,7 +11,7 @@ OSMates carries other projects' work in five ways:
 
 | How | What |
 | --- | --- |
-| Linked into OSMates | OpenSSL 3.5.10's libcrypto and libtpms 0.10.3 in the worker ([ADR-0022](0022-hypervisor-tpm.md)); swift-argument-parser in the CLI; Sparkle 2.11.0, loaded by the app ([ADR-0083](0083-notarized-releases-and-sparkle-updates.md)) |
+| Linked into OSMates | OpenSSL 3.5.10's libcrypto and libtpms 0.10.3 in the worker ([ADR-0022](0022-hypervisor-tpm.md)); swift-argument-parser in the CLI; Sparkle 2.11.1, loaded by the app ([ADR-0083](0083-notarized-releases-and-sparkle-updates.md)) |
 | In the app, written into each Windows machine | Microsoft's Secure Boot certificates and arm64 dbx ([ADR-0025](0025-secure-boot-keys.md), [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md)) |
 | Linked into the guest agents | Rust 1.98.1's standard library and 25 crates; musl 1.2.5, LLVM's libunwind and compiler-rt in the Linux agent; compiler-rt in the macOS agent; mingw-w64's runtime, libunwind and compiler-rt from llvm-mingw 20260922 in the Windows agent |
 | On a Windows machine's answer disc | virtio-win 0.1.302's drivers ([ADR-0030](0030-virtio-gpu.md), [ADR-0042](0042-virtio-net.md), [ADR-0043](0043-shared-folders.md)); WinFsp 2.2's installer (ADR-0043) |
